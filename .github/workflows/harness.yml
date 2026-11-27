@@ -1,0 +1,18 @@
+name: Harness
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KirillSachkov/agent-kit
+          ref: efa305061e1e2c981e6abb105949748142ebaf54
+          path: .ci/agent-kit
+          persist-credentials: false
+      - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
