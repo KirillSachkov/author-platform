@@ -1,0 +1,1 @@
+PASS: one slot, repeat, foreign stop rejected, restart, failed migration

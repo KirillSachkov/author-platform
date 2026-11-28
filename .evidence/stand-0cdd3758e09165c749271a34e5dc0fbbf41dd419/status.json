@@ -1,0 +1,12 @@
+{
+  "revision": "0cdd3758e09165c749271a34e5dc0fbbf41dd419",
+  "owned": true,
+  "health": "ready",
+  "services": {
+    "api": "healthy",
+    "postgres": "healthy",
+    "telegram": "healthy",
+    "web": "healthy",
+    "worker": "healthy"
+  }
+}

@@ -270,6 +270,12 @@ function checkDirection(from, to, line) {
   }
 }
 
+function resolveAlias(checker, symbol) {
+  return symbol.flags & ts.SymbolFlags.Alias
+    ? checker.getAliasedSymbol(symbol)
+    : symbol;
+}
+
 function checkPublicExports(entries, options) {
   const program = ts.createProgram(entries, {
     ...options,
@@ -282,15 +288,29 @@ function checkPublicExports(entries, options) {
     const symbol = source && checker.getSymbolAtLocation(source);
     if (!symbol) continue;
     for (const exported of checker.getExportsOfModule(symbol)) {
-      const original =
-        exported.flags & ts.SymbolFlags.Alias
-          ? checker.getAliasedSymbol(exported)
-          : exported;
-      const targets =
-        original
-          .getDeclarations()
-          ?.map((node) => node.getSourceFile().fileName) ?? [];
-      for (const target of targets.filter(isPrivateModuleFile)) {
+      const declarations =
+        resolveAlias(checker, exported).getDeclarations() ?? [];
+      const targets = new Set();
+      for (const node of declarations) {
+        targets.add(node.getSourceFile().fileName);
+        const value = ts.isVariableDeclaration(node)
+          ? node.initializer
+          : ts.isExportAssignment(node)
+            ? node.expression
+            : undefined;
+        if (
+          !value ||
+          !(ts.isIdentifier(value) || ts.isPropertyAccessExpression(value))
+        )
+          continue;
+        const alias = checker.getSymbolAtLocation(value);
+        if (alias) {
+          for (const origin of resolveAlias(checker, alias).getDeclarations() ??
+            [])
+            targets.add(origin.getSourceFile().fileName);
+        }
+      }
+      for (const target of [...targets].filter(isPrivateModuleFile)) {
         report(
           "module-entry",
           file,
@@ -468,8 +488,7 @@ if (config) {
           (source) =>
             entryFiles.has(source.fileName) &&
             (settingsByFile.get(source.fileName)?.has(parsed) ||
-              (parsed === config && !settingsByFile.has(source.fileName))) &&
-            source.statements.some(ts.isExportDeclaration),
+              (parsed === config && !settingsByFile.has(source.fileName))),
         )
         .map((source) => source.fileName);
       if (entries.length) checkPublicExports(entries, parsed.options);

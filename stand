@@ -3,8 +3,10 @@
 import argparse
 import datetime
 import fcntl
+from http.client import HTTPException
 import json
 import os
+import pwd
 from pathlib import Path
 import secrets
 import shutil
@@ -13,7 +15,7 @@ import sys
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent
-STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform"
+STATE = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local/state/author-platform"
 LEASE = STATE / "full.json"
 SERVICES = {"api", "postgres", "telegram", "web", "worker"}
 
@@ -37,8 +39,49 @@ def identity(root):
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None
 
-def owns(state):
-    return state["worktree"] == str(ROOT) and identity(ROOT) == state["identity"]
+def owns(state, *, require_identity=False):
+    if state["worktree"] != str(ROOT):
+        return False
+    if not state.get("identity"):
+        if require_identity:
+            raise SystemExit("В старой квитанции отсутствует идентификатор рабочей копии. "
+                             "Сохрани данные прежним контроллером перед переходом")
+        return False
+    return identity(ROOT) == state["identity"]
+
+def saved_receipt(directory):
+    return next((path for path in directory.glob("ap-*.json")
+                 if owns(json.loads(path.read_text()), require_identity=True)), None)
+
+def import_saved_receipt(daemon, active):
+    legacy = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform"
+    if not legacy.is_dir() or legacy.resolve() == STATE.resolve():
+        return
+    with (legacy / "controller.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Слот занят старым контроллером")
+        if (legacy / "full.json").exists():
+            raise SystemExit("Сначала останови прежний стенд его контроллером")
+        old = saved_receipt(legacy)
+        if old is None:
+            return
+        record = json.loads(old.read_text())
+        if record["daemon"] != daemon:
+            raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
+        if (old.stem != record["project"] or
+                Path(record["snapshot"]).parent != legacy / old.stem):
+            raise SystemExit("Путь снимка не соответствует старой квитанции")
+        dest = STATE / old.name
+        if active and owns(active):
+            raise SystemExit("У рабочей копии уже есть активная квитанция")
+        existing = saved_receipt(STATE)
+        if ((existing and existing != dest) or
+                (dest.exists() and json.loads(dest.read_text()) != record)):
+            raise SystemExit("Конфликт сохранённых квитанций рабочей копии")
+        save(dest, record)
+        old.unlink()
 
 def retain(state):
     save(STATE / (state["project"] + ".json"), state)
@@ -74,14 +117,19 @@ def describe(state):
     status["url"] = "http://" + port
     try:
         with urlopen(status["url"] + "/api/v1/stand", timeout=4) as response:
-            serving = json.load(response)["revision"]
-            if serving in {state["revision"], state.get("previous")}:
+            payload = json.load(response)
+            serving = payload.get("revision") if isinstance(payload, dict) else None
+            if not isinstance(serving, str):
+                status["reason"] = "В ответе API отсутствует строка revision"
+            elif serving in (state["revision"], state.get("previous")):
                 status["health"] = "ready"
                 status["revision"] = serving
                 if serving != state["revision"]:
                     status["requestedRevision"] = state["revision"]
-    except (OSError, ValueError, KeyError):
-        pass
+            else:
+                status["reason"] = "Ревизия API отличается от ожидаемой"
+    except (OSError, ValueError, HTTPException):
+        status["reason"] = "Не удалось прочитать ответ API"
     return status
 
 def snapshot(revision, directory):
@@ -112,9 +160,9 @@ def run(action):
         daemon = output("docker", "info", "--format", "{{.ID}}")
         if state and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
-        saved = next((p for p in STATE.glob("ap-*.json")
-                      if owns(json.loads(p.read_text()))), None)
-        active = state is not None and owns(state)
+        import_saved_receipt(daemon, state)
+        saved = saved_receipt(STATE)
+        active = state is not None and owns(state, require_identity=True)
         if state and not active:
             if saved and action in ("clean", "stop"):
                 state = None
@@ -132,14 +180,22 @@ def run(action):
                 raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
         if action in ("stop", "clean"):
             if state:
-                compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
+                if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
+                    compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
+                else:
+                    project_filter = "label=com.docker.compose.project=" + state["project"]
+                    for listing in (("ps", "-aq"), ("volume", "ls", "-q"), ("network", "ls", "-q")):
+                        if output("docker", *listing, "--filter", project_filter):
+                            raise SystemExit("Снимок отсутствует, у проекта остались ресурсы Docker")
                 if action == "clean":
                     for suffix in ("application", "telegram"):
                         image = state["project"] + "-" + suffix
                         if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL).returncode == 0:
                             subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
-                    shutil.rmtree(STATE / state["project"])
+                    snapshots = Path(state["snapshot"]).parent
+                    if snapshots.exists():
+                        shutil.rmtree(snapshots)
                     (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
                     if active:
                         LEASE.unlink(missing_ok=True)
@@ -161,7 +217,8 @@ def run(action):
             state = dict(identity=identity(ROOT), owner=output("git", "branch", "--show-current") or revision[:12],
                          worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
                          password=secrets.token_urlsafe(32), daemon=daemon)
-        directory = STATE / state["project"] / revision
+        snapshots = STATE / state["project"] if new_project else Path(state["snapshot"]).parent
+        directory = snapshots / revision
         snapshot(revision, directory)
         if state.get("revision"):
             prior = describe(state)

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -518,4 +525,92 @@ test("distinguishes UI copy from SQL and sees additional relations in a FROM lis
     invalid.stderr,
     /sql-owner.*orders\/adapters\/database.ts.*offers/,
   );
+});
+
+test("public named and default exports cannot alias adapter operations", (t) => {
+  const result = boundaries(
+    fixture(t, {
+      "apps/server/modules/orders/index.ts": [
+        'import { databaseRead } from "./adapters/database.js";',
+        'import * as db from "./adapters/database.js";',
+        "export const fromNamespace = db.databaseRead;",
+        "export const read = databaseRead;",
+        "export default databaseRead;",
+        "export const operation = () => databaseRead();",
+      ].join("\n"),
+      "apps/server/modules/orders/adapters/database.ts":
+        "export const databaseRead = () => 1;",
+    }),
+  );
+  assert.equal(result.status, 1, result.stderr);
+  for (const name of ["read", "default", "fromNamespace"])
+    assert.match(
+      result.stderr,
+      new RegExp("module-entry.*export " + name + " exposes private file"),
+    );
+  assert.doesNotMatch(result.stderr, /export operation/);
+});
+
+test("COPY belongs in adapters and respects table ownership", (t) => {
+  const result = boundaries(
+    fixture(t, {
+      "apps/server/modules/orders/index.ts":
+        'export const query = "COPY orders TO STDOUT";',
+      "apps/server/modules/offers/index.ts": "export {};",
+      "apps/server/modules/offers/migrations/001.sql":
+        "CREATE TABLE sales.offers (id text);",
+      "apps/server/modules/orders/adapters/database.ts":
+        'export const query = "COPY sales.offers (id) FROM STDIN";',
+      "apps/web/web.ts": 'export const prompt = "Copy a course";',
+    }),
+  );
+  assert.match(result.stderr, /sql-location.*orders\/index.ts/);
+  assert.match(
+    result.stderr,
+    /sql-owner.*orders\/adapters\/database.ts.*sales.offers/,
+  );
+  assert.doesNotMatch(result.stderr, /web\/web.ts/);
+});
+
+test("npm lint, format and TypeScript include all supported TS extensions", (t) => {
+  const repo = new URL("../../", import.meta.url);
+  const files = [
+    "apps/web/a.ts",
+    "apps/web/b.tsx",
+    "packages/contracts/c.mts",
+    "tests/d.cts",
+  ];
+  const root = fixture(t, {
+    "package.json": readFileSync(new URL("package.json", repo)),
+    "tsconfig.json": readFileSync(new URL("tsconfig.json", repo)),
+    "eslint.config.mjs": `export { default } from "${new URL("eslint.config.mjs", repo).href}";`,
+    ...Object.fromEntries(
+      files.map((path) => [
+        path,
+        'Promise.resolve(1);export const value:number="bad";',
+      ]),
+    ),
+  });
+  symlinkSync(new URL("node_modules", repo), join(root, "node_modules"), "dir");
+  for (const script of ["lint", "format", "typecheck"]) {
+    const result = spawnSync("npm", ["run", "--silent", script], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, script === "typecheck" ? 2 : 1, output);
+    for (const path of files)
+      assert.ok(output.includes(path), script + ": " + output);
+  }
+});
+
+test("COPY with a computed relation still belongs in an adapter", (t) => {
+  const result = boundaries(
+    fixture(t, {
+      "apps/server/modules/orders/index.ts":
+        "export const query = (schema: string, table: string) => `COPY ${schema}.${table} FROM STDIN`;",
+    }),
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /sql-location.*orders\/index.ts/);
 });

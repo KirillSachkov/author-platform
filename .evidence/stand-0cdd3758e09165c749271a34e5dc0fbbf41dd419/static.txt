@@ -1,0 +1,50 @@
+
+> check
+> npm run typecheck && npm run lint && npm run format && npm run boundaries
+
+
+> typecheck
+> tsc --noEmit
+
+
+> lint
+> eslint --no-error-on-unmatched-pattern "apps/**/*.{ts,tsx}" "packages/**/*.{ts,tsx}" "tests/**/*.{ts,tsx}"
+
+
+> format
+> prettier --check "apps/**/*.ts" "packages/**/*.ts"
+
+Checking formatting...
+All matched files use Prettier code style!
+
+> boundaries
+> node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs
+
+✔ public module imports, type-only exports and composition pass (362.694875ms)
+✔ rejects aliased deep re-exports and cross-process type imports (628.160083ms)
+✔ sees type-only file cycles and module cycles with no file cycle (407.209041ms)
+✔ rejects computed local imports and missing public entries (137.745834ms)
+✔ requires strict root and inherited child options, including the strict subflags (775.135875ms)
+✔ allows SQL in the owner's adapter and migrations (140.052292ms)
+✔ rejects outside SQL, a foreign table and a migration outside its owner (274.66825ms)
+✔ keeps dynamic table identifiers out of otherwise allowed adapters (272.697667ms)
+✔ allows an external effect with a reason, a behavior test and cleanup (286.077875ms)
+✔ rejects React effects through a barrel, a namespace alias, and without cleanup (285.430708ms)
+✔ typed lint allows awaited promises and scoped suppressions with a reason (455.043375ms)
+✔ typed lint rejects floating promises, unsafely assigned any and unjustified suppressions (457.21075ms)
+✔ typed lint rejects a justified but unused directive and bare void Promise use (437.0195ms)
+✔ architecture check catches blanket and self-disabling lint comments, even in JavaScript (270.743792ms)
+✔ architecture check reads comments rather than strings or JSX text (273.530459ms)
+✔ allows the shared runtime package to consume contracts and rejects server dependencies in it (280.136083ms)
+✔ rejects using the database driver directly from composition or a business operation (280.916584ms)
+✔ does not expose a private adapter through an intermediate public re-export (550.965916ms)
+✔ resolves Node package import maps for ESM, CommonJS, and literal dynamic imports (364.174334ms)
+✔ distinguishes UI copy from SQL and sees additional relations in a FROM list (724.6325ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7703.494

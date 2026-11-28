@@ -4,9 +4,9 @@
   "type": "module",
   "packageManager": "npm@11.19.1",
   "scripts": {
-    "format": "prettier --check \"apps/**/*.ts\" \"packages/**/*.ts\"",
+    "format": "prettier --check \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint --no-error-on-unmatched-pattern \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\"",
+    "lint": "eslint \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
     "boundaries": "node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run format && npm run boundaries",
     "build": "tsc"

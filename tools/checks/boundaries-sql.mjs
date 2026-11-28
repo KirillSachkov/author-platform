@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 const sqlStatement =
-  /^\s*(?:select\s+(?:[\d*?('+-]|[\w.]+\s*\(|[\s\S]*\b(?:from|where|as|union)\b)|with\b[\s\S]*\b(?:select|insert|update|delete)\b|insert\s+into\b|update\b[\s\S]*\bset\b|delete\s+from\b|merge\s+into\b|(?:create|alter|drop|truncate)\s+(?:table|schema|index|view|type|sequence)\b|(?:begin|commit|rollback)\s*;?$|(?:grant|revoke)\b[\s\S]*\bon\b)/iu;
+  /^\s*(?:select\s+(?:[\d*?('+-]|[\w.]+\s*\(|[\s\S]*\b(?:from|where|as|union)\b)|copy\b(?:\s+\?|[\s\S]+?\s+(?:from|to)\b)|with\b[\s\S]*\b(?:select|insert|update|delete)\b|insert\s+into\b|update\b[\s\S]*\bset\b|delete\s+from\b|merge\s+into\b|(?:create|alter|drop|truncate)\s+(?:table|schema|index|view|type|sequence)\b|(?:begin|commit|rollback)\s*;?$|(?:grant|revoke)\b[\s\S]*\bon\b)/iu;
 const identifier = String.raw`(?:"(?:[^"]|"")+"|[a-z_][\w$]*)`;
 const relation = String.raw`(${identifier}(?:\s*\.\s*${identifier})?|\?)`;
 const declaration = new RegExp(

@@ -1,0 +1,110 @@
+"""Exercise controller recovery with disposable receipts and controlled Docker/HTTP replies."""
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+STAND = Path(__file__).resolve().parents[1] / "stand"
+
+
+class StandRecovery(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.root = self.home / "checkout"
+        self.root.mkdir()
+        self.git("init", "-q")
+        shutil.copy(STAND, self.root / "stand")
+        self.git("add", "stand")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "commit", "-qm", "synthetic")
+        self.revision = self.git("rev-parse", "HEAD")
+        project = "ap-synthetic"
+        self.directory = self.home / ".local/state/author-platform"
+        self.snapshot = self.directory / project / self.revision
+        self.snapshot.mkdir(parents=True)
+        (self.snapshot / "compose.yaml").touch()
+        (self.root / ".git/author-platform-worktree-id").write_text("synthetic")
+        self.state = dict(project=project, daemon="fixture", worktree=str(self.root),
+                          identity=[self.root.stat().st_dev, self.root.stat().st_ino, "synthetic"],
+                          password="fixture", owner="fixture", revision=self.revision,
+                          snapshot=str(self.snapshot), since="2026-01-01")
+        self.lease = self.directory / "full.json"
+        self.lease.write_text(json.dumps(self.state))
+        services = [dict(Service=name, Health="healthy") for name in
+                    ("api", "postgres", "telegram", "web", "worker")]
+        services.append(dict(Service="migrate", State="exited", ExitCode=0))
+        docker = self.home / "docker"
+        docker.write_text("#!/bin/sh\n" + """case "$*" in
+          info*) echo fixture ;;
+          *'ps --all --format json') echo 'SERVICES' ;;
+          *'port web 8080') echo '127.0.0.1:8080' ;;
+          'image inspect '*) exit 1 ;;
+          'ps -aq '*|'volume ls '*|'network ls '*|*'down --volumes'|*' down') ;;
+          *) exit 99 ;;
+        esac
+        """.replace("SERVICES", json.dumps(services)))
+        docker.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, {
+            "PATH": str(self.home) + os.pathsep + os.environ["PATH"],
+            "XDG_STATE_HOME": str(self.home / "old-xdg"),
+        }))
+        with patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=str(self.home))):
+            self.run_stand = runpy.run_path(str(self.root / "stand"))["run"]
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def test_malformed_http_is_unavailable_with_reason(self):
+        for body in (b'{"revision":[]}', b'{"revision":null}', b'[]', b'{'):
+            with self.subTest(body=body), patch.dict(
+                self.run_stand.__globals__, urlopen=lambda *a, **kw: io.BytesIO(body)
+            ):
+                status = self.run_stand("status")
+                self.assertEqual(status["health"], "unavailable")
+                self.assertTrue(status["reason"])
+
+    def test_stop_adopts_saved_owner_receipt_from_legacy_xdg(self):
+        legacy = Path(os.environ["XDG_STATE_HOME"]) / "author-platform"
+        legacy.mkdir(parents=True)
+        self.lease.unlink()
+        old_snapshot = legacy / self.state["project"] / self.revision
+        self.snapshot.parent.rename(old_snapshot.parent)
+        self.state["snapshot"] = str(old_snapshot)
+        name = self.state["project"] + ".json"
+        (legacy / name).write_text(json.dumps(self.state))
+        self.run_stand("stop")
+        self.assertEqual(json.loads((self.directory / name).read_text()), self.state)
+        self.assertFalse((legacy / name).exists())
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.home / "other-xdg")):
+            self.run_stand("clean")
+        self.assertFalse(old_snapshot.parent.exists())
+
+    def test_legacy_receipt_without_identity_preserves_data(self):
+        del self.state["identity"]
+        self.lease.write_text(json.dumps(self.state))
+        for action in ("clean", "up"):
+            with self.assertRaisesRegex(SystemExit, "идентификатор"):
+                self.run_stand(action)
+        self.assertTrue(self.snapshot.exists())
+        self.assertTrue(self.lease.exists())
+        parked = self.directory / (self.state["project"] + ".json")
+        self.lease.rename(parked)
+        with self.assertRaisesRegex(SystemExit, "идентификатор"):
+            self.run_stand("up")
+        self.assertTrue(parked.exists())
+
+    def test_clean_resumes_after_snapshot_removal(self):
+        shutil.rmtree(self.snapshot.parent)
+        self.assertEqual(self.run_stand("clean")["health"], "stopped")
+        self.assertFalse(self.lease.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,12 +1,18 @@
 """Launch two disposable checkouts against the normal machine-wide controller."""
 import json
+import os
 import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import uuid
+
+def environment(root):
+    return dict(os.environ, XDG_STATE_HOME=str(root.parent / (root.name + "-xdg")))
 
 def command(root, *args, check=True):
-    return subprocess.run(args, cwd=root, capture_output=True, text=True, check=check)
+    return subprocess.run(args, cwd=root, env=environment(Path(root).resolve()),
+                          capture_output=True, text=True, check=check)
 
 def commit_fixture(root, file, content, description):
     (root / file).write_text(content)
@@ -26,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
     try:
         # Write potentially large Compose logs to files to avoid pipe backpressure.
         with (Path(scratch) / "first.log").open("w+") as first, (Path(scratch) / "second.log").open("w+") as second:
-            processes = [subprocess.Popen(["./stand", "up"], cwd=root, stdout=log, stderr=log)
+            processes = [subprocess.Popen(["./stand", "up"], cwd=root, env=environment(root), stdout=log, stderr=log)
                          for root, log in zip(roots, (first, second))]
             codes = [p.wait() for p in processes]
             if codes.count(0) != 1:
@@ -59,9 +65,14 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         assert command(owner, "./stand", "up", check=False).returncode != 0
         assert status(owner)["revision"] == before["revision"] and status(owner)["health"] == "ready"
         command(owner, "git", "reset", "--hard", before["revision"])
+        marker = "synthetic-" + uuid.uuid4().hex
+        psql = ["docker", "exec", before["project"] + "-postgres-1",
+                "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "platform", "-d", "platform", "-c"]
+        command(owner, *psql, f"INSERT INTO stand.samples VALUES (2, '{marker}')")
         command(owner, "./stand", "stop")
         restarted = json.loads(command(owner, "./stand", "up").stdout)
         assert restarted["project"] == before["project"]
+        assert command(owner, *psql, "SELECT title FROM stand.samples WHERE id = 2").stdout.strip() == marker
         command(owner, "python3", "tests/stand-smoke.py")
         command(owner, "./stand", "stop")
         # Cleaning a parked project must leave the current full stand untouched.
@@ -84,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         assert "division by zero" in logs.stderr
         command(foreign, "./stand", "clean")
         command(owner, "./stand", "clean")
-        print("PASS: one slot, repeat, foreign stop rejected, restart, failed migration")
+        print("PASS: one slot across XDG roots, repeat, foreign stop rejected, row survived restart, failed migration")
     finally:
         if "moved" in locals() and moved.exists() and not owner.exists():
             moved.rename(owner)
