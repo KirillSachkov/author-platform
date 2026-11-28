@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import {
+  materialCommand,
+  materialLimit,
+  materialPath,
+  type MaterialCommand,
+  type Usage,
+  type Draft,
+} from "../../../../packages/contracts/materials.js";
+import { readJson } from "../../../../packages/runtime/read-json.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import {
+  createDraft,
+  getDraft,
+  listDrafts,
+  changeDraft,
+} from "./adapters/database.js";
+import {
+  storeObject,
+  readObject,
+  objectExists,
+  imageType,
+} from "./adapters/objects.js";
+
+function error(status: number, error: string) {
+  return Response.json({ error }, { status });
+}
+const missing = () => error(404, "not_found");
+const route = (id: string) => "/author/materials/" + id;
+type CourseUsages = (materialId: string) => Promise<Usage[]>;
+function summary(row: Draft) {
+  return { id: row.id, title: row.title, route: route(row.id) };
+}
+
+async function run(command: MaterialCommand, courseUsages: CourseUsages) {
+  if (command.action === "create") {
+    const row = await createDraft(command.title);
+    return Response.json({ ...summary(row), draft: row });
+  }
+  if (command.action === "search") {
+    const query = command.query.toLocaleLowerCase();
+    const matches = (await listDrafts()).flatMap((row) => {
+      const fragments = row.blocks.flatMap((b, index) =>
+        query &&
+        [b.body.text, b.body.kind === "interactive" ? b.body.answer : ""].some(
+          (s) => s.toLocaleLowerCase().includes(query),
+        )
+          ? [
+              {
+                blockId: b.id,
+                before: row.blocks[index - 1]?.body.text ?? null,
+                text: b.body.text,
+                after: row.blocks[index + 1]?.body.text ?? null,
+              },
+            ]
+          : [],
+      );
+      return fragments.length || row.title.toLocaleLowerCase().includes(query)
+        ? [{ ...summary(row), fragments }]
+        : [];
+    });
+    return Response.json({ matches });
+  }
+  const { materialId } = command;
+  if (command.action === "read") {
+    const row = await getDraft(materialId);
+    if (!row) return missing();
+    const usages = (await listDrafts()).flatMap((source) =>
+      source.blocks
+        .filter(
+          (b) => b.body.kind === "reference" && b.body.target === materialId,
+        )
+        .map((b) => ({
+          title: source.title,
+          route: route(source.id) + "#" + b.id,
+        })),
+    );
+    return Response.json({
+      draft: row,
+      route: route(row.id),
+      usages: [...usages, ...(await courseUsages(materialId))],
+    });
+  }
+  if (command.action === "upload") {
+    if (!(await getDraft(materialId))) return missing();
+    const data = Buffer.from(command.data, "base64");
+    if (imageType(data) !== command.mime) return error(400, "invalid_image");
+    return Response.json({ assetId: await storeObject(materialId, data) });
+  }
+  const body = command.body;
+  if (body.kind === "image" && !(await objectExists(materialId, body.assetId)))
+    return missing();
+  if (body.kind === "reference" && !(await getDraft(body.target)))
+    return missing();
+  const { row, status } = await changeDraft(materialId, (draft) => {
+    if (command.action === "append") {
+      draft.blocks.push({
+        id: randomUUID(),
+        version: 1,
+        body,
+        alternatives: [],
+      });
+      return 200;
+    }
+    const current = draft.blocks.find((block) => block.id === command.blockId);
+    if (!current) return 404;
+    if (current.version !== command.version) {
+      current.alternatives.push(body);
+      current.version++;
+      return 409;
+    }
+    current.body = body;
+    current.version++;
+    current.alternatives = [];
+    return 200;
+  });
+  if (status === 404) return missing();
+  return Response.json(
+    { draft: row, ...(status === 409 ? { error: "block_conflict" } : {}) },
+    { status },
+  );
+}
+export async function handleMaterials(
+  request: Request,
+  courseUsages: CourseUsages = () => Promise.resolve([]),
+) {
+  const auth = await authorizeAuthor(request.headers);
+  if (auth instanceof Response) return auth;
+  const path = new URL(request.url).pathname;
+  if (request.method === "POST" && path === materialPath) {
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return error(415, "json_required");
+    const command = materialCommand.safeParse(
+      await readJson(request, materialLimit),
+    );
+    return command.success
+      ? run(command.data, courseUsages)
+      : error(400, "invalid_command");
+  }
+  const parts = path.slice(materialPath.length + 1).split("/");
+  const [material, asset] = parts;
+  if (
+    request.method !== "GET" ||
+    parts.length !== 3 ||
+    asset !== "assets" ||
+    !z.uuid().safeParse(material).success
+  )
+    return missing();
+  const key = z.uuid().safeParse(parts[2]);
+  if (!material || !key.success) return missing();
+  const row = await getDraft(material);
+  if (
+    !row?.blocks.some((b) =>
+      [b.body, ...b.alternatives].some(
+        (body) => body.kind === "image" && body.assetId === key.data,
+      ),
+    )
+  )
+    return missing();
+  const bytes = await readObject(material, key.data);
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "content-type": imageType(bytes) ?? "application/octet-stream",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}

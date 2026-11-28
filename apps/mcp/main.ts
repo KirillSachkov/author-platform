@@ -1,8 +1,9 @@
+import { materialCommand } from "../../packages/contracts/materials.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand } from "./stand.js";
+import { readFromStand, draftFromStand } from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -41,6 +42,31 @@ try {
         annotations: { readOnlyHint: true },
       },
       context,
+    );
+    server.registerTool(
+      "material_draft",
+      {
+        description:
+          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+        inputSchema: z.strictObject({ command: materialCommand }),
+      },
+      async ({ command }) => {
+        try {
+          const { project, token } = readConnection();
+          const { status, view } = await draftFromStand(
+            project,
+            token,
+            command,
+          );
+          return {
+            isError: status !== 200,
+            content: [{ type: "text" as const, text: JSON.stringify(view) }],
+            structuredContent: view,
+          };
+        } catch {
+          return failure("Проверь подключение и доступность стенда.");
+        }
+      },
     );
     await server.connect(new StdioServerTransport());
   } else if (

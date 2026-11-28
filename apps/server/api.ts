@@ -1,3 +1,4 @@
+import { handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
 import { getStandSample } from "./modules/stand/index.js";
 
@@ -5,22 +6,27 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const materials = toNodeHandler((request: Request) => handleMaterials(request));
 const delegation = toNodeHandler(handleDelegation);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   const delegated = req.url?.startsWith("/api/v1/delegation/");
+  const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   if (
+    material ||
     delegated ||
     /^\/api\/v1\/(?:auth\/|account(?:$|\/contact\/)|author$)/u.test(
       req.url ?? "",
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (delegated ? delegation : identity)(req, res).catch(() => {
-      res
-        .writeHead(503, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ error: "unavailable" }));
-    });
+    (material ? materials : delegated ? delegation : identity)(req, res).catch(
+      () => {
+        res
+          .writeHead(503, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ error: "unavailable" }));
+      },
+    );
     return;
   }
   if (

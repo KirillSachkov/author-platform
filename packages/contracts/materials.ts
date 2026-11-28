@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+export const materialPath = "/api/v1/materials";
+export const materialLimit = 3 * 1024 * 1024;
+const id = z.uuid();
+const text = z.string().trim().min(1).max(16000);
+export const blockBody = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("text"),
+    text,
+    style: z.enum(["paragraph", "heading", "quote"]),
+  }),
+  z.strictObject({ kind: z.literal("diagram"), text }),
+  z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
+  z.strictObject({ kind: z.literal("image"), text, assetId: id }),
+  z.strictObject({ kind: z.literal("reference"), text, target: id }),
+]);
+export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create"), title: text.max(200) }),
+  z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),
+  z.strictObject({ action: z.literal("read"), materialId: id }),
+  z.strictObject({
+    action: z.literal("append"),
+    materialId: id,
+    body: blockBody,
+  }),
+  z.strictObject({
+    action: z.literal("edit"),
+    materialId: id,
+    blockId: id,
+    version: z.int().positive(),
+    body: blockBody,
+  }),
+  z.strictObject({
+    action: z.literal("upload"),
+    materialId: id,
+    mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    data: z.base64().min(4).max(2800000),
+  }),
+]);
+export const block = z.strictObject({
+  id,
+  version: z.int().positive(),
+  body: blockBody,
+  alternatives: z.array(blockBody),
+});
+export const draft = z.strictObject({
+  id,
+  title: text,
+  blocks: z.array(block),
+});
+export type Draft = z.infer<typeof draft>;
+export type MaterialCommand = z.infer<typeof materialCommand>;
+export type BlockBody = z.infer<typeof blockBody>;
+export interface Usage {
+  title: string;
+  route: string;
+}

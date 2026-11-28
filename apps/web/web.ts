@@ -1,3 +1,4 @@
+import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
@@ -21,6 +22,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/materials.js": "./materials-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/contact-result.js":
@@ -31,6 +33,14 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (isMaterialRoute(req)) {
+    serveMaterials(req, res).catch(() =>
+      res
+        .writeHead(503, { "Cache-Control": "no-store" })
+        .end("Материалы временно недоступны"),
+    );
+    return;
+  }
   if (
     verificationEnabled &&
     req.method === "GET" &&
