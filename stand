@@ -321,12 +321,17 @@ def operate(action, light, lock, owner, revision):
         raise
     save(lease, state)
     save(record_path, state)
-    compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
-    compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
-    status = describe(state)
-    if status["health"] != "ready" or status["revision"] != revision:
-        raise SystemExit("Стенд не готов")
-    return status
+    try:
+        compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
+        status = describe(state)
+        if status["health"] != "ready" or status["revision"] != revision:
+            raise SystemExit("Стенд не готов")
+        return status
+    except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
+        if light and new_project:
+            operate("clean", True, lock, owner, revision)
+        raise
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

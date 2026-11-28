@@ -111,6 +111,18 @@ class StandRecovery(unittest.TestCase):
         self.assertEqual(list(self.directory.glob("lp-*")), [])
         self.assertTrue(self.snapshot.is_dir())
 
+    def test_failed_initial_light_build_cleans_only_the_new_project(self):
+        docker = self.home / "docker"
+        docker.write_text(docker.read_text().replace("info*)",
+            "*'config --quiet') ;;\n          *'build api') exit 23 ;;\n          info*)"))
+        with patch.dict(self.run_stand.__globals__, available_mib=lambda: 8192):
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                self.run_stand("up", light=True)
+        self.assertEqual(failure.exception.returncode, 23)
+        self.assertFalse((self.directory / "light.json").exists())
+        self.assertEqual(list(self.directory.glob("lp-*")), [])
+        self.assertTrue(self.snapshot.is_dir())
+
     def test_light_slot_is_independent_of_full_stand(self):
         self.assertEqual(self.run_stand("status", light=True)["health"], "stopped")
         self.run_stand("clean", light=True)
