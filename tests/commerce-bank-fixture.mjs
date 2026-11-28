@@ -94,6 +94,11 @@ createServer(async (req, res) => {
       const type=b.DATA.OperationInitiatorType;
       initiators.set(reference,type);
       if(type!=="0")observe(id,{action:"init",type,amount});
+      if(type==="R" && amount===41037){
+        fact.Status="REJECTED";
+        const sibling={...fact,PaymentId:String(++counters.tbank)};
+        payments.set(sibling.PaymentId,sibling);res.writeHead(503).end();return;
+      }
       if(type==="R" && [41003,41021].includes(amount)){res.writeHead(503).end();return;}
       if(type==="R" && amount===41005)while(!existsSync("/tmp/release-"+id) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,30));
     }
@@ -111,6 +116,7 @@ createServer(async (req, res) => {
     const fact=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
     if(!fact || initiators.get(b.PaymentId)!=="R" || initiators.get(String(b.RebillId))!=="1"){res.writeHead(400).end();return;}
     observe(fact.OrderId,{action:"charge",binding:String(b.RebillId),amount:fact.Amount});
+    if(fact.Amount===41039){reply(fact);return;}
     if(fact.Amount===41030){fact.Status="REFUNDED";reply(fact);return;}
     if(fact.Amount===41032){
       const sibling={...fact,PaymentId:String(++counters.tbank),Status:"CONFIRMED"};
@@ -146,9 +152,9 @@ createServer(async (req, res) => {
         (matched?.Amount===41022 && payments.get(matched.OrderId)===matched && !existsSync("/tmp/binding-"+matched.OrderId))) {
       res.writeHead(503).end();return;
     }
-    if(matched?.Amount===41012 && initiators.get(matched.PaymentId)==="R"){
+    if(matched && [41012,41035].includes(matched.Amount) && initiators.get(matched.PaymentId)==="R"){
       if(existsSync("/tmp/expire-"+matched.OrderId)) matched.Status="DEADLINE_EXPIRED";
-      observe(matched.OrderId,{action:"state",status:matched.Status});
+      if(matched.Amount===41012)observe(matched.OrderId,{action:"state",status:matched.Status});
     }
     if(matched && payments.get(matched.OrderId)===matched && existsSync("/tmp/binding-"+matched.OrderId)){
       const fields={...matched,Status:"CONFIRMED",RebillId:matched.PaymentId};

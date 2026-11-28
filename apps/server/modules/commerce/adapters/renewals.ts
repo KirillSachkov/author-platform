@@ -60,12 +60,45 @@ export async function reserveRenewal(terminal: string) {
       )
     ).rows[0];
     if (!s) return;
-    const resumed = await c.query(
-      `UPDATE commerce_club_renewals r SET stage='created',prepare_after='-infinity'
-      FROM commerce_club_consents s WHERE r.parent_attempt=$1 AND s.parent_attempt=r.parent_attempt AND r.due=s.next_due AND r.stage='deferred'`,
-      [s.parent_attempt],
-    );
-    if (resumed.rowCount) return;
+    // Re-read under the consent lock: the candidate SELECT can have taken
+    // its snapshot immediately before a competing worker committed.
+    const existing = (
+      await c.query<{
+        attempt_id: string;
+        stage: string;
+        status: string;
+        recheck_order: boolean;
+      }>(
+        `SELECT r.attempt_id,r.stage,a.status,a.recheck_order FROM commerce_club_renewals r
+       JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_club_consents s USING(parent_attempt)
+       WHERE r.parent_attempt=$1 AND (r.due=s.next_due OR r.stage NOT IN ('closed','deferred'))
+       ORDER BY (r.stage NOT IN ('closed','deferred')) DESC LIMIT 1 FOR UPDATE OF r,a`,
+        [s.parent_attempt],
+      )
+    ).rows[0];
+    if (existing) {
+      if (existing.stage !== "deferred") return;
+      if (existing.status === "failed" && !existing.recheck_order) {
+        await c.query(
+          "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
+          [existing.attempt_id],
+        );
+        await c.query(
+          "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=$1",
+          [s.parent_attempt],
+        );
+      } else {
+        await c.query(
+          "UPDATE commerce_club_renewals SET stage='created',prepare_after='-infinity' WHERE attempt_id=$1",
+          [existing.attempt_id],
+        );
+        await c.query(
+          "UPDATE commerce_attempts SET recheck_order=true WHERE id=$1 AND external_id IS NOT NULL",
+          [existing.attempt_id],
+        );
+      }
+      return;
+    }
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
@@ -94,7 +127,7 @@ export async function prepareRenewal(terminal: string) {
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
        JOIN commerce_orders o ON o.id=a.order_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
-         AND r.stage IN ('created','initializing') AND a.external_id IS NULL
+         AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`,
         [terminal],
       )

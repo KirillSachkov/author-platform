@@ -323,25 +323,47 @@ try:
     checks["independent_queue_progress"]=True
 
     # Return to the same due instant after a late purchase and its approved refund.
-    buyer,old,old_ref,_=parent(41034,settle=False)
-    call("subscription/cancel",buyer,dict(id=old))
-    _,current,_,current_order=parent(41035,buyer)
-    output("docker","stop","--time","1",status["project"]+"-worker-1")
-    sql("""UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o';
-        UPDATE access_purchase_rights r SET expires_at=p.paid_at+interval '1 month'
-        FROM access_club_periods p WHERE p.purchase_id=r.purchase_id AND r.purchase_id=:'o';
-        UPDATE commerce_club_consents SET next_due=(SELECT expires_at FROM access_purchase_rights
-        WHERE purchase_id=:'o' AND kind='club') WHERE parent_attempt=:'a'""",o=current_order,a=current)
-    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
-    deferred=child(current)
-    notify(old,old_ref,41034,"CONFIRMED",RebillId=old_ref)
-    worker_pass(2)
-    assert not charged(deferred)
-    expect(200,"support",dict(action="refund",connection="tbank",external_id=old_ref),author)
-    worker_pass(2)
-    assert child(current)==deferred and sum(e["action"]=="charge" for e in log(deferred))==1
-    output("docker","start",status["project"]+"-worker-1")
+    for expire in (False,True):
+        buyer,old,old_ref,_=parent(41034,settle=False)
+        call("subscription/cancel",buyer,dict(id=old))
+        _,current,_,current_order=parent(41035,buyer)
+        output("docker","stop","--time","1",status["project"]+"-worker-1")
+        sql("""UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o';
+            UPDATE access_purchase_rights r SET expires_at=p.paid_at+interval '1 month'
+            FROM access_club_periods p WHERE p.purchase_id=r.purchase_id AND r.purchase_id=:'o';
+            UPDATE commerce_club_consents SET next_due=(SELECT expires_at FROM access_purchase_rights
+            WHERE purchase_id=:'o' AND kind='club') WHERE parent_attempt=:'a'""",o=current_order,a=current)
+        isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+        deferred=child(current)
+        notify(old,old_ref,41034,"CONFIRMED",RebillId=old_ref)
+        if expire:
+            output(*exec_api,"touch","/tmp/expire-"+deferred)
+            sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=deferred)
+            output("docker","start",status["project"]+"-worker-1")
+            wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=deferred)=="failed")
+            assert call("subscription",buyer)["state"]=="active" and not charged(deferred)
+            output("docker","stop","--time","1",status["project"]+"-worker-1")
+        worker_pass(2)
+        assert not charged(deferred)
+        expect(200,"support",dict(action="refund",connection="tbank",external_id=old_ref),author)
+        worker_pass(2)
+        assert child(current)==deferred
+        if expire:
+            assert call("subscription",buyer)["state"]=="declined" and not charged(deferred)
+        else:
+            assert sum(e["action"]=="charge" for e in log(deferred))==1
+        output("docker","start",status["project"]+"-worker-1")
     checks["refund_restores_reserved_date"]=True
+
+    buyer,attempt,_,_=parent(41037)
+    due(attempt)
+    rejected=wait(lambda:child(attempt))
+    wait(lambda:call("subscription",buyer)["state"]=="declined",timeout=50)
+    assert sql("SELECT status='failed' AND external_id IS NULL AND cardinality(discovered)=2 FROM commerce_attempts WHERE id=:'a'",a=rejected)=="t"
+    assert not charged(rejected)
+    wait(lambda:received(buyer,"Банк отклонил оплату клуба","оплати новый период вручную"))
+    parent(41038,buyer)
+    checks["all_discovered_declined_without_primary"]=True
 
     buyer,conflict,_,_=parent(41036)
     output("docker","stop","--time","1",status["project"]+"-worker-1")
@@ -353,11 +375,34 @@ try:
         SELECT 'tbank',:'ref',s.parent_attempt,s.amount FROM commerce_club_consents s WHERE s.parent_attempt=:'a'""",ref=foreign,a=old)
     output(*exec_api,"sh","-c",'echo "$1" > "/tmp/collision-$2"',"_",foreign,conflicting)
     worker_pass(2)
-    assert sql("SELECT external_id IS NULL FROM commerce_attempts WHERE id=:'a'",a=conflicting)=="t"
+    assert log(conflicting)==[dict(action="init",type="R",amount=41036)]
+    assert sql("SELECT external_id IS NULL AND discovered=ARRAY[:'ref'] FROM commerce_attempts WHERE id=:'a'",a=conflicting,ref=foreign)=="t"
     assert not charged(conflicting)
     call("subscription/cancel",buyer,dict(id=conflict))
     output("docker","start",status["project"]+"-worker-1")
     checks["init_reference_owned_by_another_payment"]=True
+
+    # Approved parent refund on either side of the dispatch marker.
+    for already_sent in (False,True):
+        buyer,parent_refund,parent_payment,parent_order=parent(41039)
+        output("docker","stop","--time","1",status["project"]+"-worker-1")
+        due(parent_refund)
+        isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+        interrupted=child(parent_refund)
+        if already_sent:
+            worker_pass()
+            assert sum(e["action"]=="charge" for e in log(interrupted))==1
+        expect(200,"support",dict(action="refund",connection="tbank",external_id=parent_payment),author)
+        worker_pass(2)
+        assert call("subscription",buyer)["state"]=="refunded"
+        assert call("subscription",buyer)["reconciling"]==already_sent
+        output("docker","start",status["project"]+"-worker-1")
+        if already_sent:
+            confirm_late(interrupted)
+            wait(lambda:not call("subscription",buyer)["reconciling"])
+            assert sql("SELECT count(*) FROM access_purchase_rights r JOIN commerce_attempts a ON a.order_id=r.purchase_id WHERE a.id=:'a' AND r.kind='club' AND r.revoked_at IS NULL",a=interrupted)=="1"
+        assert sum(e["action"]=="charge" for e in log(interrupted))==int(already_sent)
+    checks["parent_refund_before_and_after_charge"]=True
 
     # A refund can be the first terminal observation of the dispatched renewal.
     buyer,original,_,_=parent(41030)

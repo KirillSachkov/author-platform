@@ -334,9 +334,12 @@ export async function recordReconciliation(
       attempt.order_id,
     ]);
     const checked = states.map((s) => s.external);
-    const observed = await c.query<{ discovered: string[] }>(
+    const observed = await c.query<{
+      discovered: string[];
+      external_id: string | null;
+    }>(
       `UPDATE commerce_attempts SET discovered=ARRAY(
-      SELECT DISTINCT unnest(discovered || $2::text[])) WHERE id=$1 RETURNING discovered`,
+      SELECT DISTINCT unnest(discovered || $2::text[])) WHERE id=$1 RETURNING discovered,external_id`,
       [attempt.id, [...checked, ...unavailable]],
     );
     retry ||=
@@ -379,14 +382,19 @@ export async function recordReconciliation(
     }
 
     if (attempt.method === "card-renewal" && !retry && !open) {
-      const original =
-        states.find((s) => s.external === attempt.external_id) ??
-        (!attempt.external_id && states.length === 1 ? states[0] : undefined);
-      if (original) {
-        const outcome = paid ? "paid" : original.status;
+      const primary = observed.rows[0]?.external_id;
+      const original = states.find((state) => state.external === primary);
+      if (states.length && (!primary || original)) {
+        const outcome = paid
+          ? "paid"
+          : (original?.status ??
+            (states.some((s) => s.status === "refunded")
+              ? "refunded"
+              : "failed"));
         const closed = await c.query<{ parent_attempt: string }>(
-          "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1 AND stage IN ('charging','initializing','created','deferred') RETURNING parent_attempt",
-          [attempt.id],
+          `UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1
+            AND (stage IN ('charging','initializing','created') OR (stage='deferred' AND $2='paid')) RETURNING parent_attempt`,
+          [attempt.id, outcome],
         );
         if (
           closed.rows[0] &&

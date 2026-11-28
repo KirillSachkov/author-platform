@@ -109,7 +109,29 @@ def check_historical_starts(previous_043):
             evidence=query(repair,"-v","extract=true")
             assert len(json.loads(evidence))==1
             upgrade(lambda p:p.name.startswith("043-"))
+        if previous_043:
+            upgrade(lambda p:not p.name.startswith("050-"))
+            # Legacy rows are identical except for the transaction that closed
+            # one unsent Init while moving the term for another purchase.
+            query("""INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+              SELECT gen_random_uuid(),'migration','upgrade@example.test',gen_random_uuid(),title,100,'RUB','[]'
+              FROM unnest(ARRAY['parent','unsent','ambiguous','term']) title;
+              INSERT INTO commerce_attempts(order_id,connection,method,external_id,status)
+              SELECT id,'tbank',CASE WHEN title='parent' THEN 'card-parent' ELSE 'card-renewal' END,title,'pending'
+              FROM commerce_orders WHERE title<>'term';
+              INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
+              SELECT id,'migration','original',100,current_date,'active',now() FROM commerce_attempts WHERE external_id='parent';
+              INSERT INTO commerce_club_renewals(parent_attempt,due,attempt_id,stage)
+              SELECT s.parent_attempt,s.next_due+CASE a.external_id WHEN 'unsent' THEN interval '1 month' ELSE interval '2 months' END,
+                a.id,'closed' FROM commerce_club_consents s CROSS JOIN commerce_attempts a WHERE a.method='card-renewal';
+              BEGIN;
+              INSERT INTO commerce_purchases(order_id) SELECT id FROM commerce_orders WHERE title='term';
+              UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id IN (SELECT id FROM commerce_attempts WHERE external_id='unsent');
+              COMMIT;""")
         upgrade(lambda p:True)
+        if previous_043:
+            assert query("""SELECT external_id||'='||stage FROM commerce_club_renewals r JOIN commerce_attempts a
+              ON a.id=r.attempt_id ORDER BY external_id""").splitlines()==["ambiguous=closed","unsent=deferred"]
         expected=["direct","expired","later-purchase"]
         if previous_043:
             assert query("SELECT activity.course_started_before('repeat',:'course','2026-03-01')")=="f"
