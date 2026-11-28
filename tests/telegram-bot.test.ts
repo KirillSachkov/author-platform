@@ -50,3 +50,20 @@ await test("callbacks accept only an explicit decision by the same private sende
     null,
   );
 });
+
+await test("the private chat identifies the contact change being confirmed", async () => {
+  const { botReply } = await import("../packages/contracts/telegram.js");
+  const { delivery } = await import("../apps/telegram/delivery.js");
+  for (const [purpose, expected] of [
+    ["change-current", "смену почты"],
+    ["change-next", "замену Telegram"],
+  ] as const) {
+    const reply = botReply.parse({
+      kind: "prompt",
+      purpose,
+      attemptId: "533493d4-9708-4cf8-8026-080b395010ba",
+    });
+    const { body } = delivery("123", reply);
+    assert.ok(typeof body === "string" && body.includes(expected));
+  }
+});

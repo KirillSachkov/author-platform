@@ -54,3 +54,7 @@ export async function deliverCode({
     text: `Код входа: ${otp}. Срок действия — ${codeLifetimeMinutes} мин.`,
   });
 }
+
+export function sendContactMail(email: string, subject: string, text: string) {
+  return mail.transport.sendMail({ from: mail.from, to: email, subject, text });
+}

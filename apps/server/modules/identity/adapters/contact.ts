@@ -1,0 +1,361 @@
+import { createHash, createHmac, randomInt, randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+import {
+  contactBegin,
+  contactId,
+  contactProof,
+  type ContactBegin,
+} from "../../../../../packages/contracts/contact.js";
+import { database, withDeliveryReservation } from "./database.js";
+import { sendContactMail } from "./mail.js";
+import { beginTelegram, botIdentity } from "./telegram.js";
+
+type Stage = "current" | "next" | "done" | "conflict" | "cancelled";
+interface Change {
+  id: string;
+  account_id: string;
+  bot: string;
+  kind: ContactBegin["kind"];
+  current_method: ContactBegin["current"];
+  old_email: string;
+  old_telegram: string | null;
+  new_email: string | null;
+  initial_version: number;
+  stage: Stage;
+  otp_hash: string | null;
+  telegram_attempt: string | null;
+  expired: boolean;
+}
+function error(status: number, error: string) {
+  return Response.json({ error }, { status });
+}
+function view(
+  id: string,
+  state: Stage,
+  details?: { botUrl: string; confirmationCode: string },
+) {
+  return Response.json({ id, state, ...details });
+}
+async function transaction<T>(operation: (db: PoolClient) => Promise<T>) {
+  const db = await database.connect();
+  try {
+    await db.query("BEGIN");
+    const result = await operation(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (err) {
+    await db.query("ROLLBACK");
+    throw err;
+  } finally {
+    db.release();
+  }
+}
+function hashCode(id: string, stage: Stage, code: string) {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error("Missing identity secret");
+  return createHmac("sha256", secret)
+    .update([id, stage, code].join("/"))
+    .digest("hex");
+}
+async function challenge(
+  db: PoolClient,
+  row: Change,
+  stage: "current" | "next",
+) {
+  const method = stage === "current" ? row.current_method : row.kind;
+  let attempt: string | null = null,
+    hash: string | null = null;
+  let details: { botUrl: string; confirmationCode: string } | undefined;
+  if (method === "telegram") {
+    const proof = await beginTelegram(
+      stage === "current" ? "change-current" : "change-next",
+      row.account_id,
+      undefined,
+      db,
+    );
+    attempt = proof.attemptId;
+    details = {
+      botUrl: proof.botUrl,
+      confirmationCode: proof.confirmationCode,
+    };
+  } else {
+    const address = stage === "current" ? row.old_email : row.new_email;
+    if (!address) throw new Error("Missing confirmation address");
+    const otp = String(randomInt(1000000)).padStart(6, "0");
+    hash = hashCode(row.id, stage, otp);
+    const result = await withDeliveryReservation(
+      createHash("sha256")
+        .update("contact/" + address)
+        .digest("hex"),
+      async () => {
+        const purpose =
+          stage === "next"
+            ? "Подтверждение новой почты"
+            : {
+                email: "Смена почты",
+                telegram: "Замена Telegram",
+                unlink: "Отвязка Telegram",
+              }[row.kind];
+        await sendContactMail(
+          address,
+          purpose,
+          purpose +
+            ". Код подтверждения: " +
+            otp +
+            ". Срок действия — пять минут.",
+        );
+      },
+    );
+    if (result !== "delivered")
+      return result === "limited"
+        ? error(429, "rate_limited")
+        : error(503, "delivery_failed");
+  }
+  await db.query(
+    "UPDATE identity.contact_change SET stage=$2, otp_hash=$3, telegram_attempt=$4, failures=0,expires=now()+interval '5 minutes' WHERE id=$1",
+    [row.id, stage, hash, attempt],
+  );
+  return view(row.id, stage, details);
+}
+
+async function begin(db: PoolClient, accountId: string, input: ContactBegin) {
+  await db.query(
+    "DELETE FROM identity.contact_change WHERE expires < now()-interval '1 day'",
+  );
+  const {
+    rows: [row],
+  } = await db.query<Change>(
+    `
+    INSERT INTO identity.contact_change(id,account_id,bot,kind,current_method,old_email,old_telegram,new_email,initial_version)
+    SELECT $1,u.id,$3,$4,$5,u.email,t.telegram_id,$6,u.contact_version FROM identity."user" u
+    LEFT JOIN identity.telegram_link t ON t.account_id=u.id AND t.bot=$3
+    WHERE u.id=$2 AND u."emailVerified" RETURNING *`,
+    [
+      randomUUID(),
+      accountId,
+      botIdentity(),
+      input.kind,
+      input.current,
+      input.kind === "email" ? input.email : null,
+    ],
+  );
+  if (!row) return error(401, "sign_in_required");
+  if (
+    (!row.old_telegram &&
+      (input.current === "telegram" || input.kind !== "email")) ||
+    row.new_email === row.old_email
+  ) {
+    await db.query("DELETE FROM identity.contact_change WHERE id=$1", [row.id]);
+    return error(409, "conflict");
+  }
+  const result = await challenge(db, row, "current");
+  if (!result.ok)
+    await db.query("DELETE FROM identity.contact_change WHERE id=$1", [row.id]);
+  return result;
+}
+async function terminal(
+  db: PoolClient,
+  row: Change,
+  state: "conflict" | "cancelled",
+) {
+  await db.query(
+    "UPDATE identity.contact_change SET stage=$2,otp_hash=NULL WHERE id=$1",
+    [row.id, state],
+  );
+  if (row.telegram_attempt)
+    await db.query(
+      "UPDATE identity.telegram_attempt SET state='cancelled' WHERE id=$1 AND state IN ('approved','pending')",
+      [row.telegram_attempt],
+    );
+  return state === "conflict" ? error(409, state) : view(row.id, state);
+}
+async function finish(
+  db: PoolClient,
+  row: Change,
+  nextTelegram: string | null,
+) {
+  const account = await db.query(
+    `SELECT 1 FROM identity."user" WHERE id=$1 AND email=$2 AND contact_version=$3 FOR UPDATE`,
+    [row.account_id, row.old_email, row.initial_version],
+  );
+  const link = await db.query<{ telegram_id: string }>(
+    "SELECT telegram_id FROM identity.telegram_link WHERE account_id=$1 AND bot=$2 FOR UPDATE",
+    [row.account_id, row.bot],
+  );
+  if (
+    !account.rowCount ||
+    (link.rows[0]?.telegram_id ?? null) !== row.old_telegram ||
+    (row.kind === "telegram" && nextTelegram === row.old_telegram)
+  )
+    return terminal(db, row, "conflict");
+  await db.query("SAVEPOINT apply_contact");
+  try {
+    if (row.kind === "email") {
+      await db.query(
+        'UPDATE identity."user" SET email=$2,"updatedAt"=now() WHERE id=$1',
+        [row.account_id, row.new_email],
+      );
+      await db.query(
+        "INSERT INTO identity.contact_notification(change_id,recipient) VALUES($1,$2)",
+        [row.id, row.old_email],
+      );
+    } else {
+      if (row.kind === "unlink")
+        await db.query(
+          "DELETE FROM identity.telegram_link WHERE account_id=$1 AND bot=$2",
+          [row.account_id, row.bot],
+        );
+      else
+        await db.query(
+          "UPDATE identity.telegram_link SET telegram_id=$3 WHERE account_id=$1 AND bot=$2",
+          [row.account_id, row.bot, nextTelegram],
+        );
+      await db.query(
+        "INSERT INTO identity.membership_reconciliation(change_id,account_id,bot,previous_telegram,next_telegram) VALUES($1,$2,$3,$4,$5)",
+        [row.id, row.account_id, row.bot, row.old_telegram, nextTelegram],
+      );
+    }
+  } catch (err) {
+    if (!(err instanceof Error && "code" in err && err.code === "23505"))
+      throw err;
+    await db.query("ROLLBACK TO SAVEPOINT apply_contact");
+    return terminal(db, row, "conflict");
+  }
+  await db.query(
+    'UPDATE identity."user" SET contact_version=contact_version+1 WHERE id=$1',
+    [row.account_id],
+  );
+  await db.query(
+    "UPDATE identity.telegram_attempt SET state='cancelled' WHERE account_id=$1 AND bot=$2 AND purpose IN ('link','login') AND state IN ('pending','approved')",
+    [row.account_id, row.bot],
+  );
+  await db.query(
+    "UPDATE identity.contact_change SET stage='done',otp_hash=NULL WHERE id=$1",
+    [row.id],
+  );
+  return view(row.id, "done");
+}
+async function advance(
+  db: PoolClient,
+  accountId: string,
+  action: string,
+  id: string,
+  code?: string,
+) {
+  const {
+    rows: [row],
+  } = await db.query<Change>(
+    "SELECT *,expires<=clock_timestamp() AS expired FROM identity.contact_change WHERE id=$1 AND account_id=$2 AND bot=$3 FOR UPDATE",
+    [id, accountId, botIdentity()],
+  );
+  if (!row) return error(403, "forbidden");
+  if (
+    row.stage === "done" ||
+    row.stage === "cancelled" ||
+    row.stage === "conflict"
+  )
+    return action === "status" ? view(id, row.stage) : error(409, row.stage);
+  if (row.expired) return error(409, "expired");
+  if (action === "cancel") return terminal(db, row, "cancelled");
+  let tg: string | null = null;
+  if (row.telegram_attempt) {
+    const {
+      rows: [attempt],
+    } = await db.query<{
+      state: string;
+      telegram_id: string | null;
+      expired: boolean;
+    }>(
+      "SELECT state,telegram_id,expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE id=$1 AND bot=$2 FOR UPDATE",
+      [row.telegram_attempt, row.bot],
+    );
+    if (!attempt || attempt.expired) return error(409, "expired");
+    if (attempt.state === "cancelled") return error(409, "cancelled");
+    if (action !== "status" && attempt.state !== "approved")
+      return error(409, "pending");
+    tg = attempt.telegram_id;
+  }
+  if (action === "status") return view(id, row.stage);
+  if (action !== row.stage) return error(409, "pending");
+  if (
+    !row.telegram_attempt &&
+    (!code || row.otp_hash !== hashCode(id, row.stage, code))
+  ) {
+    await db.query(
+      "UPDATE identity.contact_change SET failures=failures+1,stage=CASE WHEN failures>=2 THEN 'cancelled' ELSE stage END WHERE id=$1",
+      [id],
+    );
+    return error(400, "invalid_code");
+  }
+  if (
+    row.stage === "current" &&
+    row.current_method === "telegram" &&
+    tg !== row.old_telegram
+  )
+    return terminal(db, row, "conflict");
+  const result =
+    row.stage === "current" && row.kind !== "unlink"
+      ? await challenge(db, row, "next")
+      : await finish(db, row, tg);
+  if (result.ok && row.telegram_attempt)
+    await db.query(
+      "UPDATE identity.telegram_attempt SET state='consumed' WHERE id=$1",
+      [row.telegram_attempt],
+    );
+  return result;
+}
+export function contactRequest(
+  accountId: string,
+  action: string,
+  body: unknown,
+) {
+  if (action === "begin") {
+    const parsed = contactBegin.safeParse(body);
+    return parsed.success
+      ? transaction((db) => begin(db, accountId, parsed.data))
+      : error(400, "invalid_request");
+  }
+  if (action === "cancel" || action === "status") {
+    const parsed = contactId.safeParse(body);
+    return parsed.success
+      ? transaction((db) => advance(db, accountId, action, parsed.data.id))
+      : error(400, "invalid_request");
+  }
+  if (action !== "next" && action !== "current") return error(404, "not_found");
+  const parsed = contactProof.safeParse(body);
+  return parsed.success
+    ? transaction((db) =>
+        advance(db, accountId, action, parsed.data.id, parsed.data.code),
+      )
+    : error(400, "invalid_code");
+}
+
+// Keep SMTP delivery on the API process that owns the configured mail transport.
+// Each retry locks a single committed notification. SMTP acknowledgement is at-least-once.
+export function deliverContactNotification() {
+  return transaction(async (db) => {
+    const {
+      rows: [notice],
+    } = await db.query<{ change_id: string; recipient: string }>(
+      "SELECT * FROM identity.contact_notification WHERE retry_after<=now() ORDER BY retry_after LIMIT 1 FOR UPDATE SKIP LOCKED",
+    );
+    if (!notice) return;
+    try {
+      await sendContactMail(
+        notice.recipient,
+        "Почта кабинета изменена",
+        "Для входа в твой кабинет теперь используется новый подтверждённый адрес.",
+      );
+    } catch {
+      await db.query(
+        "UPDATE identity.contact_notification SET retry_after=now()+interval '1 minute' WHERE change_id=$1",
+        [notice.change_id],
+      );
+      return;
+    }
+    await db.query(
+      "DELETE FROM identity.contact_notification WHERE change_id=$1",
+      [notice.change_id],
+    );
+  });
+}

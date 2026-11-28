@@ -60,9 +60,13 @@ export function delivery(chat: string, reply: BotReply) {
       ? {
           chat_id: chat,
           text:
-            (reply.purpose === "login"
-              ? "Подтвердить вход в кабинет?"
-              : "Привязать этот Telegram к кабинету?") +
+            {
+              login: "Подтвердить вход в кабинет?",
+              link: "Привязать этот Telegram к кабинету?",
+              "change-current": "Подтвердить смену почты кабинета?",
+              "change-next":
+                "Подтвердить замену Telegram в кабинете этим аккаунтом?",
+            }[reply.purpose] +
             " Сверь номер запроса с исходной вкладкой: " +
             confirmationCode(reply.attemptId) +
             ". Твой Telegram ID: " +

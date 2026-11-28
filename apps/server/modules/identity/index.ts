@@ -1,4 +1,11 @@
 import {
+  contactRequest,
+  deliverContactNotification as sendPendingNotice,
+} from "./adapters/contact.js";
+export function deliverContactNotification() {
+  return sendPendingNotice();
+}
+import {
   beginTelegram,
   acknowledgeTelegram,
   browserTelegram,
@@ -65,6 +72,23 @@ function error(status: number, error: string) {
 }
 export async function handleIdentity(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  if (
+    request.method === "POST" &&
+    path.startsWith("/api/v1/account/contact/")
+  ) {
+    const account = await resolveAccount(request.headers);
+    if (!account || request.headers.has("authorization"))
+      return error(401, "sign_in_required");
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return error(415, "json_required");
+    return contactRequest(
+      account.accountId,
+      path.slice("/api/v1/account/contact/".length),
+      await readJson(request),
+    );
+  }
   if (request.method === "GET" && path === "/api/v1/author") {
     const decision = await requireAuthor(request.headers);
     return decision.ok

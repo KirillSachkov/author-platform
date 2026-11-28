@@ -18,7 +18,7 @@ const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 interface Attempt {
   id: string;
-  purpose: "link" | "login";
+  purpose: "link" | "login" | "change-current" | "change-next";
   account_id: string | null;
   state: "pending" | "approved" | "cancelled" | "conflict" | "consumed";
   telegram_id: string | null;
@@ -43,17 +43,18 @@ export async function linkedTelegram(accountId: string) {
   return result.rows[0]?.telegram_id;
 }
 export async function beginTelegram(
-  purpose: "link" | "login",
+  purpose: Attempt["purpose"],
   accountId: string | null,
   email?: string,
+  db: Pick<typeof database, "query"> = database,
 ) {
   const attemptId = randomUUID(),
     browserSecret = randomBytes(32).toString("base64url"),
     token = randomBytes(24).toString("base64url");
-  await database.query(
+  await db.query(
     "DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'",
   );
-  await database.query(
+  await db.query(
     `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash)
     VALUES($1,$2,COALESCE($3,(SELECT id FROM identity."user" WHERE email=$7 AND "emailVerified")),$4,$5,$6)`,
     [
@@ -108,7 +109,7 @@ async function decide(
     return decline;
   if (event.action === "start") {
     if (
-      row.purpose === "login" &&
+      (row.purpose === "login" || row.purpose === "change-current") &&
       !(await matchesLink(db, row.account_id, event.telegramId))
     )
       return decline;
@@ -191,7 +192,11 @@ export async function browserTelegram(
       [id, digest(secret), botIdentity()],
     );
     const row = result.rows[0];
-    if (!row || (row.purpose === "link" && row.account_id !== accountId))
+    if (
+      !row ||
+      row.purpose.startsWith("change-") ||
+      (row.purpose === "link" && row.account_id !== accountId)
+    )
       return Response.json({ error: "invalid_attempt" }, { status: 403 });
     const state =
       row.expired && ["pending", "approved"].includes(row.state)

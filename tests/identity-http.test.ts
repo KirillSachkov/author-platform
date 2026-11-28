@@ -48,3 +48,16 @@ await test("linking Telegram requires a verified cabinet", async () => {
   );
   assert.equal(response.status, 401);
 });
+
+await test("a guest or delegated credential cannot begin a personal contact change", async () => {
+  for (const authorization of ["", "Bearer synthetic-delegation"]) {
+    const response = await handleIdentity(
+      new Request("http://localhost/api/v1/account/contact/begin", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization },
+        body: JSON.stringify({ kind: "unlink", current: "email" }),
+      }),
+    );
+    assert.equal(response.status, 401);
+  }
+});

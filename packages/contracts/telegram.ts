@@ -47,7 +47,7 @@ export const botReply = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("material") }),
   z.strictObject({
     kind: z.literal("prompt"),
-    purpose: z.enum(["login", "link"]),
+    purpose: z.enum(["login", "link", "change-current", "change-next"]),
     attemptId: z.uuid(),
   }),
   z.strictObject({ kind: z.literal("message"), text: z.string() }),
