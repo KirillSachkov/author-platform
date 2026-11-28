@@ -64,6 +64,12 @@ class StandRecovery(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
+    def test_saved_release_options_must_be_boolean(self):
+        for field in ("release", "transferred"):
+            self.lease.write_text(json.dumps(dict(self.state, **{field: "false"})))
+            with self.assertRaisesRegex(SystemExit, "Некорректная квитанция"):
+                self.run_stand("status")
+
     def test_mailpit_required_by_snapshot_must_be_healthy(self):
         (self.snapshot / "compose.yaml").write_text("services:\n  mailpit:\n    image: mailpit\n")
         with patch.dict(self.run_stand.__globals__, urlopen=lambda *a, **kw:
