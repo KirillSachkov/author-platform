@@ -28,7 +28,11 @@ async function save(body: object) {
     body: JSON.stringify(body),
     keepalive: true,
   });
-  if (!result.ok) throw new Error("progress_unavailable");
+  if (!result.ok)
+    throw new Error(
+      result.status === 409 ? "visit_changed" : "progress_unavailable",
+    );
+  return result;
 }
 const completion =
   document.querySelector<HTMLButtonElement>("[data-completed]");
@@ -83,7 +87,7 @@ function readSession(value: unknown) {
   }
   return { embed, seconds, recording: value.recording, token };
 }
-async function mount(section: HTMLElement) {
+async function mount(section: HTMLElement, visitId: string | null) {
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
   const block = section.dataset.block;
@@ -127,7 +131,7 @@ async function mount(section: HTMLElement) {
       session.seconds > 0
         ? "Сохранённая позиция: " + session.seconds.toFixed(1) + " с"
         : "";
-    if (!completion) return;
+    if (!visitId) return;
     let latest = session.seconds;
     let sent = session.seconds;
     let playing = false;
@@ -140,11 +144,14 @@ async function mount(section: HTMLElement) {
       const seconds = latest;
       pending = false;
       try {
-        await save({ block, recording: session.recording, seconds });
+        await save({ block, recording: session.recording, seconds, visitId });
         sent = seconds;
         status.textContent = "Позиция сохранена: " + seconds.toFixed(1) + " с";
-      } catch {
-        status.textContent = "Не удалось сохранить позицию.";
+      } catch (error) {
+        status.textContent =
+          error instanceof Error && error.message === "visit_changed"
+            ? "Урок открыт заново. Обнови страницу, чтобы сохранять позицию здесь."
+            : "Не удалось сохранить позицию.";
       } finally {
         saving = false;
         if (pending) await flush();
@@ -164,13 +171,26 @@ async function mount(section: HTMLElement) {
       latest = currentTime;
       if (Math.abs(latest - sent) >= 4) checkpoint();
     });
+    let sample = 0;
+    function readPosition(ended = false) {
+      const order = ++sample;
+      (ended ? player.getDuration() : player.getCurrentTime())
+        .then((seconds) => {
+          if (order !== sample || !Number.isFinite(seconds) || seconds < 0)
+            return;
+          latest = seconds;
+          checkpoint();
+        })
+        .catch(checkpoint);
+    }
+    player.on(player.Events.Seeked, () => readPosition());
     player.on(player.Events.Pause, () => {
-      if (playing) checkpoint();
       playing = false;
+      readPosition();
     });
     player.on(player.Events.Ended, () => {
       playing = false;
-      checkpoint();
+      readPosition(true);
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && playing) checkpoint();
@@ -183,9 +203,35 @@ async function mount(section: HTMLElement) {
       "Воспроизведение недоступно. Обнови страницу, чтобы повторить попытку.";
   }
 }
-for (const section of document.querySelectorAll<HTMLElement>(
-  "[data-block][data-recording-player]",
-))
-  mount(section).catch(() => {
-    section.textContent = "Плеер недоступен.";
-  });
+async function startLesson() {
+  let visitId: string | null = null;
+  if (completion) {
+    try {
+      const response = await save({ visit: true });
+      const data: unknown = await response.json();
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("visitId" in data) ||
+        typeof data.visitId !== "string"
+      )
+        throw new Error("invalid_visit");
+      visitId = data.visitId;
+    } catch {
+      const message = document.querySelector("[data-completion-status]");
+      if (message)
+        message.textContent =
+          "Не удалось начать сохранение прогресса. Обнови страницу.";
+    }
+  }
+  await Promise.all(
+    Array.from(
+      document.querySelectorAll<HTMLElement>("[data-recording-player]"),
+      (section) => mount(section, visitId),
+    ),
+  );
+}
+startLesson().catch(() => {
+  const message = document.querySelector("[data-completion-status]");
+  if (message) message.textContent = "Не удалось загрузить урок.";
+});

@@ -19,6 +19,14 @@ try:
     uid = expect(200, "account", session=buyer)[1]["accountId"]
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')", u=uid, c=cid)
     route = f"courses/{cid}/lessons/{mid}"
+    alt = course("create", title="Альтернативная программа")["id"]
+    course("save", courseId=alt, version=1, entries=[dict(id=str(uuid4()),materialId=mid)])
+    course("publishProgramme", courseId=alt, version=2)
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')", u=uid, c=alt)
+    expect(200, route + "/progress", {"visit": True}, buyer)
+    my_courses = {row["id"]: row for row in expect(200, library, session=buyer)[1]["courses"]}
+    assert my_courses[cid]["continueRoute"] == "/" + route
+    assert my_courses[alt]["continueRoute"] is None
     complete = {"completed": True}
     expect(401, route + "/progress", complete)
     expect(403, route + "/progress", complete, other)

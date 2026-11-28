@@ -1,4 +1,4 @@
-import { activity } from "../learning/index.js";
+import { activity, courseVisits } from "../learning/index.js";
 import { activeCourses } from "../access/index.js";
 import { materialFacts, publishedMaterial } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
@@ -7,10 +7,11 @@ export async function library(account: {
   accountId: string;
   role: "author" | "buyer";
 }) {
-  const [history, grants, programmes] = await Promise.all([
+  const [history, grants, programmes, visits] = await Promise.all([
     activity(account.accountId),
     activeCourses(account.accountId),
     publishedProgrammes(),
+    courseVisits(account.accountId),
   ]);
   const owned = new Set(grants);
   const facts = new Map(
@@ -29,13 +30,11 @@ export async function library(account: {
     const containing = programmes.filter((c) =>
       placements(c.published ?? []).some((p) => p.materialId === item.material),
     );
-    const course = containing.find((c) => owned.has(c.id)) ?? containing[0];
-    if (
-      !info.open &&
-      account.role !== "author" &&
-      !(course && owned.has(course.id))
-    )
-      continue;
+    const accessible = containing.filter(
+      (c) => info.open || account.role === "author" || owned.has(c.id),
+    );
+    if (!info.open && account.role !== "author" && !accessible.length) continue;
+    const course = accessible.find((c) => c.id === item.last_course);
     const edition = await publishedMaterial(item.material, info.generation);
     if (!edition) continue;
     const route =
@@ -51,15 +50,41 @@ export async function library(account: {
       route: route + (block ? "#video-" + block.id : ""),
     });
   }
-  const courses = programmes
-    .filter(
-      (c) => owned.has(c.id) || materials.some((m) => m.courseId === c.id),
+  const courses = programmes.flatMap((c) => {
+    const current = new Set(
+      placements(c.published ?? []).map((p) => p.materialId),
+    );
+    const eligible = visits.filter(
+      (v) =>
+        v.course === c.id &&
+        current.has(v.material) &&
+        (owned.has(c.id) ||
+          account.role === "author" ||
+          facts.get(v.material)?.open),
+    );
+    const last = eligible
+      .map((v) => materials.find((m) => m.id === v.material))
+      .find((m) => m && !m.completed);
+    if (
+      !owned.has(c.id) &&
+      !eligible.some((v) => materials.some((m) => m.id === v.material))
     )
-    .map(({ id, title }) => ({
-      id,
-      title,
-      continueRoute:
-        materials.find((m) => m.courseId === id && !m.completed)?.route ?? null,
-    }));
+      return [];
+    return [
+      {
+        id: c.id,
+        title: c.title,
+        continueRoute: last
+          ? "/courses/" +
+            c.id +
+            "/lessons/" +
+            last.id +
+            (last.route.includes("#")
+              ? last.route.slice(last.route.indexOf("#"))
+              : "")
+          : null,
+      },
+    ];
+  });
   return { courses, materials, purchases: null };
 }

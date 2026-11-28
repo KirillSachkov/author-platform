@@ -1,5 +1,11 @@
 import { library } from "./library.js";
-import { completed, mark, position, savePosition } from "../learning/index.js";
+import {
+  completed,
+  mark,
+  position,
+  savePosition,
+  visit,
+} from "../learning/index.js";
 import { publishedRecordingId } from "../materials/index.js";
 import { z } from "zod";
 import {
@@ -66,15 +72,22 @@ export async function handleCourses(req: Request) {
     if (!edition.allowed) return error(403, "course_required");
     const input = z
       .union([
+        z.strictObject({ visit: z.literal(true) }),
         z.strictObject({ completed: z.boolean() }),
         z.strictObject({
           block: z.uuid(),
           recording: z.uuid(),
+          visitId: z.uuid(),
           seconds: z.number().nonnegative().max(31536000),
         }),
       ])
       .safeParse(await readJson(req, 4096));
     if (!input.success) return error(400, "invalid_progress");
+    if ("visit" in input.data)
+      return Response.json(
+        { visitId: await visit(account.accountId, mid, course ?? null) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     if ("completed" in input.data)
       await mark(account.accountId, mid, input.data.completed);
     else {
@@ -84,7 +97,17 @@ export async function handleCourses(req: Request) {
         recording
       )
         return error(409, "recording_changed");
-      await savePosition(account.accountId, mid, block, recording, seconds);
+      if (
+        !(await savePosition(
+          account.accountId,
+          mid,
+          block,
+          recording,
+          seconds,
+          input.data.visitId,
+        ))
+      )
+        return error(409, "visit_changed");
     }
     return Response.json({ ok: true });
   }
