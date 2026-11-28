@@ -50,30 +50,67 @@ await test("the verification registry links to a prototype available only to a l
 await test("each navigation variant can reach the same purchase and Telegram outcomes", async (t) => {
   const web = await startWebFixture(api, { PLATFORM_VERIFICATION: "local" });
   t.after(web.close);
-  const page = async (variant: string, screen: string) => {
-    const response = await fetch(
-      web.url + route + `?variant=${variant}&screen=${screen}`,
-      { headers: author },
-    );
+  const page = async (path: string) => {
+    const response = await fetch(new URL(path, web.url), { headers: author });
     assert.equal(response.status, 200);
     return response.text();
   };
+  const follow = (html: string, label: RegExp, scope = "main") => {
+    const links =
+      scope === "main" ? html.split("<main>")[1]?.split("</main>")[0] : html;
+    assert(links, "Missing navigation scope");
+    const link = Array.from(
+      links.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g),
+    ).find(([element]) => label.test(element));
+    assert(link?.[1], `Missing link ${label}`);
+    return page(link[1].replaceAll("&amp;", "&"));
+  };
 
-  for (const variant of ["dock", "tabs", "context"]) {
-    assert.match(await page(variant, "programme"), /Надёжные фоновые задачи/);
-    assert.match(await page(variant, "lesson"), /Безопасный повтор/);
-    assert.match(await page(variant, "edit"), /Показать предпросмотр/);
-    assert.match(await page(variant, "checkout"), /Бессрочный/);
-    const waiting = await page(variant, "pending");
+  const variants = {
+    dock: "Нижняя панель",
+    tabs: "Верхние вкладки",
+    context: "Переходы по ходу",
+  };
+  const layouts = Object.entries(variants);
+  for (const [index, [variant, name]] of layouts.entries()) {
+    const programme = await page(route + `?variant=${variant}`);
+    assert.match(programme, /<h1>Надёжные фоновые задачи<\/h1>/);
+    assert.match(programme, new RegExp(`<strong>${name}</strong>`));
+
+    const lesson = await follow(programme, />Безопасный повтор</);
+    assert.match(lesson, /<h1>Безопасный повтор<\/h1>/);
+    assert.match(
+      await follow(lesson, />Редактировать урок</),
+      /Показать предпросмотр/,
+    );
+
+    const checkout = await follow(programme, />Купить курс/);
+    assert.match(checkout, /Бессрочный/);
+    const waiting = await follow(checkout, />Имитировать оплату</);
     assert.match(waiting, /Повторная оплата сейчас не нужна/);
-    assert.match(waiting, new RegExp(`variant=${variant}&amp;screen=bot`));
-    const bot = await page(variant, "bot");
-    assert.match(bot, /Подтвердить и вернуться в браузер/);
-    assert.match(bot, new RegExp(`variant=${variant}&amp;screen=telegram`));
-    assert.match(await page(variant, "telegram"), /Продолжить урок/);
-    const failure = await page(variant, "error");
+
+    const bot = await follow(
+      waiting,
+      />Подтвердить оплату и открыть учебного бота</,
+    );
+    const telegram = await follow(bot, />Подтвердить и вернуться в браузер</);
+    assert.match(telegram, /Telegram подтвердил запрос/);
+    assert.match(
+      await follow(telegram, />Продолжить урок</),
+      /<h1>Безопасный повтор<\/h1>/,
+    );
+
+    const failure = await follow(waiting, />Показать отказ банка</);
     assert.match(failure, /role="alert"/);
-    assert.match(failure, /Вернуться к оплате/);
-    assert.match(failure, /rel="next"/);
+    assert.match(
+      await follow(failure, />Вернуться к оплате</),
+      /<h1>Оплата курса<\/h1>/,
+    );
+
+    const switched = await follow(failure, /rel="next"/, "switcher");
+    const next = layouts.at((index + 1) % layouts.length);
+    assert(next);
+    assert.match(switched, new RegExp(`<strong>${next[1]}</strong>`));
+    assert.match(switched, /<h1>Оплата отклонена<\/h1>/);
   }
 });
