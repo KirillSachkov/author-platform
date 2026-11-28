@@ -1,3 +1,5 @@
+import { createAuthEndpoint } from "@better-auth/core/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { runWithTransaction } from "@better-auth/core/context";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -18,6 +20,26 @@ function configureAuth() {
       cookieCache: { enabled: false },
     },
     plugins: [
+      {
+        id: "telegram-session",
+        endpoints: {
+          issueTelegramSession: createAuthEndpoint(
+            { method: "POST", body: z.strictObject({ accountId: z.string() }) },
+            async (ctx) => {
+              const user = await ctx.context.internalAdapter.findUserById(
+                ctx.body.accountId,
+              );
+              if (!user?.emailVerified) throw ctx.error("FORBIDDEN");
+              // Use a separate connection while the confirmation transaction holds its row lock.
+              const session = await ctx.context.internalAdapter.createSession(
+                user.id,
+              );
+              await setSessionCookie(ctx, { user, session });
+              return ctx.json({ ok: true });
+            },
+          ),
+        },
+      },
       emailOTP({
         storeOTP: "hashed",
         expiresIn: codeLifetimeMinutes * 60,

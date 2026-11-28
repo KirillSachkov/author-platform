@@ -98,18 +98,18 @@ def retain(state, lease):
     save(STATE / (state["project"] + ".json"), state)
     lease.unlink(missing_ok=True)
 
-def smtp_binding():
-    configured = os.environ.get("STAND_SMTP_CONFIG_FILE")
+def private_binding(service):
+    configured = os.environ.get(f"STAND_{service}_CONFIG_FILE")
     if not configured:
         return None
     try:
         path = Path(configured).resolve(strict=True)
         info = path.stat()
     except OSError:
-        raise SystemExit("Не удалось открыть приватную конфигурацию SMTP") from None
+        raise SystemExit(f"Не удалось открыть приватную конфигурацию {service}") from None
     if (path.is_relative_to(ROOT) or not stat.S_ISREG(info.st_mode) or
             stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_uid != os.getuid()):
-        raise SystemExit("Для SMTP нужен личный файл 0600 вне рабочей копии")
+        raise SystemExit(f"Для {service} нужен личный файл 0600 вне рабочей копии")
     return {"path": str(path), "owner": f"{info.st_uid}:{info.st_gid}",
             "version": f"{info.st_ino}-{info.st_mtime_ns}"}
 
@@ -117,6 +117,7 @@ def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
+    env["TELEGRAM_INTERNAL_SECRET"] = hmac.digest(state["password"].encode(), b"telegram-bot-v1", "sha256").hex()
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
     if state.get("light"):
         command.extend(["-f", "compose.light.yaml"])
@@ -124,6 +125,11 @@ def compose(state, *arguments, capture=False, lock=None):
         env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
                    SMTP_FILE_REVISION=binding["version"])
         command.extend(["-f", "compose.smtp.yaml"])
+    if binding := state.get("telegram"):
+        env.update(TELEGRAM_PRIVATE_FILE=binding["path"], TELEGRAM_FILE_OWNER=binding["owner"],
+                   TELEGRAM_FILE_REVISION=binding["version"], TELEGRAM_ID=binding["id"],
+                   TELEGRAM_USERNAME=binding["username"])
+        command.extend(["-f", "compose.telegram.yaml"])
     command.extend(arguments)
     directory = Path(state["snapshot"])
     if capture:
@@ -133,6 +139,7 @@ def compose(state, *arguments, capture=False, lock=None):
 
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
+    status["telegramMode"] = "external" if state.get("telegram") else "controlled"
     status["mailMode"] = "external" if state.get("smtp") else "local"
     status.update(owned=owns(state), url=None, health="unavailable", services={})
     if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
@@ -419,8 +426,17 @@ def operate(action, light, lock, owner, revision):
         return {"health":"stopped"}
     if output("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
-    binding = smtp_binding()
-    if state and state["revision"] == revision and state.get("smtp") == binding:
+    binding = private_binding("SMTP")
+    telegram = private_binding("TELEGRAM")
+    if telegram:
+        try:
+            profile = json.loads(Path(telegram["path"]).read_text())
+            if not str(profile["bot_id"]).isdigit() or not re.fullmatch(r"[A-Za-z0-9_]+", profile["bot_username"]):
+                raise ValueError()
+            telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise SystemExit("Некорректный профиль Telegram") from None
+    if state and state["revision"] == revision and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
             return status
@@ -441,7 +457,7 @@ def operate(action, light, lock, owner, revision):
     if not new_project:
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-    state.update(smtp=binding, revision=revision, snapshot=str(directory),
+    state.update(smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     record_path = STATE / (state["project"] + ".json")
     if new_project:

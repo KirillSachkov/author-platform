@@ -1,3 +1,16 @@
+import {
+  beginTelegram,
+  acknowledgeTelegram,
+  browserTelegram,
+  linkedTelegram,
+  receiveTelegram,
+} from "./adapters/telegram.js";
+import {
+  telegramEvent,
+  telegramAcknowledgement,
+  telegramProof,
+  telegramBegin,
+} from "../../../../packages/contracts/telegram.js";
 import { createHash } from "node:crypto";
 import {
   normalizedEmail,
@@ -26,7 +39,9 @@ export async function resolveAccount(
   const session = await auth().api.getSession({ headers });
   if (!session?.user.emailVerified) return null;
   const { id: accountId, email } = session.user;
+  const telegramId = await linkedTelegram(accountId);
   return {
+    ...(telegramId ? { telegramId } : {}),
     accountId,
     email,
     role: (await isAuthor(accountId))
@@ -65,6 +80,56 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return error(415, "json_required");
   const body = await readJson(request);
+  if (
+    path === "/api/v1/auth/internal/telegram" ||
+    path === "/api/v1/auth/internal/telegram/ack"
+  ) {
+    const key = process.env.TELEGRAM_INTERNAL_SECRET;
+    if (!key || request.headers.get("authorization") !== "Bearer " + key)
+      return error(403, "forbidden");
+    if (path.endsWith("/ack")) {
+      const ack = telegramAcknowledgement.safeParse(body);
+      if (!ack.success) return error(400, "invalid_update");
+      await acknowledgeTelegram(ack.data.updateId);
+      return Response.json({ ok: true });
+    }
+    const event = telegramEvent.safeParse(body);
+    return event.success
+      ? Response.json(await receiveTelegram(event.data))
+      : error(400, "invalid_update");
+  }
+  if (path === "/api/v1/auth/telegram/begin") {
+    const parsed = telegramBegin.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_request");
+    if (parsed.data.purpose === "login")
+      return Response.json(
+        await beginTelegram("login", null, parsed.data.email),
+      );
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json(await beginTelegram("link", account.accountId))
+      : error(401, "sign_in_required");
+  }
+  const action = path.slice("/api/v1/auth/telegram/".length);
+  if (
+    path.startsWith("/api/v1/auth/telegram/") &&
+    (action === "status" || action === "complete" || action === "cancel")
+  ) {
+    const proof = telegramProof.safeParse(body);
+    if (!proof.success) return error(400, "invalid_request");
+    const account = await resolveAccount(request.headers);
+    return browserTelegram(
+      action,
+      proof.data.attemptId,
+      proof.data.browserSecret,
+      account?.accountId ?? null,
+      (id) =>
+        auth().api.issueTelegramSession({
+          body: { accountId: id },
+          asResponse: true,
+        }),
+    );
+  }
   if (path === "/api/v1/auth/request-code") {
     const parsed = requestCode.safeParse(body);
     if (!parsed.success) return error(400, "invalid_address");

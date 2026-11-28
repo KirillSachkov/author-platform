@@ -1,0 +1,78 @@
+import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
+import { readUpdate } from "./update.js";
+
+async function internal(path: string, body: unknown) {
+  const response = await fetch(
+    new URL("/api/v1/auth/internal/telegram" + path, process.env.API_URL),
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  if (!response.ok) throw new Error("Identity service unavailable");
+  return response;
+}
+export async function processUpdate(raw: unknown) {
+  const event = readUpdate(raw);
+  if (!event) return null;
+  const response = await internal("", event);
+  const reply = botReply.nullable().parse(await response.json());
+  return reply
+    ? {
+        chat: event.telegramId,
+        reply,
+        acknowledge: () => internal("/ack", { updateId: event.updateId }),
+      }
+    : null;
+}
+export function delivery(chat: string, reply: BotReply) {
+  if (reply.kind === "material") {
+    const form = new FormData();
+    form.set("chat_id", chat);
+    form.set(
+      "document",
+      new Blob(
+        ["Пробный урок\nЗапиши, что хочешь освоить, и выбери первый шаг.\n"],
+        { type: "text/plain" },
+      ),
+      "lesson.txt",
+    );
+    form.set(
+      "caption",
+      "Пробный урок. Чтобы продолжить в кабинете, открой сайт, подтверди почту и выбери привязку Telegram.",
+    );
+    return { method: "sendDocument", body: form };
+  }
+  const payload =
+    reply.kind === "prompt"
+      ? {
+          chat_id: chat,
+          text:
+            (reply.purpose === "login"
+              ? "Подтвердить вход в кабинет?"
+              : "Привязать этот Telegram к кабинету?") +
+            " Сверь номер запроса с исходной вкладкой: " +
+            reply.attemptId.slice(0, 8) +
+            ". Твой Telegram ID: " +
+            chat +
+            ". Если запрос создал другой человек, отмени его.",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "Подтвердить",
+                  callback_data: "approve:" + reply.attemptId,
+                },
+                { text: "Отменить", callback_data: "deny:" + reply.attemptId },
+              ],
+            ],
+          },
+        }
+      : { chat_id: chat, text: reply.text };
+  return { method: "sendMessage", body: JSON.stringify(payload) };
+}
