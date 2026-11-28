@@ -1,7 +1,12 @@
 import { clubTerm } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
-import { db, transaction, type Attempt } from "./database.js";
+import {
+  availableReference,
+  db,
+  transaction,
+  type Attempt,
+} from "./database.js";
 
 export async function subscription(account: string) {
   return (
@@ -49,12 +54,18 @@ export async function reserveRenewal(terminal: string) {
       WHERE s.state='active' AND s.next_due<=now() AND s.terminal=$1 AND a.terminal=s.terminal AND a.connection='tbank'
         AND NOT EXISTS(SELECT FROM commerce_refunds f WHERE f.attempt_id=a.id AND f.external_id=s.parent_payment AND f.status='confirmed')
         AND s.rebill_id IS NOT NULL AND NOT EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
-          AND (r.stage<>'closed' OR r.due=s.next_due))
+          AND (r.stage NOT IN ('closed','deferred') OR (r.stage='closed' AND r.due=s.next_due)))
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
     if (!s) return;
+    const resumed = await c.query(
+      `UPDATE commerce_club_renewals r SET stage='created',prepare_after='-infinity'
+      FROM commerce_club_consents s WHERE r.parent_attempt=$1 AND s.parent_attempt=r.parent_attempt AND r.due=s.next_due AND r.stage='deferred'`,
+      [s.parent_attempt],
+    );
+    if (resumed.rowCount) return;
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
@@ -102,6 +113,15 @@ export async function prepareRenewal(terminal: string) {
     if (found !== "missing") return { job, found };
     const result = await initialize(job).catch(() => undefined);
     if (!result) return;
+    if (
+      !(await availableReference(c, job.connection, result.external, job.id))
+    ) {
+      await c.query(
+        "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true WHERE id=$1",
+        [job.id, result.external],
+      );
+      return;
+    }
     await c.query(
       "UPDATE commerce_attempts SET external_id=$2,status='pending',checked_at=now() WHERE id=$1",
       [job.id, result.external],

@@ -1,0 +1,25 @@
+-- Use psql -XAtq -v ON_ERROR_STOP=1 -v extract=true -f this-file on a
+-- physical 042 snapshot. On the upgraded copy of the same database, pass
+-- extract=false and the resulting JSON line in the psql variable evidence.
+-- Only an event in the transaction that actually touched the club-start row
+-- is evidence. A matching programme URL on its own is ambiguous.
+\if :extract
+SELECT coalesce(jsonb_agg(jsonb_build_object('event',e.id,'course',s.course)), '[]')
+FROM activity.club_course_start s JOIN activity.event e
+ ON (e.xmin=s.xmax OR e.xmin=s.xmin)
+ AND e.kind='lesson.opened' AND e.objects->>'account'=s.subject
+ AND (e.objects->>'course'=s.course::text OR
+      e.objects->'targets' @> jsonb_build_array(jsonb_build_object('kind','course','id',s.course)))
+WHERE NOT EXISTS (SELECT FROM platform_migrations WHERE name='activity/migrations/043-qualified-historical-start.sql')
+ AND EXISTS (SELECT FROM platform_migrations m WHERE m.name='activity/migrations/042-club-course-start.sql' AND m.xmin<>e.xmin);
+\else
+INSERT INTO activity.club_course_start(subject,course,started_at)
+SELECT e.objects->>'account',p.course,min(e.occurred_at)
+FROM jsonb_to_recordset(:'evidence'::jsonb) AS p(event uuid,course uuid)
+JOIN activity.event e ON e.id=p.event AND e.kind='lesson.opened'
+ AND (e.objects->>'course'=p.course::text OR
+      e.objects->'targets' @> jsonb_build_array(jsonb_build_object('kind','course','id',p.course)))
+GROUP BY e.objects->>'account',p.course
+ON CONFLICT(subject,course) DO UPDATE
+SET started_at=least(activity.club_course_start.started_at,excluded.started_at);
+\endif

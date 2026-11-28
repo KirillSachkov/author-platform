@@ -1,6 +1,6 @@
 // Isolated stand only. Serve the bank protocol inside the task's API container.
 import { createHash } from "node:crypto";
-import { existsSync, appendFileSync } from "node:fs";
+import { existsSync, appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 const payments = new Map();
 const initiators = new Map();
@@ -78,8 +78,8 @@ createServer(async (req, res) => {
       res.writeHead(503).end();
       return;
     }
-    if(amount===41020 && !existsSync("/tmp/accept-parent-init")){res.writeHead(503).end();return;}
-    const reference = String(++counters[method]);
+    if(amount===41020 && !existsSync("/tmp/accept-parent-init")){observe(id,{action:"init_rejected",amount});res.writeHead(503).end();return;}
+    const reference = existsSync("/tmp/collision-"+id) ? readFileSync("/tmp/collision-"+id,"utf8").trim() : String(++counters[method]);
     const url = "https://bank.example.test/form/" + id + "/" + reference;
     const fact = {
       TerminalKey: b.TerminalKey,
@@ -111,6 +111,11 @@ createServer(async (req, res) => {
     const fact=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
     if(!fact || initiators.get(b.PaymentId)!=="R" || initiators.get(String(b.RebillId))!=="1"){res.writeHead(400).end();return;}
     observe(fact.OrderId,{action:"charge",binding:String(b.RebillId),amount:fact.Amount});
+    if(fact.Amount===41030){fact.Status="REFUNDED";reply(fact);return;}
+    if(fact.Amount===41032){
+      const sibling={...fact,PaymentId:String(++counters.tbank),Status:"CONFIRMED"};
+      payments.set(sibling.PaymentId,sibling);res.writeHead(503).end();return;
+    }
     if(fact.Amount===41004 || fact.Amount===41006){res.writeHead(503).end();return;}
     fact.Status=fact.Amount===41002 ? "REJECTED":"CONFIRMED";
     reply(fact);return;

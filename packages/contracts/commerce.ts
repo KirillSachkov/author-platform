@@ -34,6 +34,9 @@ export const offerInput = z.strictObject({
     ),
 });
 export type Part = z.infer<typeof part>;
+export function monthlyClub(parts: Part[]) {
+  return parts.some((p) => p.kind === "club" && p.months === 1);
+}
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
 export const offer = offerInput.extend({

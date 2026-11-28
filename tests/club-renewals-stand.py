@@ -145,12 +145,9 @@ try:
     missing_order=checkout(buyer,missing_offer)
     date=call("offers/"+missing_offer,buyer)["offers"][0]["clubExpiry"][:10]
     body=dict(order=missing_order,connection="tbank",consent=dict(mode="monthly-card",amount=41020,nextDate=date))
-    try:
-        call("attempts",buyer,body)
-    except (AssertionError,ValueError): pass
-    else: raise AssertionError("expected a lost Init response")
+    assert expect(503,"commerce/attempts",body,buyer)[1]=={"error":"unavailable"}
     missing=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=missing_order)
-    assert missing
+    assert log(missing)==[dict(action="init_rejected",amount=41020)]
     expect(409,"commerce/attempts",body,buyer)
     sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at='epoch' WHERE id=:'a'",a=missing)
     wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=missing)=="failed")
@@ -164,10 +161,7 @@ try:
     lost_order=checkout(lost_buyer,lost_offer)
     lost_quote=call("offers/"+lost_offer,lost_buyer)["offers"][0]
     lost_body=dict(order=lost_order,connection="tbank",consent=dict(mode="monthly-card",amount=41026,nextDate=lost_quote["nextDate"]))
-    try:
-        call("attempts",lost_buyer,lost_body)
-    except (AssertionError,ValueError): pass
-    else: raise AssertionError("expected the accepted Init response to be lost")
+    assert expect(503,"commerce/attempts",lost_body,lost_buyer)[1]=={"error":"unavailable"}
     lost=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=lost_order)
     output(*exec_api,"touch","/tmp/binding-"+lost)
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=lost)
@@ -327,6 +321,74 @@ try:
     call("subscription/cancel",stalled,dict(id=first))
     output("docker","start",status["project"]+"-worker-1")
     checks["independent_queue_progress"]=True
+
+    # Return to the same due instant after a late purchase and its approved refund.
+    buyer,old,old_ref,_=parent(41034,settle=False)
+    call("subscription/cancel",buyer,dict(id=old))
+    _,current,_,current_order=parent(41035,buyer)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    sql("""UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o';
+        UPDATE access_purchase_rights r SET expires_at=p.paid_at+interval '1 month'
+        FROM access_club_periods p WHERE p.purchase_id=r.purchase_id AND r.purchase_id=:'o';
+        UPDATE commerce_club_consents SET next_due=(SELECT expires_at FROM access_purchase_rights
+        WHERE purchase_id=:'o' AND kind='club') WHERE parent_attempt=:'a'""",o=current_order,a=current)
+    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+    deferred=child(current)
+    notify(old,old_ref,41034,"CONFIRMED",RebillId=old_ref)
+    worker_pass(2)
+    assert not charged(deferred)
+    expect(200,"support",dict(action="refund",connection="tbank",external_id=old_ref),author)
+    worker_pass(2)
+    assert child(current)==deferred and sum(e["action"]=="charge" for e in log(deferred))==1
+    output("docker","start",status["project"]+"-worker-1")
+    checks["refund_restores_reserved_date"]=True
+
+    buyer,conflict,_,_=parent(41036)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    due(conflict)
+    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL)")
+    conflicting=child(conflict)
+    foreign="7"+str(uuid4().int)[:18]
+    sql("""INSERT INTO commerce_payments(connection,external_id,attempt_id,amount)
+        SELECT 'tbank',:'ref',s.parent_attempt,s.amount FROM commerce_club_consents s WHERE s.parent_attempt=:'a'""",ref=foreign,a=old)
+    output(*exec_api,"sh","-c",'echo "$1" > "/tmp/collision-$2"',"_",foreign,conflicting)
+    worker_pass(2)
+    assert sql("SELECT external_id IS NULL FROM commerce_attempts WHERE id=:'a'",a=conflicting)=="t"
+    assert not charged(conflicting)
+    call("subscription/cancel",buyer,dict(id=conflict))
+    output("docker","start",status["project"]+"-worker-1")
+    checks["init_reference_owned_by_another_payment"]=True
+
+    # A refund can be the first terminal observation of the dispatched renewal.
+    buyer,original,_,_=parent(41030)
+    due(original)
+    sent=wait(lambda:child(original))
+    wait(lambda:charged(sent))
+    wait(lambda:call("subscription",buyer)["state"]=="refunded")
+    assert not call("subscription",buyer)["reconciling"]
+    parent(41031,buyer)
+    checks["refund_first"]=True
+
+    # A second success grants one period; the original Charge is still open.
+    buyer,original,_,_=parent(41032)
+    due(original)
+    sent=wait(lambda:child(original))
+    wait(lambda:charged(sent))
+    wait(lambda:sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=sent)=="1")
+    call("subscription/cancel",buyer,dict(id=original))
+    assert call("subscription",buyer)["reconciling"]
+    offer=tariff(41033,1)
+    order=checkout(buyer,offer)
+    quote=call("offers/"+offer,buyer)["offers"][0]
+    replacement=dict(order=order,connection="tbank",consent=dict(mode="monthly-card",amount=41033,nextDate=quote["nextDate"]))
+    expect(409,"commerce/attempts",replacement,buyer)
+    confirm_late_marker="/tmp/resolve-"+sent
+    output(*exec_api,"touch",confirm_late_marker)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=sent)
+    wait(lambda:not call("subscription",buyer)["reconciling"])
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=sent)=="2"
+    assert call("attempts",buyer,replacement)["url"]
+    checks["sibling_success_original_unknown"]=True
 
     buyer,parent_id,_,_=parent(41012)
     output("docker","stop","--time","1",status["project"]+"-worker-1")

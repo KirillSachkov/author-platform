@@ -57,8 +57,8 @@ def check_historical_starts(previous_043):
     scratch="club_upgrade_"+uuid4().hex
     psql=["docker","exec","-i",db,"psql","-XAtq","-v","ON_ERROR_STOP=1","-U","platform"]
     course_id=str(uuid4())
-    def query(text):
-        return output(*psql,"-d",scratch,"-v","course="+course_id,"-v","club="+club_id,data=text)
+    def query(text,*variables):
+        return output(*psql,"-d",scratch,"-v","course="+course_id,"-v","club="+club_id,*variables,data=text)
     root=Path("apps/server/modules")
     applied=set()
     def upgrade(include):
@@ -103,12 +103,19 @@ def check_historical_starts(previous_043):
           WHERE excluded.started_at<activity.club_course_start.started_at;
           SELECT activity.append('lesson.opened','repeat-confirmed',
             jsonb_build_object('account','repeat','course',:'course'::text),'2026-02-15'); COMMIT;""")
+        repair=Path("apps/server/modules/activity/adapters/recover-club-starts.psql").read_text()
         if previous_043:
+            # This is the evidence a retained physical 042 snapshot can supply.
+            evidence=query(repair,"-v","extract=true")
+            assert len(json.loads(evidence))==1
             upgrade(lambda p:p.name.startswith("043-"))
         upgrade(lambda p:True)
         expected=["direct","expired","later-purchase"]
-        if not previous_043:
-            expected.append("repeat")
+        if previous_043:
+            assert query("SELECT activity.course_started_before('repeat',:'course','2026-03-01')")=="f"
+            query(repair,"-v","extract=false","-v","evidence="+evidence)
+            query(repair,"-v","extract=false","-v","evidence="+evidence)
+        expected.append("repeat")
         assert query("""SELECT account_id FROM access_club_periods
             WHERE activity.course_started_before(account_id,:'course','2026-03-01')
             ORDER BY account_id""").splitlines()==expected

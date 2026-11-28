@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from cabinet_fixture import sql
-from community_purchase import submit_join, wait
+from community_purchase import submit_join, submit_membership, wait
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
 from support_bank_fixture import attempt, notify, order_row, setup
 
@@ -147,7 +147,15 @@ try:
         AND r.person=:'p' AND i.chat=:'chat'""",old=old_chat,p=person,chat=chat)
     wait(lambda: member(old_chat)=="left",timeout=90)
     assert member(old_chat,stranger)=="member" and member(chat)=="member"
-    assert old_command("remove",person)=="403"
+    wait(lambda:old_command("remove",person)=="403")
+    # An independent invitation supersedes the platform admission before its due review.
+    sql("""UPDATE community_join_requests r SET released=false,retry_after=now()+interval '5 minutes'
+        FROM community_invitations i WHERE r.digest=i.digest AND i.chat=:'old' AND i.person=:'p'""",old=old_chat,p=person)
+    state=read()
+    state["members"][old_chat+":"+person]="member"
+    save(state)
+    assert submit_membership(old_chat,user,next(updates),"https://t.me/+IndependentInvite")
+    assert old_command("remove",person)=="403" and member(old_chat)=="member"
 finally:
     output(*role, "revoke", data=email)
 

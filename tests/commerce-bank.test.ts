@@ -168,6 +168,7 @@ await test("a confirmed attempt discovers a later charge while another state is 
       status: "paid",
     })),
     retry: true,
+    unavailable: ["2"],
   });
 });
 
@@ -338,11 +339,15 @@ await test("a lookup binds only a signed record for the requested order, termina
     { PaymentId: "789" },
   ]) {
     record = signed({ ...fields, ...wrong });
-    assert.deepEqual(await reconcile(attempt), { states: [], retry: true });
+    assert.deepEqual(await reconcile(attempt), {
+      states: [],
+      retry: true,
+      unavailable: ["123"],
+    });
   }
 });
 
-await test("a missing sibling cannot settle an open payment, but permits a final result on the known payment", async (t) => {
+await test("GetState error 335 cannot settle a discovered payment even after the original expires", async (t) => {
   const id = crypto.randomUUID();
   process.env.TBANK_TERMINAL = "original";
   process.env.TBANK_PASSWORD = "fixture-password";
@@ -384,10 +389,12 @@ await test("a missing sibling cannot settle an open payment, but permits a final
   assert.deepEqual(await reconcile(attempt), {
     states: [{ id, external: "123", amount: 100, status: "pending" }],
     retry: true,
+    unavailable: ["456"],
   });
   status = "DEADLINE_EXPIRED";
   assert.deepEqual(await reconcile(attempt), {
     states: [{ id, external: "123", amount: 100, status: "failed" }],
-    retry: false,
+    retry: true,
+    unavailable: ["456"],
   });
 });

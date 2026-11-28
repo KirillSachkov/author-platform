@@ -64,9 +64,15 @@ async function reconcileNext(queue: "active" | "history") {
   const a = await db.nextRecheck(queue);
   if (!a) return;
   const result = await reconcile(a);
-  if (result === "missing") await db.recordMissing(a.id);
+  if (result === "missing")
+    await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
   else if (result)
-    await db.recordReconciliation(a, result.states, result.retry);
+    await db.recordReconciliation(
+      a,
+      result.states,
+      result.retry,
+      result.unavailable,
+    );
 }
 export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
@@ -78,6 +84,7 @@ export async function processRenewal() {
       prepared.job,
       prepared.found.states,
       prepared.found.retry,
+      prepared.found.unavailable,
     );
   await subscriptions.dispatchCharge(terminal, chargeRenewal);
 }

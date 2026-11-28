@@ -94,11 +94,15 @@ async function receive(request: Request) {
   const event = "event" in body ? body.event : body.membership;
   const chat = String(event.chat.id);
   const targets = settings().targets.filter((t) => t.chat === chat);
-  if (!targets.length) return Response.json({ handled: false });
   const botId = bot();
   const person = String(
     "from" in event ? event.from.id : event.new_chat_member.user.id,
   );
+  if (
+    !targets.length &&
+    ("from" in event || !(await hasManagedAdmission(botId, chat, person)))
+  )
+    return Response.json({ handled: false });
   const handled = await ingestAdmission(
     botId,
     chat,

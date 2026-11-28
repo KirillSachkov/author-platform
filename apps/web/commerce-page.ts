@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
+  monthlyClub,
   offer,
   offerBodyBytes,
   orderView,
@@ -35,17 +36,16 @@ function summary(o: z.infer<typeof offer>) {
 }
 function choice(o: z.infer<typeof offer>) {
   const club = o.parts.find((p) => p.kind === "club");
-  if (club?.months === 1) {
-    if (!o.nextDate)
-      return '<a href="/account" data-return>Войти для оплаты</a>';
-  }
+  const monthly = monthlyClub(o.parts);
+  if (monthly && !o.nextDate)
+    return '<a href="/account" data-return>Войти для оплаты</a>';
   const date = o.nextDate;
   const consent =
-    club?.months === 1 && date
+    monthly && date
       ? `<label><input type="checkbox" required name="consent" data-date="${h(date)}" data-amount="${o.amount}"> Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${h(date)} (UTC). Отключить автопродление можно в клубе.</label><br>`
       : "";
   const switchTerms =
-    club && club.months !== 1
+    club && !monthly
       ? "<p>После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>"
       : "";
 

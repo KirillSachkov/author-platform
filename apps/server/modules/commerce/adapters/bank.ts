@@ -322,20 +322,23 @@ export async function initialize(a: Attempt & Sale, customer?: string) {
 export async function chargeRenewal(payment: string, rebill: string) {
   await bank("Charge", { PaymentId: payment, RebillId: rebill });
 }
-function absentPayment(value: unknown, order: string, payment?: string) {
+function absentOrder(value: unknown, order: string) {
   return z
     .object({
       Success: z.union([z.literal(false), z.literal("false")]),
       ErrorCode: z.union([z.literal("335"), z.literal(335)]),
       OrderId: z.literal(order).optional(),
       TerminalKey: z.literal(process.env.TBANK_TERMINAL!).optional(),
-      ...(payment
-        ? { PaymentId: external.pipe(z.literal(payment)).optional() }
-        : {}),
     })
     .safeParse(value).success;
 }
-export async function reconcile(a: Attempt) {
+export async function reconcile(
+  a: Attempt,
+): Promise<
+  | "missing"
+  | { states: Result[]; retry: boolean; unavailable?: string[] }
+  | undefined
+> {
   if (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) return;
   if (!configuredMethods().includes(a.connection)) return;
   if (a.connection === "test") {
@@ -348,7 +351,10 @@ export async function reconcile(a: Attempt) {
       return "missing";
     return { states: [secondary(reply)], retry: false };
   }
-  const ids = new Set(a.external_id ? [a.external_id] : []);
+  const ids = new Set([
+    ...(a.external_id ? [a.external_id] : []),
+    ...(a.discovered ?? []),
+  ]);
   const reply = await bank("CheckOrder", { OrderId: a.id }).catch(
     () => undefined,
   );
@@ -364,9 +370,9 @@ export async function reconcile(a: Attempt) {
   if (found.success) {
     for (const payment of found.data.Payments) ids.add(payment.PaymentId);
     if (!ids.size) return "missing";
-  } else if (!ids.size && absentPayment(reply, a.id)) return "missing";
+  } else if (!ids.size && absentOrder(reply, a.id)) return "missing";
   const states: Result[] = [];
-  let missingSibling = false;
+  const unavailable: string[] = [];
   for (const id of ids) {
     const raw = await bank("GetState", { PaymentId: id }).catch(
       () => undefined,
@@ -379,20 +385,12 @@ export async function reconcile(a: Attempt) {
         (state.amount === 0 && ["failed", "refunded"].includes(state.status)))
     )
       states.push(state);
-    else if (
-      a.external_id &&
-      id !== a.external_id &&
-      absentPayment(raw, a.id, id)
-    )
-      missingSibling = true;
-    else retry = true;
+    else {
+      unavailable.push(id);
+      retry = true;
+    }
   }
-  const knownFinal = states.some(
-    (s) =>
-      s.external === a.external_id &&
-      ["failed", "refunded", "paid"].includes(s.status),
-  );
-  return { states, retry: retry || (missingSibling && !knownFinal) };
+  return { states, retry, ...(unavailable.length ? { unavailable } : {}) };
 }
 
 export async function verifiedCharge(r: Result) {
