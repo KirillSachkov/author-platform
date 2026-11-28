@@ -27,7 +27,13 @@ if (panel && message) {
       busy = false;
     }
   }
-  panel.addEventListener("click", async (event) => {
+  const unavailable = () => {
+    message.textContent = "Пока не удалось проверить сообщества.";
+  };
+  const update = () => {
+    refresh().catch(unavailable);
+  };
+  const clicked = async (event: Event) => {
     const button = event.target;
     if (!(button instanceof HTMLButtonElement)) return;
     if (!button.dataset.invite) {
@@ -58,14 +64,17 @@ if (panel && message) {
     } finally {
       button.disabled = false;
     }
+  };
+  panel.addEventListener("click", (event) => {
+    clicked(event).catch(unavailable);
   });
-  window.addEventListener("pageshow", () => void refresh());
+  window.addEventListener("pageshow", update);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void refresh();
+    if (!document.hidden) update();
   });
   window.setInterval(() => {
-    if (!document.hidden) void refresh();
+    if (!document.hidden) update();
   }, 15000);
-  void refresh();
+  update();
 }
 export {};

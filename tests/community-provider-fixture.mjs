@@ -1,5 +1,5 @@
 // Run only inside the isolated controlled bot, alongside its regular update entry point.
-import {serveCommunity} from "/app/dist/apps/telegram/community.js";
+import {serveCommunity} from "../apps/telegram/community.js";
 import {readFileSync,writeFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID) throw new Error("Controlled bot required");

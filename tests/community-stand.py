@@ -14,7 +14,7 @@ def save(data):output("docker","exec","-i",bot,"sh","-c","cat > "+statefile,data
 def read():return json.loads(output("docker","exec",bot,"cat",statefile))
 channel,group="-1003800","-1003801"
 save(dict(members={channel+":"+str(user):"member"},events=[]))
-output("docker","exec","-d",bot,"node","/tmp/community-provider.mjs")
+output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
 email,buyer,cid,mid,order=purchase(targets)
 path="community/"+cid
 def rows(session=buyer):return [row["state"] for row in expect(200,path,session=session)[1]["rows"]]

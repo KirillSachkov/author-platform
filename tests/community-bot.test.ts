@@ -3,10 +3,15 @@ import assert from "node:assert/strict";
 import { observeCommunity } from "../apps/telegram/community.js";
 
 await test("a channel member and a group applicant have independent observed states", async () => {
-  const call = async (_method: string, body: Record<string, unknown>) => {
+  const call = (_method: string, body: Record<string, unknown>) => {
     if (body.user_id === "100")
-      return { status: "administrator", can_invite_users: true };
-    return { status: body.chat_id === "-11" ? "member" : "left" };
+      return Promise.resolve({
+        status: "administrator",
+        can_invite_users: true,
+      });
+    return Promise.resolve({
+      status: body.chat_id === "-11" ? "member" : "left",
+    });
   };
   assert.equal(await observeCommunity(call, "100", "-11", "200"), "member");
   assert.equal(await observeCommunity(call, "100", "-12", "200"), "outside");
@@ -16,11 +21,13 @@ await test("a moderator restriction and lost bot permissions never issue an invi
   const { communityOperation } = await import("../apps/telegram/community.js");
   for (const canInvite of [true, false]) {
     const methods: string[] = [];
-    const call = async (method: string, body: Record<string, unknown>) => {
+    const call = (method: string, body: Record<string, unknown>) => {
       methods.push(method);
-      return body.user_id === "100"
-        ? { status: "administrator", can_invite_users: canInvite }
-        : { status: "kicked" };
+      return Promise.resolve(
+        body.user_id === "100"
+          ? { status: "administrator", can_invite_users: canInvite }
+          : { status: "kicked" },
+      );
     };
     const result = await communityOperation(call, "100", {
       action: "invite",

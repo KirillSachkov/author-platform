@@ -26,4 +26,13 @@ export function grantPurchase(
 ) {
   return persistPurchase(purchase, account, paidAt, parts);
 }
-export { communityRights, purchasedCommunities } from "./adapters/database.js";
+import {
+  communityRights as readRights,
+  purchasedCommunities as readBundled,
+} from "./adapters/database.js";
+export function communityRights(account: string) {
+  return readRights(account);
+}
+export function purchasedCommunities(account: string, course: string) {
+  return readBundled(account, course);
+}

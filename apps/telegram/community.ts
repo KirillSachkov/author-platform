@@ -34,7 +34,11 @@ export async function observeCommunity(
     return "restricted";
   return "member";
 }
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import {
   communityCommand,
   inviteUrl,
@@ -73,7 +77,7 @@ export async function communityOperation(
 }
 
 export function serveCommunity(call: Call, bot: string, chats: Set<string>) {
-  createServer(async (req, res) => {
+  async function handle(req: IncomingMessage, res: ServerResponse) {
     const secret = process.env.TELEGRAM_INTERNAL_SECRET;
     if (
       !secret ||
@@ -86,7 +90,15 @@ export function serveCommunity(call: Call, bot: string, chats: Set<string>) {
     }
     try {
       const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      let size = 0;
+      for await (const chunk of req as AsyncIterable<Buffer>) {
+        size += chunk.length;
+        if (size > 4096) {
+          res.writeHead(413).end();
+          return;
+        }
+        chunks.push(chunk);
+      }
       const command = communityCommand.parse(
         JSON.parse(Buffer.concat(chunks).toString("utf8")),
       );
@@ -99,5 +111,8 @@ export function serveCommunity(call: Call, bot: string, chats: Set<string>) {
     } catch {
       res.writeHead(503).end();
     }
+  }
+  createServer((req, res) => {
+    handle(req, res).catch(() => res.destroy());
   }).listen(8081);
 }

@@ -24,12 +24,11 @@ function schedulePurchases() {
 }
 pollPurchases();
 
-async function pollCommunity() {
-  try {
-    await processCommunityRequest();
-  } catch {
+function pollCommunity() {
+  const schedule = () => setTimeout(pollCommunity, 1500).unref();
+  processCommunityRequest().then(schedule, () => {
     console.error("Community admission delayed");
-  }
-  setTimeout(pollCommunity, 1500).unref();
+    schedule();
+  });
 }
-void pollCommunity();
+pollCommunity();
