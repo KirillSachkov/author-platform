@@ -164,7 +164,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                         (p) =>
                           `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
                       )
-                      .join(" ")
+                      .join(" ") +
+                    (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
                   : o.paid || o.state === "unknown"
                     ? ""
                     : `<form data-order="${o.id}">${choice(catalog.methods)}</form>`

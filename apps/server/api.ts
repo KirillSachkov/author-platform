@@ -1,4 +1,6 @@
 import { supportPath } from "../../packages/contracts/support.js";
+import { handleCommunity } from "./modules/community/index.js";
+const communities = toNodeHandler(handleCommunity);
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
 import { handleFunnels } from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
@@ -31,6 +33,13 @@ const support = toNodeHandler(handleSupport);
 const commerce = toNodeHandler(handleCommerce);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
+  if (
+    /^\/(?:internal\/community\/join$|api\/v1\/community\/)/.test(req.url ?? "")
+  ) {
+    res.setHeader("Cache-Control", "no-store");
+    communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);
   const payment =
     /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(

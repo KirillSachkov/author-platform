@@ -22,6 +22,7 @@ export const offer = offerInput.extend({
   currency: z.literal("RUB"),
 });
 export const orderView = offer.extend({
+  club: z.boolean().optional(),
   paid: z.boolean(),
   issued: z.boolean(),
   payments: z.int(),

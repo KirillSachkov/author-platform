@@ -36,3 +36,13 @@ export function setPurchaseRevocation(
 ) {
   return persistRevocation(transaction, purchase, revoked);
 }
+import {
+  communityRights as readRights,
+  purchasedCommunities as readBundled,
+} from "./adapters/database.js";
+export function communityRights(account: string) {
+  return readRights(account);
+}
+export function purchasedCommunities(account: string, course: string) {
+  return readBundled(account, course);
+}

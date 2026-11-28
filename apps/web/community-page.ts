@@ -1,0 +1,85 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { communityView } from "../../packages/contracts/community.js";
+import { readPostBody } from "./auth-proxy.js";
+import { escapeHtml as h } from "./html.js";
+export function renderSteps(raw: unknown) {
+  const { linked, rows, introduction } = communityView.parse(raw);
+  if (!introduction && !rows.length) return "";
+  const welcome = introduction
+    ? `<section aria-label="Приветствие автора">${introduction.text ? `<p>${h(introduction.text)}</p>` : ""}${introduction.video ? `<a href="${h(introduction.video)}">Посмотреть приветствие автора</a>` : ""}</section>`
+    : "";
+  const steps = rows
+    .map((row) => {
+      const channel = row.kind === "channel";
+      const label = {
+        preparing: "Готовим доступ",
+        outside: channel ? "Вступить в канал" : "Вступить в группу",
+        member: channel ? "Вы в канале" : "Вы в группе",
+        requested: "Заявка отправлена",
+        restricted: "Вступление ограничено. Обратись в поддержку.",
+        unavailable: "Пока не удалось проверить",
+      }[row.state];
+      return `<article><h3>${h(row.title)}</h3>${row.state === "outside" ? `<button data-invite="${row.id}">${label}</button>` : `<p>${label}</p>`}${row.state === "member" ? (row.url ? `<a href="${h(row.url)}">Открыть</a>` : `<button data-invite="${row.id}">Открыть</button>`) : ""}</article>`;
+    })
+    .join("");
+  return `<h2>С чего начать</h2>${welcome}${rows.length ? `<section aria-label="Подключение сообществ">${linked ? "<p>Telegram подключён</p>" : '<a href="/account#connect-telegram" target="_blank" rel="noopener">Подключить Telegram</a>'}${steps}<button data-check>Проверить ещё раз</button></section>` : ""}`;
+}
+export function onboarding(scope: string) {
+  return `<section data-community="${h(scope)}"></section><p data-community-message role="status"></p><script type="module" src="/community.js"></script>`;
+}
+export async function serveCommunity(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.url === "/club" && req.method === "GET") {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    res.end(
+      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Клуб</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>Клуб</h1>${onboarding("club")}</main></html>`,
+    );
+    return;
+  }
+  const path = req.url ?? "";
+  const fragment = path.endsWith("/steps");
+  if (
+    !/^\/api\/v1\/community\/(?:club|[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.test(
+      path,
+    )
+  ) {
+    res.writeHead(404).end();
+    return;
+  }
+  let body;
+  if (req.method === "POST" && !fragment) {
+    body = await readPostBody(req, res);
+    if (body === undefined) return;
+  } else if (req.method !== "GET") {
+    res.writeHead(405).end();
+    return;
+  }
+  const response = await fetch(
+    new URL(fragment ? path.slice(0, -6) : path, process.env.API_URL),
+    {
+      headers: {
+        Cookie: req.headers.cookie ?? "",
+        "Content-Type": "application/json",
+      },
+      ...(body === undefined ? {} : { method: "POST", body }),
+      redirect: "error",
+    },
+  );
+  res.setHeader(
+    "Content-Type",
+    fragment ? "text/html; charset=utf-8" : "application/json",
+  );
+  if (fragment && response.ok) {
+    res.end(renderSteps(await response.json()));
+    return;
+  }
+  res.writeHead(response.status).end(await response.text());
+}

@@ -1,0 +1,27 @@
+// Run only inside the isolated controlled bot, alongside its regular update entry point.
+import {serveCommunity} from "../apps/telegram/community.js";
+import {readFileSync,writeFileSync} from "node:fs";
+import {randomUUID} from "node:crypto";
+if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID) throw new Error("Controlled bot required");
+const file="/tmp/community-provider.json";
+serveCommunity(async (method,body)=>{
+  const state=JSON.parse(readFileSync(file,"utf8"));
+  const {chat_id:chat,user_id:person}=body;
+  if(state.offline)throw new Error("Unavailable");
+  if(method==="getChatMember"){
+    if(person==="100")return {status:"administrator",can_invite_users:!state.noAdmin};
+    return {status:state.members[chat+":"+person]??"left"};
+  }
+  if(method==="createChatInviteLink"){
+    if(body.creates_join_request!==true)throw new Error("Join request required");
+    return {invite_link:"https://t.me/+"+randomUUID()};
+  }
+  if(method==="approveChatJoinRequest" && state.failApproval){
+    state.events.push(["unavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Approval unavailable");
+  }
+  if(method==="approveChatJoinRequest")state.members[chat+":"+person]="member";
+  else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
+  state.events.push([method,chat,person]);
+  writeFileSync(file,JSON.stringify(state));
+  return true;
+},"100",new Set(["-1003800","-1003801","-1003802"]));

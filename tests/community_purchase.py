@@ -1,0 +1,42 @@
+"""Issue course and community rights through a synthetic, signed one-time payment."""
+from cabinet_fixture import account, expect, output, status, web
+from pathlib import Path
+from urllib.request import Request, urlopen
+from uuid import uuid4
+import hmac, json, os, time
+
+def wait(check,timeout=35):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        value=check()
+        if value:return value
+        time.sleep(.25)
+    raise AssertionError("Timed out: "+check.__name__)
+
+def purchase(targets):
+    profile=dict(line.split("=",1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
+    assert profile["TEST_BANK_URL"]=="http://api:9866/test"
+    api=status["project"]+"-api-1"
+    fixture=Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
+    output("docker","exec","-i",api,"sh","-c","cat > /tmp/bank38.mjs",data=fixture)
+    output("docker","exec","-d",api,"node","/tmp/bank38.mjs")
+    email,author=account()
+    buyer_email,buyer=account()
+    output("docker","exec","-i",api,"node","dist/apps/server/author.js","grant",data=email)
+    def course(action,**kw):return expect(200,"courses",dict(action=action,**kw),author)[1]
+    cid=course("create",title="Основы композиции")["id"]
+    mid=course("addLesson",courseId=cid,version=1,title="Ритм",text="Упражнение",publish=True)["materialId"]
+    course("publishProgramme",courseId=cid,version=2)
+    parts=[dict(kind="course",title="Основы композиции",id=cid,days=None)]+[dict(kind="community",title=t["title"],id=t["id"],days=30) for t in targets]
+    offer=expect(200,"commerce/offers",dict(title="Курс и сообщества",amount=38000,parts=parts),author)[1]["id"]
+    order=str(uuid4())
+    expect(200,"commerce/orders",dict(id=order,offer=offer),buyer)
+    url=expect(200,"commerce/attempts",dict(order=order,connection="test"),buyer)[1]["url"]
+    attempt,ref=url.split("/")[-2:]
+    data=json.dumps(dict(id=attempt,reference=ref,amount=38000,currency="RUB",state="paid")).encode()
+    signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),data,"sha256").hexdigest()
+    with urlopen(Request(web+"/integrations/payments/test",data=data,headers={"Content-Type":"application/json","X-Payment-Signature":signature})) as response:assert response.status==200
+    wait(lambda: any(o["id"]==order and o["issued"] for o in expect(200,"commerce/orders",session=buyer)[1]))
+    expect(200,f"courses/{cid}/lessons/{mid}",session=buyer)
+    output("docker","exec","-i",api,"node","dist/apps/server/author.js","revoke",data=email)
+    return buyer_email,buyer,cid,mid,order

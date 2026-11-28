@@ -1,0 +1,100 @@
+"""Exercise admission, rights expiry and provider failures on an isolated, controlled stand."""
+from pathlib import Path
+import json
+from uuid import uuid4
+from cabinet_fixture import sql
+from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
+from community_purchase import purchase, wait
+
+targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,title in enumerate(("Новости курса","Практикум","Клубная группа"))]
+fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
+output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
+statefile="/tmp/community-provider.json"
+def save(data):output("docker","exec","-i",bot,"sh","-c","cat > "+statefile,data=json.dumps(data))
+def read():return json.loads(output("docker","exec",bot,"cat",statefile))
+channel,group="-1003800","-1003801"
+save(dict(members={channel+":"+str(user):"member"},events=[]))
+output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+email,buyer,cid,mid,order=purchase(targets)
+path="community/"+cid
+def rows(session=buyer):return [row["state"] for row in expect(200,path,session=session)[1]["rows"]]
+assert rows()==["preparing","preparing"]
+_,stranger=account()
+assert rows(stranger)==[]
+expect(403,path+"/"+targets[1]["id"],{},stranger)
+proof,token=begin("link",buyer)
+start(user,token)
+decide(user,proof)
+expect(200,prefix+"complete",proof,buyer)
+assert rows()==["member","outside"]
+assert len(expect(200,"community/club",session=buyer)[1]["rows"])==1
+expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
+invite_path=path+"/"+targets[1]["id"]
+def invite():return expect(200,invite_path,{},buyer)[1]["url"]
+def submit(url,person,update):
+    event=dict(event=dict(chat=dict(id=int(group)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
+    event["event"]["from"]=event["event"].pop("from_")
+    script="""const r=await fetch(new URL('/internal/community/join',process.env.API_URL),{method:'POST',headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},body:process.argv[1]});if(!r.ok)throw new Error('request rejected');console.log(await r.text());"""
+    return json.loads(output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(event)))["handled"]
+link=invite()
+assert submit(link,user+1,next(updates))
+wait(lambda:any(e==["declineChatJoinRequest",group,str(user+1)] for e in read()["events"]))
+assert rows()==["member","outside"]
+sql("UPDATE community_invitations SET expires=now()-interval '1 second' WHERE chat=:'g'",g=group)
+assert submit(link,user,next(updates))
+wait(lambda:any(e==["declineChatJoinRequest",group,str(user)] for e in read()["events"]))
+assert rows()==["member","outside"]
+data=read()
+data["failApproval"]=True
+save(data)
+fresh=invite()
+assert fresh!=link
+worker=status["project"]+"-worker-1"
+output("docker","stop",worker)
+try:
+    uid=next(updates)
+    assert submit(fresh,user,uid) and not submit(fresh,user,uid)
+    assert rows()==["member","requested"]
+finally:output("docker","start",worker)
+wait(lambda:any(e==["unavailable",group,str(user)] for e in read()["events"]))
+assert rows()==["member","requested"]
+data=read()
+data["failApproval"]=False
+save(data)
+sql("UPDATE community_join_requests SET retry_after=now() WHERE update_id=:'u'",u=uid)
+wait(lambda:rows()==["member","member"])
+data=read()
+assert data["events"].count(["approveChatJoinRequest",group,str(user)])==1
+data["members"][group+":"+str(user)]="left"
+save(data)
+assert rows()==["member","outside"]
+late=invite()
+assert late!=fresh
+output("docker","stop",worker)
+try:
+    late_update=next(updates)
+    assert submit(late,user,late_update)
+    sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
+finally:output("docker","start",worker)
+wait(lambda:read()["events"].count(["declineChatJoinRequest",group,str(user)])==2)
+assert read()["events"].count(["approveChatJoinRequest",group,str(user)])==1
+assert rows()==["member"]
+sql("UPDATE access_purchase_rights SET expires_at=now()+interval '30 days' WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
+data=read()
+data["members"][group+":"+str(user)]="kicked"
+save(data)
+assert rows()==["member","restricted"]
+assert expect(200,invite_path,{},buyer)[1]==dict(state="restricted")
+for flag in ("noAdmin","offline"):
+    save({**data,flag:True})
+    assert rows()==["unavailable","unavailable"]
+    expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
+save(data)
+# Model a second existing grant and move the expiry clock for each source separately.
+sql("INSERT INTO access_purchase_rights SELECT :'other',account_id,kind,target_id,NULL FROM access_purchase_rights WHERE purchase_id=:'o' AND target_id=:'g'; UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",other=str(uuid4()),o=order,g=targets[1]["id"])
+assert rows()==["member","restricted"]
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE target_id=:'g'",g=targets[1]["id"])
+assert rows()==["member"]
+expect(403,invite_path,{},buyer)
+expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
+print("PASS",revision,"PostgreSQL controlled: independent chats, identity, membership, forwarded/expired/reissued invite, pending and duplicate, leave, restrictions, loss of bot rights, outage, union and final expiry")

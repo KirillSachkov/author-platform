@@ -10,6 +10,7 @@ import {
   recoveryConfirmPath,
 } from "./support-api.js";
 import { supportPath } from "../../packages/contracts/support.js";
+import { serveCommunity } from "./community-page.js";
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
@@ -43,6 +44,7 @@ import { escapeHtml } from "./html.js";
 const scripts = new Map(
   Object.entries({
     "/support.js": "./support-client.js",
+    "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
     "/commerce.js": "./commerce-client.js",
@@ -82,6 +84,10 @@ const handleRequest: RequestListener = (req, res) => {
     (req.url === supportRoute || req.url?.startsWith(supportRoute + "/"))
   ) {
     serveSupport(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {
+    serveCommunity(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (isFunnelRoute(req)) {
