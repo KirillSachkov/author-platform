@@ -71,6 +71,12 @@ def check():
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",uid=uid,cid=a)
     assert "Первая редакция" in page(route,buyer)
     assert page(file,buyer)=="abc"
+    sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
+    page(file,buyer,403)
+    page(route,buyer,403)
+    sql("UPDATE access_course_grants SET expires_at=NULL WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
+    assert "Опубликовать эту редакцию" in page(route+"?edit=1",author)
+    assert "Опубликовать эту редакцию" not in page(route+"?edit=1",buyer)
     page(route.replace(a,b),buyer,403)
     page("/author/materials/"+common,buyer,403)
     material("edit",materialId=common,blockId=block["id"],version=1,body={"kind":"text","style":"heading","text":"Вторая редакция"})
@@ -81,8 +87,12 @@ def check():
     for cid in (a,b):
         assert "Вторая редакция" in page(route.replace(a,cid))
     assert page(file)=="abc"
-    material("edit",materialId=common,blockId=block["id"],version=2,body={"kind":"text","style":"heading","text":"Третья редакция"})
-    command("publishLessons",lessons=[{"materialId":common,"version":version+2}])
+    expect(409,"materials",{"action":"edit","materialId":common,"blockId":block["id"],"version":1,"body":{"kind":"text","style":"heading","text":"Конфликт"}},author)
+    conflicted=material("read",materialId=common)
+    command("publishLessons",409,lessons=[{"materialId":common,"version":conflicted["publication"]["version"]}])
+    assert "Вторая редакция" in page(route)
+    material("edit",materialId=common,blockId=block["id"],version=3,body={"kind":"text","style":"heading","text":"Третья редакция"})
+    command("publishLessons",lessons=[{"materialId":common,"version":version+3}])
     assert "Третья редакция" in page(route)
     row=command("save",courseId=a,version=3,entries=[module])
     assert "Третья редакция" in page(route)

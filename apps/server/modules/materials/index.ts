@@ -12,6 +12,7 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import {
   materialFacts as facts,
+  authorEdition,
   createDraft,
   getDraft,
   listDrafts,
@@ -68,8 +69,9 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   }
   const { materialId } = command;
   if (command.action === "read") {
-    const row = await getDraft(materialId);
-    if (!row) return missing();
+    const edition = await authorEdition(materialId);
+    if (!edition) return missing();
+    const { row, publication } = edition;
     const usages = (await listDrafts()).flatMap((source) =>
       source.blocks
         .filter(
@@ -83,7 +85,7 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     const courses = await courseUsages(materialId);
     return Response.json({
       draft: row,
-      publication: (await materialFacts([materialId]))[0],
+      publication,
       courses,
       route: route(row.id),
       usages: [...usages, ...courses],

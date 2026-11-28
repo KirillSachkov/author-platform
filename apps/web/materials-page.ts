@@ -100,8 +100,9 @@ function moveControls(material: Draft, index: number, blockId: string) {
 export async function serveMaterials(
   req: IncomingMessage,
   res: ServerResponse,
+  route = req.url ?? home,
 ) {
-  const url = new URL(req.url ?? home, "http://localhost");
+  const url = new URL(route, "http://localhost");
   const headers = new Headers({ Cookie: req.headers.cookie ?? "" });
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");

@@ -31,6 +31,24 @@ export async function getDraft(id: string) {
   );
   return result.rowCount ? draft.parse(result.rows[0]) : undefined;
 }
+export async function authorEdition(id: string) {
+  const result = await database.query(
+    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
+    [id],
+  );
+  if (!result.rowCount) return null;
+  const { version, released, open, ...row } = draft
+    .extend({
+      version: z.int(),
+      released: z.int().nullable(),
+      open: z.boolean(),
+    })
+    .parse(result.rows[0]);
+  return {
+    row,
+    publication: { id: row.id, title: row.title, version, released, open },
+  };
+}
 export async function listDrafts() {
   return (
     await database.query(

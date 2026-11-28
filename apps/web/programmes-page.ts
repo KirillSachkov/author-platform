@@ -10,7 +10,7 @@ import {
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
-import { view } from "./materials-page.js";
+import { view, serveMaterials } from "./materials-page.js";
 const summaries = z.array(courseSummary);
 function page(title: string, body: string) {
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.5 system-ui;max-width:50rem;margin:auto;padding:1rem;color:#243630;overflow-wrap:anywhere}button,input,select{font:inherit;max-width:100%;padding:.45rem;margin:.25rem}article,fieldset{border:1px solid #abb9b1;border-radius:.4rem;padding:.65rem;margin:.65rem 0;min-width:0}a{color:#135846}img{max-width:100%}pre{white-space:pre-wrap}[data-list]{min-height:2rem;padding-bottom:.6rem}button{cursor:pointer}</style><main><nav><a href="/courses">Курсы</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/programmes.js"></script></html>`;
@@ -130,10 +130,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const { material, author } = z
       .object({ material: draft, author: z.boolean() })
       .parse(data);
+    if (author && url.searchParams.get("edit") === "1") {
+      return serveMaterials(req, res, "/author/materials/" + material.id);
+    }
     res.end(
       page(
         material.title,
-        `<a href="/courses/${id}">К программе</a>${author ? ` · <a href="/author/materials/${material.id}">Редактировать урок</a>` : ""}${material.blocks.map((b) => view(b.body, material.id, api + "/" + id + "/lessons", "/courses/" + id + "/lessons")).join("")}`,
+        `<a href="/courses/${id}">К программе</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${material.blocks.map((b) => view(b.body, material.id, api + "/" + id + "/lessons", "/courses/" + id + "/lessons")).join("")}`,
       ),
     );
     return;
