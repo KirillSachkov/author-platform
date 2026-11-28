@@ -17,6 +17,7 @@ const attempt = z.object({
   state: videoState,
   external: z.uuid().nullable(),
   endpoint: z.string().nullable(),
+  expired: z.boolean(),
   embed: z.string().nullable(),
   version: z.int(),
 });
@@ -66,9 +67,11 @@ export async function confirm(
   external: string,
   state: VideoState,
   embed: string | null,
+  expired: boolean,
 ) {
-  await database.query(
-    "UPDATE materials_video_uploads SET external=$2,state=$3,embed=$4,version=version+1 WHERE id=$1 AND version=$5",
-    [row.id, external, state, embed, row.version],
+  const result = await database.query(
+    "UPDATE materials_video_uploads SET external=$2,state=$3,embed=$4,expired=expired OR $6,version=version+1 WHERE id=$1 AND version=$5",
+    [row.id, external, state, embed, row.version, expired],
   );
+  return result.rowCount === 1;
 }

@@ -30,14 +30,14 @@ function request(url: string, body?: object) {
     signal: AbortSignal.timeout(5000),
   });
 }
-const label = (row: Attempt) => "ap-upload-" + row.id;
+export const uploadLabel = (row: Attempt) => "ap-upload-" + row.id;
 export async function initialize(row: Attempt) {
   const reply = await request(uploader + "/v2/init", {
     parent_id: row.project,
     type: "video",
     filename: row.filename,
     filesize: row.bytes,
-    title: label(row),
+    title: uploadLabel(row),
   });
   if ([401, 403].includes(reply.status)) return null;
   if (!reply.ok) throw new Error("unknown_init");
@@ -49,7 +49,7 @@ export async function initialize(row: Attempt) {
 async function recover(row: Attempt) {
   const query = new URLSearchParams({
     project_id: row.project,
-    q: label(row),
+    q: uploadLabel(row),
     page: "1",
     per_page: "2",
   });
@@ -66,10 +66,19 @@ async function recover(row: Attempt) {
   const [match] = listing.data;
   return listing.data.length === 1 &&
     listing.meta.pagination.total === 1 &&
-    match?.title === label(row) &&
+    match?.title === uploadLabel(row) &&
     match.project_id === row.project
     ? match.id
     : null;
+}
+export async function transferExpired(endpoint: string) {
+  const reply = await fetch(address(endpoint, true), {
+    method: "HEAD",
+    headers: { "Tus-Resumable": "1.0.0" },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  return reply.status === 404 || reply.status === 410;
 }
 export async function inspect(row: Attempt) {
   const id = row.external ?? (await recover(row));
@@ -90,14 +99,14 @@ export async function inspect(row: Attempt) {
   if (
     data.id !== id ||
     data.project_id !== row.project ||
-    (!row.external && data.title !== label(row))
+    (!row.external && data.title !== uploadLabel(row))
   )
     throw new Error("recording_mismatch");
   const embed = data.embed_link ? address(data.embed_link, false) : null;
   const state =
     data.status === "done" && embed
       ? "ready"
-      : ["uploading", "pending"].includes(data.status)
+      : ["uploading", "pending", "suspended"].includes(data.status)
         ? "uploading"
         : ["pre-processing", "processing", "done"].includes(data.status)
           ? "processing"

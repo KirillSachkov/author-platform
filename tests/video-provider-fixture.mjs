@@ -25,6 +25,14 @@ const webhook = (valid) =>
 let starts = 0,
   reads = 0;
 globalThis.fetch = async (url, options) => {
+  if (options.method === "HEAD") {
+    assert.equal(new URL(url).hostname, "eu-uploader-1.kinescope.io");
+    assert.equal(new Headers(options.headers).get("authorization"), null);
+    return new Response(null, {
+      status: input.mode === "expired" ? 410 : 200,
+      headers: { "Upload-Offset": "0" },
+    });
+  }
   assert.equal(
     options.headers.Authorization,
     "Bearer synthetic-provider-token",
@@ -57,12 +65,25 @@ globalThis.fetch = async (url, options) => {
     });
   }
   assert.equal(target.pathname, "/v1/videos/" + input.external);
+  let state = input.state;
+  if (input.mode === "race" && reads === 1) {
+    const poll = await handleMaterials(
+      new Request("http://localhost/api/v1/materials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: input.cookie },
+        body: JSON.stringify(input.command),
+      }),
+    );
+    assert.equal((await poll.json()).attempt.state, "processing");
+  } else if (input.mode === "race" && reads === 2) {
+    state = "processing";
+  }
   return Response.json({
     data: {
       id: input.external,
       project_id:
         input.mode === "mismatch" ? crypto.randomUUID() : input.project,
-      status: input.state,
+      status: state,
       title: input.title ?? "synthetic",
       embed_link: "https://kinescope.io/embed/synthetic",
     },

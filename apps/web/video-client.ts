@@ -11,7 +11,13 @@ const states: Record<string, string> = {
   uploading: "Загрузка начата. Выбери тот же файл для продолжения.",
 };
 interface Result {
-  attempt?: { id: string; state: string; endpoint: string | null } | null;
+  attempt?: {
+    id: string;
+    label: string;
+    transferIssue: string | null;
+    state: string;
+    endpoint: string | null;
+  } | null;
   warning?: string;
   error?: string;
 }
@@ -46,10 +52,16 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   }
   function describe(result: Result) {
     const row = result.attempt;
+    if (row?.state === "uploading" && row.transferIssue === "expired")
+      return (
+        "Срок адреса передачи истёк. Сверь запись " +
+        row.label +
+        " в Kinescope. Если передача не завершена и нужен новый адрес, добавь новый видеоблок и выбери исходный файл."
+      );
     return (
       (row
         ? (states[row.state] ?? "Состояние неизвестно.") +
-          (row.state === "unknown" ? " ap-upload-" + row.id + "." : "") +
+          (row.state === "unknown" ? " " + row.label + "." : "") +
           (row.state === "uploading" && !row.endpoint
             ? " Адрес передачи утрачен. Проверь найденную запись у провайдера."
             : "")

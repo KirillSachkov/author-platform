@@ -54,11 +54,14 @@ def verify(author, buyer):
     initial, n, reads = step(start,mode="early",state="uploading")
     original = initial["attempt"]
     assert n == reads == 1 and original["id"] != external and original["endpoint"] and original["state"] == "uploading"
+    paused=step(check,state="suspended")[0]["attempt"]
+    assert paused["state"]=="uploading" and paused["endpoint"]==original["endpoint"], "suspended upload must remain resumable"
     again,n,_ = step(start)
     assert n == 0 and again["attempt"]["id"] == original["id"] and again["attempt"]["state"] == "processing"
     step({**start,"fingerprint":"b"*64},code=409)
     assert step(webhook=False,code=401)[2] == 0
-    assert step(webhook=True,state="done")[2] == 1
+    assert step(check,webhook=True,state="done",mode="race")[2] >= 2
+    assert sql("SELECT state FROM materials_video_uploads WHERE id=:'id';", id=original["id"]) == "ready", "latest webhook result lost"
     assert step(webhook=True,state="done")[2] == 0
     ready = step(check)[0]["attempt"]
     assert ready["state"] == "ready" and ready["externalId"] == external and ready["embed"] != external
@@ -70,6 +73,12 @@ def verify(author, buyer):
     assert n == 0 and replay["attempt"] == lost["attempt"]
     latest = step({**check,"blockId":second},state="done",title="ap-upload-"+lost["attempt"]["id"])[0]["attempt"]
     assert latest["id"] == lost["attempt"]["id"] and latest["state"] == "ready"
+    fourth=block()
+    external=str(uuid4())
+    expired=step({**start,"blockId":fourth},state="uploading",mode="expired")[0]["attempt"]
+    assert expired["endpoint"] is None and expired["transferIssue"]=="expired", "expired address still offered"
+    retry,n,_=step({**start,"blockId":fourth},state="suspended")
+    assert n==0 and retry["attempt"]["transferIssue"]=="expired"
     rejected,n,_ = step({**start,"blockId":third},mode="rejected")
     assert n == 1 and rejected["attempt"]["state"] == "rejected"
     assert step({**start,"blockId":third})[1] == 0

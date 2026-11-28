@@ -3,7 +3,12 @@ import { z } from "zod";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import type { MaterialCommand } from "../../../../packages/contracts/materials.js";
 import { getDraft } from "./adapters/database.js";
-import { initialize, inspect } from "./adapters/kinescope.js";
+import {
+  initialize,
+  inspect,
+  transferExpired,
+  uploadLabel,
+} from "./adapters/kinescope.js";
 import {
   confirm,
   findAttempt,
@@ -14,19 +19,42 @@ import {
   type Start,
 } from "./adapters/video-database.js";
 
-async function reconcile(row: Attempt) {
-  if (["ready", "failed", "rejected"].includes(row.state)) return;
-  const current = await inspect(row);
-  if (current)
-    await confirm(row, current.external, current.state, current.embed);
+async function reconcile(initial: Attempt) {
+  let row = initial;
+  for (let conflict = 0; conflict < 3; conflict++) {
+    if (["ready", "failed", "rejected"].includes(row.state)) return;
+    const current = await inspect(row);
+    if (!current) return;
+    const expired =
+      current.state === "uploading" &&
+      !row.expired &&
+      row.endpoint !== null &&
+      (await transferExpired(row.endpoint));
+    if (
+      await confirm(
+        row,
+        current.external,
+        current.state,
+        current.embed,
+        expired,
+      )
+    )
+      return;
+    const updated = await findAttempt(initial.material, initial.block);
+    if (!updated || updated.id !== initial.id) return;
+    row = updated;
+  }
+  throw new Error("retry_reconciliation");
 }
 function view(row: Attempt) {
   return {
     id: row.id,
+    label: uploadLabel(row),
+    transferIssue: row.expired ? "expired" : null,
     state: row.state,
     externalId: row.external,
     embed: row.embed,
-    endpoint: row.state === "uploading" ? row.endpoint : null,
+    endpoint: row.state === "uploading" && !row.expired ? row.endpoint : null,
     filename: row.filename,
     bytes: row.bytes,
   };
