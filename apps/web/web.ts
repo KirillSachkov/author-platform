@@ -1,3 +1,15 @@
+import {
+  recoveryRoute,
+  serveRecovery,
+  serveSupport,
+  supportRoute,
+} from "./support-page.js";
+import {
+  proxyRecoveryConfirmation,
+  proxySupport,
+  recoveryConfirmPath,
+} from "./support-api.js";
+import { supportPath } from "../../packages/contracts/support.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
@@ -29,6 +41,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/support.js": "./support-client.js",
     "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
@@ -49,6 +62,25 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (req.method === "POST" && req.url === recoveryConfirmPath) {
+    proxyRecoveryConfirmation(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && req.url?.split("?")[0] === recoveryRoute) {
+    serveRecovery(req, res);
+    return;
+  }
+  if (req.method === "POST" && req.url === supportPath) {
+    proxySupport(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (
+    req.method === "GET" &&
+    (req.url === supportRoute || req.url?.startsWith(supportRoute + "/"))
+  ) {
+    serveSupport(req, res).catch(() => res.destroy());
+    return;
+  }
   if (
     /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       req.url ?? "",
