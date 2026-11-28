@@ -31,6 +31,14 @@ jobs:
       - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
+      - uses: actions/checkout@v4
+        with:
+          ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
+          path: .ci/previous-bot
+          persist-credentials: false
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: .ci/previous-bot
+      - run: python3 tests/previous-telegram-stand.py > .evidence/stand/previous-telegram.json
       - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
       - uses: actions/upload-artifact@v4

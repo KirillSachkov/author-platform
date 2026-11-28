@@ -73,13 +73,14 @@ def begin(purpose, session=None, email=None):
     assert url.hostname == "telegram.invalid"
     return result, parse_qs(url.query)["start"][0]
 
-def update(sender, text, callback=False, update_id=None, delivery="delivered"):
+def update(sender, text, callback=False, update_id=None, delivery="delivered", *,
+           client="dist/apps/telegram/controlled.js"):
     person = {"id": sender, "is_bot": False}
     chat = {"type": "private", "id": sender}
     event = {"callback_query": {"id": "synthetic", "from": person, "message": {"chat": chat}, "data": text}} if callback else {
         "message": {"chat": chat, "from": person, "text": text}}
     event["update_id"] = next(updates) if update_id is None else update_id
-    return json.loads(output("docker","exec","-i",bot,"node","dist/apps/telegram/controlled.js",delivery,data=json.dumps(event)))
+    return json.loads(output("docker","exec","-i",bot,"node",client,delivery,data=json.dumps(event)))
 
 def start(sender, token):
     return update(sender, "/start " + token)

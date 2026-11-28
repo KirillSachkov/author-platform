@@ -432,7 +432,7 @@ await test("contact changes use POST, same-origin JSON and the existing browser 
     if (req.url?.endsWith("/cancel")) {
       return json(res, 409, { error: "expired" });
     }
-    return json(res, 200, { id, state: "current" });
+    return json(res, 200, { id, state: "next" });
   });
   t.after(() => web.close());
 

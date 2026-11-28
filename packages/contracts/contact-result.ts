@@ -10,7 +10,7 @@ export const contactPaths = {
 const contactStates = {
   [contactPaths.begin]: ["current"],
   [contactPaths.current]: ["next", "done"],
-  [contactPaths.next]: ["next", "done"],
+  [contactPaths.next]: ["done"],
   [contactPaths.cancel]: ["cancelled"],
   [contactPaths.status]: ["current", "next", "done", "cancelled", "conflict"],
 } as const;
