@@ -90,16 +90,28 @@ def run(action):
         daemon = output("docker", "info", "--format", "{{.ID}}")
         if state and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
+        saved = next((p for p in STATE.glob("ap-*.json")
+                      if json.loads(p.read_text())["worktree"] == str(ROOT)), None)
+        if not state and saved:
+            state = json.loads(saved.read_text())
+            if state["daemon"] != daemon:
+                raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
         if action in ("stop", "clean"):
             if state:
                 compose(state, "down", *(["--volumes"] if action == "clean" else []))
                 if action == "clean":
+                    for suffix in ("application", "telegram"):
+                        image = state["project"] + "-" + suffix
+                        if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL).returncode == 0:
+                            subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
                     shutil.rmtree(STATE / state["project"])
-                    LEASE.unlink()
+                    (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
+                    LEASE.unlink(missing_ok=True)
                 else:
                     # Keep the worktree's durable volume and release the full slot.
                     save(STATE / (state["project"] + ".json"), state)
-                    LEASE.unlink()
+                    LEASE.unlink(missing_ok=True)
             return {"health":"stopped"}
         if output("git", "status", "--porcelain", "--untracked-files=normal"):
             raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
@@ -108,16 +120,9 @@ def run(action):
             if status["health"] == "ready":
                 return status
         if not state:
-            saved = next((p for p in STATE.glob("ap-*.json")
-                          if json.loads(p.read_text())["worktree"] == str(ROOT)), None)
-            if saved:
-                state = json.loads(saved.read_text())
-                if state["daemon"] != daemon:
-                    raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
-            else:
-                state = dict(owner=output("git", "branch", "--show-current") or revision[:12],
-                             worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
-                             password=secrets.token_urlsafe(32), daemon=daemon)
+            state = dict(owner=output("git", "branch", "--show-current") or revision[:12],
+                         worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
+                         password=secrets.token_urlsafe(32), daemon=daemon)
         directory = STATE / state["project"] / revision
         snapshot(revision, directory)
         state.update(revision=revision, snapshot=str(directory),

@@ -16,3 +16,19 @@ jobs:
           path: .ci/agent-kit
           persist-credentials: false
       - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: ./stand up
+      - run: python3 tests/stand-smoke.py --evidence .evidence/stand
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stand-${{ github.sha }}
+          path: .evidence/stand/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
+      - run: python3 tests/stand-lifecycle.py

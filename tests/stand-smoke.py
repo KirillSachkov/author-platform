@@ -1,5 +1,7 @@
 """Exercise the same site and API used by a visitor."""
+import argparse
 import json
+from pathlib import Path
 import subprocess
 from urllib.request import urlopen
 
@@ -19,3 +21,13 @@ assert revision in page and sample["sample"] in page
 assert set(status["services"]) == {"postgres", "api", "web", "telegram", "worker"}
 assert all(item == "healthy" for item in status["services"].values())
 print(json.dumps(sample, ensure_ascii=False))
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--evidence", type=Path)
+directory = parser.parse_args().evidence
+if directory:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "home.html").write_text(page)
+    (directory / "api.json").write_text(json.dumps(sample, ensure_ascii=False, indent=2))
+    safe_status = {key: status[key] for key in ("revision", "owned", "health", "services")}
+    (directory / "status.json").write_text(json.dumps(safe_status, indent=2))

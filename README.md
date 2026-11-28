@@ -17,3 +17,5 @@ python3 /path/to/agent-kit/tools/skills.py check --project "$PWD"
 ```
 
 CI runs the same check. Project instructions are in [AGENTS.md](AGENTS.md).
+
+Запусти `./stand up` из чистой рабочей копии на Linux или macOS с Git, Python 3.11+ и Docker Compose. Команда вернёт адрес. `./stand status` показывает владельца и ревизию. При разработке используй Node из `.node-version`, затем `npm ci && npm run check`. Сквозную проверку приложения запускает `python3 tests/stand-smoke.py`.
