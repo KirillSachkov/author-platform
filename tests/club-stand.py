@@ -110,11 +110,11 @@ def check_historical_starts(previous_043):
             assert len(json.loads(evidence))==1
             upgrade(lambda p:p.name.startswith("043-"))
         if previous_043:
-            upgrade(lambda p:not p.name.startswith("050-"))
+            upgrade(lambda p:not p.name.startswith(("050-","051-")))
             # Legacy rows are identical except for the transaction that closed
             # one unsent Init while moving the term for another purchase.
             query("""INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-              SELECT gen_random_uuid(),'migration','upgrade@example.test',gen_random_uuid(),title,100,'RUB','[]'
+              SELECT gen_random_uuid(),'migration','upgrade@example.test',gen_random_uuid(),title,100,'RUB',CASE WHEN title='term' THEN jsonb_build_array(jsonb_build_object('kind','club','id',:'club'::text)) ELSE '[]'::jsonb END
               FROM unnest(ARRAY['parent','unsent','ambiguous','term']) title;
               INSERT INTO commerce_attempts(order_id,connection,method,external_id,status)
               SELECT id,'tbank',CASE WHEN title='parent' THEN 'card-parent' ELSE 'card-renewal' END,title,'pending'
@@ -127,7 +127,10 @@ def check_historical_starts(previous_043):
               BEGIN;
               INSERT INTO commerce_purchases(order_id) SELECT id FROM commerce_orders WHERE title='term';
               UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id IN (SELECT id FROM commerce_attempts WHERE external_id='unsent');
-              COMMIT;""")
+              COMMIT;
+              UPDATE commerce_purchases SET mail_state='sent' WHERE order_id=(SELECT id FROM commerce_orders WHERE title='term');""")
+            upgrade(lambda p:p.name.startswith("050-"))
+            assert query("SELECT count(*) FROM commerce_club_renewals WHERE stage='deferred'")=="0"
         upgrade(lambda p:True)
         if previous_043:
             assert query("""SELECT external_id||'='||stage FROM commerce_club_renewals r JOIN commerce_attempts a

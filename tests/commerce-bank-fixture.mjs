@@ -128,6 +128,11 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (existsSync("/tmp/stale-"+b.OrderId) && !existsSync("/tmp/lookup-"+b.OrderId)) {
+      const sibling={OrderId:b.OrderId,TerminalKey:b.TerminalKey,PaymentId:"failed-"+b.OrderId,Amount:41040,Success:true,Status:"REJECTED"};
+      payments.set(sibling.PaymentId,sibling);
+      reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:[sibling]});return;
+    }
     if (fact?.Amount===41007 && initiators.get(fact.PaymentId)==="1"){res.writeHead(503).end();return;}
     if (fact?.Amount===41022 && !existsSync("/tmp/binding-"+fact.OrderId)) {
       const sibling = {...fact,PaymentId:fact.PaymentId+"2",Status:"REJECTED"};
@@ -142,12 +147,16 @@ createServer(async (req, res) => {
       TerminalKey: b.TerminalKey,
       Success: true,
       OrderId: b.OrderId,
-      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey && (p.Amount !== 36003 || p === fact || existsSync("/tmp/discover-" + fact.PaymentId))) : [],
+      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey && !p.PaymentId.startsWith("failed-") && (p.Amount !== 36003 || p === fact || existsSync("/tmp/discover-" + fact.PaymentId))) : [],
     });
     return;
   }
   if (req.url === "/v2/GetState") {
     const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
+    if(matched?.PaymentId.startsWith("failed-")){
+      appendFileSync("/tmp/lookup-"+matched.OrderId,"started");
+      while(!existsSync("/tmp/finish-lookup-"+matched.OrderId) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,20));
+    }
     if ((matched?.Amount===41021 && initiators.get(matched.PaymentId)==="R") ||
         (matched?.Amount===41022 && payments.get(matched.OrderId)===matched && !existsSync("/tmp/binding-"+matched.OrderId))) {
       res.writeHead(503).end();return;

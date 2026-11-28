@@ -404,6 +404,42 @@ try:
         assert sum(e["action"]=="charge" for e in log(interrupted))==int(already_sent)
     checks["parent_refund_before_and_after_charge"]=True
 
+    buyer,racing,_,_=parent(41040)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    due(racing)
+    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL)")
+    raced=child(racing)
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=raced)
+    output(*exec_api,"touch","/tmp/stale-"+raced)
+    def delayed_lookup():
+        output(*exec_api,"node","--input-type=module","-e","""
+          const {nextRecheck,recordReconciliation}=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+          const {reconcile}=await import('./dist/apps/server/modules/commerce/adapters/bank.js');
+          const a=await nextRecheck('active');
+          if(a.id!==process.argv[1] || a.external_id) throw Error('unexpected queued attempt');
+          const result=await reconcile(a);
+          if(result.retry || result.states.length!==1 || result.states[0].status!=='failed') throw Error('expected the stale failure');
+          await recordReconciliation(a,result.states,result.retry,result.unavailable);
+        """,raced)
+    with ThreadPoolExecutor(1) as pool:
+        lookup=pool.submit(delayed_lookup)
+        wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+raced))
+        try:
+            isolated("await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+            primary=sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=raced)
+            assert primary and primary!="failed-"+raced
+        finally:
+            output(*exec_api,"touch","/tmp/finish-lookup-"+raced)
+        lookup.result()
+    assert sql("""SELECT status='pending' AND external_id=:'id' AND recheck_order
+        AND discovered @> ARRAY[:'id',:'other'] FROM commerce_attempts WHERE id=:'a'""",
+        id=primary,other="failed-"+raced,a=raced)=="t"
+    sql("UPDATE commerce_club_renewals SET prepare_after='epoch' WHERE attempt_id=:'a'",a=raced)
+    worker_pass()
+    assert sum(e["action"]=="charge" for e in log(raced))==1
+    output("docker","start",status["project"]+"-worker-1")
+    checks["late_sibling_does_not_overwrite_init"]=True
+
     # A refund can be the first terminal observation of the dispatched renewal.
     buyer,original,_,_=parent(41030)
     due(original)

@@ -66,19 +66,27 @@ export async function reserveRenewal(terminal: string) {
       await c.query<{
         attempt_id: string;
         stage: string;
-        status: string;
-        recheck_order: boolean;
       }>(
-        `SELECT r.attempt_id,r.stage,a.status,a.recheck_order FROM commerce_club_renewals r
-       JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_club_consents s USING(parent_attempt)
+        `SELECT r.attempt_id,r.stage FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
        WHERE r.parent_attempt=$1 AND (r.due=s.next_due OR r.stage NOT IN ('closed','deferred'))
-       ORDER BY (r.stage NOT IN ('closed','deferred')) DESC LIMIT 1 FOR UPDATE OF r,a`,
+       ORDER BY (r.stage NOT IN ('closed','deferred')) DESC LIMIT 1`,
         [s.parent_attempt],
       )
     ).rows[0];
     if (existing) {
       if (existing.stage !== "deferred") return;
-      if (existing.status === "failed" && !existing.recheck_order) {
+      // A reconciliation may already hold the attempt and need the consent.
+      // Skip its work rather than waiting while holding that consent.
+      const ready = (
+        await c.query<{ status: string; recheck_order: boolean }>(
+          `SELECT a.status,a.recheck_order
+        FROM commerce_attempts a JOIN commerce_club_renewals r ON r.attempt_id=a.id
+        WHERE a.id=$1 AND r.stage='deferred' FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
+          [existing.attempt_id],
+        )
+      ).rows[0];
+      if (!ready) return;
+      if (ready.status === "failed" && !ready.recheck_order) {
         await c.query(
           "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
           [existing.attempt_id],
@@ -128,7 +136,7 @@ export async function prepareRenewal(terminal: string) {
        JOIN commerce_orders o ON o.id=a.order_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
          AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
-       AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`,
+       AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
@@ -156,7 +164,7 @@ export async function prepareRenewal(terminal: string) {
       return;
     }
     await c.query(
-      "UPDATE commerce_attempts SET external_id=$2,status='pending',checked_at=now() WHERE id=$1",
+      "UPDATE commerce_attempts SET external_id=$2,discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),status='pending',checked_at=now() WHERE id=$1",
       [job.id, result.external],
     );
     return undefined;
@@ -187,13 +195,15 @@ export async function dispatchCharge(
         AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
         AND s.state='active' AND s.next_due=r.due AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
-      ORDER BY r.due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
+      ORDER BY r.due LIMIT 1 FOR NO KEY UPDATE OF s,a SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
     if (!target) return false;
     const claimed = await db.query(
-      "UPDATE commerce_club_renewals SET stage='charging' WHERE attempt_id=$1 AND stage IN ('created','initializing') RETURNING attempt_id",
+      `WITH ready AS (SELECT attempt_id FROM commerce_club_renewals WHERE attempt_id=$1
+        AND stage IN ('created','initializing') FOR UPDATE SKIP LOCKED)
+       UPDATE commerce_club_renewals r SET stage='charging' FROM ready WHERE r.attempt_id=ready.attempt_id RETURNING r.attempt_id`,
       [target.attempt_id],
     );
     if (!claimed.rowCount) return false;

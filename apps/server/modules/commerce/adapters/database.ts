@@ -333,17 +333,40 @@ export async function recordReconciliation(
     await c.query("SELECT FROM commerce_orders WHERE id=$1 FOR UPDATE", [
       attempt.order_id,
     ]);
+    const current = (
+      await c.query<Attempt>(
+        "SELECT * FROM commerce_attempts WHERE id=$1 FOR UPDATE",
+        [attempt.id],
+      )
+    ).rows[0];
+    if (!current) return;
     const checked = states.map((s) => s.external);
-    const observed = await c.query<{
-      discovered: string[];
-      external_id: string | null;
-    }>(
-      `UPDATE commerce_attempts SET discovered=ARRAY(
-      SELECT DISTINCT unnest(discovered || $2::text[])) WHERE id=$1 RETURNING discovered,external_id`,
-      [attempt.id, [...checked, ...unavailable]],
-    );
-    retry ||=
-      observed.rows[0]?.discovered.some((id) => !checked.includes(id)) ?? true;
+    const discovered = [
+      ...new Set([
+        ...(current.discovered ?? []),
+        ...(current.external_id ? [current.external_id] : []),
+        ...checked,
+        ...unavailable,
+      ]),
+    ];
+    const stale =
+      current.external_id !== attempt.external_id ||
+      current.status !== attempt.status ||
+      current.recheck_order !== attempt.recheck_order;
+    if (stale) {
+      // A concurrent Init, notification or newer lookup wins. Retain every
+      // discovered id for a fresh lookup without overwriting the newer state.
+      await c.query(
+        "UPDATE commerce_attempts SET discovered=$2,recheck_order=true,checked_at='epoch' WHERE id=$1",
+        [attempt.id, discovered],
+      );
+      return;
+    }
+    await c.query("UPDATE commerce_attempts SET discovered=$2 WHERE id=$1", [
+      attempt.id,
+      discovered,
+    ]);
+    retry ||= discovered.some((id) => !checked.includes(id));
     const open = states.some(
       (s) => s.status === "authorized" || s.status === "pending",
     );
@@ -382,7 +405,7 @@ export async function recordReconciliation(
     }
 
     if (attempt.method === "card-renewal" && !retry && !open) {
-      const primary = observed.rows[0]?.external_id;
+      const primary = current.external_id;
       const original = states.find((state) => state.external === primary);
       if (states.length && (!primary || original)) {
         const outcome = paid
@@ -411,9 +434,21 @@ export async function recordReconciliation(
       }
     }
     if (attempt.connection === "tbank") {
+      const prepared =
+        attempt.method === "card-renewal" &&
+        !paid &&
+        states.some(
+          (s) => s.external === current.external_id && s.status === "pending",
+        ) &&
+        states.every(
+          (s) =>
+            s.external === current.external_id ||
+            s.status === "failed" ||
+            s.status === "refunded",
+        );
       await c.query(
         "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 THEN 'unknown' ELSE status END WHERE id=$1",
-        [attempt.id, retry || (states.length > 1 && open)],
+        [attempt.id, retry || (states.length > 1 && open && !prepared)],
       );
     }
   });
