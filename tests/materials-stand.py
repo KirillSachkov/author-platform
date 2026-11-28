@@ -6,7 +6,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -113,5 +113,17 @@ registry = Path(".evidence/feature-checks/30.json")
 registry.parent.mkdir(parents=True,exist_ok=True)
 record = json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
 record["evidence"].append(entry)
-registry.write_text(json.dumps(record,ensure_ascii=False,indent=2))
+with NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as stream:
+    json.dump(record,stream,ensure_ascii=False,indent=2)
+    temp = Path(stream.name)
+temp.chmod(0o644)
+temp.replace(registry)
+role("grant")
+try:
+    code, page = direct("/author/verification", author)
+    assert code == 200
+    card = page.decode().split('<article id="check-30">',1)[1].split("</article>",1)[0]
+    assert 'data-status="passed"' in card and reference in card and revision in card
+finally:
+    role("revoke")
 print(json.dumps(entry,ensure_ascii=False))
