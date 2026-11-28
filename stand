@@ -68,7 +68,7 @@ def snapshot(revision, directory):
         shutil.rmtree(scratch)
     scratch.mkdir(parents=True)
     with subprocess.Popen(["git", "archive", revision], cwd=ROOT, stdout=subprocess.PIPE) as archive:
-        subprocess.run(["tar", "-x", "-C", scratch], stdin=archive.stdout, check=True)
+        subprocess.run(["tar", "-xp", "-C", scratch], stdin=archive.stdout, check=True)
         if archive.wait():
             raise SystemExit("Не удалось извлечь ревизию")
     scratch.rename(directory)
