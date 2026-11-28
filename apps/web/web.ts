@@ -1,3 +1,4 @@
+import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
   webhookPath,
@@ -28,6 +29,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -47,6 +49,16 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (
+    /^\/(?:offers(?:\/[^/?]+)?|orders|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|integrations\/payments\/(?:tbank|test))$/.test(
+      req.url ?? "",
+    )
+  ) {
+    serveCommerce(req, res).catch(() =>
+      res.writeHead(503).end("Оплата временно недоступна"),
+    );
+    return;
+  }
   if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
     serveCourses(req, res).catch(() =>
       res.writeHead(503).end("Программы временно недоступны"),
@@ -159,7 +171,7 @@ const handleRequest: RequestListener = (req, res) => {
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+<main><nav><a href="/offers">Предложения</a> · <a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };

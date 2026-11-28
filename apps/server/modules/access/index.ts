@@ -15,3 +15,4 @@ export async function lessonAccess(
     },
   };
 }
+export { grantPurchase } from "./adapters/database.js";
