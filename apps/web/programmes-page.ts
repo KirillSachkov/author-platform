@@ -1,3 +1,4 @@
+import { onboarding } from "./community-page.js";
 import { libraryReply } from "../../packages/contracts/learning.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -204,9 +205,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.end(
     page(
       result.title,
-      (result.author
-        ? `<p><a href="/courses/${id}">Редактировать программу</a></p>`
-        : "") +
+      onboarding(id) +
+        (result.author
+          ? `<p><a href="/courses/${id}">Редактировать программу</a></p>`
+          : "") +
         (entries
           .map((e) =>
             "lessons" in e

@@ -23,3 +23,23 @@ export async function grantPurchase(
     [purchase, account, paidAt, JSON.stringify(parts)],
   );
 }
+
+export async function communityRights(account: string) {
+  const result = await db.query<{ target_id: string; expires: number | null }>(
+    `
+    SELECT target_id, CASE WHEN count(expires_at)=count(*) THEN floor(extract(epoch from max(expires_at)))::float8 END AS expires
+    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND (expires_at IS NULL OR expires_at>now()) GROUP BY target_id`,
+    [account],
+  );
+  return new Map(result.rows.map((row) => [row.target_id, row.expires]));
+}
+
+export async function purchasedCommunities(account: string, course: string) {
+  const result = await db.query<{ target_id: string }>(
+    `SELECT DISTINCT chat.target_id FROM access_purchase_rights chat
+    JOIN access_purchase_rights course ON course.purchase_id=chat.purchase_id AND course.account_id=chat.account_id
+    WHERE chat.account_id=$1 AND chat.kind='community' AND course.kind='course' AND course.target_id=$2`,
+    [account, course],
+  );
+  return new Set(result.rows.map((r) => r.target_id));
+}

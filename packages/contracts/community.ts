@@ -1,0 +1,79 @@
+import { z } from "zod";
+const chat = z.string().regex(/^-\d{1,16}$/);
+const person = z.string().regex(/^[1-9]\d{0,15}$/);
+export const inviteUrl = z.string().regex(/^https:\/\/t\.me\/\+[\w-]+$/);
+export const communityCommand = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("observe"), chat, person }),
+  z.object({
+    action: z.literal("invite"),
+    chat,
+    person,
+    expires: z.number().int(),
+  }),
+  z.object({ action: z.enum(["approve", "decline"]), chat, person }),
+]);
+export const communityResult = z.object({
+  state: z.enum([
+    "member",
+    "outside",
+    "restricted",
+    "unavailable",
+    "requested",
+  ]),
+  invite: inviteUrl.optional(),
+});
+export const joinRequest = z.object({
+  chat: z.object({ id: z.number().int().negative() }),
+  from: z.object({ id: z.number().int().positive(), is_bot: z.literal(false) }),
+  invite_link: z.object({ invite_link: z.string() }).optional(),
+});
+export const communitySettings = z.object({
+  introductions: z
+    .record(
+      z.string(),
+      z.object({
+        text: z.string().optional(),
+        video: z.url({ protocol: /^https$/ }).optional(),
+      }),
+    )
+    .default({}),
+  targets: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        scope: z.union([z.uuid(), z.enum(["club", "course"])]),
+        chat,
+        title: z.string().min(1),
+        kind: z.enum(["channel", "group"]),
+      }),
+    )
+    .default([]),
+});
+export const communityView = z.object({
+  introduction: z
+    .object({
+      text: z.string().optional(),
+      video: z.url({ protocol: /^https$/ }).optional(),
+    })
+    .nullable(),
+  linked: z.boolean(),
+  rows: z.array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      kind: z.enum(["channel", "group"]),
+      state: z.enum([
+        "member",
+        "requested",
+        "outside",
+        "restricted",
+        "unavailable",
+        "preparing",
+      ]),
+      url: z
+        .string()
+        .regex(/^https:\/\/t\.me\/c\/\d+\/1$/)
+        .optional(),
+    }),
+  ),
+});

@@ -1,3 +1,4 @@
+import { serveCommunity } from "./community-page.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
@@ -29,6 +30,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/community.js": "./community-client.js",
     "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
@@ -49,6 +51,10 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {
+    serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   if (
     /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       req.url ?? "",

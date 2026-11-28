@@ -4,7 +4,13 @@ import { z } from "zod";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import { processUpdate, delivery } from "./delivery.js";
 
+import { serveCommunity } from "./community.js";
+import {
+  communitySettings,
+  joinRequest,
+} from "../../packages/contracts/community.js";
 const config = z.object({
+  communities: communitySettings.optional(),
   bot_token: z.string().regex(/^\d+:[\w-]+$/),
   bot_id: z.coerce.string().regex(/^\d+$/),
   bot_username: z.string().regex(/^[\w]+$/),
@@ -57,6 +63,12 @@ async function run(file: string) {
   )
     throw new Error("Bot identity mismatch");
   let offset: number | undefined;
+  const chats = new Set(bot.communities?.targets.map((t) => t.chat));
+  serveCommunity(
+    (method, body) => call(method, JSON.stringify(body)),
+    bot.bot_id,
+    chats,
+  );
   serveReadiness();
   for (;;) {
     try {
@@ -66,11 +78,27 @@ async function run(file: string) {
           JSON.stringify({
             offset,
             timeout: 20,
-            allowed_updates: ["message", "callback_query"],
+            allowed_updates: ["message", "callback_query", "chat_join_request"],
           }),
         ),
       );
       for (const update of updates) {
+        const join = joinRequest.safeParse(update.chat_join_request);
+        if (join.success && chats.has(String(join.data.chat.id))) {
+          const response = await fetch(
+            new URL("/internal/community/join", process.env.API_URL),
+            {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(join.data),
+              signal: AbortSignal.timeout(20000),
+            },
+          );
+          if (!response.ok) throw new Error("Community admission delayed");
+        }
         const outcome = await processUpdate(update);
         if (outcome) {
           const message = delivery(outcome.chat, outcome.reply);

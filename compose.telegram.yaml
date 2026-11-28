@@ -1,6 +1,7 @@
 services:
   api:
     environment:
+      COMMUNITY_SETTINGS: ${COMMUNITY_SETTINGS:?}
       TELEGRAM_BOT_ID: ${TELEGRAM_ID:?}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_USERNAME:?}
   telegram:

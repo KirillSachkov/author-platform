@@ -1,3 +1,5 @@
+import { handleCommunity } from "./modules/community/index.js";
+const communities = toNodeHandler(handleCommunity);
 import { handleCommerce } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -26,6 +28,13 @@ const delegation = toNodeHandler(handleDelegation);
 const commerce = toNodeHandler(handleCommerce);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
+  if (
+    /^\/(?:internal\/community\/join$|api\/v1\/community\/)/.test(req.url ?? "")
+  ) {
+    res.setHeader("Cache-Control", "no-store");
+    communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   const payment =
     /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(
       req.url ?? "",

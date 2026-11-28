@@ -388,6 +388,10 @@ async function loadTelegramLink() {
     element("account-telegram").hidden = telegramId === null;
     element("account-telegram-id").textContent = telegramId ?? "";
     element("telegram-link").hidden = telegramId !== null;
+    if (telegramId === null && location.hash === "#connect-telegram") {
+      history.replaceState(null, "", location.pathname);
+      await beginTelegram({ purpose: "link" });
+    }
     element("replace-telegram").hidden = telegramId === null;
     element("unlink-telegram").hidden = telegramId === null;
     updateContactMethod();

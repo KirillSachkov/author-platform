@@ -26,3 +26,4 @@ export function grantPurchase(
 ) {
   return persistPurchase(purchase, account, paidAt, parts);
 }
+export { communityRights, purchasedCommunities } from "./adapters/database.js";
