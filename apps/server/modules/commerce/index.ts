@@ -76,7 +76,8 @@ async function processRenewal() {
     const r = await initialize(job);
     await db.record(job.id, "tbank", r.external, job.amount, "pending");
   } else if (job.external_id) {
-    await chargeRenewal(job.external_id, job.rebill_id);
+    if (!(await subscriptions.dispatchCharge(job.id, terminal, chargeRenewal)))
+      return;
     const state = await reconcile(job);
     if (state && state !== "missing")
       await db.recordReconciliation(job, state.states, state.retry);

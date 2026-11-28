@@ -204,7 +204,8 @@ export async function startAttempt(
       monthly &&
       (
         await c.query(
-          "SELECT FROM commerce_club_consents WHERE account_id=$1 AND state IN ('pending','active')",
+          `SELECT FROM commerce_club_consents s WHERE account_id=$1 AND (state IN ('pending','active') OR EXISTS(
+            SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
           [account],
         )
       ).rowCount
@@ -430,7 +431,8 @@ async function recordPayment(
         const { expires } = await clubTerm(c, a.account_id);
         if (club.months === 1) {
           await c.query(
-            `UPDATE commerce_club_consents SET state='active',next_due=$3
+            `UPDATE commerce_club_consents SET state=CASE WHEN agreed_date=(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN 'active' ELSE 'cancelled' END,
+            stopped_at=CASE WHEN agreed_date<>(($3::timestamptz AT TIME ZONE 'UTC')::date) THEN now() END,next_due=$3
             WHERE parent_attempt=$1 AND state='pending' AND parent_payment=$2 AND rebill_id IS NOT NULL`,
             [aid, external, expires],
           );

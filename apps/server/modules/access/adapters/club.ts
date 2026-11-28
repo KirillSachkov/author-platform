@@ -86,11 +86,11 @@ export async function changeSelection(
 export async function clubTerm(client: Transaction, account: string) {
   await lockClub(client, account);
   const { rows } = await client.query<{
-    expires: Date | null;
+    expires: string | null;
     next_date: string;
   }>(
     `
-    SELECT max(expires_at) AS expires,
+    SELECT max(expires_at)::text AS expires,
     ((greatest(max(expires_at),statement_timestamp())+interval '1 month') AT TIME ZONE 'UTC')::date::text AS next_date
     FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL`,
     [account],

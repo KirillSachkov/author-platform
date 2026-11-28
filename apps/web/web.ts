@@ -116,7 +116,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:subscription\/cancel|offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {

@@ -84,7 +84,7 @@ export async function claimRenewal(terminal: string) {
       JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
       JOIN commerce_orders o ON o.id=a.order_id
       WHERE s.state='active' AND s.terminal=$1 AND s.next_due=r.due AND
-       (r.stage='created' OR (r.stage='initializing' AND a.external_id IS NOT NULL AND a.status='pending'))
+       (r.stage='created' OR (r.stage='initializing' AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order))
       ORDER BY r.due LIMIT 1 FOR UPDATE OF s,r SKIP LOCKED`,
         [terminal],
       )
@@ -95,6 +95,37 @@ export async function claimRenewal(terminal: string) {
       [job.id, job.stage === "created" ? "initializing" : "charging"],
     );
     return job;
+  });
+}
+// The dispatch reservation is durable before the request. Recheck under the same
+// row lock as cancellation and prepayment. A lost response leaves reconciliation
+// as the only remaining path; another worker cannot send this charge again.
+export async function dispatchCharge(
+  attempt: string,
+  terminal: string,
+  send: (payment: string, rebill: string) => Promise<void>,
+) {
+  return transaction(async (c) => {
+    const target = (
+      await c.query<{ external_id: string; rebill_id: string }>(
+        `
+      SELECT a.external_id,s.rebill_id FROM commerce_club_renewals r
+      JOIN commerce_club_consents s USING(parent_attempt)
+      JOIN commerce_attempts a ON a.id=r.attempt_id
+      JOIN commerce_attempts parent ON parent.id=s.parent_attempt
+      JOIN commerce_purchases p ON p.order_id=parent.order_id AND p.revoked_at IS NULL
+      JOIN commerce_payments m ON m.attempt_id=parent.id AND m.connection=parent.connection AND m.external_id=s.parent_payment
+      WHERE r.attempt_id=$1 AND r.stage='charging' AND a.status='pending' AND NOT a.recheck_order
+        AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$2
+        AND s.state='active' AND s.next_due=r.due AND NOT EXISTS(SELECT FROM commerce_refunds f
+            WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
+      FOR UPDATE OF s`,
+        [attempt, terminal],
+      )
+    ).rows[0];
+    if (!target) return false;
+    await send(target.external_id, target.rebill_id);
+    return true;
   });
 }
 export async function mailClub(
