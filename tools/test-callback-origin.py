@@ -1,8 +1,10 @@
-"""Forward only test provider callbacks to a local HTTP handler."""
+"""Forward only test provider callbacks to a local HTTP or HTTPS handler."""
 
 import argparse
 import http.client
 import re
+import ssl
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -64,9 +66,7 @@ class CallbackHandler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
 
-        upstream = http.client.HTTPConnection(
-            LOOPBACK, self.server.upstream_port, timeout=TIMEOUT_SECONDS
-        )
+        upstream = self.server.connect_upstream()
         try:
             upstream.request("POST", self.path, body=body, headers=headers)
             response = upstream.getresponse()
@@ -97,15 +97,37 @@ class CallbackHandler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--upstream-port", type=int, required=True)
+    upstream = parser.add_mutually_exclusive_group(required=True)
+    upstream.add_argument("--upstream-port", type=int, help="HTTP port on 127.0.0.1")
+    upstream.add_argument("--upstream-url", help="HTTPS origin on 127.0.0.1 with an explicit port")
+    parser.add_argument("--upstream-ca", help="PEM certificate for the HTTPS upstream")
     args = parser.parse_args()
-    if not 1 <= args.upstream_port <= 65535:
-        parser.error("--upstream-port must be between 1 and 65535")
-    if not 0 <= args.port <= 65535 or args.port == args.upstream_port:
-        parser.error("--port must be between 0 and 65535 and differ from --upstream-port")
+
+    if args.upstream_url is not None:
+        match = re.fullmatch(r"https://127\.0\.0\.1:([0-9]{1,5})/?", args.upstream_url)
+        if match is None or not args.upstream_ca:
+            parser.error("--upstream-url requires a loopback HTTPS URL and --upstream-ca")
+        upstream_port = int(match[1])
+        try:
+            tls = ssl.create_default_context(cafile=args.upstream_ca)
+        except OSError:
+            parser.error("--upstream-ca must be a readable PEM certificate")
+        connect_upstream = partial(http.client.HTTPSConnection, context=tls)
+    else:
+        if args.upstream_ca is not None:
+            parser.error("--upstream-ca requires --upstream-url")
+        upstream_port = args.upstream_port
+        connect_upstream = http.client.HTTPConnection
+
+    if not 1 <= upstream_port <= 65535:
+        parser.error("upstream port must be between 1 and 65535")
+    if not 0 <= args.port <= 65535 or args.port == upstream_port:
+        parser.error("--port must be between 0 and 65535 and differ from the upstream port")
 
     with ThreadingHTTPServer((LOOPBACK, args.port), CallbackHandler) as listener:
-        listener.upstream_port = args.upstream_port
+        listener.connect_upstream = partial(
+            connect_upstream, LOOPBACK, upstream_port, timeout=TIMEOUT_SECONDS
+        )
         print(f"http://{LOOPBACK}:{listener.server_port}", flush=True)
         listener.serve_forever()
 

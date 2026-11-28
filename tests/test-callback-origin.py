@@ -5,6 +5,7 @@ import hmac
 import http.client
 import json
 import re
+import ssl
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import urlsplit
+from urllib.request import Request
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,9 +106,26 @@ class SyntheticCallbacks(BaseHTTPRequestHandler):
         pass
 
 
+def certificate(directory, name):
+    cert = directory / f"{name}.pem"
+    key = directory / f"{name}.key"
+    subprocess.run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            "-keyout", str(key), "-out", str(cert),
+        ],
+        check=True,
+        stderr=subprocess.PIPE,
+    )
+    return cert, key
+
+
 @contextmanager
-def server():
+def server(tls=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), SyntheticCallbacks) as listener:
+        if tls is not None:
+            listener.socket = tls.wrap_socket(listener.socket, server_side=True)
         thread = Thread(target=listener.serve_forever)
         thread.start()
         try:
@@ -116,50 +135,69 @@ def server():
             thread.join()
 
 
-def request(origin, method, path, body=None, headers=None):
-    url = urlsplit(origin)
+def request(send, origin, method, path, body=None, headers=None):
+    return send(Request(
+        origin + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Content-Type": "application/json", **(headers or {})},
+        method=method,
+    ))
+
+
+def loopback_request(request):
+    url = urlsplit(request.full_url)
     connection = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
-    request_headers = {"Content-Type": "application/json", **(headers or {})}
     try:
-        data = json.dumps(body).encode() if body is not None else None
-        connection.request(method, path, body=data, headers=request_headers)
+        connection.request(
+            request.get_method(), request.selector,
+            body=request.data, headers=dict(request.header_items()),
+        )
         response = connection.getresponse()
         return response.status, response.read()
     finally:
         connection.close()
 
 
-def https_request(origin, method, path, body=None, headers=None, *, doh_url=None):
+def https_request(request, *, doh_url=None):
     command = [
         "curl", "--disable", "--silent", "--path-as-is", "--proto", "=https",
-        "--max-time", "8", "--retry", "2", "--request", method, "--write-out", "%{http_code}",
+        "--max-time", "8", "--retry", "2", "--request", request.get_method(),
+        "--write-out", "%{http_code}",
     ]
     if doh_url:
         command.extend(["--doh-url", doh_url])
-    for name, value in {"Content-Type": "application/json", **(headers or {})}.items():
+    for name, value in request.header_items():
         command.extend(["--header", f"{name}: {value}"])
-    data = json.dumps(body).encode() if body is not None else None
-    if data is not None:
+    if request.data is not None:
         command.extend(["--data-binary", "@-"])
-    response = subprocess.run([*command, origin + path], input=data, capture_output=True)
+    response = subprocess.run(
+        [*command, request.full_url], input=request.data, capture_output=True
+    )
     if response.returncode:
-        raise OSError(f"{method} {path}: curl exited with status {response.returncode}")
+        raise OSError(
+            f"{request.get_method()} {request.selector}: curl exited with status {response.returncode}"
+        )
     return int(response.stdout[-3:]), response.stdout[:-3]
 
 
+def authorized_bank_callback(send, origin):
+    return request(send, origin, "POST", BANK, {**BANK_BODY, "Token": BANK_TOKEN})
+
+
 def verify(send, url):
+    check = partial(request, send, url)
     webhook_headers = basic_headers("webhook", "synthetic-password")
     drm_headers = basic_headers("drm", "synthetic-password")
-    assert send(url, "POST", WEBHOOK, WEBHOOK_BODY, webhook_headers) == (200, b"")
-    assert send(url, "POST", WEBHOOK, WEBHOOK_BODY)[0] == 401
-    assert send(url, "POST", WEBHOOK, WEBHOOK_BODY, drm_headers)[0] == 401
-    assert send(url, "POST", DRM, DRM_BODY, drm_headers) == (200, b"")
-    assert send(url, "POST", DRM, DRM_BODY, webhook_headers)[0] == 401
-    assert send(url, "POST", DRM, {**DRM_BODY, "token": ""}, drm_headers)[0] == 403
-    assert send(url, "POST", BANK, {**BANK_BODY, "Token": BANK_TOKEN}) == (200, b"OK")
-    assert send(url, "POST", BANK, BANK_BODY)[0] == 400
-    assert send(url, "POST", BANK, {**BANK_BODY, "Token": "0" * 64})[0] == 400
-    assert send(url, "POST", BANK, {**BANK_BODY, "Amount": 600, "Token": BANK_TOKEN})[0] == 400
+    assert check("POST", WEBHOOK, WEBHOOK_BODY, webhook_headers) == (200, b"")
+    assert check("POST", WEBHOOK, WEBHOOK_BODY)[0] == 401
+    assert check("POST", WEBHOOK, WEBHOOK_BODY, drm_headers)[0] == 401
+    assert check("POST", DRM, DRM_BODY, drm_headers) == (200, b"")
+    assert check("POST", DRM, DRM_BODY, webhook_headers)[0] == 401
+    assert check("POST", DRM, {**DRM_BODY, "token": ""}, drm_headers)[0] == 403
+    assert authorized_bank_callback(send, url) == (200, b"OK")
+    assert check("POST", BANK, BANK_BODY)[0] == 400
+    assert check("POST", BANK, {**BANK_BODY, "Token": "0" * 64})[0] == 400
+    assert check("POST", BANK, {**BANK_BODY, "Amount": 600, "Token": BANK_TOKEN})[0] == 400
 
     paths = [
         "/", "/account", "/author/verification", "/health", "/api/v1/stand",
@@ -167,9 +205,9 @@ def verify(send, url):
         WEBHOOK.replace("webhook", "%77ebhook"),
     ]
     for path in paths:
-        assert send(url, "POST", path, WEBHOOK_BODY, webhook_headers)[0] == 404, path
+        assert check("POST", path, WEBHOOK_BODY, webhook_headers)[0] == 404, path
     for path in (WEBHOOK, DRM, BANK, "/account", "/author/verification", "/health", "/api/v1/stand"):
-        assert send(url, "GET", path)[0] == 404, path
+        assert check("GET", path)[0] == 404, path
 
 
 def stop(process):
@@ -183,11 +221,11 @@ def stop(process):
 
 
 @contextmanager
-def origin(upstream_port):
+def origin(*upstream_args):
     with subprocess.Popen(
         [
             sys.executable, str(ROOT / "tools" / "test-callback-origin.py"),
-            "--upstream-port", str(upstream_port),
+            *upstream_args,
         ],
         stdout=subprocess.PIPE,
         text=True,
@@ -223,10 +261,10 @@ def quick_tunnel(origin, send):
                     if match:
                         url = match[0]
                         try:
-                            status, _ = send(url, "GET", "/")
-                            if status == 404:
+                            status, body = authorized_bank_callback(send, url)
+                            if (status, body) == (200, b"OK"):
                                 break
-                            failure = f"HTTPS returned {status} while awaiting origin readiness"
+                            failure = f"Signed HTTPS probe returned unexpected response ({status})"
                         except OSError as error:
                             failure = str(error)
                     time.sleep(0.5)
@@ -245,15 +283,28 @@ def main():
     if args.doh_url and not args.quick_tunnel:
         parser.error("--doh-url requires --quick-tunnel")
 
-    with server() as port, origin(port) as url:
-        verify(request, url)
-        assert request(url, "POST", "/" + WEBHOOK, WEBHOOK_BODY)[0] == 404
-        result = {"loopback": "passed"}
-        if args.quick_tunnel:
-            send = partial(https_request, doh_url=args.doh_url)
-            with quick_tunnel(url, send) as public_url:
-                verify(send, public_url)
-                result["externalHttps"] = "passed"
+    with server() as port, origin("--upstream-port", str(port)) as url:
+        verify(loopback_request, url)
+        assert request(loopback_request, url, "POST", "/" + WEBHOOK, WEBHOOK_BODY)[0] == 404
+    result = {"loopback": "passed"}
+
+    with TemporaryDirectory(prefix="author-platform-callback-tls-") as directory:
+        cert, key = certificate(Path(directory), "origin")
+        other_cert, _ = certificate(Path(directory), "untrusted")
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert, key)
+        with server(tls) as port:
+            upstream = ("--upstream-url", f"https://127.0.0.1:{port}")
+            with origin(*upstream, "--upstream-ca", str(other_cert)) as url:
+                assert authorized_bank_callback(loopback_request, url)[0] == 502
+            with origin(*upstream, "--upstream-ca", str(cert)) as url:
+                verify(loopback_request, url)
+                result["upstreamHttps"] = "passed"
+                if args.quick_tunnel:
+                    send = partial(https_request, doh_url=args.doh_url)
+                    with quick_tunnel(url, send) as public_url:
+                        verify(send, public_url)
+                        result["externalHttps"] = "passed"
     print(json.dumps(result))
 
 
