@@ -32,6 +32,16 @@ async function save(form: HTMLFormElement) {
     return;
   }
   const materialId = form.dataset.material ?? "";
+  if (form.dataset.before !== undefined) {
+    await call({
+      action: "move",
+      materialId,
+      blockId: form.dataset.block ?? "",
+      beforeBlockId: form.dataset.before || null,
+    });
+    location.reload();
+    return;
+  }
   const kind = field("kind"),
     text = field("text");
   let body: Extract<MaterialCommand, { action: "edit" }>["body"];

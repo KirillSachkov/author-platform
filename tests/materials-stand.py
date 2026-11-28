@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from mcp import ClientSession, StdioServerParameters
@@ -44,11 +45,15 @@ async def check(directory, author, buyer):
                 return expect(expected, "materials", {"action": action, "materialId": mid, **args}, author)[1]
 
             text = {"kind": "text", "style": "quote", "text": "левый сосед"}
-            diagram = {"kind": "diagram", "text": "начало → середина"}
+            diagram = {"kind": "diagram", "text": "   начало\n┌────┴────┐\n"}
             quiz = {"kind": "interactive", "text": "Что дальше?", "answer": "Финиш"}
             for body in [text, diagram, quiz]:
                 row = await tool("append", materialId=mid, body=body)
             a, b, c = row["draft"]["blocks"]
+            assert (await tool("read", materialId=mid))["draft"]["blocks"][1]["body"] == diagram
+            assert command("read")["draft"]["blocks"][1]["body"] == diagram
+            assert "<pre>\n" + diagram["text"] + "</pre>" in direct(route, author)[1].decode()
+            command("append", 400, body={"kind":"diagram","text":" \n\t "})
             with ThreadPoolExecutor() as pool:
                 web_edit = pool.submit(command, "edit", blockId=a["id"], version=1, body={**text, "text": "Лево"})
                 await tool("edit", materialId=mid, blockId=b["id"], version=1, body={**diagram, "text": "А → Б"})
@@ -63,6 +68,20 @@ async def check(directory, author, buyer):
             match = (await tool("search", query="А → Б"))["matches"]
             hit = next(m for m in match if m["id"] == mid)["fragments"][0]
             assert (hit["before"], hit["blockId"], hit["after"]) == ("левый сосед", b["id"], "Что дальше?")
+            answer_matches = (await tool("search", query="финиш"))["matches"]
+            answer = next(m for m in answer_matches if m["id"] == mid)["fragments"][0]
+            assert answer == {"before": "А → Б", "blockId": c["id"], "text": "Финиш", "after": None}
+            search_html = direct("/author/materials?q=" + quote("финиш"), author)[1].decode()
+            assert "А → Б · Финиш</a>" in search_html
+            with ThreadPoolExecutor() as pool:
+                edit = pool.submit(command, "edit", blockId=b["id"], version=2, body=diagram)
+                await tool("move", materialId=mid, blockId=c["id"], beforeBlockId=b["id"])
+                edit.result()
+            moved = command("read")["draft"]["blocks"]
+            assert [block["id"] for block in moved] == [a["id"], c["id"], b["id"]]
+            assert moved[1] == c and moved[2] == {**b, "body": diagram, "version": 3}
+            command("move", blockId=c["id"], beforeBlockId=None)
+            assert [block["id"] for block in (await tool("read", materialId=mid))["draft"]["blocks"]] == [a["id"], b["id"], c["id"]]
             linked = await tool("create", title="Вторая лаборатория")
             await tool("append", materialId=linked["id"], body={"kind":"reference", "target":mid, "text":"Исходник"})
             usages = (await tool("read", materialId=mid))["usages"]
@@ -80,7 +99,7 @@ async def check(directory, author, buyer):
                 if code != 200:
                     expect(code, "materials", {"action":"edit","materialId":mid,"blockId":a["id"],"version":1,"body":text}, session)
             html = direct(route, author)[1].decode()
-            for label in ["<blockquote>левый сосед", "<pre>А → Б", "Что дальше?", path, "Вторая лаборатория"]:
+            for label in ["<blockquote>левый сосед", diagram["text"], "Переместить выше", "Переместить ниже", "Что дальше?", path, "Вторая лаборатория"]:
                 assert label in html, label
             command("edit", blockId=attached["id"], version=1, body=text)
             assert direct(path, author)[0] == 404
@@ -114,7 +133,7 @@ try:
 finally:
     role("revoke")
 reference = f"stand-{revision}/materials.json"
-actual = "MCP и браузерный API сохранили соседние правки, конфликт и его решение. Поиск вернул контекст и редактор показал место использования. Автор прочитал используемый файл. Гость получил 401, покупатель 403, после удаления ссылки файл вернул 404."
+actual = "MCP и браузерный API сохранили соседние правки, конфликт и его решение. Перемещение сохранило ID и соседнюю правку, диаграмма сохранила отступы. Поиск показал совпадение в ответе с соседним блоком, редактор показал место использования. Автор прочитал используемый файл. Гость получил 401, покупатель 403, после удаления ссылки файл вернул 404."
 entry = dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual=actual,reference=reference)
 report = Path(".evidence") / reference
 report.parent.mkdir(parents=True,exist_ok=True)

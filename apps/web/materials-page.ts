@@ -50,7 +50,8 @@ function view(body: BlockBody, material: string) {
     case "video":
       return `<h3>${text}</h3>`;
     case "diagram":
-      return `<pre>${text}</pre>`;
+      return `<pre>
+${text}</pre>`;
     case "file":
       return `<a download="${text}" href="${materialPath}/${material}/assets/${body.assetId}">${text}</a>`;
     case "image":
@@ -79,7 +80,20 @@ function editor(material: string, b?: Draft["blocks"][number]) {
           `<option value="${k}" ${k === current ? "selected" : ""}>${v}</option>`,
       )
       .join("");
-  return `<details><summary>${b ? "Редактировать блок" : "Добавить блок"}</summary><form data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}"><label>Тип блока <select name="kind">${options(kinds, body?.kind ?? "text")}</select></label><label>Текст или подпись<textarea name="text" required maxlength="16000">${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата" }, body?.kind === "text" ? body.style : "paragraph")}</select></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="file">Вложение до 2 МБ <input type="file" name="attachment"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
+  return `<details><summary>${b ? "Редактировать блок" : "Добавить блок"}</summary><form data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}"><label>Тип блока <select name="kind">${options(kinds, body?.kind ?? "text")}</select></label><label>Текст или подпись<textarea name="text" required maxlength="16000">
+${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата" }, body?.kind === "text" ? body.style : "paragraph")}</select></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="file">Вложение до 2 МБ <input type="file" name="attachment"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
+}
+function moveControls(material: Draft, index: number, blockId: string) {
+  const blocks = material.blocks;
+  const move = (label: string, before: string | null) =>
+    `<form data-material="${material.id}" data-block="${blockId}" data-before="${before ?? ""}"><button>${label}</button></form>`;
+  const previous = blocks[index - 1];
+  return (
+    (previous ? move("Переместить выше", previous.id) : "") +
+    (index + 1 < blocks.length
+      ? move("Переместить ниже", blocks[index + 2]?.id ?? null)
+      : "")
+  );
 }
 export async function serveMaterials(
   req: IncomingMessage,
@@ -197,7 +211,7 @@ export async function serveMaterials(
   res.end(
     page(
       row.title,
-      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
+      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}${moveControls(row, index, b.id)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
     ),
   );
 }
