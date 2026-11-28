@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from identity_fixture import (
     account, begin, bot, db, decide, expect, output, revision, sql, start, status, update, updates, user, web,
 )
+from community_purchase import submit_join
 from support_bank_fixture import attempt, checkout, container, notify, order_row, setup, wait
 
 TARGET = "00000000-0000-4000-8000-000000000039"
@@ -182,24 +183,8 @@ def start_community():
            "node --input-type=module < /tmp/community-provider.mjs")
 
 
-def join(url, person, update_id):
-    """Submit the same authenticated join request that the live Telegram bot forwards."""
-    event = {"chat": {"id": int(CHAT)}, "from": {"id": person, "is_bot": False},
-             "invite_link": {"invite_link": url}}
-    script = """
-const response = await fetch(new URL('/internal/community/join', process.env.API_URL), {
-  method: 'POST',
-  headers: {
-    Authorization: 'Bearer ' + process.env.TELEGRAM_INTERNAL_SECRET,
-    'Content-Type': 'application/json',
-  },
-  body: process.argv[1],
-});
-if (!response.ok) throw new Error('Community join rejected: ' + response.status);
-console.log(await response.text());
-"""
-    return json.loads(output("docker", "exec", bot, "node", "--input-type=module", "-e", script,
-                             json.dumps({"event": event, "updateId": update_id})))["handled"]
+def join(url, person, update_id, *, date=None):
+    return submit_join(url, person, update_id, CHAT, date=date)
 
 
 def verify_admission_after_refund(owner, offer, invite_path, *, during_observation=False):
@@ -616,8 +601,7 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     assert issued_invitation["state"] == "outside"
     invitation = issued_invitation["url"]
     join_update = next(updates)
-    assert join(invitation, user, join_update)
-    assert not join(invitation, user, join_update)
+    join_date = int(time())
 
     def expire_approved_invitation():
         # Shift only the invitation clock after the worker has approved the real join request.
@@ -629,7 +613,17 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
             RETURNING invitation.expires
             """, update=join_update)
 
-    expired_at = event_time(wait(expire_approved_invitation))
+    # Hold only the member response. The pre-approval outside observation and
+    # Telegram's acknowledgement must reach the worker before the expiry is shifted.
+    hold = "/tmp/community-member-hold-" + str(user)
+    output("docker", "exec", bot, "touch", hold)
+    try:
+        assert join(invitation, user, join_update, date=join_date)
+        assert not join(invitation, user, join_update, date=join_date)
+        wait(lambda: subprocess.run(["docker","exec",bot,"test","-f",hold+".started"]).returncode == 0)
+        expired_at = event_time(expire_approved_invitation())
+    finally:
+        output("docker", "exec", bot, "rm", "-f", hold, hold+".started")
     expired_at = expired_at.replace(microsecond=expired_at.microsecond // 1000 * 1000)
 
     def worker_observed_membership():

@@ -16,7 +16,13 @@ serveTelegramOperations(async (method,body)=>{
     if(person==="100")return {status:"administrator",can_invite_users:!state.noAdmin};
     const hold="/tmp/community-observe-hold-"+person;
     if(existsSync(hold)){writeFileSync(hold+".started","started");while(existsSync(hold))await delay(30);}
-    return {status:state.members[chat+":"+person]??"left"};
+    const status=state.members[chat+":"+person]??"left";
+    const memberHold="/tmp/community-member-hold-"+person;
+    if(status==="member" && existsSync(memberHold)){
+      writeFileSync(memberHold+".started","started");
+      while(existsSync(memberHold))await delay(30);
+    }
+    return {status};
   }
   if(method==="declineChatJoinRequest" && state.pendingManual?.[chat]===person)delete state.pendingManual[chat];
   if(method==="createChatInviteLink"){

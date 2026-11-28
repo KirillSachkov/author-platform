@@ -1,5 +1,6 @@
 """Exercise admission, rights expiry and provider failures on an isolated, controlled stand."""
 from pathlib import Path
+import time
 import json
 from uuid import uuid4
 from cabinet_fixture import sql
@@ -31,8 +32,8 @@ assert len(expect(200,"community/club",session=buyer)[1]["rows"])==1
 expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 invite_path=path+"/"+targets[1]["id"]
 def invite():return expect(200,invite_path,{},buyer)[1]["url"]
-def submit(url,person,update,chat=group):
-    return submit_join(url,person,update,chat)
+def submit(url,person,update,chat=group,*,date=None):
+    return submit_join(url,person,update,chat,date=date)
 def locally_finished(uid):
     wait(lambda:sql("SELECT finished AND NOT approved FROM community_join_requests WHERE update_id=:'u'",u=uid)=="t")
     assert not any(event[0]=="declineChatJoinRequest" for event in read()["events"])
@@ -55,7 +56,8 @@ worker=status["project"]+"-worker-1"
 output("docker","stop",worker)
 try:
     uid=next(updates)
-    assert submit(fresh,user,uid) and not submit(fresh,user,uid)
+    stamp=int(time.time())
+    assert submit(fresh,user,uid,date=stamp) and not submit(fresh,user,uid,date=stamp)
     assert rows()==["member","requested"]
 finally:output("docker","start",worker)
 wait(lambda:any(e==["unavailable",group,str(user)] for e in read()["events"]))

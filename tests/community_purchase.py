@@ -42,8 +42,8 @@ def purchase(targets, *, standalone=False):
     output("docker","exec","-i",api,"node","dist/apps/server/author.js","revoke",data=email)
     return buyer_email,buyer,cid,mid,order
 
-def submit_join(url,person,update,chat):
-    event=dict(event=dict(chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
+def submit_join(url,person,update,chat,*,date=None):
+    event=dict(event=dict(date=int(time.time()) if date is None else date,chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
     event["event"]["from"]=event["event"].pop("from_")
     return submit_event(event)
 
