@@ -81,7 +81,7 @@ export async function ingestAdmission(
   chat: string,
   person: string,
   update: number,
-  date: number,
+  date: number | undefined,
   apply: (query: TransactionQuery) => Promise<boolean>,
 ) {
   const client = await db.connect();
@@ -93,9 +93,10 @@ export async function ingestAdmission(
       ON CONFLICT DO NOTHING RETURNING bot,update_id
     )
     INSERT INTO community_source_cursor(bot,chat,person,occurred_at,update_id)
-    SELECT bot,$2,$3,$4,update_id FROM received
-    ON CONFLICT(bot,chat,person) DO UPDATE SET occurred_at=excluded.occurred_at,update_id=excluded.update_id
-    WHERE (community_source_cursor.occurred_at,community_source_cursor.update_id)<(excluded.occurred_at,excluded.update_id)`,
+    SELECT bot,$2,$3,coalesce($4::bigint,0),update_id FROM received
+    ON CONFLICT(bot,chat,person) DO UPDATE SET occurred_at=coalesce($4,community_source_cursor.occurred_at),update_id=excluded.update_id
+    WHERE CASE WHEN $4 IS NULL THEN community_source_cursor.update_id<excluded.update_id
+      ELSE (community_source_cursor.occurred_at,community_source_cursor.update_id)<(excluded.occurred_at,excluded.update_id) END`,
       [bot, chat, person, date, update],
     );
     const handled =

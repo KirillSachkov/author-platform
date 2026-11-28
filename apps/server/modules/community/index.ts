@@ -99,7 +99,7 @@ async function receive(request: Request) {
     chat,
     person,
     body.updateId,
-    event.date ?? Math.floor(Date.now() / 1000),
+    event.date,
     async (query) => {
       if ("from" in event)
         return acceptRequest(

@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 from uuid import uuid4
-from cabinet_fixture import db, revision
+from cabinet_fixture import db, revision, status
 
 scratch = "event_upgrade_" + uuid4().hex
 docker = ["docker", "exec", "-i", db]
@@ -45,6 +45,38 @@ try:
             VALUES ('current','{target}','{new_contact}',false);
             UPDATE community_membership_observations SET member=true WHERE contact='{new_contact}'""")
         assert query(scratch, f"SELECT count(*) FROM activity.event WHERE kind='community.joined' AND objects->>'contact'='{new_contact}'") == "1"
+    # In 044 the foreign request (10) left no row. Its cursor was overwritten
+    # when the personal request (20) arrived; 045 can only recover the latter.
+    apply("community", ["042-admission-owner.sql", "043-pending-observation.sql", "044-source-cursor.sql"])
+    query(scratch, f"""INSERT INTO community_invitations(digest,bot,chat,person,account_id,target,expires)
+        VALUES ('personal','controlled','-1003800','701','buyer','{target}',now()+interval '1 hour');
+        INSERT INTO community_join_requests(bot,update_id,digest,person,managed_by,managed_target)
+        VALUES ('controlled',20,'personal','701','buyer','{target}');
+        INSERT INTO community_source_cursor VALUES ('controlled','-1003800','701',100,20)""")
+    apply("community", ["045-admission-updates.sql"])
+    assert query(scratch,"SELECT update_id FROM community_received_updates")=="20"
+
+    def foreign_request(number, date=None):
+        # Use the running build's normal authenticated handler against the scratch database.
+        script = """
+          import {handleCommunity} from './dist/apps/server/modules/community/index.js';
+          const [id,date]=process.argv.slice(1);
+          const event={chat:{id:-1003800},from:{id:701,is_bot:false},invite_link:{invite_link:'https://t.me/+foreign'}};
+          if(date)event.date=Number(date);
+          const response=await handleCommunity(new Request('http://localhost/internal/community/join',{method:'POST',
+            headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},
+            body:JSON.stringify({updateId:Number(id),event})}));
+          if(response.status!==200 || (await response.json()).handled!==false)throw Error('unexpected response');
+        """
+        subprocess.run(["docker","exec","-e","PGDATABASE="+scratch,status["project"]+"-api-1",
+                        "node","--input-type=module","-e",script,str(number),*([str(date)] if date is not None else [])],check=True)
+
+    foreign_request(10)
+    assert query(scratch,"SELECT update_id,occurred_at FROM community_source_cursor")=="20|100"
+    assert query(scratch,"SELECT finished,released FROM community_join_requests WHERE update_id=20")=="f|f"
+    foreign_request(5,100+8*86400)
+    assert query(scratch,"SELECT update_id FROM community_source_cursor")=="5"
+    assert query(scratch,"SELECT finished,released FROM community_join_requests WHERE update_id=20")=="t|t"
     apply("commerce", ["039-events.sql", "040-refund-event.sql"])
     apply("commerce", ["042-receipt-documents.sql"])
     query(scratch, """INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status,receipt_id,receipt_url)
