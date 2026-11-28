@@ -88,7 +88,12 @@ export async function ingestAdmission(
   try {
     await client.query("BEGIN");
     const accepted = await client.query(
-      `INSERT INTO community_source_cursor VALUES($1,$2,$3,$4,$5)
+      `WITH received AS (
+      INSERT INTO community_received_updates(bot,update_id) VALUES($1,$5)
+      ON CONFLICT DO NOTHING RETURNING bot,update_id
+    )
+    INSERT INTO community_source_cursor(bot,chat,person,occurred_at,update_id)
+    SELECT bot,$2,$3,$4,update_id FROM received
     ON CONFLICT(bot,chat,person) DO UPDATE SET occurred_at=excluded.occurred_at,update_id=excluded.update_id
     WHERE (community_source_cursor.occurred_at,community_source_cursor.update_id)<(excluded.occurred_at,excluded.update_id)`,
       [bot, chat, person, date, update],

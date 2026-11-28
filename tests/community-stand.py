@@ -5,7 +5,7 @@ import json
 from uuid import uuid4
 from cabinet_fixture import sql
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
-from community_purchase import purchase, wait, submit_join
+from community_purchase import purchase, wait, submit_join, submit_event
 
 targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,title in enumerate(("Новости курса","Практикум","Клубная группа"))]
 fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
@@ -58,6 +58,24 @@ try:
     uid=next(updates)
     stamp=int(time.time())
     assert submit(fresh,user,uid,date=stamp) and not submit(fresh,user,uid,date=stamp)
+    # Legacy updates omit Telegram's date. Move only this saved cursor to the
+    # preceding second so a redelivery deterministically gets a later fallback.
+    legacy={"event":{"chat":{"id":int(group)},"from":{"id":user,"is_bot":False},
+                     "invite_link":{"invite_link":fresh}},"updateId":next(updates)}
+    assert submit_event(legacy)
+    def preceding_second(update):
+        return sql("UPDATE community_source_cursor SET occurred_at=occurred_at-1 WHERE bot='controlled' AND update_id=:'u' RETURNING occurred_at",u=update)
+    def cursor(update):
+        return sql("SELECT occurred_at FROM community_source_cursor WHERE bot='controlled' AND update_id=:'u'",u=update)
+    previous=preceding_second(legacy["updateId"])
+    assert previous and not submit_event(legacy) and cursor(legacy["updateId"])==previous
+    assert rows()==["member","requested"]
+    uid=next(updates)
+    replacement={**legacy,"updateId":uid}
+    assert submit_event(replacement)
+    previous=preceding_second(uid)
+    assert previous and not submit_event(legacy) and cursor(uid)==previous
+    assert sql("SELECT NOT finished AND NOT released FROM community_join_requests WHERE bot='controlled' AND update_id=:'u'",u=uid)=="t"
     assert rows()==["member","requested"]
 finally:output("docker","start",worker)
 wait(lambda:any(e==["unavailable",group,str(user)] for e in read()["events"]))
