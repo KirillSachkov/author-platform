@@ -54,7 +54,7 @@ def prepare(state, compose, lock, save, bundle=None, imported=None):
     manifest_path = snapshot / "release-manifest.json"
     if bundle:
         from tools.release_bundle import load_images
-        load_images(bundle, imported, snapshot, lock, save)
+        load_images(bundle, imported, state, lock, save)
         save(manifest_path, imported)
         return
     if manifest_path.is_file():
@@ -88,6 +88,10 @@ def compose_arguments(state, preparing):
                       RELEASE_TLS=str(snapshot.parent / "tls"))
 
 
+def correct_revision_label(service, config, revision):
+    return service not in APPLICATION_SERVICES or (config.get("Labels") or {}).get("org.opencontainers.image.revision") == revision
+
+
 def matches_images(items, manifest):
     if {item["Service"] for item in items} != set(manifest["images"]):
         return False
@@ -100,7 +104,6 @@ def matches_images(items, manifest):
         expected = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True).strip()
         if actual["Image"] != expected:
             return False
-        if service in APPLICATION_SERVICES:
-            if actual["Config"]["Labels"].get("org.opencontainers.image.revision") != manifest["revision"]:
-                return False
+        if not correct_revision_label(service, actual["Config"], manifest["revision"]):
+            return False
     return True

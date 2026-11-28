@@ -1,6 +1,7 @@
 """Rehearse an immutable release and repair a failed migration against real PostgreSQL."""
 import argparse
 import datetime
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -151,6 +152,17 @@ try:
         assert missing.returncode, "Образ приложения должен отсутствовать до переноса"
         rejected = run("./stand", "up", "--release", "--bundle", bundle, "--bundle-id", "0" * 64, check=False)
         assert rejected.returncode and "Контрольная сумма" in rejected.stderr
+        altered = directory / "wrong-service"
+        altered.mkdir()
+        for name in ("source.bundle", "images.tar"):
+            (altered / name).symlink_to(bundle / name)
+        description = json.loads((bundle / "release.json").read_text())
+        description["manifest"]["images"]["web"] = description["manifest"]["images"]["postgres"]
+        metadata = json.dumps(description).encode()
+        (altered / "release.json").write_bytes(metadata)
+        wrong = run("./stand", "up", "--release", "--bundle", altered, "--bundle-id",
+                    hashlib.sha256(metadata).hexdigest(), check=False)
+        assert wrong.returncode and "OCI revision образа отличается" in wrong.stderr, wrong.stderr[-2000:]
         status, sample = deploy("--bundle", bundle, "--bundle-id", report["bundleId"])
         assert sample["sample"] == "Пробный урок" and status["manifest"]["images"] == report["images"]
         report["transfer"] = "same OCI digests, clean project, verified HTTPS"

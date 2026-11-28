@@ -1,6 +1,7 @@
 """Transfer an exact Git revision and OCI images without Docker credentials or runtime state."""
 import copy
 import hashlib
+import hmac
 import io
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from tools.release import APPLICATION_SERVICES, validate_manifest
+from tools.release import IMAGE_REF, correct_revision_label, validate_manifest
 
 
 def checksum(path):
@@ -44,6 +45,9 @@ def platform():
 
 
 def export_bundle(destination, manifest, root, lock):
+    shallow = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=root, text=True).strip()
+    if shallow == "true":
+        raise SystemExit("Для переноса нужна полная Git-история. Выполни git fetch --unshallow")
     if destination.exists():
         raise SystemExit("Выбери новый каталог для комплекта")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -88,27 +92,59 @@ def inspect_bundle(path, bundle_id, revision):
     for file, field in (("images.tar", "imagesSha256"), ("source.bundle", "sourceSha256")):
         if checksum(path / file) != data[field]:
             raise SystemExit("Контрольная сумма файла комплекта отличается: " + file)
+    with tarfile.open(path / "images.tar", mode="r:") as archive:
+        members = archive.getmembers()
+        names = {member.name for member in members}
+        if (len(names) != len(members) or "index.json" not in names or "oci-layout" not in names
+                or any(not (member.isfile() or member.isdir()) or not re.fullmatch(
+                    r"(?:index\.json|oci-layout|blobs(?:/sha256(?:/[a-f0-9]{64})?)?)", member.name)
+                       for member in members)):
+            raise SystemExit("Некорректный состав файлов OCI-архива")
+        index = json.load(archive.extractfile("index.json"))
+        if index != transport_index(index, data["manifest"]):
+            raise SystemExit("OCI-архив содержит другие имена или digest образов")
     heads = subprocess.check_output(["git", "bundle", "list-heads", path / "source.bundle", "HEAD"], text=True)
     if heads.strip() != revision + " HEAD":
         raise SystemExit("Git-комплект содержит другую ревизию")
     return data["manifest"]
 
 
-def load_images(path, manifest, snapshot, lock, save):
+def ownership_signature(state, images):
+    data = json.dumps([state["project"], state["daemon"], images], separators=(",", ":")).encode()
+    return hmac.digest(state["password"].encode(), b"imported-images-v1:" + data, "sha256").hex()
+
+
+def owned_images(state):
+    path = Path(state["snapshot"]).parent / "imported-images.json"
+    if not path.exists():
+        return []
+    try:
+        receipt = json.loads(path.read_text())
+        if (isinstance(receipt, dict) and set(receipt) == {"images", "signature"}
+                and isinstance(receipt["images"], list) and isinstance(receipt["signature"], str)
+                and all(isinstance(ref, str) and IMAGE_REF.fullmatch(ref) for ref in receipt["images"])
+                and hmac.compare_digest(receipt["signature"], ownership_signature(state, receipt["images"]))):
+            return receipt["images"]
+    except (ValueError, TypeError):
+        pass
+    raise SystemExit("Владение импортированными образами не подтверждено, ресурсы сохранены")
+
+
+def load_images(path, manifest, state, lock, save):
     refs = set(manifest["images"].values())
-    ownership = snapshot.parent / "imported-images.json"
-    tracked = set(json.loads(ownership.read_text())) if ownership.exists() else set()
+    ownership = Path(state["snapshot"]).parent / "imported-images.json"
+    tracked = set(owned_images(state))
     for ref in refs:
         if subprocess.run(["docker", "image", "inspect", ref], stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL).returncode:
             tracked.add(ref)
-    save(ownership, sorted(tracked))
+    images = sorted(tracked)
+    save(ownership, dict(images=images, signature=ownership_signature(state, images)))
     subprocess.run(["docker", "image", "load", "-i", path / "images.tar"], check=True,
                    stdout=subprocess.DEVNULL, pass_fds=(lock.fileno(),))
     for service, ref in manifest["images"].items():
         image = json.loads(subprocess.check_output(["docker", "image", "inspect", ref]))[0]
         if image["Descriptor"]["digest"] != ref.split("@")[1]:
             raise SystemExit("Docker загрузил другой digest для " + service)
-        if service in APPLICATION_SERVICES and (image["Config"].get("Labels") or {}).get(
-                "org.opencontainers.image.revision") != manifest["revision"]:
+        if not correct_revision_label(service, image["Config"], manifest["revision"]):
             raise SystemExit("OCI revision образа отличается для " + service)

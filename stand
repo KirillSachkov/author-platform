@@ -390,6 +390,10 @@ def restore_lease(lease, mode, daemon):
     raise SystemExit("Слот занят живыми контейнерами без согласованной квитанции")
 
 def stop_project(state, action, lease, active, lock):
+    imported = []
+    if action == "clean" and state.get("release"):
+        from tools.release_bundle import owned_images
+        imported = owned_images(state)
     if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
         compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
     project_filter = "label=com.docker.compose.project=" + state["project"]
@@ -405,12 +409,11 @@ def stop_project(state, action, lease, active, lock):
                               stderr=subprocess.DEVNULL).returncode == 0:
                 subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         snapshots = Path(state["snapshot"]).parent
-        loaded = snapshots / "imported-images.json"
-        if loaded.exists():
-            for image in json.loads(loaded.read_text()):
-                if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL).returncode == 0:
-                    subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
+        for image in imported:
+            if (not output("docker", "ps", "-aq", "--filter", "ancestor=" + image)
+                    and subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL).returncode == 0):
+                subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         if snapshots.exists():
             shutil.rmtree(snapshots)
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
