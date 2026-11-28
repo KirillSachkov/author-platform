@@ -52,6 +52,11 @@ def parent(amount,buyer=None):
         expect(409,"commerce/attempts",dict(order=o,**body),buyer)
     body=dict(order=o,connection="tbank",consent=consent)
     a,ref=call("attempts",buyer,body)["url"].split("/")[-2:]
+    if amount==41008:
+        call("subscription/cancel",buyer,dict(id=a))
+        expect(409,"commerce/attempts",body,buyer)
+        notify(a,ref,amount,"REJECTED")
+        return parent(41009,buyer)
     notify(a,ref,amount,"CONFIRMED")
     assert call("subscription",buyer)["state"]=="pending"
     notify(a,ref,amount,"CONFIRMED",RebillId=ref)

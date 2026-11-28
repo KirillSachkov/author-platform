@@ -190,6 +190,22 @@ export async function startAttempt(
     const previous = attempts.find(
       (a) => a.connection === connection && a.payment_url,
     );
+    if (
+      previous &&
+      monthly &&
+      !(
+        await c.query(
+          "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND state='pending' AND agreed_date=$2 AND amount=$3 AND terminal=$4",
+          [
+            previous.id,
+            consent?.nextDate,
+            o.amount,
+            process.env.TBANK_TERMINAL,
+          ],
+        )
+      ).rowCount
+    )
+      return null;
     if (previous)
       return {
         attempt: {
@@ -204,7 +220,8 @@ export async function startAttempt(
       monthly &&
       (
         await c.query(
-          `SELECT FROM commerce_club_consents s WHERE account_id=$1 AND (state IN ('pending','active') OR EXISTS(
+          `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
+            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR EXISTS(
             SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
           [account],
         )

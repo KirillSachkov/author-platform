@@ -107,7 +107,7 @@ createServer(async (req, res) => {
     return;
   }
   if(req.url==="/v2/Charge"){
-    const fact=[...payments.values()].find(p=>p.PaymentId===b.PaymentId);
+    const fact=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
     if(!fact || initiators.get(b.PaymentId)!=="R" || initiators.get(String(b.RebillId))!=="1"){res.writeHead(400).end();return;}
     observe(fact.OrderId,{action:"charge",binding:String(b.RebillId),amount:fact.Amount});
     if(fact.Amount===41004 || fact.Amount===41006){res.writeHead(503).end();return;}
@@ -129,7 +129,7 @@ createServer(async (req, res) => {
     return;
   }
   if (req.url === "/v2/GetState") {
-    const matched=[...payments.values()].find(p=>p.PaymentId===b.PaymentId);
+    const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
     if(matched && existsSync("/tmp/resolve-"+matched.OrderId))matched.Status="CONFIRMED";
     const reversed = [...payments.values()].find(p=>p.PaymentId===b.PaymentId && p.Amount===36004);
     if (reversed) { reply({...reversed,Status:"REVERSED",Amount:0});return; }
