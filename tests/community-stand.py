@@ -44,6 +44,9 @@ sql("UPDATE community_invitations SET expires=now()-interval '1 second' WHERE ch
 assert submit(link,user,next(updates))
 wait(lambda:any(e==["declineChatJoinRequest",group,str(user)] for e in read()["events"]))
 assert rows()==["member","outside"]
+data=read()
+data["failApproval"]=True
+save(data)
 fresh=invite()
 assert fresh!=link
 worker=status["project"]+"-worker-1"
@@ -53,13 +56,31 @@ try:
     assert submit(fresh,user,uid) and not submit(fresh,user,uid)
     assert rows()==["member","requested"]
 finally:output("docker","start",worker)
+wait(lambda:any(e==["unavailable",group,str(user)] for e in read()["events"]))
+assert rows()==["member","requested"]
+data=read()
+data["failApproval"]=False
+save(data)
+sql("UPDATE community_join_requests SET retry_after=now() WHERE update_id=:'u'",u=uid)
 wait(lambda:rows()==["member","member"])
 data=read()
 assert data["events"].count(["approveChatJoinRequest",group,str(user)])==1
 data["members"][group+":"+str(user)]="left"
 save(data)
 assert rows()==["member","outside"]
-assert invite()!=fresh
+late=invite()
+assert late!=fresh
+output("docker","stop",worker)
+try:
+    late_update=next(updates)
+    assert submit(late,user,late_update)
+    sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
+finally:output("docker","start",worker)
+wait(lambda:read()["events"].count(["declineChatJoinRequest",group,str(user)])==2)
+assert read()["events"].count(["approveChatJoinRequest",group,str(user)])==1
+assert rows()==["member"]
+sql("UPDATE access_purchase_rights SET expires_at=now()+interval '30 days' WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
+data=read()
 data["members"][group+":"+str(user)]="kicked"
 save(data)
 assert rows()==["member","restricted"]

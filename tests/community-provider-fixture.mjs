@@ -16,6 +16,9 @@ serveCommunity(async (method,body)=>{
     if(body.creates_join_request!==true)throw new Error("Join request required");
     return {invite_link:"https://t.me/+"+randomUUID()};
   }
+  if(method==="approveChatJoinRequest" && state.failApproval){
+    state.events.push(["unavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Approval unavailable");
+  }
   if(method==="approveChatJoinRequest")state.members[chat+":"+person]="member";
   else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
   state.events.push([method,chat,person]);
