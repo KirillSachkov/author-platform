@@ -18,10 +18,14 @@ serveTelegramOperations(async (method,body)=>{
     if(existsSync(hold)){writeFileSync(hold+".started","started");while(existsSync(hold))await delay(30);}
     return {status:state.members[chat+":"+person]??"left"};
   }
-  if(method==="declineChatJoinRequest" && state.deferredApproval===chat)return false;
+  if(method==="declineChatJoinRequest" && state.pendingManual?.[chat]===person)delete state.pendingManual[chat];
   if(method==="createChatInviteLink"){
     if(body.creates_join_request!==true)throw new Error("Join request required");
     return {invite_link:"https://t.me/+"+randomUUID()};
+  }
+  if(method==="approveChatJoinRequest" && state.manualApprovalRace===chat){
+    state.members[chat+":"+person]="member";state.events.push(["missing",chat,person]);
+    writeFileSync(file,JSON.stringify(state));return false;
   }
   if(method==="approveChatJoinRequest" && state.failApproval){
     state.events.push(["unavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Approval unavailable");

@@ -203,7 +203,6 @@ export async function nextRequest(bot: string) {
     chat: string;
     active: boolean;
     approved: boolean;
-    unsettled: boolean;
     managed: boolean;
     target: string;
     expires: number;
@@ -214,7 +213,7 @@ export async function nextRequest(bot: string) {
       WHERE (bot,update_id)=(SELECT bot,update_id FROM community_join_requests WHERE bot=$1 AND NOT finished AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *
     )
-    SELECT r.update_id,r.person,r.approved,r.managed_by IS NOT NULL AS managed,r.settle_after IS NOT NULL AS unsettled,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
+    SELECT r.update_id,r.person,r.approved,r.managed_by IS NOT NULL AS managed,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
     FROM claimed r JOIN community_invitations i USING(digest)`,
     [bot],
   );
@@ -312,16 +311,5 @@ export async function transferAdmission(
   await query(
     "UPDATE community_join_requests SET managed_by=$5,managed_target=$6 WHERE managed_by=$1 AND managed_target=$2 AND bot=$3 AND person=$4 AND NOT released",
     [account, target, bot, person, next, nextTarget],
-  );
-}
-
-export async function clearDispatch(
-  query: TransactionQuery,
-  bot: string,
-  update: string,
-) {
-  await query(
-    "UPDATE community_join_requests SET managed_by=NULL,managed_target=NULL WHERE bot=$1 AND update_id=$2",
-    [bot, update],
   );
 }

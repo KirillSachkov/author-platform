@@ -33,13 +33,18 @@ invite_path=path+"/"+targets[1]["id"]
 def invite():return expect(200,invite_path,{},buyer)[1]["url"]
 def submit(url,person,update,chat=group):
     return submit_join(url,person,update,chat)
+def locally_finished(uid):
+    wait(lambda:sql("SELECT finished AND NOT approved FROM community_join_requests WHERE update_id=:'u'",u=uid)=="t")
+    assert not any(event[0]=="declineChatJoinRequest" for event in read()["events"])
 link=invite()
-assert submit(link,user+1,next(updates))
-wait(lambda:any(e==["declineChatJoinRequest",group,str(user+1)] for e in read()["events"]))
+uid=next(updates)
+assert submit(link,user+1,uid)
+locally_finished(uid)
 assert rows()==["member","outside"]
 sql("UPDATE community_invitations SET expires=now()-interval '1 second' WHERE chat=:'g'",g=group)
-assert submit(link,user,next(updates))
-wait(lambda:any(e==["declineChatJoinRequest",group,str(user)] for e in read()["events"]))
+uid=next(updates)
+assert submit(link,user,uid)
+locally_finished(uid)
 assert rows()==["member","outside"]
 data=read()
 data["failApproval"]=True
@@ -72,9 +77,12 @@ output("docker","stop",worker)
 try:
     late_update=next(updates)
     assert submit(late,user,late_update)
+    # Telegram already holds the replacement; its update has not reached the API.
+    state=read();state["pendingManual"]={group:str(user)};save(state)
     sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
 finally:output("docker","start",worker)
-wait(lambda:read()["events"].count(["declineChatJoinRequest",group,str(user)])==2)
+locally_finished(late_update)
+assert read()["pendingManual"]=={group:str(user)}
 assert read()["events"].count(["approveChatJoinRequest",group,str(user)])==1
 assert rows()==["member"]
 sql("UPDATE access_purchase_rights SET expires_at=now()+interval '30 days' WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
@@ -141,8 +149,9 @@ try:
     full_refund(both)
     assert rows() == ["outside"]
     expect(403, invite_path, {}, buyer)
-    assert submit(group_invite, user, next(updates))
-    wait(lambda: ["declineChatJoinRequest", group, str(user)] in read()["events"])
+    uid=next(updates)
+    assert submit(group_invite,user,uid)
+    locally_finished(uid)
     channel_invite = expect(200, channel_path, {}, buyer)[1]["url"]
     assert submit(channel_invite, user, next(updates), chat=channel)
     wait(lambda: ["approveChatJoinRequest", channel, str(user)] in read()["events"])

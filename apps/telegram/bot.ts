@@ -59,8 +59,7 @@ async function run(file: string) {
     const reply = result.parse(await response.json());
     if (!reply.ok) {
       if (
-        (method === "declineChatJoinRequest" ||
-          method === "approveChatJoinRequest") &&
+        method === "approveChatJoinRequest" &&
         reply.error_code === 400 &&
         reply.description?.includes("HIDE_REQUESTER_MISSING")
       )
@@ -149,9 +148,7 @@ async function run(file: string) {
         if (
           communityEvent &&
           chats.has(
-            String(
-              (communityEvent.event ?? communityEvent.membership)!.chat.id,
-            ),
+            String((communityEvent.event ?? communityEvent.membership).chat.id),
           )
         ) {
           const response = await fetch(

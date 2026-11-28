@@ -233,11 +233,12 @@ def verify_admission_after_refund(owner, offer, invite_path, *, during_observati
         assert decision["status"] == "confirmed"
         assert order_row(buyer, order)["state"] == "refunded"
 
+    request_id=next(updates)
     if during_observation:
         hold = "/tmp/community-observe-hold-" + str(person)
         output("docker","exec",bot,"touch",hold)
         try:
-            assert join(url,person,next(updates))
+            assert join(url,person,request_id)
             wait(lambda: subprocess.run(["docker","exec",bot,"test","-e",hold+".started"]).returncode == 0)
             refund()
         finally:
@@ -253,7 +254,7 @@ def verify_admission_after_refund(owner, offer, invite_path, *, during_observati
                 holder.stdin.write("SELECT pg_backend_pid() FROM pg_advisory_lock(hashtextextended(:'key',3902));\n")
                 holder.stdin.flush()
                 pid = int(holder.stdout.readline().strip())
-                assert join(url, person, next(updates))
+                assert join(url, person, request_id)
                 wait(lambda: sql(
                     """SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event='advisory'
                        AND :'holder'::int = ANY(pg_blocking_pids(pid)))""", holder=pid,
@@ -264,7 +265,8 @@ def verify_admission_after_refund(owner, offer, invite_path, *, during_observati
                 holder.stdin.close()
                 holder.wait(timeout=5)
 
-    assert wait(moderation) == ["declineChatJoinRequest"]
+    wait(lambda:sql("SELECT finished AND NOT approved FROM community_join_requests WHERE update_id=:'u'",u=request_id)=="t")
+    assert not moderation()
     return True
 
 

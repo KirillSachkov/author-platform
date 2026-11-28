@@ -190,7 +190,7 @@ try:
         wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
         assert submit_membership(chat_id,user,next(updates),invitation)
     if community_profile:
-        save_state({**read_state(),"loseApprovalReply":chat,"deferredApproval":channel})
+        save_state({**read_state(),"manualApprovalRace":chat,"deferredApproval":channel})
         for target,chat_id in zip(targets,(channel,chat),strict=True):
             if chat_id==channel:
                 url=expect(200,"community/target-"+target+"/"+target,{},buyer)[1]["url"]
@@ -198,6 +198,7 @@ try:
                 wait(lambda:["dispatch",channel,str(user)] in read_state()["events"])
             else:
                 join_managed(buyer,target,chat_id)
+                assert ["missing",chat,str(user)] in read_state()["events"]
         save_state({**read_state(),"offlineChats":[channel]})
 
     done = {"id": challenge["id"], "state": "done"}

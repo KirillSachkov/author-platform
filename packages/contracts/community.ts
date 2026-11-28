@@ -13,7 +13,6 @@ export const communityCommand = z.discriminatedUnion("action", [
     expires: z.number().int(),
   }),
   z.object({ action: z.literal("approve"), chat, person, expires: z.number() }),
-  z.object({ action: z.literal("decline"), chat, person }),
 ]);
 export const communityResult = z.object({
   state: z.enum([
@@ -23,7 +22,6 @@ export const communityResult = z.object({
     "unavailable",
     "requested",
   ]),
-  cancelled: z.literal(true).optional(),
   removed: z.literal(true).optional(),
 
   invite: inviteUrl.optional(),

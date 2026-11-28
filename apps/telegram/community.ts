@@ -44,16 +44,6 @@ export async function communityOperation(
   command: z.infer<typeof communityCommand>,
 ) {
   const { chat, person, action } = command;
-  if (action === "decline") {
-    const cancelled = await call("declineChatJoinRequest", {
-      chat_id: chat,
-      user_id: person,
-    });
-    return {
-      state: "outside",
-      ...(cancelled === true ? { cancelled: true as const } : {}),
-    };
-  }
   if (command.action === "approve") {
     if (command.expires <= Date.now() / 1000) return { state: "outside" };
     const approved = await call("approveChatJoinRequest", {

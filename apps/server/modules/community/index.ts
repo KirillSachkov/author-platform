@@ -21,7 +21,6 @@ import {
   awaitMembership,
   dispatchApproval,
   transferAdmission,
-  clearDispatch,
   managedAdmissions,
   releaseAdmission,
   saveInvitation,
@@ -204,19 +203,13 @@ export async function processCommunityRequest() {
           });
           if (result.state === "requested")
             await awaitMembership(query, bot(), request.update_id);
-          if (result.state === "outside" && !request.unsettled)
-            await clearDispatch(query, bot(), request.update_id);
-          return result;
+          // A missing request may have been approved manually. Await the actual join source.
+          return result.state === "outside" ? { state: "unresolved" } : result;
         }
       }
-      if (request.unsettled) return { state: "unresolved" };
-      const decline = await telegram({ action: "decline", ...recipient });
-      if (decline.cancelled)
-        await clearDispatch(query, bot(), request.update_id);
-      // Declining a request does not observe the person's membership.
-      return {
-        state: decline.state === "outside" ? "declined" : decline.state,
-      };
+      // Telegram moderates by chat and person. A queued invalid request may already
+      // have been replaced at Telegram, even before the replacement reaches our API.
+      return { state: "not_admitted" };
     },
   );
   if (result.state === "requested") return;
