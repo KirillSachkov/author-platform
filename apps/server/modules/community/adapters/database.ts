@@ -53,6 +53,7 @@ export async function nextRequest(bot: string) {
     account_id: string;
     chat: string;
     active: boolean;
+    approved: boolean;
     target: string;
     expires: number;
   }>(
@@ -62,11 +63,17 @@ export async function nextRequest(bot: string) {
       WHERE (bot,update_id)=(SELECT bot,update_id FROM community_join_requests WHERE bot=$1 AND NOT finished AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *
     )
-    SELECT r.update_id,r.person,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
+    SELECT r.update_id,r.person,r.approved,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
     FROM claimed r JOIN community_invitations i USING(digest)`,
     [bot],
   );
   return row.rows[0];
+}
+export async function awaitMembership(bot: string, update: string) {
+  await db.query(
+    "UPDATE community_join_requests SET approved=true,retry_after=now()+interval '3 seconds' WHERE bot=$1 AND update_id=$2",
+    [bot, update],
+  );
 }
 export async function finishRequest(bot: string, update: string) {
   await db.query(

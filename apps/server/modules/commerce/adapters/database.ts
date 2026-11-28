@@ -56,10 +56,26 @@ export async function readConfirmedPurchase(
   ]);
   const result = await query(
     `SELECT 1 FROM commerce_orders o JOIN commerce_purchases p ON p.order_id = o.id
-     WHERE o.account_id = $1 AND o.offer_id = $2 LIMIT 1`,
+     WHERE o.account_id = $1 AND o.offer_id = $2 AND p.revoked_at IS NULL LIMIT 1`,
     [account, offer],
   );
   return result.rows.length > 0;
+}
+
+async function lockPurchaseChange(
+  client: PoolClient,
+  account: string,
+  offer: string,
+  order: string,
+) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 39))", [
+    purchaseKey(account, offer),
+  ]);
+  // Issuance also locks the purchase before recording its activity.
+  await client.query(
+    "SELECT 1 FROM commerce_purchases WHERE order_id = $1 FOR UPDATE",
+    [order],
+  );
 }
 export async function offers() {
   return (
@@ -207,14 +223,13 @@ export async function record(
       [connection, external, aid],
     );
     if (occupied.rowCount) return false;
+    if (status === "paid" || status === "refunded")
+      await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
     await c.query(
       `UPDATE commerce_attempts SET external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
       [aid, external, status, url ?? null],
     );
     if (status === "paid") {
-      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 39))", [
-        purchaseKey(a.account_id, a.offer_id),
-      ]);
       const fact = await c.query(
         "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
         [connection, external, aid, a.amount],
@@ -324,15 +339,25 @@ export async function startRefund(connection: Method, external: string) {
   return transaction(async (client) => {
     const payment = (
       await client.query<
-        Omit<RefundRequest, "request_id"> & { order_id: string }
+        Omit<RefundRequest, "request_id"> & {
+          order_id: string;
+          account_id: string;
+          offer_id: string;
+        }
       >(
-        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,o.email,o.title,o.id AS order_id
+        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,o.email,o.title,o.id AS order_id,o.account_id,o.offer_id
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE m.connection=$1 AND m.external_id=$2 FOR UPDATE OF o`,
         [connection, external],
       )
     ).rows[0];
     if (!payment) return null;
+    await lockPurchaseChange(
+      client,
+      payment.account_id,
+      payment.offer_id,
+      payment.order_id,
+    );
     const started = await client.query<{
       status: RefundStatus;
       request_id: string;

@@ -1,133 +1,243 @@
-"""Exercise purchase suppression through the bot and signed payment HTTP endpoints.
-
-Run against a disposable migrated PostgreSQL database and API using their PG*
-settings, TEST_BANK_SECRET and TELEGRAM_INTERNAL_SECRET. No worker is needed.
-"""
+"""Check dispatch ordering on the owned controlled history stand."""
 from concurrent.futures import ThreadPoolExecutor
-from hashlib import sha256
-from hmac import new as hmac
-from itertools import count
+from contextlib import contextmanager
 import json
-import os
+from secrets import randbelow
 import subprocess
 from time import monotonic, sleep
-from urllib.request import Request, urlopen
 from uuid import uuid4
 
-api = os.environ["API_URL"]
-bot = os.environ.get("TELEGRAM_BOT_ID", "controlled")
-headers = {"Authorization": "Bearer " + os.environ["TELEGRAM_INTERNAL_SECRET"]}
-bot_path = "/api/v1/internal/funnels/"
-offer, other_offer = str(uuid4()), str(uuid4())
-updates = count()
-account = "funnel-purchases-" + offer
-contact, other_contact = "39001", "39002"
+from cabinet_fixture import db, sql
+from identity_fixture import account, begin, bot, decide, expect, output, revision, start, update, user
+from support_bank_fixture import attempt, container, notify, order_row, setup, wait
+
+AMOUNT = 39040
+MATERIAL = "Памятка для проверки отправки"
+CLI = ("docker", "exec", bot, "node", "dist/apps/telegram/controlled.js")
 
 
-def sql(statement):
-    return subprocess.check_output(
-        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement], text=True
-    ).strip()
+def telegram(*args):
+    return json.loads(output(*CLI, *args))
 
 
-def post(path, data, extra=None):
-    with urlopen(Request(api + path, json.dumps(data).encode(), {
-        "Content-Type": "application/json", **(extra or {})
-    }), timeout=10) as response:
-        return response.read()
+def dispatch(reservation):
+    return telegram("dispatch", reservation["id"], "relay")
 
 
-def bot_request(route, **data):
-    return json.loads(post(bot_path + route, data, headers))
+def file_exists(path):
+    return subprocess.run(["docker", "exec", bot, "test", "-e", path]).returncode == 0
 
 
-def publish(steps):
-    version = str(uuid4())
-    source = "test_" + version[:8]
-    draft = json.dumps({"title": "Тестовая цепочка",
-                        "material": {"title": "Памятка", "content": "Материал"},
-                        "first": steps[0]["id"], "steps": steps})
-    sql(f"""
-      INSERT INTO funnels.draft VALUES ('{source}', 1, '{draft}');
-      INSERT INTO funnels.version(id, slug, revision, content)
-        VALUES ('{version}', '{source}', 1, '{draft}');
-      INSERT INTO funnels.source VALUES ('{source}', '{version}');
-    """)
-    return source
+def relay_started(reservation):
+    return file_exists("/tmp/funnel-relay-started-" + reservation["id"])
 
 
-def enter(source, recipient):
-    bot_request("event", action="entry", updateId=next(updates), telegramId=recipient, source=source)
-    file = bot_request("reserve")
-    assert file["chat"] == recipient and file["document"] == "Материал", file
-    bot_request("ack", id=file["id"], outcome="delivered")
+def until(check, description):
+    deadline = monotonic() + 8
+    while not check():
+        assert monotonic() < deadline, description
+        sleep(.05)
 
 
-def step(id, label, *, target=None, next_step=None):
-    result = {"id": id, "text": label, "delaySeconds": 0}
-    if target:
-        result["offerId"] = target
-    if next_step:
-        result["next"] = next_step
-    return result
+@contextmanager
+def transaction_barrier(table, timing, row, *, deferred=False):
+    """Hold a real API write at a deterministic transaction boundary."""
+    key = 100_000_000 + randbelow(900_000_000)
+    name = "funnel_test_" + uuid4().hex
+    prefix = "CONSTRAINT " if deferred else ""
+    mode = "DEFERRABLE INITIALLY DEFERRED " if deferred else ""
+    sql(f"""CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_advisory_xact_lock({key}); RETURN NEW; END $$;
+        CREATE {prefix}TRIGGER {name} {timing} INSERT ON {table}
+        {mode}FOR EACH ROW WHEN ({row}) EXECUTE FUNCTION {name}();""")
+    try:
+        with subprocess.Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v",
+                               "ON_ERROR_STOP=1", "-U", "platform"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as holder:
+            holder.stdin.write(f"SELECT pg_advisory_lock({key});\n\\echo locked\n")
+            holder.stdin.flush()
+            while holder.stdout.readline().strip() != "locked":
+                assert holder.poll() is None
+            try:
+                yield key
+            finally:
+                holder.stdin.write("\\q\n")
+                holder.stdin.flush()
+                holder.wait(timeout=5)
+    finally:
+        sql(f"DROP TRIGGER {name} ON {table}; DROP FUNCTION {name}();")
 
 
-def attempt(target):
-    order, payment = str(uuid4()), str(uuid4())
-    sql(f"""
-      INSERT INTO commerce_orders (id, account_id, email, offer_id, title, amount, currency, parts)
-        VALUES ('{order}', '{account}', 'buyer@example.test', '{target}', 'Тест', 100, 'RUB', '[]');
-      INSERT INTO commerce_attempts(id, order_id, connection, method)
-        VALUES ('{payment}', '{order}', 'test', 'test-once');
-    """)
-    return payment
+def wait_for_writer(key):
+    until(lambda: sql(
+        "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=:'key' AND NOT granted",
+        key=key,
+    ) == "1", "writer did not reach its transaction barrier")
 
 
-def notify(payment, state):
-    data = dict(id=payment, reference=payment, amount=100, currency="RUB", state=state)
-    signature = hmac(os.environ["TEST_BANK_SECRET"].encode(), json.dumps(data).encode(), sha256).hexdigest()
-    assert post("/integrations/payments/test", data, {"X-Payment-Signature": signature}) == b"OK"
+def wait_for_dispatch_lock(statement, count=1):
+    until(lambda: sql(
+        """SELECT count(*) FROM pg_stat_activity
+           WHERE wait_event='advisory' AND query LIKE :'statement'""",
+        statement=statement,
+    ) == str(count), "dispatch did not wait for the concurrent write")
 
 
-def deliver(text, recipient=contact):
-    while job := bot_request("reserve"):
-        result = dispatch(job)
-        if result == "suppressed":
-            continue
-        assert (job["text"], job["chat"]) == (text, recipient), job
-        assert result in ("send", "delivered"), result
-        if result == "send":
-            bot_request("ack", id=job["id"], outcome="delivered")
-        return
-    raise AssertionError("Expected delivery: " + text)
+def step(id, text, *, offer=None, next_step=None):
+    return {"id": id, "text": text, "delaySeconds": 0,
+            **({"offerId": offer} if offer else {}),
+            **({"next": next_step} if next_step else {})}
 
 
-def dispatch(job):
-    return bot_request("dispatch", id=job["id"], controlledOutcome="delivered")
+def check(owner, buyer, later_buyer):
+    course = expect(200, "courses", {"action": "create", "title": "Курс для проверки отправки"}, owner)[1]["id"]
+
+    def offer():
+        return expect(200, "commerce/offers", {
+            "title": "Предложение для проверки отправки", "amount": AMOUNT,
+            "parts": [{"kind": "course", "id": course, "title": "Курс", "days": None}],
+        }, owner)[1]["id"]
+
+    def checkout(buyer, offer_id, connection="test"):
+        order = str(uuid4())
+        expect(200, "commerce/orders", {"id": order, "offer": offer_id}, buyer)
+        return attempt(buyer, order, AMOUNT, connection)
+
+    def enter(person, steps):
+        source = "reminder_" + uuid4().hex[:10]
+        draft = {"title": "Проверка отправки", "material": {"title": "Памятка", "content": MATERIAL},
+                 "first": steps[0]["id"], "steps": steps}
+        for action, fields in [
+            ("save", {"slug": source, "expectedRevision": 0, "draft": draft}),
+            ("publish", {"slug": source, "expectedRevision": 1}),
+        ]:
+            published = expect(200, "funnels", {"action": action, **fields}, owner)[1]
+        expect(200, "funnels", {"action": "entry", "source": source, "versionId": published["versionId"]}, owner)
+        assert update(person, "/start f_" + source)["kind"] == "queued"
+        material = telegram("tick")
+        assert (material["chat"], material["document"]) == (str(person), MATERIAL), material
+
+    def reserve(person, text, target=None):
+        enter(person, [step("reminder", text, offer=target)])
+        job = telegram("reserve")
+        assert (job["chat"], job["text"]) == (str(person), text), job
+        return job
+
+    def approve_link(person, session):
+        proof, token = begin("link", session)
+        assert start(person, token)["kind"] == "prompt"
+        assert decide(person, proof)["kind"] == "message"
+        return proof
+
+    def complete_link(proof, session):
+        expect(200, "auth/telegram/complete", proof, session)
+
+    target, other = offer(), offer()
+    complete_link(approve_link(user, buyer), buyer)
+    payment = checkout(buyer, target, "tbank")
+    second = attempt(buyer, payment["order"], AMOUNT, "test")
+    assert notify(payment, "AUTHORIZED") == (200, "OK")
+    enter(user, [step("reminder", "Покупка ещё не подтверждена", offer=target)])
+    assert telegram("legacy-tick")["text"] == "Покупка ещё не подтверждена"
+
+    enter(user, [
+        step("reminder", "Предложение уже куплено", offer=target, next_step="other"),
+        step("other", "Другое предложение", offer=other, next_step="plain"),
+        step("plain", "Обычное сообщение"),
+    ])
+    reserved = telegram("reserve")
+    assert reserved["text"] == "Предложение уже куплено", reserved
+    assert notify(payment) == (200, "OK")
+    assert dispatch(reserved) == "suppressed"
+    assert not relay_started(reserved)
+    assert telegram("tick")["text"] == "Другое предложение"
+    assert telegram("tick")["text"] == "Обычное сообщение"
+
+    refunded = reserve(user, "Предложение после возврата", target)
+    assert expect(200, "support", {
+        "action": "refund", "connection": payment["connection"], "external_id": payment["reference"],
+    }, owner)[1]["status"] == "confirmed"
+    wait(lambda: order_row(buyer, payment["order"])["state"] == "refunded")
+    assert dispatch(refunded) == "delivered" and relay_started(refunded)
+    repurchased = reserve(user, "Предложение после новой оплаты", target)
+    assert notify(second) == (200, "OK")
+    assert dispatch(repurchased) == "suppressed" and not relay_started(repurchased)
+
+    # The old bot may still claim unpaid reminders. Recovery must release the
+    # activity cursor before waiting for the new payment at its pre-insert barrier.
+    expired = reserve(user, "Просроченная попытка")
+    race_payment = checkout(buyer, other)
+    reserved = reserve(user, "Оплата одновременно с отправкой", other)
+    enter(user, [step("reminder", "Оплата одновременно с выдачей задания", offer=other)])
+    sql("""UPDATE funnels.delivery SET claimed_at=now()-interval '3 minutes'
+           WHERE id=:'delivery'""", delivery=expired["id"])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        with transaction_barrier("commerce_payments", "BEFORE", f"NEW.attempt_id='{race_payment['attempt']}'") as gate:
+            bank = pool.submit(notify, race_payment)
+            wait_for_writer(gate)
+            claim = pool.submit(telegram, "legacy-tick")
+            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(hashtextextended%")
+            sending = pool.submit(dispatch, reserved)
+            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(hashtextextended%", count=2)
+        assert bank.result(timeout=8) == (200, "OK")
+        assert claim.result(timeout=8) == {"kind": "idle"}
+        assert sending.result(timeout=8) == "suppressed"
+        assert not relay_started(reserved)
+
+    later = user + 1
+    sale = checkout(later_buyer, target)
+    assert notify(sale) == (200, "OK")
+    proof = approve_link(later, later_buyer)
+    approved = reserve(later, "Привязка ещё ожидает подтверждения в кабинете", target)
+    assert dispatch(approved) == "delivered" and relay_started(approved)
+
+    reserved = reserve(later, "Привязка завершается одновременно с отправкой", target)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with transaction_barrier("identity.telegram_link", "AFTER", f"NEW.telegram_id='{later}'", deferred=True) as gate:
+            completing = pool.submit(complete_link, proof, later_buyer)
+            wait_for_writer(gate)
+            sending = pool.submit(dispatch, reserved)
+            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(identity.telegram_link_key%")
+        completing.result(timeout=8)
+        assert sending.result(timeout=8) == "suppressed"
+        assert not relay_started(reserved)
+
+    # A provider response can remain pending while checkout commits.
+    target = offer()
+    sale = checkout(buyer, target)
+    reserved = reserve(user, "Telegram начал отправку и ждёт ответа", target)
+    hold = "/tmp/funnel-relay-hold-" + reserved["id"]
+    output("docker", "exec", bot, "touch", hold)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            sending = pool.submit(dispatch, reserved)
+            until(lambda: relay_started(reserved), "Telegram did not start the send")
+            assert notify(sale) == (200, "OK")
+            assert order_row(buyer, sale["order"])["paid"]
+            assert not sending.done(), "the payment must commit while the provider response is pending"
+            assert dispatch(reserved) == "stale"
+        finally:
+            output("docker", "exec", bot, "rm", "-f", hold)
+        assert sending.result(timeout=8) == "delivered"
+    assert telegram("tick") == {"kind": "idle"}
 
 
-sql(f"""
-  INSERT INTO identity."user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
-    VALUES ('{account}', 'Тест', 'buyer@example.test', true, now(), now());
-  INSERT INTO identity.telegram_link VALUES ('{account}', '{contact}', '{bot}');
-""")
-payment = attempt(offer)
-notify(payment, "authorized")
-target = publish([step("target", "Целевое напоминание", target=offer)])
-enter(target, contact)
-deliver("Целевое напоминание")
+def main():
+    setup()
+    email, owner = account()
+    _, buyer = account()
+    _, later_buyer = account()
+    role = ("docker", "exec", "-i", container, "node", "dist/apps/server/author.js")
+    output(*role, "grant", data=email)
+    try:
+        check(owner, buyer, later_buyer)
+    finally:
+        output(*role, "revoke", data=email)
+    print(json.dumps({"result": "PASS", "revision": revision, "provider": "controlled",
+                      "purchase": "before dispatch and during provider response",
+                      "link": "pending and concurrent completion",
+                      "legacyBot": "unpaid reminder delivered", "refundAndRepurchase": True}))
 
-chain = publish([
-    step("target", "Уже купленное предложение", target=offer, next_step="other"),
-    step("other", "Другое предложение", target=other_offer, next_step="plain"),
-    step("plain", "Сообщение без предложения"),
-])
-enter(chain, contact)
-reserved = bot_request("reserve")
-assert reserved["text"] == "Уже купленное предложение", reserved
-notify(payment, "paid")
-assert dispatch(reserved) == "suppressed"
-deliver("Другое предложение")
-deliver("Сообщение без предложения")
-assert bot_request("reserve") is None
-print("purchase suppression: OK")
+
+if __name__ == "__main__":
+    main()

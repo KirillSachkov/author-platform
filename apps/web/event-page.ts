@@ -12,6 +12,8 @@ const labels: Record<string, string> = {
   "delivery.rejected": "Telegram отклонил отправку",
   "delivery.unknown": "Исход отправки неизвестен",
   "account.unlinked": "Привязка кабинета снята",
+  "account.link_observed": "Подтверждена прежняя привязка кабинета",
+  "access.issued_observed": "Подтверждена прежняя выдача",
   "account.linked": "Кабинет привязан",
   "offer.opened": "Открыто предложение",
   "checkout.started": "Начато оформление заказа",
@@ -19,6 +21,8 @@ const labels: Record<string, string> = {
   "purchase.confirmed": "Покупка подтверждена",
   "refund.confirmed": "Возврат подтверждён",
   "access.pending": "Выдача ожидается",
+  "access.revoked": "Право отозвано",
+  "access.restored": "Право восстановлено",
   "access.issued": "Доступ выдан",
   "programme.opened": "Открыта программа",
   "lesson.opened": "Открыт урок",
@@ -43,13 +47,23 @@ const fields: Record<string, string> = {
   operation: "Операция",
   kind: "Вид отправки",
   attempt: "Попытка оплаты",
+  targets: "Состав",
 };
 const reply = z.object({
   events: z.array(
     z.object({
       type: z.string(),
       occurredAt: z.iso.datetime(),
-      objects: z.record(z.string(), z.union([z.string(), z.number()])),
+      objects: z.record(
+        z.string(),
+        z.union([
+          z.string(),
+          z.number(),
+          z.array(
+            z.object({ kind: z.enum(["course", "community"]), id: z.uuid() }),
+          ),
+        ]),
+      ),
     }),
   ),
   nextCursor: z.string().regex(/^\d+$/),
@@ -85,7 +99,7 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
             .filter(([key]) => fields[key])
             .map(
               ([key, value]) =>
-                `<dt>${h(fields[key]!)}</dt><dd>${h(String(value))}</dd>`,
+                `<dt>${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => (v.kind === "course" ? "Курс " : "Сообщество ") + v.id).join(", ") : String(value))}</dd>`,
             )
             .join("");
           const money =

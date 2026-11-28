@@ -14,19 +14,19 @@ END $$;
 CREATE TRIGGER material_event AFTER INSERT OR UPDATE OF outcome ON identity.telegram_receipt
  FOR EACH ROW WHEN (NEW.material_contact IS NOT NULL) EXECUTE FUNCTION identity.record_material();
 
-CREATE FUNCTION identity.record_link() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE contact uuid := activity.contact_ref(NEW.bot,NEW.telegram_id);
+CREATE FUNCTION identity.record_link_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- PERFORM activity.append('account.linked', gen_random_uuid()::text, jsonb_build_object('contact',contact,'account',NEW.account_id));
- RETURN NEW;
+ IF TG_OP='UPDATE' AND (NEW.bot,NEW.telegram_id,NEW.account_id)=(OLD.bot,OLD.telegram_id,OLD.account_id) THEN RETURN NEW; END IF;
+ IF TG_OP<>'INSERT' THEN
+   PERFORM activity.append('account.unlinked',gen_random_uuid()::text,
+     jsonb_build_object('contact',activity.contact_ref(OLD.bot,OLD.telegram_id),'account',OLD.account_id));
+ END IF;
+ IF TG_OP<>'DELETE' THEN
+   PERFORM activity.append('account.linked',gen_random_uuid()::text,
+     jsonb_build_object('contact',activity.contact_ref(NEW.bot,NEW.telegram_id),'account',NEW.account_id));
+ END IF;
+ RETURN NULL;
 END $$;
-CREATE FUNCTION identity.record_unlink() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- PERFORM activity.append('account.unlinked',gen_random_uuid()::text,
-   jsonb_build_object('contact',activity.contact_ref(OLD.bot,OLD.telegram_id),'account',OLD.account_id));
- RETURN OLD;
-END $$;
-CREATE TRIGGER unlink_event AFTER DELETE ON identity.telegram_link FOR EACH ROW EXECUTE FUNCTION identity.record_unlink();
-CREATE TRIGGER link_event AFTER INSERT ON identity.telegram_link FOR EACH ROW EXECUTE FUNCTION identity.record_link();
+CREATE TRIGGER link_event AFTER INSERT OR UPDATE OR DELETE ON identity.telegram_link FOR EACH ROW EXECUTE FUNCTION identity.record_link_change();
 -- Existing confirmed links have no reliable historical timestamp. Record the observation now.
-SELECT activity.append('account.linked', gen_random_uuid()::text, jsonb_build_object('contact',activity.contact_ref(bot,telegram_id),'account',account_id)) FROM identity.telegram_link;
+SELECT activity.append('account.link_observed', gen_random_uuid()::text, jsonb_build_object('contact',activity.contact_ref(bot,telegram_id),'account',account_id)) FROM identity.telegram_link;

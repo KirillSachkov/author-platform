@@ -45,8 +45,9 @@ import {
 } from "../../packages/contracts/community.js";
 import {
   funnelRelayRequest,
+  funnelRelayStarted,
   type FunnelDelivery,
-  type funnelOutcome,
+  type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
 export async function communityOperation(
   call: Call,
@@ -81,17 +82,15 @@ export async function communityOperation(
   return { state, invite: link.invite_link };
 }
 
-export function serveTelegramOperations(
+export function serveCommunity(
   call: Call,
   bot: string,
   chats: Set<string>,
-  sendFunnel: (
-    delivery: FunnelDelivery,
-  ) => Promise<z.infer<typeof funnelOutcome>>,
+  sendFunnel?: (delivery: FunnelDelivery) => Promise<FunnelOutcome>,
 ) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const secret = process.env.TELEGRAM_INTERNAL_SECRET;
-    const relay = req.url === "/funnel-delivery";
+    const relay = req.url === "/funnel-delivery" ? sendFunnel : undefined;
     if (
       !secret ||
       req.headers.authorization !== "Bearer " + secret ||
@@ -120,8 +119,11 @@ export function serveTelegramOperations(
           res.writeHead(503).end();
           return;
         }
+        const outcome = relay(delivery);
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(await sendFunnel(delivery)));
+        res.setHeader(funnelRelayStarted, "started");
+        res.flushHeaders();
+        res.end(JSON.stringify(await outcome));
         return;
       }
       const command = communityCommand.parse(body);

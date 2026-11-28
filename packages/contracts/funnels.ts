@@ -108,6 +108,8 @@ export const funnelAck = z.strictObject({
   outcome: z.enum(["delivered", "rejected", "unknown"]),
 });
 export const funnelOutcome = funnelAck.shape.outcome;
+export type FunnelOutcome = z.infer<typeof funnelOutcome>;
+export const funnelRelayStarted = "X-Telegram-Dispatch";
 export const funnelDispatchRequest = z.strictObject({
   id: z.uuid(),
   controlledOutcome: funnelOutcome.optional(),

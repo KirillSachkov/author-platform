@@ -1,6 +1,7 @@
 // Run only inside the isolated controlled bot, alongside its regular update entry point.
 import {serveCommunity} from "../apps/telegram/community.js";
-import {readFileSync,writeFileSync} from "node:fs";
+import {existsSync,readFileSync,writeFileSync} from "node:fs";
+import {setTimeout as delay} from "node:timers/promises";
 import {randomUUID} from "node:crypto";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID) throw new Error("Controlled bot required");
 const file="/tmp/community-provider.json";
@@ -24,4 +25,9 @@ serveCommunity(async (method,body)=>{
   state.events.push([method,chat,person]);
   writeFileSync(file,JSON.stringify(state));
   return true;
-},"100",new Set(["-1003800","-1003801","-1003802"]));
+},"100",new Set(["-1003800","-1003801","-1003802"]),async ({id})=>{
+  const hold="/tmp/funnel-relay-hold-"+id;
+  writeFileSync("/tmp/funnel-relay-started-"+id,"started");
+  while(existsSync(hold)) await delay(50);
+  return "delivered";
+});

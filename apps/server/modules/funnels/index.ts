@@ -6,9 +6,12 @@ import {
   funnelEvent,
   funnelOutcome,
   funnelPath,
+  funnelRelayStarted,
   type FunnelDelivery,
+  type FunnelOutcome,
 } from "../../../../packages/contracts/funnels.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { hasConfirmedPurchase } from "../commerce/index.js";
 import {
@@ -30,7 +33,12 @@ export function knownSource(tag: string) {
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 
-async function relayDelivery(delivery: FunnelDelivery, secret: string) {
+async function relayDelivery(
+  delivery: FunnelDelivery,
+  secret: string,
+): Promise<{ outcome: Promise<FunnelOutcome> }> {
+  const admission = new AbortController();
+  const timeout = setTimeout(() => admission.abort(), 3000).unref();
   try {
     const response = await fetch(
       process.env.TELEGRAM_FUNNEL_RELAY_URL ??
@@ -42,15 +50,24 @@ async function relayDelivery(delivery: FunnelDelivery, secret: string) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ delivery, startBefore: Date.now() + 2000 }),
-        signal: AbortSignal.timeout(38000),
+        signal: AbortSignal.any([admission.signal, AbortSignal.timeout(38000)]),
         redirect: "error",
       },
     );
-    if (response.ok) return funnelOutcome.parse(await response.json());
+    if (response.ok && response.headers.get(funnelRelayStarted) === "started")
+      return {
+        outcome: response
+          .json()
+          .then((value: unknown) => funnelOutcome.parse(value))
+          .catch(() => "unknown"),
+      };
+    await response.body?.cancel();
   } catch {
     // Telegram may already have received the message.
+  } finally {
+    clearTimeout(timeout);
   }
-  return "unknown";
+  return { outcome: Promise.resolve("unknown") };
 }
 
 export async function handleFunnels(request: Request) {
@@ -89,6 +106,16 @@ export async function handleFunnels(request: Request) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
     return error(403, "forbidden");
+  async function purchased(
+    query: TransactionQuery,
+    telegramId: string,
+    offerId: string,
+  ) {
+    const account = await confirmedTelegramAccount(query, bot, telegramId);
+    return (
+      account !== undefined && hasConfirmedPurchase(query, account, offerId)
+    );
+  }
   switch (path) {
     case funnelBotPath + "event": {
       const event = funnelEvent.safeParse(await readJson(request));
@@ -97,10 +124,9 @@ export async function handleFunnels(request: Request) {
       return Response.json({ ok: true });
     }
     case funnelBotPath + "claim":
+      return Response.json(await claimFunnelDelivery(bot, purchased));
     case funnelBotPath + "reserve":
-      return Response.json(
-        await claimFunnelDelivery(bot, path === funnelBotPath + "reserve"),
-      );
+      return Response.json(await claimFunnelDelivery(bot));
     case funnelBotPath + "dispatch": {
       const dispatch = funnelDispatchRequest.safeParse(await readJson(request));
       if (
@@ -110,24 +136,10 @@ export async function handleFunnels(request: Request) {
         return error(400, "invalid_dispatch");
       const { id, controlledOutcome } = dispatch.data;
       return Response.json(
-        await dispatchFunnelDelivery(
-          bot,
-          id,
-          async (query, telegramId, offerId) => {
-            const account = await confirmedTelegramAccount(
-              query,
-              bot,
-              telegramId,
-            );
-            return (
-              account !== undefined &&
-              hasConfirmedPurchase(query, account, offerId)
-            );
-          },
-          (delivery) =>
-            controlledOutcome
-              ? Promise.resolve(controlledOutcome)
-              : relayDelivery(delivery, secret),
+        await dispatchFunnelDelivery(bot, id, purchased, (delivery) =>
+          controlledOutcome
+            ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
+            : relayDelivery(delivery, secret),
         ),
       );
     }

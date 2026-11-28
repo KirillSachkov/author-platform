@@ -10,6 +10,7 @@ import { communityRights, purchasedCommunities } from "../access/index.js";
 import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
   observeMembership,
+  awaitMembership,
   saveInvitation,
   queueRequest,
   nextRequest,
@@ -66,15 +67,32 @@ export async function processCommunityRequest() {
   if (!request) return;
   const rights = await communityRights(request.account_id);
   const allowed =
-    request.active &&
     request.person === request.recipient &&
     (await confirmedTelegram(request.account_id)) === request.person &&
     settings().targets.some(
       (t) =>
         t.chat === request.chat && t.id === request.target && rights.has(t.id),
     );
+  if (request.approved) {
+    if (allowed) {
+      const observation = await telegram({
+        action: "observe",
+        chat: request.chat,
+        person: request.person,
+      });
+      if (
+        observation.state === "unavailable" ||
+        (observation.state === "outside" && request.active)
+      )
+        return;
+      if (observation.state === "member")
+        await observeMembership(request.account_id, request.target, true);
+    }
+    await finishRequest(bot(), request.update_id);
+    return;
+  }
   const result = await telegram(
-    allowed
+    allowed && request.active
       ? {
           action: "approve",
           chat: request.chat,
@@ -86,7 +104,10 @@ export async function processCommunityRequest() {
         }
       : { action: "decline", chat: request.chat, person: request.person },
   );
-  if (allowed && result.state === "requested") return; // Re-observe membership after Telegram processes approval.
+  if (allowed && result.state === "requested") {
+    await awaitMembership(bot(), request.update_id);
+    return;
+  }
   if (allowed && result.state === "member")
     await observeMembership(request.account_id, request.target, true);
   if (result.state !== "unavailable")

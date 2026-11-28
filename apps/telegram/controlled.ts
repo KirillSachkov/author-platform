@@ -8,7 +8,17 @@ import {
 } from "./delivery.js";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID)
   throw new Error("Controlled mode required");
-if (process.argv[2] === "tick") {
+const command = process.argv[2];
+if (command === "reserve") {
+  console.log(JSON.stringify(await claimFunnel()));
+} else if (command === "dispatch") {
+  const id = process.argv[3];
+  if (!id) throw new Error("Expected a reservation ID");
+  const outcome = process.argv[4] === "relay" ? undefined : "delivered";
+  const dispatch = await dispatchFunnel(id, outcome);
+  if (dispatch === "send") await acknowledgeFunnel(id, "delivered");
+  console.log(JSON.stringify(dispatch));
+} else if (command === "tick" || command === "legacy-tick") {
   const outcome = process.argv[3] ?? "delivered";
   if (
     outcome !== "delivered" &&
@@ -17,12 +27,13 @@ if (process.argv[2] === "tick") {
   )
     throw new Error("Unknown controlled response");
   for (;;) {
-    const job = await claimFunnel();
+    const legacy = command === "legacy-tick";
+    const job = await claimFunnel(legacy);
     if (!job) {
       console.log(JSON.stringify({ kind: "idle" }));
       break;
     }
-    const dispatch = await dispatchFunnel(job.id, outcome);
+    const dispatch = legacy ? "send" : await dispatchFunnel(job.id, outcome);
     if (dispatch === "stale" || dispatch === "suppressed") continue;
     if (dispatch === "send") await acknowledgeFunnel(job.id, outcome);
     console.log(

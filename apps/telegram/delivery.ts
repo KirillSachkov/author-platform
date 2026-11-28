@@ -2,10 +2,9 @@ import {
   funnelBotPath,
   funnelDelivery,
   funnelDispatchResult,
-  funnelOutcome,
   type FunnelDelivery,
+  type FunnelOutcome,
 } from "../../packages/contracts/funnels.js";
-import type { z } from "zod";
 import {
   confirmationCode,
   botReply,
@@ -109,14 +108,17 @@ export function delivery(chat: string, reply: BotReply) {
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel() {
-  const response = await internal(funnelBotPath + "reserve", {});
+export async function claimFunnel(legacy = false) {
+  const response = await internal(
+    funnelBotPath + (legacy ? "claim" : "reserve"),
+    {},
+  );
   return funnelDelivery.nullable().parse(await response.json());
 }
 
 export async function dispatchFunnel(
   id: string,
-  controlledOutcome?: z.infer<typeof funnelOutcome>,
+  controlledOutcome?: FunnelOutcome,
 ) {
   const response = await internal(
     funnelBotPath + "dispatch",

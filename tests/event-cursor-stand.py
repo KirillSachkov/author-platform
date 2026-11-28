@@ -58,7 +58,7 @@ def main():
                     a = pool.submit(create, first)
                     until(lambda: sql(f"SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid={hold} AND NOT granted") == "1")
                     b = pool.submit(create, second)
-                    until(lambda: b.done() or sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'INSERT INTO commerce_orders%'") != "0")
+                    until(lambda: b.done() or sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event='transactionid' AND query LIKE 'INSERT INTO commerce_orders%'") != "0")
                     cursor, before_commit = drain(initial)
                     assert not any(e["objects"].get("order")==first for e in before_commit)
                 finally:
