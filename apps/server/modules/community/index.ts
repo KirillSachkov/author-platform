@@ -10,7 +10,6 @@ import { communityRights, purchasedCommunities } from "../access/index.js";
 import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
   observeMembership,
-  beginObservation,
   awaitMembership,
   saveInvitation,
   queueRequest,
@@ -43,6 +42,15 @@ async function telegram(command: z.infer<typeof communityCommand>) {
   if (!response.ok) throw new Error("Community provider unavailable");
   return communityResult.parse(await response.json());
 }
+function checkMembership(
+  account: string,
+  target: string,
+  command: z.infer<typeof communityCommand>,
+) {
+  return observeMembership(account, target, bot(), command.person, () =>
+    telegram(command),
+  );
+}
 async function receive(request: Request) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
@@ -66,26 +74,20 @@ async function receive(request: Request) {
 export async function processCommunityRequest() {
   const request = await nextRequest(bot());
   if (!request) return;
-  const observationId = await beginObservation();
   if (request.approved) {
     // Approval already bound this account and recipient. Expiry or a subsequent refund
     // cannot undo an admission Telegram actually processed.
-    const { state } = await telegram({
-      action: "observe",
-      chat: request.chat,
-      person: request.person,
-    });
+    const { state } = await checkMembership(
+      request.account_id,
+      request.target,
+      {
+        action: "observe",
+        chat: request.chat,
+        person: request.person,
+      },
+    );
     if (state === "unavailable" || (state === "outside" && request.active))
       return;
-    if (state === "member")
-      await observeMembership(
-        request.account_id,
-        request.target,
-        bot(),
-        request.person,
-        true,
-        observationId,
-      );
     await finishRequest(bot(), request.update_id);
     return;
   }
@@ -98,32 +100,25 @@ export async function processCommunityRequest() {
       (t) =>
         t.chat === request.chat && t.id === request.target && rights.has(t.id),
     );
-  const result = await telegram(
-    allowed
-      ? {
-          action: "approve",
-          chat: request.chat,
-          person: request.person,
-          expires: Math.min(
-            request.expires,
-            rights.get(request.target) ?? Infinity,
-          ),
-        }
-      : { action: "decline", chat: request.chat, person: request.person },
-  );
+  const result = allowed
+    ? await checkMembership(request.account_id, request.target, {
+        action: "approve",
+        chat: request.chat,
+        person: request.person,
+        expires: Math.min(
+          request.expires,
+          rights.get(request.target) ?? Infinity,
+        ),
+      })
+    : await telegram({
+        action: "decline",
+        chat: request.chat,
+        person: request.person,
+      });
   if (allowed && result.state === "requested") {
     await awaitMembership(bot(), request.update_id);
     return;
   }
-  if (allowed && result.state === "member")
-    await observeMembership(
-      request.account_id,
-      request.target,
-      bot(),
-      request.person,
-      true,
-      observationId,
-    );
   if (result.state !== "unavailable")
     await finishRequest(bot(), request.update_id);
 }
@@ -170,21 +165,12 @@ export async function handleCommunity(request: Request) {
       rights.get(id) ?? Infinity,
     );
     if (expires <= Date.now() / 1000) return fail(403);
-    const observationId = await beginObservation();
-    const result = await telegram({ action: "invite", chat, person, expires });
-    if (
-      result.state === "member" ||
-      result.state === "outside" ||
-      result.state === "restricted"
-    )
-      await observeMembership(
-        account.accountId,
-        id,
-        bot(),
-        person,
-        result.state === "member",
-        observationId,
-      );
+    const result = await checkMembership(account.accountId, id, {
+      action: "invite",
+      chat,
+      person,
+      expires,
+    });
     if (!result.invite) return Response.json({ state: result.state });
     await saveInvitation(
       result.invite,
@@ -202,21 +188,11 @@ export async function handleCommunity(request: Request) {
       const row = { id: t.id, title: t.title, kind: t.kind };
       if (!person) return { ...row, state: "preparing" };
       try {
-        const observationId = await beginObservation();
-        const { state } = await telegram({
+        const { state } = await checkMembership(account.accountId, t.id, {
           action: "observe",
           chat: t.chat,
           person,
         });
-        if (state === "member" || state === "outside" || state === "restricted")
-          await observeMembership(
-            account.accountId,
-            t.id,
-            bot(),
-            person,
-            state === "member",
-            observationId,
-          );
         if (state === "member") {
           return {
             ...row,

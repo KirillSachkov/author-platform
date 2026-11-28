@@ -2,26 +2,40 @@ import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
-export async function beginObservation() {
-  return (
-    await db.query<{ id: string }>(
-      "SELECT nextval('community_observation_order')::text AS id",
-    )
-  ).rows[0]!.id;
-}
-export async function observeMembership(
+export async function observeMembership<T extends { state: string }>(
   account: string,
   target: string,
   bot: string,
   person: string,
-  member: boolean,
-  observation: string,
+  observe: () => Promise<T>,
 ) {
-  await db.query(
-    `INSERT INTO community_membership_observations(account_id,target,contact,member,observation) VALUES ($1,$2,activity.contact_ref($3,$4),$5,$6)
-    ON CONFLICT(account_id,target,contact) DO UPDATE SET member=excluded.member,observation=excluded.observation WHERE community_membership_observations.observation<excluded.observation`,
-    [account, target, bot, person, member, observation],
-  );
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    // Telegram observations have no provider revision. Serialize the observation itself
+    // for this recipient and community, as well as writing its result.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,3902))",
+      [JSON.stringify([bot, person, target])],
+    );
+    const result = await observe();
+    if (["member", "outside", "restricted"].includes(result.state)) {
+      await client.query(
+        `INSERT INTO community_membership_observations(account_id,target,contact,member)
+        VALUES($1,$2,activity.contact_ref($3,$4),$5)
+        ON CONFLICT(account_id,target,contact) DO UPDATE SET member=excluded.member
+        WHERE community_membership_observations.member<>excluded.member`,
+        [account, target, bot, person, result.state === "member"],
+      );
+    }
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 export async function saveInvitation(
   url: string,

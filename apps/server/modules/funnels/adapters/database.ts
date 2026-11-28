@@ -621,7 +621,13 @@ export async function dispatchFunnelDelivery(
       reserved.participation_id &&
       (await activeParticipation(db, reserved.participation_id, true));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (!active) return { outcome: Promise.resolve("suppressed" as const) };
+    if (!active) {
+      await db.query(
+        "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",
+        [id],
+      );
+      return { outcome: Promise.resolve("suppressed" as const) };
+    }
     // The eligibility locks may have consumed the previous wait window.
     await db.query(
       "UPDATE funnels.delivery SET claimed_at = clock_timestamp() WHERE id = $1",
