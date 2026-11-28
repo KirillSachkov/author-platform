@@ -1,3 +1,4 @@
+import { serveCourses } from "./programmes-page.js";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
@@ -22,6 +23,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/programmes.js": "./programmes-client.js",
     "/materials.js": "./materials-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
@@ -33,6 +35,12 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (/^\/(?:api\/v1\/)?courses(?:$|[/?])/.test(req.url ?? "")) {
+    serveCourses(req, res).catch(() =>
+      res.writeHead(503).end("Программы временно недоступны"),
+    );
+    return;
+  }
   if (isMaterialRoute(req)) {
     serveMaterials(req, res).catch(() =>
       res
@@ -116,7 +124,7 @@ const handleRequest: RequestListener = (req, res) => {
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+<main><nav><a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };

@@ -11,6 +11,7 @@ import {
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import {
+  materialFacts as facts,
   createDraft,
   getDraft,
   listDrafts,
@@ -76,10 +77,13 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
           route: route(source.id) + "#" + b.id,
         })),
     );
+    const courses = await courseUsages(materialId);
     return Response.json({
       draft: row,
+      publication: (await materialFacts([materialId]))[0],
+      courses,
       route: route(row.id),
-      usages: [...usages, ...(await courseUsages(materialId))],
+      usages: [...usages, ...courses],
     });
   }
   if (command.action === "upload") {
@@ -181,6 +185,40 @@ export async function handleMaterials(
       "content-disposition": inline ? "inline" : "attachment",
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
+    },
+  });
+}
+import {
+  publishLessons as publishSelected,
+  publishedMaterial as readPublication,
+} from "./adapters/database.js";
+import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
+export function materialFacts(ids?: string[]) {
+  return facts(ids);
+}
+export function publishLessons(
+  lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
+) {
+  return publishSelected(lessons);
+}
+export function publishedMaterial(id: string, canReadClosed: boolean) {
+  return readPublication(id, canReadClosed);
+}
+export async function publicationAsset(row: Draft, key: string) {
+  const block = row.blocks.find(
+    (b) =>
+      (b.body.kind === "file" || b.body.kind === "image") &&
+      b.body.assetId === key,
+  );
+  if (!block) return missing();
+  const bytes = await readObject(row.id, key);
+  const mime = block.body.kind === "image" && imageType(bytes);
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": mime || "application/octet-stream",
+      "Content-Disposition": mime ? "inline" : "attachment",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

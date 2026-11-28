@@ -1,3 +1,4 @@
+import { handleCourses, courseUsages } from "./modules/catalogue/index.js";
 import { handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
 import { getStandSample } from "./modules/stand/index.js";
@@ -6,13 +7,18 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
-const materials = toNodeHandler((request: Request) => handleMaterials(request));
+const materials = toNodeHandler((request: Request) =>
+  handleMaterials(request, courseUsages),
+);
+const courses = toNodeHandler(handleCourses);
 const delegation = toNodeHandler(handleDelegation);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
+  const course = /^\/api\/v1\/courses(?:$|\/)/u.test(req.url ?? "");
   if (
+    course ||
     material ||
     delegated ||
     /^\/api\/v1\/(?:auth\/|account(?:$|\/contact\/)|author$)/u.test(
@@ -20,13 +26,17 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (material ? materials : delegated ? delegation : identity)(req, res).catch(
-      () => {
-        res
-          .writeHead(503, { "Content-Type": "application/json" })
-          .end(JSON.stringify({ error: "unavailable" }));
-      },
-    );
+    (course
+      ? courses
+      : material
+        ? materials
+        : delegated
+          ? delegation
+          : identity)(req, res).catch(() => {
+      res
+        .writeHead(503, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "unavailable" }));
+    });
     return;
   }
   if (

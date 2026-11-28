@@ -1,0 +1,121 @@
+"""Independent structure, selected lesson revisions and actual grants on the owned stand."""
+from datetime import date
+import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+from identity_fixture import account, expect, output, revision, sql, status, web
+
+
+def page(path, cookie=None, code=200):
+    try:
+        response = urlopen(Request(web + path, headers={"Cookie": cookie} if cookie else {}))
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == code, (path, response.status, code)
+        return response.read().decode()
+
+
+page("/courses")
+email, author = account()
+_, buyer = account()
+
+
+def role(action):
+    output("docker","exec","-i",status["project"]+"-api-1","node","dist/apps/server/author.js",action,data=email)
+
+
+def command(action, code=200, **fields):
+    return expect(code, "courses", {"action": action, **fields}, author)[1]
+
+
+def material(action, **fields):
+    return expect(200, "materials", {"action": action, **fields}, author)[1]
+
+
+def check():
+    a, b = [command("create", title=t)["id"] for t in ("Курс орбит", "Курс траекторий")]
+    common, other, hidden = [material("create", title=t)["id"] for t in ("Общий урок", "Независимый урок", "Скрытый черновик")]
+    asset = material("upload", materialId=common, mime="application/octet-stream", data="YWJj")["assetId"]
+    material("append",materialId=common,body={"kind":"file","text":"Тетрадь","assetId":asset})
+    block = material("append",materialId=common,body={"kind":"text","style":"heading","text":"Первая редакция"})["draft"]["blocks"][-1]
+    positions = [{"id":str(uuid4()),"materialId":mid} for mid in (common,other,hidden)]
+    module = {"id":str(uuid4()),"title":"Модуль","lessons":positions[1:]}
+    for cid in (a,b):
+        row=command("save",courseId=cid,version=1,entries=[positions[0],module])
+        page("/courses/"+cid,code=404)
+        command("publishProgramme",courseId=cid,version=row["version"])
+        assert "Скрытый черновик" in page("/courses/"+cid,author)
+        assert "Общий урок" not in page("/courses/"+cid)
+    command("save",409,courseId=a,version=1,entries=[])
+    facts=material("read",materialId=common)
+    assert {u["route"] for u in facts["courses"]}=={"/courses/"+a,"/courses/"+b}
+    version=facts["publication"]["version"]
+    selected=[{"materialId":common,"version":version},{"materialId":other,"version":1}]
+    command("publishLessons",409,lessons=[selected[0],{**selected[1],"version":100}])
+    assert "Общий урок" not in page("/courses/"+a)
+    command("publishLessons",lessons=selected)
+    route="/courses/"+a+"/lessons/"+common
+    file="/api/v1"+route+"/assets/"+asset
+    for cid in (a,b):
+        public=page("/courses/"+cid,buyer)
+        assert "Общий урок" in public and "Независимый урок" in public and "Скрытый черновик" not in public
+    page(route,code=401)
+    page(route,buyer,403)
+    page(file,buyer,403)
+    expect(403,"courses",{"action":"publishLessons","lessons":selected},buyer)
+    uid=expect(200,"account",session=buyer)[1]["accountId"]
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",uid=uid,cid=a)
+    assert "Первая редакция" in page(route,buyer)
+    assert page(file,buyer)=="abc"
+    page(route.replace(a,b),buyer,403)
+    page("/author/materials/"+common,buyer,403)
+    material("edit",materialId=common,blockId=block["id"],version=1,body={"kind":"text","style":"heading","text":"Вторая редакция"})
+    assert "Первая редакция" in page(route,buyer)
+    for cid in (a,b):
+        assert "Вторая редакция" not in page(route.replace(a,cid),author)
+    command("publishLessons",lessons=[{"materialId":common,"version":version+1,"open":True}])
+    for cid in (a,b):
+        assert "Вторая редакция" in page(route.replace(a,cid))
+    assert page(file)=="abc"
+    material("edit",materialId=common,blockId=block["id"],version=2,body={"kind":"text","style":"heading","text":"Третья редакция"})
+    command("publishLessons",lessons=[{"materialId":common,"version":version+2}])
+    assert "Третья редакция" in page(route)
+    row=command("save",courseId=a,version=3,entries=[module])
+    assert "Третья редакция" in page(route)
+    row=command("publishProgramme",courseId=a,version=row["version"])
+    page(route,code=404)
+    assert "Третья редакция" in page(route.replace(a,b))
+    module["lessons"].insert(0,positions[0])
+    row=command("save",courseId=a,version=row["version"],entries=[module])
+    command("publishProgramme",courseId=a,version=row["version"])
+    assert "Третья редакция" in page(route)
+    assert sql("SELECT count(*) FROM access_course_grants WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)=="1"
+
+
+role("grant")
+try:
+    check()
+    ref=f"stand-{revision}/programmes.json"
+    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="none",reference=ref,
+               actual="Две программы получили общую редакцию. Групповой выпуск атомарен. Черновик скрыт, прямой адрес и вложение проверяют право из PostgreSQL. После удаления и возврата позиции прежний адрес урока работает.")
+    report=Path(".evidence")/ref
+    report.parent.mkdir(parents=True,exist_ok=True)
+    report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
+    registry=Path(".evidence/feature-checks/31.json")
+    registry.parent.mkdir(parents=True,exist_ok=True)
+    record=json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
+    record["evidence"].append(entry)
+    with NamedTemporaryFile(mode="w",dir=registry.parent,delete=False) as f:
+        json.dump(record,f,ensure_ascii=False,indent=2)
+        tmp=Path(f.name)
+    tmp.chmod(0o644)
+    tmp.replace(registry)
+    card=page("/author/verification",author).split('<article id="check-31">',1)[1].split("</article>",1)[0]
+    assert 'data-status="passed"' in card and ref in card
+    print(json.dumps(entry,ensure_ascii=False))
+finally:
+    role("revoke")

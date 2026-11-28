@@ -18,7 +18,7 @@ await test("a fresh compatible client discovers the tool but has no author conne
     );
     assert.deepEqual(
       (await client.listTools()).tools.map((tool) => tool.name),
-      ["author_context", "material_draft"],
+      ["author_context", "material_draft", "programme"],
     );
     const attachment = await client.callTool({
       name: "material_draft",

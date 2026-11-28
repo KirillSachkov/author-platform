@@ -1,0 +1,189 @@
+import type {
+  Outline,
+  ProgrammeCommand,
+} from "../../packages/contracts/programmes.js";
+const editor = document.querySelector<HTMLElement>("#editor");
+const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
+const courseId = editor?.dataset.course ?? "";
+const version = Number(editor?.dataset.version);
+const status = document.querySelector('[role="status"]');
+let busy = false;
+function submit(command: ProgrammeCommand) {
+  send(command).catch(() => {
+    if (status) status.textContent = "Не удалось сохранить.";
+  });
+}
+async function send(command: ProgrammeCommand) {
+  if (busy) return;
+  busy = true;
+  try {
+    const reply = await fetch("/api/v1/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+    });
+    if (!reply.ok)
+      throw new Error(
+        reply.status === 409
+          ? "Версия изменилась или в уроке есть конфликт. Обнови страницу и проверь черновик."
+          : "Не удалось сохранить изменение.",
+      );
+    const result = (await reply.json()) as { id?: unknown };
+    if (command.action === "create" && typeof result.id === "string")
+      location.assign("/courses/" + encodeURIComponent(result.id));
+    else location.reload();
+  } catch (e) {
+    busy = false;
+    if (status)
+      status.textContent = e instanceof Error ? e.message : "Ошибка сохранения";
+  }
+}
+function items(list: Element) {
+  return Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-id]"));
+}
+function placement(el: HTMLElement) {
+  return { id: el.dataset.id ?? "", materialId: el.dataset.material ?? "" };
+}
+function entries(): Outline {
+  return root
+    ? items(root).map((el) =>
+        el.dataset.title
+          ? {
+              id: el.dataset.id ?? "",
+              title: el.dataset.title,
+              lessons: items(el.querySelector("[data-list]") ?? el).map(
+                placement,
+              ),
+            }
+          : placement(el),
+      )
+    : [];
+}
+function save(outline = entries()) {
+  submit({ action: "save", courseId, version, entries: outline });
+}
+function form(id: string, apply: (data: FormData) => void) {
+  document
+    .querySelector<HTMLFormElement>("#" + id)
+    ?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!busy && e.currentTarget instanceof HTMLFormElement)
+        apply(new FormData(e.currentTarget));
+    });
+}
+form("create-course", (d) =>
+  submit({ action: "create", title: field(d, "title") }),
+);
+form("add-module", (d) =>
+  save([
+    ...entries(),
+    { id: crypto.randomUUID(), title: field(d, "title"), lessons: [] },
+  ]),
+);
+form("add-lesson", (d) =>
+  save([
+    ...entries(),
+    { id: crypto.randomUUID(), materialId: field(d, "materialId") },
+  ]),
+);
+document
+  .querySelector("#publish-programme")
+  ?.addEventListener("click", () =>
+    submit({ action: "publishProgramme", courseId, version }),
+  );
+document.querySelector("#publish-lessons")?.addEventListener("click", () => {
+  const selected = new Map<string, number>();
+  for (const el of document.querySelectorAll<HTMLElement>(
+    "[data-release]:checked",
+  ))
+    selected.set(
+      el.closest<HTMLElement>("[data-material]")?.dataset.material ?? "",
+      Number(el.dataset.version),
+    );
+  if (selected.size)
+    submit({
+      action: "publishLessons",
+      lessons: Array.from(selected, ([materialId, version]) => ({
+        materialId,
+        version,
+      })),
+    });
+  else if (status) status.textContent = "Выбери уроки для выпуска.";
+});
+root?.addEventListener("click", (e) => {
+  if (busy || !(e.target instanceof HTMLButtonElement)) return;
+  const item = e.target.closest<HTMLElement>("[data-id]");
+  if (!item) return;
+  if (e.target.hasAttribute("data-remove")) item.remove();
+  else if (e.target.hasAttribute("data-up") && item.previousElementSibling)
+    item.previousElementSibling.before(item);
+  else if (e.target.hasAttribute("data-down") && item.nextElementSibling)
+    item.nextElementSibling.after(item);
+  else return;
+  save();
+});
+root?.addEventListener("change", (e) => {
+  if (busy || !(e.target instanceof HTMLSelectElement)) return;
+  const item = e.target.closest<HTMLElement>("[data-material]");
+  const destination = e.target.value;
+  const list = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-list]"),
+  ).find((l) => l.dataset.list === destination);
+  if (list && item) {
+    list.append(item);
+    save();
+  }
+});
+let dragging: HTMLElement | null = null;
+root?.addEventListener("dragstart", (e) => {
+  if (e.target instanceof HTMLElement) {
+    dragging = e.target.closest("[draggable]");
+    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
+  }
+});
+root?.addEventListener("dragend", () => {
+  dragging = null;
+});
+root?.addEventListener("dragover", (e) => e.preventDefault());
+root?.addEventListener("drop", (e) => {
+  e.preventDefault();
+  if (
+    busy ||
+    !dragging ||
+    !(e.target instanceof Element) ||
+    dragging.contains(e.target)
+  )
+    return;
+  const target = e.target.closest<HTMLElement>("[data-id],[data-list]");
+  if (!target) return;
+  if (
+    dragging.dataset.title &&
+    target.parentElement !== root &&
+    target !== root
+  )
+    return;
+  if (target.hasAttribute("data-list")) target.append(dragging);
+  else target.before(dragging);
+  dragging = null;
+  save();
+});
+
+const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
+if (releaseForm)
+  form("release-lesson", (data) =>
+    submit({
+      action: "publishLessons",
+      lessons: [
+        {
+          materialId: releaseForm.dataset.materialId ?? "",
+          version: Number(releaseForm.dataset.version),
+          open: data.has("open"),
+        },
+      ],
+    }),
+  );
+
+function field(data: FormData, name: string) {
+  const value = data.get(name);
+  return typeof value === "string" ? value : "";
+}

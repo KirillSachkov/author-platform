@@ -1,3 +1,4 @@
+import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { z } from "zod";
 import {
   materialCommand,
@@ -11,15 +12,22 @@ import {
 
 try {
   const input = readFileSync(0, "utf8");
+  const programme = process.argv[2] === "programme";
   const message =
-    process.argv[2] === "material"
+    programme || process.argv[2] === "material"
       ? z
-          .strictObject({ token: z.string(), command: materialCommand })
+          .strictObject({
+            token: z.string(),
+            command: programme ? programmeCommand : materialCommand,
+          })
           .parse(JSON.parse(input))
       : undefined;
   const token = message?.token ?? input;
   const reply = await fetch(
-    new URL(message ? materialPath : contextPath, "http://127.0.0.1:8080"),
+    new URL(
+      programme ? "/api/v1/courses" : message ? materialPath : contextPath,
+      "http://127.0.0.1:8080",
+    ),
     {
       ...(message
         ? { method: "POST", body: JSON.stringify(message.command) }

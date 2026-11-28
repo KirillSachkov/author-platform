@@ -1,3 +1,4 @@
+import type { ProgrammeCommand } from "../../packages/contracts/programmes.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -20,7 +21,11 @@ const response = z.discriminatedUnion("status", [
   z.strictObject({ status: z.union([z.literal(401), z.literal(403)]) }),
 ]);
 
-async function exchange(project: string, input: string, material = false) {
+async function exchange(
+  project: string,
+  input: string,
+  operation?: "programme" | "material",
+) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
   const status = await exec("./stand", ["status", ...mode], { timeout: 15000 });
   const stand = readyStand.parse(JSON.parse(status.stdout));
@@ -52,7 +57,7 @@ async function exchange(project: string, input: string, material = false) {
       id,
       "node",
       "dist/apps/server/delegated-read.js",
-      ...(material ? ["material"] : []),
+      ...(operation ? [operation] : []),
     ],
     { timeout: 8000, maxBuffer: 32 * 1024 * 1024 },
   );
@@ -69,9 +74,12 @@ export async function readFromStand(project: string, token: string) {
 export async function draftFromStand(
   project: string,
   token: string,
-  command: MaterialCommand,
+  command: MaterialCommand | ProgrammeCommand,
+  operation: "programme" | "material" = "material",
 ) {
   return z
     .object({ status: z.int(), view: z.record(z.string(), z.unknown()) })
-    .parse(await exchange(project, JSON.stringify({ token, command }), true));
+    .parse(
+      await exchange(project, JSON.stringify({ token, command }), operation),
+    );
 }

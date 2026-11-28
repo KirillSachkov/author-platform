@@ -1,3 +1,4 @@
+import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -29,6 +30,27 @@ async function context() {
   }
 }
 
+async function runCommand(
+  command: z.infer<typeof programmeCommand> | z.infer<typeof materialCommand>,
+  operation: "programme" | "material",
+) {
+  try {
+    const { project, token } = readConnection();
+    const { status, view } = await draftFromStand(
+      project,
+      token,
+      command,
+      operation,
+    );
+    return {
+      isError: status !== 200,
+      content: [{ type: "text" as const, text: JSON.stringify(view) }],
+      structuredContent: view,
+    };
+  } catch {
+    return failure("Проверь подключение и доступность стенда.");
+  }
+}
 try {
   if (process.argv.length === 2) {
     const server = new McpServer({ name: "author-platform", version: "1.0.0" });
@@ -50,23 +72,16 @@ try {
           "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. При конфликте прочитай варианты и сохрани решение с текущей версией.",
         inputSchema: z.strictObject({ command: materialCommand }),
       },
-      async ({ command }) => {
-        try {
-          const { project, token } = readConnection();
-          const { status, view } = await draftFromStand(
-            project,
-            token,
-            command,
-          );
-          return {
-            isError: status !== 200,
-            content: [{ type: "text" as const, text: JSON.stringify(view) }],
-            structuredContent: view,
-          };
-        } catch {
-          return failure("Проверь подключение и доступность стенда.");
-        }
+      ({ command }) => runCommand(command, "material"),
+    );
+    server.registerTool(
+      "programme",
+      {
+        description:
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки.",
+        inputSchema: z.strictObject({ command: programmeCommand }),
       },
+      ({ command }) => runCommand(command, "programme"),
     );
     await server.connect(new StdioServerTransport());
   } else if (
