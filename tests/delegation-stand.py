@@ -8,9 +8,10 @@ import socket
 import subprocess
 import sys
 import time
+from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -159,7 +160,36 @@ async def verify(directory):
 assert persisted("SELECT count(*) FROM identity.author;") == "0", "Requires an isolated stand"
 with TemporaryDirectory() as directory:
     asyncio.run(verify(directory))
-print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit", "database": "PostgreSQL",
+result = {"revision": revision, "provider": "controlled", "mail": "Mailpit", "database": "PostgreSQL",
                   "clients": ["TypeScript SDK", "Python SDK"], "guest": 401, "buyer": 403, "author": 200,
                   "standStopUpChangedPort": True, "secretAbsentFromTrackedFilesAndEvidence": True, "sameContextAfterRestart": True, "roleRechecked": True, "bothDeniedAfterRevoke": True,
-                  "webAuthorAfterRevoke": 200, "persistedDigestChecked": True, "secretAbsentFromReplies": True}))
+                  "webAuthorAfterRevoke": 200, "persistedDigestChecked": True, "secretAbsentFromReplies": True}
+
+
+def save_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            json.dump(value, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.close()
+            temp.chmod(0o644)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+root = Path(".evidence")
+reference = f"stand-{revision}/delegation.json"
+save_json(root / reference, result)
+registry = root / "feature-checks/29.json"
+local = json.loads(registry.read_text()) if registry.exists() else {"ownerAcceptance": []}
+entry = {"revision": revision, "date": date.today().isoformat(), "result": "passed", "provider": "controlled",
+         "actual": "Два MCP-клиента прочитали один кабинет после stop/up со сменой порта. Оба получили отказ после отзыва. Кабинет автора доступен, секрет отсутствует в ответах и проверенных файлах.",
+         "reference": reference}
+history = local.setdefault("evidence", [])
+if not history or history[-1] != entry:
+    history.append(entry)
+save_json(registry, local)
+print(json.dumps(result))
