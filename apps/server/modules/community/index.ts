@@ -91,31 +91,41 @@ export async function processCommunityRequest() {
     await finishRequest(bot(), request.update_id);
     return;
   }
-  const rights = await communityRights(request.account_id);
-  const allowed =
-    request.active &&
-    request.person === request.recipient &&
-    (await confirmedTelegram(request.account_id)) === request.person &&
-    settings().targets.some(
-      (t) =>
-        t.chat === request.chat && t.id === request.target && rights.has(t.id),
-    );
-  const result = allowed
-    ? await checkMembership(request.account_id, request.target, {
-        action: "approve",
-        chat: request.chat,
-        person: request.person,
-        expires: Math.min(
-          request.expires,
-          rights.get(request.target) ?? Infinity,
-        ),
-      })
-    : await telegram({
-        action: "decline",
-        chat: request.chat,
-        person: request.person,
-      });
-  if (allowed && result.state === "requested") {
+  const result = await observeMembership(
+    request.account_id,
+    request.target,
+    bot(),
+    request.person,
+    async () => {
+      const rights = await communityRights(request.account_id);
+      const allowed =
+        request.expires > Date.now() / 1000 &&
+        request.person === request.recipient &&
+        (await confirmedTelegram(request.account_id)) === request.person &&
+        settings().targets.some(
+          (t) =>
+            t.chat === request.chat &&
+            t.id === request.target &&
+            rights.has(t.id),
+        );
+      const recipient = { chat: request.chat, person: request.person };
+      if (allowed)
+        return telegram({
+          action: "approve",
+          ...recipient,
+          expires: Math.min(
+            request.expires,
+            rights.get(request.target) ?? Infinity,
+          ),
+        });
+      const decline = await telegram({ action: "decline", ...recipient });
+      // Declining a request does not observe the person's membership.
+      return {
+        state: decline.state === "outside" ? "declined" : decline.state,
+      };
+    },
+  );
+  if (result.state === "requested") {
     await awaitMembership(bot(), request.update_id);
     return;
   }
