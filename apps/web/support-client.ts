@@ -211,17 +211,6 @@ for (const form of document.querySelectorAll<HTMLFormElement>(".refund-form")) {
         );
         return;
       }
-      const result = (await reply.json()) as {
-        status: "pending" | "confirmed" | "failed";
-      };
-      if (result.status === "failed") {
-        showStatus(
-          feedback,
-          "Банк не подтвердил возврат. Проверь статус платежа.",
-          true,
-        );
-        return;
-      }
       location.reload();
     },
     feedback,

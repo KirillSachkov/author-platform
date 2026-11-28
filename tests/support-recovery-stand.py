@@ -149,7 +149,11 @@ try:
     sql("UPDATE identity.account_recovery SET delivered_at=NULL WHERE id=:'id'",
         id=challenge["id"])
     assert expect(200, "support", request, author)[1] == challenge
-    replays = messages_for(new_email, "Подтверждение восстановления кабинета")
+    for _ in range(80):
+        replays = messages_for(new_email, "Подтверждение восстановления кабинета")
+        if len(replays) >= 2:
+            break
+        time.sleep(.15)
     assert len(replays) == 2
     for item in replays:
         with urlopen(inbox + "message/" + item["ID"], timeout=4) as response:
