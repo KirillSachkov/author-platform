@@ -115,7 +115,7 @@ try:
     assert step("current", cancelled, otp(old_email, "Смена почты"))["state"] == "next"
     assert step("cancel", cancelled)["state"] == "cancelled"
     step("next", cancelled, otp(new_email, "Подтверждение новой почты"), 409)
-    assert step("status", cancelled) == step("status", cancelled)
+    assert step("status", cancelled) == step("status", cancelled) == {"id":cancelled["id"],"state":"cancelled"}
     assert expect(200,"account",session=session)[1]["email"] == old_email
     preserved()
 
@@ -138,9 +138,18 @@ try:
     code = otp(new_email,"Подтверждение новой почты")
     wrong_code = str((int(code)+1)%1000000).zfill(6)
     assert step("next",attempt,wrong_code,400)["error"] == "invalid_code"
+    alternate = f"alternate-{uuid4().hex}@example.test"
+    rival = email_proof(alternate)
+    confirmations = [(new_email, attempt, code), (alternate, rival, otp(alternate,"Подтверждение новой почты"))]
+    def complete(item):
+        address, request, proof = item
+        return address, api(route+"next",{"id":request["id"],"code":proof},session)[0]
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(lambda _:api(route+"next",{"id":attempt["id"],"code":code},session)[0],range(2)))
-    assert sorted(results) == [200,409]
+        results = list(pool.map(complete,confirmations))
+    assert sorted(status_code for _,status_code in results) == [200,409]
+    new_email = next(address for address,status_code in results if status_code == 200)
+    winner = next(item for item in confirmations if item[0] == new_email)
+    step("next",winner[1],winner[2],409)
     assert expect(200,"account",session=session)[1]["email"] == new_email
     mail(old_email,"Почта кабинета изменена")
     expect(200,"auth/request-code",{"email":old_email})
