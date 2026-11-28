@@ -151,6 +151,9 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False):
     subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True,
                    pass_fds=(lock.fileno(),) if lock else ())
 
+def endpoint_service(state):
+    return "ingress" if state.get("release") else "web"
+
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
     status["telegramMode"] = "external" if state.get("telegram") else "controlled"
@@ -178,7 +181,7 @@ def describe(state):
     if not (migration.get("State") == "exited" and migration.get("ExitCode") == 0 and
             all(value == "healthy" for value in status["services"].values())):
         return status
-    port = compose(state, "port", "ingress" if state.get("release") else "web", "8080", capture=True)
+    port = compose(state, "port", endpoint_service(state), "8080", capture=True)
     if services.get("mailpit") == "healthy" and status["owned"] and not state.get("smtp") and not state.get("release"):
         mail_port = compose(state, "port", "mailpit", "8025", capture=True).rsplit(":", 1)[1]
         status["mailboxUrl"] = "http://localhost:" + mail_port
@@ -189,6 +192,9 @@ def describe(state):
         manifest = read_record(directory / "release-manifest.json")
         if not manifest or not release.matches_images(items, manifest):
             status["reason"] = "Образы контейнеров отличаются от манифеста"
+            return status
+        if not release.tls_current(directory.parent / "tls"):
+            status["reason"] = "Нужно обновить сертификат изолированного выпуска"
             return status
         status["manifest"] = manifest
         status["certificate"] = str(directory.parent / "tls/cert.pem")
@@ -283,10 +289,10 @@ def heavy_slot(nested_build):
         save(STATE / "heavy.json", dict(owner=owner, worktree=str(ROOT), revision=revision, token=token))
         yield lock, token
 
-def run(action, light=False, command=None):
+def run(action, light=False, command=None, bundle=None, bundle_id=None):
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if action in ("heavy", "up", "release"):
-        with heavy_slot(nested_build=action in ("up", "release")) as reservation:
+    if action in ("heavy", "up", "release", "export"):
+        with heavy_slot(nested_build=action in ("up", "release", "export")) as reservation:
             if action == "heavy":
                 lock, token = reservation
                 # A surviving Compose child can still hold the lifecycle lock after its parent died.
@@ -298,10 +304,10 @@ def run(action, light=False, command=None):
                     raise SystemExit(f"Доступно {available} МиБ памяти для тяжёлой проверки")
                 return subprocess.run(command, env=dict(os.environ, AP_HEAVY_TOKEN=token),
                                       pass_fds=(lock.fileno(),)).returncode
-            return controller(action, light)
-    return controller(action, light)
+            return controller(action, light, bundle, bundle_id)
+    return controller(action, light, bundle, bundle_id)
 
-def controller(action, light):
+def controller(action, light, bundle=None, bundle_id=None):
     revision = output("git", "rev-parse", "HEAD")
     with (STATE / "controller.lock").open("a") as lock:
         try:
@@ -323,7 +329,7 @@ def controller(action, light):
                 except (SystemExit, ValueError, OSError, subprocess.CalledProcessError) as error:
                     result[mode] = {"health": "failed", "reason": str(error)}
             return result
-        return operate(action, light, lock, owner, revision)
+        return operate(action, light, lock, owner, revision, bundle, bundle_id)
 
 def validate_record(record, mode, project=None, importing=None):
     fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")
@@ -399,6 +405,12 @@ def stop_project(state, action, lease, active, lock):
                               stderr=subprocess.DEVNULL).returncode == 0:
                 subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         snapshots = Path(state["snapshot"]).parent
+        loaded = snapshots / "imported-images.json"
+        if loaded.exists():
+            for image in json.loads(loaded.read_text()):
+                if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode == 0:
+                    subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         if snapshots.exists():
             shutil.rmtree(snapshots)
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
@@ -409,7 +421,7 @@ def stop_project(state, action, lease, active, lock):
         # Keep the worktree's durable volume and release the full slot.
         retain(state, lease)
 
-def operate(action, light, lock, owner, revision):
+def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     releasing = action == "release"
     if releasing:
         action = "up"
@@ -454,6 +466,22 @@ def operate(action, light, lock, owner, revision):
         return {"health":"stopped"}
     if output("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
+    if action == "export":
+        from tools.release_bundle import export_bundle
+        if not active or not state.get("release") or state["revision"] != revision:
+            raise SystemExit("Для экспорта нужен собственный работающий выпуск текущей ревизии")
+        current = describe(state)
+        if current["health"] != "ready":
+            raise SystemExit("Проверка готовности выпуска не прошла")
+        return export_bundle(bundle, current["manifest"], ROOT, lock)
+    imported = None
+    if bundle:
+        from tools.release_bundle import inspect_bundle
+        imported = inspect_bundle(bundle, bundle_id, revision)
+        if state and state["revision"] == revision:
+            saved_manifest = read_record(Path(state["snapshot"]) / "release-manifest.json")
+            if saved_manifest and saved_manifest != imported:
+                raise SystemExit("Для этой ревизии в проекте сохранён другой манифест")
     if state and releasing != bool(state.get("release")):
         raise SystemExit("Для смены режима нужен отдельный проект с собственным томом")
     if releasing:
@@ -499,7 +527,8 @@ def operate(action, light, lock, owner, revision):
     if not new_project:
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-    state.update(release=releasing, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
+    state.update(transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
+                 release=releasing, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     record_path = STATE / (state["project"] + ".json")
     if new_project:
@@ -525,14 +554,14 @@ def operate(action, light, lock, owner, revision):
     try:
         if releasing:
             from tools import release
-            release.prepare(state, compose, lock, save)
+            release.prepare(state, compose, lock, save, bundle, imported)
             if not new_project:
                 compose(state, "stop", "web", "telegram", "worker", "api", lock=lock)
         else:
             compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
         if not light:
-            compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", "ingress" if releasing else "web", lock=lock)
-            port = compose(state, "port", "ingress" if state.get("release") else "web", "8080", capture=True)
+            compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
+            port = compose(state, "port", endpoint_service(state), "8080", capture=True)
             state["accountUrl"] = ((telegram or {}).get("origin") or ("https://" if releasing else "http://") + port) + "/account"
             save(lease, state)
             save(record_path, state)
@@ -558,19 +587,29 @@ def operate(action, light, lock, owner, revision):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export"])
     parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
     parser.add_argument("--release", action="store_true", help="поставить изолированный выпуск по digest и проверить HTTPS")
+    parser.add_argument("--bundle", type=Path, help="каталог переносимого выпуска")
+    parser.add_argument("--bundle-id", help="SHA-256 описания проверенного комплекта")
     if sys.argv[1:2] == ["heavy"]:
         command = sys.argv[2:]
         if command[:1] == ["--"]:
             command = command[1:]
         if not command:
             parser.error("нужна команда после heavy --")
-        args = argparse.Namespace(action="heavy", light=False, release=False)
+        args = argparse.Namespace(action="heavy", light=False, release=False, bundle=None, bundle_id=None)
     else:
         command = None
         args = parser.parse_args()
+    if args.action == "export":
+        if not args.bundle or args.light or args.release or args.bundle_id:
+            parser.error("для export нужен --bundle <новый каталог>")
+    elif args.bundle or args.bundle_id:
+        if not (args.release and args.bundle and args.bundle_id):
+            parser.error("для импорта нужны up --release --bundle <каталог> --bundle-id <SHA-256>")
+    if args.bundle:
+        args.bundle = args.bundle.resolve()
     os.umask(0o077)
     admitted = os.environ.pop("AP_STAND_ADMITTED", "")
     if args.release:
@@ -581,7 +620,7 @@ if __name__ == "__main__":
             release_lock = (STATE / "release.lock").open("a")
             if not try_lock(release_lock):
                 sys.exit("Выкладка уже выполняется")
-    if args.action in ("up", "heavy") and shutil.which("agent-heavy") and not admitted:
+    if args.action in ("up", "heavy", "export") and shutil.which("agent-heavy") and not admitted:
         # The machine queue may delay admission. Inspect live memory inside its slot.
         os.environ["AP_STAND_ADMITTED"] = "1"
         command_line = ["agent-heavy", "--", sys.executable, __file__, *sys.argv[1:]]
@@ -589,7 +628,8 @@ if __name__ == "__main__":
             sys.exit(subprocess.run(command_line).returncode)
         os.execvp("agent-heavy", command_line)
     try:
-        result = run("release" if args.release else args.action, light=args.light, command=command)
+        result = run("release" if args.release else args.action, light=args.light, command=command,
+                     bundle=args.bundle, bundle_id=args.bundle_id)
         if args.action == "heavy":
             sys.exit(result if result >= 0 else 128 - result)
         print(json.dumps(result, ensure_ascii=False))

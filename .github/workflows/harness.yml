@@ -61,8 +61,15 @@ jobs:
           settings=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
-      - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release
+      - run: python3 tests/release-contract.py
+      - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/release-bundle/
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/
