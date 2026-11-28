@@ -351,28 +351,21 @@ export async function recordReconciliation(
     ];
     const stale =
       current.external_id !== attempt.external_id ||
-      current.status !== attempt.status ||
-      current.recheck_order !== attempt.recheck_order;
-    if (stale) {
-      // A concurrent Init, notification or newer lookup wins. Retain every
-      // discovered id for a fresh lookup without overwriting the newer state.
-      await c.query(
-        "UPDATE commerce_attempts SET discovered=$2,recheck_order=true,checked_at='epoch' WHERE id=$1",
-        [attempt.id, discovered],
-      );
-      return;
-    }
+      current.status !== attempt.status;
     await c.query("UPDATE commerce_attempts SET discovered=$2 WHERE id=$1", [
       attempt.id,
       discovered,
     ]);
     retry ||= discovered.some((id) => !checked.includes(id));
+    retry ||= stale;
     const open = states.some(
       (s) => s.status === "authorized" || s.status === "pending",
     );
     const unresolved = retry || open;
     const paid = states.some((s) => s.status === "paid");
     for (const state of states) {
+      if (stale && state.status !== "paid" && state.status !== "refunded")
+        continue;
       if (
         (attempt.method === "card-renewal" ||
           attempt.method === "card-parent") &&
@@ -398,12 +391,30 @@ export async function recordReconciliation(
             (!retry && !attempt.external_id && states.length === 1)
             ? state.rebill
             : undefined,
-          !!attempt.external_id || (!retry && states.length === 1),
+          !stale &&
+            (state.external === current.external_id ||
+              (!current.external_id && !retry && states.length === 1)),
         ))
       )
         retry = true;
     }
 
+    if (
+      attempt.method === "card-parent" &&
+      !current.external_id &&
+      !retry &&
+      states.length > 1 &&
+      states.every((s) => s.status === "failed" || s.status === "refunded")
+    ) {
+      await c.query(
+        "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=$1)",
+        [attempt.id],
+      );
+      await c.query(
+        "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=$1 AND state='pending' AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=$1)",
+        [attempt.id],
+      );
+    }
     if (attempt.method === "card-renewal" && !retry && !open) {
       const primary = current.external_id;
       const original = states.find((state) => state.external === primary);
@@ -414,6 +425,11 @@ export async function recordReconciliation(
             (states.some((s) => s.status === "refunded")
               ? "refunded"
               : "failed"));
+        if (!primary)
+          await c.query("UPDATE commerce_attempts SET status=$2 WHERE id=$1", [
+            attempt.id,
+            outcome,
+          ]);
         const closed = await c.query<{ parent_attempt: string }>(
           `UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1
             AND (stage IN ('charging','initializing','created') OR (stage='deferred' AND $2='paid')) RETURNING parent_attempt`,
@@ -447,11 +463,53 @@ export async function recordReconciliation(
             s.status === "refunded",
         );
       await c.query(
-        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 THEN 'unknown' ELSE status END WHERE id=$1",
-        [attempt.id, retry || (states.length > 1 && open && !prepared)],
+        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 AND NOT $3 THEN 'unknown' ELSE status END WHERE id=$1",
+        [attempt.id, retry || (states.length > 1 && open && !prepared), stale],
       );
     }
   });
+}
+
+// A bank observation includes the complete CheckOrder/GetState sequence and
+// committing its consequences. Keep its lock independent of business rows.
+const observations = new Pool({ allowExitOnIdle: true });
+export async function tryBankLock(client: PoolClient, id: string) {
+  return (
+    await client.query<{ locked: boolean }>(
+      "SELECT pg_try_advisory_xact_lock(hashtextextended($1,42)) AS locked",
+      [id],
+    )
+  ).rows[0]!.locked;
+}
+export async function observeAttempt(
+  id: string,
+  work: (a: Attempt) => Promise<void>,
+) {
+  const client = await observations.connect();
+  try {
+    await client.query("BEGIN");
+    if (await tryBankLock(client, id)) {
+      const a = (
+        await db.query<Attempt>(
+          "SELECT a.*,o.amount FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1",
+          [id],
+        )
+      ).rows[0];
+      if (a) await work(a);
+    }
+  } finally {
+    try {
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  }
+}
+export async function rememberReferences(id: string, refs: string[]) {
+  await db.query(
+    "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || $2::text[])),recheck_order=true WHERE id=$1 AND NOT discovered @> $2::text[]",
+    [id, refs],
+  );
 }
 
 export async function availableReference(
@@ -530,15 +588,18 @@ async function recordPayment(
     );
     return true;
   }
+  const primary =
+    adoptReference && (!a.external_id || a.external_id === external);
   if (status === "paid" || status === "refunded")
     await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
   await c.query(
-    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>'paid' AND $3='paid'), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
-    [aid, external, status, url ?? null, adoptReference],
+    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>'paid' AND $3='paid'), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),checked_at=now() WHERE id=$1`,
+    [aid, external, status, url ?? null, primary],
   );
   const club = a.parts.find((p) => p.kind === "club");
   if (club) await clubTerm(c, a.account_id);
   if (
+    primary &&
     rebill &&
     a.method === "card-parent" &&
     (!a.external_id || a.external_id === external) &&
@@ -550,6 +611,7 @@ async function recordPayment(
     );
   if (
     status === "failed" &&
+    primary &&
     a.status !== "paid" &&
     a.method !== "card-renewal"
   ) {

@@ -3,6 +3,10 @@ import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
 import {
   availableReference,
+  observeAttempt,
+  tryBankLock,
+  recordReconciliation,
+  rememberReferences,
   db,
   transaction,
   type Attempt,
@@ -128,46 +132,60 @@ export async function reserveRenewal(terminal: string) {
 // Reconcile the immutable order before Init, including a restart after an unknown
 // response. The row lock serializes Init and storing its payment reference.
 export async function prepareRenewal(terminal: string) {
-  return transaction(async (c) => {
-    const job = (
-      await c.query<Attempt & { email: string; title: string }>(
-        `SELECT a.*,o.email,o.title,o.amount FROM commerce_club_renewals r
+  const job = (
+    await db.query<Attempt & { email: string; title: string }>(
+      `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
-       JOIN commerce_orders o ON o.id=a.order_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
-         AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
-       AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
-        [terminal],
-      )
-    ).rows[0];
-    if (!job) return;
-    await c.query(
-      "UPDATE commerce_club_renewals SET prepare_after=now()+interval '15 seconds' WHERE attempt_id=$1",
-      [job.id],
-    );
-    const found = await reconcile(job);
+       AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
+       AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
+       UPDATE commerce_club_renewals r SET prepare_after=now()+interval '15 seconds'
+       FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email`,
+      [terminal],
+    )
+  ).rows[0];
+  if (!job) return;
+  await observeAttempt(job.id, async (a) => {
+    const found = await reconcile(a, rememberReferences);
     if (!found) return;
-    await c.query(
-      "UPDATE commerce_club_renewals SET stage='initializing' WHERE attempt_id=$1",
-      [job.id],
-    );
-    if (found !== "missing") return { job, found };
-    const result = await initialize(job).catch(() => undefined);
-    if (!result) return;
-    if (
-      !(await availableReference(c, job.connection, result.external, job.id))
-    ) {
-      await c.query(
-        "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true WHERE id=$1",
-        [job.id, result.external],
+    if (found !== "missing") {
+      await recordReconciliation(
+        a,
+        found.states,
+        found.retry,
+        found.unavailable,
       );
       return;
     }
-    await c.query(
-      "UPDATE commerce_attempts SET external_id=$2,discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),status='pending',checked_at=now() WHERE id=$1",
-      [job.id, result.external],
-    );
-    return undefined;
+    await transaction(async (c) => {
+      const eligible = await c.query(
+        `SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
+      JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.id=$1 AND s.state='active' AND s.next_due=r.due
+      AND r.stage IN ('created','initializing') AND a.external_id IS NULL AND cardinality(a.discovered)=0
+      FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
+        [a.id],
+      );
+      if (!eligible.rowCount) return;
+      await c.query(
+        "UPDATE commerce_club_renewals SET stage='initializing' WHERE attempt_id=$1",
+        [a.id],
+      );
+      const result = await initialize(job).catch(() => undefined);
+      if (!result) return;
+      if (
+        !(await availableReference(c, job.connection, result.external, job.id))
+      ) {
+        await c.query(
+          "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true WHERE id=$1",
+          [job.id, result.external],
+        );
+        return;
+      }
+      await c.query(
+        "UPDATE commerce_attempts SET external_id=$2,discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),status='pending',checked_at=now() WHERE id=$1",
+        [job.id, result.external],
+      );
+    });
   });
 }
 
@@ -192,6 +210,7 @@ export async function dispatchCharge(
       JOIN commerce_purchases p ON p.order_id=parent.order_id AND p.revoked_at IS NULL
       JOIN commerce_payments m ON m.attempt_id=parent.id AND m.connection=parent.connection AND m.external_id=s.parent_payment
       WHERE r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
+        AND NOT EXISTS(SELECT FROM commerce_payments paid WHERE paid.attempt_id=a.id)
         AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
         AND s.state='active' AND s.next_due=r.due AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
@@ -199,7 +218,7 @@ export async function dispatchCharge(
         [terminal],
       )
     ).rows[0];
-    if (!target) return false;
+    if (!target || !(await tryBankLock(c, target.attempt_id))) return false;
     const claimed = await db.query(
       `WITH ready AS (SELECT attempt_id FROM commerce_club_renewals WHERE attempt_id=$1
         AND stage IN ('created','initializing') FOR UPDATE SKIP LOCKED)

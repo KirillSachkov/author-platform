@@ -20,7 +20,7 @@ import { enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
-  verifiedCharge,
+  verifiedMoneyNotice,
   initialize,
   notice,
   reconcile,
@@ -63,29 +63,24 @@ function confirmRefund(payment: db.RefundPayment) {
 async function reconcileNext(queue: "active" | "history") {
   const a = await db.nextRecheck(queue);
   if (!a) return;
-  const result = await reconcile(a);
-  if (result === "missing")
-    await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
-  else if (result)
-    await db.recordReconciliation(
-      a,
-      result.states,
-      result.retry,
-      result.unavailable,
-    );
+  await db.observeAttempt(a.id, async (a) => {
+    const result = await reconcile(a, db.rememberReferences);
+    if (result === "missing")
+      await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
+    else if (result)
+      await db.recordReconciliation(
+        a,
+        result.states,
+        result.retry,
+        result.unavailable,
+      );
+  });
 }
 export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
   if (!terminal || !process.env.TBANK_PASSWORD) return;
   await subscriptions.reserveRenewal(terminal);
-  const prepared = await subscriptions.prepareRenewal(terminal);
-  if (prepared)
-    await db.recordReconciliation(
-      prepared.job,
-      prepared.found.states,
-      prepared.found.retry,
-      prepared.found.unavailable,
-    );
+  await subscriptions.prepareRenewal(terminal);
   await subscriptions.dispatchCharge(terminal, chargeRenewal);
 }
 export async function processPurchases() {
@@ -160,8 +155,8 @@ export async function handleCommerce(
     ) {
       if (
         method !== "tbank" ||
-        r.status !== "paid" ||
-        !(await verifiedCharge(r)) ||
+        (r.status !== "paid" && r.status !== "refunded") ||
+        !(await verifiedMoneyNotice(r)) ||
         !(await db.record(
           r.id,
           method,

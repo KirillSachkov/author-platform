@@ -128,8 +128,14 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if(fact && existsSync("/tmp/sibling-"+b.OrderId)){
+      const [Status,order]=readFileSync("/tmp/sibling-"+b.OrderId,"utf8").trim().split(" ");
+      const sibling={...fact,PaymentId:"other-"+b.OrderId,Status};
+      payments.set(sibling.PaymentId,sibling);
+      reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:order==="first"?[sibling,fact]:[fact,sibling]});return;
+    }
     if (existsSync("/tmp/stale-"+b.OrderId) && !existsSync("/tmp/lookup-"+b.OrderId)) {
-      const sibling={OrderId:b.OrderId,TerminalKey:b.TerminalKey,PaymentId:"failed-"+b.OrderId,Amount:41040,Success:true,Status:"REJECTED"};
+      const sibling={OrderId:b.OrderId,TerminalKey:b.TerminalKey,PaymentId:"failed-"+b.OrderId,Amount:41040,Success:true,Status:"CONFIRMED"};
       payments.set(sibling.PaymentId,sibling);
       reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:[sibling]});return;
     }
@@ -153,9 +159,12 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/GetState") {
     const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
-    if(matched?.PaymentId.startsWith("failed-")){
+    if(matched?.PaymentId.startsWith("failed-") || (matched?.PaymentId.startsWith("other-") && existsSync("/tmp/barrier-"+matched.OrderId))){
       appendFileSync("/tmp/lookup-"+matched.OrderId,"started");
       while(!existsSync("/tmp/finish-lookup-"+matched.OrderId) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    if(matched?.PaymentId.startsWith("other-") && existsSync("/tmp/sibling-"+matched.OrderId)){
+      matched.Status=readFileSync("/tmp/sibling-"+matched.OrderId,"utf8").trim().split(" ")[0];
     }
     if ((matched?.Amount===41021 && initiators.get(matched.PaymentId)==="R") ||
         (matched?.Amount===41022 && payments.get(matched.OrderId)===matched && !existsSync("/tmp/binding-"+matched.OrderId))) {

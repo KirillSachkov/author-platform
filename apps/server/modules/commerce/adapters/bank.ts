@@ -334,6 +334,7 @@ function absentOrder(value: unknown, order: string) {
 }
 export async function reconcile(
   a: Attempt,
+  remember?: (id: string, refs: string[]) => Promise<void>,
 ): Promise<
   | "missing"
   | { states: Result[]; retry: boolean; unavailable?: string[] }
@@ -370,6 +371,14 @@ export async function reconcile(
   if (found.success) {
     for (const payment of found.data.Payments) ids.add(payment.PaymentId);
     if (!ids.size) return "missing";
+    if (
+      remember &&
+      found.data.Payments.some(
+        (p) =>
+          p.PaymentId !== a.external_id && !a.discovered?.includes(p.PaymentId),
+      )
+    )
+      await remember(a.id, [...ids]);
   } else if (!ids.size && absentOrder(reply, a.id)) return "missing";
   const states: Result[] = [];
   const unavailable: string[] = [];
@@ -400,6 +409,20 @@ export async function verifiedCharge(r: Result) {
     state.id === r.id &&
     state.external === r.external &&
     state.amount === r.amount
+  );
+}
+
+// A signed confirmation may be delivered after the bank has already refunded.
+export async function verifiedMoneyNotice(r: Result) {
+  const state = result(await bank("GetState", { PaymentId: r.external }));
+  return (
+    !!state &&
+    state.id === r.id &&
+    state.external === r.external &&
+    (state.amount === r.amount ||
+      (state.status === "refunded" && state.amount === 0)) &&
+    (state.status === r.status ||
+      (r.status === "paid" && state.status === "refunded"))
   );
 }
 

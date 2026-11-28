@@ -411,34 +411,83 @@ try:
     raced=child(racing)
     sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=raced)
     output(*exec_api,"touch","/tmp/stale-"+raced)
+    sql("UPDATE commerce_club_renewals SET prepare_after=now()+interval '1 hour' WHERE attempt_id=:'a'",a=raced)
     def delayed_lookup():
-        output(*exec_api,"node","--input-type=module","-e","""
-          const {nextRecheck,recordReconciliation}=await import('./dist/apps/server/modules/commerce/adapters/database.js');
-          const {reconcile}=await import('./dist/apps/server/modules/commerce/adapters/bank.js');
-          const a=await nextRecheck('active');
-          if(a.id!==process.argv[1] || a.external_id) throw Error('unexpected queued attempt');
-          const result=await reconcile(a);
-          if(result.retry || result.states.length!==1 || result.states[0].status!=='failed') throw Error('expected the stale failure');
-          await recordReconciliation(a,result.states,result.retry,result.unavailable);
-        """,raced)
+        output(*exec_api,"node","--input-type=module","-e","const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases()")
     with ThreadPoolExecutor(1) as pool:
         lookup=pool.submit(delayed_lookup)
         wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+raced))
         try:
-            isolated("await r.prepareRenewal(process.env.TBANK_TERMINAL)")
-            primary=sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=raced)
-            assert primary and primary!="failed-"+raced
+            sql("UPDATE commerce_club_renewals SET prepare_after='epoch' WHERE attempt_id=:'a'",a=raced)
+            worker_pass(2)
+            assert not any(e["action"] in ("init","charge") for e in log(raced))
         finally:
             output(*exec_api,"touch","/tmp/finish-lookup-"+raced)
         lookup.result()
-    assert sql("""SELECT status='pending' AND external_id=:'id' AND recheck_order
-        AND discovered @> ARRAY[:'id',:'other'] FROM commerce_attempts WHERE id=:'a'""",
-        id=primary,other="failed-"+raced,a=raced)=="t"
-    sql("UPDATE commerce_club_renewals SET prepare_after='epoch' WHERE attempt_id=:'a'",a=raced)
-    worker_pass()
-    assert sum(e["action"]=="charge" for e in log(raced))==1
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=raced)=="1"
+    worker_pass(2)
+    assert not charged(raced)
     output("docker","start",status["project"]+"-worker-1")
-    checks["late_sibling_does_not_overwrite_init"]=True
+    checks["observed_sibling_blocks_concurrent_dispatch"]=True
+
+    # Keep the primary form open when a separately verified sibling is refunded.
+    for amount,order,events in [(41041,"first",[]),(41042,"last",["REFUNDED","CONFIRMED"]),(41043,"first",["CONFIRMED","REFUNDED"])]:
+        buyer,original,_,_=parent(amount)
+        output("docker","stop","--time","1",status["project"]+"-worker-1")
+        due(original)
+        isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+        a=child(original)
+        ref=sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=a)
+        assert ref and not charged(a)
+        def sibling(state):
+            output(*exec_api,"sh","-c",'echo "$2" > "$1"',"_","/tmp/sibling-"+a,state+" "+order)
+        def poll():
+            sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=a)
+            delayed_lookup()
+        sibling("REFUNDED")
+        sql("UPDATE commerce_club_consents SET next_due=now()+interval '1 day' WHERE parent_attempt=:'p'",p=original)
+        # Register the synthetic sibling with the provider. Gate dispatch until
+        # the ordinary active queue has read both GetState responses.
+        sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'a'",a=a)
+        poll()
+        assert sql("SELECT status='pending' AND external_id=:'ref' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=a,ref=ref)=="t"
+        assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a' AND external_id=:'b' AND status='confirmed'",a=a,b="other-"+a)=="1"
+        sql("UPDATE commerce_club_consents s SET next_due=r.due FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.attempt_id=:'a'",a=a)
+        for event in events:
+            notify(a,"other-"+a,amount,event)
+        worker_pass(2)
+        assert sum(e["action"]=="charge" for e in log(a))==int(not events)
+        if events:
+            assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a' AND external_id=:'b'",a=a,b="other-"+a)=="1"
+            assert sql("SELECT count(*) FROM access_purchase_rights r JOIN commerce_attempts a ON a.order_id=r.purchase_id WHERE a.id=:'a' AND kind='club'",a=a)=="1"
+        call("subscription/cancel",buyer,dict(id=original))
+        output("docker","start",status["project"]+"-worker-1")
+    checks["sibling_refund_and_late_signed_confirmation"]=True
+
+    buyer,original,_,_=parent(41044)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    due(original)
+    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+    a=child(original)
+    ref=sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=a)
+    call("subscription/cancel",buyer,dict(id=original))
+    sibling("CONFIRMED")
+    output(*exec_api,"touch","/tmp/barrier-"+a)
+    with ThreadPoolExecutor(1) as pool:
+        lookup=pool.submit(poll)
+        wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+a))
+        try:
+            notify(a,ref,41044,"AUTHORIZED")
+        finally:
+            output(*exec_api,"touch","/tmp/finish-lookup-"+a)
+        lookup.result()
+    sibling("REFUNDED")
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a' AND external_id=:'b'",a=a,b="other-"+a)=="1"
+    poll()
+    assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a' AND external_id=:'b' AND status='confirmed'",a=a,b="other-"+a)=="1"
+    assert not charged(a)
+    output("docker","start",status["project"]+"-worker-1")
+    checks["stale_confirmation_survives_refund"]=True
 
     # A refund can be the first terminal observation of the dispatched renewal.
     buyer,original,_,_=parent(41030)
@@ -455,6 +504,7 @@ try:
     due(original)
     sent=wait(lambda:child(original))
     wait(lambda:charged(sent))
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'",a=sent)
     wait(lambda:sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=sent)=="1")
     call("subscription/cancel",buyer,dict(id=original))
     assert call("subscription",buyer)["reconciling"]
