@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -55,13 +56,13 @@ def mail(path):
         return json.load(response)
 
 
-def login():
-    api("auth/request-code", 200, {"email": email})
+def login(address):
+    api("auth/request-code", 200, {"email": address})
     for _ in range(50):
         for message in mail("messages")["messages"]:
-            if any(to["Address"] == email for to in message["To"]):
+            if any(to["Address"] == address for to in message["To"]):
                 code = re.search(r"\b\d{6}\b", mail("message/" + message["ID"])["Text"]).group()
-                headers, _ = api("auth/sign-in", 200, {"email": email, "code": code})
+                headers, _ = api("auth/sign-in", 200, {"email": address, "code": code})
                 cookies = SimpleCookie()
                 for value in headers.get_all("Set-Cookie"):
                     cookies.load(value)
@@ -70,13 +71,38 @@ def login():
     raise AssertionError("Mailpit delivery timed out")
 
 
-def role(action):
-    output("docker", "exec", "-i", project + "-api-1", "node", "dist/apps/server/author.js", action, input=email)
+def role(action, address=email):
+    output("docker", "exec", "-i", project + "-api-1", "node", "dist/apps/server/author.js", action, input=address)
 
 
-def persisted(statement):
+def persisted(statement, *variables):
     return output("docker", "exec", "-i", project + "-postgres-1", "psql", "-XAt", "-U", "platform",
-                  "-v", "ON_ERROR_STOP=1", input=statement)
+                  "-v", "ON_ERROR_STOP=1", *variables, input=statement)
+
+
+def fingerprint_for(account):
+    return persisted("SELECT fingerprint FROM delegation_connections WHERE account_id = :'account';",
+                     "-v", "account=" + account)
+
+
+@contextmanager
+def previous_author_connection():
+    address = f"previous-{uuid4().hex}@example.test"
+    session = login(address)
+    digest = hashlib.sha256(os.urandom(32)).hexdigest()
+    role("grant", address)
+    try:
+        api("delegation/connect", 200, {"fingerprint": digest}, session)
+        _, context = api("delegation/context", 200, cookie=session)
+        role("revoke", address)
+        yield
+        assert fingerprint_for(context["accountId"]) == digest
+    finally:
+        role("grant", address)
+        try:
+            api("delegation/revoke", 200, {}, session)
+        finally:
+            role("revoke", address)
 
 
 async def verify(directory):
@@ -86,7 +112,7 @@ async def verify(directory):
     private = json.loads((Path(directory) / "author-platform/connection.json").read_text())["token"]
     assert hashlib.sha256(private.encode()).hexdigest() == fingerprint
     registration = {"fingerprint": fingerprint}
-    cookie = login()
+    cookie = login(email)
     for actor, code in [(None, 401), (cookie, 403)]:
         api("delegation/context", code, cookie=actor)
         api("delegation/connect", code, registration, actor)
@@ -99,7 +125,7 @@ async def verify(directory):
         account = web["accountId"]
         expected = {"accountId": account, "connected": True, "installation": project}
         assert api("delegation/context", 200, cookie=cookie)[1] == expected
-        assert persisted("SELECT fingerprint FROM delegation_connections;") == fingerprint
+        assert fingerprint_for(account) == fingerprint
         node = await asyncio.create_subprocess_exec("node", "dist/tests/mcp-sdk-client.js", env=env,
                      stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         async def read_node():
@@ -143,7 +169,7 @@ async def verify(directory):
                 assert api("delegation/revoke", 200, {}, cookie)[1] == {"ok": True}
                 await denied_both()
                 assert api("delegation/context", 200, cookie=cookie)[1] == web
-                assert persisted("SELECT count(*) FROM delegation_connections;") == "0"
+                assert fingerprint_for(account) == ""
         finally:
             node.stdin.close()
             await asyncio.wait_for(node.wait(), 10)
@@ -158,7 +184,7 @@ async def verify(directory):
 
 
 assert persisted("SELECT count(*) FROM identity.author;") == "0", "Requires an isolated stand"
-with TemporaryDirectory() as directory:
+with TemporaryDirectory() as directory, previous_author_connection():
     asyncio.run(verify(directory))
 result = {"revision": revision, "provider": "controlled", "mail": "Mailpit", "database": "PostgreSQL",
                   "clients": ["TypeScript SDK", "Python SDK"], "guest": 401, "buyer": 403, "author": 200,

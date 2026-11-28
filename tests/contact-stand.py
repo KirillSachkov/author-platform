@@ -219,8 +219,11 @@ try:
     preserved()
 finally:
     current_email = expect(200,"account",session=session)[1]["email"]
-    output(*operator,"revoke",data=current_email)
-    sql(f"DROP TABLE {table};")
+    try:
+        expect(200, "delegation/revoke", {}, session)
+    finally:
+        output(*operator,"revoke",data=current_email)
+        sql(f"DROP TABLE {table};")
 
 print(json.dumps({"revision":revision,"database":"PostgreSQL","provider":"controlled","mail":"Mailpit",
     "guest":401,"buyerAuthor":403,"author":200,"delegatedRead":200,"delegatedChange":401,
