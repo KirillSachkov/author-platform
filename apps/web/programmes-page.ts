@@ -138,10 +138,16 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           `<p><a href="${h(m.route)}">${h(m.title)}</a> · ${m.completed ? "Выполнен" : "В процессе"}</p>`,
       )
       .join("");
+    const files = result.botFiles
+      .map(
+        (f) =>
+          `<article><details><summary>${h(f.title)}</summary><pre>${h(f.content)}</pre></details><a download="material.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(f.content).toString("base64")}">Скачать файл «${h(f.title)}»</a></article>`,
+      )
+      .join("");
     res.end(
       page(
         "Моё обучение",
-        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${materials || "<p>Начатых материалов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
+        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${files}${materials || (files ? "" : "<p>Начатых материалов пока нет.</p>")}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
       ),
     );
     return;

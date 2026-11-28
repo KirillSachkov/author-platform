@@ -2,13 +2,16 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import os
+from pathlib import Path
 import time
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from identity_fixture import (account, begin, cookie, decide, expect, output,
                               prefix, revision, sql, start, status, user, web)
-from support_bank_fixture import purchase, setup
+from support_bank_fixture import purchase, setup, wait
+from identity_fixture import bot
 
 
 def address():
@@ -165,6 +168,19 @@ try:
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
     assert identity(buyer) == identity(second_session) == original
 
+    community_profile = "COMMUNITY_SETTINGS=" in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text()
+    state_file = "/tmp/community-provider.json"
+    chat = "-1003801"
+    def save_state(state):
+        output("docker","exec","-i",bot,"sh","-c","cat > "+state_file,data=json.dumps(state))
+    def read_state():
+        return json.loads(output("docker","exec",bot,"cat",state_file))
+    if community_profile:
+        fixture = Path(__file__).with_name("community-provider-fixture.mjs").read_text()
+        save_state({"members":{chat+":"+str(user):"member"},"events":[],"offline":True})
+        output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
+        output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+
     done = {"id": challenge["id"], "state": "done"}
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(lambda _: confirm(200, proof), range(2))) == [done, done]
@@ -176,6 +192,19 @@ try:
     assert len(messages_for(new_email, "Подтверждение восстановления кабинета")) == 2
     assert identity(recovered) == {**original, "email": new_email}
     assert expect(200, "auth/telegram/link", session=recovered)[1] == {"telegramId": None}
+    if community_profile:
+        # First attempt fails while the provider is offline. Resume the same durable job.
+        job = sql("SELECT change_id FROM identity.membership_reconciliation WHERE previous_telegram=:'person' AND account_id=:'account'",
+                  person=str(user), account=original["accountId"])
+        assert job
+        wait(lambda: sql("SELECT completed_at IS NULL AND retry_after>now() FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
+        assert read_state()["members"][chat+":"+str(user)]=="member"
+        save_state({**read_state(),"offline":False})
+        sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
+        wait(lambda: sql("SELECT completed_at IS NOT NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
+        assert read_state()["members"][chat+":"+str(user)]=="left"
+        assert read_state()["events"].count(["unbanChatMember",chat,str(user)])==1
+
     blocked, token = begin("login", email=new_email)
     assert start(user, token)["kind"] == "message"
     expect(409, prefix + "complete", blocked)

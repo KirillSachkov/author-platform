@@ -38,3 +38,8 @@ export async function handleEvents(request: Request) {
     ? Response.json(await readEvents(page.after, page.limit))
     : Response.json({ error: "invalid_page" }, { status: 400 });
 }
+
+import { deliveredMaterialIds as readDeliveredMaterialIds } from "./adapters/database.js";
+export function deliveredMaterialIds(account: string) {
+  return readDeliveredMaterialIds(account);
+}

@@ -136,3 +136,41 @@ export async function sessionActive(account: string, session: string) {
   );
   return result.rowCount === 1;
 }
+
+export async function reconcilePreviousTelegram(
+  bot: string,
+  reconcile: (
+    person: string,
+    linkedAccount: string | undefined,
+    query: TransactionQuery,
+  ) => Promise<boolean>,
+) {
+  const {
+    rows: [job],
+  } = await database.query<{ change_id: string }>(
+    `UPDATE identity.membership_reconciliation SET retry_after=clock_timestamp()+interval '15 seconds'
+     WHERE change_id=(SELECT change_id FROM identity.membership_reconciliation WHERE bot=$1 AND completed_at IS NULL
+       AND retry_after<=clock_timestamp() ORDER BY retry_after,created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+     RETURNING change_id`,
+    [bot],
+  );
+  if (!job) return;
+  await identityTransaction(async (db) => {
+    const {
+      rows: [row],
+    } = await db.query<{ previous_telegram: string }>(
+      "SELECT previous_telegram FROM identity.membership_reconciliation WHERE change_id=$1 AND completed_at IS NULL FOR UPDATE",
+      [job.change_id],
+    );
+    if (!row) return;
+    const query: TransactionQuery = (statement, parameters) =>
+      db.query(statement, parameters);
+    const linked = await readLinkedAccount(query, bot, row.previous_telegram);
+    if (await reconcile(row.previous_telegram, linked, query)) {
+      await db.query(
+        "UPDATE identity.membership_reconciliation SET completed_at=clock_timestamp() WHERE change_id=$1",
+        [job.change_id],
+      );
+    }
+  });
+}

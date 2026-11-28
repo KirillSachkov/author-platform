@@ -573,7 +573,7 @@ export async function claimFunnelDelivery(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
-             AND ($2::boolean OR kind <> 'step' OR offer_id IS NULL)
+             AND ($2::boolean OR kind IN ('material','service'))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *`,
         [bot, guarded],
@@ -597,7 +597,7 @@ export async function dispatchFunnelDelivery(
   ).rows[0];
   if (!reserved) return "stale";
   const offer = reserved.offer_id;
-  if (reserved.kind !== "step" || offer === null) return "send";
+  if (reserved.kind !== "step" && reserved.kind !== "broadcast") return "send";
   // Commit the dispatch marker before transport. An uncertain request is never retried.
   const started = await pool.query(
     `UPDATE funnels.delivery SET dispatch_started = true, claimed_at = clock_timestamp()
@@ -611,15 +611,24 @@ export async function dispatchFunnelDelivery(
       [id],
     );
     if (!current.rowCount) return null;
-    const suppress = await purchased(
-      (statement, parameters) => db.query(statement, parameters),
-      reserved.contact_id,
-      offer,
-    );
+    const suppress =
+      offer !== null &&
+      (await purchased(
+        (statement, parameters) => db.query(statement, parameters),
+        reserved.contact_id,
+        offer,
+      ));
     const active =
       !suppress &&
-      reserved.participation_id &&
-      (await activeParticipation(db, reserved.participation_id, true));
+      (reserved.kind === "broadcast"
+        ? (
+            await db.query(
+              "SELECT 1 FROM funnels.contact WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL FOR SHARE",
+              [bot, reserved.contact_id],
+            )
+          ).rowCount
+        : reserved.participation_id &&
+          (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
     if (!active) {
       await db.query(
@@ -655,7 +664,7 @@ export function settleFunnelDelivery(
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = COALESCE(dispatch_outcome, $2::text), settled_at = clock_timestamp()
          WHERE id = $1 AND state = 'sending' AND bot = $3
-           AND CASE WHEN kind = 'step' AND offer_id IS NOT NULL
+           AND CASE WHEN kind IN ('step','broadcast')
                     THEN dispatch_outcome IS NOT NULL ELSE $2::text IS NOT NULL END
          RETURNING *`,
         [id, outcome, bot],
@@ -680,4 +689,13 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
   const step = participant.content.steps.find(({ id }) => id === job.step_id);
   if (step?.next)
     await enqueueStep(db, participant, step.next, job.entry_update_id);
+}
+
+export async function readDeliveredFiles(ids: string[]) {
+  const { rows } = await pool.query<{ title: string; content: string }>(
+    `SELECT DISTINCT body->>'text' AS title,body->>'document' AS content FROM funnels.delivery
+     WHERE id=ANY($1::uuid[]) AND kind='material' AND state='delivered' ORDER BY title,content`,
+    [ids],
+  );
+  return rows;
 }

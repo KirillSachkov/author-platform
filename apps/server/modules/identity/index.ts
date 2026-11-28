@@ -249,3 +249,11 @@ export function confirmedTelegramAccount(
 ) {
   return readLinkedAccount(query, bot, telegramId);
 }
+
+import { reconcilePreviousTelegram as runReconciliation } from "./adapters/database.js";
+export function reconcilePreviousTelegram(
+  bot: string,
+  reconcile: Parameters<typeof runReconciliation>[1],
+) {
+  return runReconciliation(bot, reconcile);
+}

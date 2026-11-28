@@ -162,8 +162,9 @@ def check(owner, buyer, later_buyer):
     enter(user, [step("reminder", "Покупка ещё не подтверждена", offer=target)])
     assert telegram("legacy-tick") == {"kind": "idle"}
     enter(user, [step("plain", "Обычный шаг старого бота")], tick="legacy-tick")
-    assert telegram("legacy-tick")["text"] == "Обычный шаг старого бота"
+    assert telegram("legacy-tick") == {"kind":"idle"}
     assert telegram("tick")["text"] == "Покупка ещё не подтверждена"
+    assert telegram("tick")["text"] == "Обычный шаг старого бота"
 
     enter(user, [
         step("reminder", "Предложение уже куплено", offer=target, next_step="other"),
@@ -277,7 +278,7 @@ def main():
                       "purchase": "before dispatch and during provider response",
                       "link": "pending and concurrent completion",
                       "stopAndUnsubscribe": True,
-                      "legacyBot": "ordinary steps delivered, reminders retained", "refundAndRepurchase": True}))
+                      "legacyBot": "files delivered, queued marketing retained for guarded dispatch", "refundAndRepurchase": True}))
 
 
 if __name__ == "__main__":

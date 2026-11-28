@@ -46,3 +46,12 @@ export function communityRights(account: string) {
 export function purchasedCommunities(account: string, course: string) {
   return readBundled(account, course);
 }
+
+import { lockedCommunityExpiry as readLockedCommunityExpiry } from "./adapters/database.js";
+export function lockedCommunityExpiry(
+  query: import("../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  account: string,
+  target: string,
+) {
+  return readLockedCommunityExpiry(query, account, target);
+}

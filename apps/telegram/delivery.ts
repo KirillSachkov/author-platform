@@ -1,3 +1,4 @@
+import { sampleFile } from "../../packages/contracts/telegram.js";
 import {
   funnelBotPath,
   funnelDelivery,
@@ -59,10 +60,7 @@ export function delivery(chat: string, reply: BotReply) {
     form.set("chat_id", chat);
     form.set(
       "document",
-      new Blob(
-        ["Пробный урок\nЗапиши, что хочешь освоить, и выбери первый шаг.\n"],
-        { type: "text/plain" },
-      ),
+      new Blob([sampleFile.content], { type: "text/plain" }),
       "lesson.txt",
     );
     form.set(

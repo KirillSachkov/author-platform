@@ -39,3 +39,39 @@ await test("a moderator restriction and lost bot permissions never issue an invi
     assert.ok(methods.every((method) => method === "getChatMember"));
   }
 });
+
+await test("withdrawn Telegram application leaves the invitation available", async () => {
+  const { communityOperation } = await import("../apps/telegram/community.js");
+  const result = await communityOperation(() => Promise.resolve(false), "100", {
+    action: "approve",
+    chat: "-12",
+    person: "200",
+    expires: 2100000000,
+  });
+  assert.equal(result.state, "outside");
+});
+
+await test("repeat removal observes an already absent recipient without a second kick", async () => {
+  const { communityOperation } = await import("../apps/telegram/community.js");
+  let member = true;
+  let removals = 0;
+  const call = (method: string, body: Record<string, unknown>) => {
+    if (method === "unbanChatMember") {
+      member = false;
+      removals++;
+      return Promise.resolve(true);
+    }
+    return Promise.resolve(
+      body.user_id === "100"
+        ? { status: "administrator", can_invite_users: true }
+        : { status: member ? "member" : "left" },
+    );
+  };
+  const command = { action: "remove" as const, chat: "-10038", person: "210" };
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (await communityOperation(call, "100", command)).state,
+      "outside",
+    );
+  assert.equal(removals, 1);
+});

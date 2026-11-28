@@ -150,3 +150,8 @@ export async function handleFunnels(request: Request) {
       return error(404, "not_found");
   }
 }
+
+import { readDeliveredFiles as readReadDeliveredFiles } from "./adapters/database.js";
+export function readDeliveredFiles(ids: string[]) {
+  return readReadDeliveredFiles(ids);
+}

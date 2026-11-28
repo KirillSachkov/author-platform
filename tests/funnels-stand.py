@@ -5,7 +5,7 @@ import subprocess
 import time
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-from identity_fixture import account, begin, bot, decide, expect, output, revision, start, status, update
+from identity_fixture import account, begin, bot, decide, expect, output, revision, start, status, update, sql
 
 path = "funnels"
 expect(401, path, {"action": "list"})
@@ -84,16 +84,23 @@ while True:
 assert step["text"] == "Ветка А"
 assert tick()["kind"] == "idle"
 
+def branch_state(contact):
+    return sql("""SELECT d.state FROM funnels.delivery d JOIN funnels.participation p ON p.id=d.participation_id
+        WHERE p.version_id=:'version' AND d.contact_id=:'contact' AND d.step_id='b'""",
+        version=new, contact=str(contact))
+
 assert enter(31002, "demo_new")["document"] == "Вторая версия"
 choose(31002, tick(), 1)
+assert branch_state(31002) == "pending"
 update(31002, "/stop")
+assert branch_state(31002) == "suppressed"
 assert tick()["text"] == "Рассылка отключена."
-time.sleep(6)
 assert tick()["kind"] == "idle"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
 choose(31003, tick(), 1)
+assert branch_state(31003) == "pending"
 command("stop", versionId=new)
-time.sleep(6)
+assert branch_state(31003) == "suppressed"
 assert tick()["kind"] == "idle"
 assert enter(31002, "demo_new")["document"] == "Вторая версия"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
@@ -124,6 +131,26 @@ command("broadcast", 409, **(fields | {"text": "Другое сообщение"
 assert tick()["chat"] == "31001"
 assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": 1}
+def reserve_job():
+    return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","reserve"))
+
+def dispatch(job):
+    return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","dispatch",job["id"]))
+
+assert enter(31005,"demo_old")["document"] == "Первая версия"
+reserved_step = reserve_job()
+assert reserved_step["chat"] == "31005" and reserved_step["text"] == "Первая версия"
+command("stop",versionId=old)
+assert dispatch(reserved_step) == "suppressed"
+
+operation = str(uuid4())
+command("broadcast",operationId=operation,recipients=["31001"],text="После резервирования")
+reserved_broadcast = reserve_job()
+assert reserved_broadcast["chat"] == "31001"
+update(31001,"/stop")
+assert dispatch(reserved_broadcast) == "suppressed"
+assert command("status",operationId=operation)["deliveries"] == {"suppressed":1}
+
 with TemporaryDirectory() as directory:
     env = {**os.environ, "XDG_CONFIG_HOME": directory}
     fingerprint = subprocess.check_output(["./author-mcp", "setup", status["project"]], text=True, env=env).strip()

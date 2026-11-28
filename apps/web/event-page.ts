@@ -106,7 +106,7 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
             typeof objects.amount === "number"
               ? `<p>${h(new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(objects.amount / 100))}</p>`
               : "";
-          return `<article><time datetime="${h(occurredAt)}">${h(new Date(occurredAt).toLocaleString("ru-RU", { timeZone: "UTC" }))} UTC</time><h2>${h(labels[type] ?? type)}</h2>${money}<dl>${details}</dl></article>`;
+          return `<article><time datetime="${h(occurredAt)}">${objects.timeBasis === "platformConfirmation" ? "Подтверждено платформой · " : ""}${h(new Date(occurredAt).toLocaleString("ru-RU", { timeZone: "UTC" }))} UTC</time><h2>${h(labels[type] ?? type)}</h2>${money}<dl>${details}</dl></article>`;
         })
         .join("") || "<p>Новых событий пока нет.</p>";
     if (page.events.length)

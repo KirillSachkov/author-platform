@@ -57,3 +57,18 @@ export async function purchasedCommunities(account: string, course: string) {
   );
   return new Set(result.rows.map((r) => r.target_id));
 }
+
+export async function lockedCommunityExpiry(
+  query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  account: string,
+  target: string,
+) {
+  const { rows } = await query<{ expires: number | null }>(
+    `SELECT floor(extract(epoch FROM expires_at))::float8 AS expires FROM access_purchase_rights
+     WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL
+       AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,
+    [account, target],
+  );
+  if (!rows.length) return undefined;
+  return Math.max(...rows.map((row) => row.expires ?? Infinity));
+}

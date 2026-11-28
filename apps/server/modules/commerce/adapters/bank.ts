@@ -54,6 +54,7 @@ function normal(status: string): Status | undefined {
       return "authorized";
     case "REJECTED":
     case "CANCELED":
+    case "REVERSED":
     case "DEADLINE_EXPIRED":
       return "failed";
   }
@@ -90,7 +91,7 @@ function bankEvent(value: unknown): BankEvent | undefined {
   const status = normal(b.Status);
   if (
     status &&
-    (b.Amount > 0 || status === "refunded") &&
+    (b.Amount > 0 || status === "refunded" || b.Status === "REVERSED") &&
     ((b.Success && (!b.ErrorCode || b.ErrorCode === "0")) ||
       status === "failed")
   )
@@ -314,10 +315,10 @@ export async function reconcile(a: Attempt) {
         .safeParse(reply).success
     )
       return "missing";
-    return secondary(reply);
+    return [secondary(reply)];
   }
-  let id = a.external_id;
-  if (!id) {
+  let ids = a.external_id ? [a.external_id] : [];
+  if (!ids.length || a.recheck_order) {
     const reply = await bank("CheckOrder", { OrderId: a.id });
     if (
       z
@@ -337,11 +338,15 @@ export async function reconcile(a: Attempt) {
       })
       .parse(reply);
     if (found.Payments.length === 0) return "missing";
-    if (found.Payments.length !== 1) return;
-    id = found.Payments[0]!.PaymentId;
+    ids = [...new Set(found.Payments.map((payment) => payment.PaymentId))];
   }
-  const state = result(await bank("GetState", { PaymentId: id }));
-  return state?.external === id ? state : undefined;
+  const states: Result[] = [];
+  for (const id of ids) {
+    const state = result(await bank("GetState", { PaymentId: id }));
+    if (!state || state.external !== id || state.id !== a.id) return;
+    states.push(state);
+  }
+  return states;
 }
 
 export async function verifiedCharge(r: Result) {

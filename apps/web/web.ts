@@ -94,7 +94,11 @@ const handleRequest: RequestListener = (req, res) => {
     serveSupport(req, res).catch(() => res.destroy());
     return;
   }
-  if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {
+  if (
+    req.url?.startsWith("/communities/") ||
+    req.url === "/club" ||
+    req.url?.startsWith("/api/v1/community/")
+  ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
     return;
   }

@@ -1,3 +1,4 @@
+import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { supportRequest } from "./support.js";
 import { clubCommunityIds } from "../community/index.js";
@@ -5,6 +6,7 @@ import { z } from "zod";
 import {
   methods,
   offerInput,
+  offerBodyBytes,
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
@@ -82,8 +84,7 @@ export async function processPurchases() {
         await db.recordMissing(a.id);
         return;
       }
-      if (r && r.id === a.id)
-        await db.record(a.id, a.connection, r.external, r.amount, r.status);
+      if (r) await db.recordReconciliation(a, r);
     })(),
   ]);
 }
@@ -175,7 +176,10 @@ export async function handleCommerce(
       ? Response.json(await db.paymentFacts())
       : fail(403);
   if (req.method !== "POST") return fail(404);
-  const body: unknown = await req.json();
+  const body: unknown = await readJson(
+    req,
+    route === "offers" ? offerBodyBytes : 32768,
+  );
   if (route === "offers") {
     if (account.role !== "author") return fail(403);
     const b = offerInput.safeParse(body);

@@ -104,6 +104,7 @@ def purchase_sources(events, offer):
     for contact_entries in entries.values():
         contact_entries.sort(key=lambda entry: entry[0])
 
+    checkouts = {e["objects"]["order"]: event_time(e["occurredAt"]) for e in select(events, "checkout.started")}
     bindings = {}
     sources = {}
     for event in events:
@@ -113,10 +114,16 @@ def purchase_sources(events, offer):
         elif kind == "account.unlinked" and bindings.get(fact["account"]) == fact["contact"]:
             del bindings[fact["account"]]
         elif kind == "purchase.confirmed" and fact["offer"] == offer:
-            cutoff = event_time(event["occurredAt"])
+            observed = event_time(event["occurredAt"])
+            cutoff = checkouts.get(fact["order"]) if fact.get("timeBasis") == "platformConfirmation" else observed
+            if cutoff is None:
+                sources[fact["order"]] = []
+                continue
             candidates = [source for stamp, source in entries.get(bindings.get(fact["account"]), ())
                           if stamp <= cutoff]
             sources[fact["order"]] = [candidates[0], candidates[-1]] if len(candidates) > 1 else candidates
+            if any(cutoff < stamp <= observed for stamp, _ in entries.get(bindings.get(fact["account"]), ())):
+                sources[fact["order"]] = [candidates[0], None] if candidates else []
     return sources
 
 
@@ -125,9 +132,10 @@ def verify_attribution_order():
         return {"occurredAt": f"2026-01-01T00:00:{second:02d}Z", "type": kind, "objects": objects}
 
     def purchase(order):
-        return event(20, "purchase.confirmed", account="buyer", offer="offer", order=order)
+        return event(20, "purchase.confirmed", account="buyer", offer="offer", order=order, timeBasis="platformConfirmation")
 
     events = [
+        *(event(19,"checkout.started",order=order) for order in ("before-link","linked","unlinked","relinked")),
         event(15, "bot.entered", contact="original", source="middle"),
         purchase("before-link"),
         event(25, "account.linked", account="buyer", contact="original"),
@@ -145,6 +153,9 @@ def verify_attribution_order():
     assert purchase_sources(events, "offer") == {
         "before-link": [], "linked": ["first", "last"], "unlinked": [], "relinked": ["new-source"],
     }
+    # The bank did not timestamp the charge. This entry fell between checkout and notification.
+    ambiguous = events + [event(20,"bot.entered",contact="original",source="during-payment")]
+    assert purchase_sources(ambiguous,"offer")["linked"] == ["first", None]
 
 
 def tick(outcome="delivered"):
@@ -392,6 +403,7 @@ def verify_delayed_entry(owner, buyer, account_id, offer, token):
     late_delivery = only(events, "delivery.delivered", entryUpdate=late_update,
                          contact=late["objects"]["contact"])
     assert event_time(late_delivery["occurredAt"]) >= event_time(purchase["occurredAt"])
+    assert purchase["objects"]["timeBasis"] == "platformConfirmation"
     assert purchase_sources(events, offer)[order] == [first_source, late_source]
     return {"lateMarkedEntry": True, "plainEntry": True}
 
@@ -499,6 +511,9 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     assert str(expect(200, "auth/telegram/link", session=buyer)[1]["telegramId"]) == str(user)
     assert expect(200, "auth/telegram/link", session=other)[1]["telegramId"] is None
 
+    files = expect(200, "courses/library", session=buyer)[1]["botFiles"]
+    assert {item["content"] for item in files} == {first_file["document"], last_file["document"]}
+    assert expect(200, "courses/library", session=other)[1]["botFiles"] == []
     for source, item in ((first_source, first_file), (last_source, last_file)):
         link_url = urlsplit(item["document"].splitlines()[-1])
         assert f"{link_url.scheme}://{link_url.netloc}" == web and link_url.path == f"/offers/{offer}"

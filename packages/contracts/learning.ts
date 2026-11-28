@@ -7,6 +7,9 @@ const directLesson = z.templateLiteral(["/lessons/", z.uuid(), videoAnchor]);
 const courseLesson = z.templateLiteral(["/courses/", z.uuid(), directLesson]);
 const lessonRoute = z.union([directLesson, courseLesson]);
 export const libraryReply = z.object({
+  botFiles: z
+    .array(z.object({ title: z.string(), content: z.string() }))
+    .default([]),
   courses: z.array(
     courseSummary.extend({ continueRoute: courseLesson.nullable() }),
   ),

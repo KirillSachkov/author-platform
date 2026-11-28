@@ -20,7 +20,7 @@ export async function listSupport(
  WHERE ($1::uuid IS NULL OR (o.created_at,o.id)<(SELECT created_at,id FROM commerce_orders WHERE id=$1))
  AND ($2='' OR strpos(lower(o.email),lower($2))>0 OR strpos(lower(o.title),lower($2))>0 OR o.id::text=$2 OR o.account_id=$2 OR EXISTS (
    SELECT FROM commerce_attempts a LEFT JOIN commerce_payments m ON m.attempt_id=a.id
-   LEFT JOIN commerce_receipts r ON r.attempt_id=a.id
+   LEFT JOIN commerce_support_receipts r ON r.attempt_id=a.id
    WHERE a.order_id=o.id AND ($2=a.id::text OR $2=a.external_id OR $2=m.external_id OR $2=r.receipt_id)))
  AND CASE $3::text WHEN 'awaiting' THEN p.order_id IS NULL WHEN 'paid' THEN p.order_id IS NOT NULL
  WHEN 'issued' THEN p.issued AND p.revoked_at IS NULL WHEN 'refunded' THEN EXISTS (
@@ -72,7 +72,7 @@ export async function readSupport(id: string) {
     );
     const receipts = await client.query(
       `SELECT r.connection,r.external_id AS "externalId",r.receipt_id AS "documentId",r.kind,r.status,r.receipt_url AS url
- FROM commerce_receipts r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=$1 ORDER BY r.updated_at,r.external_id,r.kind`,
+ FROM commerce_support_receipts r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=$1 ORDER BY r.updated_at,r.external_id,r.kind`,
       [id],
     );
     await client.query("COMMIT");

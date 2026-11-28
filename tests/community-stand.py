@@ -156,3 +156,12 @@ try:
 finally:
     output(*role, "revoke", data=support_email)
 print("PASS", revision, "support refund: revoked group admission declined; independent channel admission approved; last grant revoked")
+
+_,member,_,_,standalone_order=purchase([targets[1]],standalone=True)
+target=targets[1]["id"]
+from urllib.request import Request,urlopen
+from cabinet_fixture import web
+with urlopen(Request(web+"/orders/"+standalone_order,headers={"Cookie":member})) as response:
+    assert f'href="/communities/{target}"' in response.read().decode()
+assert [r["id"] for r in expect(200,"community/target-"+target,session=member)[1]["rows"]] == [target]
+assert expect(200,"community/target-"+target,session=stranger)[1]["rows"] == []

@@ -33,21 +33,23 @@ export async function serveCommunity(
 ) {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  if (req.url === "/club" && req.method === "GET") {
+  const target = /^\/communities\/([a-f0-9-]{36})$/.exec(req.url ?? "")?.[1];
+  if ((target || req.url === "/club") && req.method === "GET") {
+    const title = target ? "Сообщество" : "Клуб";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader(
       "Content-Security-Policy",
       "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     );
     res.end(
-      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Клуб</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>Клуб</h1>${onboarding("club")}</main></html>`,
+      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>${title}</h1>${onboarding(target ? "target-" + target : "club")}</main></html>`,
     );
     return;
   }
   const path = req.url ?? "";
   const fragment = path.endsWith("/steps");
   if (
-    !/^\/api\/v1\/community\/(?:club|[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.test(
+    !/^\/api\/v1\/community\/(?:club|(?:target-)?[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.test(
       path,
     )
   ) {

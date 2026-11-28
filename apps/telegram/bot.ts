@@ -11,7 +11,7 @@ import {
   funnelMessage,
 } from "./delivery.js";
 
-import { serveCommunity } from "./community.js";
+import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
   communitySettings,
@@ -93,7 +93,7 @@ async function run(file: string) {
       return "unknown";
     }
   }
-  serveCommunity(
+  serveTelegramOperations(
     (method, body) => call(method, JSON.stringify(body)),
     bot.bot_id,
     chats,

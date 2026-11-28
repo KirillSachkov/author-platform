@@ -1,3 +1,6 @@
+import { deliveredMaterialIds } from "../activity/index.js";
+import { readDeliveredFiles } from "../funnels/index.js";
+import { sampleFile } from "../../../../packages/contracts/telegram.js";
 import { purchaseHistory } from "../commerce/index.js";
 import { activity, continuations } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
@@ -81,7 +84,13 @@ export async function library(account: {
       title: c.title,
       continueRoute: resume.courses.get(c.id) ?? null,
     }));
+  const deliveries = await deliveredMaterialIds(account.accountId);
+  const botFiles = await readDeliveredFiles(
+    deliveries.filter((id) => id !== null),
+  );
+  if (deliveries.includes(null)) botFiles.push(sampleFile);
   return {
+    botFiles,
     courses,
     materials: materials.map(({ id, title, courseId, completed, route }) => ({
       id,

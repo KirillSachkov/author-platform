@@ -7,7 +7,9 @@ export async function observeMembership<T extends { state: string }>(
   target: string,
   bot: string,
   person: string,
-  observe: () => Promise<T>,
+  observe: (
+    query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  ) => Promise<T>,
 ) {
   const client = await db.connect();
   try {
@@ -18,7 +20,9 @@ export async function observeMembership<T extends { state: string }>(
       "SELECT pg_advisory_xact_lock(hashtextextended($1,3902))",
       [JSON.stringify([bot, person, target])],
     );
-    const result = await observe();
+    const result = await observe((statement, parameters) =>
+      client.query(statement, parameters),
+    );
     if (["member", "outside", "restricted"].includes(result.state)) {
       await client.query(
         `INSERT INTO community_membership_observations(account_id,target,contact,member)

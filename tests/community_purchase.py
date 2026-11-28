@@ -13,7 +13,7 @@ def wait(check,timeout=35):
         time.sleep(.25)
     raise AssertionError("Timed out: "+check.__name__)
 
-def purchase(targets):
+def purchase(targets, *, standalone=False):
     profile=dict(line.split("=",1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
     assert profile["TEST_BANK_URL"]=="http://api:9866/test"
     api=status["project"]+"-api-1"
@@ -28,6 +28,7 @@ def purchase(targets):
     mid=course("addLesson",courseId=cid,version=1,title="Ритм",text="Упражнение",publish=True)["materialId"]
     course("publishProgramme",courseId=cid,version=2)
     parts=[dict(kind="course",title="Основы композиции",id=cid,days=None)]+[dict(kind="community",title=t["title"],id=t["id"],days=30) for t in targets]
+    if standalone: parts = parts[1:]
     offer=expect(200,"commerce/offers",dict(title="Курс и сообщества",amount=38000,parts=parts),author)[1]["id"]
     order=str(uuid4())
     expect(200,"commerce/orders",dict(id=order,offer=offer),buyer)
@@ -37,6 +38,6 @@ def purchase(targets):
     signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),data,"sha256").hexdigest()
     with urlopen(Request(web+"/integrations/payments/test",data=data,headers={"Content-Type":"application/json","X-Payment-Signature":signature})) as response:assert response.status==200
     wait(lambda: any(o["id"]==order and o["issued"] for o in expect(200,"commerce/orders",session=buyer)[1]))
-    expect(200,f"courses/{cid}/lessons/{mid}",session=buyer)
+    expect(403 if standalone else 200,f"courses/{cid}/lessons/{mid}",session=buyer)
     output("docker","exec","-i",api,"node","dist/apps/server/author.js","revoke",data=email)
     return buyer_email,buyer,cid,mid,order

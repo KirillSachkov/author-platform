@@ -61,6 +61,15 @@ def verify():
     assert len([r for r in detail(first["order"])["receipts"] if r["documentId"] == document_id]) == 1
     assert len(expect(200, "support", dict(action="list", query=document_id), author)[1]["orders"]) == 1
 
+    second_document = "2" + document_id
+    for _ in range(2):
+        assert notify(first, "RECEIPT", Type=1, FiscalDocumentNumber=int(second_document),
+                      Url=f"https://fiscal.example.test/document/{second_document}") == (200, "OK")
+    for document in (document_id, second_document):
+        rows = [r for r in detail(first["order"])["receipts"] if r["documentId"] == document]
+        assert len(rows) == 1 and rows[0]["url"].endswith("/" + document)
+        assert [r["id"] for r in expect(200, "support", dict(action="list", query=document), author)[1]["orders"]] == [first["order"]]
+
     # Missing receipt eventually shows the unavailable state and can still arrive.
     sql("UPDATE commerce_receipts SET updated_at=now()-interval '2 hours' WHERE connection='test' AND external_id=:'ref' AND kind='payment'",
         ref=duplicate["reference"])

@@ -3,6 +3,7 @@ const chat = z.string().regex(/^-\d{1,16}$/);
 const person = z.string().regex(/^[1-9]\d{0,15}$/);
 export const inviteUrl = z.string().regex(/^https:\/\/t\.me\/\+[\w-]+$/);
 export const communityCommand = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("remove"), chat, person }),
   z.object({ action: z.literal("observe"), chat, person }),
   z.object({
     action: z.literal("invite"),

@@ -33,6 +33,7 @@ interface Order {
   parts: Part[];
 }
 export interface Attempt {
+  recheck_order?: boolean;
   id: string;
   order_id: string;
   connection: Method;
@@ -189,77 +190,142 @@ export async function record(
   url?: string,
   additionalConfirmed = false,
 ) {
+  return transaction((c) =>
+    recordPayment(
+      c,
+      aid,
+      connection,
+      external,
+      amount,
+      status,
+      url,
+      additionalConfirmed,
+    ),
+  );
+}
+
+type PaymentState = "pending" | "authorized" | "paid" | "failed" | "refunded";
+export async function recordReconciliation(
+  attempt: Attempt,
+  states: {
+    id: string;
+    external: string;
+    amount: number;
+    status: PaymentState;
+  }[],
+) {
   return transaction(async (c) => {
-    const a = (
-      await c.query<Attempt & { account_id: string; offer_id: string }>(
-        `SELECT a.*,o.amount,o.account_id,o.offer_id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
-        [aid, connection],
+    for (const state of states) {
+      if (
+        state.id !== attempt.id ||
+        !(await recordPayment(
+          c,
+          attempt.id,
+          attempt.connection,
+          state.external,
+          state.amount,
+          state.status,
+          undefined,
+          true,
+        ))
       )
-    ).rows[0];
+        throw Error("Bank state does not match the attempt");
+    }
+    const open = states.some(
+      (s) => s.status === "authorized" || s.status === "pending",
+    );
+    if (states.length > 1 || attempt.recheck_order) {
+      await c.query(
+        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status<>'paid' AND $2 THEN 'unknown' ELSE status END WHERE id=$1",
+        [attempt.id, open],
+      );
+    }
+  });
+}
+
+async function recordPayment(
+  c: PoolClient,
+  aid: string,
+  connection: Method,
+  external: string,
+  amount: number,
+  status: "pending" | "authorized" | "paid" | "failed" | "refunded",
+  url?: string,
+  additionalConfirmed = false,
+) {
+  const a = (
+    await c.query<Attempt & { account_id: string; offer_id: string }>(
+      `SELECT a.*,o.amount,o.account_id,o.offer_id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
+      [aid, connection],
+    )
+  ).rows[0];
+  if (
+    !a ||
+    (a.amount !== amount &&
+      !(
+        connection === "tbank" &&
+        (status === "refunded" || status === "failed") &&
+        amount === 0
+      ))
+  )
+    return false;
+  if (
+    a.external_id !== null &&
+    a.external_id !== external &&
+    !additionalConfirmed
+  ) {
     if (
-      !a ||
-      (a.amount !== amount &&
-        !(connection === "tbank" && status === "refunded" && amount === 0))
+      status !== "refunded" ||
+      !(
+        await c.query(
+          "SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id=$3",
+          [connection, external, aid],
+        )
+      ).rowCount
     )
       return false;
-    if (
-      a.external_id !== null &&
-      a.external_id !== external &&
-      !additionalConfirmed
-    ) {
-      if (
-        status !== "refunded" ||
-        !(
-          await c.query(
-            "SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id=$3",
-            [connection, external, aid],
-          )
-        ).rowCount
-      )
-        return false;
-    }
-    const occupied = await c.query(
-      "SELECT FROM commerce_attempts WHERE connection=$1 AND external_id=$2 AND id<>$3 UNION ALL SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id<>$3 UNION ALL SELECT FROM commerce_refunds WHERE connection=$1 AND external_id=$2 AND attempt_id<>$3",
+  }
+  const occupied = await c.query(
+    "SELECT FROM commerce_attempts WHERE connection=$1 AND external_id=$2 AND id<>$3 UNION ALL SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id<>$3 UNION ALL SELECT FROM commerce_refunds WHERE connection=$1 AND external_id=$2 AND attempt_id<>$3",
+    [connection, external, aid],
+  );
+  if (occupied.rowCount) return false;
+  if (status === "paid" || status === "refunded")
+    await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
+  await c.query(
+    `UPDATE commerce_attempts SET external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
+    [aid, external, status, url ?? null],
+  );
+  if (status === "paid") {
+    const fact = await c.query(
+      "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
+      [connection, external, aid, a.amount],
+    );
+    if (!fact.rowCount) throw Error("Conflicting bank reference");
+    await c.query(
+      "INSERT INTO commerce_purchases(order_id) VALUES($1) ON CONFLICT DO NOTHING",
+      [a.order_id],
+    );
+    await c.query(
+      "INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status) VALUES($1,$2,$3,'payment','pending') ON CONFLICT DO NOTHING",
       [connection, external, aid],
     );
-    if (occupied.rowCount) return false;
-    if (status === "paid" || status === "refunded")
-      await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
+    await updatePurchaseRevocation(c, a.order_id);
+  }
+  if (status === "refunded") {
     await c.query(
-      `UPDATE commerce_attempts SET external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
-      [aid, external, status, url ?? null],
-    );
-    if (status === "paid") {
-      const fact = await c.query(
-        "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
-        [connection, external, aid, a.amount],
-      );
-      if (!fact.rowCount) throw Error("Conflicting bank reference");
-      await c.query(
-        "INSERT INTO commerce_purchases(order_id) VALUES($1) ON CONFLICT DO NOTHING",
-        [a.order_id],
-      );
-      await c.query(
-        "INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status) VALUES($1,$2,$3,'payment','pending') ON CONFLICT DO NOTHING",
-        [connection, external, aid],
-      );
-      await updatePurchaseRevocation(c, a.order_id);
-    }
-    if (status === "refunded") {
-      await c.query(
-        `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at)
+      `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at)
  VALUES($1,$2,$3,'confirmed',now()) ON CONFLICT(connection,external_id) DO UPDATE SET status='confirmed',confirmed_at=now()
  WHERE commerce_refunds.status<>'confirmed'`,
-        [connection, external, aid],
-      );
-      await c.query(
-        "INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status) VALUES($1,$2,$3,'refund','pending') ON CONFLICT DO NOTHING",
-        [connection, external, aid],
-      );
-      await updatePurchaseRevocation(c, a.order_id);
-    }
-    return true;
-  });
+      [connection, external, aid],
+    );
+    await c.query(
+      "INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status) VALUES($1,$2,$3,'refund','pending') ON CONFLICT DO NOTHING",
+      [connection, external, aid],
+    );
+    await updatePurchaseRevocation(c, a.order_id);
+  }
+  return true;
 }
 
 async function updatePurchaseRevocation(client: PoolClient, order: string) {
@@ -289,7 +355,7 @@ export async function recordReceipt(
   receipt: Receipt,
 ) {
   const { rowCount } = await db.query(
-    `INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status,receipt_id,receipt_url)
+    `WITH accepted AS (INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status,receipt_id,receipt_url)
  SELECT $2,$3,a.id,$5,$6,$7,$8 FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
  LEFT JOIN commerce_payments m ON m.connection=$2 AND m.external_id=$3
  WHERE a.id=$1 AND a.connection=$2 AND o.amount=$4
@@ -300,7 +366,12 @@ export async function recordReceipt(
    receipt_id=coalesce(commerce_receipts.receipt_id,excluded.receipt_id),
    receipt_url=coalesce(commerce_receipts.receipt_url,excluded.receipt_url),
    updated_at=CASE WHEN commerce_receipts.status='issued' THEN commerce_receipts.updated_at ELSE now() END
- WHERE commerce_receipts.attempt_id=excluded.attempt_id`,
+ WHERE commerce_receipts.attempt_id=excluded.attempt_id RETURNING connection,external_id,kind
+ ), document AS (
+ INSERT INTO commerce_receipt_documents(connection,external_id,kind,receipt_id,receipt_url)
+ SELECT connection,external_id,kind,$7,$8 FROM accepted WHERE $7 IS NOT NULL
+ ON CONFLICT(connection,external_id,kind,receipt_id) DO UPDATE SET receipt_url=coalesce(commerce_receipt_documents.receipt_url,excluded.receipt_url)
+ ) SELECT 1 FROM accepted`,
     [
       aid,
       connection,
@@ -416,7 +487,7 @@ export async function nextRefundRecheck() {
 }
 export async function nextRecheck() {
   return (
-    await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE status IN ('unknown','authorized','pending') AND checked_at<now()-interval '15 seconds' ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE (recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds' ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE commerce_attempts a SET checked_at=now() FROM chosen,commerce_orders o WHERE a.id=chosen.id AND o.id=a.order_id RETURNING a.*,o.amount`)
   ).rows[0];
 }

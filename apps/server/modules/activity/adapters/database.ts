@@ -30,8 +30,34 @@ export async function readEvents(after: string, limit: number) {
       type,
       version: 1,
       occurredAt,
-      objects,
+      objects: [
+        "purchase.confirmed",
+        "payment.confirmed",
+        "refund.confirmed",
+      ].includes(type)
+        ? { ...objects, timeBasis: "platformConfirmation" }
+        : objects,
     })),
     nextCursor: rows.at(-1)?.cursor ?? after,
   };
+}
+
+export async function deliveredMaterialIds(account: string) {
+  // A file belongs to the linked cabinet at delivery, or to the first cabinet
+  // that subsequently confirms the previously unbound recipient.
+  const { rows } = await db.query<{ delivery: string | null }>(
+    `WITH links AS (
+       SELECT cursor,kind,objects->>'contact' AS contact,objects->>'account' AS account
+       FROM activity.event WHERE kind IN ('account.linked','account.link_observed','account.unlinked')
+     ) SELECT DISTINCT e.objects->>'delivery' AS delivery FROM activity.event e
+     LEFT JOIN LATERAL (SELECT kind,account FROM links WHERE contact=e.objects->>'contact'
+        AND cursor<=e.cursor ORDER BY cursor DESC LIMIT 1) previous ON true
+     LEFT JOIN LATERAL (SELECT account FROM links WHERE contact=e.objects->>'contact'
+        AND cursor>e.cursor AND kind<>'account.unlinked' ORDER BY cursor LIMIT 1) following ON true
+     WHERE e.kind='delivery.delivered' AND e.objects->>'kind'='material' AND e.objects ? 'entryUpdate'
+       AND e.objects->>'contact' IN (SELECT contact FROM links WHERE account=$1)
+       AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=$1`,
+    [account],
+  );
+  return rows.map((r) => r.delivery);
 }

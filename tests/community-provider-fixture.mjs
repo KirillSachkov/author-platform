@@ -1,11 +1,11 @@
 // Run only inside the isolated controlled bot, alongside its regular update entry point.
-import {serveCommunity} from "../apps/telegram/community.js";
+import {serveTelegramOperations} from "../apps/telegram/operations.js";
 import {existsSync,readFileSync,writeFileSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {randomUUID} from "node:crypto";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID) throw new Error("Controlled bot required");
 const file="/tmp/community-provider.json";
-serveCommunity(async (method,body)=>{
+serveTelegramOperations(async (method,body)=>{
   const state=JSON.parse(readFileSync(file,"utf8"));
   const {chat_id:chat,user_id:person}=body;
   if(state.offline)throw new Error("Unavailable");
@@ -21,6 +21,7 @@ serveCommunity(async (method,body)=>{
     state.events.push(["unavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Approval unavailable");
   }
   if(method==="approveChatJoinRequest")state.members[chat+":"+person]="member";
+  else if(method==="unbanChatMember")state.members[chat+":"+person]="left";
   else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
   state.events.push([method,chat,person]);
   writeFileSync(file,JSON.stringify(state));

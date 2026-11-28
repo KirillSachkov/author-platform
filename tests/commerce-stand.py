@@ -51,6 +51,14 @@ buyer_email,buyer=account()
 _,other=account()
 role=["docker","exec","-i",container,"node","dist/apps/server/author.js"]
 output(*role,"grant",data=email)
+# Direct API ingress must classify malformed JSON from an authenticated author.
+raw_status = output("docker", "exec", "-i", container, "node", "--input-type=module", "-e",
+    """const chunks=[]; for await (const b of process.stdin) chunks.push(b);
+    const r=await fetch('http://localhost:8080/api/v1/commerce/offers',{
+      method:'POST',headers:{cookie:Buffer.concat(chunks).toString(),'content-type':'application/json'},body:'{'});
+    console.log(r.status);""", data=author)
+assert raw_status == "400", raw_status
+
 def course(action,**fields):
     return expect(200,"courses",dict(action=action,**fields),author)[1]
 cid=course("create",title="Основы композиции")["id"]
@@ -59,6 +67,10 @@ course("publishProgramme",courseId=cid,version=2)
 part=dict(kind="course",title="Основы композиции",id=cid,days=None)
 group=dict(kind="community",title="Практикум",id=str(uuid4()),days=30)
 conditions=dict(title="Курс с практикумом",amount=36000,parts=[part,group])
+large_title="界"*200
+large=call("offers",dict(title=large_title,amount=100,parts=[
+    dict(kind="community",title=large_title,id=str(uuid4()),days=None) for _ in range(50)]),author)
+assert len(next(o["parts"] for o in call("offers",None,author)["offers"] if o["id"]==large["id"]))==50
 offer=call("offers",conditions,author)["id"]
 order=str(uuid4())
 reserve=dict(id=order,offer=offer)
@@ -116,7 +128,7 @@ lost=str(uuid4())
 call("orders",dict(id=lost,offer=lost_offer),buyer)
 expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
 expect(409,"commerce/attempts",attempt("test",lost),buyer)
-wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==1 for o in call("orders",None,buyer)))
+wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==2 for o in call("orders",None,buyer)))
 missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
 missing=str(uuid4())
 call("orders",dict(id=missing,offer=missing_offer),buyer)

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   offer,
+  offerBodyBytes,
   orderView,
   methods,
 } from "../../packages/contracts/commerce.js";
@@ -62,7 +63,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         }
         body = Buffer.concat(chunks).toString("utf8");
       } else {
-        body = await readPostBody(req, res, 32768);
+        body = await readPostBody(
+          req,
+          res,
+          path === "/api/v1/commerce/offers" ? offerBodyBytes : 32768,
+        );
         if (body === undefined) return;
       }
     }
@@ -169,10 +174,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
               `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
                 o.issued
                   ? o.parts
-                      .filter((p) => p.kind === "course")
-                      .map(
-                        (p) =>
-                          `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
+                      .map((p) =>
+                        p.kind === "community"
+                          ? `<a href="/communities/${p.id}">Открыть сообщество «${h(p.title)}»</a>`
+                          : `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
                       )
                       .join(" ") +
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")

@@ -1,3 +1,5 @@
+import { reconcilePreviousTelegram } from "../identity/index.js";
+import { lockedCommunityExpiry } from "../access/index.js";
 import { z } from "zod";
 import {
   communityCommand,
@@ -7,7 +9,11 @@ import {
 } from "../../../../packages/contracts/community.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { communityRights, purchasedCommunities } from "../access/index.js";
-import { confirmedTelegram, resolveAccount } from "../identity/index.js";
+import {
+  confirmedTelegramAccount,
+  confirmedTelegram,
+  resolveAccount,
+} from "../identity/index.js";
 import {
   observeMembership,
   awaitMembership,
@@ -96,28 +102,34 @@ export async function processCommunityRequest() {
     request.target,
     bot(),
     request.person,
-    async () => {
-      const rights = await communityRights(request.account_id);
-      const allowed =
-        request.expires > Date.now() / 1000 &&
-        request.person === request.recipient &&
-        (await confirmedTelegram(request.account_id)) === request.person &&
-        settings().targets.some(
-          (t) =>
-            t.chat === request.chat &&
-            t.id === request.target &&
-            rights.has(t.id),
-        );
+    async (query) => {
       const recipient = { chat: request.chat, person: request.person };
-      if (allowed)
-        return telegram({
-          action: "approve",
-          ...recipient,
-          expires: Math.min(
-            request.expires,
-            rights.get(request.target) ?? Infinity,
-          ),
-        });
+      if (
+        request.person === request.recipient &&
+        settings().targets.some(
+          (t) => t.chat === request.chat && t.id === request.target,
+        )
+      ) {
+        const observed = await telegram({ action: "observe", ...recipient });
+        const linked = await confirmedTelegramAccount(
+          query,
+          bot(),
+          request.person,
+        );
+        const expiry =
+          linked === request.account_id
+            ? await lockedCommunityExpiry(query, linked, request.target)
+            : undefined;
+        const expires = Math.min(
+          request.expires,
+          expiry ?? 0,
+          Date.now() / 1000 + 5,
+        );
+        if (expires > Date.now() / 1000) {
+          if (observed.state !== "outside") return observed;
+          return telegram({ action: "approve", ...recipient, expires });
+        }
+      }
       const decline = await telegram({ action: "decline", ...recipient });
       // Declining a request does not observe the person's membership.
       return {
@@ -139,12 +151,13 @@ export async function handleCommunity(request: Request) {
   const account = await resolveAccount(request.headers);
   if (!account) return fail(401);
   const [, scope, id] =
-    /^\/api\/v1\/community\/(club|[a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/.exec(
+    /^\/api\/v1\/community\/(club|(?:target-)?[a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/.exec(
       path,
     ) ?? [];
+  const targetId = scope?.startsWith("target-") ? scope.slice(7) : undefined;
   if (
     !scope ||
-    (scope !== "club" && !z.uuid().safeParse(scope).success) ||
+    (scope !== "club" && !z.uuid().safeParse(targetId ?? scope).success) ||
     (id && !z.uuid().safeParse(id).success)
   )
     return fail(404);
@@ -157,12 +170,14 @@ export async function handleCommunity(request: Request) {
   const config = settings();
   const rights = await communityRights(account.accountId);
   const bundled =
-    scope === "club"
+    scope === "club" || targetId
       ? new Set<string>()
       : await purchasedCommunities(account.accountId, scope);
   const targets = config.targets.filter(
     (t) =>
-      (t.scope === scope || (t.scope === "course" && bundled.has(t.id))) &&
+      (targetId
+        ? t.id === targetId
+        : t.scope === scope || (t.scope === "course" && bundled.has(t.id))) &&
       rights.has(t.id),
   );
   const person = await confirmedTelegram(account.accountId);
@@ -225,5 +240,27 @@ export async function handleCommunity(request: Request) {
     introduction: config.introductions[scope] ?? null,
     linked: !!person,
     rows,
+  });
+}
+
+export function processLostMemberships() {
+  return reconcilePreviousTelegram(bot(), async (person, linked, query) => {
+    const targets = settings().targets;
+    for (const chat of new Set(targets.map((t) => t.chat))) {
+      let keep = false;
+      for (const target of targets.filter((t) => t.chat === chat)) {
+        if (
+          linked &&
+          (await lockedCommunityExpiry(query, linked, target.id)) !== undefined
+        ) {
+          keep = true;
+          break;
+        }
+      }
+      if (keep) continue;
+      const { state } = await telegram({ action: "remove", chat, person });
+      if (state !== "outside" && state !== "restricted") return false;
+    }
+    return true;
   });
 }

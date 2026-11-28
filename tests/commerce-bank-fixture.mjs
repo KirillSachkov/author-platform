@@ -84,6 +84,7 @@ createServer(async (req, res) => {
       Amount: amount,
     };
     payments.set(id, fact);
+    if (method === "tbank" && amount === 36001) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
     if (amount === 36001) {
       res.writeHead(503).end();
       return;
@@ -99,7 +100,7 @@ createServer(async (req, res) => {
       TerminalKey: b.TerminalKey,
       Success: true,
       OrderId: b.OrderId,
-      Payments: fact ? [fact] : [],
+      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey) : [],
     });
     return;
   }

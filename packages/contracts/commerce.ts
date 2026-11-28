@@ -1,4 +1,6 @@
 import { z } from "zod";
+// Includes the largest offer even when its titles use JSON Unicode escapes.
+export const offerBodyBytes = 96 * 1024;
 export const part = z.strictObject({
   kind: z.enum(["course", "community"]),
   id: z.uuid(),
