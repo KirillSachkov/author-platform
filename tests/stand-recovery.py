@@ -1,4 +1,5 @@
 """Exercise controller recovery with disposable receipts and controlled Docker/HTTP replies."""
+import fcntl
 import io
 import json
 import os
@@ -122,6 +123,20 @@ class StandRecovery(unittest.TestCase):
         self.assertFalse((self.directory / "light.json").exists())
         self.assertEqual(list(self.directory.glob("lp-*")), [])
         self.assertTrue(self.snapshot.is_dir())
+
+    def test_heavy_verification_holds_machine_slot_between_builds(self):
+        with (self.directory / "heavy.lock").open("a") as running:
+            fcntl.flock(running, fcntl.LOCK_EX)
+            holder = dict(owner="synthetic-verifier", worktree="other", revision=self.revision,
+                          token="active")
+            (self.directory / "heavy.json").write_text(json.dumps(holder))
+            budget = self.run_stand("budget")
+            self.assertTrue(budget["heavyBusy"])
+            self.assertEqual(budget["heavyOwner"]["owner"], "synthetic-verifier")
+            with self.assertRaisesRegex(SystemExit, "synthetic-verifier"):
+                self.run_stand("heavy", command=["false"])
+        self.assertFalse(self.run_stand("budget")["heavyBusy"])
+        self.assertEqual(self.run_stand("heavy", command=["true"]), 0)
 
     def test_light_slot_is_independent_of_full_stand(self):
         self.assertEqual(self.run_stand("status", light=True)["health"], "stopped")
