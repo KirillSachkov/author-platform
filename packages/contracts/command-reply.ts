@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { draft, type MaterialCommand } from "./materials.js";
+import {
+  course,
+  courseSummary,
+  lessonInfo,
+  type ProgrammeCommand,
+} from "./programmes.js";
+import { parseVideoResponse } from "./video-result.js";
+
+const route = z.string().regex(/^\/(?!\/)[a-zA-Z0-9/#_-]+$/);
+const usage = z.strictObject({ title: z.string(), route });
+const summary = usage.extend({ id: z.uuid() });
+const fragment = z.strictObject({
+  blockId: z.uuid(),
+  before: z.string().nullable(),
+  text: z.string(),
+  after: z.string().nullable(),
+});
+const edited = z.strictObject({ draft });
+const materialResults = {
+  create: summary.extend({ draft }),
+  search: z.strictObject({
+    matches: z.array(summary.extend({ fragments: z.array(fragment) })),
+  }),
+  read: z.strictObject({
+    draft,
+    publication: lessonInfo,
+    courses: z.array(usage),
+    route,
+    usages: z.array(usage),
+  }),
+  upload: z.strictObject({ assetId: z.uuid() }),
+  append: edited,
+  edit: edited,
+  move: edited,
+};
+const programmeResults = {
+  create: course,
+  save: course,
+  publishProgramme: course,
+  list: z.strictObject({ courses: z.array(courseSummary) }),
+  read: z.strictObject({ course, materials: z.array(lessonInfo) }),
+  addLesson: z.strictObject({ materialId: z.uuid(), route }),
+  publishLessons: z.strictObject({ ok: z.literal(true) }),
+};
+const envelope = z.strictObject({
+  status: z.int().min(100).max(599),
+  view: z.unknown(),
+});
+const failure = z.strictObject({
+  error: z.enum([
+    "invalid_command",
+    "json_required",
+    "sign_in_required",
+    "author_required",
+    "not_found",
+    "invalid_image",
+    "unknown_material",
+    "programme_conflict",
+    "edition_conflict",
+    "unavailable",
+  ]),
+});
+const conflict = edited.extend({ error: z.literal("block_conflict") });
+
+export function parseCommandReply(
+  operation: "material" | "programme",
+  command: MaterialCommand | ProgrammeCommand,
+  raw: unknown,
+) {
+  const { status, view } = envelope.parse(raw);
+  const action = command.action;
+  if (
+    operation === "material" &&
+    (action === "video_start" || action === "video_status")
+  ) {
+    return { status, view: parseVideoResponse(status, view) };
+  }
+  if (status !== 200) {
+    const schema =
+      status === 409 && operation === "material" && action === "edit"
+        ? conflict
+        : failure;
+    return { status, view: schema.parse(view) };
+  }
+  const schemas: Record<
+    string,
+    z.ZodType<Record<string, unknown>>
+  > = operation === "material" ? materialResults : programmeResults;
+  const schema = schemas[action];
+  if (!schema) throw new TypeError("Unknown operation");
+  return { status, view: schema.parse(view) };
+}

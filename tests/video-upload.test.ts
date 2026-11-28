@@ -41,3 +41,68 @@ await test("resuming Tus reads the confirmed offset and sends only the remaining
   );
   assert.deepEqual(sent, [4]);
 });
+
+import { parseVideoResponse } from "../packages/contracts/video-result.js";
+await test("video operations accept only the expected attempt and provider destinations", () => {
+  const id = crypto.randomUUID();
+  const attempt = {
+    id,
+    label: "ap-upload-" + id,
+    externalId: crypto.randomUUID(),
+    state: "uploading",
+    transferIssue: null,
+    embed: null,
+    endpoint: "https://eu-uploader-1.kinescope.io/v2/upload/synthetic",
+    filename: "synthetic.mp4",
+    bytes: 431,
+  };
+  assert.deepEqual(parseVideoResponse(200, { attempt }), { attempt });
+  for (const change of [
+    { state: "typo" },
+    { state: "ready" },
+    { transferIssue: "expired" },
+    { endpoint: "https://example.org/upload" },
+    { endpoint: "http://uploader.kinescope.io/upload" },
+    { endpoint: "https://user@uploader.kinescope.io/upload" },
+    { embed: "https://example.org/embed" },
+    { bytes: "431" },
+    { privateToken: "unexpected" },
+  ]) {
+    assert.throws(() =>
+      parseVideoResponse(200, { attempt: { ...attempt, ...change } }),
+    );
+  }
+  assert.throws(() =>
+    parseVideoResponse(200, { attempt, warning: "recording_mismatch" }),
+  );
+  assert.throws(() =>
+    parseVideoResponse(409, { error: "different_file", attempt }),
+  );
+  assert.deepEqual(parseVideoResponse(409, { error: "different_file" }), {
+    error: "different_file",
+  });
+});
+
+import { parseCommandReply } from "../packages/contracts/command-reply.js";
+await test("delegated reads validate the reply for the requested video operation", () => {
+  const command = {
+    action: "video_status" as const,
+    materialId: crypto.randomUUID(),
+    blockId: crypto.randomUUID(),
+  };
+  assert.deepEqual(
+    parseCommandReply("material", command, {
+      status: 200,
+      view: { attempt: null },
+    }),
+    { status: 200, view: { attempt: null } },
+  );
+  for (const reply of [
+    { status: 200, view: { ok: true } },
+    { status: 200, view: { attempt: null, secret: "unexpected" } },
+    { status: 200, view: { attempt: null }, token: "unexpected" },
+    { status: 401, view: { attempt: null } },
+  ]) {
+    assert.throws(() => parseCommandReply("material", command, reply));
+  }
+});

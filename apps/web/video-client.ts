@@ -1,3 +1,4 @@
+import { parseVideoResponse } from "../../packages/contracts/video-result.js";
 import { fingerprint, transfer } from "./video-transfer.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 const states: Record<string, string> = {
@@ -10,17 +11,10 @@ const states: Record<string, string> = {
     "Kinescope отклонил загрузку. Проверь права ключа и создай новый видеоблок.",
   uploading: "Загрузка начата. Выбери тот же файл для продолжения.",
 };
-interface Result {
-  attempt?: {
-    id: string;
-    label: string;
-    transferIssue: string | null;
-    state: string;
-    endpoint: string | null;
-  } | null;
-  warning?: string;
-  error?: string;
-}
+type Result = Extract<
+  ReturnType<typeof parseVideoResponse>,
+  { attempt: unknown }
+>;
 for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   const file = section.querySelector("input"),
     status = section.querySelector("p"),
@@ -39,8 +33,8 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(command),
     });
-    const result = (await reply.json()) as Result;
-    if (!reply.ok)
+    const result = parseVideoResponse(reply.status, await reply.json());
+    if ("error" in result)
       throw new Error(
         result.error === "different_file"
           ? "Для продолжения нужен исходный файл."

@@ -1,22 +1,8 @@
+import { providerAddress } from "../../../../../packages/contracts/video-result.js";
 import { z } from "zod";
 import type { Attempt } from "./video-database.js";
 const api = "https://api.kinescope.io";
 const uploader = "https://uploader.kinescope.io";
-function address(raw: string, upload: boolean) {
-  const url = new URL(raw);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !(upload
-      ? /^[a-z0-9-]*uploader[a-z0-9-]*\.kinescope\.io$/.test(url.hostname)
-      : url.hostname === "kinescope.io" ||
-        url.hostname.endsWith(".kinescope.io"))
-  )
-    throw new Error("invalid_provider_address");
-  return url.href;
-}
 function request(url: string, body?: object) {
   const token = process.env.KINESCOPE_API_TOKEN;
   if (!token) throw new Error("provider_unavailable");
@@ -44,7 +30,10 @@ export async function initialize(row: Attempt) {
   const { data } = z
     .object({ data: z.object({ id: z.uuid(), endpoint: z.url() }) })
     .parse(await reply.json());
-  return { external: data.id, endpoint: address(data.endpoint, true) };
+  return {
+    external: data.id,
+    endpoint: providerAddress(data.endpoint, "upload"),
+  };
 }
 async function recover(row: Attempt) {
   const query = new URLSearchParams({
@@ -72,7 +61,7 @@ async function recover(row: Attempt) {
     : null;
 }
 export async function transferExpired(endpoint: string) {
-  const reply = await fetch(address(endpoint, true), {
+  const reply = await fetch(providerAddress(endpoint, "upload"), {
     method: "HEAD",
     headers: { "Tus-Resumable": "1.0.0" },
     redirect: "error",
@@ -102,14 +91,29 @@ export async function inspect(row: Attempt) {
     (!row.external && data.title !== uploadLabel(row))
   )
     throw new Error("recording_mismatch");
-  const embed = data.embed_link ? address(data.embed_link, false) : null;
-  const state =
-    data.status === "done" && embed
-      ? "ready"
-      : ["uploading", "pending", "suspended"].includes(data.status)
-        ? "uploading"
-        : ["pre-processing", "processing", "done"].includes(data.status)
-          ? "processing"
-          : "failed";
+  const embed = data.embed_link
+    ? providerAddress(data.embed_link, "embed")
+    : null;
+  let state: "ready" | "uploading" | "processing" | "failed";
+  switch (data.status) {
+    case "done":
+      state = embed ? "ready" : "processing";
+      break;
+    case "pending":
+    case "uploading":
+    case "suspended":
+      state = "uploading";
+      break;
+    case "pre-processing":
+    case "processing":
+      state = "processing";
+      break;
+    case "error":
+    case "aborted":
+      state = "failed";
+      break;
+    default:
+      throw new Error("unknown_provider_status");
+  }
   return { external: id, state, embed } as const;
 }

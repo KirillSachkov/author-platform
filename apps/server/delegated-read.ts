@@ -1,3 +1,4 @@
+import { parseCommandReply } from "../../packages/contracts/command-reply.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { z } from "zod";
 import {
@@ -42,14 +43,18 @@ try {
       ),
     },
   );
-  if (message)
+  if (message) {
+    const view: unknown = await reply.json();
     console.log(
-      JSON.stringify({
-        status: reply.status,
-        view: z.record(z.string(), z.unknown()).parse(await reply.json()),
-      }),
+      JSON.stringify(
+        parseCommandReply(
+          programme ? "programme" : "material",
+          message.command,
+          { status: reply.status, view },
+        ),
+      ),
     );
-  else if (reply.status === 401 || reply.status === 403)
+  } else if (reply.status === 401 || reply.status === 403)
     console.log(JSON.stringify({ status: reply.status }));
   else {
     if (!reply.ok) throw new Error();

@@ -1,12 +1,6 @@
 import { z } from "zod";
 
-export const videoState = z.enum([
-  "unknown",
-  "uploading",
-  "processing",
-  "ready",
-  "failed",
-  "rejected",
-]);
+import { videoStates } from "./video-result.js";
+export const videoState = z.enum(videoStates);
 export type VideoState = z.infer<typeof videoState>;
 export const webhookPath = "/integrations/kinescope/v1/webhook";

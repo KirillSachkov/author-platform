@@ -31,6 +31,8 @@ const scripts = new Map(
     "/materials.js": "./materials-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
+    "/packages/contracts/video-result.js":
+      "../../packages/contracts/video-result.js",
     "/packages/contracts/contact-result.js":
       "../../packages/contracts/contact-result.js",
   }).map(([route, file]) => [

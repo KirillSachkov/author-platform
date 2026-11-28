@@ -10,6 +10,7 @@ import {
   materialPath,
   type MaterialCommand,
   type Usage,
+  type BlockBody,
   type Draft,
 } from "../../../../packages/contracts/materials.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -198,25 +199,13 @@ export async function handleMaterials(
   const key = z.uuid().safeParse(parts[2]);
   if (!material || !key.success) return missing();
   const row = await getDraft(material);
-  const references = row?.blocks
-    .flatMap((block) => [block.body, ...block.alternatives])
-    .filter(
-      (body) =>
-        (body.kind === "image" || body.kind === "file") &&
-        body.assetId === key.data,
-    );
-  if (!references?.length) return missing();
-  const inline = references.some((body) => body.kind === "image");
-  const bytes = await readObject(material, key.data);
-  return new Response(new Uint8Array(bytes), {
-    headers: {
-      "content-type":
-        (inline && imageType(bytes)) || "application/octet-stream",
-      "content-disposition": inline ? "inline" : "attachment",
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  return row
+    ? serveAsset(
+        material,
+        key.data,
+        row.blocks.flatMap((block) => [block.body, ...block.alternatives]),
+      )
+    : missing();
 }
 import {
   publishLessons as publishSelected,
@@ -235,14 +224,21 @@ export function publishedMaterial(id: string, canReadClosed: boolean) {
   return readPublication(id, canReadClosed);
 }
 export async function publicationAsset(row: Draft, key: string) {
-  const block = row.blocks.find(
-    (b) =>
-      (b.body.kind === "file" || b.body.kind === "image") &&
-      b.body.assetId === key,
+  return serveAsset(
+    row.id,
+    key,
+    row.blocks.map((block) => block.body),
   );
-  if (!block) return missing();
-  const bytes = await readObject(row.id, key);
-  const mime = block.body.kind === "image" && imageType(bytes);
+}
+async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
+  const references = bodies.filter(
+    (body) =>
+      (body.kind === "file" || body.kind === "image") && body.assetId === key,
+  );
+  if (!references.length) return missing();
+  const bytes = await readObject(material, key);
+  const mime =
+    references.some((body) => body.kind === "image") && imageType(bytes);
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": mime || "application/octet-stream",

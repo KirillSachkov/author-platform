@@ -1,3 +1,4 @@
+import { parseCommandReply } from "../../packages/contracts/command-reply.js";
 import type { ProgrammeCommand } from "../../packages/contracts/programmes.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 import { execFile } from "node:child_process";
@@ -80,9 +81,9 @@ export async function draftFromStand(
   command: MaterialCommand | ProgrammeCommand,
   operation: "programme" | "material" = "material",
 ) {
-  return z
-    .object({ status: z.int(), view: z.record(z.string(), z.unknown()) })
-    .parse(
-      await exchange(project, JSON.stringify({ token, command }), operation),
-    );
+  return parseCommandReply(
+    operation,
+    command,
+    await exchange(project, JSON.stringify({ token, command }), operation),
+  );
 }
