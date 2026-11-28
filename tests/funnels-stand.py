@@ -11,7 +11,7 @@ path = "funnels"
 expect(401, path, {"action": "list"})
 email, owner = account()
 expect(403, path, {"action": "list"}, owner)
-output("docker", "exec", "-i", bot.removesuffix("-telegram-1") + "-api-1",
+output("docker", "exec", "-i", status["project"] + "-api-1",
        "node", "dist/apps/server/author.js", "grant", data=email + "\n")
 
 def command(action, status=200, **fields):
@@ -55,8 +55,8 @@ assert enter(31001, "demo_old", outcome="unknown")["document"] == "Первая 
 assert tick()["kind"] == "idle"
 receipt = 3500001
 assert enter(31001, "demo_old", update_id=receipt)["document"] == "Первая версия"
-old_step = tick()
-assert old_step["text"] == "Первая версия"
+old_step = tick("unknown")
+assert old_step["text"] == "Первая версия" and old_step["outcome"] == "unknown"
 update(31001, "/start f_demo_old", update_id=receipt)
 assert tick()["kind"] == "idle"
 assert enter(31001, "demo_old")["document"] == "Первая версия"
@@ -81,6 +81,8 @@ assert enter(31002, "demo_new")["document"] == "Вторая версия"
 choose(31002, tick(), 1)
 update(31002, "/stop")
 assert tick()["text"] == "Рассылка отключена."
+time.sleep(6)
+assert tick()["kind"] == "idle"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
 choose(31003, tick(), 1)
 command("stop", versionId=new)
@@ -106,7 +108,7 @@ assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": 3}
 
 operation = str(uuid4())
-fields = {"operationId": operation, "recipients": ["31001", "31002", "31001", "31999"], "text": "Адресная рассылка"}
+fields = {"operationId": operation, "recipients": ["31001", "31002", "31001", "31004", "31999"], "text": "Адресная рассылка"}
 command("broadcast", **fields)
 command("broadcast", **fields)
 command("broadcast", 409, **(fields | {"text": "Другое сообщение"}))
@@ -117,17 +119,16 @@ with TemporaryDirectory() as directory:
     env = {**os.environ, "XDG_CONFIG_HOME": directory}
     fingerprint = subprocess.check_output(["./author-mcp", "setup", status["project"]], text=True, env=env).strip()
     expect(200, "delegation/connect", {"fingerprint": fingerprint}, owner)
+    def mcp_list():
+        return json.loads(subprocess.check_output(
+            ["node", "dist/tests/mcp-sdk-client.js"], input="funnels\n", text=True, env=env))
     try:
-        def mcp_list():
-            return json.loads(subprocess.check_output(
-                ["node", "dist/tests/mcp-sdk-client.js"], input="funnels\n", text=True, env=env))
         listed = mcp_list()
         assert not listed["isError"]
         assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new}
-        expect(200, "delegation/revoke", {}, owner)
-        assert mcp_list()["isError"]
     finally:
         expect(200, "delegation/revoke", {}, owner)
+    assert mcp_list()["isError"]
 
 output("docker", "exec", "-i", status["project"] + "-api-1",
        "node", "dist/apps/server/author.js", "revoke", data=email + "\n")

@@ -142,33 +142,51 @@ async function refresh() {
   );
 }
 
+function addChoice(
+  container: Element,
+  choice?: { label: string; next: string },
+) {
+  if (container.children.length >= 5) return;
+  const template = required<HTMLTemplateElement>("#choice");
+  const row = required<HTMLFieldSetElement>(
+    "fieldset",
+    template.content.cloneNode(true) as DocumentFragment,
+  );
+  if (choice) {
+    required<HTMLInputElement>('[data-choice="label"]', row).value =
+      choice.label;
+    required<HTMLInputElement>('[data-choice="next"]', row).value = choice.next;
+  }
+  required<HTMLButtonElement>("[data-remove-choice]", row).onclick = () =>
+    row.remove();
+  container.append(row);
+}
+
 function addStep(step?: FunnelDraft["steps"][number]) {
   const template = required<HTMLTemplateElement>("#step");
   const fieldset = required<HTMLFieldSetElement>(
     "fieldset",
     template.content.cloneNode(true) as DocumentFragment,
   );
+  const choices = required("[data-choices]", fieldset);
   if (step) {
-    const values = {
-      ...step,
-      delaySeconds: String(step.delaySeconds),
-      choices: step.choices
-        ?.map(({ label, next }) => label + " | " + next)
-        .join("\n"),
-    };
+    const values = { ...step, delaySeconds: String(step.delaySeconds) };
     for (const name of [
       "id",
       "text",
       "delaySeconds",
       "next",
-      "choices",
+      "offerId",
     ] as const) {
       required<HTMLInputElement | HTMLTextAreaElement>(
         '[data-field="' + name + '"]',
         fieldset,
       ).value = values[name] ?? "";
     }
+    for (const choice of step.choices ?? []) addChoice(choices, choice);
   }
+  required<HTMLButtonElement>("[data-add-choice]", fieldset).onclick = () =>
+    addChoice(choices);
   required<HTMLButtonElement>("[data-remove]", fieldset).onclick = () =>
     fieldset.remove();
   steps.append(fieldset);
@@ -200,31 +218,30 @@ function editDraft(): FunnelDraft {
       content: input(editor, "materialContent").value,
     },
     first: input(editor, "first").value.trim(),
-    steps: Array.from(steps.querySelectorAll("fieldset"), (fieldset) => {
+    steps: Array.from(steps.children, (fieldset) => {
       const value = (field: string) =>
         required<HTMLInputElement | HTMLTextAreaElement>(
           '[data-field="' + field + '"]',
           fieldset,
         ).value.trim();
       const next = value("next");
-      const choices = value("choices")
-        .split("\n")
-        .filter((line) => line.trim())
-        .map((line) => {
-          const [label, target, extra] = line
-            .split("|")
-            .map((part) => part.trim());
-          if (!label || !target || extra !== undefined)
-            throw new Error(
-              "В каждой ветви укажи название кнопки и код шага через |.",
-            );
-          return { label, next: target };
-        });
+      const offerId = value("offerId");
+      const choices = Array.from(
+        required("[data-choices]", fieldset).children,
+        (row) => ({
+          label: required<HTMLInputElement>('[data-choice="label"]', row).value,
+          next: required<HTMLInputElement>(
+            '[data-choice="next"]',
+            row,
+          ).value.trim(),
+        }),
+      );
       return {
         id: value("id"),
         text: value("text"),
         delaySeconds: Number(value("delaySeconds")),
         ...(next ? { next } : {}),
+        ...(offerId ? { offerId } : {}),
         ...(choices.length ? { choices } : {}),
       };
     }),

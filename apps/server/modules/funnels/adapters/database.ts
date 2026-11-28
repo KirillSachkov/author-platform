@@ -14,6 +14,7 @@ type Command = FunnelCommand;
 type DraftRow = { slug: string; revision: number; content: FunnelDraft };
 type Participation = {
   id: string;
+  bot: string;
   contact_id: string;
   version_id: string | null;
   operation_id: string | null;
@@ -64,6 +65,7 @@ async function readDraft(db: Db, slug: string) {
 async function enqueue(
   db: Db,
   job: {
+    bot: string;
     contact: string;
     kind: "material" | "step" | "service" | "broadcast";
     body: Delivery["body"];
@@ -71,12 +73,14 @@ async function enqueue(
     participation?: string;
     operation?: string | null;
     step?: string;
+    entryUpdateId?: number;
+    offerId?: string | undefined;
   },
 ) {
   await db.query(
     `INSERT INTO funnels.delivery
-       (id, contact_id, participation_id, operation_id, step_id, kind, body, due_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp() + $8::integer * interval '1 second')
+       (id, contact_id, participation_id, operation_id, step_id, kind, body, due_at, bot, entry_update_id, offer_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp() + $8::integer * interval '1 second',$9,$10,$11)
      ON CONFLICT (participation_id, step_id) DO NOTHING`,
     [
       randomUUID(),
@@ -87,6 +91,9 @@ async function enqueue(
       job.kind,
       JSON.stringify(job.body),
       job.delay ?? 0,
+      job.bot,
+      job.entryUpdateId,
+      job.offerId,
     ],
   );
 }
@@ -99,11 +106,13 @@ async function enqueueStep(
   const step = participation.content.steps.find(({ id }) => id === stepId);
   if (!step) throw new Error("Published chain has no such step");
   await enqueue(db, {
+    bot: participation.bot,
     contact: participation.contact_id,
     kind: "step",
     participation: participation.id,
     operation: participation.operation_id,
     step: stepId,
+    offerId: participation.operation_id ? undefined : step.offerId,
     delay: participation.operation_id ? 0 : step.delaySeconds,
     body: {
       text: step.text,
@@ -112,10 +121,10 @@ async function enqueueStep(
   });
 }
 
-async function registerContact(db: Db, id: string) {
+async function registerContact(db: Db, bot: string, id: string) {
   await db.query(
-    "INSERT INTO funnels.contact(id) VALUES ($1) ON CONFLICT DO NOTHING",
-    [id],
+    "INSERT INTO funnels.contact(bot,id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+    [bot, id],
   );
 }
 
@@ -123,83 +132,96 @@ function snapshotMaterial({ title, content }: FunnelDraft["material"]) {
   return { text: title, document: content };
 }
 
-async function preferences(db: Db, id: string) {
-  return (
-    await db.query<{ unsubscribed_at: Date | null }>(
-      "SELECT unsubscribed_at FROM funnels.contact WHERE id = $1",
-      [id],
-    )
-  ).rows[0];
-}
-
 async function receiveEntry(
   db: Db,
-  source: string,
-  telegramId: string,
+  bot: string,
+  event: Extract<FunnelEvent, { action: "entry" }>,
   version: Version,
 ) {
+  const contact = (
+    await db.query<{ unsubscribed_at: Date | null }>(
+      `UPDATE funnels.contact SET seen_entry_at = COALESCE(seen_entry_at, clock_timestamp())
+     WHERE bot = $1 AND id = $2 RETURNING unsubscribed_at`,
+      [bot, event.telegramId],
+    )
+  ).rows[0];
   let participation: string | undefined;
-  if (
-    !version.stopped_at &&
-    !(await preferences(db, telegramId))?.unsubscribed_at
-  ) {
+  if (!version.stopped_at && contact && !contact.unsubscribed_at) {
     await db.query(
-      `INSERT INTO funnels.participation (id, contact_id, source_tag, version_id, content)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (contact_id, version_id) DO NOTHING`,
+      `INSERT INTO funnels.participation (id, bot, contact_id, source_tag, version_id, content)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (bot, contact_id, version_id) DO NOTHING`,
       [
         randomUUID(),
-        telegramId,
-        source,
+        bot,
+        event.telegramId,
+        event.source,
         version.id,
         JSON.stringify(version.content),
       ],
     );
     participation = (
       await db.query<{ id: string }>(
-        "SELECT id FROM funnels.participation WHERE contact_id = $1 AND version_id = $2",
-        [telegramId, version.id],
+        "SELECT id FROM funnels.participation WHERE bot = $1 AND contact_id = $2 AND version_id = $3",
+        [bot, event.telegramId, version.id],
       )
     ).rows[0]?.id;
   }
   await enqueue(db, {
-    contact: telegramId,
+    bot,
+    contact: event.telegramId,
     kind: "material",
+    entryUpdateId: event.updateId,
     body: snapshotMaterial(version.content.material),
     ...(participation ? { participation } : {}),
   });
 }
 
-async function choose(
-  db: Db,
-  event: Extract<FunnelEvent, { action: "choose" }>,
-) {
-  const pending = (
-    await db.query<Participation & { step_id: string }>(
-      `SELECT p.*, d.step_id FROM funnels.participation p
-     JOIN funnels.delivery d ON d.participation_id = p.id
-     JOIN funnels.contact c ON c.id = p.contact_id
+async function activeParticipation(db: Db, id: string) {
+  return (
+    await db.query<Participation>(
+      `SELECT p.* FROM funnels.participation p
+     JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
-     WHERE d.id = $1 AND p.contact_id = $2 AND v.stopped_at IS NULL
-       AND (p.awaiting_choice = d.id OR d.state = 'sending')
+     WHERE p.id = $1 AND v.stopped_at IS NULL
        AND (p.operation_id IS NOT NULL OR c.unsubscribed_at IS NULL)`,
-      [event.deliveryId, event.telegramId],
+      [id],
     )
   ).rows[0];
-  const next = pending?.content.steps.find(({ id }) => id === pending.step_id)
-    ?.choices?.[event.choice]?.next;
-  if (!pending || !next) return;
-  await db.query(
-    "UPDATE funnels.delivery SET state = 'delivered', settled_at = clock_timestamp() WHERE id = $1 AND state = 'sending'",
-    [event.deliveryId],
-  );
-  await db.query(
-    "UPDATE funnels.participation SET awaiting_choice = NULL WHERE id = $1",
-    [pending.id],
-  );
-  await enqueueStep(db, pending, next);
 }
 
-export function receiveFunnelEvent(event: FunnelEvent) {
+async function choose(
+  db: Db,
+  bot: string,
+  event: Extract<FunnelEvent, { action: "choose" }>,
+) {
+  const delivery = (
+    await db.query<Delivery>(
+      `SELECT * FROM funnels.delivery
+     WHERE id = $1 AND bot = $2 AND contact_id = $3 AND kind = 'step'
+       AND choice_taken_at IS NULL AND state IN ('sending', 'delivered', 'unknown')`,
+      [event.deliveryId, bot, event.telegramId],
+    )
+  ).rows[0];
+  if (!delivery?.participation_id) return;
+  const participant = await activeParticipation(db, delivery.participation_id);
+  const next = participant?.content.steps.find(
+    ({ id }) => id === delivery.step_id,
+  )?.choices?.[event.choice]?.next;
+  if (!participant || !next) return;
+  // A bound button tap is evidence that Telegram displayed the message.
+  await db.query(
+    `UPDATE funnels.delivery SET state = 'delivered', settled_at = COALESCE(settled_at, clock_timestamp()),
+      choice_taken_at = clock_timestamp() WHERE id = $1`,
+    [delivery.id],
+  );
+  await db.query(
+    "UPDATE funnels.event SET delivery_id = $3 WHERE bot = $1 AND update_id = $2",
+    [bot, event.updateId, delivery.id],
+  );
+  await enqueueStep(db, participant, next);
+}
+
+export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
   return transaction(async (db) => {
     const version =
       event.action === "entry"
@@ -210,11 +232,12 @@ export function receiveFunnelEvent(event: FunnelEvent) {
             )
           ).rows[0]
         : undefined;
-    await registerContact(db, event.telegramId);
+    await registerContact(db, bot, event.telegramId);
     const recorded = await db.query(
-      `INSERT INTO funnels.event(update_id, contact_id, action, source_tag)
-       VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+      `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
       [
+        bot,
         event.updateId,
         event.telegramId,
         event.action,
@@ -224,10 +247,10 @@ export function receiveFunnelEvent(event: FunnelEvent) {
     if (!recorded.rowCount) return;
     switch (event.action) {
       case "entry":
-        if (version)
-          await receiveEntry(db, event.source, event.telegramId, version);
+        if (version) await receiveEntry(db, bot, event, version);
         else
           await enqueue(db, {
+            bot,
             contact: event.telegramId,
             kind: "service",
             body: { text: "Ссылка на материал недоступна." },
@@ -235,29 +258,31 @@ export function receiveFunnelEvent(event: FunnelEvent) {
         return;
       case "unsubscribe":
         await db.query(
-          "UPDATE funnels.contact SET unsubscribed_at = clock_timestamp() WHERE id = $1",
-          [event.telegramId],
+          "UPDATE funnels.contact SET unsubscribed_at = clock_timestamp() WHERE id = $1 AND bot = $2",
+          [event.telegramId, bot],
         );
         await db.query(
           `UPDATE funnels.delivery SET state = 'suppressed', settled_at = clock_timestamp()
-           WHERE contact_id = $1 AND state = 'pending' AND kind IN ('step','broadcast')
+           WHERE contact_id = $1 AND bot = $2 AND state = 'pending' AND kind IN ('step','broadcast')
              AND NOT EXISTS (SELECT 1 FROM funnels.operation o WHERE o.id = operation_id AND o.action = 'test')`,
-          [event.telegramId],
+          [event.telegramId, bot],
         );
         await enqueue(db, {
+          bot,
           contact: event.telegramId,
           kind: "service",
           body: { text: "Рассылка отключена." },
         });
         return;
       case "choose":
-        return choose(db, event);
+        return choose(db, bot, event);
     }
   });
 }
 
 async function commandOperation(
   db: Db,
+  bot: string,
   command: Extract<Command, { action: "test" | "broadcast" }>,
   ownerTelegram: string | undefined,
 ) {
@@ -271,8 +296,8 @@ async function commandOperation(
   );
   const existing = (
     await db.query<{ same: boolean }>(
-      "SELECT request = $2::jsonb AS same FROM funnels.operation WHERE id = $1",
-      [operationId, request],
+      "SELECT request = $2::jsonb AND bot = $3 AS same FROM funnels.operation WHERE id = $1",
+      [operationId, request, bot],
     )
   ).rows[0];
   if (existing)
@@ -288,28 +313,31 @@ async function commandOperation(
       return error(409, "stale_draft");
     if (!validateGraph(draft.content)) return error(422, "invalid_graph");
     await db.query(
-      "INSERT INTO funnels.operation (id, action, request) VALUES ($1,'test',$2)",
-      [operationId, request],
+      "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
+      [operationId, request, bot],
     );
-    await registerContact(db, ownerTelegram);
+    await registerContact(db, bot, ownerTelegram);
     const participant: Participation = {
       id: randomUUID(),
+      bot,
       contact_id: ownerTelegram,
       version_id: null,
       operation_id: operationId,
       content: draft.content,
     };
     await db.query(
-      `INSERT INTO funnels.participation (id, contact_id, operation_id, content)
-       VALUES ($1,$2,$3,$4)`,
+      `INSERT INTO funnels.participation (id, contact_id, operation_id, content, bot)
+       VALUES ($1,$2,$3,$4,$5)`,
       [
         participant.id,
         ownerTelegram,
         operationId,
         JSON.stringify(draft.content),
+        bot,
       ],
     );
     await enqueue(db, {
+      bot,
       contact: ownerTelegram,
       kind: "material",
       operation: operationId,
@@ -318,20 +346,22 @@ async function commandOperation(
     });
   } else {
     await db.query(
-      "INSERT INTO funnels.operation (id, action, request) VALUES ($1,'broadcast',$2)",
-      [operationId, request],
+      "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'broadcast',$2,$3)",
+      [operationId, request, bot],
     );
     await db.query(
-      `INSERT INTO funnels.delivery (id, contact_id, operation_id, kind, body, due_at)
-       SELECT gen_random_uuid(), id, $1, 'broadcast', $2, clock_timestamp()
-       FROM funnels.contact WHERE id = ANY($3::text[]) AND unsubscribed_at IS NULL`,
-      [operationId, JSON.stringify({ text: command.text }), recipients],
+      `INSERT INTO funnels.delivery (id, contact_id, operation_id, kind, body, due_at, bot)
+       SELECT gen_random_uuid(), id, $1, 'broadcast', $2, clock_timestamp(), bot
+       FROM funnels.contact WHERE id = ANY($3::text[]) AND bot = $4
+         AND seen_entry_at IS NOT NULL AND unsubscribed_at IS NULL`,
+      [operationId, JSON.stringify({ text: command.text }), recipients, bot],
     );
   }
   return ok({ operationId });
 }
 
 export function applyFunnelCommand(
+  bot: string,
   command: Command,
   ownerTelegram?: string,
 ): Promise<Result> {
@@ -448,11 +478,11 @@ export function applyFunnelCommand(
       }
       case "test":
       case "broadcast":
-        return commandOperation(db, command, ownerTelegram);
+        return commandOperation(db, bot, command, ownerTelegram);
       case "status": {
         const op = await db.query<{ action: string }>(
-          "SELECT action FROM funnels.operation WHERE id = $1",
-          [command.operationId],
+          "SELECT action FROM funnels.operation WHERE id = $1 AND bot = $2",
+          [command.operationId, bot],
         );
         if (!op.rows[0]) return error(404, "operation_not_found");
         const { rows } = await db.query<{ state: string; count: number }>(
@@ -471,18 +501,22 @@ export function applyFunnelCommand(
   });
 }
 
-export function claimFunnelDelivery(): Promise<FunnelDelivery | null> {
+export function claimFunnelDelivery(
+  bot: string,
+): Promise<FunnelDelivery | null> {
   return transaction(async (db) => {
     await db.query(
       `UPDATE funnels.delivery SET state = 'unknown', settled_at = clock_timestamp()
-       WHERE state = 'sending' AND claimed_at < clock_timestamp() - interval '2 minutes'`,
+       WHERE bot = $1 AND state = 'sending' AND claimed_at < clock_timestamp() - interval '2 minutes'`,
+      [bot],
     );
     const job = (
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
        WHERE id = (SELECT id FROM funnels.delivery
-         WHERE state = 'pending' AND due_at <= clock_timestamp()
+         WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
          ORDER BY due_at, id LIMIT 1) RETURNING *`,
+        [bot],
       )
     ).rows[0];
     return job ? { id: job.id, chat: job.contact_id, ...job.body } : null;
@@ -490,6 +524,7 @@ export function claimFunnelDelivery(): Promise<FunnelDelivery | null> {
 }
 
 export function settleFunnelDelivery(
+  bot: string,
   id: string,
   outcome: "delivered" | "rejected" | "unknown",
 ) {
@@ -497,30 +532,16 @@ export function settleFunnelDelivery(
     const job = (
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = $2, settled_at = clock_timestamp()
-       WHERE id = $1 AND state = 'sending' RETURNING *`,
-        [id, outcome],
+       WHERE id = $1 AND state = 'sending' AND bot = $3 RETURNING *`,
+        [id, outcome, bot],
       )
     ).rows[0];
     if (!job?.participation_id || outcome !== "delivered") return;
-    const participant = (
-      await db.query<Participation>(
-        `SELECT p.* FROM funnels.participation p
-       JOIN funnels.contact c ON c.id = p.contact_id
-       LEFT JOIN funnels.version v ON v.id = p.version_id
-       WHERE p.id = $1 AND v.stopped_at IS NULL
-         AND (p.operation_id IS NOT NULL OR c.unsubscribed_at IS NULL)`,
-        [job.participation_id],
-      )
-    ).rows[0];
+    const participant = await activeParticipation(db, job.participation_id);
     if (!participant) return;
     if (job.kind === "material")
       return enqueueStep(db, participant, participant.content.first);
     const step = participant.content.steps.find(({ id }) => id === job.step_id);
     if (step?.next) await enqueueStep(db, participant, step.next);
-    if (step?.choices)
-      await db.query(
-        "UPDATE funnels.participation SET awaiting_choice = $2 WHERE id = $1",
-        [participant.id, id],
-      );
   });
 }

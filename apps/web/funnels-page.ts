@@ -106,9 +106,15 @@ ${
 <label>Код шага<input data-field="id" required maxlength="32"></label>
 <label>Сообщение<textarea data-field="text" required maxlength="3500"></textarea></label>
 <label>Задержка, секунд<input data-field="delaySeconds" type="number" min="0" max="2592000" value="0" required></label>
+<label>Код предложения<small>Если сообщение напоминает о покупке, укажи UUID предложения.</small><input data-field="offerId" maxlength="36"></label>
 <label>Следующий шаг<input data-field="next" maxlength="32"></label>
-<label>Ветви<small>По одной на строку в формате «название кнопки | код шага».</small><textarea data-field="choices"></textarea></label>
-<button type="button" data-remove>Удалить шаг</button>
+<div data-choices></div>
+<div class="actions"><button type="button" data-add-choice>Добавить ветвь</button><button type="button" data-remove>Удалить шаг</button></div>
+</fieldset></template>
+<template id="choice"><fieldset><legend>Ветвь</legend>
+<label>Подпись кнопки<input data-choice="label" required maxlength="60"></label>
+<label>Код шага после выбора<input data-choice="next" required maxlength="32"></label>
+<button type="button" data-remove-choice>Удалить ветвь</button>
 </fieldset></template>
 <script type="module" src="/funnels.js"></script>`
     : denied

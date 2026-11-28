@@ -20,6 +20,7 @@ const result = z.object({
   result: z.unknown().optional(),
   error_code: z.number().optional(),
 });
+const sentMessage = z.object({ message_id: z.number().int().nonnegative() });
 const incoming = z
   .object({
     update_id: z.number().int(),
@@ -51,6 +52,8 @@ async function run(file: string) {
         return rejected;
       throw new Error("Telegram request unsuccessful");
     }
+    if (method === "sendMessage" || method === "sendDocument")
+      return sentMessage.parse(reply.result);
     return reply.result;
   }
   const me = z

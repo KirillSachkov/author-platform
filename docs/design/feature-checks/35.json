@@ -1,7 +1,7 @@
 {
   "issue": 35,
   "title": "Получить лид-магнит и пройти опубликованную цепочку бота",
-  "status": "in-progress",
+  "status": "available",
   "role": "Автор, авторский MCP и гость Telegram",
   "target": {
     "kind": "route",

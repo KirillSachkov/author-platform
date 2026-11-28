@@ -20,6 +20,7 @@ const error = (status: number, error: string) =>
 
 export async function handleFunnels(request: Request) {
   const path = new URL(request.url).pathname;
+  const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
   if (request.method !== "POST") return error(404, "not_found");
   if (path === funnelPath) {
     const actor = await authorizeAuthor(request.headers);
@@ -36,7 +37,7 @@ export async function handleFunnels(request: Request) {
       command.data.action === "test"
         ? await confirmedTelegram(actor.accountId)
         : undefined;
-    const { status, view } = await applyFunnelCommand(command.data, owner);
+    const { status, view } = await applyFunnelCommand(bot, command.data, owner);
     if (status === 200 && command.data.action === "entry") {
       const name = process.env.TELEGRAM_BOT_USERNAME;
       const url = new URL(
@@ -57,15 +58,15 @@ export async function handleFunnels(request: Request) {
     case funnelBotPath + "event": {
       const event = funnelEvent.safeParse(await readJson(request));
       if (!event.success) return error(400, "invalid_update");
-      await receiveFunnelEvent(event.data);
+      await receiveFunnelEvent(bot, event.data);
       return Response.json({ ok: true });
     }
     case funnelBotPath + "claim":
-      return Response.json(await claimFunnelDelivery());
+      return Response.json(await claimFunnelDelivery(bot));
     case funnelBotPath + "ack": {
       const ack = funnelAck.safeParse(await readJson(request));
       if (!ack.success) return error(400, "invalid_acknowledgement");
-      await settleFunnelDelivery(ack.data.id, ack.data.outcome);
+      await settleFunnelDelivery(bot, ack.data.id, ack.data.outcome);
       return Response.json({ ok: true });
     }
     default:
