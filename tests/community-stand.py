@@ -31,8 +31,8 @@ assert len(expect(200,"community/club",session=buyer)[1]["rows"])==1
 expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 invite_path=path+"/"+targets[1]["id"]
 def invite():return expect(200,invite_path,{},buyer)[1]["url"]
-def submit(url,person,update):
-    event=dict(event=dict(chat=dict(id=int(group)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
+def submit(url,person,update,chat=group):
+    event=dict(event=dict(chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
     event["event"]["from"]=event["event"].pop("from_")
     script="""const r=await fetch(new URL('/internal/community/join',process.env.API_URL),{method:'POST',headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},body:process.argv[1]});if(!r.ok)throw new Error('request rejected');console.log(await r.text());"""
     return json.loads(output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(event)))["handled"]
@@ -98,3 +98,63 @@ assert rows()==["member"]
 expect(403,invite_path,{},buyer)
 expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 print("PASS",revision,"PostgreSQL controlled: independent chats, identity, membership, forwarded/expired/reissued invite, pending and duplicate, leave, restrictions, loss of bot rights, outage, union and final expiry")
+
+# A support-approved full refund is applied independently to each Telegram target.
+# The same buyer has another paid grant for the channel and the course.
+from support_bank_fixture import setup as setup_bank, notify as bank_notice, attempt as bank_attempt, order_row
+setup_bank()
+support_email, support_owner = account()
+api_container = status["project"] + "-api-1"
+role = ["docker", "exec", "-i", api_container, "node", "dist/apps/server/author.js"]
+output(*role, "grant", data=support_email)
+try:
+    course_part = dict(kind="course", id=cid, title="Упражнения", days=None)
+    channel_part = dict(kind="community", id=targets[0]["id"], title="Новости", days=None)
+    group_part = dict(kind="community", id=targets[1]["id"], title="Практикум", days=None)
+
+    def paid_bundle(parts, amount):
+        offer = expect(200, "commerce/offers", dict(title="Участие в курсе", amount=amount, parts=parts), support_owner)[1]
+        oid = str(uuid4())
+        expect(200, "commerce/orders", dict(id=oid, offer=offer["id"]), buyer)
+        payment = bank_attempt(buyer, oid, amount, "test")
+        assert bank_notice(payment) == (200, "OK")
+        wait(lambda: order_row(buyer, oid)["issued"])
+        return payment
+
+    def full_refund(payment):
+        result = expect(200, "support", dict(action="refund", connection="test",
+                        external_id=payment["reference"]), support_owner)[1]
+        assert result["status"] == "confirmed"
+
+    # Remove the previous payment's active channel right via the support operation itself.
+    old = expect(200, "support", dict(action="read", id=order), support_owner)[1]["payments"][0]
+    full_refund({"reference": old["externalId"]})
+    both = paid_bundle([course_part, channel_part, group_part], 37311)
+    channel_only = paid_bundle([course_part, channel_part], 37312)
+    state = read()
+    state["members"][group + ":" + str(user)] = "left"
+    state["members"][channel + ":" + str(user)] = "left"
+    state["events"] = []
+    save(state)
+    assert rows() == ["outside", "outside"]
+    group_invite = invite()
+    channel_path = path + "/" + targets[0]["id"]
+    def join_channel(link, update_id):
+        return submit(link, user, update_id, chat=channel)
+
+    full_refund(both)
+    assert rows() == ["outside"]
+    expect(403, invite_path, {}, buyer)
+    assert submit(group_invite, user, next(updates))
+    wait(lambda: ["declineChatJoinRequest", group, str(user)] in read()["events"])
+    channel_invite = expect(200, channel_path, {}, buyer)[1]["url"]
+    assert join_channel(channel_invite, next(updates))
+    wait(lambda: ["approveChatJoinRequest", channel, str(user)] in read()["events"])
+    expect(200, "courses/"+cid+"/lessons/"+mid, session=buyer)
+    full_refund(channel_only)
+    assert not rows()
+    expect(403, channel_path, {}, buyer)
+    expect(403, "courses/"+cid+"/lessons/"+mid, session=buyer)
+finally:
+    output(*role, "revoke", data=support_email)
+print("PASS", revision, "support refund: revoked group admission declined; independent channel admission approved; last grant revoked")
