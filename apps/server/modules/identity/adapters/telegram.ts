@@ -23,6 +23,7 @@ interface Attempt {
   state: "pending" | "approved" | "cancelled" | "conflict" | "consumed";
   telegram_id: string | null;
   expired: boolean;
+  contact_version: number;
 }
 const connection = new Kysely<unknown>({
   dialect: new PostgresDialect({ pool: database }),
@@ -55,8 +56,10 @@ export async function beginTelegram(
     "DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'",
   );
   await db.query(
-    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash)
-    VALUES($1,$2,COALESCE($3,(SELECT id FROM identity."user" WHERE email=$7 AND "emailVerified")),$4,$5,$6)`,
+    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version)
+     SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0)
+     FROM (VALUES (1)) AS request(n) LEFT JOIN identity."user" u
+     ON u."emailVerified" AND (u.id=$3 OR ($3 IS NULL AND u.email=$7))`,
     [
       attemptId,
       purpose,
@@ -198,6 +201,19 @@ export async function browserTelegram(
       (row.purpose === "link" && row.account_id !== accountId)
     )
       return Response.json({ error: "invalid_attempt" }, { status: 403 });
+    // Personal changes and ordinary link/login completions lock the account
+    // before touching its link. No operation locks another operation's attempt.
+    if (
+      row.account_id &&
+      (row.state === "pending" || row.state === "approved")
+    ) {
+      const account = await query(
+        db,
+        'SELECT 1 FROM identity."user" WHERE id=$1 AND contact_version=$2 FOR SHARE',
+        [row.account_id, row.contact_version],
+      );
+      if (!account.rows.length) row.state = "cancelled";
+    }
     const state =
       row.expired && ["pending", "approved"].includes(row.state)
         ? "expired"

@@ -180,7 +180,20 @@ try:
     telegram_login(new_email,user,False)
     telegram_login(new_email,user+2,True)
     unlink = change("unlink")
-    step("current",unlink,otp(new_email,"Отвязка Telegram"))
+    login, token = begin("login", email=new_email)
+    start(user+2,token)
+    decide(user+2,login)
+    stale_link, token = begin("link",session)
+    start(user+2,token)
+    decide(user+2,stale_link)
+    unlink_code = otp(new_email,"Отвязка Telegram")
+    with ThreadPoolExecutor(2) as pool:
+        sign_in = pool.submit(api,prefix+"complete",login)
+        removal = pool.submit(api,route+"current",{"id":unlink["id"],"code":unlink_code},session)
+        assert removal.result()[0] == 200
+        concurrent_login = sign_in.result()[0]
+        assert concurrent_login in [200,409]
+    expect(409,prefix+"complete",stale_link,session)
     step("current",unlink,expected=409)
     assert expect(200,prefix+"link",session=session)[1]["telegramId"] is None
     telegram_login(new_email,user+2,False)
@@ -196,4 +209,4 @@ print(json.dumps({"revision":revision,"database":"PostgreSQL","provider":"contro
     "foreignSession":403,"concurrentConfirmation":[200,409],"bothStagesExpire":True,
     "emailConflict":"preserved","telegramConflict":"preserved","oldEmailNotification":"delivered",
     "oldContactAccess":False,"sameAccountAndRole":True,"syntheticReferenceRows":4,
-    "reconciliationJobs":2,"externalMembership":"not exercised"}))
+    "concurrentLoginDuringUnlink":concurrent_login,"staleRelink":409,"reconciliationJobs":2,"externalMembership":"not exercised"}))

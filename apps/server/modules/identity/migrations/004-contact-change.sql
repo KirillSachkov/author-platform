@@ -33,3 +33,4 @@ CREATE TABLE identity.contact_notification (
 );
 ALTER TABLE identity."user" ADD COLUMN contact_version integer NOT NULL DEFAULT 0;
 ALTER TABLE identity.contact_change ADD COLUMN initial_version integer NOT NULL;
+ALTER TABLE identity.telegram_attempt ADD COLUMN contact_version integer NOT NULL DEFAULT 0;

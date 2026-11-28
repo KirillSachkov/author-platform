@@ -226,10 +226,6 @@ async function finish(
     [row.account_id],
   );
   await db.query(
-    "UPDATE identity.telegram_attempt SET state='cancelled' WHERE account_id=$1 AND bot=$2 AND purpose IN ('link','login') AND state IN ('pending','approved')",
-    [row.account_id, row.bot],
-  );
-  await db.query(
     "UPDATE identity.contact_change SET stage='done',otp_hash=NULL WHERE id=$1",
     [row.id],
   );
