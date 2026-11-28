@@ -12,6 +12,7 @@ export const blockBody = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("diagram"), text }),
   z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
+  z.strictObject({ kind: z.literal("file"), text, assetId: id }),
   z.strictObject({ kind: z.literal("image"), text, assetId: id }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
@@ -34,7 +35,12 @@ export const materialCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("upload"),
     materialId: id,
-    mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    mime: z.enum([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "application/octet-stream",
+    ]),
     data: z.base64().min(4).max(2800000),
   }),
 ]);

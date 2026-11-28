@@ -45,16 +45,18 @@ async function save(form: HTMLFormElement) {
     case "reference":
       body = { kind, text, target: field("target") };
       break;
+    case "file":
     case "image": {
       let assetId = form.dataset.asset ?? "";
-      const file = data.get("file");
+      const file = data.get(kind === "image" ? "file" : "attachment");
       if (file instanceof File && file.size) {
-        if (file.size > 2100000) throw new Error("Выбери изображение до 2 МБ.");
-        const mime = file.type;
+        if (file.size > 2100000) throw new Error("Выбери файл до 2 МБ.");
+        const mime = kind === "file" ? "application/octet-stream" : file.type;
         if (
           mime !== "image/png" &&
           mime !== "image/jpeg" &&
-          mime !== "image/webp"
+          mime !== "image/webp" &&
+          mime !== "application/octet-stream"
         )
           throw new Error("Выбери PNG, JPEG или WebP.");
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -65,10 +67,10 @@ async function save(form: HTMLFormElement) {
           data: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")),
         });
         if (typeof result.assetId !== "string")
-          throw new Error("Не удалось загрузить изображение.");
+          throw new Error("Не удалось загрузить файл.");
         assetId = result.assetId;
       }
-      if (!assetId) throw new Error("Выбери файл изображения.");
+      if (!assetId) throw new Error("Выбери файл.");
       body = { kind, text, assetId };
       break;
     }

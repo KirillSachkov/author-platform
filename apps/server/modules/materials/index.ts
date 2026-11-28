@@ -85,12 +85,24 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (command.action === "upload") {
     if (!(await getDraft(materialId))) return missing();
     const data = Buffer.from(command.data, "base64");
-    if (imageType(data) !== command.mime) return error(400, "invalid_image");
+    if (
+      command.mime !== "application/octet-stream" &&
+      imageType(data) !== command.mime
+    )
+      return error(400, "invalid_image");
     return Response.json({ assetId: await storeObject(materialId, data) });
   }
   const body = command.body;
-  if (body.kind === "image" && !(await objectExists(materialId, body.assetId)))
+  if (
+    (body.kind === "image" || body.kind === "file") &&
+    !(await objectExists(materialId, body.assetId))
+  )
     return missing();
+  if (
+    body.kind === "image" &&
+    !imageType(await readObject(materialId, body.assetId))
+  )
+    return error(400, "invalid_image");
   if (body.kind === "reference" && !(await getDraft(body.target)))
     return missing();
   const { row, status } = await changeDraft(materialId, (draft) => {
@@ -152,18 +164,21 @@ export async function handleMaterials(
   const key = z.uuid().safeParse(parts[2]);
   if (!material || !key.success) return missing();
   const row = await getDraft(material);
-  if (
-    !row?.blocks.some((b) =>
-      [b.body, ...b.alternatives].some(
-        (body) => body.kind === "image" && body.assetId === key.data,
-      ),
-    )
-  )
-    return missing();
+  const references = row?.blocks
+    .flatMap((block) => [block.body, ...block.alternatives])
+    .filter(
+      (body) =>
+        (body.kind === "image" || body.kind === "file") &&
+        body.assetId === key.data,
+    );
+  if (!references?.length) return missing();
+  const inline = references.some((body) => body.kind === "image");
   const bytes = await readObject(material, key.data);
   return new Response(new Uint8Array(bytes), {
     headers: {
-      "content-type": imageType(bytes) ?? "application/octet-stream",
+      "content-type":
+        (inline && imageType(bytes)) || "application/octet-stream",
+      "content-disposition": inline ? "inline" : "attachment",
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     },

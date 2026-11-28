@@ -84,7 +84,17 @@ async def check(directory, author, buyer):
                 assert label in html, label
             command("edit", blockId=attached["id"], version=1, body=text)
             assert direct(path, author)[0] == 404
-            assert sql("SELECT jsonb_array_length(blocks) FROM materials_drafts WHERE id=:'mid';",mid=mid) == "4"
+            raw = b"Synthetic worksheet"
+            file_key = (await tool("upload", materialId=mid, mime="application/octet-stream",
+                                   data=base64.b64encode(raw).decode()))["assetId"]
+            download = path.replace(asset, file_key)
+            command("append", body={"kind":"file","text":"worksheet.txt","assetId":file_key})
+            assert direct(download, author) == (200, raw)
+            for who, code in [(None,401),(buyer,403)]:
+                assert direct(download, who)[0] == code
+            with urlopen(Request(web+download,headers={"Cookie":author}),timeout=5) as response:
+                assert response.headers["Content-Disposition"] == "attachment"
+            assert sql("SELECT jsonb_array_length(blocks) FROM materials_drafts WHERE id=:'mid';",mid=mid) == "5"
             expect(200, "delegation/revoke", {}, author)
             denied = await client.call_tool("material_draft", {"command":{"action":"read","materialId":mid}})
             assert denied.isError

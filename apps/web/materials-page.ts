@@ -48,6 +48,8 @@ function view(body: BlockBody, material: string) {
           : `<p style="white-space:pre-line">${text}</p>`;
     case "diagram":
       return `<pre>${text}</pre>`;
+    case "file":
+      return `<a download="${text}" href="${materialPath}/${material}/assets/${body.assetId}">${text}</a>`;
     case "image":
       return `<figure><img src="${materialPath}/${material}/assets/${body.assetId}" alt="${text}"><figcaption>${text}</figcaption></figure>`;
     case "interactive":
@@ -59,6 +61,7 @@ function view(body: BlockBody, material: string) {
 const kinds = {
   text: "Текст",
   diagram: "Текстовая диаграмма",
+  file: "Файл для скачивания",
   image: "Изображение или графика",
   interactive: "Вопрос с ответом",
   reference: "Ссылка на материал",
@@ -72,7 +75,7 @@ function editor(material: string, b?: Draft["blocks"][number]) {
           `<option value="${k}" ${k === current ? "selected" : ""}>${v}</option>`,
       )
       .join("");
-  return `<details><summary>${b ? "Редактировать блок" : "Добавить блок"}</summary><form data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" ? body.assetId : ""}"><label>Тип блока <select name="kind">${options(kinds, body?.kind ?? "text")}</select></label><label>Текст или подпись<textarea name="text" required maxlength="16000">${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата" }, body?.kind === "text" ? body.style : "paragraph")}</select></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
+  return `<details><summary>${b ? "Редактировать блок" : "Добавить блок"}</summary><form data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}"><label>Тип блока <select name="kind">${options(kinds, body?.kind ?? "text")}</select></label><label>Текст или подпись<textarea name="text" required maxlength="16000">${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата" }, body?.kind === "text" ? body.style : "paragraph")}</select></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="file">Вложение до 2 МБ <input type="file" name="attachment"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
 }
 export async function serveMaterials(
   req: IncomingMessage,
@@ -110,6 +113,8 @@ export async function serveMaterials(
       ...(body === undefined ? {} : { body }),
       redirect: "error",
     });
+    const disposition = reply.headers.get("content-disposition");
+    if (disposition) res.setHeader("Content-Disposition", disposition);
     res
       .writeHead(reply.status, {
         "Content-Type": reply.headers.get("content-type") ?? "application/json",

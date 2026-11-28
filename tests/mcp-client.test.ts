@@ -20,6 +20,23 @@ await test("a fresh compatible client discovers the tool but has no author conne
       (await client.listTools()).tools.map((tool) => tool.name),
       ["author_context", "material_draft"],
     );
+    const attachment = await client.callTool({
+      name: "material_draft",
+      arguments: {
+        command: {
+          action: "append",
+          materialId: "dc05de8a-cc35-41ff-a447-96abcaaef8d9",
+          body: {
+            kind: "file",
+            text: "Рабочая тетрадь",
+            assetId: "54503022-1dd4-45c1-ab1e-7bab223360c1",
+          },
+        },
+      },
+    });
+    assert.deepEqual(attachment.content, [
+      { type: "text", text: "Проверь подключение и доступность стенда." },
+    ]);
     const reply = await client.callTool({
       name: "author_context",
       arguments: {},
