@@ -91,10 +91,17 @@ def confirm_late(a):
     wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=a)=="paid")
 
 try:
-    for amount in (41001,41002,41003,41004,41005,41006):
+    for amount in (41001,41002,41003,41004,41005,41006,41007,41008):
         buyer, a, ref, order = parent(amount)
         with urlopen(Request(web+"/club",headers={"Cookie":buyer})) as r: assert "Отключить автопродление" in r.read().decode()
         expect(404,"commerce/subscription/cancel",dict(id=a),author)
+        if amount==41008:
+            _,settle=prepay(buyer);settle("paid")
+            due(a)
+            time.sleep(3)
+            assert call("subscription",buyer)["state"]=="prepaid" and not child(a)
+            checks["prepaid_before_dispatch"]=True
+            continue
         due(a)
         if amount==41001:
             script="const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await Promise.all([processPurchases(),processPurchases()]);"
@@ -118,6 +125,8 @@ try:
             assert not expect(200,"courses/club",session=buyer)[1]["expires"]
             new,settle=prepay(buyer);settle("paid")
             assert sql("SELECT r.expires_at=p.paid_at+interval '6 months' FROM access_purchase_rights r JOIN commerce_purchases p ON p.order_id=r.purchase_id WHERE p.order_id=:'o' AND r.kind='club'",o=new)=="t"
+            sql("UPDATE commerce_club_reminders SET expires_at=now()+interval '1 day' WHERE order_id=:'o'",o=new)
+            wait(lambda:sql("SELECT sent FROM commerce_club_reminders WHERE order_id=:'o'",o=new)=="t")
             checks["definitive_decline_and_manual_return"]=True
         elif amount in (41004,41006):
             if amount==41004:
@@ -128,6 +137,8 @@ try:
                 assert call("subscription",buyer)==before
                 _,settle=prepay(buyer);settle("paid")
                 assert call("subscription",buyer)["state"]=="prepaid"
+            if amount==41004:
+                output("docker","restart",status["project"]+"-worker-1")
             confirm_late(renewal)
             assert call("subscription",buyer)["state"]==("cancelled" if amount==41004 else "prepaid")
             checks["late_after_"+str(amount)]=True
@@ -141,6 +152,20 @@ try:
             with ThreadPoolExecutor(2) as jobs:
                 list(jobs.map(lambda _:notify(renewal,external,amount,"CONFIRMED"),range(2)))
             assert sql("SELECT count(*) FROM commerce_purchases p JOIN commerce_attempts a ON a.order_id=p.order_id WHERE a.id=:'a'",a=renewal)=="1"
+        if amount==41007:
+            next_order,settle=prepay(buyer);settle("paid")
+            assert sql("""SELECT r.expires_at=c.expires_at+interval '6 months' FROM access_purchase_rights r
+                JOIN commerce_attempts a ON a.id=:'a' JOIN access_purchase_rights c ON c.purchase_id=a.order_id AND c.kind='club'
+                WHERE r.purchase_id=:'o' AND r.kind='club'""",a=renewal,o=next_order)=="t"
+        if amount==41001:
+            notify(a,ref,amount,"REFUNDED")
+            assert call("subscription",buyer)["state"]=="active"
+            expect(200,"support",dict(action="refund",connection="tbank",external_id=ref),author)
+            assert call("subscription",buyer)["state"]=="refunded"
+            assert sql("""SELECT r.expires_at=p.paid_at+interval '1 month' FROM access_purchase_rights r
+                JOIN commerce_purchases p ON p.order_id=r.purchase_id JOIN commerce_attempts a ON a.order_id=p.order_id
+                WHERE a.id=:'a' AND r.kind='club' AND r.revoked_at IS NULL""",a=renewal)=="t"
+            checks["refund_preserved_renewal"]=True
         checks[str(amount)]=dict(parent=log(a)[0]["type"],chargeCount=1)
 finally:
     output(*role,"revoke",data=email)
@@ -150,5 +175,7 @@ actual="На управляемом банке проверены согласи
 report.write_text(json.dumps(dict(revision=revision,result="passed",provider="controlled",scenarios=checks),ensure_ascii=False,indent=2))
 entry=Path(".evidence/feature-checks/41.json")
 entry.parent.mkdir(parents=True,exist_ok=True)
-entry.write_text(json.dumps(dict(evidence=[dict(revision=revision,date=datetime.now(timezone.utc).date().isoformat(),result="passed",provider="controlled",actual=actual,reference=report.name)]),ensure_ascii=False,indent=2))
+history=json.loads(entry.read_text()) if entry.exists() else {"evidence":[]}
+history["evidence"].append(dict(revision=revision,date=datetime.now(timezone.utc).date().isoformat(),result="passed",provider="controlled",actual=actual,reference=report.name))
+entry.write_text(json.dumps(history,ensure_ascii=False,indent=2))
 print("PASS",revision,actual)

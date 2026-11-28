@@ -1,3 +1,4 @@
+import { clubTerm } from "../../access/index.js";
 import { randomUUID } from "node:crypto";
 import { db, transaction, type Attempt } from "./database.js";
 
@@ -132,6 +133,20 @@ export async function mailClub(
   send: (email: string, subject: string, text: string) => Promise<unknown>,
 ) {
   await transaction(async (c) => {
+    const historical = (
+      await c.query<{
+        order_id: string;
+        account_id: string;
+      }>(`SELECT r.order_id,o.account_id FROM commerce_club_reminders r
+      JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at IS NULL AND NOT r.sent LIMIT 1`)
+    ).rows[0];
+    if (historical) {
+      const { expires } = await clubTerm(c, historical.account_id);
+      await c.query(
+        "UPDATE commerce_club_reminders SET expires_at=$2,sent=($2::timestamptz IS NULL) WHERE order_id=$1 AND expires_at IS NULL",
+        [historical.order_id, expires],
+      );
+    }
     const failure = (
       await c.query<{
         parent_attempt: string;
