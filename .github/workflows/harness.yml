@@ -25,6 +25,7 @@ jobs:
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
       - run: python3 tests/stand-recovery.py
+      - run: python3 tests/test-callback-origin.py
       - run: ./stand up
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
@@ -49,3 +50,49 @@ jobs:
       - run: ./stand clean
         if: always()
       - run: ./stand heavy -- python3 tests/stand-lifecycle.py
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Включить хранилище OCI-образов на временном runner
+        run: &configure-containerd |
+          settings=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+      - run: python3 tests/release-contract.py
+      - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/release-bundle/
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/
+          include-hidden-files: true
+
+  receive-release:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Включить хранилище OCI-образов на принимающем runner
+        run: *configure-containerd
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .ci/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .ci/checked
+      - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json

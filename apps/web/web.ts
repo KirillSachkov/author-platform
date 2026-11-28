@@ -1,6 +1,7 @@
 import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { accountPage } from "./account-page.js";
@@ -29,7 +30,7 @@ const scripts = new Map(
     readFileSync(new URL(file, import.meta.url)),
   ]),
 );
-const server = createServer((req, res) => {
+const handleRequest: RequestListener = (req, res) => {
   if (
     verificationEnabled &&
     req.method === "GET" &&
@@ -108,8 +109,18 @@ const server = createServer((req, res) => {
 <main><nav><a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
-});
+};
 
+const server =
+  process.env.STAND_TLS === "1"
+    ? createTlsServer(
+        {
+          cert: readFileSync("/stand-tls/cert.pem"),
+          key: readFileSync("/stand-tls/key.pem"),
+        },
+        handleRequest,
+      )
+    : createServer(handleRequest);
 const port = Number(process.env.PORT ?? 8080);
 server.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {
   const address = server.address();
