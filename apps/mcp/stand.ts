@@ -1,4 +1,8 @@
 import {
+  funnelReply,
+  type FunnelCommand,
+} from "../../packages/contracts/funnels.js";
+import {
   parseCommandReply,
   delegatedRequestTimeout,
 } from "../../packages/contracts/command-reply.js";
@@ -28,7 +32,7 @@ const response = z.discriminatedUnion("status", [
 async function exchange(
   project: string,
   input: string,
-  operation?: "programme" | "material",
+  operation?: "programme" | "material" | "funnel",
   action?: string,
 ) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
@@ -97,5 +101,15 @@ export async function draftFromStand(
       operation,
       command.action,
     ),
+  );
+}
+
+export async function funnelFromStand(
+  project: string,
+  token: string,
+  command: FunnelCommand,
+) {
+  return funnelReply.parse(
+    await exchange(project, JSON.stringify({ token, command }), "funnel"),
   );
 }

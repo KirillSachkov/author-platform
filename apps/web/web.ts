@@ -1,3 +1,4 @@
+import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
   webhookPath,
@@ -28,6 +29,8 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/packages/contracts/funnels.js": "../../browser/funnels.js",
+    "/funnels.js": "./funnels-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -47,6 +50,17 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (isFunnelRoute(req)) {
+    serveFunnels(req, res).catch(() =>
+      res
+        .writeHead(503, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        })
+        .end(JSON.stringify({ error: "unavailable" })),
+    );
+    return;
+  }
   if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
     serveCourses(req, res).catch(() =>
       res.writeHead(503).end("Программы временно недоступны"),

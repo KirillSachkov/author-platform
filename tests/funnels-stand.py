@@ -1,0 +1,136 @@
+"""Exercise marked entries and author commands against an owned controlled stand."""
+import json
+import os
+import subprocess
+import time
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from identity_fixture import account, begin, bot, decide, expect, output, revision, start, status, update
+
+path = "funnels"
+expect(401, path, {"action": "list"})
+email, owner = account()
+expect(403, path, {"action": "list"}, owner)
+output("docker", "exec", "-i", bot.removesuffix("-telegram-1") + "-api-1",
+       "node", "dist/apps/server/author.js", "grant", data=email + "\n")
+
+def command(action, status=200, **fields):
+    return expect(status, path, {"action": action, **fields}, owner)[1]
+
+def tick(outcome="delivered"):
+    return json.loads(output("docker", "exec", bot,
+        "node", "dist/apps/telegram/controlled.js", "tick", outcome))
+
+def draft(title):
+    return {"title": title, "material": {"title": "Синтетическая памятка", "content": title},
+            "first": "start", "steps": [
+        {"id": "start", "text": title, "delaySeconds": 0, "choices": [
+            {"label": "Первый путь", "next": "a"}, {"label": "Второй путь", "next": "b"}]},
+        {"id": "a", "text": "Ветка А", "delaySeconds": 2},
+        {"id": "b", "text": "Ветка Б", "delaySeconds": 6}]}
+
+def publish(source, content, previous):
+    saved = command("save", slug="demo", expectedRevision=previous, draft=content)
+    version = command("publish", slug="demo", expectedRevision=saved["revision"])["versionId"]
+    command("entry", source=source, versionId=version)
+    return saved["revision"], version
+
+first, old = publish("demo_old", draft("Первая версия"), 0)
+second, new = publish("demo_new", draft("Вторая версия"), first)
+command("entry", 409, source="demo_old", versionId=new)
+assert command("preview", slug="demo")["draft"]["title"] == "Вторая версия"
+
+def enter(contact, source, update_id=None, outcome="delivered"):
+    queued = update(contact, "/start f_" + source, update_id=update_id)
+    assert queued["kind"] == "queued"
+    material = tick(outcome)
+    assert material["method"] == "sendDocument" and material["chat"] == str(contact)
+    return material
+
+def choose(contact, delivery, index):
+    update(contact, f"f:{delivery['id']}:{index}", True)
+
+# A failed delivery does not start the chain. A deliberate retry provides the same file.
+assert enter(31001, "demo_old", outcome="unknown")["document"] == "Первая версия"
+assert tick()["kind"] == "idle"
+receipt = 3500001
+assert enter(31001, "demo_old", update_id=receipt)["document"] == "Первая версия"
+old_step = tick()
+assert old_step["text"] == "Первая версия"
+update(31001, "/start f_demo_old", update_id=receipt)
+assert tick()["kind"] == "idle"
+assert enter(31001, "demo_old")["document"] == "Первая версия"
+assert tick()["kind"] == "idle"
+choose(31002, old_step, 0)
+assert tick()["kind"] == "idle"
+choose(31001, old_step, 0)
+choose(31001, old_step, 1)
+assert tick()["kind"] == "idle"
+until = time.monotonic() + 5
+while True:
+    step = tick()
+    if step.get("kind") != "idle":
+        break
+    if time.monotonic() > until:
+        raise AssertionError("Delayed branch did not become due")
+    time.sleep(.15)
+assert step["text"] == "Ветка А"
+assert tick()["kind"] == "idle"
+
+assert enter(31002, "demo_new")["document"] == "Вторая версия"
+choose(31002, tick(), 1)
+update(31002, "/stop")
+assert tick()["text"] == "Рассылка отключена."
+assert enter(31003, "demo_new")["document"] == "Вторая версия"
+choose(31003, tick(), 1)
+command("stop", versionId=new)
+time.sleep(6)
+assert tick()["kind"] == "idle"
+assert enter(31002, "demo_new")["document"] == "Вторая версия"
+assert enter(31003, "demo_new")["document"] == "Вторая версия"
+assert tick()["kind"] == "idle"
+
+proof, token = begin("link", owner)
+start(31004, token)
+decide(31004, proof)
+expect(200, "auth/telegram/complete", proof, owner)
+operation = str(uuid4())
+started = time.monotonic()
+command("test", slug="demo", expectedRevision=second, operationId=operation)
+assert tick()["chat"] == "31004"
+test_step = tick()
+assert test_step["chat"] == "31004"
+choose(31004, test_step, 1)
+assert tick()["text"] == "Ветка Б" and time.monotonic() - started < 6
+assert tick()["kind"] == "idle"
+assert command("status", operationId=operation)["deliveries"] == {"delivered": 3}
+
+operation = str(uuid4())
+fields = {"operationId": operation, "recipients": ["31001", "31002", "31001", "31999"], "text": "Адресная рассылка"}
+command("broadcast", **fields)
+command("broadcast", **fields)
+command("broadcast", 409, **(fields | {"text": "Другое сообщение"}))
+assert tick()["chat"] == "31001"
+assert tick()["kind"] == "idle"
+assert command("status", operationId=operation)["deliveries"] == {"delivered": 1}
+with TemporaryDirectory() as directory:
+    env = {**os.environ, "XDG_CONFIG_HOME": directory}
+    fingerprint = subprocess.check_output(["./author-mcp", "setup", status["project"]], text=True, env=env).strip()
+    expect(200, "delegation/connect", {"fingerprint": fingerprint}, owner)
+    try:
+        def mcp_list():
+            return json.loads(subprocess.check_output(
+                ["node", "dist/tests/mcp-sdk-client.js"], input="funnels\n", text=True, env=env))
+        listed = mcp_list()
+        assert not listed["isError"]
+        assert {v["versionId"] for v in listed["structuredContent"]["versions"]} == {old, new}
+        expect(200, "delegation/revoke", {}, owner)
+        assert mcp_list()["isError"]
+    finally:
+        expect(200, "delegation/revoke", {}, owner)
+
+output("docker", "exec", "-i", status["project"] + "-api-1",
+       "node", "dist/apps/server/author.js", "revoke", data=email + "\n")
+print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
+    "parallelVersions": True, "repeatMaterial": True, "branch": True, "stop": True,
+    "unsubscribe": True, "ownerTest": True, "broadcast": True, "mcpRevocation": True}))

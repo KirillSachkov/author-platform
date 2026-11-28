@@ -217,3 +217,7 @@ export function sessionActive(account: string, session: string) {
 export async function playbackSessionId(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
 }
+
+export function confirmedTelegram(accountId: string) {
+  return linkedTelegram(accountId);
+}

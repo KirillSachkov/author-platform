@@ -1,0 +1,125 @@
+import { z } from "zod";
+
+export const funnelPath = "/api/v1/funnels";
+export const funnelBotPath = "/api/v1/internal/funnels/";
+export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
+const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
+export const contactId = z.string().regex(/^[1-9]\d{0,15}$/);
+const text = z.string().trim().min(1).max(3500);
+const choice = z.strictObject({
+  label: z.string().trim().min(1).max(60),
+  next: stepId,
+});
+const step = z.strictObject({
+  id: stepId,
+  text,
+  delaySeconds: z
+    .number()
+    .int()
+    .min(0)
+    .max(30 * 86400),
+  next: stepId.optional(),
+  choices: z.array(choice).min(2).max(5).optional(),
+});
+export const funnelDraft = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  material: z.strictObject({
+    title: z.string().trim().min(1).max(100),
+    content: z.string().trim().min(1).max(20000),
+  }),
+  first: stepId,
+  steps: z.array(step).min(1).max(30),
+});
+export type FunnelDraft = z.infer<typeof funnelDraft>;
+export const funnelCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("save"),
+    slug: sourceTag,
+    expectedRevision: z.number().int().nonnegative(),
+    draft: funnelDraft,
+  }),
+  z.strictObject({ action: z.literal("preview"), slug: sourceTag }),
+  z.strictObject({
+    action: z.literal("publish"),
+    slug: sourceTag,
+    expectedRevision: z.number().int().positive(),
+  }),
+  z.strictObject({
+    action: z.literal("entry"),
+    source: sourceTag,
+    versionId: z.uuid(),
+  }),
+  z.strictObject({ action: z.literal("stop"), versionId: z.uuid() }),
+  z.strictObject({
+    action: z.literal("test"),
+    slug: sourceTag,
+    expectedRevision: z.number().int().positive(),
+    operationId: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("broadcast"),
+    operationId: z.uuid(),
+    recipients: z.array(contactId).min(1).max(100),
+    text,
+  }),
+  z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),
+]);
+export type FunnelCommand = z.infer<typeof funnelCommand>;
+
+const update = {
+  updateId: z.number().int().nonnegative(),
+  telegramId: contactId,
+};
+export const funnelEvent = z.discriminatedUnion("action", [
+  z.strictObject({ ...update, action: z.literal("entry"), source: sourceTag }),
+  z.strictObject({ ...update, action: z.literal("unsubscribe") }),
+  z.strictObject({
+    ...update,
+    action: z.literal("choose"),
+    deliveryId: z.uuid(),
+    choice: z.number().int().min(0).max(4),
+  }),
+]);
+export type FunnelEvent = z.infer<typeof funnelEvent>;
+
+export const funnelDelivery = z.strictObject({
+  id: z.uuid(),
+  chat: contactId,
+  text: z.string(),
+  document: z.string().optional(),
+  choices: z.array(z.string()).max(5).optional(),
+});
+export type FunnelDelivery = z.infer<typeof funnelDelivery>;
+export const funnelAck = z.strictObject({
+  id: z.uuid(),
+  outcome: z.enum(["delivered", "rejected", "unknown"]),
+});
+export const funnelReply = z.strictObject({
+  status: z.number().int().min(200).max(599),
+  view: z.record(z.string(), z.unknown()),
+});
+
+export const funnelCatalog = z.strictObject({
+  drafts: z.array(
+    z.strictObject({
+      slug: sourceTag,
+      title: z.string(),
+      revision: z.number().int(),
+    }),
+  ),
+  versions: z.array(
+    z.strictObject({
+      versionId: z.uuid(),
+      slug: sourceTag,
+      revision: z.number().int(),
+      stopped: z.boolean(),
+    }),
+  ),
+  sources: z.array(z.strictObject({ source: sourceTag, versionId: z.uuid() })),
+});
+export const funnelPreview = z.strictObject({
+  revision: z.number().int(),
+  draft: funnelDraft,
+  valid: z.boolean(),
+});

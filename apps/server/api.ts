@@ -1,3 +1,5 @@
+import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
+import { handleFunnels } from "./modules/funnels/index.js";
 import {
   handleCourses,
   courseUsages,
@@ -15,6 +17,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const funnels = toNodeHandler(handleFunnels);
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
@@ -24,10 +27,12 @@ const courses = toNodeHandler(handleCourses);
 const delegation = toNodeHandler(handleDelegation);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
+  const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
+    funnel ||
     course ||
     req.url === authorizationPath ||
     req.url === webhookPath ||
@@ -38,17 +43,19 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (req.url === authorizationPath
-      ? authorize
-      : req.url === webhookPath
-        ? webhook
-        : course
-          ? courses
-          : material
-            ? materials
-            : delegated
-              ? delegation
-              : identity)(req, res).catch(() => {
+    (funnel
+      ? funnels
+      : req.url === authorizationPath
+        ? authorize
+        : req.url === webhookPath
+          ? webhook
+          : course
+            ? courses
+            : material
+              ? materials
+              : delegated
+                ? delegation
+                : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));
