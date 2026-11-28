@@ -1,3 +1,4 @@
+import { clubCommunityIds } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
@@ -85,8 +86,18 @@ export async function handleCommerce(req: Request) {
     });
   const account = await resolveAccount(req.headers);
   if (!account) return fail(401);
-  if (route === "orders" && req.method === "GET")
-    return Response.json(await db.orders(account.accountId));
+  if (route === "orders" && req.method === "GET") {
+    const clubs = clubCommunityIds();
+    const orders = await db.orders(account.accountId);
+    return Response.json(
+      orders.map((order) => ({
+        ...order,
+        club:
+          order.issued &&
+          order.parts.some((p) => p.kind === "community" && clubs.has(p.id)),
+      })),
+    );
+  }
   if (route === "payments" && req.method === "GET")
     return account.role === "author"
       ? Response.json(await db.paymentFacts())

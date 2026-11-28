@@ -17,6 +17,13 @@ import {
 } from "./adapters/database.js";
 const settings = () =>
   communitySettings.parse(JSON.parse(process.env.COMMUNITY_SETTINGS ?? "{}"));
+export function clubCommunityIds() {
+  return new Set(
+    settings()
+      .targets.filter((t) => t.scope === "club")
+      .map((t) => t.id),
+  );
+}
 const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
