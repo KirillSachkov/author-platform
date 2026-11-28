@@ -1,5 +1,6 @@
 import { handleCourses, courseUsages } from "./modules/catalogue/index.js";
-import { handleMaterials } from "./modules/materials/index.js";
+import { webhookPath } from "../../packages/contracts/video.js";
+import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
 import { getStandSample } from "./modules/stand/index.js";
 
@@ -7,6 +8,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
   handleMaterials(request, courseUsages),
 );
@@ -19,6 +21,7 @@ createServer((req, res) => {
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
     course ||
+    req.url === webhookPath ||
     material ||
     delegated ||
     /^\/api\/v1\/(?:auth\/|account(?:$|\/contact\/)|author$)/u.test(
@@ -26,13 +29,15 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (course
-      ? courses
-      : material
-        ? materials
-        : delegated
-          ? delegation
-          : identity)(req, res).catch(() => {
+    (req.url === webhookPath
+      ? webhook
+      : course
+        ? courses
+        : material
+          ? materials
+          : delegated
+            ? delegation
+            : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

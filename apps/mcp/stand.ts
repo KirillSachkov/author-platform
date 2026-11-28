@@ -59,7 +59,10 @@ async function exchange(
       "dist/apps/server/delegated-read.js",
       ...(operation ? [operation] : []),
     ],
-    { timeout: 8000, maxBuffer: 32 * 1024 * 1024 },
+    {
+      timeout: operation === "material" ? 25000 : 8000,
+      maxBuffer: 32 * 1024 * 1024,
+    },
   );
   request.child.stdin?.on("error", () => {
     /* exec reports a stopped container */

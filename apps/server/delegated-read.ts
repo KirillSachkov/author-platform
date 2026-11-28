@@ -37,7 +37,9 @@ try {
         Authorization: "Bearer " + token,
       },
       redirect: "error",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(
+        message?.command.action.startsWith("video_") ? 20000 : 5000,
+      ),
     },
   );
   if (message)
