@@ -3,6 +3,7 @@ import {
   constants,
   closeSync,
   fstatSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 
 import { installationId } from "../../packages/contracts/delegation.js";
@@ -21,10 +22,14 @@ function location(create: boolean) {
     throw new Error("absolute configuration directory required");
   if (create) mkdirSync(base, { recursive: true, mode: 0o700 });
   const dir = join(realpathSync(base), "author-platform");
-  const repo = realpathSync(".");
-  const within = relative(repo, dir);
-  if (!(within === ".." || within.startsWith("../")))
-    throw new Error("private directory required");
+  for (
+    let ancestor = dir;
+    ancestor !== dirname(ancestor);
+    ancestor = dirname(ancestor)
+  ) {
+    if (existsSync(join(ancestor, ".git")))
+      throw new Error("private directory required");
+  }
   if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = statSync(dir);
   if (

@@ -28,3 +28,22 @@ await test("one private installation shows only the registration fingerprint", (
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+await test("private setup rejects a configuration directory in another checkout", () => {
+  const directory = mkdtempSync(join(tmpdir(), "mcp-checkout-"));
+  try {
+    execFileSync("git", ["init", "-q", directory]);
+    assert.throws(() =>
+      execFileSync("./author-mcp", ["setup", "ap-0000000000000029"], {
+        env: { ...process.env, XDG_CONFIG_HOME: directory },
+        stdio: "pipe",
+      }),
+    );
+    assert.throws(
+      () => statSync(join(directory, "author-platform", "connection.json")),
+      { code: "ENOENT" },
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
