@@ -19,12 +19,26 @@ export async function reserveDelivery(addressKey: string) {
   await database.query(
     "DELETE FROM identity.mail_window WHERE started_at <= now() - interval '1 minute'",
   );
-  const result = await database.query(
-    `INSERT INTO identity.mail_window (address_key, started_at, sent) VALUES ($1, now(), 1)
-     ON CONFLICT (address_key) DO UPDATE SET sent = mail_window.sent + 1 WHERE mail_window.sent < 3`,
+  const result = await database.query<{ window: string }>(
+    `INSERT INTO identity.mail_window (address_key, started_at, sent, attempts, pending)
+     VALUES ($1, now(), 0, 1, true)
+     ON CONFLICT (address_key) DO UPDATE SET attempts = mail_window.attempts + 1, pending = true
+     WHERE NOT mail_window.pending AND mail_window.sent < 3 AND mail_window.attempts < 6
+     RETURNING started_at::text AS window`,
     [addressKey],
   );
-  return result.rowCount === 1;
+  return result.rows[0]?.window;
+}
+export async function finishDelivery(
+  addressKey: string,
+  window: string,
+  delivered: boolean,
+) {
+  await database.query(
+    `UPDATE identity.mail_window SET pending = false, sent = sent + $3::int
+    WHERE address_key = $1 AND started_at = $2::timestamptz`,
+    [addressKey, window, delivered ? 1 : 0],
+  );
 }
 
 // An operator can repeat a grant to the same verified cabinet. Replacing a

@@ -44,6 +44,8 @@ class StandRecovery(unittest.TestCase):
         docker.write_text("#!/bin/sh\n" + """case "$*" in
           info*) echo fixture ;;
           *'ps --all --format json') echo 'SERVICES' ;;
+          *'config --services') echo 'api postgres telegram web worker migrate' | tr ' ' '\n'
+            if grep -q mailpit compose.yaml; then echo mailpit; fi ;;
           *'port web 8080') echo '127.0.0.1:8080' ;;
           'image inspect '*) exit 1 ;;
           'ps -aq '*|'volume ls '*|'network ls '*|*'down --volumes'|*' down') ;;
@@ -60,6 +62,14 @@ class StandRecovery(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def test_mailpit_required_by_snapshot_must_be_healthy(self):
+        (self.snapshot / "compose.yaml").write_text("services:\n  mailpit:\n    image: mailpit\n")
+        with patch.dict(self.run_stand.__globals__, urlopen=lambda *a, **kw:
+                        io.BytesIO(json.dumps({"revision": self.revision}).encode())):
+            status = self.run_stand("status")
+        self.assertEqual(status["health"], "unavailable")
+        self.assertEqual(status["services"]["mailpit"], "absent")
 
     def test_malformed_http_is_unavailable_with_reason(self):
         for body in (b'{"revision":[]}', b'{"revision":null}', b'[]', b'{'):

@@ -1,19 +1,28 @@
 import { createHash } from "node:crypto";
-import { z } from "zod";
+import {
+  normalizedEmail,
+  requestCode,
+  signIn,
+  signOut,
+  type AccountView,
+} from "../../../../packages/contracts/identity.js";
 
-import { auth, deliverCode } from "./adapters/better-auth.js";
+import { auth, issueAndDeliverCode } from "./adapters/better-auth.js";
 import {
   configureAuthor as changeGrant,
   isAuthor as hasGrant,
   reserveDelivery,
+  finishDelivery,
 } from "./adapters/database.js";
 export function isAuthor(accountId: string) {
   return hasGrant(accountId);
 }
 export function configureAuthor(action: "grant" | "revoke", email: string) {
-  return changeGrant(action, z.email().parse(email.trim().toLowerCase()));
+  return changeGrant(action, normalizedEmail.parse(email));
 }
-export async function resolveAccount(headers: Headers) {
+export async function resolveAccount(
+  headers: Headers,
+): Promise<AccountView | null> {
   if (!headers.get("cookie")) return null;
   const session = await auth().api.getSession({ headers });
   if (!session?.user.emailVerified) return null;
@@ -34,9 +43,6 @@ export async function requireAuthor(headers: Headers) {
   return { ok: true as const, account };
 }
 
-const address = z.strictObject({
-  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
-});
 function error(status: number, error: string) {
   return Response.json({ error }, { status });
 }
@@ -61,27 +67,25 @@ export async function handleIdentity(request: Request): Promise<Response> {
     return error(415, "json_required");
   const body = await readJson(request);
   if (path === "/api/v1/auth/request-code") {
-    const parsed = address.safeParse(body);
+    const parsed = requestCode.safeParse(body);
     if (!parsed.success) return error(400, "invalid_address");
     const { email } = parsed.data;
-    if (
-      !(await reserveDelivery(createHash("sha256").update(email).digest("hex")))
-    )
-      return error(429, "too_many_requests");
-    const otp = await auth().api.createVerificationOTP({
-      body: { email, type: "sign-in" },
-    });
+    const key = createHash("sha256").update(email).digest("hex");
+    const window = await reserveDelivery(key);
+    if (!window) return error(429, "too_many_requests");
+    let delivered = false;
     try {
-      await deliverCode({ email, otp });
+      await issueAndDeliverCode(email);
+      delivered = true;
       return Response.json({ ok: true });
     } catch {
       return error(503, "mail_unavailable");
+    } finally {
+      await finishDelivery(key, window, delivered);
     }
   }
   if (path === "/api/v1/auth/sign-in") {
-    const parsed = address
-      .extend({ code: z.string().regex(/^\d{6}$/) })
-      .safeParse(body);
+    const parsed = signIn.safeParse(body);
     if (!parsed.success) return error(400, "invalid_code");
     const response = await auth().api.signInEmailOTP({
       body: { email: parsed.data.email, otp: parsed.data.code },
@@ -94,8 +98,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
     return cookieResponse(response);
   }
   if (path === "/api/v1/auth/sign-out") {
-    if (!z.strictObject({}).safeParse(body).success)
-      return error(400, "invalid_request");
+    if (!signOut.safeParse(body).success) return error(400, "invalid_request");
     const response = await auth().api.signOut({
       headers: request.headers,
       asResponse: true,

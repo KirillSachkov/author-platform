@@ -18,7 +18,7 @@ page = read("/")
 sample = json.loads(read("/api/v1/stand"))
 assert sample == {"version": 1, "revision": revision, "sample": "Пробный урок"}
 assert revision in page and sample["sample"] in page
-assert set(status["services"]) == {"postgres", "api", "web", "telegram", "worker"}
+assert set(status["services"]) == {"postgres", "api", "web", "telegram", "worker", "mailpit"}
 assert all(item == "healthy" for item in status["services"].values())
 print(json.dumps(sample, ensure_ascii=False))
 

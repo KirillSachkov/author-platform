@@ -93,16 +93,27 @@ expect(401, "account")
 expect(400, "auth/request-code", {"email": "ошибка"})
 assert sql("SELECT count(*) FROM identity.author;") == "0", "Нужен отдельный стенд без назначенного автора"
 second = f"second-{uuid4().hex}@example.test"
+second_code, prior_message = code_for(second)
 prior_mail_config = inbox("chaos")
 try:
     configure_mail({"Recipient": {"ErrorCode": 451, "Probability": 100}})
     _, failure = expect(503, "auth/request-code", {"email": second})
     assert failure == {"error": "mail_unavailable"}
+    failing_email = f"failure-{uuid4().hex}@example.test"
+    for _ in range(6):
+        expect(503, "auth/request-code", {"email": failing_email})
+    expect(429, "auth/request-code", {"email": failing_email})
 finally:
     configure_mail(prior_mail_config)
-second_code, _ = code_for(second)
 headers, _ = expect(200, "auth/sign-in", {"email": second, "code": second_code})
 second_cookie = session_cookie(headers)
+old_code, prior_message = code_for(second, prior_message)
+new_code, _ = code_for(second, prior_message)
+expect(400, "auth/sign-in", {"email": second, "code": old_code})
+wrong_code = str((int(new_code) + 1) % 1000000).zfill(6)
+for _ in range(2):
+    expect(400, "auth/sign-in", {"email": second, "code": wrong_code})
+expect(400, "auth/sign-in", {"email": second, "code": new_code})
 code, message = code_for(email)
 signin = {"email": email, "code": code}
 wrong = str((int(code) + 1) % 1000000).zfill(6)
@@ -157,7 +168,10 @@ code, _ = code_for(email, message)
 assert sql("""UPDATE identity.verification SET "expiresAt" = now() - interval '1 second'
               WHERE identifier = 'sign-in-otp-' || :'email';""") == "UPDATE 1"
 expect(400, "auth/sign-in", {"email": email, "code": code})
-expect(429, "auth/request-code", {"email": email})
+limit_email = f"limit-{uuid4().hex}@example.test"
+for _ in range(3):
+    expect(200, "auth/request-code", {"email": limit_email})
+expect(429, "auth/request-code", {"email": limit_email})
 print(json.dumps({"revision": revision, "provider": "local SMTP (Mailpit)", "database": "PostgreSQL",
                   "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
                   "expiredCodeRejected": True, "revokedSessionRejected": True,
