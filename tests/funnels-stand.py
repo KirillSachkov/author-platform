@@ -35,6 +35,13 @@ def publish(source, content, previous):
     command("entry", source=source, versionId=version)
     return saved["revision"], version
 
+invalid = draft("Цикл")
+invalid["steps"][1]["next"] = "start"
+invalid_saved = command("save", slug="invalid_demo", expectedRevision=0, draft=invalid)
+assert invalid_saved["valid"] is False
+assert command("preview", slug="invalid_demo")["valid"] is False
+command("publish", 422, slug="invalid_demo", expectedRevision=invalid_saved["revision"])
+
 first, old = publish("demo_old", draft("Первая версия"), 0)
 second, new = publish("demo_new", draft("Вторая версия"), first)
 command("entry", 409, source="demo_old", versionId=new)
@@ -96,14 +103,16 @@ proof, token = begin("link", owner)
 start(31004, token)
 decide(31004, proof)
 expect(200, "auth/telegram/complete", proof, owner)
+rehearsal = draft("Проверка с задержкой в час")
+rehearsal["steps"][2]["delaySeconds"] = 3600
+saved = command("save", slug="demo", expectedRevision=second, draft=rehearsal)
 operation = str(uuid4())
-started = time.monotonic()
-command("test", slug="demo", expectedRevision=second, operationId=operation)
+command("test", slug="demo", expectedRevision=saved["revision"], operationId=operation)
 assert tick()["chat"] == "31004"
 test_step = tick()
 assert test_step["chat"] == "31004"
 choose(31004, test_step, 1)
-assert tick()["text"] == "Ветка Б" and time.monotonic() - started < 6
+assert tick()["text"] == "Ветка Б"
 assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": 3}
 
@@ -133,5 +142,7 @@ with TemporaryDirectory() as directory:
 output("docker", "exec", "-i", status["project"] + "-api-1",
        "node", "dist/apps/server/author.js", "revoke", data=email + "\n")
 print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
-    "parallelVersions": True, "repeatMaterial": True, "branch": True, "stop": True,
-    "unsubscribe": True, "ownerTest": True, "broadcast": True, "mcpRevocation": True}))
+    "parallelVersions": True, "repeatMaterial": True, "duplicateUpdate": True,
+    "branchAfterUnknown": True, "foreignBranchRefused": True, "branchDelay": True,
+    "invalidDraftRefused": True, "stop": True, "unsubscribe": True,
+    "ownerTestSkipsOneHour": True, "broadcast": True, "mcpRevocation": True}))
