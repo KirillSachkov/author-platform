@@ -1,12 +1,12 @@
 """Rebuild two purchases and one refund from the event feed on an owned controlled stand."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 from secrets import token_urlsafe
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -94,23 +94,56 @@ def event_time(value):
 
 
 def purchase_sources(events, offer):
-    """Replay confirmed contact bindings and entries up to each purchase."""
-    bindings = {}
+    """Choose the first and last source using the binding at the purchase cursor."""
     entries = {}
+    for event in select(events, "bot.entered"):
+        fact = event["objects"]
+        if fact.get("source"):
+            entries.setdefault(fact["contact"], []).append((event_time(event["occurredAt"]), fact["source"]))
+    for contact_entries in entries.values():
+        contact_entries.sort(key=lambda entry: entry[0])
+
+    bindings = {}
     sources = {}
-    # Stable sorting preserves feed order when two facts have the same timestamp.
-    ordered = sorted(events, key=lambda event: event_time(event["occurredAt"]))
-    for event in ordered:
+    for event in events:
         kind, fact = event["type"], event["objects"]
         if kind in ("account.linked", "account.link_observed"):
             bindings[fact["account"]] = fact["contact"]
         elif kind == "account.unlinked" and bindings.get(fact["account"]) == fact["contact"]:
             del bindings[fact["account"]]
-        elif kind == "bot.entered" and fact.get("source"):
-            entries.setdefault(fact["contact"], []).append(fact["source"])
         elif kind == "purchase.confirmed" and fact["offer"] == offer:
-            sources[fact["order"]] = list(entries.get(bindings.get(fact["account"]), ()))
+            cutoff = event_time(event["occurredAt"])
+            candidates = [source for stamp, source in entries.get(bindings.get(fact["account"]), ())
+                          if stamp <= cutoff]
+            sources[fact["order"]] = [candidates[0], candidates[-1]] if len(candidates) > 1 else candidates
     return sources
+
+
+def verify_attribution_order():
+    def event(second, kind, **objects):
+        return {"occurredAt": f"2026-01-01T00:00:{second:02d}Z", "type": kind, "objects": objects}
+
+    def purchase(order):
+        return event(20, "purchase.confirmed", account="buyer", offer="offer", order=order)
+
+    events = [
+        event(15, "bot.entered", contact="original", source="middle"),
+        purchase("before-link"),
+        event(25, "account.linked", account="buyer", contact="original"),
+        purchase("linked"),
+        event(29, "account.unlinked", account="buyer", contact="original"),
+        purchase("unlinked"),
+        event(30, "account.linked", account="buyer", contact="new"),
+        purchase("relinked"),
+        event(18, "bot.entered", contact="original", source="last"),
+        event(10, "bot.entered", contact="original", source="first"),
+        event(21, "bot.entered", contact="original", source="too-late"),
+        event(11, "bot.entered", contact="new", source="new-source"),
+        event(19, "bot.entered", contact="original"),
+    ]
+    assert purchase_sources(events, "offer") == {
+        "before-link": [], "linked": ["first", "last"], "unlinked": [], "relinked": ["new-source"],
+    }
 
 
 def tick(outcome="delivered"):
@@ -180,6 +213,160 @@ def verify_early_refund(owner, buyer, course, token, after):
     assert all(refund["objects"][key] == charged["objects"][key]
                for key in ("payment", "attempt", "amount", "currency"))
     return {"refunds": 1, "cursor": cursor}
+
+
+def replacement_code(email):
+    def mailbox(path):
+        with urlopen(status["mailboxUrl"] + "/api/v1/" + path, timeout=4) as response:
+            return json.load(response)
+
+    def message():
+        return next((item for item in mailbox("messages")["messages"]
+                     if item["Subject"] == "Замена Telegram"
+                     and any(recipient["Address"] == email for recipient in item["To"])), None)
+
+    item = wait(message)
+    text = mailbox("message/" + item["ID"])["Text"]
+    return re.search(r"\b\d{6}\b", text).group()
+
+
+def verify_membership_replacement(buyer, email, account_id, course, token, after):
+    """Keep both membership observations when a paid account changes its Telegram contact."""
+    previous, replacement = user + 2, user + 3
+    provider = json.loads(output("docker", "exec", bot, "cat", STATE))
+    for person in (previous, replacement):
+        provider["members"][f"{CHAT}:{person}"] = "member"
+    output("docker", "exec", "-i", bot, "sh", "-c",
+           f"cat > {STATE}.tmp && mv {STATE}.tmp {STATE}", data=json.dumps(provider))
+
+    def membership():
+        rows = expect(200, f"community/{course}", session=buyer)[1]["rows"]
+        assert [row["state"] for row in rows if row["id"] == TARGET] == ["member"]
+
+    proof, start_token = begin("link", buyer)
+    start(previous, start_token)
+    decide(previous, proof)
+    expect(200, "auth/telegram/complete", proof, buyer)
+    membership()
+    baseline, _ = history(after=after, bearer=token)
+    initial_link = only(baseline, "account.linked", account=account_id)
+    initial_contact = initial_link["objects"]["contact"]
+    initial_join = only(baseline, "community.joined", account=account_id, community=TARGET)
+    assert initial_join["objects"]["contact"] == initial_contact
+
+    route = "account/contact/"
+    change = expect(200, route + "begin", {"kind": "telegram", "current": "email"}, buyer)[1]
+    proof = expect(200, route + "current", {"id": change["id"], "code": replacement_code(email)}, buyer)[1]
+    start_token = parse_qs(urlsplit(proof["botUrl"]).query)["start"][0]
+    prompt = start(replacement, start_token)
+    assert prompt["purpose"] == "change-next"
+    assert prompt["attemptId"][:8] == proof["confirmationCode"]
+    decide(replacement, prompt)
+    expect(200, route + "next", {"id": change["id"]}, buyer)
+    assert expect(200, "account", session=buyer)[1]["accountId"] == account_id
+    assert str(expect(200, "auth/telegram/link", session=buyer)[1]["telegramId"]) == str(replacement)
+
+    membership()
+    membership()
+    events, _ = history(after=after, bearer=token)
+    unlinked = only(events, "account.unlinked", account=account_id, contact=initial_contact)
+    links = select(events, "account.linked", account=account_id)
+    assert len(links) == 2 and links[0] == initial_link
+    new_contact = links[1]["objects"]["contact"]
+    assert UUID(new_contact) != UUID(initial_contact)
+    joined = select(events, "community.joined", account=account_id, community=TARGET)
+    assert len(joined) == 2 and joined[0] == initial_join
+    assert joined[1]["objects"]["contact"] == new_contact
+    assert joined[0]["id"] != joined[1]["id"]
+    chronology = [initial_link, initial_join, unlinked, links[1], joined[1]]
+    assert chronology == sorted(chronology, key=events.index)
+
+    replay, _ = history(after=after, limit=1, bearer=token)
+    assert select(replay, "community.joined", account=account_id, community=TARGET) == joined
+    return {"confirmedContacts": 2, "membershipEvents": len(joined)}
+
+
+def verify_delayed_entry(owner, buyer, account_id, offer, token):
+    slug = "late-" + uuid4().hex[:10]
+    first_source, late_source = f"{slug}-a", f"{slug}-b"
+    person = int(expect(200, "auth/telegram/link", session=buyer)[1]["telegramId"])
+
+    def command(action, **fields):
+        return expect(200, "funnels", {"action": action, **fields}, owner)[1]
+
+    saved = command("save", slug=slug, expectedRevision=0, draft={
+        "title": "Поздняя доставка входа",
+        "material": {"title": "Памятка", "content": MATERIAL_TEXT},
+        "first": "welcome",
+        "steps": [{"id": "welcome", "text": "Вводный шаг", "delaySeconds": 0}],
+    })
+    version = command("publish", slug=slug, expectedRevision=saved["revision"])["versionId"]
+    for source in (first_source, late_source):
+        command("entry", source=source, versionId=version)
+
+    def marked_entry(source, stamp):
+        update_id = next(updates)
+        queued = update(person, "/start f_" + source, update_id=update_id, date=stamp)
+        assert queued["kind"] == "queued"
+        assert tick().get("document") == MATERIAL_TEXT
+        return str(update_id)
+
+    late_stamp = int(time()) - 2
+    first_update = marked_entry(first_source, late_stamp - 1)
+    assert tick().get("text") == "Вводный шаг"
+    order = str(uuid4())
+    expect(200, "commerce/orders", {"id": order, "offer": offer}, buyer)
+    sale = attempt(buyer, order, AMOUNT, "test")
+    assert notify(sale) == (200, "OK")
+
+    late_update = marked_entry(late_source, late_stamp)
+    plain_update, plain_stamp = next(updates), int(time())
+    plain = update(person, "/start", update_id=plain_update, date=plain_stamp)
+    assert plain["method"] == "sendDocument"
+
+    events, _ = history(bearer=token)
+    purchase = only(events, "purchase.confirmed", account=account_id, order=order)
+    first = only(events, "bot.entered", update=first_update, source=first_source, version=version)
+    late = only(events, "bot.entered", update=late_update, source=late_source, version=version)
+    unmarked = only(events, "bot.entered", update=str(plain_update), contact=late["objects"]["contact"])
+    assert first["objects"]["contact"] == late["objects"]["contact"]
+    assert unmarked["objects"].get("source") is None and unmarked["objects"].get("version") is None
+    for entry, stamp in ((first, late_stamp - 1), (late, late_stamp), (unmarked, plain_stamp)):
+        assert event_time(entry["occurredAt"]) == datetime.fromtimestamp(stamp, timezone.utc)
+    assert events.index(first) < events.index(purchase) < events.index(late)
+    assert event_time(late["occurredAt"]) < event_time(purchase["occurredAt"])
+    late_delivery = only(events, "delivery.delivered", entryUpdate=late_update,
+                         contact=late["objects"]["contact"])
+    assert event_time(late_delivery["occurredAt"]) >= event_time(purchase["occurredAt"])
+    assert purchase_sources(events, offer)[order] == [first_source, late_source]
+    return {"lateMarkedEntry": True, "plainEntry": True}
+
+
+def verify_direct_lesson_targets(owner, buyer, account_id, course, lesson, token):
+    def command(action, **fields):
+        return expect(200, "courses", {"action": action, **fields}, owner)[1]
+
+    second = command("create", title="Программа с общим уроком")["id"]
+    saved = command("save", courseId=second, version=1, entries=[{"id": str(uuid4()), "materialId": lesson}])
+    command("publishProgramme", courseId=second, version=saved["version"])
+
+    def direct_lesson():
+        _, before = history(bearer=token)
+        assert expect(200, f"lessons/{lesson}", session=buyer)[1]["material"]["id"] == lesson
+        visits, _ = history(after=before, bearer=token)
+        return only(visits, "lesson.opened", lesson=lesson, account=account_id)["objects"]
+
+    assert direct_lesson()["targets"] == [{"kind": "course", "id": course}]
+    sale = checkout(owner, buyer, second, AMOUNT + 2)
+    assert notify(sale) == (200, "OK")
+    wait(lambda: order_row(buyer, sale["order"])["issued"])
+
+    ambiguous = direct_lesson()
+    assert "course" not in ambiguous
+    assert sorted(ambiguous["targets"], key=lambda item: item["id"]) == [
+        {"kind": "course", "id": target} for target in sorted((course, second))
+    ]
+    return {"singleCourse": True, "multipleCourses": True}
 
 
 def verify(owner, buyer, other, buyer_email, other_email, token):
@@ -321,6 +508,8 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     expect(403, invite_path, {}, other)
     assert "Ритм" in http(course_page, cookie=buyer)
     assert LESSON_TEXT in http(lesson_page, cookie=buyer)
+    _, visit = expect(200, lesson_page.removeprefix("/") + "/progress", {"visit": True}, buyer)
+    UUID(visit["visitId"])
 
     def membership():
         rows = expect(200, community_path, session=buyer)[1]["rows"]
@@ -473,13 +662,19 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                    invitation, LESSON_TEXT, MATERIAL_TEXT, REMINDER, unknown):
         assert secret not in serialized, "Event feed exposed data outside the public contract"
     early_refund = verify_early_refund(owner, buyer, course, token, tail)
+    replacement = verify_membership_replacement(other, other_email, other_id, course, token,
+                                                early_refund["cursor"])
+    delayed = verify_delayed_entry(owner, other, other_id, offer, token)
+    direct_lesson = verify_direct_lesson_targets(owner, other, other_id, course, lesson, token)
     return {"result": "PASS", "revision": revision, "provider": "controlled",
             "eventCount": len(events), "cursor": tail, "purchases": len(purchases),
             "refunds": 1, "grossKopecks": charged, "netKopecks": charged - refunded,
-            "earlyBankRefund": early_refund}
+            "earlyBankRefund": early_refund, "membershipReplacement": replacement,
+            "telegramEntryTiming": delayed, "directLessonTargets": direct_lesson}
 
 
 def main():
+    verify_attribution_order()
     token = os.environ["CRM_READER_TOKEN"]
     assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
     assert json.loads(http("/api/v1/stand"))["revision"] == revision

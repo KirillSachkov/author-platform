@@ -2,8 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { eventPage } from "../../../../packages/contracts/event-feed.js";
 import { requireAuthor } from "../identity/index.js";
 import { readEvents, recordVisit as appendVisit } from "./adapters/database.js";
-export function recordVisit(type: "programme.opened" | "lesson.opened" | "offer.opened", objects: Record<string,string|null>) {
-  return appendVisit(type,objects);
+export function recordVisit(
+  type: "programme.opened" | "lesson.opened" | "offer.opened",
+  objects: Record<string, string | null | { kind: "course"; id: string }[]>,
+) {
+  return appendVisit(type, objects);
 }
 
 export async function handleEvents(request: Request) {

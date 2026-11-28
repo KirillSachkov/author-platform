@@ -165,9 +165,15 @@ export async function receiveTelegram(
     );
     const claimed = await query(
       db,
-      `INSERT INTO identity.telegram_receipt(bot,update_id,material_contact)
-       VALUES($1,$2,CASE WHEN $3::text IS NOT NULL THEN activity.contact_ref($1,$3) END) ON CONFLICT DO NOTHING`,
-      [botIdentity(), event.updateId, event.action === "material" ? event.telegramId : null],
+      `INSERT INTO identity.telegram_receipt(bot,update_id,material_contact,message_at)
+       VALUES($1,$2,CASE WHEN $3::text IS NOT NULL THEN activity.contact_ref($1,$3) END,
+         to_timestamp($4::double precision)) ON CONFLICT DO NOTHING`,
+      [
+        botIdentity(),
+        event.updateId,
+        event.action === "material" ? event.telegramId : null,
+        event.action === "material" ? (event.messageDate ?? null) : null,
+      ],
     );
     if (!claimed.numAffectedRows) {
       const prior = await query<{ reply: unknown; outcome: string | null }>(

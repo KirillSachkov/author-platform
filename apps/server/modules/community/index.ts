@@ -10,6 +10,7 @@ import { communityRights, purchasedCommunities } from "../access/index.js";
 import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
   observeMembership,
+  beginObservation,
   awaitMembership,
   saveInvitation,
   queueRequest,
@@ -65,34 +66,40 @@ async function receive(request: Request) {
 export async function processCommunityRequest() {
   const request = await nextRequest(bot());
   if (!request) return;
+  const observationId = await beginObservation();
+  if (request.approved) {
+    // Approval already bound this account and recipient. Expiry or a subsequent refund
+    // cannot undo an admission Telegram actually processed.
+    const { state } = await telegram({
+      action: "observe",
+      chat: request.chat,
+      person: request.person,
+    });
+    if (state === "unavailable" || (state === "outside" && request.active))
+      return;
+    if (state === "member")
+      await observeMembership(
+        request.account_id,
+        request.target,
+        bot(),
+        request.person,
+        true,
+        observationId,
+      );
+    await finishRequest(bot(), request.update_id);
+    return;
+  }
   const rights = await communityRights(request.account_id);
   const allowed =
+    request.active &&
     request.person === request.recipient &&
     (await confirmedTelegram(request.account_id)) === request.person &&
     settings().targets.some(
       (t) =>
         t.chat === request.chat && t.id === request.target && rights.has(t.id),
     );
-  if (request.approved) {
-    if (allowed) {
-      const observation = await telegram({
-        action: "observe",
-        chat: request.chat,
-        person: request.person,
-      });
-      if (
-        observation.state === "unavailable" ||
-        (observation.state === "outside" && request.active)
-      )
-        return;
-      if (observation.state === "member")
-        await observeMembership(request.account_id, request.target, true);
-    }
-    await finishRequest(bot(), request.update_id);
-    return;
-  }
   const result = await telegram(
-    allowed && request.active
+    allowed
       ? {
           action: "approve",
           chat: request.chat,
@@ -109,7 +116,14 @@ export async function processCommunityRequest() {
     return;
   }
   if (allowed && result.state === "member")
-    await observeMembership(request.account_id, request.target, true);
+    await observeMembership(
+      request.account_id,
+      request.target,
+      bot(),
+      request.person,
+      true,
+      observationId,
+    );
   if (result.state !== "unavailable")
     await finishRequest(bot(), request.update_id);
 }
@@ -156,9 +170,21 @@ export async function handleCommunity(request: Request) {
       rights.get(id) ?? Infinity,
     );
     if (expires <= Date.now() / 1000) return fail(403);
+    const observationId = await beginObservation();
     const result = await telegram({ action: "invite", chat, person, expires });
-    if (result.state === "member" || result.state === "outside" || result.state === "restricted")
-      await observeMembership(account.accountId,id,result.state === "member");
+    if (
+      result.state === "member" ||
+      result.state === "outside" ||
+      result.state === "restricted"
+    )
+      await observeMembership(
+        account.accountId,
+        id,
+        bot(),
+        person,
+        result.state === "member",
+        observationId,
+      );
     if (!result.invite) return Response.json({ state: result.state });
     await saveInvitation(
       result.invite,
@@ -176,13 +202,21 @@ export async function handleCommunity(request: Request) {
       const row = { id: t.id, title: t.title, kind: t.kind };
       if (!person) return { ...row, state: "preparing" };
       try {
+        const observationId = await beginObservation();
         const { state } = await telegram({
           action: "observe",
           chat: t.chat,
           person,
         });
         if (state === "member" || state === "outside" || state === "restricted")
-          await observeMembership(account.accountId, t.id, state === "member");
+          await observeMembership(
+            account.accountId,
+            t.id,
+            bot(),
+            person,
+            state === "member",
+            observationId,
+          );
         if (state === "member") {
           return {
             ...row,

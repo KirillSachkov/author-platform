@@ -108,13 +108,28 @@ def verify():
 
     # The double loses one response after applying Cancel and another before applying it.
     # Worker reconciliation and idempotent replay both converge on the same full refund.
+    def refund_events(order, after="0"):
+        matches = []
+        while True:
+            page = expect(200, "events?limit=100&after=" + after, session=author)[1]
+            matches.extend(e for e in page["events"] if e["type"] == "refund.confirmed" and e["objects"]["order"] == order)
+            after = page["nextCursor"]
+            if not page["events"]:
+                return matches, after
+
     for amount in (37003, 37004):
         uncertain = purchase(author, buyer, course_id, amount, "tbank")
         assert refund(uncertain)["status"] == "pending"
+        initial, checkpoint = refund_events(uncertain["order"])
+        assert not initial
         expect(200, lesson, session=buyer)
         sql("UPDATE commerce_refunds SET checked_at=now()-interval '1 minute' WHERE connection='tbank' AND external_id=:'ref'",
             ref=uncertain["reference"])
         wait(lambda: order_row(buyer, uncertain["order"])["state"] == "refunded")
+        reconciled, _ = refund_events(uncertain["order"], checkpoint)
+        assert len(reconciled) == 1
+        assert notify(uncertain, "REFUNDED") == (200, "OK")
+        assert refund_events(uncertain["order"], checkpoint)[0] == reconciled
         expect(403, lesson, session=buyer)
 
     print("PASS #37", "early, missing, late and repeated receipts; owner approval; multiple charges and purchases; refund reconciliation")

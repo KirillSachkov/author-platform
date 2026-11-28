@@ -15,15 +15,19 @@ CREATE TRIGGER material_event AFTER INSERT OR UPDATE OF outcome ON identity.tele
  FOR EACH ROW WHEN (NEW.material_contact IS NOT NULL) EXECUTE FUNCTION identity.record_material();
 
 CREATE FUNCTION identity.record_link_change() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE previous_contact uuid; next_contact uuid;
 BEGIN
  IF TG_OP='UPDATE' AND (NEW.bot,NEW.telegram_id,NEW.account_id)=(OLD.bot,OLD.telegram_id,OLD.account_id) THEN RETURN NEW; END IF;
+ -- Resolve both references before locking the shared journal position.
+ IF TG_OP<>'INSERT' THEN previous_contact := activity.contact_ref(OLD.bot,OLD.telegram_id); END IF;
+ IF TG_OP<>'DELETE' THEN next_contact := activity.contact_ref(NEW.bot,NEW.telegram_id); END IF;
  IF TG_OP<>'INSERT' THEN
    PERFORM activity.append('account.unlinked',gen_random_uuid()::text,
-     jsonb_build_object('contact',activity.contact_ref(OLD.bot,OLD.telegram_id),'account',OLD.account_id));
+     jsonb_build_object('contact',previous_contact,'account',OLD.account_id));
  END IF;
  IF TG_OP<>'DELETE' THEN
    PERFORM activity.append('account.linked',gen_random_uuid()::text,
-     jsonb_build_object('contact',activity.contact_ref(NEW.bot,NEW.telegram_id),'account',NEW.account_id));
+     jsonb_build_object('contact',next_contact,'account',NEW.account_id));
  END IF;
  RETURN NULL;
 END $$;

@@ -5,6 +5,7 @@ import {
 import { z } from "zod";
 import {
   telegramEvent,
+  telegramMessageDate,
   type TelegramEvent,
 } from "../../packages/contracts/telegram.js";
 
@@ -23,6 +24,7 @@ const update = z.object({
       chat,
       from: person,
       text: z.string(),
+      date: telegramMessageDate.optional(),
       forward_origin: z.unknown().optional(),
     })
     .optional(),
@@ -49,12 +51,15 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
     message.chat.id === message.from.id
   ) {
     const telegramId = String(message.from.id);
+    const entryTime =
+      message.date === undefined ? {} : { messageDate: message.date };
     if (message.text === "/start")
-      return { updateId, telegramId, action: "material" };
+      return { updateId, telegramId, action: "material", ...entryTime };
     if (message.text === "/stop")
       return { updateId, telegramId, action: "unsubscribe" };
     const source = /^\/start f_([a-z0-9_-]{1,29})$/.exec(message.text)?.[1];
-    if (source) return { updateId, telegramId, action: "entry", source };
+    if (source)
+      return { updateId, telegramId, action: "entry", source, ...entryTime };
     const token = /^\/start ([\w-]{32})$/.exec(message.text)?.[1];
     if (token) return { updateId, telegramId, action: "start", token };
   }

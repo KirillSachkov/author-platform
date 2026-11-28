@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { telegramMessageDate } from "./telegram.js";
 
 export const funnelPath = "/api/v1/funnels";
 export const funnelBotPath = "/api/v1/internal/funnels/";
@@ -84,7 +85,12 @@ const update = {
   telegramId: contactId,
 };
 export const funnelEvent = z.discriminatedUnion("action", [
-  z.strictObject({ ...update, action: z.literal("entry"), source: sourceTag }),
+  z.strictObject({
+    ...update,
+    action: z.literal("entry"),
+    source: sourceTag,
+    messageDate: telegramMessageDate.optional(),
+  }),
   z.strictObject({ ...update, action: z.literal("unsubscribe") }),
   z.strictObject({
     ...update,

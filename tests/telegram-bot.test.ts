@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readUpdate } from "../apps/telegram/update.js";
+import { funnelEvent } from "../packages/contracts/funnels.js";
+import { telegramEvent } from "../packages/contracts/telegram.js";
 const message = {
   chat: { type: "private", id: 123 },
   from: { id: 123, is_bot: false },
@@ -80,4 +82,43 @@ await test("a marked start link preserves its source and cannot be forwarded", (
     readUpdate({ update_id: 47, message: { ...marked, forward_origin: {} } }),
     null,
   );
+});
+
+await test("marked and ordinary entries preserve the Telegram message time", () => {
+  const messageDate = 1735689600;
+  for (const [text, action, contract] of [
+    ["/start", "material", telegramEvent],
+    ["/start f_video_demo", "entry", funnelEvent],
+  ] as const) {
+    const base = { updateId: 48, telegramId: "123", action };
+    const expected =
+      action === "entry" ? { ...base, source: "video_demo" } : base;
+    const entry = readUpdate({
+      update_id: 48,
+      message: { ...message, text, date: messageDate },
+    });
+    assert.deepEqual(entry, { ...expected, messageDate });
+    assert.deepEqual(contract.parse(entry), entry);
+    assert.deepEqual(contract.parse(expected), expected);
+  }
+});
+
+await test("entries reject message times outside the Unix seconds range", () => {
+  for (const date of [null, "1735689600", 0, -1, 1.5, 253402300800]) {
+    for (const text of ["/start", "/start f_video_demo"])
+      assert.equal(
+        readUpdate({ update_id: 48, message: { ...message, text, date } }),
+        null,
+      );
+    const base = { updateId: 48, telegramId: "123", messageDate: date };
+    assert.equal(
+      telegramEvent.safeParse({ ...base, action: "material" }).success,
+      false,
+    );
+    assert.equal(
+      funnelEvent.safeParse({ ...base, action: "entry", source: "video_demo" })
+        .success,
+      false,
+    );
+  }
 });

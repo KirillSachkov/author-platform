@@ -246,12 +246,17 @@ async function editionAccess(
   if (!info?.released) return null;
   const courses = await publishedCoursesFor(mid);
   if (course && !courses.includes(course)) return null;
-  const allowed = (await lessonAccess(account)).allows(
+  const access = await lessonAccess(account);
+  const allowed = access.allows(
     "published",
     info.open,
     course ? [course] : courses,
   );
-  return { info, allowed };
+  return {
+    info,
+    allowed,
+    purchasedCourses: courses.filter((id) => access.grants.has(id)),
+  };
 }
 async function readLesson(
   mid: string,
@@ -287,6 +292,14 @@ async function readLesson(
       account: account.accountId,
       course,
       lesson: mid,
+      ...(!course
+        ? {
+            targets: edition.purchasedCourses.map((id) => ({
+              kind: "course" as const,
+              id,
+            })),
+          }
+        : {}),
     });
   return key
     ? publicationAsset(material, key)

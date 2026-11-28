@@ -269,14 +269,16 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         : undefined;
     await registerContact(db, bot, event.telegramId);
     const recorded = await db.query(
-      `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+      `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag, occurred_at)
+       VALUES ($1,$2,$3,$4,$5,COALESCE(to_timestamp($6::double precision),clock_timestamp()))
+       ON CONFLICT DO NOTHING`,
       [
         bot,
         event.updateId,
         event.telegramId,
         event.action,
         version && event.action === "entry" ? event.source : null,
+        event.action === "entry" ? (event.messageDate ?? null) : null,
       ],
     );
     if (!recorded.rowCount) return;
@@ -620,6 +622,11 @@ export async function dispatchFunnelDelivery(
       (await activeParticipation(db, reserved.participation_id, true));
     // Transport replies with a start acknowledgement before waiting for Telegram.
     if (!active) return { outcome: Promise.resolve("suppressed" as const) };
+    // The eligibility locks may have consumed the previous wait window.
+    await db.query(
+      "UPDATE funnels.delivery SET claimed_at = clock_timestamp() WHERE id = $1",
+      [id],
+    );
     return send(deliveryPayload(reserved));
   }, false);
   if (!dispatch) return "stale";

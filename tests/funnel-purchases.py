@@ -40,6 +40,23 @@ def until(check, description):
 
 
 @contextmanager
+def hold_advisory(key_expression):
+    with subprocess.Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v",
+                           "ON_ERROR_STOP=1", "-U", "platform"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as holder:
+        holder.stdin.write(f"SELECT pg_advisory_lock({key_expression});\n\\echo locked\n")
+        holder.stdin.flush()
+        while holder.stdout.readline().strip() != "locked":
+            assert holder.poll() is None
+        try:
+            yield
+        finally:
+            holder.stdin.write("\\q\n")
+            holder.stdin.flush()
+            holder.wait(timeout=5)
+
+
+@contextmanager
 def transaction_barrier(table, timing, row, *, deferred=False):
     """Hold a real API write at a deterministic transaction boundary."""
     key = 100_000_000 + randbelow(900_000_000)
@@ -51,21 +68,25 @@ def transaction_barrier(table, timing, row, *, deferred=False):
         CREATE {prefix}TRIGGER {name} {timing} INSERT ON {table}
         {mode}FOR EACH ROW WHEN ({row}) EXECUTE FUNCTION {name}();""")
     try:
-        with subprocess.Popen(["docker", "exec", "-i", db, "psql", "-XAtq", "-v",
-                               "ON_ERROR_STOP=1", "-U", "platform"], stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, text=True) as holder:
-            holder.stdin.write(f"SELECT pg_advisory_lock({key});\n\\echo locked\n")
-            holder.stdin.flush()
-            while holder.stdout.readline().strip() != "locked":
-                assert holder.poll() is None
-            try:
-                yield key
-            finally:
-                holder.stdin.write("\\q\n")
-                holder.stdin.flush()
-                holder.wait(timeout=5)
+        with hold_advisory(key):
+            yield key
     finally:
         sql(f"DROP TRIGGER {name} ON {table}; DROP FUNCTION {name}();")
+
+
+@contextmanager
+def age_dispatch_claim(delivery_id):
+    """Simulate an exhausted claim window without holding the stand for two minutes."""
+    name = "funnel_test_claim_" + uuid4().hex
+    sql(f"""CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN NEW.claimed_at := clock_timestamp() - interval '3 minutes'; RETURN NEW; END $$;
+        CREATE TRIGGER {name} BEFORE UPDATE OF dispatch_started ON funnels.delivery
+        FOR EACH ROW WHEN (NEW.id='{delivery_id}' AND NEW.dispatch_started AND NOT OLD.dispatch_started)
+        EXECUTE FUNCTION {name}();""")
+    try:
+        yield
+    finally:
+        sql(f"DROP TRIGGER {name} ON funnels.delivery; DROP FUNCTION {name}();")
 
 
 def wait_for_writer(key):
@@ -78,8 +99,8 @@ def wait_for_writer(key):
 def wait_for_dispatch_lock(statement, count=1):
     until(lambda: sql(
         """SELECT count(*) FROM pg_stat_activity
-           WHERE wait_event='advisory' AND query LIKE :'statement'""",
-        statement=statement,
+           WHERE wait_event='advisory' AND query LIKE :'pattern'""",
+        pattern=statement,
     ) == str(count), "dispatch did not wait for the concurrent write")
 
 
@@ -205,20 +226,28 @@ def check(owner, buyer, later_buyer):
     # A provider response can remain pending while checkout commits.
     target = offer()
     sale = checkout(buyer, target)
-    reserved = reserve(user, "Telegram начал отправку и ждёт ответа", target)
+    enter(user, [
+        step("reminder", "Telegram начал отправку и ждёт ответа", offer=target, next_step="next"),
+        step("next", "Доставлено после ожидания блокировки"),
+    ])
+    reserved = telegram("reserve")
     hold = "/tmp/funnel-relay-hold-" + reserved["id"]
     output("docker", "exec", bot, "touch", hold)
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with age_dispatch_claim(reserved["id"]), ThreadPoolExecutor(max_workers=2) as pool:
         try:
-            sending = pool.submit(dispatch, reserved)
+            with hold_advisory(f"identity.telegram_link_key('controlled','{user}')"):
+                sending = pool.submit(dispatch, reserved)
+                wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(identity.telegram_link_key%")
             until(lambda: relay_started(reserved), "Telegram did not start the send")
             assert notify(sale) == (200, "OK")
             assert order_row(buyer, sale["order"])["paid"]
             assert not sending.done(), "the payment must commit while the provider response is pending"
             assert dispatch(reserved) == "stale"
+            assert telegram("legacy-tick") == {"kind": "idle"}
         finally:
             output("docker", "exec", bot, "rm", "-f", hold)
         assert sending.result(timeout=8) == "delivered"
+    assert telegram("tick")["text"] == "Доставлено после ожидания блокировки"
 
     target = offer()
     version = enter(user, [step("reminder", "Версия остановлена перед отправкой", offer=target)])

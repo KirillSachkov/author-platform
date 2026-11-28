@@ -2,15 +2,25 @@ import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
+export async function beginObservation() {
+  return (
+    await db.query<{ id: string }>(
+      "SELECT nextval('community_observation_order')::text AS id",
+    )
+  ).rows[0]!.id;
+}
 export async function observeMembership(
   account: string,
   target: string,
+  bot: string,
+  person: string,
   member: boolean,
+  observation: string,
 ) {
   await db.query(
-    `INSERT INTO community_membership_observations(account_id,target,member) VALUES ($1,$2,$3)
-    ON CONFLICT(account_id,target) DO UPDATE SET member=excluded.member WHERE community_membership_observations.member<>excluded.member`,
-    [account, target, member],
+    `INSERT INTO community_membership_observations(account_id,target,contact,member,observation) VALUES ($1,$2,activity.contact_ref($3,$4),$5,$6)
+    ON CONFLICT(account_id,target,contact) DO UPDATE SET member=excluded.member,observation=excluded.observation WHERE community_membership_observations.observation<excluded.observation`,
+    [account, target, bot, person, member, observation],
   );
 }
 export async function saveInvitation(

@@ -4,7 +4,7 @@ const db = new Pool({ allowExitOnIdle: true });
 
 export async function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
-  objects: Record<string, string | null>,
+  objects: Record<string, string | null | { kind: "course"; id: string }[]>,
 ) {
   await db.query("SELECT activity.append($1,$2,$3)", [
     type,
