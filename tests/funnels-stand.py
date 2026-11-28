@@ -61,7 +61,7 @@ update(31001, "/start f_demo_old", update_id=receipt)
 assert tick()["kind"] == "idle"
 assert enter(31001, "demo_old")["document"] == "Первая версия"
 assert tick()["kind"] == "idle"
-choose(31002, old_step, 0)
+choose(31002, old_step, 1)
 assert tick()["kind"] == "idle"
 choose(31001, old_step, 0)
 choose(31001, old_step, 1)

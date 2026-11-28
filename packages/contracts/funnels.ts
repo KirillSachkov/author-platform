@@ -6,6 +6,12 @@ export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
 const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 export const contactId = z.string().regex(/^[1-9]\d{0,15}$/);
 const text = z.string().trim().min(1).max(3500);
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^\r\n]+$/);
 const choice = z.strictObject({
   label: z
     .string()
@@ -28,9 +34,9 @@ const step = z.strictObject({
   choices: z.array(choice).min(2).max(5).optional(),
 });
 export const funnelDraft = z.strictObject({
-  title: z.string().trim().min(1).max(100),
+  title,
   material: z.strictObject({
-    title: z.string().trim().min(1).max(100),
+    title,
     content: z.string().trim().min(1).max(20000),
   }),
   first: stepId,
