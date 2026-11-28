@@ -40,20 +40,16 @@ async function relayDelivery(
   const admission = new AbortController();
   const timeout = setTimeout(() => admission.abort(), 3000).unref();
   try {
-    const response = await fetch(
-      process.env.TELEGRAM_FUNNEL_RELAY_URL ??
-        "http://telegram:8081/funnel-delivery",
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + secret,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ delivery, startBefore: Date.now() + 2000 }),
-        signal: AbortSignal.any([admission.signal, AbortSignal.timeout(38000)]),
-        redirect: "error",
+    const response = await fetch("http://telegram:8081/funnel-delivery", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + secret,
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify({ delivery, startBefore: Date.now() + 2000 }),
+      signal: AbortSignal.any([admission.signal, AbortSignal.timeout(38000)]),
+      redirect: "error",
+    });
     if (response.ok && response.headers.get(funnelRelayStarted) === "started")
       return {
         outcome: response
@@ -124,9 +120,10 @@ export async function handleFunnels(request: Request) {
       return Response.json({ ok: true });
     }
     case funnelBotPath + "claim":
-      return Response.json(await claimFunnelDelivery(bot, purchased));
     case funnelBotPath + "reserve":
-      return Response.json(await claimFunnelDelivery(bot));
+      return Response.json(
+        await claimFunnelDelivery(bot, path === funnelBotPath + "reserve"),
+      );
     case funnelBotPath + "dispatch": {
       const dispatch = funnelDispatchRequest.safeParse(await readJson(request));
       if (

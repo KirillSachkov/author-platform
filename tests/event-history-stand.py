@@ -89,13 +89,17 @@ def only(events, kind, **objects):
     return matches[0]
 
 
+def event_time(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def purchase_sources(events, offer):
     """Replay confirmed contact bindings and entries up to each purchase."""
     bindings = {}
     entries = {}
     sources = {}
     # Stable sorting preserves feed order when two facts have the same timestamp.
-    ordered = sorted(events, key=lambda event: datetime.fromisoformat(event["occurredAt"].replace("Z", "+00:00")))
+    ordered = sorted(events, key=lambda event: event_time(event["occurredAt"]))
     for event in ordered:
         kind, fact = event["type"], event["objects"]
         if kind in ("account.linked", "account.link_observed"):
@@ -334,22 +338,22 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     def expire_approved_invitation():
         # Shift only the invitation clock after the worker has approved the real join request.
         return sql("""
-            UPDATE community_invitations AS invitation SET expires=now()-interval '1 second'
+            UPDATE community_invitations AS invitation SET expires=now()
             FROM community_join_requests AS request
             WHERE request.bot='controlled' AND request.update_id=:'update'
               AND request.digest=invitation.digest AND request.approved AND NOT request.finished
-            RETURNING invitation.expires < now()
-            """, update=join_update) == "t"
+            RETURNING invitation.expires
+            """, update=join_update)
 
-    wait(expire_approved_invitation)
-    assert not select(history(after=prejoin_cursor, cookie=owner)[0], "community.joined",
-                      account=buyer_id, community=TARGET)
+    expired_at = event_time(wait(expire_approved_invitation))
+    expired_at = expired_at.replace(microsecond=expired_at.microsecond // 1000 * 1000)
 
     def worker_observed_membership():
         events, _ = history(after=prejoin_cursor, bearer=token)
         return select(events, "community.joined", account=buyer_id, community=TARGET)
 
-    assert len(wait(worker_observed_membership)) == 1
+    observed = wait(worker_observed_membership)
+    assert len(observed) == 1 and event_time(observed[0]["occurredAt"]) >= expired_at
     provider = json.loads(output("docker", "exec", bot, "cat", STATE))
     assert provider["events"].count(["approveChatJoinRequest", CHAT, str(user)]) == 1
     assert membership() == "member"
@@ -394,6 +398,8 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                         attempt=sale["attempt"], amount=AMOUNT, currency="RUB")
     assert refund_event in suffix_events
     assert not select(events, "refund.confirmed", order=other_order)
+    revoked = only(suffix_events, "access.revoked", order=order, account=buyer_id, offer=offer)
+    assert not select(events, "access.revoked", order=other_order)
 
     link = only(events, "account.linked", account=buyer_id)
     contact = link["objects"]["contact"]
@@ -424,6 +430,8 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     only(events, "bot.chosen", contact=contact, update=str(choice), delivery=welcome["id"])
     only(events, "delivery.suppressed", contact=contact, offer=offer, step="reminder")
     assert not select(events, "delivery.delivered", contact=contact, offer=offer, step="reminder")
+    targets = [{"kind": "community", "id": TARGET}, {"kind": "course", "id": course}]
+    assert sorted(revoked["objects"]["targets"], key=lambda target: target["kind"]) == targets
     for oid, aid in ((order, buyer_id), (other_order, other_id)):
         sequence = [
             only(events, kind, order=oid, account=aid, offer=offer)
@@ -431,29 +439,21 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
         ]
         assert sequence == sorted(sequence, key=events.index)
         assert all(fact["objects"].get("source") is None for fact in sequence)
+        for fact in sequence[3:]:
+            assert sorted(fact["objects"]["targets"], key=lambda target: target["kind"]) == targets
     assert events.index(marked_entries[-1]) < events.index(link) < events.index(paid)
     programme = only(events, "programme.opened", account=buyer_id, course=course)
     opened = only(events, "lesson.opened", account=buyer_id, course=course, lesson=lesson)
     joined = only(events, "community.joined", account=buyer_id, community=TARGET)
     issued = only(events, "access.issued", order=order)
-    assert [issued, programme, opened, joined, refund_event] == sorted(
-        [issued, programme, opened, joined, refund_event], key=events.index)
+    chronology = [issued, programme, opened, joined, refund_event, revoked]
+    assert chronology == sorted(chronology, key=events.index)
     for kind in ("programme.opened", "lesson.opened", "community.joined"):
         assert not select(events, kind, account=other_id)
 
-    # A consumer reconstructs attribution by joining confirmed accounts to their contacts.
-    links = {e["objects"]["account"]: e["objects"]["contact"] for e in select(events, "account.linked")}
     purchases = select(events, "purchase.confirmed", offer=offer)
     assert {e["objects"]["order"] for e in purchases} == {order, other_order}
-    sources_by_order = {}
-    for purchase in purchases:
-        fact = purchase["objects"]
-        linked = links.get(fact["account"])
-        sources_by_order[fact["order"]] = [
-            e["objects"]["source"] for e in select(events[:events.index(purchase)], "bot.entered", contact=linked)
-            if linked and e["objects"].get("source")
-        ]
-    assert sources_by_order == {order: [first_source, last_source], other_order: []}
+    assert purchase_sources(events, offer) == {order: [first_source, last_source], other_order: []}
     second_payment = only(events, "payment.confirmed", order=other_order)
     assert second_payment["objects"]["payment"] != payment_ref
     ledger = {}
@@ -472,9 +472,11 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                    sale["reference"], unattributed_sale["reference"], *private_fiscal, *private_refund,
                    invitation, LESSON_TEXT, MATERIAL_TEXT, REMINDER, unknown):
         assert secret not in serialized, "Event feed exposed data outside the public contract"
+    early_refund = verify_early_refund(owner, buyer, course, token, tail)
     return {"result": "PASS", "revision": revision, "provider": "controlled",
             "eventCount": len(events), "cursor": tail, "purchases": len(purchases),
-            "refunds": 1, "grossKopecks": charged, "netKopecks": charged - refunded}
+            "refunds": 1, "grossKopecks": charged, "netKopecks": charged - refunded,
+            "earlyBankRefund": early_refund}
 
 
 def main():

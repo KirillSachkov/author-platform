@@ -215,6 +215,16 @@ try:
     step("current",unlink,expected=409)
     assert expect(200,prefix+"link",session=session)[1]["telegramId"] is None
     telegram_login(new_email,user+2,False)
+    cursor, changes = "0", []
+    while True:
+        page = expect(200, "events?limit=100&after=" + cursor, session=session)[1]
+        if not page["events"]:
+            break
+        changes.extend((e["type"], e["objects"]["contact"]) for e in page["events"]
+                       if e["objects"].get("account") == account_id and e["type"] in ("account.linked", "account.unlinked"))
+        cursor = page["nextCursor"]
+    assert [kind for kind, _ in changes] == ["account.linked", "account.unlinked", "account.linked", "account.unlinked"]
+    assert changes[0][1] == changes[1][1] != changes[2][1] == changes[3][1]
     assert sql("SELECT previous_telegram||':'||coalesce(next_telegram,'none') FROM identity.membership_reconciliation WHERE account_id=:'id' AND bot='controlled' ORDER BY created_at;",id=account_id).splitlines() == [f"{user}:{user+2}", f"{user+2}:none"]
     preserved()
 finally:

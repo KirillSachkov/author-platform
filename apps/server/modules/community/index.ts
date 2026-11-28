@@ -157,6 +157,8 @@ export async function handleCommunity(request: Request) {
     );
     if (expires <= Date.now() / 1000) return fail(403);
     const result = await telegram({ action: "invite", chat, person, expires });
+    if (result.state === "member" || result.state === "outside" || result.state === "restricted")
+      await observeMembership(account.accountId,id,result.state === "member");
     if (!result.invite) return Response.json({ state: result.state });
     await saveInvitation(
       result.invite,

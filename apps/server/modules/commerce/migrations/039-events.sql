@@ -23,7 +23,7 @@ BEGIN
  SELECT o.* INTO STRICT sale FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id WHERE a.id=attempt;
  INSERT INTO commerce_payment_refs(connection,external_id) VALUES(connection_name,external_ref) ON CONFLICT DO NOTHING;
  SELECT id INTO STRICT payment FROM commerce_payment_refs WHERE connection=connection_name AND external_id=external_ref;
- PERFORM activity.append(kind,payment,jsonb_build_object('account',sale.account_id,'order',sale.id,'offer',sale.offer_id,
+ PERFORM activity.append(kind,payment::text,jsonb_build_object('account',sale.account_id,'order',sale.id,'offer',sale.offer_id,
    'payment',payment,'attempt',attempt,'amount',sale.amount,'currency',sale.currency),confirmed);
 END $$;
 CREATE FUNCTION commerce_money_event() RETURNS trigger LANGUAGE plpgsql AS $$

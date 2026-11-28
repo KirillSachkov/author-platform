@@ -199,7 +199,19 @@ async function receiveEntry(
   });
 }
 
-async function activeParticipation(db: Db, id: string) {
+async function activeParticipation(
+  db: Db,
+  id: string,
+  lockPublication = false,
+) {
+  if (lockPublication)
+    await db.query(
+      `SELECT p.id FROM funnels.participation p
+       JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
+       JOIN funnels.version v ON v.id = p.version_id
+       WHERE p.id = $1 FOR SHARE OF c, v`,
+      [id],
+    );
   return (
     await db.query<Participation>(
       `SELECT p.* FROM funnels.participation p
@@ -532,7 +544,7 @@ const deliveryPayload = (job: Delivery): FunnelDelivery => ({
 
 export async function claimFunnelDelivery(
   bot: string,
-  legacyPurchaseCheck?: Purchased,
+  guarded: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -553,42 +565,20 @@ export async function claimFunnelDelivery(
         await enqueueFollowingStep(db, job);
     }
   });
-  for (;;) {
-    const delivery = await transaction(async (db) => {
-      const job = (
-        await db.query<Delivery>(
-          `SELECT * FROM funnels.delivery WHERE bot = $1 AND state = 'pending'
-           AND due_at <= clock_timestamp() ORDER BY due_at, id LIMIT 1`,
-          [bot],
-        )
-      ).rows[0];
-      if (!job) return null;
-      if (
-        legacyPurchaseCheck &&
-        job.kind === "step" &&
-        job.offer_id &&
-        (await legacyPurchaseCheck(
-          (statement, parameters) => db.query(statement, parameters),
-          job.contact_id,
-          job.offer_id,
-        ))
-      ) {
-        await db.query(
-          "UPDATE funnels.delivery SET state = 'suppressed', settled_at = clock_timestamp() WHERE id = $1",
-          [job.id],
-        );
-        await enqueueFollowingStep(db, job);
-        return undefined;
-      }
-      await db.query(
-        `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp(),
-         guarded_reservation = $2 WHERE id = $1`,
-        [job.id, !legacyPurchaseCheck],
-      );
-      return deliveryPayload(job);
-    });
-    if (delivery !== undefined) return delivery;
-  }
+  return transaction(async (db) => {
+    const job = (
+      await db.query<Delivery>(
+        `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
+         WHERE id = (SELECT id FROM funnels.delivery
+           WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
+             AND ($2::boolean OR kind <> 'step' OR offer_id IS NULL)
+           ORDER BY due_at, id LIMIT 1)
+         RETURNING *`,
+        [bot, guarded],
+      )
+    ).rows[0];
+    return job ? deliveryPayload(job) : null;
+  });
 }
 
 export async function dispatchFunnelDelivery(
@@ -609,7 +599,7 @@ export async function dispatchFunnelDelivery(
   // Commit the dispatch marker before transport. An uncertain request is never retried.
   const started = await pool.query(
     `UPDATE funnels.delivery SET dispatch_started = true, claimed_at = clock_timestamp()
-     WHERE bot = $1 AND id = $2 AND state = 'sending' AND guarded_reservation AND NOT dispatch_started`,
+     WHERE bot = $1 AND id = $2 AND state = 'sending' AND NOT dispatch_started`,
     [bot, id],
   );
   if (!started.rowCount) return "stale";
@@ -624,8 +614,12 @@ export async function dispatchFunnelDelivery(
       reserved.contact_id,
       offer,
     );
+    const active =
+      !suppress &&
+      reserved.participation_id &&
+      (await activeParticipation(db, reserved.participation_id, true));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (suppress) return { outcome: Promise.resolve("suppressed" as const) };
+    if (!active) return { outcome: Promise.resolve("suppressed" as const) };
     return send(deliveryPayload(reserved));
   }, false);
   if (!dispatch) return "stale";
@@ -648,7 +642,7 @@ export function settleFunnelDelivery(
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = COALESCE(dispatch_outcome, $2::text), settled_at = clock_timestamp()
          WHERE id = $1 AND state = 'sending' AND bot = $3
-           AND CASE WHEN guarded_reservation AND kind = 'step' AND offer_id IS NOT NULL
+           AND CASE WHEN kind = 'step' AND offer_id IS NOT NULL
                     THEN dispatch_outcome IS NOT NULL ELSE $2::text IS NOT NULL END
          RETURNING *`,
         [id, outcome, bot],

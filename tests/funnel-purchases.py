@@ -103,7 +103,7 @@ def check(owner, buyer, later_buyer):
         expect(200, "commerce/orders", {"id": order, "offer": offer_id}, buyer)
         return attempt(buyer, order, AMOUNT, connection)
 
-    def enter(person, steps):
+    def enter(person, steps, tick="tick"):
         source = "reminder_" + uuid4().hex[:10]
         draft = {"title": "Проверка отправки", "material": {"title": "Памятка", "content": MATERIAL},
                  "first": steps[0]["id"], "steps": steps}
@@ -114,8 +114,9 @@ def check(owner, buyer, later_buyer):
             published = expect(200, "funnels", {"action": action, **fields}, owner)[1]
         expect(200, "funnels", {"action": "entry", "source": source, "versionId": published["versionId"]}, owner)
         assert update(person, "/start f_" + source)["kind"] == "queued"
-        material = telegram("tick")
+        material = telegram(tick)
         assert (material["chat"], material["document"]) == (str(person), MATERIAL), material
+        return published["versionId"]
 
     def reserve(person, text, target=None):
         enter(person, [step("reminder", text, offer=target)])
@@ -138,7 +139,10 @@ def check(owner, buyer, later_buyer):
     second = attempt(buyer, payment["order"], AMOUNT, "test")
     assert notify(payment, "AUTHORIZED") == (200, "OK")
     enter(user, [step("reminder", "Покупка ещё не подтверждена", offer=target)])
-    assert telegram("legacy-tick")["text"] == "Покупка ещё не подтверждена"
+    assert telegram("legacy-tick") == {"kind": "idle"}
+    enter(user, [step("plain", "Обычный шаг старого бота")], tick="legacy-tick")
+    assert telegram("legacy-tick")["text"] == "Обычный шаг старого бота"
+    assert telegram("tick")["text"] == "Покупка ещё не подтверждена"
 
     enter(user, [
         step("reminder", "Предложение уже куплено", offer=target, next_step="other"),
@@ -163,24 +167,20 @@ def check(owner, buyer, later_buyer):
     assert notify(second) == (200, "OK")
     assert dispatch(repurchased) == "suppressed" and not relay_started(repurchased)
 
-    # The old bot may still claim unpaid reminders. Recovery must release the
-    # activity cursor before waiting for the new payment at its pre-insert barrier.
+    # Expiry recovery and the purchase gate must use separate transactions.
     expired = reserve(user, "Просроченная попытка")
     race_payment = checkout(buyer, other)
     reserved = reserve(user, "Оплата одновременно с отправкой", other)
-    enter(user, [step("reminder", "Оплата одновременно с выдачей задания", offer=other)])
     sql("""UPDATE funnels.delivery SET claimed_at=now()-interval '3 minutes'
            WHERE id=:'delivery'""", delivery=expired["id"])
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         with transaction_barrier("commerce_payments", "BEFORE", f"NEW.attempt_id='{race_payment['attempt']}'") as gate:
             bank = pool.submit(notify, race_payment)
             wait_for_writer(gate)
-            claim = pool.submit(telegram, "legacy-tick")
-            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(hashtextextended%")
+            assert telegram("legacy-tick") == {"kind": "idle"}
             sending = pool.submit(dispatch, reserved)
-            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(hashtextextended%", count=2)
+            wait_for_dispatch_lock("SELECT pg_advisory_xact_lock_shared(hashtextextended%")
         assert bank.result(timeout=8) == (200, "OK")
-        assert claim.result(timeout=8) == {"kind": "idle"}
         assert sending.result(timeout=8) == "suppressed"
         assert not relay_started(reserved)
 
@@ -219,6 +219,17 @@ def check(owner, buyer, later_buyer):
         finally:
             output("docker", "exec", bot, "rm", "-f", hold)
         assert sending.result(timeout=8) == "delivered"
+
+    target = offer()
+    version = enter(user, [step("reminder", "Версия остановлена перед отправкой", offer=target)])
+    reserved = telegram("reserve")
+    expect(200, "funnels", {"action": "stop", "versionId": version}, owner)
+    assert dispatch(reserved) == "suppressed" and not relay_started(reserved)
+
+    reserved = reserve(user, "Контакт отписался перед отправкой", target)
+    assert update(user, "/stop")["kind"] == "queued"
+    assert dispatch(reserved) == "suppressed" and not relay_started(reserved)
+    assert telegram("legacy-tick")["text"] == "Рассылка отключена."
     assert telegram("tick") == {"kind": "idle"}
 
 
@@ -236,7 +247,8 @@ def main():
     print(json.dumps({"result": "PASS", "revision": revision, "provider": "controlled",
                       "purchase": "before dispatch and during provider response",
                       "link": "pending and concurrent completion",
-                      "legacyBot": "unpaid reminder delivered", "refundAndRepurchase": True}))
+                      "stopAndUnsubscribe": True,
+                      "legacyBot": "ordinary steps delivered, reminders retained", "refundAndRepurchase": True}))
 
 
 if __name__ == "__main__":
