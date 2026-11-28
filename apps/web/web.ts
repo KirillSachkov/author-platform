@@ -44,7 +44,7 @@ const handleRequest: RequestListener = (req, res) => {
         method: "POST",
         headers: {
           authorization: req.headers.authorization ?? "",
-          "content-type": "application/json",
+          "content-type": req.headers["content-type"] ?? "",
         },
       },
       (reply) => {

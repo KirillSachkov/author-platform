@@ -2,7 +2,7 @@ import { fingerprint, transfer } from "./video-transfer.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 const states: Record<string, string> = {
   unknown:
-    "Результат начала загрузки неизвестен. Сверь попытку по метке в Kinescope.",
+    "Результат начала загрузки неизвестен. Нажми «Сверить с Kinescope». Метка записи",
   processing: "Файл принят, идёт обработка. Проверь готовность позже.",
   ready: "Запись готова.",
   failed: "Kinescope сообщил об ошибке обработки. Проверь запись в проекте.",
@@ -49,6 +49,7 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     return (
       (row
         ? (states[row.state] ?? "Состояние неизвестно.") +
+          (row.state === "unknown" ? " ap-upload-" + row.id + "." : "") +
           (row.state === "uploading" && !row.endpoint
             ? " Адрес передачи утрачен. Проверь найденную запись у провайдера."
             : "")
