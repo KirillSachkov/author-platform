@@ -2,9 +2,21 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
-export const revisionSchema = z.hash("sha1");
+export const revisionSchema = z
+  .hash("sha1")
+  .transform((sha) => sha.toLowerCase());
 
-const reference = z.string().min(1);
+const reference = z.union([
+  z
+    .string()
+    .regex(/^https:\/\//)
+    .pipe(z.url({ protocol: /^https$/ }))
+    .transform((value) => ({ kind: "link" as const, value })),
+  z
+    .string()
+    .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/)
+    .transform((value) => ({ kind: "artifact" as const, value })),
+]);
 const datedResult = {
   revision: revisionSchema,
   date: z.iso.date(),

@@ -16,4 +16,5 @@ export const accountView = z.strictObject({
   email: z.email(),
   role: z.enum(["buyer", "author"]),
 });
+export const authorView = accountView.extend({ role: z.literal("author") });
 export type AccountView = z.infer<typeof accountView>;

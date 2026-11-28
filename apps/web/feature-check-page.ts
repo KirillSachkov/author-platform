@@ -76,11 +76,9 @@ function renderTarget(row: Scenario) {
   return `<strong>${label}</strong> <code>${value}</code>`;
 }
 
-function renderReference(reference: string) {
-  const safe = escapeHtml(reference);
-  return /^https:\/\/[^\s]+$/.test(reference)
-    ? `<a href="${safe}">${safe}</a>`
-    : safe;
+function renderReference(reference: Scenario["evidence"][number]["reference"]) {
+  const safe = escapeHtml(reference.value);
+  return reference.kind === "link" ? `<a href="${safe}">${safe}</a>` : safe;
 }
 
 function renderEvidence(entry: Scenario["evidence"][number]) {

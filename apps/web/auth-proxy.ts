@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { accountView, authSuccess } from "../../packages/contracts/identity.js";
+import {
+  accountView,
+  authorView,
+  authSuccess,
+} from "../../packages/contracts/identity.js";
 
 const maxBodyBytes = 4096;
 
@@ -119,7 +123,12 @@ export async function proxyAccountApi(
           : { signal: AbortSignal.timeout(5000) }),
       },
     );
-    const schema = request.method === "GET" ? accountView : authSuccess;
+    const schema =
+      request.url === "/api/v1/author"
+        ? authorView
+        : request.method === "GET"
+          ? accountView
+          : authSuccess;
     const result =
       upstream.status === 200
         ? JSON.stringify(schema.parse(await upstream.json()))
@@ -153,9 +162,8 @@ export async function readAuthorAccess(
     if (response.status === 401 || response.status === 403)
       return response.status;
     if (response.status !== 200) return 503;
-    return accountView.parse(await response.json()).role === "author"
-      ? 200
-      : 403;
+    authorView.parse(await response.json());
+    return 200;
   } catch {
     return 503;
   }

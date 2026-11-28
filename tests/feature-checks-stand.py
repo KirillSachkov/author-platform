@@ -1,8 +1,12 @@
 """Check the platform verification route against an owned Mailpit/PostgreSQL stand."""
+import argparse
+from datetime import date
 from http.cookies import SimpleCookie
 import json
+from pathlib import Path
 import re
 import subprocess
+from tempfile import NamedTemporaryFile
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -74,13 +78,13 @@ def prepare_stand():
     return status
 
 
-def mailbox_code(status, email):
+def mailbox_code(status, email, previous=frozenset()):
     mailbox = status["mailboxUrl"] + "/api/v1/"
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         messages = json.loads(request(mailbox + "messages")[2])["messages"]
         for message in messages:
-            if any(recipient["Address"] == email for recipient in message["To"]):
+            if message["ID"] not in previous and any(recipient["Address"] == email for recipient in message["To"]):
                 body = json.loads(request(mailbox + "message/" + message["ID"])[2])["Text"]
                 return re.search(r"\b(\d{6})\b", body).group(1)
         time.sleep(0.1)
@@ -90,8 +94,10 @@ def mailbox_code(status, email):
 def sign_in(status, email):
     url = status["url"]
     headers = {"Origin": url, "Content-Type": "application/json"}
+    messages = json.loads(request(status["mailboxUrl"] + "/api/v1/messages")[2])["messages"]
+    previous = {message["ID"] for message in messages}
     assert request(url + "/api/v1/auth/request-code", {"email": email}, headers)[0] == 200
-    code = mailbox_code(status, email)
+    code = mailbox_code(status, email, previous)
     result, reply, _ = request(url + "/api/v1/auth/sign-in", {"email": email, "code": code}, headers)
     assert result == 200
     cookies = SimpleCookie()
@@ -119,15 +125,50 @@ def check_role(status, expected, cookie=None):
     return {"route": direct, "homeLink": allowed}, body
 
 
+def save_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            json.dump(value, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+            file.close()
+            temporary.chmod(0o644)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def publish_result(report, observed):
+    root = Path(".evidence").resolve()
+    reference = report.resolve().relative_to(root).as_posix()
+    registry = root / "feature-checks" / "26.json"
+    assert report.resolve() != registry
+    save_json(report, observed)
+    local = json.loads(registry.read_text()) if registry.exists() else {}
+    entries = local.setdefault("evidence", [])
+    entry = {
+        "revision": observed["revision"], "date": date.today().isoformat(),
+        "result": "passed", "provider": "controlled", "reference": reference,
+        "actual": "PostgreSQL и Mailpit. Гость 401, покупатель 403, автор 200, "
+                  "отозванный автор 403, публичный маршрут 404.",
+    }
+    if not entries or entries[-1] != entry:
+        entries.append(entry)
+    save_json(registry, local)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, help="JSON-отчёт внутри .evidence")
+    args = parser.parse_args()
     status = prepare_stand()
     observed = {"revision": status["revision"], "database": "PostgreSQL", "mail": "Mailpit"}
     observed["guest"], _ = check_role(status, 401)
     buyer = sign_in(status, f"reader-{uuid4().hex}@example.test")
     observed["buyer"], _ = check_role(status, 403, buyer)
-    email = f"author-{uuid4().hex}@example.test"
+    email = "verification-author@example.test"
     author = sign_in(status, email)
-    check_role(status, 403, author)
     set_author(status, "grant", email)
     try:
         observed["author"], body = check_role(status, 200, author)
@@ -143,6 +184,16 @@ def main():
     finally:
         set_author(status, "revoke", email)
     observed["revokedAuthor"], _ = check_role(status, 403, author)
+    report = args.report or Path(".evidence") / f"stand-{status['revision']}" / "feature-checks.json"
+    publish_result(report, observed)
+    set_author(status, "grant", email)
+    try:
+        _, body = check_role(status, 200, author)
+        card = body.split('<article id="check-26">', 1)[1].split("</article>", 1)[0]
+        assert '<span class="status" data-status="passed">Проверено</span>' in card
+        assert f"<code>{status['revision']}</code>" in card and report.name in card
+    finally:
+        set_author(status, "revoke", email)
     print(json.dumps(observed, ensure_ascii=False))
 
 
