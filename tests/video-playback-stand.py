@@ -7,6 +7,40 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+import hashlib
+import os
+import secrets
+import sys
+from datetime import datetime, timedelta, timezone
+
+
+def prepare_profile(path):
+    project="00000000-0000-4000-8000-000000000033"
+    videos=[str(uuid4()),str(uuid4())]
+    callback="https://callback.example.test/integrations/kinescope/v1/authorize"
+    credentials="synthetic:playback"
+    key=secrets.token_hex(32)
+    configuration=json.dumps([project,callback,credentials,key],separators=(",",":"))
+    now=datetime.now(timezone.utc)
+    proof=dict(project=project,videos=videos,callback=callback,
+               verifiedAt=now.isoformat().replace("+00:00","Z"),
+               validUntil=(now+timedelta(hours=2)).isoformat().replace("+00:00","Z"),
+               configuration=hashlib.sha256(configuration.encode()).hexdigest(),
+               evidence=hashlib.sha256(b"controlled synthetic provider").hexdigest())
+    fields=dict(KINESCOPE_PROJECT_ID=project,KINESCOPE_STRICT_PROJECT=project,
+                KINESCOPE_CALLBACK_CREDENTIALS=credentials,KINESCOPE_PLAYBACK_SECRET=key,
+                KINESCOPE_WEBHOOK_CREDENTIALS="synthetic:fixture",KINESCOPE_CALLBACK_URL=callback,
+                KINESCOPE_DRM_ATTESTATION="'"+json.dumps(proof,separators=(",",":"))+"'")
+    with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w") as profile:
+        for name,value in fields.items():
+            profile.write(f"{name}={value}\n")
+    print(",".join(videos))
+
+
+if sys.argv[1:2]==["--prepare-profile"]:
+    prepare_profile(sys.argv[2])
+    sys.exit(0)
+
 from identity_fixture import account, expect, output, sql, status, web
 
 project = "00000000-0000-4000-8000-000000000033"
@@ -57,9 +91,8 @@ def verify():
         return parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
     def deletion(recording):
         return dict(action="video_delete",materialId=mid,recordingId=recording)
-    original, replacement, broken = [str(uuid4()) for _ in range(3)]
+    broken=str(uuid4())
     # The isolated stand attests only these synthetic provider IDs.
-    import os
     original, replacement = os.environ["PLAYBACK_TEST_IDS"].split(",")
     start=dict(action="video_start",**ids,bytes=15,filename="synthetic.mp4",fingerprint="a"*64)
     preflight=provider(start,original,mode="project_failure")
