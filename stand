@@ -52,11 +52,18 @@ def owns(state, *, require_identity=False):
     return identity(ROOT) == state["identity"]
 
 def saved_receipt(directory, light=False):
-    return next((path for path in directory.glob("lp-*.json" if light else "ap-*.json")
-                 if owns(json.loads(path.read_text()), require_identity=True)), None)
+    mode = "light" if light else "full"
+    for path in directory.glob("lp-*.json" if light else "ap-*.json"):
+        record = validate_record(json.loads(path.read_text()), mode, path.stem, importing=directory)
+        if owns(record, require_identity=True):
+            return path
+    return None
+
+def legacy_root():
+    return (Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform").resolve()
 
 def import_saved_receipt(daemon, active):
-    legacy = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform"
+    legacy = legacy_root()
     if not legacy.is_dir() or legacy.resolve() == STATE.resolve():
         return
     with (legacy / "controller.lock").open("a") as lock:
@@ -82,6 +89,7 @@ def import_saved_receipt(daemon, active):
         if ((existing and existing != dest) or
                 (dest.exists() and json.loads(dest.read_text()) != record)):
             raise SystemExit("Конфликт сохранённых квитанций рабочей копии")
+        save(STATE / (old.stem + ".origin"), str(legacy))
         save(dest, record)
         old.unlink()
 
@@ -258,7 +266,7 @@ def controller(action, light):
             return result
         return operate(action, light, lock, owner, revision)
 
-def validate_record(record, mode, project=None):
+def validate_record(record, mode, project=None, importing=None):
     fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")
     error = "Некорректная квитанция проекта, ресурсы сохранены"
     if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in fields):
@@ -275,9 +283,19 @@ def validate_record(record, mode, project=None):
         raise SystemExit(error)
     directory = Path(record["snapshot"])
     if (directory.resolve() != directory or directory.name != record["revision"] or
-            directory.parent.name != record["project"] or directory.parent.parent.name != "author-platform" or
-            (light and directory.parent.parent != STATE)):
+            directory.parent.name != record["project"]):
         raise SystemExit(error)
+    origin = directory.parent.parent
+    if origin != STATE:
+        anchor = STATE / (record["project"] + ".origin")
+        if light:
+            raise SystemExit(error)
+        if read_record(anchor) != str(origin):
+            if origin != legacy_root() or (importing != origin and not owns(record)):
+                raise SystemExit(error + ": корень снимков не подтверждён")
+            # A pre-upgrade imported receipt can be rebound by its owner with the original XDG root.
+            if importing != origin:
+                save(anchor, str(origin))
     return record
 
 def restore_lease(lease, mode, daemon):
@@ -327,19 +345,18 @@ def stop_project(state, action, lease, active, lock):
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
         if active:
             lease.unlink(missing_ok=True)
+        (STATE / (state["project"] + ".origin")).unlink(missing_ok=True)
     elif active:
         # Keep the worktree's durable volume and release the full slot.
         retain(state, lease)
 
 def operate(action, light, lock, owner, revision):
     lease = STATE / "light.json" if light else LEASE
-    state = json.loads(lease.read_text()) if lease.exists() else None
     mode = "light" if light else "full"
+    state = validate_record(json.loads(lease.read_text()), mode) if lease.exists() else None
     daemon = output("docker", "info", "--format", "{{.ID}}")
     if state is None:
         state = restore_lease(lease, mode, daemon)
-    if state:
-        validate_record(state, mode)
     if action == "status":
         return describe(state) if state else {"health": "stopped", "owned": False}
     if state and state["daemon"] != daemon and action != "finish-one":

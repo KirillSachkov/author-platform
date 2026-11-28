@@ -162,6 +162,30 @@ class StandRecovery(unittest.TestCase):
         self.assertEqual(json.loads((self.directory / (foreign["project"] + ".json")).read_text()), foreign)
         self.assertTrue(self.snapshot.exists())
 
+    def test_full_receipt_cannot_select_an_unregistered_state_root(self):
+        foreign = self.home / "other" / "author-platform" / self.state["project"] / self.revision
+        foreign.mkdir(parents=True)
+        marker = foreign / "preserve.txt"
+        marker.write_text("synthetic")
+        self.lease.write_text(json.dumps(dict(self.state, snapshot=str(foreign))))
+        result = self.run_stand("finish")
+        self.assertEqual(result["full"]["health"], "failed")
+        self.assertEqual(marker.read_text(), "synthetic")
+
+    def test_broken_light_records_do_not_prevent_full_cleanup(self):
+        for filename in ("light.json", "lp-0123456789abcdef.json"):
+            with self.subTest(filename=filename):
+                self.snapshot.mkdir(parents=True, exist_ok=True)
+                self.lease.write_text(json.dumps(self.state))
+                invalid = self.directory / filename
+                invalid.write_text("{}")
+                result = self.run_stand("finish")
+                self.assertIn("квитанци", result["light"]["reason"])
+                self.assertEqual(result["full"]["health"], "stopped")
+                self.assertFalse(self.lease.exists())
+                self.assertTrue(invalid.exists())
+                invalid.unlink()
+
     def test_failed_initial_light_build_cleans_only_the_new_project(self):
         docker = self.home / "docker"
         docker.write_text(docker.read_text().replace("info*)",
