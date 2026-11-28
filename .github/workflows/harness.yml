@@ -25,6 +25,7 @@ jobs:
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
       - run: python3 tests/stand-recovery.py
+      - run: python3 tests/test-callback-origin.py
       - run: ./stand up
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
