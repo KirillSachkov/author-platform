@@ -1,0 +1,94 @@
+"""Controlled upload responses, real published recordings, sessions and PostgreSQL."""
+import json
+import re
+import time
+from urllib.request import urlopen
+from pathlib import Path
+from uuid import uuid4
+
+from identity_fixture import account, cookie, expect, output, revision, sql, status
+
+project = "00000000-0000-4000-8000-000000000034"
+email, author = account()
+email_buyer, buyer = account()
+_, other = account()
+role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+
+def another_session(email):
+    mailbox = status["mailboxUrl"] + "/api/v1/"
+    def messages():
+        with urlopen(mailbox + "messages", timeout=5) as response:
+            return json.load(response)["messages"]
+    previous = {m["ID"] for m in messages()}
+    expect(200, "auth/request-code", {"email": email})
+    for _ in range(50):
+        for msg in messages():
+            if msg["ID"] in previous or not any(a["Address"] == email for a in msg["To"]):
+                continue
+            with urlopen(mailbox + "message/" + msg["ID"], timeout=5) as response:
+                code = re.search(r"\b\d{6}\b", json.load(response)["Text"])[0]
+            return cookie(expect(200, "auth/sign-in", {"email": email, "code": code})[0])
+        time.sleep(.1)
+    raise AssertionError("Second device did not receive its own sign-in code")
+
+def verify():
+    def material(action, **fields):
+        return expect(200, "materials", dict(action=action, **fields), author)[1]
+
+    mid = material("create", title="Две учебные записи")["id"]
+    videos = []
+    for title in ["Наблюдение", "Сравнение"]:
+        block = material("append", materialId=mid, body={"kind": "video", "text": title})["draft"]["blocks"][-1]["id"]
+        command = dict(action="video_start", materialId=mid, blockId=block, bytes=15,
+                       filename="synthetic.mp4", fingerprint="b" * 64)
+        fixture = dict(command=command, project=project, external=str(uuid4()), state="done", cookie=author)
+        raw = output("docker", "exec", "-i", "-w", "/app/dist/apps", status["project"] + "-api-1",
+                     "node", "--input-type=module", "-e", Path("tests/video-provider-fixture.mjs").read_text(),
+                     data=json.dumps(fixture))
+        reply = json.loads(raw)
+        assert reply["code"] == 200
+        videos.append(dict(block=block, recording=json.loads(reply["body"])["attempt"]["id"]))
+    publication = material("read", materialId=mid)["publication"]
+    expect(200, "courses", dict(action="publishLessons", lessons=[
+        dict(materialId=mid, version=publication["version"], visibility=dict(open=True, expectedGeneration=0))
+    ]), author)
+    route = "lessons/" + mid
+    progress = route + "/progress"
+    def visit(cookie):
+        return expect(200, progress, {"visit": True}, cookie)[1]["visitId"]
+    first = visit(buyer)
+    for video, seconds in zip(videos, [7.25, 18.5]):
+        expect(200, progress, dict(**video, visitId=first, seconds=seconds), buyer)
+    desktop = another_session(email_buyer)
+    assert desktop != buyer
+    second = visit(desktop)
+    # A new viewer may deliberately rewind; a delayed write from the previous
+    # page cannot rewind or advance that viewer, even on the sibling recording.
+    expect(200, progress, dict(**videos[1], visitId=second, seconds=3.75), desktop)
+    expect(409, progress, dict(**videos[0], visitId=first, seconds=95), buyer)
+    expect(409, progress, dict(**videos[0], visitId=second, seconds=95), other)
+    expect(401, progress, dict(**videos[0], visitId=second, seconds=95))
+    expect(409, progress, {**videos[0], "recording": videos[1]["recording"], "visitId": second, "seconds": 95}, buyer)
+    values = []
+    for video, seconds in zip(videos, [7.25, 3.75]):
+        playback = route + "/playback/" + video["block"]
+        assert expect(200, playback, session=desktop)[1]["seconds"] == seconds
+        assert expect(200, playback, session=other)[1]["seconds"] == 0
+        assert "seconds" not in expect(200, playback)[1]
+        values.append(float(sql("SELECT seconds FROM learning_positions WHERE recording=:'r'", r=video["recording"])))
+    assert values == [7.25, 3.75]
+    collection = expect(200, "courses/library", session=buyer)[1]["materials"]
+    assert collection[0]["route"].endswith("#video-" + videos[1]["block"])
+    assert not collection[0]["completed"]
+    assert expect(200, "courses/library", session=other)[1]["materials"] == []
+    proof = Path(".evidence", "stand-" + revision, "personal-progress.json")
+    proof.parent.mkdir(parents=True, exist_ok=True)
+    proof.write_text(json.dumps({"databaseSeconds": values, "completed": False, "guestWrite": 401,
+                                 "foreignVisitWrite": 409, "staleWrite": 409, "wrongRecording": 409}, indent=2))
+    print("PASS: two recording positions, deliberate rewind, stale page, guest, another account")
+
+output(*role, "grant", data=email)
+try:
+    verify()
+finally:
+    output(*role, "revoke", data=email)
