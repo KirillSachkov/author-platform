@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import fcntl
+import hmac
 from http.client import HTTPException
 import json
 import os
@@ -89,6 +90,7 @@ def retain(state):
 
 def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
+               STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                COMPOSE_PROJECT_NAME=state["project"])
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml", *arguments]
     directory = Path(state["snapshot"])
@@ -114,6 +116,9 @@ def describe(state):
             all(value == "healthy" for value in status["services"].values())):
         return status
     port = compose(state, "port", "web", "8080", capture=True)
+    if services.get("mailpit") == "healthy" and status["owned"]:
+        mail_port = compose(state, "port", "mailpit", "8025", capture=True).rsplit(":", 1)[1]
+        status["mailboxUrl"] = "http://localhost:" + mail_port
     status["url"] = "http://" + port
     try:
         with urlopen(status["url"] + "/api/v1/stand", timeout=4) as response:
