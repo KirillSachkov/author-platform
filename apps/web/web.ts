@@ -32,6 +32,7 @@ const scripts = new Map(
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
+    "/learning.js": "./learning-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/video-result.js":

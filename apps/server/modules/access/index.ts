@@ -18,3 +18,7 @@ export async function lessonAllowed(
     open || (!!subject && (await hasCourseGrant(subject.accountId, courses)))
   );
 }
+import { activeCourses as granted } from "./adapters/database.js";
+export function activeCourses(account: string) {
+  return granted(account);
+}

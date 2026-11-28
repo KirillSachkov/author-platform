@@ -1,4 +1,3 @@
-import { providerAddress } from "../../packages/contracts/video-result.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -46,7 +45,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (url.pathname.startsWith("/api/v1/")) {
     let body;
-    if (req.method === "POST" && url.pathname === api) {
+    if (
+      req.method === "POST" &&
+      (url.pathname === api || url.pathname.endsWith("/progress"))
+    ) {
       body = await readPostBody(req, res, 160000);
       if (body === undefined) return;
     } else if (req.method !== "GET") {
@@ -66,7 +68,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self' https://player.kinescope.io/latest/iframe.player.js; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
   );
   if (req.method !== "GET") {
     res.writeHead(405).end();
@@ -120,6 +122,38 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
+  if (url.pathname === "/courses/library") {
+    const result = z
+      .object({
+        courses: z.array(
+          courseSummary.extend({ continueRoute: z.string().nullable() }),
+        ),
+        materials: z.array(
+          courseSummary.extend({ route: z.string(), completed: z.boolean() }),
+        ),
+        purchases: z.null(),
+      })
+      .parse(data);
+    const myCourses = result.courses
+      .map(
+        (c) =>
+          `<article><a href="/courses/${c.id}?published=1">${h(c.title)}</a>${c.continueRoute ? `<p><a href="${h(c.continueRoute)}">Продолжить курс</a></p>` : ""}</article>`,
+      )
+      .join("");
+    const materials = result.materials
+      .map(
+        (m) =>
+          `<p><a href="${h(m.route)}">${h(m.title)}</a> · ${m.completed ? "Выполнен" : "В процессе"}</p>`,
+      )
+      .join("");
+    res.end(
+      page(
+        "Моё обучение",
+        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${materials || "<p>Начатых материалов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2><p>История покупок пока недоступна.</p></section>`,
+      ),
+    );
+    return;
+  }
   if (editing) {
     const result = z
       .object({ course, materials: z.array(lessonInfo) })
@@ -128,43 +162,35 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (url.pathname.includes("/lessons/")) {
-    const { material, author } = z
-      .object({ material: draft, author: z.boolean() })
+    const { material, author, completed } = z
+      .object({
+        material: draft,
+        author: z.boolean(),
+        completed: z.boolean().nullable(),
+      })
       .parse(data);
     if (url.searchParams.get("edit") === "1") {
       return serveMaterials(req, res, "/author/materials/" + material.id);
     }
     const standalone = url.pathname.startsWith("/lessons/");
-    const rendered = await Promise.all(
-      material.blocks.map(async (b) => {
-        const content = view(
-          b.body,
-          material.id,
-          standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons",
-          "/lessons",
-        );
-        if (b.body.kind !== "video") return content;
-        const playback = await request(
-          "/api/v1" + url.pathname + "/playback/" + b.id,
-        );
-        if (!playback.ok)
-          return (
-            content +
-            "<p>Воспроизведение недоступно. Обнови страницу после проверки доступа и готовности записи.</p>"
-          );
-        const { embed } = z
-          .object({ embed: z.url() })
-          .parse(await playback.json());
-        return (
-          content +
-          `<iframe title="${h(b.body.text)}" style="width:100%;aspect-ratio:16/9;border:0" allow="encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${h(providerAddress(embed, "embed"))}"></iframe>`
-        );
-      }),
-    );
+    const rendered = material.blocks.map((b) => {
+      const content = view(
+        b.body,
+        material.id,
+        standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons",
+        "/lessons",
+      );
+      if (b.body.kind !== "video") return content;
+      return `<section id="video-${b.id}" data-recording-player data-block="${b.id}">${content}<div style="width:100%;aspect-ratio:16/9"><div data-player></div></div><p data-player-status role="status">Загрузка плеера…</p></section>`;
+    });
+    const mark =
+      completed === null
+        ? '<p><a href="/account">Войди, чтобы сохранять прогресс</a></p>'
+        : `<button data-completed="${completed}" aria-pressed="${completed}">${completed ? "Урок выполнен · Снять отметку" : "Отметить урок выполненным"}</button><p data-completion-status role="status"></p>`;
     res.end(
       page(
         material.title,
-        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}<script type="module" src="/learning.js"></script>`,
       ),
     );
     return;

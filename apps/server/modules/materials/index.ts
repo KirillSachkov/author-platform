@@ -5,6 +5,7 @@ export {
   type PlaybackContext,
 } from "./playback.js";
 import {
+  editionRecording,
   detach,
   reserveDeletion,
   markDeleted,
@@ -332,4 +333,12 @@ export function createCourseLesson(
   publish: boolean,
 ) {
   return newCourseLesson(client, title, text, publish);
+}
+
+export async function publishedRecordingId(
+  mid: string,
+  block: string,
+  generation: number,
+) {
+  return (await editionRecording(mid, block, false, generation))?.id ?? null;
 }

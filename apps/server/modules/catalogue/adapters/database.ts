@@ -110,3 +110,10 @@ export async function publishedCoursesFor(materialId: string) {
     )
     .map((c) => c.id);
 }
+export async function publishedProgrammes() {
+  return (
+    await db.query(
+      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY title,id",
+    )
+  ).rows.map((r) => course.parse(r));
+}

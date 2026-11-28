@@ -64,7 +64,7 @@ export async function issuePlayback(
     ).toString("base64url");
     url.searchParams.set("drmauthtoken", payload + "." + sign(payload, key));
   }
-  return Response.json({ embed: url.href });
+  return Response.json({ embed: url.href, recording: row.id });
 }
 export async function authorizePlayback(
   req: Request,
