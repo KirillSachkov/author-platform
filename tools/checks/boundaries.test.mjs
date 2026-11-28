@@ -640,3 +640,65 @@ test("follows static alias chains and literal namespace members in exports", (t)
     );
   assert.doesNotMatch(result.stderr, /export (?:cycleA|operation)/);
 });
+
+test("destructured adapter members keep their origin through exports", (t) => {
+  const result = boundaries(
+    fixture(t, {
+      "apps/server/modules/orders/index.ts": [
+        'import * as db from "./adapters/database.js";',
+        "const { databaseRead: alias, databaseWrite } = db;",
+        "export const read = alias;",
+        "export default databaseWrite;",
+        "export const operation = () => alias();",
+      ].join("\n"),
+      "apps/server/modules/orders/adapters/database.ts":
+        "export const databaseRead = () => 1; export const databaseWrite = () => 2;",
+    }),
+  );
+  assert.equal(result.status, 1, result.stderr);
+  for (const name of ["read", "default"])
+    assert.match(
+      result.stderr,
+      new RegExp("module-entry.*export " + name + " exposes private file"),
+    );
+  assert.doesNotMatch(result.stderr, /export operation/);
+});
+
+test("COPY requires a SQL source or destination after the direction", (t) => {
+  const commands = [
+    "COPY links FROM STDIN",
+    "COPY links TO STDOUT",
+    "COPY (SELECT id FROM links) TO PROGRAM 'fixture'",
+    "COPY links FROM 'fixture.csv'",
+    "COPY links TO $$fixture.csv$$",
+    "COPY links FROM $1",
+    "COPY links TO ?",
+  ];
+  const labels = [
+    "Copy links to clipboard",
+    "Copy links from history",
+    "COPY links TO STDIN",
+    "COPY links FROM STDOUT",
+    "Copy links to program settings",
+  ];
+  const result = boundaries(
+    fixture(t, {
+      "apps/web/web.ts": [...commands, ...labels]
+        .map(
+          (text, i) =>
+            "export const value" + i + " = " + JSON.stringify(text) + ";",
+        )
+        .join("\n"),
+    }),
+  );
+  assert.equal(result.status, 1, result.stderr);
+  const lines = [
+    ...result.stderr.matchAll(/sql-location: apps\/web\/web\.ts:(\d+):/g),
+  ]
+    .map((match) => Number(match[1]))
+    .sort((a, b) => a - b);
+  assert.deepEqual(
+    lines,
+    commands.map((_, i) => i + 1),
+  );
+});

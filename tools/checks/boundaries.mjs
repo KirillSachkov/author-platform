@@ -298,19 +298,38 @@ function staticReference(node) {
     return node.argumentExpression;
 }
 
+function referencedSymbol(checker, node) {
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const source = node.parent.parent;
+    const key = node.propertyName ?? node.name;
+    if (
+      ts.isVariableDeclaration(source) &&
+      staticReference(source.initializer) &&
+      !node.dotDotDotToken &&
+      (ts.isIdentifier(key) || ts.isStringLiteralLike(key))
+    ) {
+      return checker
+        .getTypeAtLocation(source.initializer)
+        .getProperty(key.text);
+    }
+    return;
+  }
+  const value = ts.isExportAssignment(node)
+    ? node.expression
+    : ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)
+      ? node.initializer
+      : undefined;
+  const reference = staticReference(value);
+  return reference && checker.getSymbolAtLocation(reference);
+}
+
 function* exportOrigins(checker, symbol, visited = new Set()) {
   const original = resolveAlias(checker, symbol);
   if (visited.has(original)) return;
   visited.add(original);
   for (const node of original.getDeclarations() ?? []) {
     yield node.getSourceFile().fileName;
-    const value = ts.isExportAssignment(node)
-      ? node.expression
-      : ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)
-        ? node.initializer
-        : undefined;
-    const reference = staticReference(value);
-    const next = reference && checker.getSymbolAtLocation(reference);
+    const next = referencedSymbol(checker, node);
     if (next) yield* exportOrigins(checker, next, visited);
   }
 }

@@ -8,8 +8,11 @@ const relation = String.raw`(${identifier}(?:\s*\.\s*${identifier})?|\?)`;
 // Template substitutions appear as question marks in the structural SQL.
 const copyIdentifier = String.raw`(?:${identifier}|[\w$?]*\?[\w$?]*)`;
 const copyTable = String.raw`${copyIdentifier}(?:\s*\.\s*${copyIdentifier})*(?:\s*\([^)]*\))?`;
+const copyFile = String.raw`(?:program\s+)?(?:e?''|\?|\$[1-9]\d*\b)`;
+const copyFrom = String.raw`from\s+(?:stdin\b|${copyFile})`;
+const copyTo = String.raw`to\s+(?:stdout\b|${copyFile})`;
 const copyStatement = new RegExp(
-  String.raw`^\s*copy\b\s*(?:${copyTable}\s+(?:from|to)|\([\s\S]+\)\s+to)\b`,
+  String.raw`^\s*copy\b\s*(?:${copyTable}\s+(?:${copyFrom}|${copyTo})|\([\s\S]+\)\s+${copyTo})`,
   "iu",
 );
 const declaration = new RegExp(
@@ -33,9 +36,11 @@ export function isDatabaseAdapter(path) {
 }
 
 function structuralSql(text) {
-  return text.replace(sqlTrivia, (token) =>
-    token.startsWith('"') ? token : " ".repeat(token.length),
-  );
+  return text.replace(sqlTrivia, (token) => {
+    if (token.startsWith('"')) return token;
+    if (token.startsWith("'") || token.startsWith("$")) return "''";
+    return " ";
+  });
 }
 
 function relationParts(name) {
