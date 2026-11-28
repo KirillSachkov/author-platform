@@ -3,20 +3,33 @@ import { createServer } from "node:http";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { accountPage } from "./account-page.js";
-import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
+import {
+  isAccountApiRoute,
+  proxyAccountApi,
+  readAuthorAccess,
+} from "./auth-proxy.js";
 
-function html(text: string) {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
+import {
+  serveFeatureChecks,
+  verificationEnabled,
+  verificationLink,
+  verificationRoute,
+} from "./feature-check-page.js";
+import { escapeHtml } from "./html.js";
 
 const accountScript = readFileSync(
   new URL("./account-client.js", import.meta.url),
 );
 
 const server = createServer((req, res) => {
+  if (
+    verificationEnabled &&
+    req.method === "GET" &&
+    req.url === verificationRoute
+  ) {
+    serveFeatureChecks(req, res).catch(() => res.destroy());
+    return;
+  }
   if (req.method === "GET" && ["/account", "/author"].includes(req.url ?? "")) {
     res
       .writeHead(200, {
@@ -48,8 +61,8 @@ const server = createServer((req, res) => {
     res.writeHead(404).end();
     return;
   }
-  void fetchSample().then(
-    (sample) => {
+  fetchSample()
+    .then(async (sample) => {
       if (sample.revision !== process.env.REVISION) {
         res.writeHead(503).end();
         return;
@@ -64,15 +77,21 @@ const server = createServer((req, res) => {
         res.writeHead(200).end();
         return;
       }
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-        .end(`<!doctype html>
+      const link =
+        verificationEnabled &&
+        (await readAuthorAccess(req.headers.cookie)) === 200
+          ? verificationLink
+          : "";
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        ...(verificationEnabled ? { "Cache-Control": "no-store" } : {}),
+      }).end(`<!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/account">Личный кабинет</a></nav><h1>${html(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
-    },
-    () => res.writeHead(503).end("Стенд временно недоступен"),
-  );
+<main><nav><a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+    })
+    .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 });
 
 const port = Number(process.env.PORT ?? 8080);

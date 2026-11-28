@@ -13,7 +13,10 @@ import type { AccountView } from "../packages/contracts/identity.js";
 
 type ApiHandler = (req: IncomingMessage, res: ServerResponse) => unknown;
 
-export async function startWebFixture(apiHandler: ApiHandler) {
+export async function startWebFixture(
+  apiHandler: ApiHandler,
+  env: NodeJS.ProcessEnv = {},
+) {
   const api = createServer((req, res) => {
     Promise.resolve()
       .then(() => apiHandler(req, res))
@@ -32,6 +35,8 @@ export async function startWebFixture(apiHandler: ApiHandler) {
       API_URL: `http://127.0.0.1:${address.port}`,
       PORT: "0",
       REVISION: "0".repeat(40),
+      PLATFORM_VERIFICATION: "",
+      ...env,
     },
     stdio: ["ignore", "pipe", "inherit"],
   });

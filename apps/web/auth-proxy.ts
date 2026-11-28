@@ -136,3 +136,27 @@ export async function proxyAccountApi(
     sendError(response, 502, "unavailable");
   }
 }
+
+export async function readAuthorAccess(
+  cookie: string | undefined,
+): Promise<200 | 401 | 403 | 503> {
+  if (!cookie) return 401;
+  try {
+    const response = await fetch(
+      new URL("/api/v1/author", process.env.API_URL),
+      {
+        headers: { Cookie: cookie },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (response.status === 401 || response.status === 403)
+      return response.status;
+    if (response.status !== 200) return 503;
+    return accountView.parse(await response.json()).role === "author"
+      ? 200
+      : 403;
+  } catch {
+    return 503;
+  }
+}

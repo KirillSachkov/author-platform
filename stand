@@ -117,6 +117,9 @@ def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
+    evidence = Path(state["worktree"]) / ".evidence" / "feature-checks"
+    if evidence.is_dir() and evidence.resolve() == evidence:
+        env["STAND_FEATURE_EVIDENCE_SOURCE"] = str(evidence)
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
     if state.get("light"):
         command.extend(["-f", "compose.light.yaml"])
@@ -448,6 +451,12 @@ def operate(action, light, lock, owner, revision):
         # Journal ownership before extraction; a killed caller can recover even a partial snapshot.
         save(record_path, state)
     snapshot(revision, directory)
+    evidence = ROOT / ".evidence" / "feature-checks"
+    if evidence.resolve() != evidence:
+        raise SystemExit("Каталог доказательств должен находиться в этой рабочей копии")
+    evidence.mkdir(parents=True, exist_ok=True)
+    # Readable by the non-root web process through its read-only bind mount.
+    evidence.chmod(0o755)
     # Reject an invalid candidate before changing the record used to observe and stop the active build.
     try:
         compose(state, "config", "--quiet", lock=lock)

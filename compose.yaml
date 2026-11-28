@@ -64,6 +64,16 @@ services:
   web:
     labels: *stand-labels
     <<: *app
+    environment:
+      <<: *environment
+      PLATFORM_VERIFICATION: local
+      PLATFORM_VERIFICATION_EVIDENCE: /feature-check-evidence
+    volumes:
+      - type: bind
+        source: ${STAND_FEATURE_EVIDENCE_SOURCE:-./docs/design}
+        target: /feature-check-evidence
+        read_only: true
+        bind: {create_host_path: false}
     ports: ["127.0.0.1::8080"]
     command: ["node", "dist/apps/web/web.js"]
     depends_on:

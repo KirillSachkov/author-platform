@@ -1,0 +1,17 @@
+{
+  "issue": 28,
+  "title": "Смена контактов",
+  "status": "planned",
+  "role": "Покупатель",
+  "target": {
+    "kind": "route",
+    "value": "/account"
+  },
+  "steps": [
+    "Смени почту или Telegram.",
+    "Повтори вход и открой тестовую покупку."
+  ],
+  "expected": "Покупка и прогресс сохранены в исходном кабинете.",
+  "evidence": [],
+  "ownerAcceptance": []
+}

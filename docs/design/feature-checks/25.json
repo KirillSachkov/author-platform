@@ -1,0 +1,27 @@
+{
+  "issue": 25,
+  "title": "Вход по почтовому коду",
+  "status": "available",
+  "role": "Гость, покупатель и автор",
+  "target": {
+    "kind": "route",
+    "value": "/account"
+  },
+  "steps": [
+    "Открой кабинет в отдельной вкладке и запроси код на вымышленный адрес example.test.",
+    "Открой mailboxUrl из ./stand status. Введи код из Mailpit, выйди и войди повторно.",
+    "Сравни ответы /api/v1/author для гостя, покупателя и назначенного автора."
+  ],
+  "expected": "ID кабинета сохраняется. Повторный и просроченный коды отклонены. Раздел автора отвечает 401, 403 и 200 соответственно.",
+  "evidence": [
+    {
+      "revision": "cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5",
+      "date": "2026-11-28",
+      "result": "passed",
+      "provider": "controlled",
+      "actual": "Прогон tests/identity-stand.py подтвердил повторный вход, отклонение непригодных кодов и раздельные права на PostgreSQL и локальном SMTP.",
+      "reference": "stand-cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5/identity.json"
+    }
+  ],
+  "ownerAcceptance": []
+}
