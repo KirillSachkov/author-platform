@@ -118,7 +118,10 @@ def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
-    env["TELEGRAM_INTERNAL_SECRET"] = hmac.digest(state["password"].encode(), b"telegram-bot-v1", "sha256").hex()
+    bot_namespace = (state.get("telegram") or {}).get("id", "controlled")
+    # A previous consumer may still be shutting down when Compose refreshes the API.
+    env["TELEGRAM_INTERNAL_SECRET"] = hmac.digest(
+        state["password"].encode(), ("telegram-bot-v1:" + bot_namespace).encode(), "sha256").hex()
     env["TELEGRAM_ACCOUNT_URL"] = state.get("accountUrl", "")
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
     if state.get("light"):

@@ -346,11 +346,13 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await browser("wait", "--text", "Не удалось проверить привязку Telegram");
   assert.match(await browser("snapshot", "-i"), /Выйти/);
   await click("Проверить привязку ещё раз");
+  await browser("wait", "#telegram-link");
   await click("Подключить Telegram");
   await browser("wait", "--text", "Открыть бота в Telegram");
   await click("Отменить");
   await browser("wait", "--text", "Запрос отменён");
   assert.deepEqual(cancelled, { attemptId: ids[0], browserSecret });
+  await browser("wait", "#telegram-link");
   await click("Подключить Telegram");
   await browser("wait", "--text", telegramId);
   assert.equal(linked, false);
