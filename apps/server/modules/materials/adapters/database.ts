@@ -142,8 +142,9 @@ export async function publishLessons(
         id: string;
         encrypted: boolean;
         project: string;
+        external: string | null;
       }>(
-        "SELECT block,id,encrypted,project FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
+        "SELECT block,id,encrypted,project,external FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
         [lesson.materialId, videos],
       );
       const current = await client.query<{ open: boolean }>(

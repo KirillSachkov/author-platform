@@ -146,7 +146,10 @@ export function parseVideoResponse(
   if (!("warning" in value)) return { attempt };
   const warning = value.warning;
   if (
-    !member(["lookup_unavailable", "recording_mismatch"] as const, warning) ||
+    !member(
+      ["lookup_unavailable", "recording_mismatch", "retry_start"] as const,
+      warning,
+    ) ||
     !attempt ||
     (warning === "recording_mismatch" && (attempt.endpoint || attempt.embed))
   )

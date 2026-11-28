@@ -58,8 +58,14 @@ def verify():
     def deletion(recording):
         return dict(action="video_delete",materialId=mid,recordingId=recording)
     original, replacement, broken = [str(uuid4()) for _ in range(3)]
+    # The isolated stand attests only these synthetic provider IDs.
+    import os
+    original, replacement = os.environ["PLAYBACK_TEST_IDS"].split(",")
     start=dict(action="video_start",**ids,bytes=15,filename="synthetic.mp4",fingerprint="a"*64)
+    preflight=provider(start,original,mode="project_failure")
+    assert preflight["warning"]=="retry_start"
     row=provider(start,original)["attempt"]
+    assert preflight["attempt"]["id"]==row["id"]
     preview=dict(action="video_preview",**ids)
     for cookie,code in [(None,401),(other,403)]:
         expect(code,"materials",preview,cookie)
@@ -112,7 +118,7 @@ def verify():
     callback(original,play(),200)
     info=material("read",materialId=mid)["publication"]
     release=dict(action="publishLessons",lessons=[dict(materialId=mid,version=info["version"])])
-    for mode in ("missing_signing","wrong_strict"):
+    for mode in ("missing_signing","wrong_strict","no_attestation","expired_attestation"):
         provider(release,replacement,409,mode=mode)
         callback(original,play(),200)
     publish(False)
@@ -152,6 +158,7 @@ def proof_result():
     record=json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
     record["evidence"]=[e for e in record["evidence"] if (e["revision"],e["provider"])!=(revision,"controlled")]+[entry]
     registry.write_text(json.dumps(record,ensure_ascii=False,indent=2))
+    registry.chmod(0o644)
 
 output(*role,"grant",data=email)
 try:

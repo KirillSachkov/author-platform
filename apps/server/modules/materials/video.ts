@@ -23,6 +23,7 @@ import {
 async function reconcile(initial: Attempt) {
   let row = initial;
   for (let conflict = 0; conflict < 3; conflict++) {
+    if (!row.init_sent) return;
     if (["ready", "failed", "rejected"].includes(row.state)) return;
     const current = await inspect(row);
     if (!current) return;
@@ -94,22 +95,7 @@ export async function videoCommand(
         return Response.json({ error: error.message }, { status: 409 });
       throw error;
     }
-    if (created?.fresh) {
-      let initialized;
-      try {
-        initialized = await initialize(created.row);
-      } catch {
-        return Response.json({ attempt: view(created.row) });
-      }
-      await saveInit(
-        created.row,
-        initialized?.external ?? null,
-        initialized?.endpoint ?? null,
-      );
-    }
-    row = created
-      ? await recordingById(created.row.id)
-      : await findAttempt(materialId, blockId);
+    row = created ?? (await findAttempt(materialId, blockId));
   }
   if (!row)
     return command.action === "video_replace"
@@ -123,6 +109,27 @@ export async function videoCommand(
       command.bytes !== row.bytes)
   )
     return Response.json({ error: "different_file" }, { status: 409 });
+  if (command.action !== "video_status" && !row.init_sent) {
+    const id = row.id;
+    try {
+      const initialized = await initialize(row);
+      if (initialized !== undefined)
+        await saveInit(
+          row,
+          initialized?.external ?? null,
+          initialized?.endpoint ?? null,
+        );
+    } catch {
+      const latest = await recordingById(id);
+      return Response.json({
+        attempt: latest ? view(latest) : null,
+        ...(latest && !latest.init_sent ? { warning: "retry_start" } : {}),
+      });
+    }
+    row = await recordingById(id);
+    if (!row)
+      return Response.json({ error: "replacement_conflict" }, { status: 409 });
+  }
   try {
     await reconcile(row);
   } catch (error) {

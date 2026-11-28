@@ -139,7 +139,11 @@ async function run(
     const row = await reserveDeletion(materialId, command.recordingId);
     if (!row) return error(409, "recording_referenced_or_unknown");
     if (!row.deleted) {
-      if (row.state !== "rejected" && !(await removeOwned(row)))
+      if (
+        row.init_sent &&
+        row.state !== "rejected" &&
+        !(await removeOwned(row))
+      )
         return error(503, "deletion_unconfirmed");
       await markDeleted(row.id);
     }

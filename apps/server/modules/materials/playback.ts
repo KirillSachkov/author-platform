@@ -49,7 +49,7 @@ export async function issuePlayback(
   if (!playbackAvailable(row, open && !context.preview))
     return Response.json({ error: "protection_required" }, { status: 409 });
   const url = new URL(providerAddress(row.embed, "embed"));
-  if (row.encrypted) {
+  if (row.encrypted || row.project === process.env.KINESCOPE_STRICT_PROJECT) {
     const key = process.env.KINESCOPE_PLAYBACK_SECRET;
     if (!key)
       return Response.json({ error: "protection_required" }, { status: 503 });
@@ -108,11 +108,11 @@ export async function authorizePlayback(
     ctx.generation,
   );
   if (
-    !row?.encrypted ||
+    !row ||
     row.id !== ctx.recording ||
     row.external !== ctx.external ||
     row.project !== process.env.KINESCOPE_PROJECT_ID ||
-    row.project !== process.env.KINESCOPE_STRICT_PROJECT
+    !playbackAvailable(row, false)
   )
     return new Response(null, { status: 403 });
   return Response.json({ authorized: true });

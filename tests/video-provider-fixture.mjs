@@ -56,6 +56,11 @@ globalThis.fetch = async (url, options) => {
     "Bearer synthetic-provider-token",
   );
   const target = new URL(url);
+  if (
+    target.pathname.startsWith("/v1/projects/") &&
+    input.mode === "project_failure"
+  )
+    return new Response(null, { status: 503 });
   if (target.hostname === "uploader.kinescope.io") {
     assert.equal(target.pathname, "/v2/init");
     if (input.mode === "detach_during_init") {
@@ -143,6 +148,13 @@ globalThis.fetch = async (url, options) => {
 async function respond() {
   if (input.webhook !== undefined) return webhook(input.webhook);
   if (input.command.action === "publishLessons") {
+    if (input.mode === "no_attestation")
+      delete process.env.KINESCOPE_DRM_ATTESTATION;
+    if (input.mode === "expired_attestation") {
+      const proof = JSON.parse(process.env.KINESCOPE_DRM_ATTESTATION);
+      proof.validUntil = "2000-01-01T00:00:00.000Z";
+      process.env.KINESCOPE_DRM_ATTESTATION = JSON.stringify(proof);
+    }
     if (input.mode === "missing_signing")
       delete process.env.KINESCOPE_PLAYBACK_SECRET;
     if (input.mode === "wrong_strict")

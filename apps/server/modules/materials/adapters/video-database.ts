@@ -22,6 +22,7 @@ const attempt = z.object({
   version: z.int(),
   encrypted: z.boolean(),
   encrypted_at_init: z.boolean(),
+  init_sent: z.boolean(),
   delete_requested: z.boolean(),
   replaces: z.uuid().nullable(),
 });
@@ -62,7 +63,7 @@ export async function reserve(command: Start, project: string) {
       );
       if (pending.rowCount) {
         await client.query("COMMIT");
-        return { row: attempt.parse(pending.rows[0]), fresh: false };
+        return attempt.parse(pending.rows[0]);
       }
       variant = active.id !== command.previous;
       if (variant && active.replaces !== command.previous)
@@ -102,9 +103,7 @@ export async function reserve(command: Start, project: string) {
         [command.materialId],
       );
     await client.query("COMMIT");
-    return result.rowCount
-      ? { row: attempt.parse(result.rows[0]), fresh: true }
-      : undefined;
+    return result.rowCount ? attempt.parse(result.rows[0]) : undefined;
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -207,7 +206,7 @@ export async function detach(
 }
 export async function reserveDeletion(material: string, id: string) {
   const r = await database.query(
-    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND (external IS NOT NULL OR state='rejected') AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
+    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND (external IS NOT NULL OR state='rejected' OR NOT init_sent) AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
     [material, id],
   );
   return r.rowCount
@@ -292,9 +291,10 @@ export async function deletionRequested(id: string) {
     [id],
   );
 }
-export async function noteProjectEncryption(id: string) {
-  await database.query(
-    "UPDATE materials_video_uploads SET encrypted_at_init=true WHERE id=$1",
-    [id],
+export async function claimInit(id: string, encrypted: boolean) {
+  const r = await database.query(
+    "UPDATE materials_video_uploads SET init_sent=true,encrypted_at_init=$2 WHERE id=$1 AND NOT init_sent AND NOT deleting AND (attached OR variant) RETURNING id",
+    [id, encrypted],
   );
+  return r.rowCount === 1;
 }

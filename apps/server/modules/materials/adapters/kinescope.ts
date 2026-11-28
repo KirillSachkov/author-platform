@@ -2,7 +2,7 @@ import { providerAddress } from "../../../../../packages/contracts/video-result.
 import { z } from "zod";
 import {
   deletionRequested,
-  noteProjectEncryption,
+  claimInit,
   type Attempt,
 } from "./video-database.js";
 const api = "https://api.kinescope.io";
@@ -29,7 +29,7 @@ export async function initialize(row: Attempt) {
       data: z.object({ id: z.literal(row.project), encrypted: z.boolean() }),
     })
     .parse(await project.json());
-  if (metadata.data.encrypted) await noteProjectEncryption(row.id);
+  if (!(await claimInit(row.id, metadata.data.encrypted))) return undefined;
   const reply = await request(uploader + "/v2/init", {
     parent_id: row.project,
     type: "video",
