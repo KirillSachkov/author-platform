@@ -10,10 +10,10 @@ import subprocess
 import tempfile
 from threading import Thread
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-SDK = b"""
+SDK = """
 window.Kinescope = { IframePlayer: { async create(target, options) {
   const frame = document.createElement('iframe');
   const source = new URL(options.url);
@@ -22,9 +22,41 @@ window.Kinescope = { IframePlayer: { async create(target, options) {
   frame.width = options.size.width;
   frame.height = options.size.height;
   target.replaceChildren(frame);
-  return { Events: {}, on() {} };
+  const toggle = document.createElement('button');
+  toggle.textContent = 'Запустить видео';
+  target.append(toggle);
+  toggle.onclick = () => frame.contentWindow.postMessage('toggle', source.origin);
+  const events = {};
+  let position = 0;
+  window.addEventListener('message', ({ origin, source: sender, data }) => {
+    if (origin !== source.origin || sender !== frame.contentWindow) return;
+    position = data.seconds;
+    frame.dataset.decoded = JSON.stringify(data);
+    events[data.event]?.({ data: { currentTime: position } });
+  });
+  return {
+    Events: { Play:'play', TimeUpdate:'timeupdate', Pause:'pause', Ended:'ended' },
+    on(event, handler) { events[event] = handler; },
+    getCurrentTime: async () => position, getDuration: async () => position
+  };
 } } };
-"""
+""".encode()
+
+FRAME = b"""<!doctype html><video controls playsinline muted></video><script>
+const video = document.querySelector('video');
+for (const event of ['loadeddata','play','timeupdate','pause','ended']) {
+  video.addEventListener(event, () => parent.postMessage({
+    event, seconds: video.currentTime, width: video.videoWidth, height: video.videoHeight
+  }, new URL(document.referrer).origin));
+}
+window.addEventListener('message', event => {
+  if (event.source === parent && event.data === 'toggle') {
+    if (video.paused) video.play(); else video.pause();
+  }
+});
+video.src = '/media' + location.search;
+</script>"""
+
 
 
 def play(web, lesson, block, buyer, playback, external, clip, proof):
@@ -37,7 +69,10 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
             if self.headers["Host"] == "player.kinescope.io" and route.path == "/latest/iframe.player.js":
                 self.reply("application/javascript", SDK)
                 return
-            if self.headers["Host"] != "kinescope.io" or route.path != media_path or not self.server.available:
+            if self.headers["Host"] == "kinescope.io" and route.path == media_path:
+                self.reply("text/html; charset=utf-8", FRAME)
+                return
+            if self.headers["Host"] != "kinescope.io" or route.path != "/media" or not self.server.available:
                 self.send_error(404)
                 return
             token = parse_qs(route.query).get("token", [None])[0]
@@ -68,7 +103,7 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
             return subprocess.check_output(["openssl", *args], cwd=private, input=data, stderr=subprocess.DEVNULL)
 
         openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=kinescope.io",
-                "-addext", "subjectAltName=DNS:kinescope.io,DNS:player.kinescope.io",
+                "-addext", "subjectAltName=DNS:kinescope.io,DNS:player.kinescope.io,IP:127.0.0.1",
                 "-keyout", "key.pem", "-out", "cert.pem", "-days", "1")
         cert = Path(private, "cert.pem")
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -78,6 +113,12 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            query = urlencode({"token": playback["drm"]["auth"]["token"]})
+            media = Request(f"https://127.0.0.1:{server.server_port}/media?{query}",
+                            headers={"Host": "kinescope.io"})
+            trust = ssl.create_default_context(cafile=cert)
+            with urlopen(media, context=trust, timeout=5) as response:
+                assert response.read() == clip
             if proof:
                 session = subprocess.check_output(["agent-browser", "session", "id", "--scope", "worktree",
                                                    "--prefix", "recovery-player"], text=True).strip()
@@ -96,18 +137,25 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
                     browser("wait", "[data-completed]")
                     frame = f'#video-{block} iframe'
                     browser("wait", frame)
-                    browser("frame", frame)
-                    browser("wait", "video")
-                    browser("eval", "(async()=>{const v=document.querySelector('video');v.muted=true;await v.play()})()")
-                    browser("wait", "--fn", "document.querySelector('video')?.currentTime > 0.4")
-                    result = json.loads(browser("eval", "(()=>{const v=document.querySelector('video');v.pause();return {width:v.videoWidth,height:v.videoHeight,seconds:v.currentTime}})()"))
-                    assert result["width"] == 96 and result["height"] == 64 and result["seconds"] > .4
-                    result.update(lesson=lesson, block=block, recording=playback["recording"])
+                    decoded = f"JSON.parse(document.querySelector('{frame}').dataset.decoded || 'null')"
+                    browser("wait", "--fn", f"{decoded}?.width > 0")
+                    before = json.loads(browser("eval", decoded))["seconds"]
+                    browser("click", f'#video-{block} [data-player] button')
+                    browser("wait", "--fn", f"{decoded}?.seconds > {before} + 0.4")
+                    result = json.loads(browser("eval", decoded))
+                    assert result["width"] == 96 and result["height"] == 64 and result["seconds"] > before + .4
+                    result.update(startSeconds=before, lesson=lesson, block=block, recording=playback["recording"])
                     Path(proof, "decoded-frame.json").write_text(json.dumps(result))
-                    browser("frame", "main")
                     browser("screenshot", str(Path(proof, "restored-player.png")))
                 finally:
                     browser("close")
+            server.available = False
+            try:
+                urlopen(media, context=trust, timeout=5)
+            except HTTPError as error:
+                assert error.code == 404
+            else:
+                raise AssertionError("Утраченный оригинал доступен")
         finally:
             server.shutdown()
             thread.join()

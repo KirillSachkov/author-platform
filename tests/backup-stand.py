@@ -57,12 +57,14 @@ def rehearse(private):
                 docker = shutil.which("docker")
                 wrapper = shim / "docker"
                 wrapper.write_text("#!/bin/sh\n" +
-                    'case " $* " in *" tar -C /var/lib/material-objects -xf - "*) exit 43;; esac\n' +
+                    'case " $* " in *" tar -C /var/lib/material-objects -xf - "*) touch "$RECOVERY_INTERRUPTED"; exit 43;; esac\n' +
                     'exec "$RECOVERY_REAL_DOCKER" "$@"\n')
                 wrapper.chmod(0o700)
                 interrupted = subprocess.run(["./stand", *action], cwd=checkout, capture_output=True,
-                    env=dict(env, PATH=str(shim) + os.pathsep + env["PATH"], RECOVERY_REAL_DOCKER=docker))
+                    env=dict(env, PATH=str(shim) + os.pathsep + env["PATH"], RECOVERY_REAL_DOCKER=docker,
+                             RECOVERY_INTERRUPTED=str(private / "import-interrupted")))
                 assert interrupted.returncode != 0, "Восстановление прошло без объектов"
+                assert (private / "import-interrupted").exists(), interrupted.stderr.decode()[-1500:]
                 interrupted_state = json.loads(run("./stand", "status", cwd=checkout))
                 assert interrupted_state["owned"] and interrupted_state["health"] != "ready"
                 action = ["up"]

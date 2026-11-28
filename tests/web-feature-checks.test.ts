@@ -178,6 +178,14 @@ await test("verification displays legacy records, current results, and separate 
           actual: "Права проверены",
           reference: "access.json",
         },
+        {
+          revision,
+          date: "2026-11-27",
+          result: "failed",
+          provider: "none",
+          actual: "Предыдущая проверка вернула ошибку",
+          reference: "earlier.json",
+        },
       ],
     }),
   );
