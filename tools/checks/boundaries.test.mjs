@@ -561,7 +561,7 @@ test("COPY belongs in adapters and respects table ownership", (t) => {
         "CREATE TABLE sales.offers (id text);",
       "apps/server/modules/orders/adapters/database.ts":
         'export const query = "COPY sales.offers (id) FROM STDIN";',
-      "apps/web/web.ts": 'export const prompt = "Copy a course";',
+      "apps/web/web.ts": 'export const prompt = "Copy the link to clipboard";',
     }),
   );
   assert.match(result.stderr, /sql-location.*orders\/index.ts/);
@@ -613,4 +613,30 @@ test("COPY with a computed relation still belongs in an adapter", (t) => {
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sql-location.*orders\/index.ts/);
+});
+
+test("follows static alias chains and literal namespace members in exports", (t) => {
+  const result = boundaries(
+    fixture(t, {
+      "apps/server/modules/orders/index.ts": [
+        'import * as db from "./adapters/database.js";',
+        'import { databaseRead } from "./adapters/database.js";',
+        "const local = (databaseRead as typeof databaseRead)!;",
+        "const alias = local satisfies typeof databaseRead;",
+        "export const read = alias;",
+        'const member = db["databaseRead"];',
+        "export default member;",
+        "export const cycleA = cycleB; const cycleB = cycleA;",
+        "export const operation = () => alias();",
+      ].join("\n"),
+      "apps/server/modules/orders/adapters/database.ts":
+        "export const databaseRead = () => 1;",
+    }),
+  );
+  for (const name of ["read", "default"])
+    assert.match(
+      result.stderr,
+      new RegExp("module-entry.*export " + name + " exposes private file"),
+    );
+  assert.doesNotMatch(result.stderr, /export (?:cycleA|operation)/);
 });

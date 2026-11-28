@@ -2,9 +2,16 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 const sqlStatement =
-  /^\s*(?:select\s+(?:[\d*?('+-]|[\w.]+\s*\(|[\s\S]*\b(?:from|where|as|union)\b)|copy\b(?:\s+\?|[\s\S]+?\s+(?:from|to)\b)|with\b[\s\S]*\b(?:select|insert|update|delete)\b|insert\s+into\b|update\b[\s\S]*\bset\b|delete\s+from\b|merge\s+into\b|(?:create|alter|drop|truncate)\s+(?:table|schema|index|view|type|sequence)\b|(?:begin|commit|rollback)\s*;?$|(?:grant|revoke)\b[\s\S]*\bon\b)/iu;
+  /^\s*(?:select\s+(?:[\d*?('+-]|[\w.]+\s*\(|[\s\S]*\b(?:from|where|as|union)\b)|with\b[\s\S]*\b(?:select|insert|update|delete)\b|insert\s+into\b|update\b[\s\S]*\bset\b|delete\s+from\b|merge\s+into\b|(?:create|alter|drop|truncate)\s+(?:table|schema|index|view|type|sequence)\b|(?:begin|commit|rollback)\s*;?$|(?:grant|revoke)\b[\s\S]*\bon\b)/iu;
 const identifier = String.raw`(?:"(?:[^"]|"")+"|[a-z_][\w$]*)`;
 const relation = String.raw`(${identifier}(?:\s*\.\s*${identifier})?|\?)`;
+// Template substitutions appear as question marks in the structural SQL.
+const copyIdentifier = String.raw`(?:${identifier}|[\w$?]*\?[\w$?]*)`;
+const copyTable = String.raw`${copyIdentifier}(?:\s*\.\s*${copyIdentifier})*(?:\s*\([^)]*\))?`;
+const copyStatement = new RegExp(
+  String.raw`^\s*copy\b\s*(?:${copyTable}\s+(?:from|to)|\([\s\S]+\)\s+to)\b`,
+  "iu",
+);
 const declaration = new RegExp(
   String.raw`\bcreate\s+(?:(?:unlogged|temporary|temp)\s+)?table\s+(?:if\s+not\s+exists\s+)?${relation}`,
   "giu",
@@ -139,7 +146,9 @@ export function checkSql(files, sources, { projectPath, moduleOf, report }) {
     const adapter = isDatabaseAdapter(projectPath(file));
     visit(source, (node) => {
       const text = sqlText(node);
-      if (text === undefined || !sqlStatement.test(structuralSql(text))) return;
+      if (text === undefined) return;
+      const sql = structuralSql(text);
+      if (!sqlStatement.test(sql) && !copyStatement.test(sql)) return;
       const line =
         source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
       if (!adapter) {
