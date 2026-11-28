@@ -90,4 +90,3 @@ def decide(sender, attempt, choice="approve", update_id=None):
 def sql(statement, **variables):
     args = [item for key, value in variables.items() for item in ("-v", f"{key}={value}")]
     return output("docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform", *args, data=statement)
-

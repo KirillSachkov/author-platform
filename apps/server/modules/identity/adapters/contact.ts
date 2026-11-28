@@ -8,7 +8,11 @@ import {
 } from "../../../../../packages/contracts/contact.js";
 import { database, withDeliveryReservation } from "./database.js";
 import { sendContactMail } from "./mail.js";
-import { beginTelegram, botIdentity } from "./telegram.js";
+import {
+  beginTelegram,
+  botIdentity,
+  contactBotDestination,
+} from "./telegram.js";
 
 type Stage = "current" | "next" | "done" | "conflict" | "cancelled";
 interface Change {
@@ -271,7 +275,14 @@ async function advance(
       return error(409, "pending");
     tg = attempt.telegram_id;
   }
-  if (action === "status") return view(id, row.stage);
+  if (action === "status")
+    return view(
+      id,
+      row.stage,
+      row.telegram_attempt
+        ? contactBotDestination(row.telegram_attempt)
+        : undefined,
+    );
   if (action !== row.stage) return error(409, "pending");
   if (
     !row.telegram_attempt &&
@@ -300,7 +311,7 @@ async function advance(
     );
   return result;
 }
-export function contactRequest(
+export async function contactRequest(
   accountId: string,
   action: string,
   body: unknown,
@@ -319,21 +330,28 @@ export function contactRequest(
   }
   if (action !== "next" && action !== "current") return error(404, "not_found");
   const parsed = contactProof.safeParse(body);
-  return parsed.success
-    ? transaction((db) =>
-        advance(db, accountId, action, parsed.data.id, parsed.data.code),
-      )
-    : error(400, "invalid_code");
+  if (!parsed.success) return error(400, "invalid_code");
+  const { id, code } = parsed.data;
+  const response = await transaction((db) =>
+    advance(db, accountId, action, id, code),
+  );
+  if (response.ok && action === "next") {
+    // Attempt delivery once after commit, including on a light stand.
+    // The worker owns subsequent retries for any undelivered notice.
+    deliverContactNotification(id).catch(() =>
+      console.error("Contact notification deferred"),
+    );
+  }
+  return response;
 }
 
-// Keep SMTP delivery on the API process that owns the configured mail transport.
-// Each retry locks a single committed notification. SMTP acknowledgement is at-least-once.
-export function deliverContactNotification() {
+export function deliverContactNotification(changeId?: string) {
   return transaction(async (db) => {
     const {
       rows: [notice],
     } = await db.query<{ change_id: string; recipient: string }>(
-      "SELECT * FROM identity.contact_notification WHERE retry_after<=now() ORDER BY retry_after LIMIT 1 FOR UPDATE SKIP LOCKED",
+      "SELECT * FROM identity.contact_notification WHERE retry_after<=now() AND ($1::uuid IS NULL OR change_id=$1) ORDER BY retry_after LIMIT 1 FOR UPDATE SKIP LOCKED",
+      [changeId ?? null],
     );
     if (!notice) return;
     try {

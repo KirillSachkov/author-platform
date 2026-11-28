@@ -2,10 +2,7 @@ import { createServer } from "node:http";
 import { getStandSample } from "./modules/stand/index.js";
 
 import { toNodeHandler } from "better-auth/node";
-import {
-  handleIdentity,
-  deliverContactNotification,
-} from "./modules/identity/index.js";
+import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
 const delegation = toNodeHandler(handleDelegation);
@@ -41,14 +38,3 @@ createServer((req, res) => {
     () => res.writeHead(503).end(),
   );
 }).listen(8080);
-
-function deliverPendingMail() {
-  deliverContactNotification().then(scheduleMail, () => {
-    console.error("Contact notification queue unavailable");
-    scheduleMail();
-  });
-}
-function scheduleMail() {
-  setTimeout(deliverPendingMail, 5000).unref();
-}
-deliverPendingMail();

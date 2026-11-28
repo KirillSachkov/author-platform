@@ -83,6 +83,8 @@ services:
   worker:
     labels: *stand-labels
     <<: *app
+    environment:
+      <<: [*environment, *database]
     command: ["node", "dist/apps/server/worker.js"]
     depends_on:
       api: {condition: service_healthy}

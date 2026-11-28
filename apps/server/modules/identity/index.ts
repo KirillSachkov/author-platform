@@ -130,7 +130,12 @@ export async function handleIdentity(request: Request): Promise<Response> {
     }
     const event = telegramEvent.safeParse(body);
     return event.success
-      ? Response.json(await receiveTelegram(event.data))
+      ? Response.json(
+          await receiveTelegram(
+            event.data,
+            request.headers.get("x-telegram-contact-change") === "1",
+          ),
+        )
       : error(400, "invalid_update");
   }
   if (path === "/api/v1/auth/telegram/begin") {

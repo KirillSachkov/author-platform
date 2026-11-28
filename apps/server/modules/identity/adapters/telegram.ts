@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   CompiledQuery,
   Kysely,
@@ -43,6 +43,28 @@ export async function linkedTelegram(accountId: string) {
   );
   return result.rows[0]?.telegram_id;
 }
+function contactStartToken(id: string) {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error("Missing identity secret");
+  return createHmac("sha256", secret)
+    .update("contact-start/" + id)
+    .digest()
+    .subarray(0, 24)
+    .toString("base64url");
+}
+function botUrl(token: string) {
+  const base =
+    botIdentity() === "controlled"
+      ? "https://telegram.invalid/"
+      : "https://t.me/" + process.env.TELEGRAM_BOT_USERNAME;
+  return base + "?start=" + token;
+}
+export function contactBotDestination(id: string) {
+  return {
+    botUrl: botUrl(contactStartToken(id)),
+    confirmationCode: confirmationCode(id),
+  };
+}
 export async function beginTelegram(
   purpose: Attempt["purpose"],
   accountId: string | null,
@@ -51,7 +73,9 @@ export async function beginTelegram(
 ) {
   const attemptId = randomUUID(),
     browserSecret = randomBytes(32).toString("base64url"),
-    token = randomBytes(24).toString("base64url");
+    token = purpose.startsWith("change-")
+      ? contactStartToken(attemptId)
+      : randomBytes(24).toString("base64url");
   await db.query(
     "DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'",
   );
@@ -70,15 +94,11 @@ export async function beginTelegram(
       email ?? null,
     ],
   );
-  const base =
-    botIdentity() === "controlled"
-      ? "https://telegram.invalid/"
-      : "https://t.me/" + process.env.TELEGRAM_BOT_USERNAME;
   return {
     attemptId,
     confirmationCode: confirmationCode(attemptId),
     browserSecret,
-    botUrl: base + "?start=" + token,
+    botUrl: botUrl(token),
   };
 }
 const decline: BotReply = {
@@ -88,6 +108,7 @@ const decline: BotReply = {
 async function decide(
   db: TelegramTransaction,
   event: TelegramEvent,
+  supportsChanges: boolean,
 ): Promise<BotReply> {
   if (event.action === "material") return { kind: "material" };
   const lookup =
@@ -110,6 +131,7 @@ async function decide(
     (row.telegram_id && row.telegram_id !== event.telegramId)
   )
     return decline;
+  if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
     if (
       (row.purpose === "login" || row.purpose === "change-current") &&
@@ -136,7 +158,14 @@ async function decide(
       : "Запрос отменён.",
   };
 }
-export async function receiveTelegram(event: TelegramEvent) {
+const updateBot: BotReply = {
+  kind: "message",
+  text: "Бот обновляется. Открой ссылку из кабинета повторно через минуту.",
+};
+export async function receiveTelegram(
+  event: TelegramEvent,
+  supportsChanges: boolean,
+) {
   return connection.transaction().execute(async (db) => {
     await query(
       db,
@@ -153,11 +182,15 @@ export async function receiveTelegram(event: TelegramEvent) {
         "SELECT reply,outcome FROM identity.telegram_receipt WHERE bot=$1 AND update_id=$2",
         [botIdentity(), event.updateId],
       );
-      return prior.rows[0]?.outcome
-        ? null
-        : botReply.parse(prior.rows[0]?.reply);
+      if (prior.rows[0]?.outcome) return null;
+      const reply = botReply.parse(prior.rows[0]?.reply);
+      return !supportsChanges &&
+        reply.kind === "prompt" &&
+        reply.purpose.startsWith("change-")
+        ? updateBot
+        : reply;
     }
-    const reply = await decide(db, event);
+    const reply = await decide(db, event, supportsChanges);
     await query(
       db,
       "UPDATE identity.telegram_receipt SET reply=$3 WHERE bot=$1 AND update_id=$2",

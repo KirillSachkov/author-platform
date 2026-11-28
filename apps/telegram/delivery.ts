@@ -12,6 +12,7 @@ async function internal(path: string, body: unknown) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-Telegram-Contact-Change": "1",
         Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
       },
       body: JSON.stringify(body),

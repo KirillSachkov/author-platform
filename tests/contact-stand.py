@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 from urllib.parse import parse_qs, urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from identity_fixture import (account, api, begin, cookie, decide, expect, output,
@@ -110,11 +110,12 @@ try:
     expect(200,"delegation/connect",{"fingerprint":sha256(token.encode()).hexdigest()},session)
     assert direct("delegation/context",token) == 200
     assert direct(route+"begin",token,{"kind":"unlink","current":"email"}) == 401
-    cancelled = change("email", "email", new_email)
+    cancelled_address=f"cancelled-{uuid4().hex}@example.test"
+    cancelled = change("email", "email", cancelled_address)
     expect(403, route+"status", {"id":cancelled["id"]}, other_session)
     assert step("current", cancelled, otp(old_email, "Смена почты"))["state"] == "next"
     assert step("cancel", cancelled)["state"] == "cancelled"
-    step("next", cancelled, otp(new_email, "Подтверждение новой почты"), 409)
+    step("next", cancelled, otp(cancelled_address, "Подтверждение новой почты"), 409)
     assert step("status", cancelled) == step("status", cancelled) == {"id":cancelled["id"],"state":"cancelled"}
     assert expect(200,"account",session=session)[1]["email"] == old_email
     preserved()
@@ -125,12 +126,25 @@ try:
         assert step("current",attempt)["state"] == "next"
         return attempt
 
+    def new_telegram(address,sender,expected):
+        attempt = change("telegram")
+        proof = step("current",attempt,otp(address,"Замена Telegram"))
+        assert step("status",attempt) == proof
+        telegram_login(address,user,True)
+        step("next",attempt,expected=409)
+        chat(proof,sender,"change-next")
+        step("next",attempt,expected=expected)
+        preserved()
+        return attempt
+
+    new_telegram(old_email,user+1,409)
+    assert expect(200,prefix+"link",session=other_session)[1]["telegramId"] == str(user+1)
     conflict = email_proof(occupied)
     step("next",conflict,otp(occupied,"Подтверждение новой почты"),409)
     assert expect(200,"account",session=other_session)[1]["email"] == occupied
     preserved()
     for stage in ["current","next"]:
-        attempt = change("email","telegram",new_email) if stage == "current" else email_proof(new_email)
+        attempt = change("email","telegram",new_email) if stage == "current" else email_proof(f"expired-{uuid4().hex}@example.test")
         sql("UPDATE identity.contact_change SET expires=now() WHERE id=:'id';",id=attempt["id"])
         assert step(stage,attempt,expected=409)["error"] == "expired"
     telegram_login(old_email,user,True)
@@ -144,9 +158,26 @@ try:
     def complete(item):
         address, request, proof = item
         return address, api(route+"next",{"id":request["id"],"code":proof},session)[0]
-    with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(complete,confirmations))
-    assert sorted(status_code for _,status_code in results) == [200,409]
+    chaos = status["mailboxUrl"]+"/api/v1/chaos"
+    def configure_mail(value):
+        with urlopen(Request(chaos,method="PUT",headers={"Content-Type":"application/json"},data=json.dumps(value).encode()),timeout=5) as response:
+            assert response.status == 200
+    with urlopen(chaos,timeout=5) as response:
+        previous_mail = json.load(response)
+    try:
+        configure_mail({"Recipient":{"ErrorCode":451,"Probability":100}})
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(complete,confirmations))
+        assert sorted(status_code for _,status_code in results) == [200,409]
+        for _ in range(50):
+            if sql("SELECT count(*) FROM identity.contact_notification WHERE recipient=:'address' AND retry_after>now();",address=old_email) == "1":
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("Failed notification was not rescheduled")
+    finally:
+        configure_mail(previous_mail)
+    sql("UPDATE identity.contact_notification SET retry_after=now() WHERE recipient=:'address';",address=old_email)
     new_email = next(address for address,status_code in results if status_code == 200)
     winner = next(item for item in confirmations if item[0] == new_email)
     step("next",winner[1],winner[2],409)
@@ -161,22 +192,7 @@ try:
     preserved()
     assert direct("delegation/context",token) == 200
 
-    def new_telegram(sender,expected):
-        attempt = change("telegram")
-        proof = step("current",attempt,otp(new_email,"Замена Telegram"))
-        telegram_login(new_email,user,True)
-        step("next",attempt,expected=409)
-        chat(proof,sender,"change-next")
-        step("next",attempt,expected=expected)
-        preserved()
-        return attempt
-
-    # The new destination received three new-address codes above. Each current-contact
-    # window now starts independently of those deliveries after the minute elapses.
-    time.sleep(61)
-    new_telegram(user+1,409)
-    assert expect(200,prefix+"link",session=other_session)[1]["telegramId"] == str(user+1)
-    new_telegram(user+2,200)
+    new_telegram(new_email,user+2,200)
     telegram_login(new_email,user,False)
     telegram_login(new_email,user+2,True)
     unlink = change("unlink")
@@ -191,7 +207,9 @@ try:
         sign_in = pool.submit(api,prefix+"complete",login)
         removal = pool.submit(api,route+"current",{"id":unlink["id"],"code":unlink_code},session)
         assert removal.result()[0] == 200
-        concurrent_login = sign_in.result()[0]
+        concurrent_login, headers, _ = sign_in.result()
+        if concurrent_login == 200:
+            assert expect(200,"account",session=cookie(headers))[1]["accountId"] == account_id
         assert concurrent_login in [200,409]
     expect(409,prefix+"complete",stale_link,session)
     step("current",unlink,expected=409)
@@ -207,6 +225,6 @@ finally:
 print(json.dumps({"revision":revision,"database":"PostgreSQL","provider":"controlled","mail":"Mailpit",
     "guest":401,"buyerAuthor":403,"author":200,"delegatedRead":200,"delegatedChange":401,
     "foreignSession":403,"concurrentConfirmation":[200,409],"bothStagesExpire":True,
-    "emailConflict":"preserved","telegramConflict":"preserved","oldEmailNotification":"delivered",
+    "emailConflict":"preserved","telegramConflict":"preserved","oldEmailNotification":"worker_retry_delivered",
     "oldContactAccess":False,"sameAccountAndRole":True,"syntheticReferenceRows":4,
     "concurrentLoginDuringUnlink":concurrent_login,"staleRelink":409,"reconciliationJobs":2,"externalMembership":"not exercised"}))

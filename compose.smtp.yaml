@@ -1,5 +1,5 @@
 services:
-  api:
+  api: &smtp-client
     # The file stays 0600 and only its owner can read it in this container.
     user: "${SMTP_FILE_OWNER:?}"
     environment:
@@ -12,3 +12,4 @@ services:
         read_only: true
         bind:
           create_host_path: false
+  worker: *smtp-client
