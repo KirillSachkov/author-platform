@@ -13,5 +13,8 @@ def targets():
 if __name__ == "__main__":
     path=Path(sys.argv[1])
     assert "TEST_BANK_URL=http://api:9866/test" in path.read_text()
+    configured = targets()
+    if "--club-alias" in sys.argv[2:]:
+        configured.append({**configured[-1], "scope": "course", "id": "00000000-0000-4000-8000-000000000041"})
     with path.open("a") as file:
-        file.write("COMMUNITY_SETTINGS='"+json.dumps({"targets":targets(),"introductions":{"club":{"text":"Добро пожаловать в клуб!"}}}, ensure_ascii=False)+"'\n")
+        file.write("COMMUNITY_SETTINGS='"+json.dumps({"targets":configured,"introductions":{"club":{"text":"Добро пожаловать в клуб!"}}}, ensure_ascii=False)+"'\n")

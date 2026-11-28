@@ -22,6 +22,7 @@ import {
   dispatchApproval,
   transferAdmission,
   managedAdmissions,
+  nextClubAdmission,
   releaseAdmission,
   saveInvitation,
   acceptRequest,
@@ -325,6 +326,89 @@ export async function handleCommunity(request: Request) {
   });
 }
 
+async function reconcileAdmission(
+  account: string,
+  target: string,
+  botId: string,
+  person: string,
+  chat: string,
+  configured: ReturnType<typeof settings>["targets"],
+  confirmedUpdate?: string,
+) {
+  return observeMembership(
+    account,
+    target,
+    botId,
+    person,
+    chat,
+    async (query) => {
+      const currentAdmissions = await managedAdmissions(
+        account,
+        botId,
+        person,
+        query,
+        confirmedUpdate,
+      );
+      const basis = currentAdmissions.find(
+        (row) => row.target === target && row.chat === chat,
+      );
+      if (!basis) return { state: "retained" };
+      const linked = await confirmedTelegramAccount(query, botId, person);
+      if (linked) {
+        for (const current of configured.filter((t) => t.chat === chat)) {
+          if (
+            (await lockedCommunityExpiry(query, linked, current.id)) !==
+            undefined
+          ) {
+            if (linked !== account || target !== current.id)
+              await transferAdmission(
+                query,
+                account,
+                target,
+                botId,
+                person,
+                linked,
+                current.id,
+                chat,
+              );
+            return { state: "retained" };
+          }
+        }
+      }
+      if (!basis.confirmed) {
+        // A status read alone cannot identify which invitation admitted the person.
+        await telegram({ action: "observe", chat, person });
+        return { state: "unresolved" };
+      }
+      const result = await telegram({ action: "remove", chat, person });
+      if (result.state === "outside" || result.state === "restricted") {
+        if (basis.unsettled && !result.removed) return { state: "unresolved" };
+        await releaseAdmission(query, account, target, botId, person, chat);
+      }
+      return result;
+    },
+  );
+}
+
+export async function processClubMembership() {
+  const configured = settings().targets;
+  const clubs = configured.filter((t) => t.scope === "club").map((t) => t.chat);
+  if (!clubs.length) return false;
+  const botId = bot();
+  const admission = await nextClubAdmission(botId, clubs);
+  if (!admission) return false;
+  await reconcileAdmission(
+    admission.account,
+    admission.target,
+    botId,
+    admission.person,
+    admission.chat,
+    configured,
+    admission.update_id,
+  );
+  return true;
+}
+
 export function processLostMemberships() {
   const botId = bot();
   return reconcilePreviousTelegram(botId, async (account, person) => {
@@ -333,57 +417,13 @@ export function processLostMemberships() {
     let complete = true;
     for (const { target, chat } of managed) {
       try {
-        const result = await observeMembership(
+        const result = await reconcileAdmission(
           account,
           target,
           botId,
           person,
           chat,
-          async (query) => {
-            const currentAdmissions = await managedAdmissions(
-              account,
-              botId,
-              person,
-              query,
-            );
-            const basis = currentAdmissions.find(
-              (row) => row.target === target && row.chat === chat,
-            );
-            if (!basis) return { state: "retained" };
-            const linked = await confirmedTelegramAccount(query, botId, person);
-            if (linked) {
-              for (const current of configured.filter((t) => t.chat === chat)) {
-                if (
-                  (await lockedCommunityExpiry(query, linked, current.id)) !==
-                  undefined
-                ) {
-                  if (linked !== account || target !== current.id)
-                    await transferAdmission(
-                      query,
-                      account,
-                      target,
-                      botId,
-                      person,
-                      linked,
-                      current.id,
-                    );
-                  return { state: "retained" };
-                }
-              }
-            }
-            if (!basis.confirmed) {
-              // A status read alone cannot identify which invitation admitted the person.
-              await telegram({ action: "observe", chat, person });
-              return { state: "unresolved" };
-            }
-            const result = await telegram({ action: "remove", chat, person });
-            if (result.state === "outside" || result.state === "restricted") {
-              if (basis.unsettled && !result.removed)
-                return { state: "unresolved" };
-              await releaseAdmission(query, account, target, botId, person);
-            }
-            return result;
-          },
+          configured,
         );
         if (!["retained", "outside", "restricted"].includes(result.state))
           complete = false;
