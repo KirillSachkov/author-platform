@@ -113,7 +113,14 @@ def describe(state):
     raw = compose(state, "ps", "--all", "--format", "json", capture=True)
     items = json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines()]
     services = {item["Service"]: item.get("Health") or item["State"] for item in items}
-    status["services"] = {s: services.get(s, "absent") for s in sorted({"web", "api", "postgres"} if state.get("light") else SERVICES)}
+    expected = {"web", "api", "postgres"} if state.get("light") else SERVICES
+    status["services"] = {s: services.get(s, "absent") for s in sorted(expected)}
+    if state.get("light"):
+        running = output("docker", "ps", "--filter", "label=com.docker.compose.project=" + state["project"],
+                         "--format", '{{.Label "com.docker.compose.service"}}').splitlines()
+        if sorted(running) != sorted(expected):
+            status["reason"] = "Фактически запущены сервисы: " + ", ".join(sorted(running))
+            return status
     migration = next((i for i in items if i["Service"] == "migrate"), {})
     if not (migration.get("State") == "exited" and migration.get("ExitCode") == 0 and
             all(value == "healthy" for value in status["services"].values())):
@@ -215,6 +222,10 @@ def run(action, light=False, command=None):
         with heavy_slot(nested_build=action == "up") as reservation:
             if action == "heavy":
                 lock, token = reservation
+                # A surviving Compose child can still hold the lifecycle lock after its parent died.
+                with (STATE / "controller.lock").open("a") as controller_lock:
+                    if not try_lock(controller_lock):
+                        raise SystemExit("Слот занят операцией стенда")
                 available = available_mib()
                 if available < HOST_RESERVE_MIB + BUILD_MIB:
                     raise SystemExit(f"Доступно {available} МиБ памяти для тяжёлой проверки")
@@ -238,25 +249,87 @@ def controller(action, light):
         owner = output("git", "branch", "--show-current") or revision[:12]
         save(STATE / "operation.json", dict(owner=owner, worktree=str(ROOT), revision=revision))
         if action == "finish":
-            return {mode: operate("finish-one", mode == "light", lock, owner, revision)
-                    for mode in ("light", "full")}
+            result = {}
+            for mode in ("light", "full"):
+                try:
+                    result[mode] = operate("finish-one", mode == "light", lock, owner, revision)
+                except (SystemExit, ValueError, OSError, subprocess.CalledProcessError) as error:
+                    result[mode] = {"health": "failed", "reason": str(error)}
+            return result
         return operate(action, light, lock, owner, revision)
 
+def validate_record(record, mode, project=None):
+    fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")
+    error = "Некорректная квитанция проекта, ресурсы сохранены"
+    if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in fields):
+        raise SystemExit(error)
+    identity = record.get("identity")
+    if not (isinstance(identity, list) and len(identity) == 3 and
+            all(type(n) is int for n in identity[:2]) and isinstance(identity[2], str) and identity[2]):
+        raise SystemExit(error + ": отсутствует идентификатор рабочей копии")
+    light = mode == "light"
+    if (record.get("light", False) is not light or
+            not re.fullmatch(("lp-" if light else "ap-") + "[0-9a-f]{16}", record["project"]) or
+            (project is not None and record["project"] != project) or
+            not re.fullmatch("[0-9a-f]{40}", record["revision"]) or not Path(record["worktree"]).is_absolute()):
+        raise SystemExit(error)
+    directory = Path(record["snapshot"])
+    if (directory.resolve() != directory or directory.name != record["revision"] or
+            directory.parent.name != record["project"] or directory.parent.parent.name != "author-platform" or
+            (light and directory.parent.parent != STATE)):
+        raise SystemExit(error)
+    return record
+
 def restore_lease(lease, mode, daemon):
-    projects = set(output("docker", "ps", "--filter", "label=org.author-platform.stand=" + mode,
-                          "--format", '{{.Label "com.docker.compose.project"}}').splitlines())
+    labels = ("com.docker.compose.project", "com.docker.compose.project.working_dir", "org.author-platform.stand")
+    template = "[" + ",".join('{{json (.Label "' + key + '")}}' for key in labels) + "]"
+    rows = output("docker", "ps", "--filter", "label=com.docker.compose.project", "--format", template)
+    projects = set()
+    for line in rows.splitlines():
+        project, working_dir, label = json.loads(line)
+        directory = Path(working_dir)
+        legacy = (mode == "full" and not label and re.fullmatch(r"ap-[0-9a-f]{16}", project) and
+                  directory.parent.name == project and directory.parent.parent.name == "author-platform" and
+                  re.fullmatch(r"[0-9a-f]{40}", directory.name))
+        if label == mode or legacy:
+            projects.add((project, directory.parent))
     if not projects:
         return None
-    prefix = "lp-" if mode == "light" else "ap-"
     if len(projects) == 1:
-        project = projects.pop()
-        if re.fullmatch(prefix + "[a-z0-9]+", project):
+        project, snapshots = projects.pop()
+        if re.fullmatch(r"(lp|ap)-[0-9a-f]{16}", project):
             record = read_record(STATE / (project + ".json"))
-            if record and record["project"] == project and record["daemon"] == daemon and (
-                    bool(record.get("light")) == (mode == "light")):
-                save(lease, record)
-                return record
+            if record is not None:
+                validate_record(record, mode, project)
+                if record["daemon"] == daemon and Path(record["snapshot"]).parent == snapshots:
+                    save(lease, record)
+                    return record
     raise SystemExit("Слот занят живыми контейнерами без согласованной квитанции")
+
+def stop_project(state, action, lease, active, lock):
+    if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
+        compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
+    project_filter = "label=com.docker.compose.project=" + state["project"]
+    if output("docker", "ps", "-aq", "--filter", project_filter):
+        raise SystemExit("Остались контейнеры проекта, квитанция сохранена")
+    if action == "clean":
+        for resource in ("volume", "network"):
+            if output("docker", resource, "ls", "-q", "--filter", project_filter):
+                raise SystemExit(f"Остались ресурсы {resource}, квитанция сохранена")
+        for suffix in ("application", "telegram"):
+            image = state["project"] + "-" + suffix
+            if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0:
+                subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
+        snapshots = Path(state["snapshot"]).parent
+        if snapshots.exists():
+            shutil.rmtree(snapshots)
+        (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
+        if active:
+            lease.unlink(missing_ok=True)
+    elif active:
+        # Keep the worktree's durable volume and release the full slot.
+        retain(state, lease)
 
 def operate(action, light, lock, owner, revision):
     lease = STATE / "light.json" if light else LEASE
@@ -265,6 +338,8 @@ def operate(action, light, lock, owner, revision):
     daemon = output("docker", "info", "--format", "{{.ID}}")
     if state is None:
         state = restore_lease(lease, mode, daemon)
+    if state:
+        validate_record(state, mode)
     if action == "status":
         return describe(state) if state else {"health": "stopped", "owned": False}
     if state and state["daemon"] != daemon and action != "finish-one":
@@ -283,7 +358,7 @@ def operate(action, light, lock, owner, revision):
         if saved and action in ("clean", "stop"):
             state = None
         elif action == "up" and not output(
-            "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + state["project"]
+            "docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + state["project"]
         ):
             # A lock holder cannot still be building. Keep the old owner's disk data.
             retain(state, lease)
@@ -291,34 +366,12 @@ def operate(action, light, lock, owner, revision):
         else:
             raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
     if state is None and saved:
-        state = json.loads(saved.read_text())
+        state = validate_record(json.loads(saved.read_text()), mode, saved.stem)
         if state["daemon"] != daemon:
             raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
     if action in ("stop", "clean"):
         if state:
-            if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
-                compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
-            project_filter = "label=com.docker.compose.project=" + state["project"]
-            if output("docker", "ps", "-aq", "--filter", project_filter):
-                raise SystemExit("Остались контейнеры проекта, квитанция сохранена")
-            if action == "clean":
-                for resource in ("volume", "network"):
-                    if output("docker", resource, "ls", "-q", "--filter", project_filter):
-                        raise SystemExit(f"Остались ресурсы {resource}, квитанция сохранена")
-                for suffix in ("application", "telegram"):
-                    image = state["project"] + "-" + suffix
-                    if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL).returncode == 0:
-                        subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
-                snapshots = Path(state["snapshot"]).parent
-                if snapshots.exists():
-                    shutil.rmtree(snapshots)
-                (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-                if active:
-                    lease.unlink(missing_ok=True)
-            elif active:
-                # Keep the worktree's durable volume and release the full slot.
-                retain(state, lease)
+            stop_project(state, action, lease, active, lock)
         return {"health":"stopped"}
     if output("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
@@ -369,7 +422,7 @@ def operate(action, light, lock, owner, revision):
         return status
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
         if light and new_project:
-            operate("clean", True, lock, owner, revision)
+            stop_project(state, "clean", lease, True, lock)
         raise
 
 if __name__ == "__main__":
@@ -396,5 +449,7 @@ if __name__ == "__main__":
         if args.action == "heavy":
             sys.exit(result if result >= 0 else 128 - result)
         print(json.dumps(result, ensure_ascii=False))
+        if args.action == "finish" and any(item["health"] == "failed" for item in result.values()):
+            sys.exit(1)
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)

@@ -26,7 +26,7 @@ class StandRecovery(unittest.TestCase):
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
                  "commit", "-qm", "synthetic")
         self.revision = self.git("rev-parse", "HEAD")
-        project = "ap-synthetic"
+        project = "ap-0123456789abcdef"
         self.directory = self.home / ".local/state/author-platform"
         self.snapshot = self.directory / project / self.revision
         self.snapshot.mkdir(parents=True)
@@ -74,14 +74,16 @@ class StandRecovery(unittest.TestCase):
         self.assertEqual(list(self.directory.glob("lp-*")), [])
 
     def test_finish_verifies_process_exit_and_preserves_foreign_instance(self):
-        foreign = dict(self.state, project="lp-foreign", worktree=str(self.home / "foreign"), light=True)
+        foreign = dict(self.state, project="lp-0123456789abcdef",
+                       snapshot=str(self.directory / "lp-0123456789abcdef" / self.revision), worktree=str(self.home / "foreign"), light=True)
         other = self.directory / "light.json"
         other.write_text(json.dumps(foreign))
         docker = self.home / "docker"
         shim = docker.read_text()
         docker.write_text(shim.replace("info*)", "'ps -aq '*) echo remaining ;;\n          info*)"))
-        with self.assertRaisesRegex(SystemExit, "контейнер"):
-            self.run_stand("finish")
+        failed = self.run_stand("finish")
+        self.assertEqual(failed["full"]["health"], "failed")
+        self.assertIn("контейнер", failed["full"]["reason"])
         self.assertTrue(self.lease.exists())
         docker.write_text(shim)
         result = self.run_stand("finish")
@@ -90,15 +92,40 @@ class StandRecovery(unittest.TestCase):
         self.assertFalse(self.lease.exists())
         self.assertEqual(json.loads(other.read_text()), foreign)
 
+    def live_project(self, mode, project=None, directory=None):
+        docker = self.home / "docker"
+        row = json.dumps([project or self.state["project"], str(directory or self.snapshot), mode])
+        docker.write_text(docker.read_text().replace("info*)",
+            f"'ps --filter label=com.docker.compose.project --format '*) echo '{row}' ;;\n          info*)"))
+
+    def test_previous_full_stand_without_mode_label_blocks_duplicate(self):
+        self.lease.unlink()
+        self.live_project("")
+        with self.assertRaisesRegex(SystemExit, "без согласованной квитанции"):
+            self.run_stand("up")
+        self.assertFalse(self.lease.exists())
+        self.assertTrue(self.snapshot.is_dir())
+
+    def test_incomplete_or_misdirected_recovery_receipt_is_preserved(self):
+        self.lease.unlink()
+        self.live_project("full")
+        path = self.directory / (self.state["project"] + ".json")
+        for record in (dict(self.state, snapshot=str(self.home / "unrelated")),
+                       {key: val for key, val in self.state.items() if key != "identity"}):
+            with self.subTest():
+                path.write_text(json.dumps(record))
+                with self.assertRaisesRegex(SystemExit, "квитанци"):
+                    self.run_stand("clean")
+                self.assertFalse(self.lease.exists())
+                self.assertTrue(self.snapshot.is_dir())
+
     def test_missing_lease_is_rebuilt_from_live_project_and_durable_receipt(self):
         self.lease.rename(self.directory / (self.state["project"] + ".json"))
-        docker = self.home / "docker"
-        docker.write_text(docker.read_text().replace("info*)",
-            "'ps --filter '*org.author-platform.stand=full*) echo ap-synthetic ;;\n          info*)"))
+        self.live_project("full")
         with patch.dict(self.run_stand.__globals__, urlopen=lambda *a, **kw:
                         io.BytesIO(json.dumps({"revision": self.revision}).encode())):
             self.assertEqual(self.run_stand("up")["health"], "ready")
-        self.assertEqual(json.loads(self.lease.read_text())["project"], "ap-synthetic")
+        self.assertEqual(json.loads(self.lease.read_text())["project"], "ap-0123456789abcdef")
 
     def test_finish_recovers_own_files_after_interrupted_snapshot(self):
         def interrupt(revision, directory):
@@ -108,9 +135,32 @@ class StandRecovery(unittest.TestCase):
         with patch.dict(self.run_stand.__globals__, snapshot=interrupt, available_mib=lambda: 8192):
             with self.assertRaises(KeyboardInterrupt):
                 self.run_stand("up", light=True)
-        self.run_stand("clean", light=True)
+        result = self.run_stand("finish")
+        self.assertEqual([result[m]["health"] for m in ("full", "light")], ["stopped", "stopped"])
         self.assertEqual(list(self.directory.glob("lp-*")), [])
-        self.assertTrue(self.snapshot.is_dir())
+        self.assertFalse(self.snapshot.exists())
+
+    def test_finish_cleans_owned_full_when_light_has_no_receipt(self):
+        self.live_project("light", "lp-123456789abcdef0")
+        result = self.run_stand("finish")
+        self.assertEqual(result["light"]["health"], "failed")
+        self.assertIn("без согласованной квитанции", result["light"]["reason"])
+        self.assertEqual(result["full"]["health"], "stopped")
+        self.assertFalse(self.lease.exists())
+        self.assertFalse(self.snapshot.exists())
+
+    def test_exited_foreign_containers_release_capacity_and_keep_data(self):
+        foreign = dict(self.state, worktree=str(self.home / "other"))
+        self.lease.write_text(json.dumps(foreign))
+        docker = self.home / "docker"
+        docker.write_text(docker.read_text().replace("info*)",
+            "'ps -aq '*) echo exited ;;\n          'ps -q '*) ;;\n          info*)"))
+        with patch.dict(self.run_stand.__globals__, available_mib=lambda: 100):
+            with self.assertRaisesRegex(SystemExit, "100 МиБ"):
+                self.run_stand("up")
+        self.assertFalse(self.lease.exists())
+        self.assertEqual(json.loads((self.directory / (foreign["project"] + ".json")).read_text()), foreign)
+        self.assertTrue(self.snapshot.exists())
 
     def test_failed_initial_light_build_cleans_only_the_new_project(self):
         docker = self.home / "docker"
@@ -137,6 +187,27 @@ class StandRecovery(unittest.TestCase):
                 self.run_stand("heavy", command=["false"])
         self.assertFalse(self.run_stand("budget")["heavyBusy"])
         self.assertEqual(self.run_stand("heavy", command=["true"]), 0)
+
+    def test_abandoned_build_child_blocks_next_heavy_command(self):
+        with (self.directory / "controller.lock").open("a") as building:
+            fcntl.flock(building, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(SystemExit, "Слот занят"):
+                self.run_stand("heavy", command=["true"])
+
+    def test_light_status_detects_extra_running_service(self):
+        light = dict(self.state, project="lp-0123456789abcdef", light=True)
+        directory = self.directory / light["project"] / self.revision
+        shutil.copytree(self.snapshot, directory)
+        docker = self.home / "docker"
+        docker.write_text(docker.read_text().replace("info*)",
+            "'ps --filter label=com.docker.compose.project=lp-'*) printf 'web\\napi\\npostgres\\nworker\\n' ;;\n          info*)"))
+        light["snapshot"] = str(directory)
+        (self.directory / "light.json").write_text(json.dumps(light))
+        with patch.dict(self.run_stand.__globals__, urlopen=lambda *a, **kw:
+                        io.BytesIO(json.dumps({"revision": self.revision}).encode())):
+            status = self.run_stand("status", light=True)
+        self.assertEqual(status["health"], "unavailable")
+        self.assertIn("worker", status["reason"])
 
     def test_light_slot_is_independent_of_full_stand(self):
         self.assertEqual(self.run_stand("status", light=True)["health"], "stopped")

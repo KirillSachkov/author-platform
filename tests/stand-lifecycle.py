@@ -45,7 +45,9 @@ def verify_light_race(roots, full):
     owner, other = roots[winner], roots[1 - winner]
     light = json.loads(command(owner, "./stand", "status", "--light").stdout)
     assert light["owned"] and light["health"] == "ready"
-    assert set(light["services"]) == {"web", "api", "postgres"}
+    running = command(owner, "docker", "ps", "--filter", "label=com.docker.compose.project=" + light["project"],
+                      "--format", '{{.Label "com.docker.compose.service"}}')
+    assert sorted(running.stdout.splitlines()) == ["api", "postgres", "web"]
     assert light["url"] != full["url"] and light["project"] != full["project"]
     assert api(light) == api(full)
     denied = command(other, "./stand", "clean", "--light", check=False)
