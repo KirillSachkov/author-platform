@@ -87,6 +87,7 @@ services:
     <<: *app
     environment:
       <<: [*environment, *database]
+      TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
     command: ["node", "dist/apps/server/worker.js"]
     depends_on:
       api: {condition: service_healthy}

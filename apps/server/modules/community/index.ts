@@ -10,10 +10,10 @@ import { communityRights, purchasedCommunities } from "../access/index.js";
 import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
   saveInvitation,
-  lookupInvitation,
-  markRequested,
+  queueRequest,
+  nextRequest,
+  finishRequest,
   pending,
-  clearRequests,
 } from "./adapters/database.js";
 const settings = () =>
   communitySettings.parse(JSON.parse(process.env.COMMUNITY_SETTINGS ?? "{}"));
@@ -37,27 +37,49 @@ async function receive(request: Request) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
     return fail(403);
-  const event = joinRequest.parse(await readJson(request));
+  const { updateId, event } = z
+    .object({ updateId: z.number().int().nonnegative(), event: joinRequest })
+    .parse(await readJson(request));
   const url = event.invite_link?.invite_link;
-  const chat = String(event.chat.id),
-    person = String(event.from.id);
-  const invite = url && (await lookupInvitation(bot(), chat, url));
-  if (!invite || !url) return Response.json({ handled: false });
-  const rights = await communityRights(invite.account_id);
-  const targets = settings().targets;
+  const handled =
+    url &&
+    (await queueRequest(
+      bot(),
+      updateId,
+      String(event.chat.id),
+      String(event.from.id),
+      url,
+    ));
+  return Response.json({ handled: !!handled });
+}
+
+export async function processCommunityRequest() {
+  const request = await nextRequest(bot());
+  if (!request) return;
+  const rights = await communityRights(request.account_id);
   const allowed =
-    invite.active &&
-    invite.person === person &&
-    (await confirmedTelegram(invite.account_id)) === person &&
-    targets.some((t) => t.chat === chat && rights.has(t.id));
-  if (allowed) await markRequested(url);
-  const result = await telegram({
-    action: allowed ? "approve" : "decline",
-    chat,
-    person,
-  });
-  if (result.state === "unavailable") return fail(503);
-  return Response.json({ handled: true });
+    request.active &&
+    request.person === request.recipient &&
+    (await confirmedTelegram(request.account_id)) === request.person &&
+    settings().targets.some(
+      (t) =>
+        t.chat === request.chat && t.id === request.target && rights.has(t.id),
+    );
+  const result = await telegram(
+    allowed
+      ? {
+          action: "approve",
+          chat: request.chat,
+          person: request.person,
+          expires: Math.min(
+            request.expires,
+            rights.get(request.target) ?? Infinity,
+          ),
+        }
+      : { action: "decline", chat: request.chat, person: request.person },
+  );
+  if (result.state !== "unavailable")
+    await finishRequest(bot(), request.update_id);
 }
 export async function handleCommunity(request: Request) {
   const path = new URL(request.url).pathname;
@@ -69,7 +91,12 @@ export async function handleCommunity(request: Request) {
     /^\/api\/v1\/community\/(club|[a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/.exec(
       path,
     ) ?? [];
-  if (!scope) return fail(404);
+  if (
+    !scope ||
+    (scope !== "club" && !z.uuid().safeParse(scope).success) ||
+    (id && !z.uuid().safeParse(id).success)
+  )
+    return fail(404);
   if (request.method !== (id ? "POST" : "GET")) return fail(405);
   if (
     id &&
@@ -121,11 +148,12 @@ export async function handleCommunity(request: Request) {
           person,
         });
         if (state === "member") {
-          await clearRequests(bot(), t.chat, person, account.accountId);
           return {
             ...row,
             state,
-            url: "https://t.me/c/" + t.chat.replace(/^-100/, "") + "/1",
+            ...(t.chat.startsWith("-100")
+              ? { url: "https://t.me/c/" + t.chat.slice(4) + "/1" }
+              : {}),
           };
         }
         const waiting =

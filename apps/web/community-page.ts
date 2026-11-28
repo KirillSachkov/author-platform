@@ -19,7 +19,7 @@ export function renderSteps(raw: unknown) {
         restricted: "Вступление ограничено. Обратись в поддержку.",
         unavailable: "Пока не удалось проверить",
       }[row.state];
-      return `<article><h3>${h(row.title)}</h3>${row.state === "outside" ? `<button data-invite="${row.id}">${label}</button>` : `<p>${label}</p>`}${row.state === "member" && row.url ? `<a href="${h(row.url)}">Открыть</a>` : ""}</article>`;
+      return `<article><h3>${h(row.title)}</h3>${row.state === "outside" ? `<button data-invite="${row.id}">${label}</button>` : `<p>${label}</p>`}${row.state === "member" ? (row.url ? `<a href="${h(row.url)}">Открыть</a>` : `<button data-invite="${row.id}">Открыть</button>`) : ""}</article>`;
     })
     .join("");
   return `<h2>С чего начать</h2>${welcome}${rows.length ? `<section aria-label="Подключение сообществ">${linked ? "<p>Telegram подключён</p>" : '<a href="/account#connect-telegram" target="_blank" rel="noopener">Подключить Telegram</a>'}${steps}<button data-check>Проверить ещё раз</button></section>` : ""}`;

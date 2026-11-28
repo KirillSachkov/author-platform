@@ -10,7 +10,8 @@ export const communityCommand = z.discriminatedUnion("action", [
     person,
     expires: z.number().int(),
   }),
-  z.object({ action: z.enum(["approve", "decline"]), chat, person }),
+  z.object({ action: z.literal("approve"), chat, person, expires: z.number() }),
+  z.object({ action: z.literal("decline"), chat, person }),
 ]);
 export const communityResult = z.object({
   state: z.enum([

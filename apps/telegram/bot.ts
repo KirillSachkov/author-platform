@@ -25,6 +25,7 @@ const result = z.object({
   ok: z.boolean(),
   result: z.unknown().optional(),
   error_code: z.number().optional(),
+  description: z.string().optional(),
 });
 const sentMessage = z.object({ message_id: z.number().int().nonnegative() });
 const incoming = z
@@ -51,6 +52,13 @@ async function run(file: string) {
     );
     const reply = result.parse(await response.json());
     if (!reply.ok) {
+      if (
+        (method === "declineChatJoinRequest" ||
+          method === "approveChatJoinRequest") &&
+        reply.error_code === 400 &&
+        reply.description?.includes("HIDE_REQUESTER_MISSING")
+      )
+        return false;
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") && reply.error_code === 403)
@@ -128,7 +136,10 @@ async function run(file: string) {
                 Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
                 "Content-Type": "application/json",
               },
-              body: JSON.stringify(join.data),
+              body: JSON.stringify({
+                updateId: update.update_id,
+                event: join.data,
+              }),
               signal: AbortSignal.timeout(20000),
             },
           );

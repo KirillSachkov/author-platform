@@ -1,3 +1,4 @@
+import { processCommunityRequest } from "./modules/community/index.js";
 import { processPurchases } from "./modules/commerce/index.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import { deliverContactNotification } from "./modules/identity/index.js";
@@ -22,3 +23,13 @@ function schedulePurchases() {
   setTimeout(pollPurchases, 2000).unref();
 }
 pollPurchases();
+
+async function pollCommunity() {
+  try {
+    await processCommunityRequest();
+  } catch {
+    console.error("Community admission delayed");
+  }
+  setTimeout(pollCommunity, 1500).unref();
+}
+void pollCommunity();

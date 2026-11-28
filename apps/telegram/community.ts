@@ -50,21 +50,25 @@ export async function communityOperation(
     return { state: "outside" };
   }
   const state = await observeCommunity(call, bot, chat, person);
-  if (state !== "outside" || action === "observe") return { state };
-  if (action === "approve") {
+  if (
+    action === "observe" ||
+    (state !== "outside" &&
+      !(state === "member" && action === "invite" && !chat.startsWith("-100")))
+  )
+    return { state };
+  if (command.action === "approve") {
+    if (command.expires <= Date.now() / 1000) return { state: "outside" };
     await call("approveChatJoinRequest", { chat_id: chat, user_id: person });
     return { state: "requested" };
   }
   if (command.action !== "invite") return { state };
-  const link = z
-    .object({ invite_link: inviteUrl })
-    .parse(
-      await call("createChatInviteLink", {
-        chat_id: chat,
-        creates_join_request: true,
-        expire_date: command.expires,
-      }),
-    );
+  const link = z.object({ invite_link: inviteUrl }).parse(
+    await call("createChatInviteLink", {
+      chat_id: chat,
+      creates_join_request: true,
+      expire_date: command.expires,
+    }),
+  );
   return { state, invite: link.invite_link };
 }
 

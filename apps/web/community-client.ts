@@ -10,6 +10,7 @@ if (panel && message) {
       const res = await fetch(endpoint + "/steps", { cache: "no-store" });
       if (res.status === 401) {
         panel.replaceChildren();
+        delete panel.dataset.rendered;
         message.textContent = "";
         return;
       }
@@ -41,8 +42,14 @@ if (panel && message) {
         body: "{}",
       });
       if (!res.ok) throw new Error();
-      const reply = (await res.json()) as { url?: string };
-      if (reply.url && /^https:\/\/t\.me\/\+[\w-]+$/.test(reply.url))
+      const reply: unknown = await res.json();
+      if (
+        typeof reply === "object" &&
+        reply !== null &&
+        "url" in reply &&
+        typeof reply.url === "string" &&
+        /^https:\/\/t\.me\/\+[\w-]+$/.test(reply.url)
+      )
         location.assign(reply.url);
       else await refresh();
     } catch {
