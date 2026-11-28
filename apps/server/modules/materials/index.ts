@@ -1,3 +1,18 @@
+import { issuePlayback } from "./playback.js";
+export {
+  issuePlayback,
+  authorizePlayback,
+  type PlaybackContext,
+} from "./playback.js";
+import {
+  detach,
+  reserveDeletion,
+  markDeleted,
+  detachedRecordings,
+} from "./adapters/video-database.js";
+import { removeOwned } from "./adapters/kinescope.js";
+import { playbackSessionId } from "../identity/index.js";
+import { lessonAllowed } from "../access/index.js";
 import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
 export { videoWebhook } from "./video.js";
@@ -39,7 +54,12 @@ function summary(row: Draft) {
   return { id: row.id, title: row.title, route: route(row.id) };
 }
 
-async function run(command: MaterialCommand, courseUsages: CourseUsages) {
+async function run(
+  command: MaterialCommand,
+  courseUsages: CourseUsages,
+  auth: { accountId: string; fingerprint?: string },
+  headers: Headers,
+) {
   if (command.action === "create") {
     const row = await createDraft(command.title);
     return Response.json({ ...summary(row), draft: row });
@@ -71,9 +91,46 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     });
     return Response.json({ matches });
   }
-  if (command.action === "video_start" || command.action === "video_status")
+  if (
+    command.action === "video_replace" ||
+    command.action === "video_start" ||
+    command.action === "video_status"
+  )
     return videoCommand(command);
   const { materialId } = command;
+  if (command.action === "video_preview") {
+    const session = auth.fingerprint ? null : await playbackSessionId(headers);
+    if (
+      (!session && !auth.fingerprint) ||
+      !(await lessonAllowed({ ...auth, role: "author" }, "preview", false, []))
+    )
+      return error(403, "author_required");
+    return issuePlayback(
+      {
+        material: materialId,
+        block: command.blockId,
+        preview: true,
+        course: null,
+        account: auth.accountId,
+        session: session ?? null,
+        delegation: auth.fingerprint ?? null,
+      },
+      false,
+    );
+  }
+  if (command.action === "video_detach")
+    return (await detach(materialId, command.blockId, command.previous))
+      ? Response.json({ ok: true })
+      : error(409, "replacement_conflict");
+  if (command.action === "video_delete") {
+    const row = await reserveDeletion(materialId, command.recordingId);
+    if (!row) return error(409, "recording_referenced_or_unknown");
+    if (!row.deleted) {
+      if (!(await removeOwned(row))) return error(503, "deletion_unconfirmed");
+      await markDeleted(row.id);
+    }
+    return Response.json({ deleted: true });
+  }
   if (command.action === "read") {
     const edition = await authorEdition(materialId);
     if (!edition) return missing();
@@ -93,6 +150,7 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
       draft: row,
       publication,
       courses,
+      detached: await detachedRecordings(materialId),
       route: route(row.id),
       usages: [...usages, ...courses],
     });
@@ -183,7 +241,7 @@ export async function handleMaterials(
       await readJson(request, materialLimit),
     );
     return command.success
-      ? run(command.data, courseUsages)
+      ? run(command.data, courseUsages, auth, request.headers)
       : error(400, "invalid_command");
   }
   const parts = path.slice(materialPath.length + 1).split("/");
@@ -231,8 +289,8 @@ export function publishLessons(
 ) {
   return publishSelected(lessons);
 }
-export function publishedMaterial(id: string, canReadClosed: boolean) {
-  return readPublication(id, canReadClosed);
+export function publishedMaterial(id: string, generation: number) {
+  return readPublication(id, generation);
 }
 export async function publicationAsset(row: Draft, key: string) {
   const block = row.blocks.find(

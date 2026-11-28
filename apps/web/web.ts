@@ -1,5 +1,8 @@
 import { serveCourses } from "./programmes-page.js";
-import { webhookPath } from "../../packages/contracts/video.js";
+import {
+  webhookPath,
+  authorizationPath,
+} from "../../packages/contracts/video.js";
 import { request as httpRequest } from "node:http";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { delegationPage } from "./delegation-page.js";
@@ -45,9 +48,12 @@ const handleRequest: RequestListener = (req, res) => {
     );
     return;
   }
-  if (req.url === webhookPath && req.method === "POST") {
+  if (
+    (req.url === webhookPath || req.url === authorizationPath) &&
+    req.method === "POST"
+  ) {
     const upstream = httpRequest(
-      new URL(webhookPath, process.env.API_URL),
+      new URL(req.url, process.env.API_URL),
       {
         method: "POST",
         headers: {

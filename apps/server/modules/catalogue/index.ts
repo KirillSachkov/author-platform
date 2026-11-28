@@ -5,15 +5,23 @@ import {
 } from "../../../../packages/contracts/programmes.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
+  issuePlayback,
+  authorizePlayback,
+  type PlaybackContext,
   materialFacts,
   createCourseLesson,
   publishedMaterial,
   publishLessons,
   publicationAsset,
 } from "../materials/index.js";
-import { authorizeAuthor } from "../delegation/index.js";
-import { resolveAccount } from "../identity/index.js";
-import { hasCourseGrant } from "../access/index.js";
+import { authorizeAuthor, delegationActive } from "../delegation/index.js";
+import {
+  resolveAccount,
+  playbackSessionId,
+  isAuthor,
+  sessionActive,
+} from "../identity/index.js";
+import { lessonAllowed } from "../access/index.js";
 import {
   changeCourse,
   addLesson,
@@ -43,20 +51,12 @@ export async function handleCourses(req: Request) {
       !(
         parts.length === 1 ||
         (parts.length === 3 &&
-          assets === "assets" &&
+          (assets === "assets" || assets === "playback") &&
           z.uuid().safeParse(key).success)
       )
     )
       return error(404, "not_found");
-    const account = await resolveAccount(req.headers);
-    const entitled =
-      account?.role === "author" ||
-      (!!account &&
-        (await hasCourseGrant(
-          account.accountId,
-          await publishedCoursesFor(mid),
-        )));
-    return readLesson(mid, key, account, entitled);
+    return readLesson(mid, key, assets, req.headers, null);
   }
   if (req.method === "POST" && parts.length === 0) {
     const auth = await authorizeAuthor(req.headers);
@@ -142,29 +142,86 @@ export async function handleCourses(req: Request) {
     !(
       parts.length === 3 ||
       (parts.length === 5 &&
-        assets === "assets" &&
+        (assets === "assets" || assets === "playback") &&
         z.uuid().safeParse(key).success)
     )
   )
     return error(404, "not_found");
-  const allowed =
-    author || (!!account && (await hasCourseGrant(account.accountId, id)));
-  return readLesson(mid, key, account, allowed);
+  return readLesson(mid, key, assets, req.headers, id);
+}
+
+async function editionAccess(
+  mid: string,
+  course: string | null,
+  account: { accountId: string; role: "author" | "buyer" } | null,
+) {
+  const info = (await materialFacts([mid]))[0];
+  if (!info?.released) return null;
+  const courses = await publishedCoursesFor(mid);
+  if (course && !courses.includes(course)) return null;
+  const allowed = await lessonAllowed(
+    account,
+    "published",
+    info.open,
+    course ? [course] : courses,
+  );
+  return { info, allowed };
 }
 async function readLesson(
   mid: string,
   key: string | undefined,
-  account: Awaited<ReturnType<typeof resolveAccount>>,
-  allowed: boolean,
+  resource: string | undefined,
+  headers: Headers,
+  course: string | null,
 ) {
-  const material = await publishedMaterial(mid, allowed);
-  if (!material) {
-    const info = (await materialFacts([mid]))[0];
-    return info?.released
-      ? error(account ? 403 : 401, "course_required")
-      : error(404, "not_found");
+  const account = await resolveAccount(headers);
+  const edition = await editionAccess(mid, course, account);
+  if (!edition) return error(404, "not_found");
+  if (!edition.allowed) return error(account ? 403 : 401, "course_required");
+  if (key && resource === "playback") {
+    const session = account ? await playbackSessionId(headers) : null;
+    if (account && !session) return error(401, "session_expired");
+    return issuePlayback(
+      {
+        material: mid,
+        block: key,
+        course,
+        preview: false,
+        account: account?.accountId ?? null,
+        session: session ?? null,
+        delegation: null,
+      },
+      edition.info.open,
+      edition.info.generation,
+    );
   }
+  const material = await publishedMaterial(mid, edition.info.generation);
+  if (!material) return error(409, "edition_changed");
   return key
     ? publicationAsset(material, key)
     : Response.json({ material, author: account?.role === "author" });
+}
+export function providerAuthorization(req: Request) {
+  return authorizePlayback(req, async (ctx: PlaybackContext) => {
+    if (
+      ctx.account &&
+      !(ctx.delegation
+        ? await delegationActive(ctx.account, ctx.delegation)
+        : ctx.session && (await sessionActive(ctx.account, ctx.session)))
+    )
+      return false;
+    const account = ctx.account
+      ? {
+          accountId: ctx.account,
+          role: (await isAuthor(ctx.account))
+            ? ("author" as const)
+            : ("buyer" as const),
+        }
+      : null;
+    if (ctx.preview) return lessonAllowed(account, "preview", false, []);
+    const edition = await editionAccess(ctx.material, ctx.course, account);
+    return (
+      edition?.allowed === true && edition.info.generation === ctx.generation
+    );
+  });
 }

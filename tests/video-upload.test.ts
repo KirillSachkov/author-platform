@@ -41,3 +41,20 @@ await test("resuming Tus reads the confirmed offset and sends only the remaining
   );
   assert.deepEqual(sent, [4]);
 });
+
+await test("replacement identifies the previous attempt and retains the block", () => {
+  const command = {
+    action: "video_replace",
+    materialId: crypto.randomUUID(),
+    blockId: crypto.randomUUID(),
+    previous: crypto.randomUUID(),
+    filename: "replacement.mp4",
+    bytes: 24,
+    fingerprint: "b".repeat(64),
+  };
+  assert.equal(materialCommand.safeParse(command).success, true);
+  assert.equal(
+    materialCommand.safeParse({ ...command, previous: null }).success,
+    false,
+  );
+});

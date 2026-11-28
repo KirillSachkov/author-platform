@@ -10,3 +10,4 @@ export const videoState = z.enum([
 ]);
 export type VideoState = z.infer<typeof videoState>;
 export const webhookPath = "/integrations/kinescope/v1/webhook";
+export const authorizationPath = "/integrations/kinescope/v1/authorize";

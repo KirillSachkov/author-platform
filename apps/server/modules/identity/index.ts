@@ -209,3 +209,11 @@ function cookieResponse(response: Response) {
     headers.append("set-cookie", cookie);
   return Response.json({ ok: true }, { headers });
 }
+
+import { sessionActive as activeSession } from "./adapters/database.js";
+export function sessionActive(account: string, session: string) {
+  return activeSession(account, session);
+}
+export async function playbackSessionId(headers: Headers) {
+  return (await auth().api.getSession({ headers }))?.session.id;
+}

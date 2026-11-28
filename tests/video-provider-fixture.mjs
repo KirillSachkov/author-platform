@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const input = JSON.parse(readFileSync(0, "utf8"));
+process.env.KINESCOPE_DELETE_TOKEN="synthetic-delete";
 process.env.KINESCOPE_PROJECT_ID = input.project;
 process.env.KINESCOPE_API_TOKEN = "synthetic-provider-token";
 process.env.KINESCOPE_WEBHOOK_CREDENTIALS = "synthetic:fixture";
@@ -32,6 +33,11 @@ globalThis.fetch = async (url, options) => {
       status: input.mode === "expired" ? 410 : 200,
       headers: { "Upload-Offset": "0" },
     });
+  }
+  if(options.method==="DELETE"){
+    assert.equal(new Headers(options.headers).get("authorization"), "Bearer synthetic-delete");
+    assert.equal(new URL(url).pathname,"/v1/videos/"+input.external);
+    return Response.json({data:{success:true}});
   }
   assert.equal(
     options.headers.Authorization,
@@ -84,6 +90,7 @@ globalThis.fetch = async (url, options) => {
       project_id:
         input.mode === "mismatch" ? crypto.randomUUID() : input.project,
       status: state,
+      encrypted:input.encrypted===true,
       title: input.title ?? "synthetic",
       embed_link: "https://kinescope.io/embed/synthetic",
     },

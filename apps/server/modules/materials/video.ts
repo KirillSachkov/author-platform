@@ -37,6 +37,7 @@ async function reconcile(initial: Attempt) {
         current.state,
         current.embed,
         expired,
+        current.encrypted,
       )
     )
       return;
@@ -75,8 +76,23 @@ export async function videoCommand(
   let row = await findAttempt(materialId, blockId);
   if (!configured || (row && row.project !== project))
     return Response.json({ error: "provider_configuration" }, { status: 503 });
-  if (command.action === "video_start" && !row && project) {
-    const created = await reserve(command, project);
+  if (
+    command.action !== "video_status" &&
+    project &&
+    ((command.action === "video_start" && !row) ||
+      (command.action === "video_replace" && row?.id === command.previous))
+  ) {
+    let created;
+    try {
+      created = await reserve(command, project);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        ["replacement_conflict", "video_block_missing"].includes(error.message)
+      )
+        return Response.json({ error: error.message }, { status: 409 });
+      throw error;
+    }
     if (created) {
       let initialized;
       try {
@@ -92,10 +108,16 @@ export async function videoCommand(
     }
     row = await findAttempt(materialId, blockId);
   }
-  if (!row) return Response.json({ attempt: null });
+  if (!row)
+    return command.action === "video_replace"
+      ? Response.json({ error: "replacement_conflict" }, { status: 409 })
+      : Response.json({ attempt: null });
   if (
-    command.action === "video_start" &&
-    (command.fingerprint !== row.fingerprint || command.bytes !== row.bytes)
+    command.action !== "video_status" &&
+    ((command.action === "video_replace" &&
+      row.replaces !== command.previous) ||
+      command.fingerprint !== row.fingerprint ||
+      command.bytes !== row.bytes)
   )
     return Response.json({ error: "different_file" }, { status: 409 });
   try {

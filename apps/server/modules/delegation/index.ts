@@ -75,3 +75,7 @@ export async function handleDelegation(request: Request) {
   }
   return Response.json({ ok: true });
 }
+
+export async function delegationActive(account: string, fingerprint: string) {
+  return (await delegatedAccount(fingerprint)) === account;
+}

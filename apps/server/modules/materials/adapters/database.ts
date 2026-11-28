@@ -133,6 +133,29 @@ export async function publishLessons(
           return false;
         }
       }
+      const videos = row.data.blocks
+        .filter((b) => b.body.kind === "video")
+        .map((b) => b.id);
+      const recordings = await client.query<{
+        block: string;
+        id: string;
+        encrypted: boolean;
+      }>(
+        "SELECT block,id,encrypted FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
+        [lesson.materialId, videos],
+      );
+      const current = await client.query<{ open: boolean }>(
+        "SELECT open FROM materials_publications WHERE id=$1",
+        [lesson.materialId],
+      );
+      const open = lesson.visibility?.open ?? current.rows[0]?.open ?? false;
+      if (
+        recordings.rows.length !== videos.length ||
+        (!open && recordings.rows.some((r) => !r.encrypted))
+      ) {
+        await client.query("ROLLBACK");
+        return false;
+      }
       await client.query(
         "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
         [
@@ -143,6 +166,15 @@ export async function publishLessons(
           lesson.visibility?.open ?? null,
         ],
       );
+      await client.query(
+        "DELETE FROM materials_published_videos WHERE material=$1",
+        [lesson.materialId],
+      );
+      for (const recording of recordings.rows)
+        await client.query(
+          "INSERT INTO materials_published_videos(material,block,recording) VALUES($1,$2,$3)",
+          [lesson.materialId, recording.block, recording.id],
+        );
     }
     await client.query("COMMIT");
     return true;
@@ -153,10 +185,10 @@ export async function publishLessons(
     client.release();
   }
 }
-export async function publishedMaterial(id: string, canReadClosed: boolean) {
+export async function publishedMaterial(id: string, generation: number) {
   const r = await database.query(
-    "SELECT id,title,blocks FROM materials_publications WHERE id=$1 AND (open OR $2)",
-    [id, canReadClosed],
+    "SELECT id,title,blocks FROM materials_publications WHERE id=$1 AND generation=$2",
+    [id, generation],
   );
   return r.rowCount ? draft.parse(r.rows[0]) : null;
 }

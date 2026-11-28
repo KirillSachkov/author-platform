@@ -169,7 +169,7 @@ export async function serveMaterials(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
   );
   if (!reply.ok) {
     const title =
@@ -217,18 +217,22 @@ export async function serveMaterials(
     usages,
     publication,
     courses,
+    detached,
   } = z
     .object({
       draft,
       usages: z.array(usage),
       publication: lessonInfo.optional(),
+      detached: z
+        .array(z.object({ id: z.uuid(), filename: z.string() }))
+        .default([]),
       courses: z.array(usage).default([]),
     })
     .parse(await reply.json());
   res.end(
     page(
       row.title,
-      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}${moveControls(row, index, b.id)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}${publication ? `<section><h2>Публикация урока</h2><p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}"><label><input type="checkbox" name="open" ${publication.open ? "checked" : ""}>Открыть урок гостям во всех программах</label><button>Опубликовать эту редакцию</button></form></section>` : ""}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
+      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}${moveControls(row, index, b.id)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}${publication ? `<section><h2>Публикация урока</h2><p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}"><label><input type="checkbox" name="open" ${publication.open ? "checked" : ""}>Открыть урок гостям во всех программах</label><button>Опубликовать эту редакцию</button></form></section>` : ""}${detached.map((r) => `<p>${h(r.filename)} <button data-material="${id}" data-delete-video="${r.id}">Удалить запись из Kinescope</button></p>`).join("")}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
     ),
   );
 }

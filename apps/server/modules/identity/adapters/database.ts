@@ -85,3 +85,11 @@ export async function configureAuthor(
         );
   return result.rowCount === 1;
 }
+
+export async function sessionActive(account: string, session: string) {
+  const result = await database.query(
+    'SELECT 1 FROM identity.session WHERE id=$1 AND "userId"=$2 AND "expiresAt">now()',
+    [session, account],
+  );
+  return result.rowCount === 1;
+}

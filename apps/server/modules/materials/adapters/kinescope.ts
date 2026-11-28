@@ -91,6 +91,7 @@ export async function inspect(row: Attempt) {
         id: z.uuid(),
         project_id: z.uuid(),
         status: z.string(),
+        encrypted: z.boolean().optional(),
         embed_link: z.string().nullish(),
         title: z.string(),
       }),
@@ -111,5 +112,44 @@ export async function inspect(row: Attempt) {
         : ["pre-processing", "processing", "done"].includes(data.status)
           ? "processing"
           : "failed";
-  return { external: id, state, embed } as const;
+  return {
+    external: id,
+    state,
+    embed,
+    encrypted: data.encrypted === true,
+  } as const;
+}
+
+export async function removeOwned(row: Attempt) {
+  const token = process.env.KINESCOPE_DELETE_TOKEN;
+  if (
+    row.project !== process.env.KINESCOPE_PROJECT_ID ||
+    !token ||
+    !row.external
+  )
+    return false;
+  const url = api + "/v1/videos/" + row.external;
+  const read = await request(url);
+  if (read.status === 404) return true;
+  if (!read.ok) return false;
+  const verified = z
+    .object({
+      data: z.object({
+        id: z.literal(row.external),
+        project_id: z.literal(row.project),
+        title: z.literal(uploadLabel(row)),
+      }),
+    })
+    .safeParse(await read.json());
+  if (!verified.success) return false;
+  const reply = await fetch(url, {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + token },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!reply.ok) return false;
+  return z
+    .object({ data: z.object({ success: z.literal(true) }) })
+    .safeParse(await reply.json()).success;
 }

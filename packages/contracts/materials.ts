@@ -20,14 +20,35 @@ export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("image"), text, assetId: id }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
+const fileCommand = {
+  materialId: id,
+  blockId: id,
+  filename: text.max(255),
+  bytes: z.int().positive(),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+};
 export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("video_start"), ...fileCommand }),
   z.strictObject({
-    action: z.literal("video_start"),
+    action: z.literal("video_replace"),
+    previous: id,
+    ...fileCommand,
+  }),
+  z.strictObject({
+    action: z.literal("video_detach"),
     materialId: id,
     blockId: id,
-    filename: text.max(255),
-    bytes: z.int().positive(),
-    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    previous: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_delete"),
+    materialId: id,
+    recordingId: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_preview"),
+    materialId: id,
+    blockId: id,
   }),
   z.strictObject({
     action: z.literal("video_status"),

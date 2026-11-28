@@ -65,7 +65,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
   );
   if (req.method !== "GET") {
     res.writeHead(405).end();
@@ -134,10 +134,36 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       return serveMaterials(req, res, "/author/materials/" + material.id);
     }
     const standalone = url.pathname.startsWith("/lessons/");
+    const rendered = await Promise.all(
+      material.blocks.map(async (b) => {
+        const content = view(
+          b.body,
+          material.id,
+          standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons",
+          "/lessons",
+        );
+        if (b.body.kind !== "video") return content;
+        const playback = await request(
+          "/api/v1" + url.pathname + "/playback/" + b.id,
+        );
+        if (!playback.ok)
+          return (
+            content +
+            "<p>Воспроизведение недоступно. Обнови страницу после проверки доступа и готовности записи.</p>"
+          );
+        const { embed } = z
+          .object({ embed: z.url() })
+          .parse(await playback.json());
+        return (
+          content +
+          `<iframe title="${h(b.body.text)}" style="width:100%;aspect-ratio:16/9;border:0" allow="encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${h(embed)}"></iframe>`
+        );
+      }),
+    );
     res.end(
       page(
         material.title,
-        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${material.blocks.map((b) => view(b.body, material.id, standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons", "/lessons")).join("")}`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}`,
       ),
     );
     return;

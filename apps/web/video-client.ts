@@ -18,6 +18,7 @@ interface Result {
     state: string;
     endpoint: string | null;
   } | null;
+  embed?: string;
   warning?: string;
   error?: string;
 }
@@ -27,6 +28,11 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     start = section.querySelector<HTMLButtonElement>("[data-start]"),
     pause = section.querySelector<HTMLButtonElement>("[data-pause]"),
     check = section.querySelector<HTMLButtonElement>("[data-check]");
+  const preview = section.querySelector<HTMLButtonElement>("[data-preview]"),
+    replace = section.querySelector<HTMLButtonElement>("[data-replace]"),
+    detach = section.querySelector<HTMLButtonElement>("[data-detach]");
+  let previous: string | undefined;
+  if (!preview || !replace || !detach) continue;
   if (!start || !pause || !check || !status || !file) continue;
   const ids = {
     materialId: section.dataset.lesson ?? "",
@@ -42,11 +48,13 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     const result = (await reply.json()) as Result;
     if (!reply.ok)
       throw new Error(
-        result.error === "different_file"
-          ? "Для продолжения нужен исходный файл."
-          : reply.status === 503
-            ? "Проверь подключение Kinescope у автора."
-            : "Доступ к записи закрыт.",
+        result.error === "protection_required"
+          ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
+          : result.error === "different_file"
+            ? "Для продолжения нужен исходный файл."
+            : reply.status === 503
+              ? "Проверь подключение Kinescope у автора."
+              : "Доступ к записи закрыт.",
       );
     return result;
   }
@@ -72,20 +80,28 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     );
   }
   const refresh = async () => {
-    status.textContent = describe(
-      await call({ action: "video_status", ...ids }),
-    );
+    const result = await call({ action: "video_status", ...ids });
+    previous = result.attempt?.id;
+    replace.disabled = detach.disabled = !previous;
+    preview.disabled = result.attempt?.state !== "ready";
+    status.textContent = describe(result);
   };
   const report = (e: unknown) => {
     status.textContent =
       e instanceof Error ? e.message : "Не удалось связаться с сервером.";
   };
-  const upload = async (selected: File, signal: AbortSignal) => {
+  const upload = async (
+    selected: File,
+    signal: AbortSignal,
+    prior?: string,
+  ) => {
     status.textContent = "Проверяем исходный файл…";
     const hash = await fingerprint(selected, signal);
     signal.throwIfAborted();
     const result = await call({
-      action: "video_start",
+      ...(prior
+        ? { action: "video_replace" as const, previous: prior }
+        : { action: "video_start" as const }),
       ...ids,
       bytes: selected.size,
       filename: selected.name,
@@ -97,17 +113,18 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
       status.textContent = `Передано ${bytes} из ${selected.size} байт.`;
     });
     await refresh();
+    location.reload();
   };
-  start.onclick = () => {
+  const begin = (prior?: string) => {
     const selected = file.files?.[0];
     if (!selected?.size) {
       status.textContent = "Выбери непустой видеофайл.";
       return;
     }
     active = new AbortController();
-    start.disabled = check.disabled = true;
+    start.disabled = check.disabled = replace.disabled = detach.disabled = true;
     pause.disabled = false;
-    void upload(selected, active.signal)
+    void upload(selected, active.signal, prior)
       .catch((e: unknown) => {
         if (active?.signal.aborted)
           status.textContent =
@@ -118,11 +135,63 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
         active = undefined;
         start.disabled = check.disabled = false;
         pause.disabled = true;
+        void refresh().catch(report);
       });
+  };
+  start.onclick = () => begin();
+  replace.onclick = () => {
+    if (previous) begin(previous);
+  };
+  detach.onclick = () => {
+    if (previous)
+      void call({ action: "video_detach", ...ids, previous })
+        .then(() => location.reload())
+        .catch(report);
+  };
+  preview.onclick = () => {
+    void call({ action: "video_preview", ...ids })
+      .then((result) => {
+        if (!result.embed) return;
+        section.querySelector("iframe")?.remove();
+        const frame = document.createElement("iframe");
+        frame.title = "Предпросмотр записи";
+        frame.src = result.embed;
+        frame.allow = "encrypted-media; fullscreen";
+        frame.style.width = "100%";
+        section.append(frame);
+      })
+      .catch(report);
   };
   pause.onclick = () => active?.abort();
   check.onclick = () => {
     void refresh().catch(report);
   };
   void refresh().catch(report);
+}
+
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-delete-video]",
+)) {
+  button.onclick = () => {
+    void fetch("/api/v1/materials", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "video_delete",
+        materialId: button.dataset.material,
+        recordingId: button.dataset.deleteVideo,
+      }),
+    })
+      .then((r) => {
+        if (r.ok) location.reload();
+        else
+          button.textContent =
+            r.status === 409
+              ? "Запись используется в публикации"
+              : "Удаление не подтверждено. Повторить";
+      })
+      .catch(() => {
+        button.textContent = "Ошибка связи. Повторить удаление";
+      });
+  };
 }
