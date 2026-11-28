@@ -99,6 +99,7 @@ const errors: Record<number, readonly string[]> = {
   404: ["video_block_missing"],
   409: [
     "different_file",
+    "viewer_session_unverified",
     "recording_unavailable",
     "protection_required",
     "replacement_conflict",

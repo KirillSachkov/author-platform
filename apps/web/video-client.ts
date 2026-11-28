@@ -42,13 +42,15 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     );
     if ("error" in result)
       throw new Error(
-        result.error === "protection_required"
-          ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
-          : result.error === "different_file"
-            ? "Для продолжения нужен исходный файл."
-            : reply.status === 503
-              ? "Проверь подключение Kinescope у автора."
-              : "Доступ к записи закрыт.",
+        result.error === "viewer_session_unverified"
+          ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
+          : result.error === "protection_required"
+            ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
+            : result.error === "different_file"
+              ? "Для продолжения нужен исходный файл."
+              : reply.status === 503
+                ? "Проверь подключение Kinescope у автора."
+                : "Доступ к записи закрыт.",
       );
     return result;
   }

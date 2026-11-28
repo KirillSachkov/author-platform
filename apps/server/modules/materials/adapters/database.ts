@@ -152,6 +152,10 @@ export async function publishLessons(
         [lesson.materialId],
       );
       const open = lesson.visibility?.open ?? current.rows[0]?.open ?? false;
+      if (videos.length && !open) {
+        await client.query("ROLLBACK");
+        return "viewer_session_unverified" as const;
+      }
       if (
         recordings.rows.length !== videos.length ||
         recordings.rows.some((r) => !playbackAvailable(r, open)) ||

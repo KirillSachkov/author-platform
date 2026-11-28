@@ -7,20 +7,14 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
   issuePlayback,
   authorizePlayback,
-  type PlaybackContext,
   materialFacts,
   createCourseLesson,
   publishedMaterial,
   publishLessons,
   publicationAsset,
 } from "../materials/index.js";
-import { authorizeAuthor, delegationActive } from "../delegation/index.js";
-import {
-  resolveAccount,
-  playbackSessionId,
-  isAuthor,
-  sessionActive,
-} from "../identity/index.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import { resolveAccount } from "../identity/index.js";
 import { lessonAllowed } from "../access/index.js";
 import {
   changeCourse,
@@ -85,10 +79,12 @@ export async function handleCourses(req: Request) {
           ? Response.json({ course: row, materials: await materialFacts() })
           : error(404, "not_found");
       }
-      case "publishLessons":
-        return (await publishLessons(c.lessons))
+      case "publishLessons": {
+        const outcome = await publishLessons(c.lessons);
+        return outcome === true
           ? Response.json({ ok: true })
-          : error(409, "edition_conflict");
+          : error(409, outcome || "edition_conflict");
+      }
       case "save": {
         const ids = [
           ...new Set(placements(c.entries).map((p) => p.materialId)),
@@ -179,21 +175,8 @@ async function readLesson(
   if (!edition) return error(404, "not_found");
   if (!edition.allowed) return error(account ? 403 : 401, "course_required");
   if (key && resource === "playback") {
-    const session = account ? await playbackSessionId(headers) : null;
-    if (account && !session) return error(401, "session_expired");
-    return issuePlayback(
-      {
-        material: mid,
-        block: key,
-        course,
-        preview: false,
-        account: account?.accountId ?? null,
-        session: session ?? null,
-        delegation: null,
-      },
-      edition.info.open,
-      edition.info.generation,
-    );
+    if (!edition.info.open) return error(409, "viewer_session_unverified");
+    return issuePlayback(mid, key, edition.info.generation);
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
@@ -201,27 +184,4 @@ async function readLesson(
     ? publicationAsset(material, key)
     : Response.json({ material, author: account?.role === "author" });
 }
-export function providerAuthorization(req: Request) {
-  return authorizePlayback(req, async (ctx: PlaybackContext) => {
-    if (
-      ctx.account &&
-      !(ctx.delegation
-        ? await delegationActive(ctx.account, ctx.delegation)
-        : ctx.session && (await sessionActive(ctx.account, ctx.session)))
-    )
-      return false;
-    const account = ctx.account
-      ? {
-          accountId: ctx.account,
-          role: (await isAuthor(ctx.account))
-            ? ("author" as const)
-            : ("buyer" as const),
-        }
-      : null;
-    if (ctx.preview) return lessonAllowed(account, "preview", false, []);
-    const edition = await editionAccess(ctx.material, ctx.course, account);
-    return (
-      edition?.allowed === true && edition.info.generation === ctx.generation
-    );
-  });
-}
+export { authorizePlayback as providerAuthorization };

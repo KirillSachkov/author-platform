@@ -151,28 +151,32 @@ export async function confirm(
   return result.rowCount === 1;
 }
 
-export async function editionRecording(
-  material: string,
-  block: string,
-  preview: boolean,
-  generation?: number,
+export async function publicRecording(
+  selection:
+    | { material: string; block: string; generation: number }
+    | { external: string },
 ) {
-  const source = preview
-    ? "JOIN materials_drafts d ON d.id=u.material WHERE u.attached AND d.blocks @> $3::jsonb"
-    : "JOIN materials_published_videos p ON p.recording=u.id JOIN materials_publications edition ON edition.id=p.material WHERE edition.generation=$3 AND p.material=$1 AND p.block=$2";
+  const byExternal = "external" in selection;
   const result = await database.query(
-    "SELECT u.* FROM materials_video_uploads u " +
-      source +
-      " AND u.material=$1 AND u.block=$2 AND u.state='ready' AND NOT u.deleting",
-    preview
-      ? [
-          material,
-          block,
-          JSON.stringify([{ id: block, body: { kind: "video" } }]),
-        ]
-      : [material, block, generation],
+    "SELECT u.*, edition.generation FROM materials_video_uploads u " +
+      "JOIN materials_published_videos p ON p.recording=u.id AND p.material=u.material AND p.block=u.block " +
+      "JOIN materials_publications edition ON edition.id=p.material " +
+      "WHERE edition.open AND u.state='ready' AND NOT u.deleting AND u.project=$1 AND " +
+      (byExternal
+        ? "u.external=$2"
+        : "p.material=$2 AND p.block=$3 AND edition.generation=$4"),
+    byExternal
+      ? [process.env.KINESCOPE_PROJECT_ID, selection.external]
+      : [
+          process.env.KINESCOPE_PROJECT_ID,
+          selection.material,
+          selection.block,
+          selection.generation,
+        ],
   );
-  return result.rowCount ? attempt.parse(result.rows[0]) : null;
+  return result.rowCount
+    ? attempt.extend({ generation: z.int() }).parse(result.rows[0])
+    : null;
 }
 export async function detach(
   material: string,

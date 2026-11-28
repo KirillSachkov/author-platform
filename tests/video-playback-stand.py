@@ -1,14 +1,15 @@
-"""Protected playback against an owned stand; only the Kinescope API answers are controlled."""
+"""Public playback and private playback denial against an owned stand; only the Kinescope API answers are controlled."""
 import base64
 import json
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import hashlib
 import os
+import re
 import secrets
 import sys
 from datetime import datetime, timedelta, timezone
@@ -86,9 +87,12 @@ def verify():
     ids=dict(materialId=mid,blockId=block)
     def publish(open_,code=200):
         edition=material("read",materialId=mid)["publication"]
-        course("publishLessons",code,lessons=[dict(materialId=mid,version=edition["version"],visibility=dict(open=open_,expectedGeneration=edition["generation"]))])
+        return course("publishLessons",code,lessons=[dict(materialId=mid,version=edition["version"],visibility=dict(open=open_,expectedGeneration=edition["generation"]))])
     def token(result):
-        return parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
+        assert not urlsplit(result["embed"]).query
+        permit=result["drm"]["auth"]["token"]
+        assert re.fullmatch(r"[0-9]{10}\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}",permit)
+        return permit
     def deletion(recording):
         return dict(action="video_delete",materialId=mid,recordingId=recording)
     broken=str(uuid4())
@@ -102,8 +106,8 @@ def verify():
     preview=dict(action="video_preview",**ids)
     for cookie,code in [(None,401),(other,403)]:
         expect(code,"materials",preview,cookie)
-    preview_token=token(expect(200,"materials",preview,author)[1])
-    callback(original,preview_token,200)
+    assert expect(409,"materials",preview,author)[1] == {"error":"viewer_session_unverified"}
+    assert row["embed"] is None
     course_id=course("create",title="Орбиты")["id"]
     course("save",courseId=course_id,version=1,entries=[dict(id=str(uuid4()),materialId=mid)])
     course("publishProgramme",courseId=course_id,version=2)
@@ -112,40 +116,46 @@ def verify():
     publish(True)
     guest=token(expect(200,path)[1])
     callback(original,guest,200)
-    publish(False)
-    callback(original,guest,403)
-    for route in (path,scoped):
-        expect(401,route)
-        expect(403,route,session=other)
+    assert publish(False,409) == {"error":"viewer_session_unverified"}
+    callback(original,guest,200)
     uid=expect(200,"account",session=buyer)[1]["accountId"]
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'uid',:'cid')",uid=uid,cid=course_id)
     def play():
         return token(expect(200,scoped,session=buyer)[1])
     initial=play()
+    assert initial != guest
     callback(original,initial,200)
     callback(original,initial,403,kind="live")
     callback(original,initial,401,"synthetic:other")
     callback(replacement,initial,403)
     callback(original,"",403)
-    sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
+    callback(original,initial[:-1]+("B" if initial.endswith("A") else "A"),403)
+    # A closed edition created before upgrading must deny even its entitled buyer.
+    sql("UPDATE materials_publications SET open=false WHERE id=:'mid'",mid=mid)
+    for route in (path,scoped):
+        expect(401,route)
+        expect(403,route,session=other)
+        assert expect(409,route,session=buyer)[1] == {"error":"viewer_session_unverified"}
     callback(original,initial,403)
+    sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
     expect(403,path,session=buyer)
-    sql("UPDATE access_course_grants SET expires_at=NULL WHERE account_id=:'uid'",uid=uid)
+    callback(original,initial,403)
+    publish(True)
+    callback(original,initial,403)
     provider(deletion(row["id"]),original,409)
     replace=dict(start,action="video_replace",previous=row["id"],fingerprint="b"*64)
     failed=provider(replace,broken,state="error")["attempt"]
-    callback(original,preview_token,403)
-    publish(False,409)
+    publish(True,409)
     callback(original,play(),200)
     provider(deletion(row["id"]),original,409)
     new=provider(dict(replace,previous=failed["id"]),replacement,state="processing")["attempt"]
-    publish(False,409)
+    publish(True,409)
     callback(original,play(),200)
     provider(dict(action="video_status",**ids),replacement)
     candidate=provider(dict(replace,previous=failed["id"],fingerprint="c"*64),str(uuid4()))["attempt"]
     info=material("read",materialId=mid)
     assert candidate["id"] in [r["id"] for r in info["variants"]]
-    publish(False,409)
+    publish(True,409)
     provider(deletion(candidate["id"]),original,409)
     material("video_resolve",**ids,version=info["publication"]["version"],recordingId=new["id"])
     callback(original,play(),200)
@@ -154,7 +164,7 @@ def verify():
     for mode in ("missing_signing","wrong_strict","no_attestation","expired_attestation"):
         provider(release,replacement,409,mode=mode)
         callback(original,play(),200)
-    publish(False)
+    publish(True)
     callback(original,initial,403)
     callback(replacement,play(),200)
     blocks=expect(200,"lessons/"+mid,session=buyer)[1]["material"]["blocks"]
@@ -170,7 +180,7 @@ def verify():
     provider(deletion(new["id"]),replacement,409)
     publish(False)
     provider(deletion(new["id"]),replacement,title=new["label"])
-    expect(409,path,session=buyer)
+    expect(403,path,session=buyer)
     material("video_delete",409,materialId=mid,recordingId=str(uuid4()))
     block2=add(dict(kind="video",text="Загрузка на момент открепления"))
     ext2=str(uuid4())
@@ -178,13 +188,13 @@ def verify():
     assert sql("SELECT external FROM materials_video_uploads WHERE id=:'id'",id=pending["id"])==ext2
     provider(deletion(pending["id"]),ext2,title=pending["label"])
     proof_result()
-    print("PASS: published order, preview, guest, grant expiry, unauthorized session, replacement, foreign and referenced delete, late event")
+    print("PASS: published order, private preview denied, public guest, legacy closed edition denied, expired grant, replacement, foreign and referenced delete, late event")
 
 def proof_result():
     from datetime import date
     from identity_fixture import revision
     ref=f"stand-{revision}/playback-controlled.json"
-    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили доступ гостя, покупателя и автора, отказ чужому сеансу и после истечения права. Обработчик лицензии повторил проверку. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
+    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили открытый просмотр гостем и покупателем, отказ в закрытой публикации и предпросмотре. Для прежней закрытой редакции выдача и лицензия отклонены, истёкший грант не открыл урок. Обработчик лицензии отклонил изменённое разрешение и предыдущую редакцию. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
     target=Path(".evidence",ref);target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
     registry=Path(".evidence/feature-checks/33.json");registry.parent.mkdir(parents=True,exist_ok=True)
