@@ -1,6 +1,6 @@
 import {
   processLostMemberships,
-  processClubMembership,
+  processManagedMembership,
   processCommunityRequest,
 } from "./modules/community/index.js";
 import { processPurchases } from "./modules/commerce/index.js";
@@ -41,12 +41,12 @@ function pollCommunity() {
 pollCommunity();
 
 // Drain due admissions independently of pending join requests and contact changes.
-function pollClubMembership() {
+function pollManagedMembership() {
   const schedule = (due: boolean) =>
-    setTimeout(pollClubMembership, due ? 0 : 1500).unref();
-  processClubMembership().then(schedule, () => {
-    console.error("Club membership reconciliation delayed");
+    setTimeout(pollManagedMembership, due ? 0 : 1500).unref();
+  processManagedMembership().then(schedule, () => {
+    console.error("Managed membership reconciliation delayed");
     schedule(false);
   });
 }
-pollClubMembership();
+pollManagedMembership();

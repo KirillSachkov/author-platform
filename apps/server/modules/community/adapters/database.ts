@@ -3,12 +3,15 @@ import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
+export interface Admission {
+  account: string;
+  target: string;
+  bot: string;
+  person: string;
+  chat: string;
+}
 export async function observeMembership<T extends { state: string }>(
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
-  chat: string,
+  { account, target, bot, person, chat }: Admission,
   observe: (query: TransactionQuery) => Promise<T>,
 ) {
   const client = await db.connect();
@@ -282,7 +285,7 @@ export async function managedAdmissions(
 }
 // Finished requests no longer use retry_after for approval. Lease them in due order
 // so an unavailable chat cannot block other recipients, including across restarts.
-export async function nextClubAdmission(bot: string, chats: string[]) {
+export async function nextManagedAdmission(bot: string, chats: string[]) {
   const { rows } = await db.query<{
     account: string;
     update_id: string;
@@ -305,11 +308,7 @@ export async function nextClubAdmission(bot: string, chats: string[]) {
 }
 export async function releaseAdmission(
   query: TransactionQuery,
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
-  chat: string,
+  { account, target, bot, person, chat }: Admission,
 ) {
   await query(
     `UPDATE community_join_requests r SET released=true,finished=true FROM community_invitations i
@@ -333,13 +332,9 @@ export async function dispatchApproval(
 }
 export async function transferAdmission(
   query: TransactionQuery,
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
+  { account, target, bot, person, chat }: Admission,
   next: string,
   nextTarget: string,
-  chat: string,
 ) {
   await query(
     "UPDATE community_join_requests r SET managed_by=$5,managed_target=$6 FROM community_invitations i WHERE i.digest=r.digest AND i.chat=$7 AND r.managed_by=$1 AND r.managed_target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person AND NOT r.released",

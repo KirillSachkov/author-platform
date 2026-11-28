@@ -1,4 +1,5 @@
 import { clubTerm } from "../../access/index.js";
+import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
 import { db, transaction, type Attempt } from "./database.js";
 
@@ -9,9 +10,12 @@ export async function subscription(account: string) {
         id: string;
         state: string;
         amount: number;
+        reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,state,amount,next_due FROM commerce_club_consents WHERE account_id=$1
+        `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,amount,next_due,
+       EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
+       FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,
         [account],
       )
@@ -69,63 +73,77 @@ export async function reserveRenewal(terminal: string) {
     );
   });
 }
-export async function claimRenewal(terminal: string) {
+// Reconcile the immutable order before Init, including a restart after an unknown
+// response. The row lock serializes Init and storing its payment reference.
+export async function prepareRenewal(terminal: string) {
   return transaction(async (c) => {
     const job = (
-      await c.query<
-        Attempt & {
-          email: string;
-          title: string;
-          stage: string;
-          rebill_id: string;
-        }
-      >(
-        `
-      SELECT a.*,o.email,o.title,o.amount,r.stage,s.rebill_id FROM commerce_club_renewals r
-      JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
-      JOIN commerce_orders o ON o.id=a.order_id
-      WHERE s.state='active' AND s.terminal=$1 AND s.next_due=r.due AND
-       (r.stage='created' OR (r.stage='initializing' AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order))
-      ORDER BY r.due LIMIT 1 FOR UPDATE OF s,r SKIP LOCKED`,
+      await c.query<Attempt & { email: string; title: string }>(
+        `SELECT a.*,o.email,o.title,o.amount FROM commerce_club_renewals r
+       JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
+       JOIN commerce_orders o ON o.id=a.order_id
+       WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
+         AND r.stage IN ('created','initializing') AND a.external_id IS NULL
+       ORDER BY r.due LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
-    if (!job) return null;
+    if (!job) return;
+    const found = await reconcile(job);
+    if (!found) return;
     await c.query(
-      "UPDATE commerce_club_renewals SET stage=$2 WHERE attempt_id=$1",
-      [job.id, job.stage === "created" ? "initializing" : "charging"],
+      "UPDATE commerce_club_renewals SET stage='initializing' WHERE attempt_id=$1",
+      [job.id],
     );
-    return job;
+    if (found !== "missing") return { job, found };
+    const result = await initialize(job);
+    await c.query(
+      "UPDATE commerce_attempts SET external_id=$2,status='pending',checked_at=now() WHERE id=$1",
+      [job.id, result.external],
+    );
+    return undefined;
   });
 }
-// The dispatch reservation is durable before the request. Recheck under the same
-// row lock as cancellation and prepayment. A lost response leaves reconciliation
-// as the only remaining path; another worker cannot send this charge again.
+
+// Lock the consent through the provider call. Commit the one-use dispatch
+// marker separately so loss of either connection cannot replay a Charge.
 export async function dispatchCharge(
-  attempt: string,
   terminal: string,
   send: (payment: string, rebill: string) => Promise<void>,
 ) {
   return transaction(async (c) => {
     const target = (
-      await c.query<{ external_id: string; rebill_id: string }>(
+      await c.query<{
+        attempt_id: string;
+        external_id: string;
+        rebill_id: string;
+      }>(
         `
-      SELECT a.external_id,s.rebill_id FROM commerce_club_renewals r
+      SELECT r.attempt_id,a.external_id,s.rebill_id FROM commerce_club_renewals r
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=r.attempt_id
       JOIN commerce_attempts parent ON parent.id=s.parent_attempt
       JOIN commerce_purchases p ON p.order_id=parent.order_id AND p.revoked_at IS NULL
       JOIN commerce_payments m ON m.attempt_id=parent.id AND m.connection=parent.connection AND m.external_id=s.parent_payment
-      WHERE r.attempt_id=$1 AND r.stage='charging' AND a.status='pending' AND NOT a.recheck_order
-        AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$2
+      WHERE r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
+        AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
         AND s.state='active' AND s.next_due=r.due AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
-      FOR UPDATE OF s`,
-        [attempt, terminal],
+      ORDER BY r.due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
+        [terminal],
       )
     ).rows[0];
     if (!target) return false;
+    const claimed = await db.query(
+      "UPDATE commerce_club_renewals SET stage='charging' WHERE attempt_id=$1 AND stage IN ('created','initializing') RETURNING attempt_id",
+      [target.attempt_id],
+    );
+    if (!claimed.rowCount) return false;
     await send(target.external_id, target.rebill_id);
+    await c.query(
+      "UPDATE commerce_attempts SET checked_at='epoch' WHERE id=$1",
+      [target.attempt_id],
+    );
     return true;
   });
 }

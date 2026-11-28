@@ -33,13 +33,9 @@ function summary(o: z.infer<typeof offer>) {
         : p.days + " дн.";
   return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · ${club?.months === 1 ? "ежемесячная оплата картой" : "разовая оплата"}</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
 }
-function choice(
-  available: z.infer<typeof methods>[],
-  o: z.infer<typeof offer>,
-) {
+function choice(o: z.infer<typeof offer>) {
   const club = o.parts.find((p) => p.kind === "club");
   if (club?.months === 1) {
-    available = available.filter((m) => m === "tbank");
     if (!o.clubExpiry)
       return '<a href="/account" data-return>Войти для оплаты</a>';
   }
@@ -53,8 +49,8 @@ function choice(
       ? "<p>После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>"
       : "";
 
-  return available.length
-    ? `${switchTerms}${consent}<label>Способ оплаты <select>${available.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
+  return o.methods.length
+    ? `${switchTerms}${consent}<label>Способ оплаты <select>${o.methods.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
     : "<p>Способы оплаты пока недоступны.</p>";
 }
 export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
@@ -215,7 +211,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       ? ""
                       : o.automatic
                         ? '<a href="/club">Выбрать тариф клуба</a>'
-                        : `<form data-order="${o.id}">${choice(catalog.methods, o)}</form>`
+                        : `<form data-order="${o.id}">${choice(o)}</form>`
               }</article>`,
           )
           .join("") || "Покупок пока нет.",
@@ -241,7 +237,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         .map((o) =>
           o.openCourse
             ? `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
-            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods, o)}</form></article>`,
+            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(o)}</form></article>`,
         )
         .join("") || "Доступных предложений пока нет.",
     ),

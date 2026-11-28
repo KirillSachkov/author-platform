@@ -94,7 +94,7 @@ createServer(async (req, res) => {
       initiators.set(reference,type);
       if(type!=="0")observe(id,{action:"init",type,amount});
       if(type==="R" && amount===41003){res.writeHead(503).end();return;}
-      if(type==="R" && amount===41005)await new Promise(resolve=>setTimeout(resolve,4000));
+      if(type==="R" && amount===41005)while(!existsSync("/tmp/release-"+id) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,30));
     }
     if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
     if (amount === 36001) {
@@ -116,6 +116,7 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (fact?.Amount === 41005 && initiators.get(fact.PaymentId)==="R" && !existsSync("/tmp/release-"+b.OrderId)) { res.writeHead(503).end(); return; }
     if (fact?.Amount === 36004 && !existsSync("/tmp/list-" + fact.PaymentId)) {
       res.writeHead(503).end();
       return;
@@ -130,6 +131,16 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/GetState") {
     const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
+    if(matched?.Amount===41012 && initiators.get(matched.PaymentId)==="R"){
+      if(existsSync("/tmp/expire-"+matched.OrderId)) matched.Status="DEADLINE_EXPIRED";
+      observe(matched.OrderId,{action:"state",status:matched.Status});
+    }
+    if(matched && existsSync("/tmp/binding-"+matched.OrderId)){
+      const fields={...matched,Status:"CONFIRMED",RebillId:matched.PaymentId};
+      const signed={...fields,Password:process.env.TBANK_PASSWORD};
+      const Token=createHash("sha256").update(Object.keys(signed).sort().map(k=>String(signed[k])).join("")).digest("hex");
+      reply({...fields,Token});return;
+    }
     if(matched && existsSync("/tmp/resolve-"+matched.OrderId))matched.Status="CONFIRMED";
     const reversed = [...payments.values()].find(p=>p.PaymentId===b.PaymentId && p.Amount===36004);
     if (reversed) { reply({...reversed,Status:"REVERSED",Amount:0});return; }

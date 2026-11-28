@@ -1,5 +1,5 @@
 import { clubView } from "../../packages/contracts/club.js";
-import { offer } from "../../packages/contracts/commerce.js";
+import { offer, subscriptionView } from "../../packages/contracts/commerce.js";
 import { z } from "zod";
 import { escapeHtml as h } from "./html.js";
 
@@ -18,24 +18,11 @@ export async function clubContent(cookie: string) {
   if (!membership.ok && membership.status !== 401)
     throw new Error("Club unavailable");
   const sub = recurring.ok
-    ? z
-        .object({
-          id: z.uuid(),
-          state: z.enum([
-            "pending",
-            "active",
-            "cancelled",
-            "declined",
-            "prepaid",
-            "refunded",
-          ]),
-          amount: z.int(),
-          next_due: z.string().nullable(),
-        })
-        .nullable()
-        .parse(await recurring.json())
+    ? subscriptionView.parse(await recurring.json())
     : null;
   const stateText = {
+    binding_missing:
+      "Клуб оплачен. Банк пока не подтвердил привязку карты. Для ручной оплаты следующего периода отключи автопродление и выбери тариф",
     pending: "Ожидаем подтверждения оплаты и привязки карты",
     active: "Автопродление включено",
     cancelled: "Автопродление отключено",
@@ -44,7 +31,7 @@ export async function clubContent(cookie: string) {
     refunded: "Автопродление отключено после возврата",
   };
   const recurringView = sub
-    ? `<section><h2>Ежемесячная оплата</h2><p>${stateText[sub.state]}.</p>${sub.state === "active" && sub.next_due ? `<p>Следующее списание ${(sub.amount / 100).toLocaleString("ru-RU")} ₽ · ${new Date(sub.next_due).toLocaleDateString("ru-RU", { timeZone: "UTC" })} (UTC)</p>` : ""}${["pending", "active"].includes(sub.state) ? `<button data-stop-renewal="${sub.id}">Отключить автопродление</button>` : ""}</section>`
+    ? `<section><h2>Ежемесячная оплата</h2><p>${stateText[sub.state]}.</p>${sub.reconciling ? "<p>Уточняем результат списания в банке. Здесь появится итог проверки.</p>" : sub.state === "active" && sub.next_due ? `<p>Следующее списание ${(sub.amount / 100).toLocaleString("ru-RU")} ₽ · ${new Date(sub.next_due).toLocaleDateString("ru-RU", { timeZone: "UTC" })} (UTC)</p>` : ""}${["pending", "binding_missing", "active"].includes(sub.state) ? `<button data-stop-renewal="${sub.id}">Отключить автопродление</button>` : ""}</section>`
     : "";
   const tariffs = z
     .object({ offers: z.array(offer) })

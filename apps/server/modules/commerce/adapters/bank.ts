@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
+import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import type { Receipt } from "../receipt.js";
 
@@ -18,7 +19,8 @@ const bankNotice = z.object({
   RebillId: z
     .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
     .transform(String)
-    .optional(),
+    .optional()
+    .catch(undefined),
   Success: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((v) => v === true || v === "true"),
@@ -111,6 +113,11 @@ function bankEvent(value: unknown): BankEvent | undefined {
 }
 function result(value: unknown) {
   const event = bankEvent(value);
+  if (event && "rebill" in event) {
+    const fields = z.record(z.string(), z.unknown()).parse(value);
+    if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!)))
+      delete event.rebill;
+  }
   return event?.status === "receipt" ? undefined : event;
 }
 function token(fields: Record<string, unknown>, password: string) {
@@ -154,20 +161,6 @@ const testReceipt = z.strictObject({
 function secondary(value: unknown) {
   const b = testState.parse(value);
   return { id: b.id, external: b.reference, amount: b.amount, status: b.state };
-}
-function configuredMethods(): Method[] {
-  return [
-    ...(process.env.TBANK_TERMINAL && process.env.TBANK_PASSWORD
-      ? ["tbank" as const]
-      : []),
-    ...(process.env.TEST_BANK_URL && process.env.TEST_BANK_SECRET
-      ? ["test" as const]
-      : []),
-  ];
-}
-export function enabledMethods() {
-  const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
-  return configuredMethods().filter((m) => !disabled.includes(m));
 }
 function parseNotice(connection: Method, raw: string, headers: Headers) {
   if (!configuredMethods().includes(connection)) return;
@@ -363,6 +356,8 @@ export async function reconcile(a: Attempt) {
     z
       .object({
         Success: z.union([z.literal(false), z.literal("false")]),
+        TerminalKey: z.literal(process.env.TBANK_TERMINAL!).optional(),
+        OrderId: z.literal(a.id).optional(),
         ErrorCode: z.union([z.literal(335), z.literal("335")]),
       })
       .safeParse(reply).success
@@ -391,7 +386,13 @@ export async function verifiedCharge(r: Result) {
 }
 
 export async function cancelPayment(payment: RefundRequest) {
-  if (!configuredMethods().includes(payment.connection)) return "pending";
+  if (
+    (payment.connection === "tbank" &&
+      payment.terminal &&
+      payment.terminal !== process.env.TBANK_TERMINAL) ||
+    !configuredMethods().includes(payment.connection)
+  )
+    return "pending";
   const {
     attempt_id: id,
     external_id: reference,
@@ -418,6 +419,13 @@ export async function cancelPayment(payment: RefundRequest) {
       );
     return reply.status;
   }
+  // Legacy one-off attempts predate stored terminal keys. Resolve the original
+  // merchant order and amount at this terminal before any mutating request.
+  if (
+    !payment.terminal &&
+    !(await verifiedCharge({ id, external: reference, amount, status: "paid" }))
+  )
+    return "pending";
   const response = z
     .object({
       OrderId: z.literal(id),
@@ -453,7 +461,13 @@ export async function cancelPayment(payment: RefundRequest) {
 }
 
 export async function refundedState(payment: RefundPayment) {
-  if (!configuredMethods().includes(payment.connection)) return false;
+  if (
+    (payment.connection === "tbank" &&
+      payment.terminal &&
+      payment.terminal !== process.env.TBANK_TERMINAL) ||
+    !configuredMethods().includes(payment.connection)
+  )
+    return false;
   const state =
     payment.connection === "test"
       ? secondary(await testBank("lookup", { id: payment.attempt_id }))

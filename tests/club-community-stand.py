@@ -82,7 +82,7 @@ try:
     decide(user, proof)
     expect(200, prefix + "complete", proof, buyer)
     group = lambda target: dict(kind="community", id=target, title="Группа", days=None)
-    payment(offer("Группа курса", [group(course_group)]))
+    separate = payment(offer("Группа курса", [group(course_group)]))
     admit(course_group, course_chat)
     tariff = offer("Полгода в клубе", [dict(kind="club", id=club, title="Клуб", months=6, days=None)])
     first = payment(tariff)
@@ -125,8 +125,13 @@ try:
     save({**read(), "failRemoval": False})
     wait(lambda: member(chat) == "left", timeout=90)
     assert member(chat, stranger) == "member" and member(course_chat) == "member"
+    payment(tariff)
+    admit(club, chat)
+    refund(separate)
+    wait(lambda: member(course_chat) == "left", timeout=90)
+    assert member(chat) == "member" and member(chat, stranger) == "member"
     removals = [e for e in read()["events"] if e[0] == "unbanChatMember"]
-    assert removals == [["unbanChatMember", chat, person]] * 3
+    assert removals == [["unbanChatMember", chat, person]] * 3 + [["unbanChatMember", course_chat, person]]
 finally:
     output(*role, "revoke", data=email)
 

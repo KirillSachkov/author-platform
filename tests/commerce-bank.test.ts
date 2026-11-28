@@ -201,3 +201,143 @@ await test("a signed confirmation supplies the parent payment's rebill reference
     },
   );
 });
+
+await test("a different terminal cannot query or cancel the original payment", async (t) => {
+  process.env.TBANK_TERMINAL = "replacement";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const calls = t.mock.method(globalThis, "fetch", () => Response.json({}));
+  const { cancelPayment, refundedState } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  const payment = {
+    connection: "tbank" as const,
+    terminal: "original",
+    external_id: "1",
+    attempt_id: crypto.randomUUID(),
+    request_id: crypto.randomUUID(),
+    amount: 100,
+    email: "reader@example.test",
+    title: "Клуб",
+  };
+  assert.equal(await refundedState(payment), false);
+  assert.equal(await cancelPayment(payment), "pending");
+  assert.equal(calls.mock.callCount(), 0);
+  calls.mock.mockImplementation((url) => {
+    assert.equal(typeof url, "string");
+    assert.ok(typeof url === "string" && url.endsWith("/GetState"));
+    return Promise.resolve(
+      Response.json({
+        TerminalKey: "replacement",
+        OrderId: crypto.randomUUID(),
+        Success: true,
+        Status: "CONFIRMED",
+        Amount: 100,
+        PaymentId: "1",
+      }),
+    );
+  });
+  assert.equal(await cancelPayment({ ...payment, terminal: null }), "pending");
+  assert.equal(calls.mock.callCount(), 1);
+});
+
+await test("an unusable optional binding preserves a signed payment", () => {
+  process.env.TBANK_TERMINAL = "original";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  for (const RebillId of ["", 0, "0"]) {
+    const fields = {
+      OrderId: crypto.randomUUID(),
+      Amount: 100,
+      PaymentId: "123",
+      Status: "CONFIRMED",
+      TerminalKey: "original",
+      Success: true,
+      RebillId,
+    };
+    const Token = createHash("sha256")
+      .update(
+        Object.entries({ ...fields, Password: "fixture-password" })
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([, v]) => String(v))
+          .join(""),
+      )
+      .digest("hex");
+    assert.deepEqual(
+      notice("tbank", JSON.stringify({ ...fields, Token }), new Headers()),
+      { id: fields.OrderId, external: "123", amount: 100, status: "paid" },
+    );
+  }
+});
+
+await test("a lookup binds only a signed record for the requested order, terminal and payment", async (t) => {
+  const id = crypto.randomUUID();
+  process.env.TBANK_TERMINAL = "original";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const attempt = {
+    id,
+    order_id: id,
+    terminal: "original",
+    amount: 100,
+    external_id: "123",
+    connection: "tbank" as const,
+    method: "card-parent",
+    status: "unknown",
+    payment_url: null,
+  };
+  const { reconcile } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  const fields = {
+    OrderId: id,
+    TerminalKey: "original",
+    PaymentId: "123",
+    Amount: 100,
+    Success: true,
+    Status: "CONFIRMED",
+    RebillId: "456",
+  };
+  let record: Record<string, unknown> = fields;
+  t.mock.method(globalThis, "fetch", (url: string) =>
+    Response.json(
+      url.endsWith("/CheckOrder")
+        ? {
+            TerminalKey: "original",
+            OrderId: id,
+            Success: true,
+            Payments: [{ PaymentId: "123" }],
+          }
+        : record,
+    ),
+  );
+  const payment = { id, external: "123", amount: 100, status: "paid" };
+  assert.deepEqual(await reconcile(attempt), {
+    states: [payment],
+    retry: false,
+  });
+  const signed = (v: Record<string, unknown>) => ({
+    ...v,
+    Token: createHash("sha256")
+      .update(
+        Object.entries({ ...v, Password: "fixture-password" })
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([, x]) => String(x))
+          .join(""),
+      )
+      .digest("hex"),
+  });
+  record = signed(fields);
+  assert.deepEqual(await reconcile(attempt), {
+    states: [{ ...payment, rebill: "456" }],
+    retry: false,
+  });
+  record = { ...record, RebillId: "457" };
+  assert.deepEqual(await reconcile(attempt), {
+    states: [payment],
+    retry: false,
+  });
+  for (const wrong of [
+    { TerminalKey: "other" },
+    { OrderId: crypto.randomUUID() },
+    { PaymentId: "789" },
+  ]) {
+    record = signed({ ...fields, ...wrong });
+    assert.deepEqual(await reconcile(attempt), { states: [], retry: true });
+  }
+});

@@ -5,6 +5,7 @@ import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
+  subscriptionView,
   offerInput,
   renewalConsent,
   type Part,
@@ -15,9 +16,9 @@ import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+import { enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
-  enabledMethods,
   cancelPayment,
   verifiedCharge,
   initialize,
@@ -67,22 +68,18 @@ async function reconcileNext(queue: "active" | "history") {
   else if (result)
     await db.recordReconciliation(a, result.states, result.retry);
 }
-async function processRenewal() {
+export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
-  if (!terminal || !enabledMethods().includes("tbank")) return;
+  if (!terminal || !process.env.TBANK_PASSWORD) return;
   await subscriptions.reserveRenewal(terminal);
-  const job = await subscriptions.claimRenewal(terminal);
-  if (!job) return;
-  if (job.stage === "created") {
-    const r = await initialize(job);
-    await db.record(job.id, "tbank", r.external, job.amount, "pending");
-  } else if (job.external_id) {
-    if (!(await subscriptions.dispatchCharge(job.id, terminal, chargeRenewal)))
-      return;
-    const state = await reconcile(job);
-    if (state && state !== "missing")
-      await db.recordReconciliation(job, state.states, state.retry);
-  }
+  const prepared = await subscriptions.prepareRenewal(terminal);
+  if (prepared)
+    await db.recordReconciliation(
+      prepared.job,
+      prepared.found.states,
+      prepared.found.retry,
+    );
+  await subscriptions.dispatchCharge(terminal, chargeRenewal);
 }
 export async function processPurchases() {
   await Promise.allSettled([
@@ -181,11 +178,13 @@ export async function handleCommerce(
       rights?.entries.filter((e) => e.kind === "course").map((e) => e.id),
     );
     return (parts: Part[]) => {
-      const course = parts.find(
-        (p) => p.kind === "course" && courses.has(p.id),
-      );
+      const included = parts.filter((p) => p.kind === "course");
+      const course = included.every((p) => courses.has(p.id))
+        ? included[0]
+        : undefined;
       const club = parts.find((p) => p.kind === "club");
       return {
+        methods: enabledMethods(parts),
         ...(course ? { openCourse: course.id } : {}),
         ...(club && rights
           ? {
@@ -223,8 +222,14 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
-  if (route === "subscription" && req.method === "GET")
-    return Response.json(await subscriptions.subscription(account.accountId));
+  if (route === "subscription" && req.method === "GET") {
+    const sub = await subscriptions.subscription(account.accountId);
+    return Response.json(
+      subscriptionView.parse(
+        sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },
+      ),
+    );
+  }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
     const [orders, terms] = await Promise.all([
@@ -234,6 +239,7 @@ export async function handleCommerce(
     return Response.json(
       orders.map((order) => ({
         ...order,
+        methods: enabledMethods(order.parts),
         ...(!order.paid ? terms(order.parts) : {}),
         club:
           order.issued &&

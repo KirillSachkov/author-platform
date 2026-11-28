@@ -34,9 +34,12 @@ export const offerInput = z.strictObject({
     ),
 });
 export type Part = z.infer<typeof part>;
+export const methods = z.enum(["tbank", "test"]);
+export type Method = z.infer<typeof methods>;
 export const offer = offerInput.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
+  methods: z.array(methods),
   openCourse: z.uuid().optional(),
   clubExpiry: z.string().optional(),
 });
@@ -55,8 +58,6 @@ export const orderView = offer.extend({
     "refunded",
   ]),
 });
-export const methods = z.enum(["tbank", "test"]);
-export type Method = z.infer<typeof methods>;
 
 export const renewalConsent = z.strictObject({
   mode: z.literal("monthly-card"),
@@ -64,3 +65,21 @@ export const renewalConsent = z.strictObject({
   nextDate: z.iso.date(),
 });
 export type RenewalConsent = z.infer<typeof renewalConsent>;
+
+export const subscriptionView = z
+  .object({
+    id: z.uuid(),
+    state: z.enum([
+      "pending",
+      "binding_missing",
+      "active",
+      "cancelled",
+      "declined",
+      "prepaid",
+      "refunded",
+    ]),
+    amount: z.int().positive(),
+    reconciling: z.boolean(),
+    next_due: z.iso.datetime().nullable(),
+  })
+  .nullable();

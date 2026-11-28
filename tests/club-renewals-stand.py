@@ -5,8 +5,10 @@ from hashlib import sha256
 import hmac
 import json
 import os
+import subprocess
 from pathlib import Path
-import time
+
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 from cabinet_fixture import account, expect, output, revision, sql, status, web
@@ -42,8 +44,11 @@ def checkout(buyer,offer):
     call("orders",buyer,dict(id=order,offer=offer))
     return order
 
+addresses = {}
 def parent(amount,buyer=None):
-    buyer=buyer or account()[1]
+    if not buyer:
+        address,buyer=account()
+        addresses[buyer]=address
     offer=tariff(amount,1)
     o=checkout(buyer,offer)
     date=call("offers/"+offer,buyer)["offers"][0]["clubExpiry"][:10]
@@ -57,9 +62,28 @@ def parent(amount,buyer=None):
         expect(409,"commerce/attempts",body,buyer)
         notify(a,ref,amount,"REJECTED")
         return parent(41009,buyer)
+    if amount==41007:
+        output(*exec_api,"touch","/tmp/binding-"+a)
+        sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
+        wait(lambda:call("subscription",buyer)["state"]=="active")
+        return buyer,a,ref,o
+    if amount==41003:
+        # Fail the final schedule write inside confirmation, after the grant.
+        sql("ALTER TABLE commerce_club_reminders ADD CONSTRAINT fixture_fail_reminder CHECK(order_id<>:'o') NOT VALID",o=o)
+        try:
+            try: notify(a,ref,amount,"CONFIRMED",RebillId=ref)
+            except HTTPError as e: assert e.code >= 500
+            else: raise AssertionError("confirmation survived an incomplete grant")
+            assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=a)=="0"
+            assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o'",o=o)=="0"
+            assert call("subscription",buyer)["state"]=="pending"
+        finally:
+            sql("ALTER TABLE commerce_club_reminders DROP CONSTRAINT fixture_fail_reminder")
     notify(a,ref,amount,"CONFIRMED")
-    assert call("subscription",buyer)["state"]=="pending"
-    notify(a,ref,amount,"CONFIRMED",RebillId=ref)
+    assert call("subscription",buyer)["state"]=="binding_missing"
+    with urlopen(Request(web+"/club",headers={"Cookie":buyer})) as r:
+        assert "Банк пока не подтвердил привязку карты" in r.read().decode()
+    notify(a,ref,amount,"AUTHORIZED",RebillId=ref)
     assert call("subscription",buyer)["state"]=="active"
     assert sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a' AND agreed_date=:'d' AND amount=:'v' AND parent_payment=:'r' AND rebill_id=:'r'",a=a,d=date,v=amount,r=ref)=="1"
     return buyer,a,ref,o
@@ -90,6 +114,21 @@ def prepay(buyer):
         with urlopen(Request(web+"/integrations/payments/test",data=raw,headers={"X-Payment-Signature":signature,"Content-Type":"application/json"})) as r:assert r.read()==b"OK"
     return o,settle
 
+def worker_pass(count=1,disabled=False):
+    script="""const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
+    await Promise.all(Array.from({length:%d},()=>processRenewal()));""" % count
+    output(*exec_api,*(["env","BANK_DISABLED_METHODS=tbank"] if disabled else []),"node","--input-type=module","-e",script)
+
+def received(buyer,subject,fragment):
+    mailbox=status["mailboxUrl"]+"/api/v1/"
+    with urlopen(mailbox+"messages?limit=200") as r:
+        messages=json.load(r)["messages"]
+    for m in messages:
+        if m["Subject"]==subject and [p["Address"] for p in m["To"]]==[addresses[buyer]]:
+            with urlopen(mailbox+"message/"+m["ID"]) as r:
+                if fragment in json.load(r)["Text"]: return True
+    return False
+
 def confirm_late(a):
     output(*exec_api,"touch","/tmp/resolve-"+a)
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
@@ -103,35 +142,52 @@ try:
         if amount==41008:
             _,settle=prepay(buyer);settle("paid")
             due(a)
-            time.sleep(3)
+            worker_pass(2)
             assert call("subscription",buyer)["state"]=="prepaid" and not child(a)
             checks["prepaid_before_dispatch"]=True
             continue
+        if amount==41001:
+            output("docker","stop","--time","1",status["project"]+"-worker-1")
         due(a)
         if amount==41001:
-            script="const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await Promise.all([processPurchases(),processPurchases()]);"
-            output(*exec_api,"node","--input-type=module","-e",script)
+            # Simulate interrupted processes on both sides of Init. Fresh workers
+            # share the same due period even with the terminal disabled for new sales.
+            def isolated(source):
+                output(*exec_api,"node","--input-type=module","-e",
+                       "const r=await import('./dist/apps/server/modules/commerce/adapters/renewals.js');"+source)
+            isolated("await Promise.all([r.reserveRenewal(process.env.TBANK_TERMINAL),r.reserveRenewal(process.env.TBANK_TERMINAL)])")
+            attempt=child(a)
+            sql("UPDATE commerce_club_renewals SET stage='initializing' WHERE attempt_id=:'a'",a=attempt)
+            isolated("await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+            assert log(attempt)==[dict(action="init",type="R",amount=amount)]
+            worker_pass(2,disabled=True)
+            assert charged(attempt)
+            output("docker","start",status["project"]+"-worker-1")
         renewal=wait(lambda:child(a))
         if amount==41005:
             wait(lambda:log(renewal))
             call("subscription/cancel",buyer,dict(id=a))
-            time.sleep(5)
+            output(*exec_api,"touch","/tmp/release-"+renewal)
+            wait(lambda:sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=renewal))
+            worker_pass(2)
             assert not charged(renewal)
             assert call("subscription",buyer)["state"]=="cancelled"
+            sql("UPDATE commerce_club_reminders SET expires_at=now()+interval '1 day' WHERE order_id=:'o'",o=order)
+            wait(lambda:received(buyer,"Скоро заканчивается доступ в клуб","Следующий период можно оплатить"))
             checks["cancel_before_charge"]=True
             continue
         wait(lambda:charged(renewal),timeout=45)
         if amount==41002:
             wait(lambda:call("subscription",buyer)["state"]=="declined")
             assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=renewal)=="0"
-            wait(lambda:sql("SELECT declined_notified FROM commerce_club_consents WHERE parent_attempt=:'a'",a=a)=="t")
+            wait(lambda:received(buyer,"Банк отклонил оплату клуба","оплати новый период вручную"))
             # Move the expired period back on this isolated account and pay after the lapse.
             sql("UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o'; UPDATE access_purchase_rights SET expires_at=now()-interval '1 month' WHERE purchase_id=:'o'",o=order)
             assert not expect(200,"courses/club",session=buyer)[1]["expires"]
             new,settle=prepay(buyer);settle("paid")
             assert sql("SELECT r.expires_at=p.paid_at+interval '6 months' FROM access_purchase_rights r JOIN commerce_purchases p ON p.order_id=r.purchase_id WHERE p.order_id=:'o' AND r.kind='club'",o=new)=="t"
             sql("UPDATE commerce_club_reminders SET expires_at=now()+interval '1 day' WHERE order_id=:'o'",o=new)
-            wait(lambda:sql("SELECT sent FROM commerce_club_reminders WHERE order_id=:'o'",o=new)=="t")
+            wait(lambda:received(buyer,"Скоро заканчивается доступ в клуб","Следующий период можно оплатить"))
             checks["definitive_decline_and_manual_return"]=True
         elif amount in (41004,41006):
             if amount==41004:
@@ -144,6 +200,8 @@ try:
                 assert call("subscription",buyer)["state"]=="prepaid"
             if amount==41004:
                 output("docker","restart",status["project"]+"-worker-1")
+            worker_pass(2)
+            assert sum(e["action"]=="charge" for e in log(renewal))==1
             confirm_late(renewal)
             assert call("subscription",buyer)["state"]==("cancelled" if amount==41004 else "prepaid")
             checks["late_after_"+str(amount)]=True
@@ -172,7 +230,44 @@ try:
                 WHERE a.id=:'a' AND r.kind='club' AND r.revoked_at IS NULL""",a=renewal)=="t"
             checks["refund_preserved_renewal"]=True
         checks[str(amount)]=dict(parent=log(a)[0]["type"],chargeCount=1)
+    address,buyer=account()
+    addresses[buyer]=address
+    prepaid,settle=prepay(buyer)
+    settle("paid")
+    buyer,parent_id,_,_=parent(41011,buyer)
+    before=call("subscription",buyer)["next_due"]
+    reference=next(p["external_id"] for p in call("payments",author) if p["order_id"]==prepaid)
+    expect(200,"support",dict(action="refund",connection="test",external_id=reference),author)
+    after=call("subscription",buyer)
+    assert after["state"]=="active" and after["next_due"]<before
+    assert datetime.fromisoformat(after["next_due"])==datetime.fromisoformat(expect(200,"courses/club",session=buyer)[1]["expires"])
+    checks["refund_reschedules_monthly"]=True
+
+    buyer,parent_id,_,_=parent(41012)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    due(parent_id)
+    isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+    interrupted=child(parent_id)
+    try:
+        isolated("await r.dispatchCharge(process.env.TBANK_TERMINAL,()=>process.exit(91))")
+    except subprocess.CalledProcessError as error:
+        assert error.returncode==91
+    else:
+        raise AssertionError("dispatch did not reach the send boundary")
+    assert call("subscription",buyer)["reconciling"]
+    output("docker","start",status["project"]+"-worker-1")
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=interrupted)
+    wait(lambda:any(e.get("status")=="NEW" for e in log(interrupted)))
+    worker_pass(2)
+    assert not charged(interrupted) and call("subscription",buyer)["reconciling"]
+    output(*exec_api,"touch","/tmp/expire-"+interrupted)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=interrupted)
+    wait(lambda:call("subscription",buyer)["state"]=="declined")
+    assert not call("subscription",buyer)["reconciling"] and not charged(interrupted)
+    parent(41013,buyer)
+    checks["crash_at_charge_marker_manual_return"]=True
 finally:
+    output("docker","start",status["project"]+"-worker-1")
     output(*role,"revoke",data=email)
 report=Path(".evidence")/("stand-"+revision)/"club-renewals.json"
 report.parent.mkdir(parents=True,exist_ok=True)

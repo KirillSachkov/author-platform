@@ -63,7 +63,7 @@ def check_historical_starts():
         query((Path("apps/server/modules")/module/"migrations"/name).read_text())
     output(*psql,"-c","CREATE DATABASE "+scratch)
     try:
-        for name in ("002-purchase-rights.sql","003-revocable-rights.sql","040-club.sql"):
+        for name in ("001-course-grants.sql","002-purchase-rights.sql","003-revocable-rights.sql","040-club.sql"):
             migration("access",name)
         migration("activity","001-journal.sql")
         migration("activity","040-course-start.sql")
@@ -72,20 +72,25 @@ def check_historical_starts():
             INSERT INTO access_club_periods
             SELECT gen_random_uuid(),subject,joined::timestamptz,6 FROM (VALUES
               ('direct','2026-01-01'),('programme','2026-01-01'),('new','2026-04-01'),
-              ('lapsed','2025-01-01')) members(subject,joined);
+              ('lapsed','2025-01-01'),('independent','2026-01-01')) members(subject,joined);
             INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
             SELECT purchase_id,account_id,'club',:'club',paid_at+interval '6 months' FROM access_club_periods;
             SELECT activity.append('lesson.opened',account_id,jsonb_build_object('account',account_id) ||
-              CASE WHEN account_id='direct' THEN jsonb_build_object('targets',jsonb_build_array(
+              CASE WHEN account_id IN ('direct','independent') THEN jsonb_build_object('targets',jsonb_build_array(
                 jsonb_build_object('kind','course','id',:'course'::text)))
               ELSE jsonb_build_object('course',:'course'::text) END,'2026-02-01')
             FROM access_club_periods;
         """)
         migration("access","042-historical-club-access.sql")
-        migration("activity","042-club-course-start.sql")
+        migration("access","043-historical-course-basis.sql")
+        query("INSERT INTO access_purchase_rights VALUES(gen_random_uuid(),'independent','course',:'course',NULL,NULL)")
+        query("BEGIN; CREATE TABLE platform_migrations(name text PRIMARY KEY);"+
+              Path("apps/server/modules/activity/migrations/042-club-course-start.sql").read_text()+
+              "INSERT INTO platform_migrations VALUES('activity/migrations/042-club-course-start.sql'); COMMIT;")
+        migration("activity","043-qualified-historical-start.sql")
         assert query("""SELECT account_id FROM access_club_periods
             WHERE activity.course_started_before(account_id,:'course','2026-03-01')
-            ORDER BY account_id""").splitlines()==["direct","programme"]
+            ORDER BY account_id""").splitlines()==["direct"]
     finally:
         output(*psql,"-c","DROP DATABASE "+scratch)
 
@@ -109,6 +114,11 @@ try:
     assert "Перейти к оплате" in page("/orders/"+pending_course,early)[1]
     standalone=pay(single,dual)
     early_order=pay(half,early)
+    bundle=publish("Два курса",[dict(kind="course",id=c,title="Курс",days=None) for c in (cid,resource_course)])
+    assert "Перейти к оплате" in page("/offers/"+bundle,early)[1]
+    bundle_order=str(uuid4())
+    call("commerce/orders",early,dict(id=bundle_order,offer=bundle))
+    assert call("commerce/attempts",early,dict(order=bundle_order,connection="test"))["url"]
     pending_page=page("/orders/"+pending_course,early)[1]
     assert f'href="/courses/{cid}?published=1"' in pending_page
     assert "Перейти к оплате" not in pending_page and "/communities/"+group_id not in pending_page
