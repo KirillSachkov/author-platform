@@ -61,3 +61,15 @@ await test("a guest or delegated credential cannot begin a personal contact chan
     assert.equal(response.status, 401);
   }
 });
+
+await test("account recovery requires a confirmation identifier and a six-digit code", async () => {
+  const response = await handleIdentity(
+    new Request("http://localhost/api/v1/auth/recovery/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "receipt-number", code: "123456" }),
+    }),
+  );
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_request" });
+});

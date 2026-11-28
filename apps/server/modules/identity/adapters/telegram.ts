@@ -1,17 +1,12 @@
 import { createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
-import {
-  CompiledQuery,
-  Kysely,
-  PostgresDialect,
-  type Transaction,
-} from "kysely";
+import { CompiledQuery, type Transaction } from "kysely";
 import {
   botReply,
   confirmationCode,
   type BotReply,
   type TelegramEvent,
 } from "../../../../../packages/contracts/telegram.js";
-import { database } from "./database.js";
+import { database, identityConnection as connection } from "./database.js";
 
 export const botIdentity = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const digest = (value: string) =>
@@ -25,9 +20,6 @@ interface Attempt {
   expired: boolean;
   contact_version: number;
 }
-const connection = new Kysely<unknown>({
-  dialect: new PostgresDialect({ pool: database }),
-});
 type TelegramTransaction = Transaction<unknown>;
 function query<Row = unknown>(
   db: TelegramTransaction,
