@@ -11,8 +11,7 @@ import { auth, issueAndDeliverCode } from "./adapters/better-auth.js";
 import {
   configureAuthor as changeGrant,
   isAuthor as hasGrant,
-  reserveDelivery,
-  finishDelivery,
+  withDeliveryReservation,
 } from "./adapters/database.js";
 export function isAuthor(accountId: string) {
   return hasGrant(accountId);
@@ -71,18 +70,12 @@ export async function handleIdentity(request: Request): Promise<Response> {
     if (!parsed.success) return error(400, "invalid_address");
     const { email } = parsed.data;
     const key = createHash("sha256").update(email).digest("hex");
-    const window = await reserveDelivery(key);
-    if (!window) return error(429, "too_many_requests");
-    let delivered = false;
-    try {
-      await issueAndDeliverCode(email);
-      delivered = true;
-      return Response.json({ ok: true });
-    } catch {
-      return error(503, "mail_unavailable");
-    } finally {
-      await finishDelivery(key, window, delivered);
-    }
+    const result = await withDeliveryReservation(key, () =>
+      issueAndDeliverCode(email),
+    );
+    if (result === "limited") return error(429, "too_many_requests");
+    if (result === "failed") return error(503, "mail_unavailable");
+    return Response.json({ ok: true });
   }
   if (path === "/api/v1/auth/sign-in") {
     const parsed = signIn.safeParse(body);

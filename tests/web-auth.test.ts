@@ -236,3 +236,18 @@ await test("the web proxy rejects invalid success responses before forwarding se
     assert.deepEqual(response.headers.getSetCookie(), [], path);
   }
 });
+
+await test("a delayed mail acknowledgement reaches the requesting browser", async (t) => {
+  const web = await startWebFixture(async (_req, res) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 5500));
+    json(res, 200, { ok: true });
+  });
+  t.after(() => web.close());
+  const reply = await fetch(web.url + "/api/v1/auth/request-code", {
+    method: "POST",
+    headers: { Origin: web.url, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "delay@example.test" }),
+  });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), { ok: true });
+});

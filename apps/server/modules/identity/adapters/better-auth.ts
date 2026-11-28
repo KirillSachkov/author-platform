@@ -1,26 +1,10 @@
 import { runWithTransaction } from "@better-auth/core/context";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { createTransport } from "nodemailer";
+import { codeLifetimeMinutes, deliverCode } from "./mail.js";
 import { z } from "zod";
 import { database } from "./database.js";
 
-const lifetimeMinutes = 5;
-const mail = createTransport({
-  host: process.env.SMTP_HOST ?? "mailpit",
-  port: Number(process.env.SMTP_PORT ?? 1025),
-  connectionTimeout: 3000,
-  greetingTimeout: 3000,
-  socketTimeout: 5000,
-});
-async function deliverCode({ email, otp }: { email: string; otp: string }) {
-  await mail.sendMail({
-    from: "Авторская платформа <platform@example.test>",
-    to: email,
-    subject: "Код входа в кабинет",
-    text: `Код входа: ${otp}. Срок действия — ${lifetimeMinutes} мин.`,
-  });
-}
 function configureAuth() {
   const secret = z.string().min(32).parse(process.env.BETTER_AUTH_SECRET);
   return betterAuth({
@@ -28,11 +12,15 @@ function configureAuth() {
     secret,
     telemetry: { enabled: false },
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost",
-    session: { cookieCache: { enabled: false } },
+    session: {
+      expiresIn: 7 * 24 * 60 * 60,
+      disableSessionRefresh: true,
+      cookieCache: { enabled: false },
+    },
     plugins: [
       emailOTP({
         storeOTP: "hashed",
-        expiresIn: lifetimeMinutes * 60,
+        expiresIn: codeLifetimeMinutes * 60,
         allowedAttempts: 3,
         sendVerificationOTP: deliverCode,
       }),

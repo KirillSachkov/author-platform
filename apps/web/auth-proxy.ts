@@ -112,7 +112,11 @@ export async function proxyAccountApi(
         headers,
         ...(body === undefined ? {} : { body }),
         redirect: "error",
-        signal: AbortSignal.timeout(5000),
+        // SMTP bounds its own network exchange. A shorter proxy deadline could
+        // report a failure after the replacement code has already been sent.
+        ...(request.url === "/api/v1/auth/request-code"
+          ? {}
+          : { signal: AbortSignal.timeout(5000) }),
       },
     );
     const schema = request.method === "GET" ? accountView : authSuccess;
