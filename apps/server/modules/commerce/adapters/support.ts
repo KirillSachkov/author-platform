@@ -15,7 +15,7 @@ const pageSize = 25;
 export async function listSupport(
   command: Extract<SupportCommand, { action: "list" }>,
 ) {
-  const result = await db.query(
+  const result = await db.query<{ id: string }>(
     `SELECT ${summaryColumns} ${orders}
  WHERE ($1::uuid IS NULL OR (o.created_at,o.id)<(SELECT created_at,id FROM commerce_orders WHERE id=$1))
  AND ($2='' OR strpos(lower(o.email),lower($2))>0 OR strpos(lower(o.title),lower($2))>0 OR o.id::text=$2 OR o.account_id=$2 OR EXISTS (
@@ -49,7 +49,7 @@ export async function readSupport(id: string) {
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const order = (
-      await client.query(
+      await client.query<Record<string, unknown>>(
         `SELECT ${summaryColumns},o.account_id AS "accountId" ${orders} WHERE o.id=$1`,
         [id],
       )
@@ -59,11 +59,12 @@ export async function readSupport(id: string) {
       return null;
     }
     const attempts = await client.query(
-      'SELECT id,connection,external_id AS "externalId",status FROM commerce_attempts WHERE order_id=$1 ORDER BY created_at,id',
+      `SELECT id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status FROM commerce_attempts WHERE order_id=$1 ORDER BY created_at,id`,
       [id],
     );
     const payments = await client.query(
-      `SELECT m.connection,m.external_id AS "externalId",m.amount,f.status AS "refundStatus"
+      `SELECT m.connection,m.external_id AS "externalId",m.amount,m.attempt_id AS "attemptId",
+ to_char(m.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "confirmedAt",f.status AS "refundStatus"
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id LEFT JOIN commerce_refunds f ON f.connection=m.connection AND f.external_id=m.external_id
  WHERE a.order_id=$1 ORDER BY m.confirmed_at,m.external_id`,
       [id],

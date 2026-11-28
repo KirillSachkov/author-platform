@@ -50,6 +50,8 @@ export const supportDetail = z.strictObject({
   attempts: z.array(
     z.strictObject({
       id: z.uuid(),
+      method: z.string(),
+      createdAt: z.iso.datetime(),
       connection: methods,
       externalId: z.string().nullable(),
       status: z.string(),
@@ -60,6 +62,8 @@ export const supportDetail = z.strictObject({
       connection: methods,
       externalId: z.string(),
       amount: z.int(),
+      attemptId: z.uuid(),
+      confirmedAt: z.iso.datetime(),
       refundStatus: z.string().nullable(),
     }),
   ),
