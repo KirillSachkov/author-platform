@@ -1,0 +1,148 @@
+"""Exercise two independent MCP SDK clients on an owned synthetic stand."""
+import asyncio
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from http.cookies import SimpleCookie
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+def output(*args, **options):
+    return subprocess.check_output(args, text=True, **options).strip()
+
+
+light = ["--light"] if "--light" in sys.argv else []
+status = json.loads(output("./stand", "status", *light))
+revision = output("git", "rev-parse", "HEAD")
+assert status["owned"] and status["health"] == "ready" and status["revision"] == revision
+assert status["mailMode"] == "local"
+project = status["project"]
+origin = status["url"]
+email = f"author-{uuid4().hex}@example.test"
+
+
+def api(path, expected, data=None, cookie=None):
+    headers = {"Origin": origin, "Content-Type": "application/json"}
+    if cookie:
+        headers["Cookie"] = cookie
+    req = Request(origin + "/api/v1/" + path, headers=headers,
+                  data=json.dumps(data).encode() if data is not None else None)
+    try:
+        response = urlopen(req, timeout=10)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == expected, (path, response.status, expected)
+        return response.headers, json.load(response)
+
+
+def mail(path):
+    with urlopen(status["mailboxUrl"] + "/api/v1/" + path, timeout=5) as response:
+        return json.load(response)
+
+
+def login():
+    api("auth/request-code", 200, {"email": email})
+    for _ in range(50):
+        for message in mail("messages")["messages"]:
+            if any(to["Address"] == email for to in message["To"]):
+                code = re.search(r"\b\d{6}\b", mail("message/" + message["ID"])["Text"]).group()
+                headers, _ = api("auth/sign-in", 200, {"email": email, "code": code})
+                cookies = SimpleCookie()
+                for value in headers.get_all("Set-Cookie"):
+                    cookies.load(value)
+                return "; ".join(f"{key}={value.value}" for key, value in cookies.items())
+        time.sleep(0.1)
+    raise AssertionError("Mailpit delivery timed out")
+
+
+def role(action):
+    output("docker", "exec", "-i", project + "-api-1", "node", "dist/apps/server/author.js", action, input=email)
+
+
+def persisted(statement):
+    return output("docker", "exec", "-i", project + "-postgres-1", "psql", "-XAt", "-U", "platform",
+                  "-v", "ON_ERROR_STOP=1", input=statement)
+
+
+async def verify(directory):
+    env = {**os.environ, "XDG_CONFIG_HOME": directory}
+    fingerprint = output("./author-mcp", "setup", origin, env=env)
+    private = json.loads((Path(directory) / "author-platform/connection.json").read_text())["token"]
+    assert hashlib.sha256(private.encode()).hexdigest() == fingerprint
+    registration = {"fingerprint": fingerprint}
+    cookie = login()
+    for actor, code in [(None, 401), (cookie, 403)]:
+        api("delegation/context", code, cookie=actor)
+        api("delegation/connect", code, registration, actor)
+        api("delegation/revoke", code, {}, actor)
+    role("grant")
+    try:
+        _, web = api("delegation/context", 200, cookie=cookie)
+        assert web["connected"] is False
+        assert api("delegation/connect", 200, registration, cookie)[1] == {"ok": True}
+        account = web["accountId"]
+        expected = {"accountId": account, "connected": True}
+        assert api("delegation/context", 200, cookie=cookie)[1] == expected
+        assert persisted("SELECT fingerprint FROM delegation_connections;") == fingerprint
+        node = await asyncio.create_subprocess_exec("node", "dist/tests/mcp-sdk-client.js", env=env,
+                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        async def read_node():
+            node.stdin.write(b"read\n")
+            await node.stdin.drain()
+            raw = await asyncio.wait_for(node.stdout.readline(), 10)
+            assert private.encode() not in raw
+            return json.loads(raw)
+
+        try:
+            assert (await read_node())["structuredContent"] == expected
+            output("docker", "restart", project + "-api-1")
+            for _ in range(60):
+                try:
+                    api("delegation/context", 200, cookie=cookie)
+                    break
+                except (OSError, AssertionError):
+                    await asyncio.sleep(0.25)
+            else:
+                raise AssertionError("API did not recover")
+            params = StdioServerParameters(command="./author-mcp", env={"XDG_CONFIG_HOME": directory})
+            async with stdio_client(params) as streams, ClientSession(*streams) as python:
+                await python.initialize()
+                async def read_python():
+                    reply = await python.call_tool("author_context", {})
+                    assert private not in reply.model_dump_json()
+                    return reply
+                assert (await read_python()).structuredContent == expected
+                assert (await read_node())["structuredContent"] == expected
+                role("revoke")
+                assert (await read_python()).isError and (await read_node())["isError"]
+                role("grant")
+                assert api("delegation/revoke", 200, {}, cookie)[1] == {"ok": True}
+                assert (await read_python()).isError and (await read_node())["isError"]
+                assert api("delegation/context", 200, cookie=cookie)[1] == web
+                assert persisted("SELECT count(*) FROM delegation_connections;") == "0"
+        finally:
+            node.stdin.close()
+            await asyncio.wait_for(node.wait(), 10)
+    finally:
+        role("revoke")
+
+
+assert persisted("SELECT count(*) FROM identity.author;") == "0", "Requires an isolated stand"
+with TemporaryDirectory() as directory:
+    asyncio.run(verify(directory))
+print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit", "database": "PostgreSQL",
+                  "clients": ["TypeScript SDK", "Python SDK"], "guest": 401, "buyer": 403, "author": 200,
+                  "sameContextAfterRestart": True, "roleRechecked": True, "bothDeniedAfterRevoke": True,
+                  "webAuthorAfterRevoke": 200, "persistedDigestChecked": True, "secretAbsentFromReplies": True}))

@@ -1,3 +1,4 @@
+import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fetchSample } from "../../packages/contracts/stand.js";
@@ -16,8 +17,14 @@ const accountScript = readFileSync(
   new URL("./account-client.js", import.meta.url),
 );
 
+const delegationScript = readFileSync(
+  new URL("./delegation-client.js", import.meta.url),
+);
 const server = createServer((req, res) => {
-  if (req.method === "GET" && ["/account", "/author"].includes(req.url ?? "")) {
+  if (
+    req.method === "GET" &&
+    ["/account", "/author", "/author/clients"].includes(req.url ?? "")
+  ) {
     res
       .writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -25,16 +32,23 @@ const server = createServer((req, res) => {
         "Content-Security-Policy":
           "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       })
-      .end(accountPage(req.url === "/author"));
+      .end(
+        req.url === "/author/clients"
+          ? delegationPage
+          : accountPage(req.url === "/author"),
+      );
     return;
   }
-  if (req.method === "GET" && req.url === "/account.js") {
+  if (
+    req.method === "GET" &&
+    ["/account.js", "/delegation.js"].includes(req.url ?? "")
+  ) {
     res
       .writeHead(200, {
         "Content-Type": "text/javascript; charset=utf-8",
         "X-Content-Type-Options": "nosniff",
       })
-      .end(accountScript);
+      .end(req.url === "/delegation.js" ? delegationScript : accountScript);
     return;
   }
   if (isAccountApiRoute(req)) {

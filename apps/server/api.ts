@@ -4,11 +4,17 @@ import { getStandSample } from "./modules/stand/index.js";
 import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
+import { handleDelegation } from "./modules/delegation/index.js";
+const delegation = toNodeHandler(handleDelegation);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
-  if (/^\/api\/v1\/(?:auth\/|account$|author$)/u.test(req.url ?? "")) {
+  const delegated = req.url?.startsWith("/api/v1/delegation/");
+  if (
+    delegated ||
+    /^\/api\/v1\/(?:auth\/|account$|author$)/u.test(req.url ?? "")
+  ) {
     res.setHeader("Cache-Control", "no-store");
-    identity(req, res).catch(() => {
+    (delegated ? delegation : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

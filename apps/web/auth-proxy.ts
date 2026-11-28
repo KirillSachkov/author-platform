@@ -1,3 +1,9 @@
+import {
+  contextPath,
+  connectPath,
+  revokePath,
+  authorContext,
+} from "../../packages/contracts/delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { accountView, authSuccess } from "../../packages/contracts/identity.js";
@@ -6,9 +12,12 @@ const maxBodyBytes = 4096;
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
+    case contextPath:
     case "/api/v1/account":
     case "/api/v1/author":
       return request.method === "GET";
+    case connectPath:
+    case revokePath:
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
     case "/api/v1/auth/sign-out":
@@ -94,6 +103,8 @@ export async function proxyAccountApi(
   const headers = new Headers();
   if (request.headers.cookie) headers.set("Cookie", request.headers.cookie);
 
+  if (request.url === contextPath && request.headers.authorization)
+    headers.set("Authorization", request.headers.authorization);
   try {
     let body: string | undefined;
     if (request.method === "POST") {
@@ -119,7 +130,12 @@ export async function proxyAccountApi(
           : { signal: AbortSignal.timeout(5000) }),
       },
     );
-    const schema = request.method === "GET" ? accountView : authSuccess;
+    const schema =
+      request.url === contextPath
+        ? authorContext
+        : request.method === "GET"
+          ? accountView
+          : authSuccess;
     const result =
       upstream.status === 200
         ? JSON.stringify(schema.parse(await upstream.json()))
