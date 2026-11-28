@@ -70,6 +70,8 @@ export function parseContactResponse(
     throw new TypeError("Invalid contact result");
   }
   const body: ContactResult = { id: value.id, state: value.state };
+  if ("botUrl" in value !== "confirmationCode" in value)
+    throw new TypeError("Incomplete contact bot destination");
   if ("botUrl" in value) {
     if (typeof value.botUrl !== "string") {
       throw new TypeError("Invalid contact bot URL");
@@ -78,7 +80,10 @@ export function parseContactResponse(
     body.botUrl = value.botUrl;
   }
   if ("confirmationCode" in value) {
-    if (typeof value.confirmationCode !== "string") {
+    if (
+      typeof value.confirmationCode !== "string" ||
+      !/^[a-f0-9]{8}$/.test(value.confirmationCode)
+    ) {
       throw new TypeError("Invalid contact confirmation code");
     }
     body.confirmationCode = value.confirmationCode;

@@ -1,7 +1,8 @@
 import { serveReadiness } from "../../packages/runtime/readiness.js";
+import { deliverContactNotification } from "./modules/identity/index.js";
+
 serveReadiness();
 
-import { deliverContactNotification } from "./modules/identity/index.js";
 function deliverPendingMail() {
   deliverContactNotification().then(scheduleMail, () => {
     console.error("Contact notification queue unavailable");

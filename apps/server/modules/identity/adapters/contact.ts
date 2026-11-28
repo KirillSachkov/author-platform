@@ -6,6 +6,7 @@ import {
   contactProof,
   type ContactBegin,
 } from "../../../../../packages/contracts/contact.js";
+import type { ContactResult } from "../../../../../packages/contracts/contact-result.js";
 import { database, withDeliveryReservation } from "./database.js";
 import { sendContactMail } from "./mail.js";
 import {
@@ -14,7 +15,7 @@ import {
   contactBotDestination,
 } from "./telegram.js";
 
-type Stage = "current" | "next" | "done" | "conflict" | "cancelled";
+type Stage = ContactResult["state"];
 interface Change {
   id: string;
   account_id: string;
