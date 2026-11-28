@@ -9,7 +9,8 @@ import ssl
 import subprocess
 import tempfile
 import time
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,6 +29,22 @@ def deploy(*options):
         sample = json.load(response)
     assert sample["revision"] == status["revision"] == run("git", "rev-parse", "HEAD").stdout.strip()
     return status, sample
+
+
+def verify_https_origin(status):
+    origin = status["url"]
+    tls = ssl.create_default_context(cafile=status["certificate"])
+    url = origin + "/api/v1/auth/request-code"
+    body = json.dumps({"email": "release-reader@example.test"}).encode()
+    for source, expected in ((origin.replace("https://", "http://", 1), 403), (origin, 200)):
+        request = Request(url, data=body, headers={"Origin": source, "Content-Type": "application/json"})
+        try:
+            reply = urlopen(request, context=tls, timeout=10)
+        except HTTPError as error:
+            reply = error
+        with reply:
+            assert reply.status == expected
+            assert json.load(reply) == ({"ok": True} if expected == 200 else {"error": "forbidden"})
 
 
 def commit_migration(sql, message):
@@ -165,6 +182,8 @@ try:
         assert wrong.returncode and "OCI revision образа отличается" in wrong.stderr, wrong.stderr[-2000:]
         status, sample = deploy("--bundle", bundle, "--bundle-id", report["bundleId"])
         assert sample["sample"] == "Пробный урок" and status["manifest"]["images"] == report["images"]
+        verify_https_origin(status)
+        report["sameOriginHttps"] = {"same": 200, "differentScheme": 403}
         report["transfer"] = "same OCI digests, clean project, verified HTTPS"
     finally:
         run("./stand", "clean")

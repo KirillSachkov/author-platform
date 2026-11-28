@@ -28,7 +28,20 @@ def canonical(ref):
 
 
 def transport_index(index, manifest):
-    descriptors = {entry["digest"]: entry for entry in index["manifests"]}
+    media_type = "application/vnd.oci.image.index.v1+json"
+    if (not isinstance(index, dict) or index.get("schemaVersion") != 2 or index.get("mediaType") != media_type
+            or not isinstance(index.get("manifests"), list)):
+        raise SystemExit("Некорректный заголовок OCI-индекса")
+    descriptors = {}
+    for entry in index["manifests"]:
+        if (not isinstance(entry, dict) or not isinstance(entry.get("digest"), str)
+                or not re.fullmatch(r"sha256:[a-f0-9]{64}", entry["digest"])
+                or not isinstance(entry.get("mediaType"), str)
+                or type(entry.get("size")) is not int or entry["size"] <= 0
+                or not isinstance(entry.get("annotations", {}), dict)
+                or not all(isinstance(v, str) for v in entry.get("annotations", {}).values())):
+            raise SystemExit("Некорректный дескриптор OCI-индекса")
+        descriptors[entry["digest"]] = entry
     refs = sorted({canonical(ref) for ref in manifest["images"].values()})
     if set(descriptors) != {ref.split("@")[1] for ref in refs}:
         raise SystemExit("Состав OCI-архива отличается от манифеста")
@@ -37,7 +50,7 @@ def transport_index(index, manifest):
         entry = copy.deepcopy(descriptors[ref.split("@")[1]])
         entry["annotations"] = {"io.containerd.image.name": ref}
         entries.append(entry)
-    return dict(schemaVersion=2, mediaType="application/vnd.oci.image.index.v1+json", manifests=entries)
+    return dict(schemaVersion=2, mediaType=media_type, manifests=entries)
 
 
 def platform():
@@ -80,6 +93,25 @@ def export_bundle(destination, manifest, root, lock):
     return dict(revision=manifest["revision"], bundleId=checksum(destination / "release.json"))
 
 
+def verify_archive(path, manifest):
+    try:
+        with tarfile.open(path, mode="r:") as archive:
+            members = archive.getmembers()
+            names = {member.name for member in members}
+            if (len(names) != len(members) or "index.json" not in names or "oci-layout" not in names
+                    or any(not (member.isfile() or member.isdir()) or not re.fullmatch(
+                        r"(?:index\.json|oci-layout|blobs(?:/sha256(?:/[a-f0-9]{64})?)?)", member.name)
+                           for member in members)):
+                raise SystemExit("Некорректный состав файлов OCI-архива")
+            if not all(archive.getmember(name).isfile() for name in ("index.json", "oci-layout")):
+                raise SystemExit("Метаданные OCI должны быть обычными файлами")
+            index = json.load(archive.extractfile("index.json"))
+            if index != transport_index(index, manifest):
+                raise SystemExit("OCI-архив содержит другие имена или digest образов")
+    except (tarfile.TarError, ValueError, OSError):
+        raise SystemExit("Некорректный OCI-архив выпуска") from None
+
+
 def inspect_bundle(path, bundle_id, revision):
     if not bundle_id or checksum(path / "release.json") != bundle_id:
         raise SystemExit("Контрольная сумма описания комплекта отличается")
@@ -92,17 +124,7 @@ def inspect_bundle(path, bundle_id, revision):
     for file, field in (("images.tar", "imagesSha256"), ("source.bundle", "sourceSha256")):
         if checksum(path / file) != data[field]:
             raise SystemExit("Контрольная сумма файла комплекта отличается: " + file)
-    with tarfile.open(path / "images.tar", mode="r:") as archive:
-        members = archive.getmembers()
-        names = {member.name for member in members}
-        if (len(names) != len(members) or "index.json" not in names or "oci-layout" not in names
-                or any(not (member.isfile() or member.isdir()) or not re.fullmatch(
-                    r"(?:index\.json|oci-layout|blobs(?:/sha256(?:/[a-f0-9]{64})?)?)", member.name)
-                       for member in members)):
-            raise SystemExit("Некорректный состав файлов OCI-архива")
-        index = json.load(archive.extractfile("index.json"))
-        if index != transport_index(index, data["manifest"]):
-            raise SystemExit("OCI-архив содержит другие имена или digest образов")
+    verify_archive(path / "images.tar", data["manifest"])
     heads = subprocess.check_output(["git", "bundle", "list-heads", path / "source.bundle", "HEAD"], text=True)
     if heads.strip() != revision + " HEAD":
         raise SystemExit("Git-комплект содержит другую ревизию")
@@ -130,13 +152,21 @@ def owned_images(state):
     raise SystemExit("Владение импортированными образами не подтверждено, ресурсы сохранены")
 
 
+def image_missing(ref):
+    result = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", ref], capture_output=True, text=True)
+    if result.returncode == 0:
+        return False
+    if result.stderr.strip() in ("Error response from daemon: No such image: " + ref, "Error: No such image: " + ref):
+        return True
+    raise SystemExit("Docker не подтвердил наличие или отсутствие образа " + ref)
+
+
 def load_images(path, manifest, state, lock, save):
     refs = set(manifest["images"].values())
     ownership = Path(state["snapshot"]).parent / "imported-images.json"
     tracked = set(owned_images(state))
     for ref in refs:
-        if subprocess.run(["docker", "image", "inspect", ref], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode:
+        if image_missing(ref):
             tracked.add(ref)
     images = sorted(tracked)
     save(ownership, dict(images=images, signature=ownership_signature(state, images)))

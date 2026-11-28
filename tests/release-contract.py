@@ -1,10 +1,13 @@
 """Fail closed on malformed release inputs and replace unusable local TLS credentials."""
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import release, release_bundle
@@ -21,6 +24,32 @@ class ReleaseContract(unittest.TestCase):
                         dict(valid, images=dict(images, api="latest")), dict(valid, images=dict(images, web=[]))):
             with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
                 release.validate_manifest(invalid, sha)
+
+    def test_inspect_failure_cannot_establish_ownership(self):
+        ref = "sample@sha256:" + "c" * 64
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "daemon unavailable")):
+            with self.assertRaisesRegex(SystemExit, "не подтвердил"):
+                release_bundle.image_missing(ref)
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "Error: No such image: " + ref)):
+            self.assertTrue(release_bundle.image_missing(ref))
+
+    def test_invalid_oci_metadata_is_rejected_at_the_archive_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "images.tar"
+            for invalid in (None, [], {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+                                      "manifests": [{"digest": 7}]}):
+                with tarfile.open(path, "w") as archive:
+                    archive.addfile(tarfile.TarInfo("oci-layout"))
+                    index = tarfile.TarInfo("index.json")
+                    if invalid is None:
+                        index.type = tarfile.DIRTYPE
+                        archive.addfile(index)
+                    else:
+                        raw = json.dumps(invalid).encode()
+                        index.size = len(raw)
+                        archive.addfile(index, io.BytesIO(raw))
+                with self.assertRaises(SystemExit):
+                    release_bundle.verify_archive(path, {"images": {}})
 
     def test_cleanup_requires_owned_digest_references_before_removing_any_image(self):
         with tempfile.TemporaryDirectory() as tmp:

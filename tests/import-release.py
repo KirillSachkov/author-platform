@@ -4,7 +4,12 @@ import json
 from pathlib import Path
 import ssl
 import subprocess
+import sys
 from urllib.request import urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.release import validate_manifest
+from tools.release_bundle import image_missing
 
 parser = argparse.ArgumentParser()
 parser.add_argument("bundle", type=Path)
@@ -13,10 +18,9 @@ args = parser.parse_args()
 report = json.loads(args.report.read_text())
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 assert report["result"] == "passed" and report["revision"] == revision
-images = report["images"]
+images = validate_manifest(dict(revision=report["revision"], images=report["images"]), revision)["images"]
 for ref in set(images.values()):
-    check = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", ref], capture_output=True, text=True)
-    assert check.returncode != 0 and "No such image" in check.stderr, ref
+    assert image_missing(ref), ref
 try:
     raw = subprocess.check_output(["./stand", "up", "--release", "--bundle", args.bundle, "--bundle-id", report["bundleId"]])
     status = json.loads(raw)

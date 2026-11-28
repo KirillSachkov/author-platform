@@ -336,6 +336,10 @@ def validate_record(record, mode, project=None, importing=None):
     error = "Некорректная квитанция проекта, ресурсы сохранены"
     if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in fields):
         raise SystemExit(error)
+    if any(key in record and type(record[key]) is not bool for key in ("release", "transferred")):
+        raise SystemExit(error)
+    if record.get("transferred") and not record.get("release"):
+        raise SystemExit(error)
     identity = record.get("identity")
     if not (isinstance(identity, list) and len(identity) == 3 and
             all(type(n) is int for n in identity[:2]) and isinstance(identity[2], str) and identity[2]):
@@ -392,7 +396,7 @@ def restore_lease(lease, mode, daemon):
 def stop_project(state, action, lease, active, lock):
     imported = []
     if action == "clean" and state.get("release"):
-        from tools.release_bundle import owned_images
+        from tools.release_bundle import image_missing, owned_images
         imported = owned_images(state)
     if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
         compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
@@ -410,9 +414,7 @@ def stop_project(state, action, lease, active, lock):
                 subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         snapshots = Path(state["snapshot"]).parent
         for image in imported:
-            if (not output("docker", "ps", "-aq", "--filter", "ancestor=" + image)
-                    and subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL).returncode == 0):
+            if not image_missing(image) and not output("docker", "ps", "-aq", "--filter", "ancestor=" + image):
                 subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
         if snapshots.exists():
             shutil.rmtree(snapshots)
