@@ -146,10 +146,12 @@ async def verify(directory):
         finally:
             node.stdin.close()
             await asyncio.wait_for(node.wait(), 10)
-        tracked = output("git", "ls-files", "-z").split("\0")
-        artifacts = [p for p in Path(".evidence").rglob("*") if p.is_file()]
-        for path in [Path(p) for p in tracked if p] + artifacts:
-            assert private.encode() not in path.read_bytes(), "Private token in checkout or evidence"
+        tracked = subprocess.run(["git", "grep", "--quiet", "--fixed-strings", "-f", "-", "HEAD"],
+                                 input=private + "\n", text=True)
+        assert tracked.returncode == 1, "Private token in tracked files or scan unavailable"
+        for path in Path(".evidence").rglob("*"):
+            if path.is_file():
+                assert private.encode() not in path.read_bytes(), "Private token in evidence"
     finally:
         role("revoke")
 
