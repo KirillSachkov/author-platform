@@ -1,7 +1,7 @@
 {
   "issue": 27,
   "title": "Подтвердить привязку в боте и войти с другого устройства",
-  "status": "in-progress",
+  "status": "available",
   "role": "Покупатель",
   "target": {"kind":"route","value":"/account"},
   "steps": [
