@@ -9,22 +9,25 @@ export const telegramProof = z.strictObject({
   attemptId: z.uuid(),
   browserSecret: z.string().regex(/^[\w-]{43}$/),
 });
-export const telegramBeginResult = telegramProof.extend({ botUrl: z.url() });
-export const telegramStatusResult = z.strictObject({
-  state: z.enum([
-    "pending",
-    "approved",
-    "cancelled",
-    "expired",
-    "conflict",
-    "consumed",
-  ]),
-  telegramId: z.string().nullable(),
+const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
+export const telegramLinkResult = z.strictObject({
+  telegramId: telegramId.nullable(),
 });
-
+export const confirmationCode = (id: string) => id.slice(0, 8);
+export const telegramBeginResult = telegramProof.extend({
+  botUrl: z.url(),
+  confirmationCode: z.string().regex(/^[a-f0-9]{8}$/),
+});
+export const telegramStatusResult = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("approved"), telegramId }),
+  z.strictObject({
+    state: z.enum(["pending", "cancelled", "expired", "conflict", "consumed"]),
+    telegramId: z.null(),
+  }),
+]);
 const updateFields = {
   updateId: z.number().int().nonnegative(),
-  telegramId: z.string().regex(/^[1-9]\d{0,15}$/),
+  telegramId,
 };
 export const telegramEvent = z.discriminatedUnion("action", [
   z.strictObject({ ...updateFields, action: z.literal("material") }),
@@ -53,4 +56,5 @@ export type BotReply = z.infer<typeof botReply>;
 
 export const telegramAcknowledgement = z.strictObject({
   updateId: updateFields.updateId,
+  outcome: z.enum(["delivered", "rejected"]),
 });
