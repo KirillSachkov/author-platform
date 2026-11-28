@@ -164,7 +164,7 @@ export async function initialize(a: Attempt) {
     );
     return { external: r.reference, url: r.url };
   }
-  const origin = process.env.COMMERCE_ORIGIN;
+  const origin = process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
   const r = z
     .object({
       Success: z.literal(true),
@@ -184,7 +184,7 @@ export async function initialize(a: Attempt) {
           ? {
               SuccessURL: new URL("/orders/" + a.order_id, origin).href,
               FailURL: new URL("/orders/" + a.order_id, origin).href,
-              NotificationURL: new URL("/integrations/payments/tbank", origin)
+              NotificationURL: new URL("/billing/tbank/notification", origin)
                 .href,
             }
           : {}),
@@ -222,4 +222,14 @@ export async function reconcile(a: Attempt) {
   }
   const state = result(await bank("GetState", { PaymentId: id }));
   return state?.external === id ? state : undefined;
+}
+
+export async function verifiedCharge(r: Result) {
+  const state = result(await bank("GetState", { PaymentId: r.external }));
+  return (
+    state?.status === "paid" &&
+    state.id === r.id &&
+    state.external === r.external &&
+    state.amount === r.amount
+  );
 }

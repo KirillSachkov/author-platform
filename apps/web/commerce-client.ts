@@ -6,6 +6,7 @@ async function post(route: string, body: unknown) {
     body: JSON.stringify(body),
   });
   if (r.status === 401) {
+    sessionStorage.setItem("commerce-return", location.pathname);
     location.assign("/account");
     throw Error("Войди в кабинет.");
   }
@@ -45,3 +46,8 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
     });
   });
 }
+
+const login = document.querySelector<HTMLAnchorElement>("a[data-return]");
+login?.addEventListener("click", () =>
+  sessionStorage.setItem("commerce-return", location.pathname),
+);

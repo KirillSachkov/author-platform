@@ -422,6 +422,18 @@ async function loadPage(focus = true) {
       showDenied(false, focus);
       return;
     }
+    const returnTo = sessionStorage.getItem("commerce-return");
+    if (
+      !authorPage &&
+      returnTo &&
+      /^\/(?:checkout|offers(?:\/[a-f0-9-]{36})?|orders(?:\/[a-f0-9-]{36})?)$/.test(
+        returnTo,
+      )
+    ) {
+      sessionStorage.removeItem("commerce-return");
+      location.replace(returnTo);
+      return;
+    }
     accountEmail.textContent = account.email;
     accountRole.textContent =
       account.role === "author" ? "Автор" : "Покупатель";

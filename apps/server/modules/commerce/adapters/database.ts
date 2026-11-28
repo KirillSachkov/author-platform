@@ -140,6 +140,7 @@ export async function record(
   amount: number,
   status: "pending" | "authorized" | "paid" | "failed",
   url?: string,
+  additionalConfirmed = false,
 ) {
   return transaction(async (c) => {
     const a = (
@@ -151,18 +152,26 @@ export async function record(
     if (
       !a ||
       a.amount !== amount ||
-      (a.external_id !== null && a.external_id !== external)
+      (a.external_id !== null &&
+        a.external_id !== external &&
+        !additionalConfirmed)
     )
       return false;
+    const occupied = await c.query(
+      "SELECT FROM commerce_attempts WHERE connection=$1 AND external_id=$2 AND id<>$3 UNION ALL SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id<>$3",
+      [connection, external, aid],
+    );
+    if (occupied.rowCount) return false;
     await c.query(
-      `UPDATE commerce_attempts SET external_id=$2, status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
+      `UPDATE commerce_attempts SET external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
       [aid, external, status, url ?? null],
     );
     if (status === "paid") {
-      await c.query(
-        "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+      const fact = await c.query(
+        "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
         [connection, external, aid, amount],
       );
+      if (!fact.rowCount) throw Error("Conflicting bank reference");
       await c.query(
         "INSERT INTO commerce_purchases(order_id) VALUES($1) ON CONFLICT DO NOTHING",
         [a.order_id],

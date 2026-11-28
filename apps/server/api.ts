@@ -26,9 +26,10 @@ const delegation = toNodeHandler(handleDelegation);
 const commerce = toNodeHandler(handleCommerce);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
-  const payment = /^\/(?:api\/v1\/commerce\/|integrations\/payments\/)/.test(
-    req.url ?? "",
-  );
+  const payment =
+    /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(
+      req.url ?? "",
+    );
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");

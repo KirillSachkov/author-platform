@@ -1,4 +1,7 @@
-import { activeCourses } from "./adapters/database.js";
+import {
+  activeCourses,
+  grantPurchase as persistPurchase,
+} from "./adapters/database.js";
 
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
@@ -15,4 +18,11 @@ export async function lessonAccess(
     },
   };
 }
-export { grantPurchase } from "./adapters/database.js";
+export function grantPurchase(
+  purchase: string,
+  account: string,
+  paidAt: string,
+  parts: import("../../../../packages/contracts/commerce.js").Part[],
+) {
+  return persistPurchase(purchase, account, paidAt, parts);
+}

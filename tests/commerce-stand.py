@@ -41,7 +41,7 @@ def notify(method, body, *, invalid=False):
     data=json.dumps(body).encode()
     if method == "test":
         headers["X-Payment-Signature"]=hmac.new(profile["TEST_BANK_SECRET"].encode(),data,sha256).hexdigest()
-    req=Request(web+"/integrations/payments/"+method,data=data,headers=headers)
+    req=Request(web+("/billing/tbank/notification" if method=="tbank" else "/integrations/payments/test"),data=data,headers=headers)
     try: response=urlopen(req)
     except HTTPError as e: response=e
     with response: return response.status,response.read().decode()
@@ -104,13 +104,13 @@ def inbox():
 def message():
     return next((m for m in inbox() if m["Subject"]=="Покупка доступна" and m["To"][0]["Address"]==buyer_email),None)
 msg=wait(message)
-with urlopen(status["mailboxUrl"]+"/api/v1/message/"+msg["ID"]) as r: assert web+"/orders" in json.load(r)["Text"]
+with urlopen(status["mailboxUrl"]+"/api/v1/message/"+msg["ID"]) as r: assert web+"/orders/"+order in json.load(r)["Text"]
 expect(200,"auth/request-code",{"email":buyer_email})
 otp=next(m for m in inbox() if m["Subject"]=="Код входа в кабинет" and m["To"][0]["Address"]==buyer_email)
 import re
 with urlopen(status["mailboxUrl"]+"/api/v1/message/"+otp["ID"]) as r: code=re.search(r"\b\d{6}\b",json.load(r)["Text"]).group()
 second=cookie(expect(200,"auth/sign-in",{"email":buyer_email,"code":code})[0])
-with urlopen(Request(web+"/orders",headers={"Cookie":second})) as r: assert "/courses/"+cid+"?published=1" in r.read().decode()
+with urlopen(Request(web+"/orders/"+order,headers={"Cookie":second})) as r: assert "/courses/"+cid+"?published=1" in r.read().decode()
 lost_offer=call("offers",{**conditions,"amount":36001},author)["id"]
 lost=str(uuid4())
 call("orders",dict(id=lost,offer=lost_offer),buyer)
@@ -119,3 +119,20 @@ expect(409,"commerce/attempts",attempt("test",lost),buyer)
 wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==1 for o in call("orders",None,buyer)))
 output(*role,"revoke",data=email)
 print("PASS",status["revision"],"two bank facts, duplicate and reordered callbacks, one purchase, PostgreSQL rights, worker restart, SMTP recovery, second browser session, CheckOrder/GetState")
+
+from datetime import date
+revision=status["revision"]
+reference=f"stand-{revision}/commerce.json"
+entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",
+           actual="Две попытки с одинаковым внешним номером дали два денежных факта и одну покупку. Проверены повтор, рестарт, сроки прав, задержка письма и сверка потерянного Init.",
+           reference=reference)
+report=Path(".evidence")/reference
+report.parent.mkdir(parents=True,exist_ok=True)
+report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
+registry=Path(".evidence/feature-checks/36.json")
+record=json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
+record["evidence"].append(entry)
+temporary=registry.with_suffix(".tmp")
+temporary.write_text(json.dumps(record,ensure_ascii=False,indent=2))
+temporary.chmod(0o644)
+temporary.replace(registry)

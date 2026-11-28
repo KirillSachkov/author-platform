@@ -32,7 +32,9 @@ function choice(available: z.infer<typeof methods>[]) {
 export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
   res.setHeader("Cache-Control", "private, no-store");
-  const callback = /^\/integrations\/payments\/(test|tbank)$/.test(path);
+  const callback =
+    path === "/billing/tbank/notification" ||
+    path === "/integrations/payments/test";
   const api = path.startsWith("/api/v1/commerce/");
   const get = (route: string) =>
     fetch(new URL("/api/v1/commerce/" + route, process.env.API_URL), {
@@ -133,7 +135,12 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     if (!r.ok) {
       res
         .writeHead(r.status)
-        .end(layout("Мои покупки", '<a href="/account">Войти в кабинет</a>'));
+        .end(
+          layout(
+            "Мои покупки",
+            `<a href="/account" data-return="${h(path)}">Войти в кабинет</a>`,
+          ),
+        );
       return;
     }
     const id = path.split("/")[2];

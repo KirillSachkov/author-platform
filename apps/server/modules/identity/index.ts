@@ -217,4 +217,11 @@ export function sessionActive(account: string, session: string) {
 export async function playbackSessionId(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
 }
-export { sendContactMail as sendTransactionalMail } from "./adapters/mail.js";
+import { sendContactMail } from "./adapters/mail.js";
+export function sendTransactionalMail(
+  email: string,
+  subject: string,
+  text: string,
+) {
+  return sendContactMail(email, subject, text);
+}

@@ -8,6 +8,7 @@ import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as db from "./adapters/database.js";
 import {
   enabledMethods,
+  verifiedCharge,
   initialize,
   notice,
   reconcile,
@@ -17,7 +18,10 @@ export async function processPurchases() {
   await Promise.allSettled([
     db.issueNext(grantPurchase),
     db.mailNext(async (o) => {
-      const url = new URL("/orders/" + o.id, process.env.COMMERCE_ORIGIN);
+      const url = new URL(
+        "/orders/" + o.id,
+        process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN,
+      );
       await sendTransactionalMail(
         o.email,
         "Покупка доступна",
@@ -44,12 +48,33 @@ const fail = (status: number) =>
   );
 export async function handleCommerce(req: Request) {
   const path = new URL(req.url).pathname;
-  const callback = /^\/integrations\/payments\/(tbank|test)$/.exec(path);
+  const callback =
+    path === "/billing/tbank/notification"
+      ? "tbank"
+      : path === "/integrations/payments/test"
+        ? "test"
+        : undefined;
   if (callback && req.method === "POST") {
-    const method = methods.parse(callback[1]);
+    const method = callback;
     const r = notice(method, await req.text(), req.headers);
-    if (!r || !(await db.record(r.id, method, r.external, r.amount, r.status)))
-      return fail(400);
+    if (!r) return fail(400);
+    if (!(await db.record(r.id, method, r.external, r.amount, r.status))) {
+      if (
+        method !== "tbank" ||
+        r.status !== "paid" ||
+        !(await verifiedCharge(r)) ||
+        !(await db.record(
+          r.id,
+          method,
+          r.external,
+          r.amount,
+          r.status,
+          undefined,
+          true,
+        ))
+      )
+        return fail(400);
+    }
     return new Response("OK");
   }
   const route = path.slice("/api/v1/commerce/".length);
@@ -115,4 +140,15 @@ export async function handleCommerce(req: Request) {
     return Response.json({ url: r.url });
   }
   return fail(404);
+}
+
+export async function purchaseHistory(account: string) {
+  return (await db.orders(account))
+    .filter((o) => o.paid)
+    .map(({ id, title, amount, currency }) => ({
+      id,
+      title,
+      amount,
+      currency,
+    }));
 }
