@@ -1,11 +1,18 @@
 """Launch two disposable checkouts against the normal machine-wide controller."""
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 
 def command(root, *args, check=True):
     return subprocess.run(args, cwd=root, capture_output=True, text=True, check=check)
+
+def commit_fixture(root, file, content, description):
+    (root / file).write_text(content)
+    command(root, "git", "add", file)
+    command(root, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+            "commit", "-qm", description)
 
 def status(root):
     return json.loads(command(root, "./stand", "status").stdout)
@@ -37,7 +44,6 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
             assert not status(owner)["owned"]
             assert "Слот занят" in command(owner, "./stand", "clean", check=False).stderr
         finally:
-            import shutil
             shutil.rmtree(owner)
             moved.rename(owner)
         assert not status(foreign)["owned"]
@@ -45,18 +51,11 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         repeated = json.loads(command(owner, "./stand", "up").stdout)
         assert repeated["project"] == before["project"] and repeated["url"] == before["url"]
         # A failed next build must leave the previously served revision visible.
-        dockerfile = owner / "Dockerfile"
-        dockerfile.write_text("FROM missing-nonexistent-stage AS application\nINVALID BUILD INSTRUCTION\n")
-        command(owner, "git", "add", "Dockerfile")
-        command(owner, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
-                "commit", "-qm", "Synthetic build failure")
+        commit_fixture(owner, "Dockerfile", "INVALID instruction\n", "Synthetic build failure")
         assert command(owner, "./stand", "up", check=False).returncode != 0
         after_failure = status(owner)
         assert after_failure["health"] == "ready" and after_failure["revision"] == before["revision"]
-        (owner / "compose.yaml").write_text("services: [\n")
-        command(owner, "git", "add", "compose.yaml")
-        command(owner, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
-                "commit", "-qm", "Synthetic invalid Compose input")
+        commit_fixture(owner, "compose.yaml", "services: [\n", "Synthetic invalid Compose input")
         assert command(owner, "./stand", "up", check=False).returncode != 0
         assert status(owner)["revision"] == before["revision"] and status(owner)["health"] == "ready"
         command(owner, "git", "reset", "--hard", before["revision"])
@@ -73,18 +72,11 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
             assert command(owner, "docker", "image", "inspect", before["project"] + "-" + tag, check=False).returncode != 0
         assert status(foreign)["project"] == other["project"] and status(foreign)["health"] == "ready"
         command(foreign, "./stand", "clean")
-        # Reserve with a build failure before any container exists, then lose that worktree.
-        dockerfile = owner / "Dockerfile"
-        dockerfile.write_text("INVALID instruction\n")
-        command(owner, "git", "add", "Dockerfile")
-        command(owner, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
-                "commit", "-qm", "Synthetic failure before creating containers")
+        # A failed initial build releases capacity while the failed worktree still exists.
+        commit_fixture(owner, "Dockerfile", "INVALID instruction\n", "Synthetic failure before containers")
         assert command(owner, "./stand", "up", check=False).returncode != 0
-        broken = foreign / "apps/server/modules/stand/migrations/999-broken.sql"
-        broken.write_text("SELECT 1 / 0;\n")
-        command(foreign, "git", "add", ".")
-        command(foreign, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
-                "commit", "-qm", "Synthetic migration failure")
+        commit_fixture(foreign, "apps/server/modules/stand/migrations/999-broken.sql",
+                       "SELECT 1 / 0;\n", "Synthetic migration failure")
         result = command(foreign, "./stand", "up", check=False)
         assert result.returncode != 0 and status(foreign)["health"] == "unavailable"
         project = status(foreign)["project"]
