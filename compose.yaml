@@ -58,6 +58,8 @@ services:
     environment:
       <<: [*environment, *database]
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
+      CRM_READER_SHA256: ${CRM_READER_SHA256:-}
+      RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
     volumes: ["material-objects:/var/lib/material-objects"]
@@ -87,6 +89,7 @@ services:
     <<: *app
     environment:
       <<: [*environment, *database]
+      TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
     command: ["node", "dist/apps/server/worker.js"]
     depends_on:
       api: {condition: service_healthy}

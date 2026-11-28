@@ -1,3 +1,12 @@
+import { handleEvents } from "./modules/activity/index.js";
+import { feedPath } from "../../packages/contracts/event-feed.js";
+const events = toNodeHandler(handleEvents);
+import { supportPath } from "../../packages/contracts/support.js";
+import { handleCommunity } from "./modules/community/index.js";
+const communities = toNodeHandler(handleCommunity);
+import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
+import { handleFunnels, knownSource } from "./modules/funnels/index.js";
+import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
@@ -15,6 +24,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const funnels = toNodeHandler(handleFunnels);
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
@@ -22,12 +32,36 @@ const materials = toNodeHandler((request: Request) =>
 );
 const courses = toNodeHandler(handleCourses);
 const delegation = toNodeHandler(handleDelegation);
+const commerce = toNodeHandler((request: Request) =>
+  handleCommerce(request, knownSource),
+);
+const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
+  if (
+    /^\/(?:internal\/community\/join$|api\/v1\/community\/)/.test(req.url ?? "")
+  ) {
+    res.setHeader("Cache-Control", "no-store");
+    communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url?.split("?")[0] === feedPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    events(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);
+  const payment =
+    /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(
+      req.url ?? "",
+    );
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
+    req.url === supportPath ||
+    funnel ||
+    payment ||
     course ||
     req.url === authorizationPath ||
     req.url === webhookPath ||
@@ -38,17 +72,23 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (req.url === authorizationPath
-      ? authorize
-      : req.url === webhookPath
-        ? webhook
-        : course
-          ? courses
-          : material
-            ? materials
-            : delegated
-              ? delegation
-              : identity)(req, res).catch(() => {
+    (req.url === supportPath
+      ? support
+      : funnel
+        ? funnels
+        : payment
+          ? commerce
+          : req.url === authorizationPath
+            ? authorize
+            : req.url === webhookPath
+              ? webhook
+              : course
+                ? courses
+                : material
+                  ? materials
+                  : delegated
+                    ? delegation
+                    : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

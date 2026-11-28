@@ -1,3 +1,8 @@
+import {
+  processLostMemberships,
+  processCommunityRequest,
+} from "./modules/community/index.js";
+import { processPurchases } from "./modules/commerce/index.js";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import { deliverContactNotification } from "./modules/identity/index.js";
 
@@ -13,3 +18,23 @@ function scheduleMail() {
   setTimeout(deliverPendingMail, 5000).unref();
 }
 deliverPendingMail();
+
+function pollPurchases() {
+  processPurchases().then(schedulePurchases, schedulePurchases);
+}
+function schedulePurchases() {
+  setTimeout(pollPurchases, 2000).unref();
+}
+pollPurchases();
+
+function pollCommunity() {
+  const schedule = () => setTimeout(pollCommunity, 1500).unref();
+  Promise.all([processCommunityRequest(), processLostMemberships()]).then(
+    schedule,
+    () => {
+      console.error("Community admission delayed");
+      schedule();
+    },
+  );
+}
+pollCommunity();

@@ -1,0 +1,208 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import {
+  offer,
+  offerBodyBytes,
+  orderView,
+  methods,
+} from "../../packages/contracts/commerce.js";
+import { readPostBody } from "./auth-proxy.js";
+import { escapeHtml as h } from "./html.js";
+const labels = {
+  awaiting: "Ожидает оплаты",
+  unknown: "Банк уточняет результат",
+  failed: "Оплата отклонена",
+  paid: "Оплачен, выдача в очереди",
+  issued: "Покупка доступна",
+  refunded: "Полный возврат подтверждён",
+};
+const price = (value: number) =>
+  new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(
+    value / 100,
+  );
+function layout(title: string, body: string) {
+  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.55 system-ui;background:#faf8f3;color:#21352b;margin:0}main{max-width:44rem;padding:1.2rem;margin:auto}h1{font:2.6rem Georgia,serif}article{padding:1rem 0;border-top:1px solid #b9c4bb;overflow-wrap:anywhere}a{color:#19543e}button,select{font:inherit;padding:.55rem;max-width:100%;margin:.3rem .4rem .3rem 0}button{background:#215640;color:white;border:0;border-radius:.25rem}li{margin:.25rem 0}</style><main><nav><a href="/offers">Предложения</a> · <a href="/orders">Мои покупки</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></html>`;
+}
+function summary(o: z.infer<typeof offer>) {
+  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · разовая оплата</p><ul>${o.parts.map((p) => `<li>${p.kind === "course" ? "Курс" : "Сообщество"} «${h(p.title)}» · ${p.days === null ? "бессрочно" : p.days + " дн."}</li>`).join("")}</ul>`;
+}
+function choice(available: z.infer<typeof methods>[]) {
+  return available.length
+    ? `<label>Способ оплаты <select>${available.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
+    : "<p>Способы оплаты пока недоступны.</p>";
+}
+export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
+  const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  res.setHeader("Cache-Control", "private, no-store");
+  const callback =
+    path === "/billing/tbank/notification" ||
+    path === "/integrations/payments/test";
+  const api = path.startsWith("/api/v1/commerce/");
+  const get = (route: string) =>
+    fetch(new URL("/api/v1/commerce/" + route, process.env.API_URL), {
+      headers: { cookie: req.headers.cookie ?? "" },
+      redirect: "error",
+    });
+  if (api || callback) {
+    if (req.method !== "GET" && req.method !== "POST") {
+      res.writeHead(405).end();
+      return;
+    }
+    let body: string | undefined;
+    if (req.method === "POST") {
+      if (callback) {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const b of req as AsyncIterable<Buffer>) {
+          size += b.length;
+          if (size > 65536) {
+            res.writeHead(413).end();
+            return;
+          }
+          chunks.push(b);
+        }
+        body = Buffer.concat(chunks).toString("utf8");
+      } else {
+        body = await readPostBody(
+          req,
+          res,
+          path === "/api/v1/commerce/offers" ? offerBodyBytes : 32768,
+        );
+        if (body === undefined) return;
+      }
+    }
+    const r = await fetch(new URL(path, process.env.API_URL), {
+      method: req.method,
+      headers: {
+        "content-type": "application/json",
+        ...(callback
+          ? {
+              "x-payment-signature": String(
+                req.headers["x-payment-signature"] ?? "",
+              ),
+            }
+          : { cookie: req.headers.cookie ?? "" }),
+      },
+      ...(body === undefined ? {} : { body }),
+      redirect: "error",
+    });
+    res
+      .writeHead(r.status, {
+        "content-type": callback ? "text/plain" : "application/json",
+      })
+      .end(await r.text());
+    return;
+  }
+  if (req.method !== "GET") {
+    res.writeHead(405).end();
+    return;
+  }
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+  );
+  if (path === "/author/payments") {
+    const r = await get("payments");
+    if (!r.ok) {
+      res
+        .writeHead(r.status)
+        .end(layout("Платежи", "Требуется доступ автора."));
+      return;
+    }
+    const facts = z
+      .array(
+        z.object({
+          order_id: z.uuid(),
+          connection: methods,
+          external_id: z.string(),
+          amount: z.int(),
+        }),
+      )
+      .parse(await r.json());
+    res.end(
+      layout(
+        "Подтверждённые платежи",
+        facts
+          .map(
+            (f) =>
+              `<article>Заказ ${h(f.order_id)}<p>${price(f.amount)} · ${f.connection} · ${h(f.external_id)}</p></article>`,
+          )
+          .join("") || "Платежей пока нет.",
+      ),
+    );
+    return;
+  }
+  const singleOffer = /^\/offers\/[\da-f-]{36}$/.test(path);
+  const response = await get(
+    singleOffer
+      ? path.slice(1) + new URL(req.url ?? "/", "http://localhost").search
+      : "offers",
+  );
+  if (response.status === 404) {
+    res.writeHead(404).end(layout("Предложение не найдено", ""));
+    return;
+  }
+  const catalog = z
+    .object({ offers: z.array(offer), methods: z.array(methods) })
+    .parse(await response.json());
+  if (path === "/orders" || path.startsWith("/orders/")) {
+    const r = await get("orders");
+    if (!r.ok) {
+      res
+        .writeHead(r.status)
+        .end(
+          layout(
+            "Мои покупки",
+            `<a href="/account" data-return="${h(path)}">Войти в кабинет</a>`,
+          ),
+        );
+      return;
+    }
+    const id = path.split("/")[2];
+    const rows = z
+      .array(orderView)
+      .parse(await r.json())
+      .filter((o) => !id || o.id === id);
+    if (id && !rows.length) res.statusCode = 404;
+    res.end(
+      layout(
+        "Мои покупки",
+        rows
+          .map(
+            (o) =>
+              `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
+                o.issued
+                  ? o.parts
+                      .map((p) =>
+                        p.kind === "community"
+                          ? `<a href="/communities/${p.id}">Открыть сообщество «${h(p.title)}»</a>`
+                          : `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
+                      )
+                      .join(" ") +
+                    (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
+                  : o.paid || o.state === "unknown"
+                    ? ""
+                    : `<form data-order="${o.id}">${choice(catalog.methods)}</form>`
+              }</article>`,
+          )
+          .join("") || "Покупок пока нет.",
+      ),
+    );
+    return;
+  }
+  const id = path.split("/")[2];
+  const items = catalog.offers.filter((o) => !id || o.id === id);
+  if (id && !items.length) res.statusCode = 404;
+  res.end(
+    layout(
+      "Предложения",
+      items
+        .map(
+          (o) =>
+            `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods)}</form></article>`,
+        )
+        .join("") || "Доступных предложений пока нет.",
+    ),
+  );
+}

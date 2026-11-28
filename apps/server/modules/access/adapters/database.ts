@@ -1,10 +1,74 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 const db = new Pool({ allowExitOnIdle: true });
 export async function activeCourses(account: string) {
   return (
     await db.query<{ course_id: string }>(
-      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>now())",
+      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>now()) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",
       [account],
     )
   ).rows.map((r) => r.course_id);
+}
+
+export async function setPurchaseRevocation(
+  client: Pick<PoolClient, "query">,
+  purchase: string,
+  revoked: boolean,
+) {
+  await client.query(
+    "UPDATE access_purchase_rights SET revoked_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE purchase_id=$1",
+    [purchase, revoked],
+  );
+}
+
+export async function grantPurchase(
+  purchase: string,
+  account: string,
+  paidAt: string,
+  parts: import("../../../../../packages/contracts/commerce.js").Part[],
+  client: Pick<PoolClient, "query">,
+) {
+  await client.query(
+    `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+  SELECT $1,$2,kind,id, $3::timestamptz + days * interval '24 hours'
+  FROM jsonb_to_recordset($4) AS p(kind text,id uuid,days integer)
+  ON CONFLICT DO NOTHING`,
+    [purchase, account, paidAt, JSON.stringify(parts)],
+  );
+}
+
+export async function communityRights(account: string) {
+  const result = await db.query<{ target_id: string; expires: number | null }>(
+    `
+    SELECT target_id, CASE WHEN count(expires_at)=count(*) THEN floor(extract(epoch from max(expires_at)))::float8 END AS expires
+    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) GROUP BY target_id`,
+    [account],
+  );
+  return new Map(result.rows.map((row) => [row.target_id, row.expires]));
+}
+
+// A historical bundle places the chat on its course page. Admission always
+// uses communityRights, including active grants from a different purchase.
+export async function purchasedCommunities(account: string, course: string) {
+  const result = await db.query<{ target_id: string }>(
+    `SELECT DISTINCT chat.target_id FROM access_purchase_rights chat
+    JOIN access_purchase_rights course ON course.purchase_id=chat.purchase_id AND course.account_id=chat.account_id
+    WHERE chat.account_id=$1 AND chat.kind='community' AND course.kind='course' AND course.target_id=$2`,
+    [account, course],
+  );
+  return new Set(result.rows.map((r) => r.target_id));
+}
+
+export async function lockedCommunityExpiry(
+  query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  account: string,
+  target: string,
+) {
+  const { rows } = await query<{ expires: number | null }>(
+    `SELECT floor(extract(epoch FROM expires_at))::float8 AS expires FROM access_purchase_rights
+     WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL
+       AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,
+    [account, target],
+  );
+  if (!rows.length) return undefined;
+  return Math.max(...rows.map((row) => row.expires ?? Infinity));
 }

@@ -7,7 +7,10 @@ import {
   type ContactBegin,
 } from "../../../../../packages/contracts/contact.js";
 import type { ContactResult } from "../../../../../packages/contracts/contact-result.js";
-import { database, withDeliveryReservation } from "./database.js";
+import {
+  identityTransaction as transaction,
+  withDeliveryReservation,
+} from "./database.js";
 import { sendContactMail } from "./mail.js";
 import {
   beginTelegram,
@@ -40,20 +43,6 @@ function view(
   details?: { botUrl: string; confirmationCode: string },
 ) {
   return Response.json({ id, state, ...details });
-}
-async function transaction<T>(operation: (db: PoolClient) => Promise<T>) {
-  const db = await database.connect();
-  try {
-    await db.query("BEGIN");
-    const result = await operation(db);
-    await db.query("COMMIT");
-    return result;
-  } catch (err) {
-    await db.query("ROLLBACK");
-    throw err;
-  } finally {
-    db.release();
-  }
 }
 function hashCode(id: string, stage: Stage, code: string) {
   const secret = process.env.BETTER_AUTH_SECRET;

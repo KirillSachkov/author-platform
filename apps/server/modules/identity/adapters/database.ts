@@ -1,4 +1,6 @@
-import { Pool } from "pg";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool, type PoolClient } from "pg";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
 export const database = new Pool({
   options: "-c search_path=identity",
@@ -7,12 +9,53 @@ export const database = new Pool({
   allowExitOnIdle: true,
 });
 
+export const identityConnection = new Kysely<unknown>({
+  dialect: new PostgresDialect({ pool: database }),
+});
+
+export const emailLock =
+  "SELECT pg_advisory_xact_lock(hashtextextended($1, 37))";
+
+export async function identityTransaction<T>(
+  operation: (db: PoolClient) => Promise<T>,
+) {
+  const db = await database.connect();
+  try {
+    await db.query("BEGIN");
+    const result = await operation(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (err) {
+    await db.query("ROLLBACK");
+    throw err;
+  } finally {
+    db.release();
+  }
+}
+
 export async function isAuthor(accountId: string) {
   const result = await database.query(
     "SELECT 1 FROM identity.author WHERE user_id = $1",
     [accountId],
   );
   return result.rowCount === 1;
+}
+
+export async function readLinkedAccount(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
+  // The link trigger orders even the first link against an in-progress dispatch.
+  await query(
+    "SELECT pg_advisory_xact_lock_shared(identity.telegram_link_key($1, $2))",
+    [bot, telegramId],
+  );
+  const result = await query<{ account_id: string }>(
+    "SELECT account_id FROM identity.telegram_link WHERE bot = $1 AND telegram_id = $2",
+    [bot, telegramId],
+  );
+  return result.rows[0]?.account_id;
 }
 
 // A delivery holds a dedicated database connection. Better Auth can still
@@ -92,4 +135,35 @@ export async function sessionActive(account: string, session: string) {
     [session, account],
   );
   return result.rowCount === 1;
+}
+
+export async function reconcilePreviousTelegram(
+  bot: string,
+  reconcile: (account: string, person: string) => Promise<boolean>,
+) {
+  const {
+    rows: [job],
+  } = await database.query<{ change_id: string }>(
+    `UPDATE identity.membership_reconciliation SET retry_after=clock_timestamp()+interval '15 seconds'
+     WHERE change_id=(SELECT change_id FROM identity.membership_reconciliation WHERE bot=$1 AND completed_at IS NULL
+       AND retry_after<=clock_timestamp() ORDER BY retry_after,created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+     RETURNING change_id`,
+    [bot],
+  );
+  if (!job) return;
+  await identityTransaction(async (db) => {
+    const {
+      rows: [row],
+    } = await db.query<{ previous_telegram: string; account_id: string }>(
+      "SELECT previous_telegram,account_id FROM identity.membership_reconciliation WHERE change_id=$1 AND completed_at IS NULL FOR UPDATE",
+      [job.change_id],
+    );
+    if (!row) return;
+    if (await reconcile(row.account_id, row.previous_telegram)) {
+      await db.query(
+        "UPDATE identity.membership_reconciliation SET completed_at=clock_timestamp() WHERE change_id=$1",
+        [job.change_id],
+      );
+    }
+  });
 }

@@ -8,7 +8,7 @@ _, other = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 library = "courses/library"
 expect(401, library)
-assert expect(200, library, session=buyer)[1] == {"courses": [], "materials": [], "purchases": None}
+assert expect(200, library, session=buyer)[1] == {"courses": [], "materials": [], "purchases": [], "botFiles": []}
 output(*role, "grant", data=email)
 try:
     def course(action, **fields):

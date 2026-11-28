@@ -6,6 +6,17 @@ export function deliverContactNotification() {
   return sendPendingNotice();
 }
 import {
+  beginRecovery as startRecovery,
+  confirmRecovery,
+} from "./adapters/recovery.js";
+export function beginRecovery(
+  authorAccountId: string,
+  accountId: string,
+  input: unknown,
+) {
+  return startRecovery(authorAccountId, accountId, input);
+}
+import {
   beginTelegram,
   acknowledgeTelegram,
   browserTelegram,
@@ -32,6 +43,7 @@ import {
   auth,
   issueAndDeliverCode,
   issueTelegramSession,
+  signInWithEmail,
 } from "./adapters/better-auth.js";
 import {
   configureAuthor as changeGrant,
@@ -115,6 +127,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return error(415, "json_required");
   const body = await readJson(request);
+  if (path === "/api/v1/auth/recovery/confirm") return confirmRecovery(body);
   if (
     path === "/api/v1/auth/internal/telegram" ||
     path === "/api/v1/auth/internal/telegram/ack"
@@ -181,10 +194,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (path === "/api/v1/auth/sign-in") {
     const parsed = signIn.safeParse(body);
     if (!parsed.success) return error(400, "invalid_code");
-    const response = await auth().api.signInEmailOTP({
-      body: { email: parsed.data.email, otp: parsed.data.code },
-      asResponse: true,
-    });
+    const response = await signInWithEmail(parsed.data.email, parsed.data.code);
     if (!response.ok)
       return response.status >= 500
         ? error(503, "unavailable")
@@ -211,9 +221,39 @@ function cookieResponse(response: Response) {
 }
 
 import { sessionActive as activeSession } from "./adapters/database.js";
+import { readLinkedAccount } from "./adapters/database.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 export function sessionActive(account: string, session: string) {
   return activeSession(account, session);
 }
 export async function playbackSessionId(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
+}
+import { sendContactMail } from "./adapters/mail.js";
+export function sendTransactionalMail(
+  email: string,
+  subject: string,
+  text: string,
+) {
+  return sendContactMail(email, subject, text);
+}
+
+export function confirmedTelegram(accountId: string) {
+  return linkedTelegram(accountId);
+}
+
+export function confirmedTelegramAccount(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
+  return readLinkedAccount(query, bot, telegramId);
+}
+
+import { reconcilePreviousTelegram as runReconciliation } from "./adapters/database.js";
+export function reconcilePreviousTelegram(
+  bot: string,
+  reconcile: Parameters<typeof runReconciliation>[1],
+) {
+  return runReconciliation(bot, reconcile);
 }

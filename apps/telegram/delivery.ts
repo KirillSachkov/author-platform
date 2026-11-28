@@ -1,3 +1,11 @@
+import { sampleFile } from "../../packages/contracts/telegram.js";
+import {
+  funnelBotPath,
+  funnelDelivery,
+  funnelDispatchResult,
+  type FunnelDelivery,
+  type FunnelOutcome,
+} from "../../packages/contracts/funnels.js";
 import {
   confirmationCode,
   botReply,
@@ -5,34 +13,43 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate } from "./update.js";
 
-async function internal(path: string, body: unknown) {
-  const response = await fetch(
-    new URL("/api/v1/auth/internal/telegram" + path, process.env.API_URL),
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Telegram-Contact-Change": "1",
-        Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
+async function internal(path: string, body: unknown, timeout = 10000) {
+  const response = await fetch(new URL(path, process.env.API_URL), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Telegram-Contact-Change": "1",
+      Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
-  );
-  if (!response.ok) throw new Error("Identity service unavailable");
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
 }
 export async function processUpdate(raw: unknown) {
   const event = readUpdate(raw);
   if (!event) return null;
-  const response = await internal("", event);
+  if (
+    event.action === "entry" ||
+    event.action === "unsubscribe" ||
+    event.action === "choose"
+  ) {
+    await internal(funnelBotPath + "event", event);
+    return { queued: true as const };
+  }
+  const identityPath = "/api/v1/auth/internal/telegram";
+  const response = await internal(identityPath, event);
   const reply = botReply.nullable().parse(await response.json());
   return reply
     ? {
         chat: event.telegramId,
         reply,
         acknowledge: (outcome: "rejected" | "delivered") =>
-          internal("/ack", { updateId: event.updateId, outcome }),
+          internal(identityPath + "/ack", {
+            updateId: event.updateId,
+            outcome,
+          }),
       }
     : null;
 }
@@ -43,10 +60,7 @@ export function delivery(chat: string, reply: BotReply) {
     form.set("chat_id", chat);
     form.set(
       "document",
-      new Blob(
-        ["Пробный урок\nЗапиши, что хочешь освоить, и выбери первый шаг.\n"],
-        { type: "text/plain" },
-      ),
+      new Blob([sampleFile.content], { type: "text/plain" }),
       "lesson.txt",
     );
     form.set(
@@ -90,4 +104,61 @@ export function delivery(chat: string, reply: BotReply) {
           text: reply.text + (cabinet ? " Кабинет: " + cabinet : ""),
         };
   return { method: "sendMessage", body: JSON.stringify(payload) };
+}
+
+export async function claimFunnel(legacy = false) {
+  const response = await internal(
+    funnelBotPath + (legacy ? "claim" : "reserve"),
+    {},
+  );
+  return funnelDelivery.nullable().parse(await response.json());
+}
+
+export async function dispatchFunnel(
+  id: string,
+  controlledOutcome?: FunnelOutcome,
+) {
+  const response = await internal(
+    funnelBotPath + "dispatch",
+    { id, controlledOutcome },
+    45000,
+  );
+  return funnelDispatchResult.parse(await response.json());
+}
+
+export function acknowledgeFunnel(
+  id: string,
+  outcome: "delivered" | "rejected" | "unknown",
+) {
+  return internal(funnelBotPath + "ack", { id, outcome });
+}
+
+export function funnelMessage(job: FunnelDelivery) {
+  if (job.document !== undefined) {
+    const form = new FormData();
+    form.set("chat_id", job.chat);
+    form.set(
+      "document",
+      new Blob([job.document], { type: "text/plain" }),
+      "material.txt",
+    );
+    form.set("caption", job.text);
+    return { method: "sendDocument", body: form };
+  }
+  return {
+    method: "sendMessage",
+    body: JSON.stringify({
+      chat_id: job.chat,
+      text: job.text,
+      ...(job.choices
+        ? {
+            reply_markup: {
+              inline_keyboard: job.choices.map((text, index) => [
+                { text, callback_data: "f:" + job.id + ":" + index },
+              ]),
+            },
+          }
+        : {}),
+    }),
+  };
 }

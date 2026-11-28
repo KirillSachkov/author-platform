@@ -35,6 +35,7 @@ jobs:
       - run: python3 tests/video-stand.py
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
+      - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
       - uses: actions/checkout@v4
         with:
           ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
@@ -55,6 +56,43 @@ jobs:
       - run: ./stand clean
         if: always()
       - run: ./stand heavy -- python3 tests/stand-lifecycle.py
+  commerce:
+    strategy:
+      matrix:
+        scenario: [purchase, history]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Проверить сценарий продажи на PostgreSQL
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+          if [ "$SCENARIO" = history ]; then
+            CRM_READER_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+            CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
+            export CRM_READER_TOKEN CRM_READER_SHA256
+            ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
+          else
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commerce-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
   learning-video:
     runs-on: ubuntu-latest
     strategy:

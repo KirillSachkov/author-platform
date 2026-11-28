@@ -1,10 +1,15 @@
+import {
+  supportCommand,
+  type SupportCommand,
+} from "../../packages/contracts/support.js";
+import { funnelCommand } from "../../packages/contracts/funnels.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand, draftFromStand } from "./stand.js";
+import { readFromStand, draftFromStand, funnelFromStand } from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -31,8 +36,11 @@ async function context() {
 }
 
 async function runCommand(
-  command: z.infer<typeof programmeCommand> | z.infer<typeof materialCommand>,
-  operation: "programme" | "material",
+  command:
+    | z.infer<typeof programmeCommand>
+    | z.infer<typeof materialCommand>
+    | SupportCommand,
+  operation: "programme" | "material" | "support",
 ) {
   try {
     const { project, token } = readConnection();
@@ -82,6 +90,40 @@ try {
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),
+    );
+    server.registerTool(
+      "support",
+      {
+        description:
+          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать историю, запросить полный возврат или восстановление после личной проверки покупателя.",
+        inputSchema: z.strictObject({ command: supportCommand }),
+      },
+      ({ command }) => runCommand(command, "support"),
+    );
+    server.registerTool(
+      "funnel",
+      {
+        description:
+          "Управлять цепочками бота. list показывает версии и источники. save сохраняет черновик, preview проверяет граф. publish выпускает указанную редакцию. entry связывает новую метку с версией и возвращает ссылку бота. stop прекращает оставшиеся отправки версии. test отправляет только в подтверждённый Telegram автора, без ожидания. broadcast отдельно отправляет указанным подписанным контактам. status читает результат операции.",
+        inputSchema: z.strictObject({ command: funnelCommand }),
+      },
+      async ({ command }) => {
+        try {
+          const { project, token } = readConnection();
+          const { status, view } = await funnelFromStand(
+            project,
+            token,
+            command,
+          );
+          return {
+            isError: status !== 200,
+            content: [{ type: "text" as const, text: JSON.stringify(view) }],
+            structuredContent: view,
+          };
+        } catch {
+          return failure("Проверь подключение и доступность стенда.");
+        }
+      },
     );
     await server.connect(new StdioServerTransport());
   } else if (

@@ -14,10 +14,27 @@ try {
   );
   const commands = createInterface({ input: process.stdin });
   for await (const command of commands) {
-    if (command !== "read") break;
+    if (command.startsWith("{")) {
+      console.log(
+        JSON.stringify(
+          await client.callTool({
+            name: "support",
+            arguments: {
+              command: JSON.parse(command) as Record<string, unknown>,
+            },
+          }),
+        ),
+      );
+      continue;
+    }
+    if (command !== "read" && command !== "funnels") break;
     console.log(
       JSON.stringify(
-        await client.callTool({ name: "author_context", arguments: {} }),
+        await client.callTool(
+          command === "read"
+            ? { name: "author_context", arguments: {} }
+            : { name: "funnel", arguments: { command: { action: "list" } } },
+        ),
       ),
     );
   }

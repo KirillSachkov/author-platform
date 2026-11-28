@@ -1,3 +1,4 @@
+import { supportResults, type SupportCommand } from "./support.js";
 import { z } from "zod";
 import { draft, type MaterialCommand } from "./materials.js";
 import {
@@ -74,18 +75,26 @@ const failureUnverified = z.strictObject({
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
 export function delegatedRequestTimeout(action?: string) {
+  if (action === "recover" || action === "refund") return 30000;
   if (action === "publishLessons" || action === "syncVideoPrivacy")
     return 35000;
   return action?.startsWith("video_") ? 20000 : 5000;
 }
 
 export function parseCommandReply(
-  operation: "material" | "programme",
-  command: MaterialCommand | ProgrammeCommand,
+  operation: "material" | "programme" | "support",
+  command: MaterialCommand | ProgrammeCommand | SupportCommand,
   raw: unknown,
 ) {
   const { status, view } = envelope.parse(raw);
   const action = command.action;
+  if (operation === "support" && status !== 200)
+    return {
+      status,
+      view: z
+        .strictObject({ error: z.string().regex(/^[a-z_]{1,64}$/) })
+        .parse(view),
+    };
   if (operation === "material" && action.startsWith("video_")) {
     return { status, view: parseVideoResponse(status, view, action) };
   }
@@ -106,14 +115,18 @@ export function parseCommandReply(
 }
 
 export function parseCommandSuccess(
-  operation: "material" | "programme",
+  operation: "material" | "programme" | "support",
   action: string,
   view: unknown,
 ) {
   const schemas: Record<
     string,
     z.ZodType<Record<string, unknown>>
-  > = operation === "material" ? materialResults : programmeResults;
+  > = operation === "material"
+    ? materialResults
+    : operation === "support"
+      ? supportResults
+      : programmeResults;
   const schema = schemas[action];
   if (!schema) throw new TypeError("Unknown operation");
   return schema.parse(view);

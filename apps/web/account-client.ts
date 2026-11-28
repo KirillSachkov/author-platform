@@ -388,6 +388,10 @@ async function loadTelegramLink() {
     element("account-telegram").hidden = telegramId === null;
     element("account-telegram-id").textContent = telegramId ?? "";
     element("telegram-link").hidden = telegramId !== null;
+    if (telegramId === null && location.hash === "#connect-telegram") {
+      history.replaceState(null, "", location.pathname);
+      await beginTelegram({ purpose: "link" });
+    }
     element("replace-telegram").hidden = telegramId === null;
     element("unlink-telegram").hidden = telegramId === null;
     updateContactMethod();
@@ -420,6 +424,18 @@ async function loadPage(focus = true) {
     const account = (await response.json()) as AccountView;
     if (authorPage && account.role !== "author") {
       showDenied(false, focus);
+      return;
+    }
+    const returnTo = sessionStorage.getItem("commerce-return");
+    if (
+      !authorPage &&
+      returnTo &&
+      /^\/(?:checkout|offers(?:\/[a-f0-9-]{36})?|orders(?:\/[a-f0-9-]{36})?)$/.test(
+        returnTo,
+      )
+    ) {
+      sessionStorage.removeItem("commerce-return");
+      location.replace(returnTo);
       return;
     }
     accountEmail.textContent = account.email;

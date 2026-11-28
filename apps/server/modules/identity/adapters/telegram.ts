@@ -1,17 +1,12 @@
 import { createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
-import {
-  CompiledQuery,
-  Kysely,
-  PostgresDialect,
-  type Transaction,
-} from "kysely";
+import { CompiledQuery, type Transaction } from "kysely";
 import {
   botReply,
   confirmationCode,
   type BotReply,
   type TelegramEvent,
 } from "../../../../../packages/contracts/telegram.js";
-import { database } from "./database.js";
+import { database, identityConnection as connection } from "./database.js";
 
 export const botIdentity = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const digest = (value: string) =>
@@ -25,9 +20,6 @@ interface Attempt {
   expired: boolean;
   contact_version: number;
 }
-const connection = new Kysely<unknown>({
-  dialect: new PostgresDialect({ pool: database }),
-});
 type TelegramTransaction = Transaction<unknown>;
 function query<Row = unknown>(
   db: TelegramTransaction,
@@ -173,8 +165,15 @@ export async function receiveTelegram(
     );
     const claimed = await query(
       db,
-      "INSERT INTO identity.telegram_receipt(bot,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-      [botIdentity(), event.updateId],
+      `INSERT INTO identity.telegram_receipt(bot,update_id,material_contact,message_at)
+       VALUES($1,$2,CASE WHEN $3::text IS NOT NULL THEN activity.contact_ref($1,$3) END,
+         to_timestamp($4::double precision)) ON CONFLICT DO NOTHING`,
+      [
+        botIdentity(),
+        event.updateId,
+        event.action === "material" ? event.telegramId : null,
+        event.action === "material" ? (event.messageDate ?? null) : null,
+      ],
     );
     if (!claimed.numAffectedRows) {
       const prior = await query<{ reply: unknown; outcome: string | null }>(

@@ -1,0 +1,187 @@
+// Isolated stand only. Serve the bank protocol inside the task's API container.
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+const payments = new Map();
+const requests = new Map();
+const base = Date.now();
+const counters = { tbank: base, test: base };
+createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+  if (req.url === "/ready") {
+    res.end("ready");
+    return;
+  }
+  const method = req.url.startsWith("/v2/") ? "tbank" : "test";
+  if (method === "tbank") {
+    const fields = { ...b, Password: process.env.TBANK_PASSWORD };
+    delete fields.Token;
+    const token = createHash("sha256")
+      .update(
+        Object.keys(fields)
+          .sort()
+          .filter((k) => typeof fields[k] !== "object")
+          .map((k) => fields[k])
+          .join(""),
+      )
+      .digest("hex");
+    if (b.Token !== token || b.TerminalKey !== process.env.TBANK_TERMINAL) {
+      res.writeHead(403).end();
+      return;
+    }
+  } else if (
+    req.headers.authorization !==
+    "Bearer " + process.env.TEST_BANK_SECRET
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  const reply = (obj) => res.end(JSON.stringify(obj));
+  const isFiscalized = process.env.TBANK_RECEIPT_TAXATION;
+  const validReceipt = (input, amount) => {
+    const item = input?.Items?.[0];
+    return (
+      !isFiscalized ||
+      (input?.Taxation === process.env.TBANK_RECEIPT_TAXATION &&
+        typeof input.Email === "string" &&
+        input.Email.endsWith("@example.test") &&
+        Array.isArray(input.Items) &&
+        input.Items.length === 1 &&
+        item.Price === amount &&
+        item.Quantity === 1 &&
+        item.Amount === amount &&
+        item.Tax === process.env.TBANK_RECEIPT_TAX &&
+        item.PaymentMethod === "full_payment" &&
+        item.PaymentObject === "service" &&
+        item.Name?.length > 0)
+    );
+  };
+  if (req.url === "/v2/Init" || req.url === "/test/create") {
+    if (
+      method === "tbank" &&
+      (b.PayType !== "O" ||
+        b.DATA?.OperationInitiatorType !== "0" ||
+        !validReceipt(b.Receipt, b.Amount))
+    ) {
+      res.writeHead(400).end();
+      return;
+    }
+    const id = b.OrderId ?? b.id,
+      amount = b.Amount ?? b.amount;
+    if (method === "test" && amount === 36002) {
+      res.writeHead(503).end();
+      return;
+    }
+    const reference = String(++counters[method]);
+    const url = "https://bank.example.test/form/" + id + "/" + reference;
+    const fact = {
+      TerminalKey: b.TerminalKey,
+      Success: true,
+      OrderId: id,
+      PaymentId: reference,
+      Status: [36001,36003].includes(amount) ? "CONFIRMED" : "NEW",
+      Amount: amount,
+    };
+    payments.set(id, fact);
+    if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
+    if (amount === 36001) {
+      res.writeHead(503).end();
+      return;
+    }
+    reply(
+      method === "tbank" ? { ...fact, PaymentURL: url } : { reference, url },
+    );
+    return;
+  }
+  if (req.url === "/v2/CheckOrder") {
+    const fact = payments.get(b.OrderId);
+    if (fact?.Amount === 36004 && !existsSync("/tmp/list-" + fact.PaymentId)) {
+      res.writeHead(503).end();
+      return;
+    }
+    reply({
+      TerminalKey: b.TerminalKey,
+      Success: true,
+      OrderId: b.OrderId,
+      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey && (p.Amount !== 36003 || p === fact || existsSync("/tmp/discover-" + fact.PaymentId))) : [],
+    });
+    return;
+  }
+  if (req.url === "/v2/GetState") {
+    const reversed = [...payments.values()].find(p=>p.PaymentId===b.PaymentId && p.Amount===36004);
+    if (reversed) { reply({...reversed,Status:"REVERSED",Amount:0});return; }
+    const extra = [...payments.values()].find(p => p.PaymentId === b.PaymentId && p.Amount === 36003);
+    if (extra && payments.get(extra.OrderId) !== extra && !existsSync("/tmp/confirm-" + payments.get(extra.OrderId).PaymentId)) {
+      res.writeHead(503).end();
+      return;
+    }
+    reply(
+      [...payments.values()].find(
+        (p) => p.TerminalKey && p.PaymentId === b.PaymentId,
+      ) ?? {},
+    );
+    return;
+  }
+  if (req.url === "/v2/Cancel" || req.url === "/test/refund") {
+    const reference = b.PaymentId ?? b.reference;
+    const amount = b.Amount ?? b.amount;
+    const requestId = b.ExternalRequestId ?? b.requestId;
+    const payment =
+      method === "test"
+        ? payments.get(b.id)
+        : [...payments.values()].find(
+            (p) => p.TerminalKey && p.PaymentId === reference,
+          );
+    const previous = requests.get(payment?.OrderId);
+    if (
+      !payment ||
+      payment.Amount !== amount ||
+      payment.PaymentId !== reference ||
+      !/^[a-f0-9-]{36}$/.test(requestId) ||
+      (previous && previous !== requestId) ||
+      (method === "tbank" && !validReceipt(b.Receipt, amount))
+    ) {
+      res.writeHead(400).end();
+      return;
+    }
+    requests.set(payment.OrderId, requestId);
+    if (!previous && amount === 37004) {
+      res.writeHead(503).end();
+      return;
+    }
+    payment.Status = "REFUNDED";
+    if (!previous && amount === 37003) {
+      res.writeHead(503).end();
+      return;
+    }
+    reply(
+      method === "tbank"
+        ? {
+            ...payment,
+            ErrorCode: "0",
+            OriginalAmount: amount,
+            NewAmount: 0,
+          }
+        : { id: b.id, reference, amount, currency: "RUB", status: "confirmed" },
+    );
+    return;
+  }
+  if (req.url === "/test/lookup") {
+    const p = payments.get(b.id);
+    reply(
+      p
+        ? {
+            id: b.id,
+            reference: p.PaymentId,
+            amount: p.Amount,
+            currency: "RUB",
+            state: p.Status === "REFUNDED" ? "refunded" : "pending",
+          }
+        : { id: b.id, state: "missing" },
+    );
+    return;
+  }
+  res.writeHead(404).end();
+}).listen(9866);

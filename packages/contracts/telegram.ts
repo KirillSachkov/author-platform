@@ -29,8 +29,14 @@ const updateFields = {
   updateId: z.number().int().nonnegative(),
   telegramId,
 };
+// Positive Unix seconds with a four-digit year in the event feed.
+export const telegramMessageDate = z.int().min(1).max(253_402_300_799);
 export const telegramEvent = z.discriminatedUnion("action", [
-  z.strictObject({ ...updateFields, action: z.literal("material") }),
+  z.strictObject({
+    ...updateFields,
+    action: z.literal("material"),
+    messageDate: telegramMessageDate.optional(),
+  }),
   z.strictObject({
     ...updateFields,
     action: z.literal("start"),
@@ -58,3 +64,8 @@ export const telegramAcknowledgement = z.strictObject({
   updateId: updateFields.updateId,
   outcome: z.enum(["delivered", "rejected"]),
 });
+
+export const sampleFile = {
+  title: "Пробный урок",
+  content: "Пробный урок\nЗапиши, что хочешь освоить, и выбери первый шаг.\n",
+};

@@ -1,3 +1,4 @@
+import { recordVisit } from "../activity/index.js";
 import { library } from "./library.js";
 import {
   completed,
@@ -148,6 +149,11 @@ export async function handleCourses(req: Request) {
           ? [e]
           : [],
     );
+    if (account)
+      await recordVisit("programme.opened", {
+        account: account.accountId,
+        course: id,
+      });
     return Response.json({
       id,
       title: row.title,
@@ -240,12 +246,17 @@ async function editionAccess(
   if (!info?.released) return null;
   const courses = await publishedCoursesFor(mid);
   if (course && !courses.includes(course)) return null;
-  const allowed = (await lessonAccess(account)).allows(
+  const access = await lessonAccess(account);
+  const allowed = access.allows(
     "published",
     info.open,
     course ? [course] : courses,
   );
-  return { info, allowed };
+  return {
+    info,
+    allowed,
+    purchasedCourses: courses.filter((id) => access.grants.has(id)),
+  };
 }
 async function readLesson(
   mid: string,
@@ -276,6 +287,20 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
+  if (!key && account)
+    await recordVisit("lesson.opened", {
+      account: account.accountId,
+      course,
+      lesson: mid,
+      ...(!course
+        ? {
+            targets: edition.purchasedCourses.map((id) => ({
+              kind: "course" as const,
+              id,
+            })),
+          }
+        : {}),
+    });
   return key
     ? publicationAsset(material, key)
     : Response.json({

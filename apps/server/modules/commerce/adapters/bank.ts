@@ -1,0 +1,443 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
+import type { Method } from "../../../../../packages/contracts/commerce.js";
+import type { Receipt } from "../receipt.js";
+
+const external = z
+  .union([z.string().min(1).max(100), z.int().nonnegative()])
+  .transform(String);
+const paymentUrl = z.url({ protocol: /^https$/ });
+const bankNotice = z.object({
+  OrderId: z.uuid(),
+  PaymentId: external,
+  Amount: z.int().nonnegative(),
+  Status: z.string(),
+  TerminalKey: z.string(),
+  ErrorCode: external.optional(),
+  Success: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .transform((v) => v === true || v === "true"),
+  Currency: z
+    .union([z.literal("RUB"), z.literal("643"), z.literal(643)])
+    .optional(),
+});
+type Status = "paid" | "pending" | "authorized" | "failed" | "refunded";
+interface PaymentReference {
+  id: string;
+  external: string;
+  amount: number;
+}
+interface Result extends PaymentReference {
+  status: Status;
+}
+type BankEvent =
+  Result | (PaymentReference & { status: "receipt"; receipt: Receipt });
+const fiscalNotice = z.object({
+  Type: external.transform((type) => type.toLowerCase()),
+  FiscalDocumentNumber: external.nullish(),
+  Url: z.unknown().optional(),
+});
+
+function normal(status: string): Status | undefined {
+  switch (status) {
+    case "CONFIRMED":
+      return "paid";
+    case "REFUNDED":
+      return "refunded";
+    case "NEW":
+    case "FORM_SHOWED":
+    case "AUTHORIZING":
+      return "pending";
+    case "AUTHORIZED":
+    case "CONFIRMING":
+      return "authorized";
+    case "REJECTED":
+    case "CANCELED":
+    case "REVERSED":
+    case "DEADLINE_EXPIRED":
+      return "failed";
+  }
+  return undefined;
+}
+function bankEvent(value: unknown): BankEvent | undefined {
+  const parsed = bankNotice.safeParse(value);
+  if (!parsed.success || parsed.data.TerminalKey !== process.env.TBANK_TERMINAL)
+    return;
+  const b = parsed.data;
+  const reference = { id: b.OrderId, external: b.PaymentId, amount: b.Amount };
+  if (b.Status === "RECEIPT") {
+    const fiscal = fiscalNotice.safeParse(value);
+    if (!fiscal.success || b.Amount === 0) return;
+    const { Type, FiscalDocumentNumber, Url } = fiscal.data;
+    const kind = ["2", "incomereturn", "sellreturn"].includes(Type)
+      ? "refund"
+      : ["1", "income", "sell"].includes(Type)
+        ? "payment"
+        : undefined;
+    if (!kind) return;
+    const issued = b.Success && b.ErrorCode === "0";
+    return {
+      ...reference,
+      status: "receipt",
+      receipt: {
+        kind,
+        status: issued ? "issued" : "unavailable",
+        id: FiscalDocumentNumber ?? null,
+        url: issued ? (paymentUrl.safeParse(Url).data ?? null) : null,
+      },
+    };
+  }
+  const status = normal(b.Status);
+  if (
+    status &&
+    (b.Amount > 0 || status === "refunded" || b.Status === "REVERSED") &&
+    ((b.Success && (!b.ErrorCode || b.ErrorCode === "0")) ||
+      status === "failed")
+  )
+    return { ...reference, status };
+  return undefined;
+}
+function result(value: unknown) {
+  const event = bankEvent(value);
+  return event?.status === "receipt" ? undefined : event;
+}
+function token(fields: Record<string, unknown>, password: string) {
+  const signed = { ...fields, Password: password };
+  return createHash("sha256")
+    .update(
+      Object.entries(signed)
+        .filter(
+          ([k, v]) => k !== "Token" && v !== null && typeof v !== "object",
+        )
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([, v]) => String(v))
+        .join(""),
+    )
+    .digest("hex");
+}
+function equal(a: unknown, b: string) {
+  return (
+    typeof a === "string" &&
+    /^[a-f0-9]{64}$/.test(a) &&
+    timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  );
+}
+const testState = z.strictObject({
+  id: z.uuid(),
+  reference: external,
+  amount: z.int().positive(),
+  currency: z.literal("RUB"),
+  state: z.enum(["paid", "pending", "authorized", "failed", "refunded"]),
+});
+const testReceipt = z.strictObject({
+  ...testState.shape,
+  state: z.literal("receipt"),
+  receipt: z.strictObject({
+    kind: z.enum(["payment", "refund"]),
+    status: z.enum(["issued", "unavailable"]),
+    id: external.nullable(),
+    url: paymentUrl.nullable(),
+  }),
+});
+function secondary(value: unknown) {
+  const b = testState.parse(value);
+  return { id: b.id, external: b.reference, amount: b.amount, status: b.state };
+}
+function configuredMethods(): Method[] {
+  return [
+    ...(process.env.TBANK_TERMINAL && process.env.TBANK_PASSWORD
+      ? ["tbank" as const]
+      : []),
+    ...(process.env.TEST_BANK_URL && process.env.TEST_BANK_SECRET
+      ? ["test" as const]
+      : []),
+  ];
+}
+export function enabledMethods() {
+  const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
+  return configuredMethods().filter((m) => !disabled.includes(m));
+}
+function parseNotice(connection: Method, raw: string, headers: Headers) {
+  if (!configuredMethods().includes(connection)) return;
+  if (connection === "test") {
+    if (
+      !equal(
+        headers.get("x-payment-signature"),
+        createHmac("sha256", process.env.TEST_BANK_SECRET!)
+          .update(raw)
+          .digest("hex"),
+      )
+    )
+      return;
+    const value: unknown = JSON.parse(raw);
+    const fiscal = testReceipt.safeParse(value);
+    if (fiscal.success) {
+      const b = fiscal.data;
+      return {
+        id: b.id,
+        external: b.reference,
+        amount: b.amount,
+        status: b.state,
+        receipt: b.receipt,
+      };
+    }
+    return secondary(value);
+  }
+  const fields = z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
+  if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!))) return;
+  return bankEvent(fields);
+}
+export function notice(connection: Method, raw: string, headers: Headers) {
+  try {
+    return parseNotice(connection, raw, headers);
+  } catch {
+    return undefined;
+  }
+}
+async function post(
+  endpoint: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<unknown> {
+  const r = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+    redirect: "error",
+  });
+  if (!r.ok) throw Error("bank unavailable");
+  return r.json();
+}
+async function bank(action: string, body: Record<string, unknown>) {
+  const fields = { ...body, TerminalKey: process.env.TBANK_TERMINAL };
+  return post(
+    (process.env.TBANK_URL ?? "https://securepay.tinkoff.ru/v2") + "/" + action,
+    { ...fields, Token: token(fields, process.env.TBANK_PASSWORD!) },
+  );
+}
+function testBank(action: string, body: unknown) {
+  return post(process.env.TEST_BANK_URL + "/" + action, body, {
+    authorization: "Bearer " + process.env.TEST_BANK_SECRET,
+  });
+}
+interface Sale {
+  amount: number;
+  email: string;
+  title: string;
+}
+
+const fiscalSettings = z.object({
+  taxation: z.enum([
+    "osn",
+    "usn_income",
+    "usn_income_outcome",
+    "esn",
+    "patent",
+    "ausn_income",
+    "ausn_income_outcome",
+  ]),
+  tax: z.enum(["none", "vat0", "vat5", "vat7", "vat10", "vat20", "vat22"]),
+});
+
+function receiptPayload(sale: Sale) {
+  const taxation = process.env.TBANK_RECEIPT_TAXATION;
+  const tax = process.env.TBANK_RECEIPT_TAX;
+  if (!taxation && !tax) return {};
+  const fiscal = fiscalSettings.parse({ taxation, tax });
+  return {
+    Receipt: {
+      Email: sale.email,
+      Taxation: fiscal.taxation,
+      Items: [
+        {
+          Name: [...sale.title].slice(0, 128).join(""),
+          Price: sale.amount,
+          Quantity: 1,
+          Amount: sale.amount,
+          Tax: fiscal.tax,
+          PaymentMethod: "full_payment",
+          PaymentObject: "service",
+        },
+      ],
+    },
+  };
+}
+
+export async function initialize(a: Attempt & Sale) {
+  if (a.connection === "test") {
+    const r = z.object({ reference: external, url: paymentUrl }).parse(
+      await testBank("create", {
+        id: a.id,
+        amount: a.amount,
+        currency: "RUB",
+      }),
+    );
+    return { external: r.reference, url: r.url };
+  }
+  const origin = process.env.BANK_PUBLIC_ORIGIN ?? process.env.COMMERCE_ORIGIN;
+  const r = z
+    .object({
+      Success: z.literal(true),
+      PaymentId: external,
+      PaymentURL: paymentUrl,
+      OrderId: z.literal(a.id),
+      Amount: z.literal(a.amount),
+      TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
+    })
+    .parse(
+      await bank("Init", {
+        OrderId: a.id,
+        Amount: a.amount,
+        PayType: "O",
+        DATA: { OperationInitiatorType: "0" },
+        ...receiptPayload(a),
+        ...(origin
+          ? {
+              SuccessURL: new URL("/orders/" + a.order_id, origin).href,
+              FailURL: new URL("/orders/" + a.order_id, origin).href,
+              NotificationURL: new URL("/billing/tbank/notification", origin)
+                .href,
+            }
+          : {}),
+      }),
+    );
+  return { external: r.PaymentId, url: r.PaymentURL };
+}
+export async function reconcile(a: Attempt) {
+  if (!configuredMethods().includes(a.connection)) return;
+  if (a.connection === "test") {
+    const reply = await testBank("lookup", { id: a.id });
+    if (
+      z
+        .strictObject({ id: z.literal(a.id), state: z.literal("missing") })
+        .safeParse(reply).success
+    )
+      return "missing";
+    return { states: [secondary(reply)], retry: false };
+  }
+  const ids = new Set(a.external_id ? [a.external_id] : []);
+  const reply = await bank("CheckOrder", { OrderId: a.id }).catch(
+    () => undefined,
+  );
+  const found = z
+    .object({
+      Success: z.literal(true),
+      TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
+      OrderId: z.literal(a.id),
+      Payments: z.array(z.object({ PaymentId: external })).max(100),
+    })
+    .safeParse(reply);
+  let retry = !found.success;
+  if (found.success) {
+    for (const payment of found.data.Payments) ids.add(payment.PaymentId);
+    if (!ids.size) return "missing";
+  } else if (
+    !ids.size &&
+    z
+      .object({
+        Success: z.union([z.literal(false), z.literal("false")]),
+        ErrorCode: z.union([z.literal(335), z.literal("335")]),
+      })
+      .safeParse(reply).success
+  ) {
+    return "missing";
+  }
+  const states: Result[] = [];
+  for (const id of ids) {
+    const state = result(
+      await bank("GetState", { PaymentId: id }).catch(() => undefined),
+    );
+    if (state?.external === id && state.id === a.id) states.push(state);
+    else retry = true;
+  }
+  return { states, retry };
+}
+
+export async function verifiedCharge(r: Result) {
+  const state = result(await bank("GetState", { PaymentId: r.external }));
+  return (
+    state?.status === "paid" &&
+    state.id === r.id &&
+    state.external === r.external &&
+    state.amount === r.amount
+  );
+}
+
+export async function cancelPayment(payment: RefundRequest) {
+  if (!configuredMethods().includes(payment.connection)) return "pending";
+  const {
+    attempt_id: id,
+    external_id: reference,
+    request_id: requestId,
+    amount,
+  } = payment;
+  if (payment.connection === "test") {
+    const reply = z
+      .strictObject({
+        id: z.literal(id),
+        reference: z.literal(reference),
+        amount: z.literal(amount),
+        currency: z.literal("RUB"),
+        status: z.enum(["pending", "confirmed", "failed"]),
+      })
+      .parse(
+        await testBank("refund", {
+          id,
+          reference,
+          requestId,
+          amount,
+          currency: "RUB",
+        }),
+      );
+    return reply.status;
+  }
+  const response = z
+    .object({
+      OrderId: z.literal(id),
+      TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
+      PaymentId: external,
+      Success: z.union([z.boolean(), z.enum(["true", "false"])]),
+      Status: z.string(),
+      ErrorCode: external,
+      OriginalAmount: z.literal(amount),
+      NewAmount: z.int().nonnegative(),
+    })
+    .parse(
+      await bank("Cancel", {
+        PaymentId: reference,
+        Amount: amount,
+        ExternalRequestId: requestId,
+        ...receiptPayload(payment),
+      }),
+    );
+  if (response.PaymentId !== reference) return "pending";
+  if (response.Success === true || response.Success === "true") {
+    return response.Status === "REFUNDED" &&
+      response.ErrorCode === "0" &&
+      response.NewAmount === 0
+      ? "confirmed"
+      : "pending";
+  }
+  return response.Status === "CONFIRMED" &&
+    response.ErrorCode !== "0" &&
+    response.NewAmount === amount
+    ? "failed"
+    : "pending";
+}
+
+export async function refundedState(payment: RefundPayment) {
+  if (!configuredMethods().includes(payment.connection)) return false;
+  const state =
+    payment.connection === "test"
+      ? secondary(await testBank("lookup", { id: payment.attempt_id }))
+      : result(await bank("GetState", { PaymentId: payment.external_id }));
+  return (
+    state?.status === "refunded" &&
+    state.id === payment.attempt_id &&
+    state.external === payment.external_id &&
+    (state.amount === payment.amount ||
+      (payment.connection === "tbank" && state.amount === 0))
+  );
+}

@@ -1,5 +1,5 @@
 import { kyselyAdapter } from "@better-auth/kysely-adapter";
-import type { Transaction } from "kysely";
+import { CompiledQuery, type Transaction } from "kysely";
 import { createAuthEndpoint } from "@better-auth/core/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { runWithAdapter, runWithTransaction } from "@better-auth/core/context";
@@ -7,7 +7,7 @@ import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { codeLifetimeMinutes, deliverCode } from "./mail.js";
 import { z } from "zod";
-import { database } from "./database.js";
+import { database, emailLock, identityConnection } from "./database.js";
 
 function configureAuth() {
   const secret = z.string().min(32).parse(process.env.BETTER_AUTH_SECRET);
@@ -68,16 +68,37 @@ export async function issueAndDeliverCode(email: string) {
   });
 }
 
-export async function issueTelegramSession(
-  accountId: string,
+async function withAuthTransaction<T>(
   transaction: Transaction<unknown>,
-) {
+  operation: (identity: ReturnType<typeof auth>) => Promise<T>,
+): Promise<T> {
   const identity = auth();
   const adapter = kyselyAdapter(transaction, {
     type: "postgres",
     transaction: false,
   })(identity.options);
-  return runWithAdapter(adapter, () =>
+  return runWithAdapter(adapter, () => operation(identity));
+}
+
+export function signInWithEmail(email: string, code: string) {
+  return identityConnection.transaction().execute(async (db) => {
+    // An email login in flight either finishes before recovery revokes its
+    // session or reads the updated email-to-account mapping after recovery.
+    await db.executeQuery(CompiledQuery.raw(emailLock, [email]));
+    return withAuthTransaction(db, (identity) =>
+      identity.api.signInEmailOTP({
+        body: { email, otp: code },
+        asResponse: true,
+      }),
+    );
+  });
+}
+
+export function issueTelegramSession(
+  accountId: string,
+  transaction: Transaction<unknown>,
+) {
+  return withAuthTransaction(transaction, (identity) =>
     identity.api.issueTelegramSession({
       body: { accountId },
       asResponse: true,

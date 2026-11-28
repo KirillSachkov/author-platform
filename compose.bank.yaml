@@ -1,0 +1,7 @@
+services:
+  api: &bank
+    env_file:
+      - ${BANK_PRIVATE_FILE:?}
+    environment:
+      COMMERCE_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
+  worker: *bank
