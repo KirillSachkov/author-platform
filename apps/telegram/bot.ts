@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
-import { processUpdate, delivery } from "./delivery.js";
+import {
+  processUpdate,
+  delivery,
+  claimFunnel,
+  acknowledgeFunnel,
+  funnelMessage,
+} from "./delivery.js";
 
 import { serveCommunity } from "./community.js";
 import {
@@ -20,6 +26,7 @@ const result = z.object({
   result: z.unknown().optional(),
   error_code: z.number().optional(),
 });
+const sentMessage = z.object({ message_id: z.number().int().nonnegative() });
 const incoming = z
   .object({
     update_id: z.number().int(),
@@ -51,6 +58,8 @@ async function run(file: string) {
         return rejected;
       throw new Error("Telegram request unsuccessful");
     }
+    if (method === "sendMessage" || method === "sendDocument")
+      return sentMessage.parse(reply.result);
     return reply.result;
   }
   const me = z
@@ -70,6 +79,32 @@ async function run(file: string) {
     chats,
   );
   serveReadiness();
+
+  async function sendPending() {
+    for (;;) {
+      try {
+        const pending = await claimFunnel();
+        if (pending) {
+          const message = funnelMessage(pending);
+          let outcome: "delivered" | "rejected" | "unknown";
+          try {
+            outcome =
+              (await call(message.method, message.body)) === rejected
+                ? "rejected"
+                : "delivered";
+          } catch {
+            outcome = "unknown";
+          }
+          await acknowledgeFunnel(pending.id, outcome);
+          continue;
+        }
+      } catch {
+        console.error("Funnel delivery processing delayed");
+      }
+      await delay(1000);
+    }
+  }
+  sendPending().catch(() => console.error("Funnel delivery stopped"));
   for (;;) {
     try {
       const updates = z.array(incoming).parse(
@@ -100,18 +135,18 @@ async function run(file: string) {
           if (!response.ok) throw new Error("Community admission delayed");
         }
         const outcome = await processUpdate(update);
-        if (outcome) {
+        if (outcome && !("queued" in outcome)) {
           const message = delivery(outcome.chat, outcome.reply);
           const sent = await call(message.method, message.body);
           await outcome.acknowledge(
             sent === rejected ? "rejected" : "delivered",
           );
-          if (update.callback_query)
-            await call(
-              "answerCallbackQuery",
-              JSON.stringify({ callback_query_id: update.callback_query.id }),
-            );
         }
+        if (outcome && update.callback_query)
+          await call(
+            "answerCallbackQuery",
+            JSON.stringify({ callback_query_id: update.callback_query.id }),
+          );
         offset = update.update_id + 1;
       }
     } catch {

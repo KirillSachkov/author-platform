@@ -7,7 +7,7 @@ import {
 } from "../../../../packages/contracts/community.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { communityRights, purchasedCommunities } from "../access/index.js";
-import { linkedTelegram, resolveAccount } from "../identity/index.js";
+import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
   saveInvitation,
   lookupInvitation,
@@ -48,7 +48,7 @@ async function receive(request: Request) {
   const allowed =
     invite.active &&
     invite.person === person &&
-    (await linkedTelegram(invite.account_id)) === person &&
+    (await confirmedTelegram(invite.account_id)) === person &&
     targets.some((t) => t.chat === chat && rights.has(t.id));
   if (allowed) await markRequested(url);
   const result = await telegram({
@@ -87,7 +87,7 @@ export async function handleCommunity(request: Request) {
       (t.scope === scope || (t.scope === "course" && bundled.has(t.id))) &&
       rights.has(t.id),
   );
-  const person = await linkedTelegram(account.accountId);
+  const person = await confirmedTelegram(account.accountId);
   if (id) {
     const target = targets.find((t) => t.id === id);
     if (!target || !person) return fail(403);

@@ -1,4 +1,5 @@
 import { serveCommunity } from "./community-page.js";
+import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
@@ -31,6 +32,8 @@ import { escapeHtml } from "./html.js";
 const scripts = new Map(
   Object.entries({
     "/community.js": "./community-client.js",
+    "/packages/contracts/funnels.js": "../../browser/funnels.js",
+    "/funnels.js": "./funnels-client.js",
     "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
@@ -53,6 +56,17 @@ const scripts = new Map(
 const handleRequest: RequestListener = (req, res) => {
   if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (isFunnelRoute(req)) {
+    serveFunnels(req, res).catch(() =>
+      res
+        .writeHead(503, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        })
+        .end(JSON.stringify({ error: "unavailable" })),
+    );
     return;
   }
   if (

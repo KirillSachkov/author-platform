@@ -225,4 +225,7 @@ export function sendTransactionalMail(
 ) {
   return sendContactMail(email, subject, text);
 }
-export { linkedTelegram } from "./adapters/telegram.js";
+
+export function confirmedTelegram(accountId: string) {
+  return linkedTelegram(accountId);
+}

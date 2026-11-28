@@ -1,3 +1,7 @@
+import {
+  funnelEvent,
+  type FunnelEvent,
+} from "../../packages/contracts/funnels.js";
 import { z } from "zod";
 import {
   telegramEvent,
@@ -31,7 +35,7 @@ const update = z.object({
     })
     .optional(),
 });
-export function readUpdate(raw: unknown): TelegramEvent | null {
+export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
   const parsed = update.safeParse(raw);
   if (!parsed.success) return null;
   const {
@@ -47,10 +51,25 @@ export function readUpdate(raw: unknown): TelegramEvent | null {
     const telegramId = String(message.from.id);
     if (message.text === "/start")
       return { updateId, telegramId, action: "material" };
+    if (message.text === "/stop")
+      return { updateId, telegramId, action: "unsubscribe" };
+    const source = /^\/start f_([a-z0-9_-]{1,29})$/.exec(message.text)?.[1];
+    if (source) return { updateId, telegramId, action: "entry", source };
     const token = /^\/start ([\w-]{32})$/.exec(message.text)?.[1];
     if (token) return { updateId, telegramId, action: "start", token };
   }
   if (callback && callback.from.id === callback.message.chat.id) {
+    const choice = /^f:([a-f0-9-]{36}):([0-4])$/.exec(callback.data);
+    if (choice)
+      return (
+        funnelEvent.safeParse({
+          updateId,
+          telegramId: String(callback.from.id),
+          action: "choose",
+          deliveryId: choice[1],
+          choice: Number(choice[2]),
+        }).data ?? null
+      );
     const [action, attemptId, ...extra] = callback.data.split(":");
     if (!extra.length)
       return (
