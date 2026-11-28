@@ -1,3 +1,5 @@
+import type { LessonTransaction } from "./adapters/database.js";
+import { newCourseLesson } from "./adapters/database.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -245,4 +247,13 @@ export async function publicationAsset(row: Draft, key: string) {
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+export function createCourseLesson(
+  client: LessonTransaction,
+  title: string,
+  text: string,
+  publish: boolean,
+) {
+  return newCourseLesson(client, title, text, publish);
 }

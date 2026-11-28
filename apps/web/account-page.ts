@@ -94,6 +94,7 @@ export function accountPage(authorPage: boolean) {
           </div>
         </dl>
         ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/clients">Агентские клиенты</a></p>' : ""}
+        <p><a href="/courses">Программы курсов</a></p>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
           <button id="change-email" type="button" class="secondary" ${authorPage ? "hidden" : ""}>Сменить почту</button>

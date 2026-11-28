@@ -28,12 +28,31 @@ async function send(command: ProgrammeCommand) {
           ? "Версия изменилась или в уроке есть конфликт. Обнови страницу и проверь черновик."
           : "Не удалось сохранить изменение.",
       );
-    const result = (await reply.json()) as { id?: unknown };
+    const result = (await reply.json()) as {
+      id?: unknown;
+      materialId?: unknown;
+    };
+    if (
+      command.action === "addLesson" &&
+      typeof result.materialId === "string"
+    ) {
+      location.assign(
+        "/author/materials/" + encodeURIComponent(result.materialId),
+      );
+      return;
+    }
     if (command.action === "create" && typeof result.id === "string")
       location.assign("/courses/" + encodeURIComponent(result.id));
     else location.reload();
   } catch (e) {
-    busy = false;
+    busy = command.action === "save";
+    if (busy && editor) {
+      editor.inert = true;
+      const reload = document.createElement("a");
+      reload.href = location.href;
+      reload.textContent = "Загрузить сохранённую программу";
+      editor.after(reload);
+    }
     if (status)
       status.textContent = e instanceof Error ? e.message : "Ошибка сохранения";
   }
@@ -177,7 +196,15 @@ if (releaseForm)
         {
           materialId: releaseForm.dataset.materialId ?? "",
           version: Number(releaseForm.dataset.version),
-          open: data.has("open"),
+          ...(releaseForm.querySelector<HTMLInputElement>('input[name="open"]')
+            ?.defaultChecked === data.has("open")
+            ? {}
+            : {
+                visibility: {
+                  open: data.has("open"),
+                  expectedGeneration: Number(releaseForm.dataset.generation),
+                },
+              }),
         },
       ],
     }),
@@ -187,3 +214,19 @@ function field(data: FormData, name: string) {
   const value = data.get(name);
   return typeof value === "string" ? value : "";
 }
+
+document
+  .querySelector<HTMLFormElement>("#new-lesson")
+  ?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!(event.currentTarget instanceof HTMLFormElement)) return;
+    const data = new FormData(event.currentTarget);
+    submit({
+      action: "addLesson",
+      courseId,
+      version,
+      title: field(data, "title"),
+      text: field(data, "text"),
+      publish: event.submitter?.hasAttribute("data-publish") ?? false,
+    });
+  });

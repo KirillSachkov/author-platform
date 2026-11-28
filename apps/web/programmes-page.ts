@@ -26,7 +26,7 @@ function edit(
     if (!m) return "";
     return `<article draggable="true" data-id="${p.id}" data-material="${m.id}"><a href="/author/materials/${m.id}">${h(m.title)}</a> · ${m.released === null ? "Черновик" : m.released !== m.version ? "Есть черновые изменения" : "Опубликован"}<label><input type="checkbox" data-release data-version="${m.version}">Выпустить</label>${buttons}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Плоский уровень</option>${courseRow.entries.flatMap((e) => ("title" in e ? [`<option value="${e.id}">${h(e.title)}</option>`] : [])).join("")}</select></label></article>`;
   };
-  return `<section id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><p>Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Добавить урок</button></form><a href="/author/materials">Создать или изменить материал</a><p><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p><a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></section>`;
+  return `<section id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><p>Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Разместить существующий урок</button></form><form id="new-lesson"><label>Название нового урока <input required maxlength="200" name="title"></label><label>Текст <textarea maxlength="16000" name="text"></textarea></label><button>Добавить урок</button><button data-publish>Добавить и опубликовать</button></form><a href="/author/materials">Создать или изменить материал</a><p><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p><a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></section>`;
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
@@ -43,7 +43,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     });
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  if (url.pathname.startsWith(api)) {
+  if (url.pathname.startsWith("/api/v1/")) {
     let body;
     if (req.method === "POST" && url.pathname === api) {
       body = await readPostBody(req, res, 160000);
@@ -130,13 +130,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const { material, author } = z
       .object({ material: draft, author: z.boolean() })
       .parse(data);
-    if (author && url.searchParams.get("edit") === "1") {
+    if (url.searchParams.get("edit") === "1") {
       return serveMaterials(req, res, "/author/materials/" + material.id);
     }
+    const standalone = url.pathname.startsWith("/lessons/");
     res.end(
       page(
         material.title,
-        `<a href="/courses/${id}">К программе</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${material.blocks.map((b) => view(b.body, material.id, api + "/" + id + "/lessons", "/courses/" + id + "/lessons")).join("")}`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${material.blocks.map((b) => view(b.body, material.id, standalone ? "/api/v1/lessons" : api + "/" + id + "/lessons", "/lessons")).join("")}`,
       ),
     );
     return;

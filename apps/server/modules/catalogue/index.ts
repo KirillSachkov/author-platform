@@ -6,6 +6,7 @@ import {
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
   materialFacts,
+  createCourseLesson,
   publishedMaterial,
   publishLessons,
   publicationAsset,
@@ -15,6 +16,8 @@ import { resolveAccount } from "../identity/index.js";
 import { hasCourseGrant } from "../access/index.js";
 import {
   changeCourse,
+  addLesson,
+  publishedCoursesFor,
   courses,
   createCourse,
   getCourse,
@@ -26,7 +29,35 @@ export function courseUsages(materialId: string) {
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export async function handleCourses(req: Request) {
-  const parts = new URL(req.url).pathname.split("/").slice(4);
+  const path = new URL(req.url).pathname;
+  const parts = path
+    .split("/")
+    .slice(4)
+    .map((part) => part.toLowerCase());
+  if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
+    const [mid, assets, key] = parts;
+    if (
+      req.method !== "GET" ||
+      !mid ||
+      !z.uuid().safeParse(mid).success ||
+      !(
+        parts.length === 1 ||
+        (parts.length === 3 &&
+          assets === "assets" &&
+          z.uuid().safeParse(key).success)
+      )
+    )
+      return error(404, "not_found");
+    const account = await resolveAccount(req.headers);
+    const entitled =
+      account?.role === "author" ||
+      (!!account &&
+        (await hasCourseGrant(
+          account.accountId,
+          await publishedCoursesFor(mid),
+        )));
+    return readLesson(mid, key, account, entitled);
+  }
   if (req.method === "POST" && parts.length === 0) {
     const auth = await authorizeAuthor(req.headers);
     if (auth instanceof Response) return auth;
@@ -36,6 +67,16 @@ export async function handleCourses(req: Request) {
     if (!parsed.success) return error(400, "invalid_command");
     const c = parsed.data;
     switch (c.action) {
+      case "list":
+        return Response.json({ courses: await courses(true) });
+      case "addLesson": {
+        const lesson = await addLesson(c, (client) =>
+          createCourseLesson(client, c.title, c.text, c.publish),
+        );
+        return lesson
+          ? Response.json(lesson)
+          : error(409, "programme_conflict");
+      }
       case "create":
         return Response.json(await createCourse(c.title));
       case "read": {
@@ -108,6 +149,14 @@ export async function handleCourses(req: Request) {
     return error(404, "not_found");
   const allowed =
     author || (!!account && (await hasCourseGrant(account.accountId, id)));
+  return readLesson(mid, key, account, allowed);
+}
+async function readLesson(
+  mid: string,
+  key: string | undefined,
+  account: Awaited<ReturnType<typeof resolveAccount>>,
+  allowed: boolean,
+) {
   const material = await publishedMaterial(mid, allowed);
   if (!material) {
     const info = (await materialFacts([mid]))[0];
@@ -117,5 +166,5 @@ export async function handleCourses(req: Request) {
   }
   return key
     ? publicationAsset(material, key)
-    : Response.json({ material, author });
+    : Response.json({ material, author: account?.role === "author" });
 }

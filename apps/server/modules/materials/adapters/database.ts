@@ -3,7 +3,8 @@ import {
   lessonInfo,
   type ProgrammeCommand,
 } from "../../../../../packages/contracts/programmes.js";
-import { Pool } from "pg";
+import { randomUUID } from "node:crypto";
+import { Pool, type PoolClient } from "pg";
 import {
   draft,
   type Draft,
@@ -33,20 +34,28 @@ export async function getDraft(id: string) {
 }
 export async function authorEdition(id: string) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
+    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
     [id],
   );
   if (!result.rowCount) return null;
-  const { version, released, open, ...row } = draft
+  const { version, released, generation, open, ...row } = draft
     .extend({
       version: z.int(),
       released: z.int().nullable(),
+      generation: z.int(),
       open: z.boolean(),
     })
     .parse(result.rows[0]);
   return {
     row,
-    publication: { id: row.id, title: row.title, version, released, open },
+    publication: {
+      id: row.id,
+      title: row.title,
+      version,
+      released,
+      generation,
+      open,
+    },
   };
 }
 export async function listDrafts() {
@@ -83,7 +92,7 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
 
 export async function materialFacts(ids?: string[]) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
+    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
     [ids ?? null],
   );
   return result.rows.map((r) => lessonInfo.parse(r));
@@ -111,14 +120,27 @@ export async function publishLessons(
         await client.query("ROLLBACK");
         return false;
       }
+      if (lesson.visibility) {
+        const current = await client.query<{ generation: number }>(
+          "SELECT generation FROM materials_publications WHERE id=$1",
+          [lesson.materialId],
+        );
+        if (
+          (current.rows[0]?.generation ?? 0) !==
+          lesson.visibility.expectedGeneration
+        ) {
+          await client.query("ROLLBACK");
+          return false;
+        }
+      }
       await client.query(
-        "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
+        "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
         [
           lesson.materialId,
           row.data.title,
           JSON.stringify(row.data.blocks),
           lesson.version,
-          lesson.open ?? null,
+          lesson.visibility?.open ?? null,
         ],
       );
     }
@@ -137,4 +159,37 @@ export async function publishedMaterial(id: string, canReadClosed: boolean) {
     [id, canReadClosed],
   );
   return r.rowCount ? draft.parse(r.rows[0]) : null;
+}
+
+export type LessonTransaction = Pick<PoolClient, "query">;
+export async function newCourseLesson(
+  client: LessonTransaction,
+  title: string,
+  text: string,
+  publish: boolean,
+) {
+  const blocks: Draft["blocks"] = text
+    ? [
+        {
+          id: randomUUID(),
+          version: 1,
+          body: { kind: "text", style: "paragraph", text },
+          alternatives: [],
+        },
+      ]
+    : [];
+  const row = draft.parse(
+    (
+      await client.query(
+        "INSERT INTO materials_drafts(title,blocks) VALUES($1,$2) RETURNING id,title,blocks",
+        [title, JSON.stringify(blocks)],
+      )
+    ).rows[0],
+  );
+  if (publish)
+    await client.query(
+      "INSERT INTO materials_publications(id,title,blocks,version) VALUES($1,$2,$3,1)",
+      [row.id, row.title, JSON.stringify(row.blocks)],
+    );
+  return row.id;
 }

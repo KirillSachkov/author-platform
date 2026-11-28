@@ -43,6 +43,7 @@ jobs:
       - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
+      - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}

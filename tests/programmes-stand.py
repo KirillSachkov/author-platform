@@ -42,7 +42,22 @@ def check():
     asset = material("upload", materialId=common, mime="application/octet-stream", data="YWJj")["assetId"]
     material("append",materialId=common,body={"kind":"file","text":"Тетрадь","assetId":asset})
     block = material("append",materialId=common,body={"kind":"text","style":"heading","text":"Первая редакция"})["draft"]["blocks"][-1]
+    listed=command("list")["courses"]
+    assert {a,b} <= {c["id"] for c in listed}
+    side=command("create",title="Отдельная программа")["id"]
+    new=command("addLesson",courseId=side,version=1,title="Новый урок",text="Старт",publish=False)
+    assert "Старт" in page(new["route"],author)
+    command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
+    assert not material("search",query="Лишний")["matches"]
+    target=command("addLesson",courseId=side,version=2,title="Выпущен сразу",text="Самостоятельный текст",publish=True)["materialId"]
+    command("publishProgramme",courseId=side,version=3)
+    reference="/lessons/"+target
+    page(reference,code=401)
+    command("publishLessons",lessons=[{"materialId":target,"version":1,"visibility":{"open":True,"expectedGeneration":1}}])
+    assert "Самостоятельный текст" in page(reference)
+    material("append",materialId=common,body={"kind":"reference","text":"К другому курсу","target":target})
     positions = [{"id":str(uuid4()),"materialId":mid} for mid in (common,other,hidden)]
+    positions[0]["materialId"]=common.upper()
     module = {"id":str(uuid4()),"title":"Модуль","lessons":positions[1:]}
     for cid in (a,b):
         row=command("save",courseId=cid,version=1,entries=[positions[0],module])
@@ -70,23 +85,33 @@ def check():
     uid=expect(200,"account",session=buyer)[1]["accountId"]
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",uid=uid,cid=a)
     assert "Первая редакция" in page(route,buyer)
+    assert f'href="{reference}"' in page(route,buyer)
     assert page(file,buyer)=="abc"
     sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
     page(file,buyer,403)
     page(route,buyer,403)
     sql("UPDATE access_course_grants SET expires_at=NULL WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
     assert "Опубликовать эту редакцию" in page(route+"?edit=1",author)
-    assert "Опубликовать эту редакцию" not in page(route+"?edit=1",buyer)
+    page(route+"?edit=1",buyer,403)
     page(route.replace(a,b),buyer,403)
     page("/author/materials/"+common,buyer,403)
     material("edit",materialId=common,blockId=block["id"],version=1,body={"kind":"text","style":"heading","text":"Вторая редакция"})
     assert "Первая редакция" in page(route,buyer)
     for cid in (a,b):
         assert "Вторая редакция" not in page(route.replace(a,cid),author)
-    command("publishLessons",lessons=[{"materialId":common,"version":version+1,"open":True}])
+    def visibility(generation,opened,code=200):
+        command("publishLessons",code,lessons=[{"materialId":common,"version":version+1,"visibility":{"open":opened,"expectedGeneration":generation}}])
+    visibility(1,True)
+    visibility(2,False)
+    visibility(1,True,409)
+    command("publishLessons",lessons=[{"materialId":common,"version":version+1}])
+    page(file,code=401)
+    page(route,code=401)
+    visibility(4,True)
     for cid in (a,b):
         assert "Вторая редакция" in page(route.replace(a,cid))
     assert page(file)=="abc"
+    page(route+"?edit=1",code=401)
     expect(409,"materials",{"action":"edit","materialId":common,"blockId":block["id"],"version":1,"body":{"kind":"text","style":"heading","text":"Конфликт"}},author)
     conflicted=material("read",materialId=common)
     command("publishLessons",409,lessons=[{"materialId":common,"version":conflicted["publication"]["version"]}])

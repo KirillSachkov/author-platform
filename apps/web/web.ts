@@ -35,7 +35,7 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
-  if (/^\/(?:api\/v1\/)?courses(?:$|[/?])/.test(req.url ?? "")) {
+  if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
     serveCourses(req, res).catch(() =>
       res.writeHead(503).end("Программы временно недоступны"),
     );

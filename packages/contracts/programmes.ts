@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const id = z.uuid();
+const id = z.uuid().toLowerCase();
 const title = z.string().trim().min(1).max(200);
 export const placement = z.strictObject({ id, materialId: id });
 export const moduleEntry = z.strictObject({
@@ -24,9 +24,23 @@ export function placements(entries: Outline) {
 export const edition = z.strictObject({
   materialId: id,
   version: z.int().positive(),
-  open: z.boolean().optional(),
+  visibility: z
+    .strictObject({
+      open: z.boolean(),
+      expectedGeneration: z.int().nonnegative(),
+    })
+    .optional(),
 });
 export const programmeCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("addLesson"),
+    courseId: id,
+    version: z.int().positive(),
+    title,
+    text: z.string().trim().max(16000),
+    publish: z.boolean(),
+  }),
   z.strictObject({ action: z.literal("create"), title }),
   z.strictObject({ action: z.literal("read"), courseId: id }),
   z.strictObject({
@@ -62,6 +76,7 @@ export const lessonInfo = z.object({
   title,
   version: z.int(),
   released: z.int().nullable(),
+  generation: z.int().nonnegative(),
   open: z.boolean(),
 });
 export const courseSummary = z.object({ id, title });

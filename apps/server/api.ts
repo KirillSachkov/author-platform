@@ -16,7 +16,7 @@ const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
-  const course = /^\/api\/v1\/courses(?:$|\/)/u.test(req.url ?? "");
+  const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
     course ||
     material ||
