@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 from secrets import token_urlsafe
+import subprocess
 from time import monotonic, sleep, time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -13,7 +14,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
 from identity_fixture import (
-    account, begin, bot, decide, expect, output, revision, sql, start, status, update, updates, user, web,
+    account, begin, bot, db, decide, expect, output, revision, sql, start, status, update, updates, user, web,
 )
 from support_bank_fixture import attempt, checkout, container, notify, order_row, setup, wait
 
@@ -177,6 +178,59 @@ console.log(await response.text());
 """
     return json.loads(output("docker", "exec", bot, "node", "--input-type=module", "-e", script,
                              json.dumps({"event": event, "updateId": update_id})))["handled"]
+
+
+def verify_admission_after_refund(owner, offer, invite_path):
+    """Refund the only purchase while the join worker is waiting to observe this recipient."""
+    _, buyer = account()
+    person = user + 4
+    proof, token = begin("link", buyer)
+    start(person, token)
+    decide(person, proof)
+    expect(200, "auth/telegram/complete", proof, buyer)
+
+    order = str(uuid4())
+    expect(200, "commerce/orders", {"id": order, "offer": offer}, buyer)
+    sale = attempt(buyer, order, AMOUNT, "test")
+    assert notify(sale) == (200, "OK")
+    wait(lambda: order_row(buyer, order)["state"] == "issued")
+    url = expect(200, invite_path, {}, buyer)[1]["url"]
+
+    def moderation():
+        try:
+            state = json.loads(output("docker", "exec", bot, "cat", STATE))
+        except json.JSONDecodeError:
+            return []
+        return [action for action, chat, recipient in state["events"]
+                if (chat, recipient) == (CHAT, str(person))]
+
+    key = json.dumps(["controlled", str(person), TARGET], separators=(",", ":"))
+    with subprocess.Popen(
+        ["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+         "-U", "platform", "-v", f"key={key}"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    ) as holder:
+        try:
+            holder.stdin.write("SELECT pg_backend_pid() FROM pg_advisory_lock(hashtextextended(:'key',3902));\n")
+            holder.stdin.flush()
+            pid = int(holder.stdout.readline().strip())
+            assert join(url, person, next(updates))
+            wait(lambda: sql(
+                """SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event='advisory'
+                   AND :'holder'::int = ANY(pg_blocking_pids(pid)))""", holder=pid,
+            ) == "t")
+            assert not moderation()
+            decision = expect(200, "support", {
+                "action": "refund", "connection": sale["connection"], "external_id": sale["reference"],
+            }, owner)[1]
+            assert decision["status"] == "confirmed"
+            assert order_row(buyer, order)["state"] == "refunded"
+        finally:
+            holder.stdin.close()
+            holder.wait(timeout=5)
+
+    assert wait(moderation) == ["declineChatJoinRequest"]
+    return True
 
 
 def verify_early_refund(owner, buyer, course, token, after):
@@ -666,11 +720,13 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                                                 early_refund["cursor"])
     delayed = verify_delayed_entry(owner, other, other_id, offer, token)
     direct_lesson = verify_direct_lesson_targets(owner, other, other_id, course, lesson, token)
+    admission_rechecked = verify_admission_after_refund(owner, offer, invite_path)
     return {"result": "PASS", "revision": revision, "provider": "controlled",
             "eventCount": len(events), "cursor": tail, "purchases": len(purchases),
             "refunds": 1, "grossKopecks": charged, "netKopecks": charged - refunded,
             "earlyBankRefund": early_refund, "membershipReplacement": replacement,
-            "telegramEntryTiming": delayed, "directLessonTargets": direct_lesson}
+            "telegramEntryTiming": delayed, "directLessonTargets": direct_lesson,
+            "admissionRecheckedAfterRefund": admission_rechecked}
 
 
 def main():
