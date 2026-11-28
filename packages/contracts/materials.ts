@@ -11,12 +11,26 @@ export const blockBody = z.discriminatedUnion("kind", [
     style: z.enum(["paragraph", "heading", "quote"]),
   }),
   z.strictObject({ kind: z.literal("diagram"), text }),
+  z.strictObject({ kind: z.literal("video"), text }),
   z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
   z.strictObject({ kind: z.literal("file"), text, assetId: id }),
   z.strictObject({ kind: z.literal("image"), text, assetId: id }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
 export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("video_start"),
+    materialId: id,
+    blockId: id,
+    filename: text.max(255),
+    bytes: z.int().positive(),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+  z.strictObject({
+    action: z.literal("video_status"),
+    materialId: id,
+    blockId: id,
+  }),
   z.strictObject({ action: z.literal("create"), title: text.max(200) }),
   z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),
   z.strictObject({ action: z.literal("read"), materialId: id }),

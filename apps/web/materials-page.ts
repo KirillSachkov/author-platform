@@ -1,3 +1,4 @@
+import { videoForm } from "./video-form.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -35,7 +36,7 @@ export function isMaterialRoute(req: IncomingMessage) {
   );
 }
 function page(title: string, body: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}[hidden]{display:none!important}body{font:17px/1.5 system-ui;color:#263331;background:#fafaf7;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}article,form,section{margin:1.25rem 0}article{border-top:1px solid #bbc7be;padding-top:1rem}label{display:block;margin:.65rem 0}input,textarea,select,button{font:inherit;max-width:100%;padding:.5rem}textarea,input[type=text]{width:100%}img{max-width:100%;height:auto}pre{white-space:pre-wrap}button{cursor:pointer}a{color:#145f51}</style><main><nav><a href="/author">Раздел автора</a> · <a href="${home}">Материалы</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/materials.js"></script></html>`;
+  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}[hidden]{display:none!important}body{font:17px/1.5 system-ui;color:#263331;background:#fafaf7;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}article,form,section{margin:1.25rem 0}article{border-top:1px solid #bbc7be;padding-top:1rem}label{display:block;margin:.65rem 0}input,textarea,select,button{font:inherit;max-width:100%;padding:.5rem}textarea,input[type=text]{width:100%}img{max-width:100%;height:auto}pre{white-space:pre-wrap}button{cursor:pointer}a{color:#145f51}</style><main><nav><a href="/author">Раздел автора</a> · <a href="${home}">Материалы</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/materials.js"></script><script type="module" src="/video-client.js"></script></html>`;
 }
 function view(body: BlockBody, material: string) {
   const text = h(body.text);
@@ -46,6 +47,8 @@ function view(body: BlockBody, material: string) {
         : body.style === "quote"
           ? `<blockquote>${text}</blockquote>`
           : `<p style="white-space:pre-line">${text}</p>`;
+    case "video":
+      return `<h3>${text}</h3>`;
     case "diagram":
       return `<pre>${text}</pre>`;
     case "file":
@@ -60,6 +63,7 @@ function view(body: BlockBody, material: string) {
 }
 const kinds = {
   text: "Текст",
+  video: "Видеозапись",
   diagram: "Текстовая диаграмма",
   file: "Файл для скачивания",
   image: "Изображение или графика",
@@ -144,7 +148,7 @@ export async function serveMaterials(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   );
   if (!reply.ok) {
     const title =
@@ -193,7 +197,7 @@ export async function serveMaterials(
   res.end(
     page(
       row.title,
-      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b) => `<article id="${b.id}">${view(b.body, id)}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
+      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}`,
     ),
   );
 }

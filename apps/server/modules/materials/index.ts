@@ -1,3 +1,5 @@
+export { videoWebhook } from "./video.js";
+import { videoCommand } from "./video.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -62,6 +64,8 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     });
     return Response.json({ matches });
   }
+  if (command.action === "video_start" || command.action === "video_status")
+    return videoCommand(command);
   const { materialId } = command;
   if (command.action === "read") {
     const row = await getDraft(materialId);

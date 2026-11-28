@@ -1,3 +1,5 @@
+import { webhookPath } from "../../packages/contracts/video.js";
+import { request as httpRequest } from "node:http";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
@@ -22,6 +24,8 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/video-client.js": "./video-client.js",
+    "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
@@ -33,6 +37,26 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (req.url === webhookPath && req.method === "POST") {
+    const upstream = httpRequest(
+      new URL(webhookPath, process.env.API_URL),
+      {
+        method: "POST",
+        headers: {
+          authorization: req.headers.authorization ?? "",
+          "content-type": "application/json",
+        },
+      },
+      (reply) => {
+        res.writeHead(reply.statusCode ?? 503, { "cache-control": "no-store" });
+        reply.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.writeHead(503).end());
+    req.on("error", () => upstream.destroy());
+    req.pipe(upstream);
+    return;
+  }
   if (isMaterialRoute(req)) {
     serveMaterials(req, res).catch(() =>
       res

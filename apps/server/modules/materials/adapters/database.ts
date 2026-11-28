@@ -4,7 +4,7 @@ import {
   type Draft,
 } from "../../../../../packages/contracts/materials.js";
 
-const database = new Pool({
+export const database = new Pool({
   connectionTimeoutMillis: 3000,
   allowExitOnIdle: true,
 });

@@ -36,6 +36,7 @@ async function save(form: HTMLFormElement) {
     text = field("text");
   let body: Extract<MaterialCommand, { action: "edit" }>["body"];
   switch (kind) {
+    case "video":
     case "diagram":
       body = { kind, text };
       break;
