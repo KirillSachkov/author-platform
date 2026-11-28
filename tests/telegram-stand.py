@@ -161,6 +161,14 @@ session = cookie(next(r[1] for r in results if r[0]==200))
 assert not next(r[1] for r in results if r[0]==409).get("Set-Cookie")
 assert expect(200,"account",session=session)[1]["accountId"] == identity["accountId"]
 expect(403,"author",session=session)
+operator = ["docker","exec","-i",status["project"]+"-api-1","node","dist/apps/server/author.js"]
+assert sql("SELECT count(*) FROM identity.author;") == "0", "A disposable stand without an author is required"
+output(*operator,"grant",data=email+"\n")
+try:
+    assert expect(200,"author",session=session)[1]["accountId"] == identity["accountId"]
+finally:
+    output(*operator,"revoke",data=email+"\n")
+expect(403,"author",session=session)
 expired, token = begin("login", email=email)
 start(user,token)
 sql("UPDATE identity.telegram_attempt SET expires=now() WHERE id=:'id';",id=expired["attemptId"])
@@ -171,5 +179,5 @@ assert sql("SELECT count(*) FROM identity.telegram_link WHERE account_id=:'id' A
 assert sql('SELECT count(*) FROM identity.session WHERE "userId"=:\'id\';', id=identity["accountId"]) == "2"
 print(json.dumps({"revision":revision,"provider":"controlled","database":"PostgreSQL",
     "freeFile":"sendDocument","rollback":"approved_without_session","provider403":"rejected","originalAccount":True,"concurrentComplete":[200,409],"persistedSessions":2,
-    "duplicateAfterRestart":"ignored","guestAuthor":401,"buyerAuthor":403,"occupied":"conflict",
+    "duplicateAfterRestart":"ignored","guestAuthor":401,"buyerAuthor":403,"grantedAuthor":200,"revokedAuthor":403,"occupied":"conflict",
     "forwarded":"pending","cancelled":"cancelled","expired":"expired"}))
