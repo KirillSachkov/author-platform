@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check
-      - run: npm run build && node --test dist/tests/identity-http.test.js tests/web-auth.test.mjs
+      - run: npm run build && node --test dist/tests/identity-http.test.js dist/tests/web-auth.test.js
       - run: python3 tests/stand-recovery.py
       - run: ./stand up
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
