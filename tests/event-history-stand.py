@@ -191,10 +191,10 @@ console.log(await response.text());
                              json.dumps({"event": event, "updateId": update_id})))["handled"]
 
 
-def verify_admission_after_refund(owner, offer, invite_path):
+def verify_admission_after_refund(owner, offer, invite_path, *, during_observation=False):
     """Refund the only purchase while the join worker is waiting to observe this recipient."""
     _, buyer = account()
-    person = user + 4
+    person = user + (5 if during_observation else 4)
     proof, token = begin("link", buyer)
     start(person, token)
     decide(person, proof)
@@ -215,30 +215,43 @@ def verify_admission_after_refund(owner, offer, invite_path):
         return [action for action, chat, recipient in state["events"]
                 if (chat, recipient) == (CHAT, str(person))]
 
-    key = json.dumps(["controlled", str(person), TARGET], separators=(",", ":"))
-    with subprocess.Popen(
-        ["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-         "-U", "platform", "-v", f"key={key}"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-    ) as holder:
+    def refund():
+        decision = expect(200, "support", {
+            "action": "refund", "connection": sale["connection"], "external_id": sale["reference"],
+        }, owner)[1]
+        assert decision["status"] == "confirmed"
+        assert order_row(buyer, order)["state"] == "refunded"
+
+    if during_observation:
+        hold = "/tmp/community-observe-hold-" + str(person)
+        output("docker","exec",bot,"touch",hold)
         try:
-            holder.stdin.write("SELECT pg_backend_pid() FROM pg_advisory_lock(hashtextextended(:'key',3902));\n")
-            holder.stdin.flush()
-            pid = int(holder.stdout.readline().strip())
-            assert join(url, person, next(updates))
-            wait(lambda: sql(
-                """SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event='advisory'
-                   AND :'holder'::int = ANY(pg_blocking_pids(pid)))""", holder=pid,
-            ) == "t")
-            assert not moderation()
-            decision = expect(200, "support", {
-                "action": "refund", "connection": sale["connection"], "external_id": sale["reference"],
-            }, owner)[1]
-            assert decision["status"] == "confirmed"
-            assert order_row(buyer, order)["state"] == "refunded"
+            assert join(url,person,next(updates))
+            wait(lambda: subprocess.run(["docker","exec",bot,"test","-e",hold+".started"]).returncode == 0)
+            refund()
         finally:
-            holder.stdin.close()
-            holder.wait(timeout=5)
+            output("docker","exec",bot,"rm","-f",hold)
+    else:
+        key = json.dumps(["controlled", str(person), TARGET], separators=(",", ":"))
+        with subprocess.Popen(
+            ["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+             "-U", "platform", "-v", f"key={key}"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as holder:
+            try:
+                holder.stdin.write("SELECT pg_backend_pid() FROM pg_advisory_lock(hashtextextended(:'key',3902));\n")
+                holder.stdin.flush()
+                pid = int(holder.stdout.readline().strip())
+                assert join(url, person, next(updates))
+                wait(lambda: sql(
+                    """SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event='advisory'
+                       AND :'holder'::int = ANY(pg_blocking_pids(pid)))""", holder=pid,
+                ) == "t")
+                assert not moderation()
+                refund()
+            finally:
+                holder.stdin.close()
+                holder.wait(timeout=5)
 
     assert wait(moderation) == ["declineChatJoinRequest"]
     return True
@@ -736,6 +749,7 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     delayed = verify_delayed_entry(owner, other, other_id, offer, token)
     direct_lesson = verify_direct_lesson_targets(owner, other, other_id, course, lesson, token)
     admission_rechecked = verify_admission_after_refund(owner, offer, invite_path)
+    assert verify_admission_after_refund(owner, offer, invite_path, during_observation=True)
     return {"result": "PASS", "revision": revision, "provider": "controlled",
             "eventCount": len(events), "cursor": tail, "purchases": len(purchases),
             "refunds": 1, "grossKopecks": charged, "netKopecks": charged - refunded,

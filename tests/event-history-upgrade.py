@@ -22,8 +22,12 @@ try:
     # Only durable synthetic rows created through the buyer, bot and bank entry points.
     for table in ("commerce_orders", "commerce_attempts", "commerce_payments", "commerce_purchases",
                   "commerce_refunds", 'identity."user"', "identity.telegram_link", "learning_course_visits"):
-        dump = subprocess.check_output([*docker, "pg_dump", "-U", "platform", "-d", "platform", "--data-only", "-t", table], text=True)
-        query(scratch, dump)
+        # Copy only columns present in the historical schema being replayed.
+        columns = query(scratch, f"""SELECT string_agg(quote_ident(attname),',' ORDER BY attnum)
+            FROM pg_attribute WHERE attrelid='{table}'::regclass AND attnum>0 AND NOT attisdropped""")
+        rows = subprocess.check_output([*docker,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","platform",
+            "-d","platform","-c",f"COPY {table} ({columns}) TO STDOUT"],text=True)
+        query(scratch, f"COPY {table} ({columns}) FROM STDIN;\n" + rows + "\\.\n")
     apply("activity", ["001-journal.sql"])
     apply("commerce", ["039-events.sql", "040-refund-event.sql"])
     apply("identity", ["039-link-events.sql"])

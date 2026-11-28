@@ -63,6 +63,7 @@ data["failApproval"]=False
 save(data)
 sql("UPDATE community_join_requests SET retry_after=now() WHERE update_id=:'u'",u=uid)
 wait(lambda:rows()==["member","member"])
+assert sql("SELECT finished FROM community_join_requests WHERE update_id=:'u'",u=uid)=="t"
 data=read()
 assert data["events"].count(["approveChatJoinRequest",group,str(user)])==1
 data["members"][group+":"+str(user)]="left"

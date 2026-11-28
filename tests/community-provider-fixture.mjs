@@ -11,6 +11,8 @@ serveTelegramOperations(async (method,body)=>{
   if(state.offline)throw new Error("Unavailable");
   if(method==="getChatMember"){
     if(person==="100")return {status:"administrator",can_invite_users:!state.noAdmin};
+    const hold="/tmp/community-observe-hold-"+person;
+    if(existsSync(hold)){writeFileSync(hold+".started","started");while(existsSync(hold))await delay(30);}
     return {status:state.members[chat+":"+person]??"left"};
   }
   if(method==="createChatInviteLink"){

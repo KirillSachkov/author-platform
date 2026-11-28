@@ -32,6 +32,14 @@ export async function observeMembership<T extends { state: string }>(
         [account, target, bot, person, result.state === "member"],
       );
     }
+    if (result.state === "member") {
+      await client.query(
+        `UPDATE community_join_requests r SET finished=true FROM community_invitations i
+         WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
+           AND i.account_id=$3 AND i.target=$4 AND NOT r.finished`,
+        [bot, person, account, target],
+      );
+    }
     await client.query("COMMIT");
     return result;
   } catch (error) {
