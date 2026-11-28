@@ -135,6 +135,9 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False):
         env.update(environment)
     if state.get("light"):
         command.extend(["-f", "compose.light.yaml"])
+    if binding := state.get("kinescope"):
+        env["KINESCOPE_PRIVATE_FILE"] = binding["path"]
+        command.extend(["-f", "compose.kinescope.yaml"])
     if binding := state.get("smtp"):
         env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
                    SMTP_FILE_REVISION=binding["version"])
@@ -490,11 +493,12 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     if state and releasing != bool(state.get("release")):
         raise SystemExit("Для смены режима нужен отдельный проект с собственным томом")
     if releasing:
-        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in ("SMTP", "TELEGRAM")):
+        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in ("SMTP", "TELEGRAM", "KINESCOPE")):
             raise SystemExit("Для изолированного выпуска нужны локальные провайдеры")
         if state and subprocess.run(["git", "merge-base", "--is-ancestor", state["revision"], revision],
                                     cwd=ROOT).returncode:
             raise SystemExit("Для восстановления нужна исправляющая ревизия поверх выбранной")
+    kinescope = private_binding("KINESCOPE")
     binding = private_binding("SMTP")
     telegram = private_binding("TELEGRAM")
     if telegram:
@@ -511,7 +515,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
-    if state and state["revision"] == revision and state.get("smtp") == binding and state.get("telegram") == telegram:
+    if state and state["revision"] == revision and state.get("kinescope") == kinescope and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
             return status
@@ -533,7 +537,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
     state.update(transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
-                 release=releasing, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
+                 release=releasing, kinescope=kinescope, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     record_path = STATE / (state["project"] + ".json")
     if new_project:

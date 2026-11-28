@@ -1,3 +1,10 @@
+import { serveCourses } from "./programmes-page.js";
+import {
+  webhookPath,
+  authorizationPath,
+} from "../../packages/contracts/video.js";
+import { request as httpRequest } from "node:http";
+import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { delegationPage } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
@@ -21,8 +28,17 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/programmes.js": "./programmes-client.js",
+    "/video-client.js": "./video-client.js",
+    "/video-transfer.js": "./video-transfer.js",
+    "/materials.js": "./materials-client.js",
+    "/learning.js": "./learning-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
+    "/packages/contracts/learning.js": "../../browser/learning.js",
+    "/packages/contracts/command-reply.js": "../../browser/command-reply.js",
+    "/packages/contracts/video-result.js":
+      "../../packages/contracts/video-result.js",
     "/packages/contracts/contact-result.js":
       "../../packages/contracts/contact-result.js",
   }).map(([route, file]) => [
@@ -31,6 +47,43 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
+    serveCourses(req, res).catch(() =>
+      res.writeHead(503).end("Программы временно недоступны"),
+    );
+    return;
+  }
+  if (
+    (req.url === webhookPath || req.url === authorizationPath) &&
+    req.method === "POST"
+  ) {
+    const upstream = httpRequest(
+      new URL(req.url, process.env.API_URL),
+      {
+        method: "POST",
+        headers: {
+          authorization: req.headers.authorization ?? "",
+          "content-type": req.headers["content-type"] ?? "",
+        },
+      },
+      (reply) => {
+        res.writeHead(reply.statusCode ?? 503, { "cache-control": "no-store" });
+        reply.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.writeHead(503).end());
+    req.on("error", () => upstream.destroy());
+    req.pipe(upstream);
+    return;
+  }
+  if (isMaterialRoute(req)) {
+    serveMaterials(req, res).catch(() =>
+      res
+        .writeHead(503, { "Cache-Control": "no-store" })
+        .end("Материалы временно недоступны"),
+    );
+    return;
+  }
   if (
     verificationEnabled &&
     req.method === "GET" &&
@@ -106,7 +159,7 @@ const handleRequest: RequestListener = (req, res) => {
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+<main><nav><a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };

@@ -93,7 +93,9 @@ export function accountPage(authorPage: boolean) {
             <dt>Telegram подключён</dt><dd id="account-telegram-id"></dd>
           </div>
         </dl>
-        ${authorPage ? '<p><a href="/author/clients">Агентские клиенты</a></p>' : ""}
+        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/clients">Агентские клиенты</a></p>' : ""}
+        ${authorPage ? "" : '<nav aria-label="Моё обучение"><a href="/courses/library#courses">Мои курсы</a> · <a href="/courses/library#materials">Мои материалы</a> · <a href="/courses/library#purchases">Покупки</a></nav>'}
+        <p><a href="/courses">Программы курсов</a></p>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
           <button id="change-email" type="button" class="secondary" ${authorPage ? "hidden" : ""}>Сменить почту</button>

@@ -1,0 +1,83 @@
+import type { PositionUpdate } from "../position.js";
+import { Pool } from "pg";
+const db = new Pool({ allowExitOnIdle: true });
+export async function activity(account: string) {
+  return (
+    await db.query<{
+      material: string;
+      completed: boolean;
+      last_block: string | null;
+      last_course: string | null;
+    }>(
+      "SELECT material,completed,last_block,last_course FROM learning_lessons WHERE account_id=$1 ORDER BY updated_at DESC, material",
+      [account],
+    )
+  ).rows;
+}
+export async function completed(account: string, material: string) {
+  return (
+    (
+      await db.query(
+        "SELECT 1 FROM learning_lessons WHERE account_id=$1 AND material=$2 AND completed",
+        [account, material],
+      )
+    ).rowCount === 1
+  );
+}
+export async function mark(account: string, material: string, value: boolean) {
+  await db.query(
+    "INSERT INTO learning_lessons(account_id,material,completed) VALUES($1,$2,$3) ON CONFLICT(account_id,material) DO UPDATE SET completed=EXCLUDED.completed, updated_at=now()",
+    [account, material, value],
+  );
+}
+export async function position(account: string, recording: string) {
+  return (
+    (
+      await db.query<{ seconds: number }>(
+        "SELECT seconds FROM learning_positions WHERE account_id=$1 AND recording=$2",
+        [account, recording],
+      )
+    ).rows[0]?.seconds ?? 0
+  );
+}
+export async function courseVisits(account: string) {
+  return (
+    await db.query<{ course: string; material: string }>(
+      "SELECT course,material FROM learning_course_visits WHERE account_id=$1 ORDER BY visited_at DESC,material",
+      [account],
+    )
+  ).rows;
+}
+export async function visit(
+  account: string,
+  material: string,
+  course: string | null,
+  visitId: string,
+) {
+  await db.query(
+    `WITH current_lesson AS (
+ INSERT INTO learning_lessons(account_id,material,last_course,visit) VALUES($1,$2,$3,$4)
+ ON CONFLICT(account_id,material) DO UPDATE SET last_course=EXCLUDED.last_course, visit=EXCLUDED.visit,updated_at=now())
+ INSERT INTO learning_course_visits(account_id,course,material)
+ SELECT $1,$3,$2 WHERE $3::uuid IS NOT NULL
+ ON CONFLICT(account_id,course,material) DO UPDATE SET visited_at=clock_timestamp()`,
+    [account, material, course, visitId],
+  );
+}
+export async function savePosition({
+  account,
+  material,
+  block,
+  recording,
+  seconds,
+  visitId,
+}: PositionUpdate) {
+  const result = await db.query(
+    `WITH active_visit AS (
+ UPDATE learning_lessons SET last_block=$3 WHERE account_id=$1 AND material=$2 AND visit=$6 RETURNING account_id)
+ INSERT INTO learning_positions(account_id,recording,seconds) SELECT account_id,$4,$5 FROM active_visit
+ ON CONFLICT(account_id,recording) DO UPDATE SET seconds=EXCLUDED.seconds`,
+    [account, material, block, recording, seconds, visitId],
+  );
+  return result.rowCount === 1;
+}

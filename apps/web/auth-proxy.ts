@@ -23,7 +23,6 @@ import {
   telegramStatusResult,
 } from "../../packages/contracts/telegram.js";
 
-const maxBodyBytes = 4096;
 const telegramPrefix = "/api/v1/auth/telegram/";
 
 export function isAccountApiRoute(request: IncomingMessage) {
@@ -93,9 +92,10 @@ function hasSameOrigin(request: IncomingMessage) {
   }
 }
 
-async function readPostBody(
+export async function readPostBody(
   request: IncomingMessage,
   response: ServerResponse,
+  maxBodyBytes = 4096,
 ): Promise<string | undefined> {
   if (!hasSameOrigin(request)) {
     sendError(response, 403, "forbidden");

@@ -60,6 +60,7 @@ services:
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
+    volumes: ["material-objects:/var/lib/material-objects"]
     command: ["node", "dist/apps/server/api.js"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -104,3 +105,4 @@ services:
       api: {condition: service_healthy}
 volumes:
   data:
+  material-objects:

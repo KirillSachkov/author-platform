@@ -27,9 +27,12 @@ jobs:
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
+      - name: Проверить обновление ранее опубликованных видео
+        run: python3 tests/video-privacy-upgrade.py --stand
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
       - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
+      - run: python3 tests/video-stand.py
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - uses: actions/checkout@v4
@@ -42,6 +45,8 @@ jobs:
       - run: python3 tests/previous-telegram-stand.py > .evidence/stand/previous-telegram.json
       - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
+      - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
+      - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}
@@ -50,6 +55,37 @@ jobs:
       - run: ./stand clean
         if: always()
       - run: ./stand heavy -- python3 tests/stand-lifecycle.py
+  learning-video:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        scenario: [playback, progress]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Проверить видео и обучение на выделенном стенде
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          umask 077
+          export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
+          if [ "$SCENARIO" = playback ]; then
+            PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE")
+            export PLAYBACK_TEST_IDS
+            ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
+          else
+            echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
+            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
   release:
     runs-on: ubuntu-latest
     steps:

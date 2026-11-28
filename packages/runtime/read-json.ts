@@ -1,4 +1,7 @@
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(
+  request: Request,
+  limit = 4096,
+): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) return undefined;
   const chunks: Uint8Array[] = [];
@@ -7,7 +10,7 @@ export async function readJson(request: Request): Promise<unknown> {
     const part = await reader.read();
     if (part.done) break;
     bytes += part.value.byteLength;
-    if (bytes > 4096) {
+    if (bytes > limit) {
       await reader.cancel();
       return undefined;
     }

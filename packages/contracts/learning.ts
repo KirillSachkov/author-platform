@@ -1,0 +1,32 @@
+import { z } from "zod";
+import { providerAddress } from "./video-result.js";
+import { courseSummary } from "./programmes.js";
+
+const videoAnchor = z.templateLiteral(["#video-", z.uuid()]).optional();
+const directLesson = z.templateLiteral(["/lessons/", z.uuid(), videoAnchor]);
+const courseLesson = z.templateLiteral(["/courses/", z.uuid(), directLesson]);
+const lessonRoute = z.union([directLesson, courseLesson]);
+export const libraryReply = z.object({
+  courses: z.array(
+    courseSummary.extend({ continueRoute: courseLesson.nullable() }),
+  ),
+  materials: z.array(
+    courseSummary.extend({ route: lessonRoute, completed: z.boolean() }),
+  ),
+  purchases: z.null(),
+});
+export const visitReply = z.strictObject({ visitId: z.uuid() });
+export const playbackReply = z.strictObject({
+  recording: z.uuid(),
+  embed: z.string().refine((value) => {
+    try {
+      return !new URL(providerAddress(value, "embed")).search;
+    } catch {
+      return false;
+    }
+  }),
+  seconds: z.number().nonnegative().max(31536000).default(0),
+  drm: z
+    .strictObject({ auth: z.strictObject({ token: z.string().min(1) }) })
+    .optional(),
+});

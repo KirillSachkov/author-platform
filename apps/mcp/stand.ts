@@ -1,3 +1,9 @@
+import {
+  parseCommandReply,
+  delegatedRequestTimeout,
+} from "../../packages/contracts/command-reply.js";
+import type { ProgrammeCommand } from "../../packages/contracts/programmes.js";
+import type { MaterialCommand } from "../../packages/contracts/materials.js";
 import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { promisify } from "node:util";
@@ -19,7 +25,12 @@ const response = z.discriminatedUnion("status", [
   z.strictObject({ status: z.union([z.literal(401), z.literal(403)]) }),
 ]);
 
-export async function readFromStand(project: string, token: string) {
+async function exchange(
+  project: string,
+  input: string,
+  operation?: "programme" | "material",
+  action?: string,
+) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
   const status = await exec("./stand", ["status", ...mode], { timeout: 15000 });
   const stand = readyStand.parse(JSON.parse(status.stdout));
@@ -45,12 +56,46 @@ export async function readFromStand(project: string, token: string) {
   // An immutable container ID cannot be reassigned when a host port is recycled.
   const request = exec(
     "docker",
-    ["exec", "-i", id, "node", "dist/apps/server/delegated-read.js"],
-    { timeout: 8000, maxBuffer: 8192 },
+    [
+      "exec",
+      "-i",
+      id,
+      "node",
+      "dist/apps/server/delegated-read.js",
+      ...(operation ? [operation] : []),
+    ],
+    {
+      timeout: Math.max(
+        operation === "material" ? 25000 : 8000,
+        delegatedRequestTimeout(action) + 3000,
+      ),
+      maxBuffer: 32 * 1024 * 1024,
+    },
   );
   request.child.stdin?.on("error", () => {
     /* exec reports a stopped container */
   });
-  request.child.stdin?.end(token);
-  return response.parse(JSON.parse((await request).stdout));
+  request.child.stdin?.end(input);
+  return JSON.parse((await request).stdout) as unknown;
+}
+
+export async function readFromStand(project: string, token: string) {
+  return response.parse(await exchange(project, token));
+}
+export async function draftFromStand(
+  project: string,
+  token: string,
+  command: MaterialCommand | ProgrammeCommand,
+  operation: "programme" | "material" = "material",
+) {
+  return parseCommandReply(
+    operation,
+    command,
+    await exchange(
+      project,
+      JSON.stringify({ token, command }),
+      operation,
+      command.action,
+    ),
+  );
 }

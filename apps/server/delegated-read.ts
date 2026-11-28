@@ -1,3 +1,13 @@
+import {
+  parseCommandReply,
+  delegatedRequestTimeout,
+} from "../../packages/contracts/command-reply.js";
+import { programmeCommand } from "../../packages/contracts/programmes.js";
+import { z } from "zod";
+import {
+  materialCommand,
+  materialPath,
+} from "../../packages/contracts/materials.js";
 import { readFileSync } from "node:fs";
 import {
   authorContext,
@@ -5,13 +15,49 @@ import {
 } from "../../packages/contracts/delegation.js";
 
 try {
-  const token = readFileSync(0, "utf8");
-  const reply = await fetch(new URL(contextPath, "http://127.0.0.1:8080"), {
-    headers: { Authorization: "Bearer " + token },
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
-  if (reply.status === 401 || reply.status === 403)
+  const input = readFileSync(0, "utf8");
+  const programme = process.argv[2] === "programme";
+  const message =
+    programme || process.argv[2] === "material"
+      ? z
+          .strictObject({
+            token: z.string(),
+            command: programme ? programmeCommand : materialCommand,
+          })
+          .parse(JSON.parse(input))
+      : undefined;
+  const token = message?.token ?? input;
+  const reply = await fetch(
+    new URL(
+      programme ? "/api/v1/courses" : message ? materialPath : contextPath,
+      "http://127.0.0.1:8080",
+    ),
+    {
+      ...(message
+        ? { method: "POST", body: JSON.stringify(message.command) }
+        : {}),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(
+        delegatedRequestTimeout(message?.command.action),
+      ),
+    },
+  );
+  if (message) {
+    const view: unknown = await reply.json();
+    console.log(
+      JSON.stringify(
+        parseCommandReply(
+          programme ? "programme" : "material",
+          message.command,
+          { status: reply.status, view },
+        ),
+      ),
+    );
+  } else if (reply.status === 401 || reply.status === 403)
     console.log(JSON.stringify({ status: reply.status }));
   else {
     if (!reply.ok) throw new Error();

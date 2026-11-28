@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import test from "node:test";
+import type { Draft } from "../packages/contracts/materials.js";
+
+await test("a published image also referenced as a file displays inline in either order", async () => {
+  const root = await mkdtemp(join(tmpdir(), "material-assets-"));
+  process.env.MATERIAL_OBJECT_ROOT = root;
+  try {
+    const { publicationAsset } =
+      await import("../apps/server/modules/materials/index.js");
+    const material = crypto.randomUUID(),
+      asset = crypto.randomUUID();
+    await mkdir(join(root, material));
+    await writeFile(
+      join(root, material, asset),
+      Buffer.from("89504e470d0a1a0a", "hex"),
+    );
+    const blocks: Draft["blocks"] = (["file", "image"] as const).map(
+      (kind) => ({
+        id: crypto.randomUUID(),
+        version: 1,
+        alternatives: [],
+        body: { kind, text: "Картинка", assetId: asset },
+      }),
+    );
+    for (const order of [blocks, blocks.toReversed()]) {
+      const reply = await publicationAsset(
+        { id: material, title: "Урок", blocks: order },
+        asset,
+      );
+      assert.equal(reply.headers.get("content-disposition"), "inline");
+      assert.equal(reply.headers.get("content-type"), "image/png");
+    }
+    const alternative = await publicationAsset(
+      {
+        id: material,
+        title: "Урок",
+        blocks: [
+          {
+            id: crypto.randomUUID(),
+            version: 2,
+            body: { kind: "text", text: "Урок", style: "paragraph" },
+            alternatives: [{ kind: "image", assetId: asset, text: "Картинка" }],
+          },
+        ],
+      },
+      asset,
+    );
+    assert.equal(alternative.status, 404);
+  } finally {
+    delete process.env.MATERIAL_OBJECT_ROOT;
+    await rm(root, { recursive: true, force: true });
+  }
+});

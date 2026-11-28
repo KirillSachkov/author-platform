@@ -34,25 +34,31 @@ async function context(accountId: string, requiredFingerprint?: string) {
   });
 }
 
+export async function authorizeAuthor(headers: Headers) {
+  const authorization = headers.get("authorization");
+  if (authorization === null) {
+    const decision = await requireAuthor(headers);
+    return decision.ok
+      ? { accountId: decision.account.accountId }
+      : denied(decision.status);
+  }
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
+  if (!token) return denied(401);
+  const fingerprint = createHash("sha256").update(token).digest("hex");
+  const accountId = await delegatedAccount(fingerprint);
+  if (!accountId) return denied(401);
+  if (!(await isAuthor(accountId))) return denied(403);
+  return { accountId, fingerprint };
+}
+
 export async function handleDelegation(request: Request) {
   const path = new URL(request.url).pathname;
   const reading = path === contextPath && request.method === "GET";
-  const authorization = request.headers.get("authorization");
-  if (authorization !== null) {
-    if (!reading) return denied(403);
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
-    if (!token) return denied(401);
-    const fingerprint = createHash("sha256").update(token).digest("hex");
-    const accountId = await delegatedAccount(fingerprint);
-    if (!accountId) return denied(401);
-    if (!(await isAuthor(accountId))) return denied(403);
-    return context(accountId, fingerprint);
-  }
-
-  const decision = await requireAuthor(request.headers);
-  if (!decision.ok) return denied(decision.status);
-  const { accountId } = decision.account;
-  if (reading) return context(accountId);
+  if (request.headers.has("authorization") && !reading) return denied(403);
+  const decision = await authorizeAuthor(request.headers);
+  if (decision instanceof Response) return decision;
+  const { accountId } = decision;
+  if (reading) return context(accountId, decision.fingerprint);
   if (request.method !== "POST" || ![connectPath, revokePath].includes(path))
     return Response.json({ error: "not_found" }, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
@@ -68,4 +74,8 @@ export async function handleDelegation(request: Request) {
       return Response.json({ error: "already_connected" }, { status: 409 });
   }
   return Response.json({ ok: true });
+}
+
+export async function delegationActive(account: string, fingerprint: string) {
+  return (await delegatedAccount(fingerprint)) === account;
 }

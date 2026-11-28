@@ -1,0 +1,283 @@
+import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
+import type {
+  Outline,
+  ProgrammeCommand,
+} from "../../packages/contracts/programmes.js";
+const editor = document.querySelector<HTMLElement>("#editor");
+const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
+const confirmed = root?.cloneNode(true);
+const courseId = editor?.dataset.course ?? "";
+const version = Number(editor?.dataset.version);
+const status = document.querySelector('[role="status"]');
+let busy = false;
+function submit(command: ProgrammeCommand) {
+  send(command).catch(() => {
+    if (status) status.textContent = "Не удалось сохранить.";
+  });
+}
+async function send(command: ProgrammeCommand) {
+  if (busy) return;
+  busy = true;
+  try {
+    const reply = await fetch("/api/v1/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(command),
+    });
+    if (!reply.ok) {
+      const failure: unknown = await reply.json().catch(() => null);
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
+        failure.error === "embed_privacy_unconfirmed"
+      )
+        throw new Error(
+          "Изменение сохранено на платформе. Настройки внешнего плеера ещё не подтверждены. Обнови страницу и повтори сверку с Kinescope.",
+        );
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
+        failure.error === "viewer_session_unverified"
+      )
+        throw new Error(
+          "Закрытый видеоурок нельзя опубликовать. Kinescope не подтверждает сеанс зрителя при выдаче лицензии.",
+        );
+      throw new Error(
+        reply.status === 409
+          ? "Публикация или сохранение отклонены. Обнови страницу, проверь версию, конфликты и готовность видео."
+          : "Не удалось сохранить изменение.",
+      );
+    }
+    const result = parseCommandSuccess(
+      "programme",
+      command.action,
+      await reply.json(),
+    );
+    if (
+      command.action === "addLesson" &&
+      typeof result.materialId === "string"
+    ) {
+      location.assign(
+        "/author/materials/" + encodeURIComponent(result.materialId),
+      );
+      return;
+    }
+    if (command.action === "create" && typeof result.id === "string")
+      location.assign("/courses/" + encodeURIComponent(result.id));
+    else location.reload();
+  } catch (e) {
+    busy = command.action === "save";
+    if (busy && editor) {
+      if (root && confirmed instanceof Element)
+        root.replaceChildren(...Array.from(confirmed.childNodes));
+      editor.inert = true;
+      const reload = document.createElement("a");
+      reload.href = location.href;
+      reload.textContent = "Загрузить сохранённую программу";
+      editor.after(reload);
+    }
+    if (status)
+      status.textContent = e instanceof Error ? e.message : "Ошибка сохранения";
+  }
+}
+function items(list: Element) {
+  return Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-id]"));
+}
+function placement(el: HTMLElement) {
+  return { id: el.dataset.id ?? "", materialId: el.dataset.material ?? "" };
+}
+function entries(): Outline {
+  return root
+    ? items(root).map((el) =>
+        el.dataset.title
+          ? {
+              id: el.dataset.id ?? "",
+              title: el.dataset.title,
+              lessons: items(el.querySelector("[data-list]") ?? el).map(
+                placement,
+              ),
+            }
+          : placement(el),
+      )
+    : [];
+}
+function save(outline = entries()) {
+  submit({ action: "save", courseId, version, entries: outline });
+}
+function form(id: string, apply: (data: FormData) => void) {
+  document
+    .querySelector<HTMLFormElement>("#" + id)
+    ?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!busy && e.currentTarget instanceof HTMLFormElement)
+        apply(new FormData(e.currentTarget));
+    });
+}
+form("create-course", (d) =>
+  submit({ action: "create", title: field(d, "title") }),
+);
+form("add-module", (d) =>
+  save([
+    ...entries(),
+    { id: crypto.randomUUID(), title: field(d, "title"), lessons: [] },
+  ]),
+);
+form("add-lesson", (d) =>
+  save([
+    ...entries(),
+    { id: crypto.randomUUID(), materialId: field(d, "materialId") },
+  ]),
+);
+document
+  .querySelector("#publish-programme")
+  ?.addEventListener("click", () =>
+    submit({ action: "publishProgramme", courseId, version }),
+  );
+document.querySelector("#publish-lessons")?.addEventListener("click", () => {
+  const selected = new Map<string, number>();
+  for (const el of document.querySelectorAll<HTMLElement>(
+    "[data-release]:checked",
+  ))
+    selected.set(
+      el.closest<HTMLElement>("[data-material]")?.dataset.material ?? "",
+      Number(el.dataset.version),
+    );
+  if (selected.size)
+    submit({
+      action: "publishLessons",
+      lessons: Array.from(selected, ([materialId, version]) => ({
+        materialId,
+        version,
+      })),
+    });
+  else if (status) status.textContent = "Выбери уроки для выпуска.";
+});
+root?.addEventListener("click", (e) => {
+  if (busy || !(e.target instanceof HTMLButtonElement)) return;
+  const item = e.target.closest<HTMLElement>("[data-id]");
+  if (!item) return;
+  if (e.target.hasAttribute("data-remove")) item.remove();
+  else if (e.target.hasAttribute("data-up") && item.previousElementSibling)
+    item.previousElementSibling.before(item);
+  else if (e.target.hasAttribute("data-down") && item.nextElementSibling)
+    item.nextElementSibling.after(item);
+  else return;
+  save();
+});
+root?.addEventListener("change", (e) => {
+  if (busy || !(e.target instanceof HTMLSelectElement)) return;
+  const item = e.target.closest<HTMLElement>("[data-material]");
+  const destination = e.target.value;
+  const list = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-list]"),
+  ).find((l) => l.dataset.list === destination);
+  if (list && item) {
+    list.append(item);
+    save();
+  }
+});
+let dragging: HTMLElement | null = null;
+root?.addEventListener("dragstart", (e) => {
+  if (e.target instanceof HTMLElement) {
+    dragging = e.target.closest("[draggable]");
+    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
+  }
+});
+root?.addEventListener("dragend", () => {
+  dragging = null;
+});
+root?.addEventListener("dragover", (e) => e.preventDefault());
+root?.addEventListener("drop", (e) => {
+  e.preventDefault();
+  if (
+    busy ||
+    !dragging ||
+    !(e.target instanceof Element) ||
+    dragging.contains(e.target)
+  )
+    return;
+  const target = e.target.closest<HTMLElement>("[data-id],[data-list]");
+  if (!target) return;
+  if (
+    dragging.dataset.title &&
+    target.parentElement !== root &&
+    target !== root
+  )
+    return;
+  if (target.hasAttribute("data-list")) target.append(dragging);
+  else target.before(dragging);
+  dragging = null;
+  save();
+});
+
+const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
+if (releaseForm)
+  form("release-lesson", (data) =>
+    submit({
+      action: "publishLessons",
+      lessons: [
+        {
+          materialId: releaseForm.dataset.materialId ?? "",
+          version: Number(releaseForm.dataset.version),
+          ...(!data.has("open")
+            ? {}
+            : {
+                visibility: {
+                  open: true,
+                  expectedGeneration: Number(releaseForm.dataset.generation),
+                },
+              }),
+        },
+      ],
+    }),
+  );
+
+const syncForm = document.querySelector<HTMLFormElement>("#sync-video-privacy");
+if (syncForm)
+  form("sync-video-privacy", () =>
+    submit({
+      action: "syncVideoPrivacy",
+      materialId: syncForm.dataset.materialId ?? "",
+    }),
+  );
+
+const closeForm = document.querySelector<HTMLFormElement>("#close-lesson");
+if (closeForm)
+  form("close-lesson", () =>
+    submit({
+      action: "publishLessons",
+      lessons: [
+        {
+          materialId: closeForm.dataset.materialId ?? "",
+          version: Number(closeForm.dataset.version),
+          visibility: {
+            open: false,
+            expectedGeneration: Number(closeForm.dataset.generation),
+          },
+        },
+      ],
+    }),
+  );
+
+function field(data: FormData, name: string) {
+  const value = data.get(name);
+  return typeof value === "string" ? value : "";
+}
+
+document
+  .querySelector<HTMLFormElement>("#new-lesson")
+  ?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!(event.currentTarget instanceof HTMLFormElement)) return;
+    const data = new FormData(event.currentTarget);
+    submit({
+      action: "addLesson",
+      courseId,
+      version,
+      title: field(data, "title"),
+      text: field(data, "text"),
+      publish: event.submitter?.hasAttribute("data-publish") ?? false,
+    });
+  });

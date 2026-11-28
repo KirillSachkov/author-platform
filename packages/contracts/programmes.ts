@@ -1,0 +1,84 @@
+import { z } from "zod";
+
+const id = z.uuid().toLowerCase();
+const title = z.string().trim().min(1).max(200);
+export const placement = z.strictObject({ id, materialId: id });
+export const moduleEntry = z.strictObject({
+  id,
+  title,
+  lessons: z.array(placement).max(500),
+});
+export const outline = z
+  .array(z.union([placement, moduleEntry]))
+  .max(500)
+  .refine((entries) => {
+    const ids = entries.flatMap((e) =>
+      "lessons" in e ? [e.id, ...e.lessons.map((l) => l.id)] : [e.id],
+    );
+    return ids.length <= 500 && new Set(ids).size === ids.length;
+  });
+export type Outline = z.infer<typeof outline>;
+export function placements(entries: Outline) {
+  return entries.flatMap((e) => ("lessons" in e ? e.lessons : [e]));
+}
+export const edition = z.strictObject({
+  materialId: id,
+  version: z.int().positive(),
+  visibility: z
+    .strictObject({
+      open: z.boolean(),
+      expectedGeneration: z.int().nonnegative(),
+    })
+    .optional(),
+});
+export const programmeCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("syncVideoPrivacy"), materialId: id }),
+  z.strictObject({
+    action: z.literal("addLesson"),
+    courseId: id,
+    version: z.int().positive(),
+    title,
+    text: z.string().trim().max(16000),
+    publish: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal("create"), title }),
+  z.strictObject({ action: z.literal("read"), courseId: id }),
+  z.strictObject({
+    action: z.literal("save"),
+    courseId: id,
+    version: z.int().positive(),
+    entries: outline,
+  }),
+  z.strictObject({
+    action: z.literal("publishProgramme"),
+    courseId: id,
+    version: z.int().positive(),
+  }),
+  z.strictObject({
+    action: z.literal("publishLessons"),
+    lessons: z
+      .array(edition)
+      .min(1)
+      .max(500)
+      .refine((a) => new Set(a.map((l) => l.materialId)).size === a.length),
+  }),
+]);
+export type ProgrammeCommand = z.infer<typeof programmeCommand>;
+export const course = z.object({
+  id,
+  title,
+  version: z.int(),
+  entries: outline,
+  published: outline.nullable(),
+});
+export const lessonInfo = z.object({
+  id,
+  title,
+  version: z.int(),
+  released: z.int().nullable(),
+  generation: z.int().nonnegative(),
+  open: z.boolean(),
+  privacyPending: z.boolean().optional(),
+});
+export const courseSummary = z.object({ id, title });

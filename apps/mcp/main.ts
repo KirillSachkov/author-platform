@@ -1,8 +1,10 @@
+import { programmeCommand } from "../../packages/contracts/programmes.js";
+import { materialCommand } from "../../packages/contracts/materials.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand } from "./stand.js";
+import { readFromStand, draftFromStand } from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -28,6 +30,27 @@ async function context() {
   }
 }
 
+async function runCommand(
+  command: z.infer<typeof programmeCommand> | z.infer<typeof materialCommand>,
+  operation: "programme" | "material",
+) {
+  try {
+    const { project, token } = readConnection();
+    const { status, view } = await draftFromStand(
+      project,
+      token,
+      command,
+      operation,
+    );
+    return {
+      isError: status !== 200,
+      content: [{ type: "text" as const, text: JSON.stringify(view) }],
+      structuredContent: view,
+    };
+  } catch {
+    return failure("Проверь подключение и доступность стенда.");
+  }
+}
 try {
   if (process.argv.length === 2) {
     const server = new McpServer({ name: "author-platform", version: "1.0.0" });
@@ -41,6 +64,24 @@ try {
         annotations: { readOnlyHint: true },
       },
       context,
+    );
+    server.registerTool(
+      "material_draft",
+      {
+        description:
+          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+        inputSchema: z.strictObject({ command: materialCommand }),
+      },
+      ({ command }) => runCommand(command, "material"),
+    );
+    server.registerTool(
+      "programme",
+      {
+        description:
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId.",
+        inputSchema: z.strictObject({ command: programmeCommand }),
+      },
+      ({ command }) => runCommand(command, "programme"),
     );
     await server.connect(new StdioServerTransport());
   } else if (

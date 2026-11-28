@@ -13,6 +13,7 @@ COPY --from=build /app/dist ./dist
 COPY docs/design/feature-checks ./docs/design/feature-checks
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
+RUN install -d -m 700 -o node -g node /var/lib/material-objects
 USER node
 FROM application AS telegram
 CMD ["node", "dist/apps/telegram/bot.js"]

@@ -1,0 +1,53 @@
+import {
+  parseCommandReply,
+  parseCommandSuccess,
+} from "../packages/contracts/command-reply.js";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { programmeCommand } from "../packages/contracts/programmes.js";
+
+await test("publishing content preserves visibility unless the author changes a reviewed publication", () => {
+  const lesson = {
+    materialId: "65a339d1-7009-4930-a644-1809b7111e87",
+    version: 3,
+  };
+  const accepts = (intent: object) =>
+    programmeCommand.safeParse({
+      action: "publishLessons",
+      lessons: [{ ...lesson, ...intent }],
+    }).success;
+  assert.equal(accepts({}), true);
+  assert.equal(accepts({ open: true }), false);
+  assert.equal(
+    accepts({ visibility: { open: false, expectedGeneration: 4 } }),
+    true,
+  );
+});
+
+await test("publication replies preserve the protected-viewer refusal and reject invalid successful identifiers", () => {
+  const command = programmeCommand.parse({
+    action: "publishLessons",
+    lessons: [{ materialId: crypto.randomUUID(), version: 1 }],
+  });
+  const denial = { status: 409, view: { error: "viewer_session_unverified" } };
+  assert.deepEqual(parseCommandReply("programme", command, denial), denial);
+  const pending = { status: 503, view: { error: "embed_privacy_unconfirmed" } };
+  assert.deepEqual(parseCommandReply("programme", command, pending), pending);
+  assert.deepEqual(
+    parseCommandReply(
+      "programme",
+      { action: "syncVideoPrivacy", materialId: crypto.randomUUID() },
+      pending,
+    ),
+    pending,
+  );
+  assert.throws(() =>
+    parseCommandSuccess("programme", "addLesson", {
+      materialId: "not-an-id",
+      route: "/lessons/example",
+    }),
+  );
+  assert.throws(() =>
+    parseCommandSuccess("material", "upload", { assetId: "wrong" }),
+  );
+});

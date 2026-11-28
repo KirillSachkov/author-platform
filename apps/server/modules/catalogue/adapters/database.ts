@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { Pool, type PoolClient } from "pg";
+import {
+  course,
+  courseSummary,
+  placements,
+  outline,
+  type ProgrammeCommand,
+} from "../../../../../packages/contracts/programmes.js";
+const db = new Pool({ allowExitOnIdle: true });
+export async function courses(author: boolean) {
+  return (
+    await db.query(
+      "SELECT id,title FROM catalogue_programmes WHERE $1 OR published IS NOT NULL ORDER BY title,id",
+      [author],
+    )
+  ).rows.map((r) => courseSummary.parse(r));
+}
+export async function getCourse(id: string) {
+  const r = await db.query("SELECT * FROM catalogue_programmes WHERE id=$1", [
+    id,
+  ]);
+  return r.rowCount ? course.parse(r.rows[0]) : null;
+}
+export async function createCourse(title: string) {
+  return course.parse(
+    (
+      await db.query(
+        "INSERT INTO catalogue_programmes(title) VALUES($1) RETURNING *",
+        [title],
+      )
+    ).rows[0],
+  );
+}
+export async function changeCourse(
+  c: Extract<ProgrammeCommand, { action: "save" | "publishProgramme" }>,
+) {
+  const r =
+    c.action === "save"
+      ? await db.query(
+          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          [c.courseId, c.version, JSON.stringify(c.entries)],
+        )
+      : await db.query(
+          "UPDATE catalogue_programmes SET published=entries,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          [c.courseId, c.version],
+        );
+  return r.rowCount ? course.parse(r.rows[0]) : null;
+}
+export async function courseUsages(materialId: string) {
+  return (
+    await db.query("SELECT * FROM catalogue_programmes ORDER BY title,id")
+  ).rows
+    .map((r) => course.parse(r))
+    .filter((c) =>
+      placements([...c.entries, ...(c.published ?? [])]).some(
+        (l) => l.materialId === materialId,
+      ),
+    )
+    .map((c) => ({ title: c.title, route: "/courses/" + c.id }));
+}
+
+export async function addLesson(
+  c: Extract<ProgrammeCommand, { action: "addLesson" }>,
+  create: (client: PoolClient) => Promise<string>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      "SELECT * FROM catalogue_programmes WHERE id=$1 AND version=$2 FOR UPDATE",
+      [c.courseId, c.version],
+    );
+    if (!result.rowCount) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const row = course.parse(result.rows[0]);
+    const materialId = await create(client);
+    const entries = outline.safeParse([
+      ...row.entries,
+      { id: randomUUID(), materialId },
+    ]);
+    if (!entries.success) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    await client.query(
+      "UPDATE catalogue_programmes SET entries=$2,version=version+1 WHERE id=$1",
+      [row.id, JSON.stringify(entries.data)],
+    );
+    await client.query("COMMIT");
+    return { materialId, route: "/author/materials/" + materialId };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+export async function publishedCoursesFor(materialId: string) {
+  return (
+    await db.query(
+      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL",
+    )
+  ).rows
+    .map((r) => course.parse(r))
+    .filter((c) =>
+      placements(c.published ?? []).some((p) => p.materialId === materialId),
+    )
+    .map((c) => c.id);
+}
+export async function publishedProgrammes() {
+  return (
+    await db.query(
+      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY title,id",
+    )
+  ).rows.map((r) => course.parse(r));
+}

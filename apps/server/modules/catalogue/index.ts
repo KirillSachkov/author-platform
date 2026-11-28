@@ -1,0 +1,287 @@
+import { library } from "./library.js";
+import {
+  completed,
+  mark,
+  position,
+  savePosition,
+  visit,
+} from "../learning/index.js";
+import { publishedRecordingId } from "../materials/index.js";
+import { z } from "zod";
+import {
+  programmeCommand,
+  placements,
+} from "../../../../packages/contracts/programmes.js";
+import { readJson } from "../../../../packages/runtime/read-json.js";
+import {
+  issuePlayback,
+  authorizePlayback,
+  materialFacts,
+  createCourseLesson,
+  publishedMaterial,
+  publishLessons,
+  syncVideoPrivacy,
+  publicationAsset,
+} from "../materials/index.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import { resolveAccount } from "../identity/index.js";
+import { lessonAccess } from "../access/index.js";
+import {
+  changeCourse,
+  addLesson,
+  publishedCoursesFor,
+  courses,
+  createCourse,
+  getCourse,
+} from "./adapters/database.js";
+import { courseUsages as findUsages } from "./adapters/database.js";
+export function courseUsages(materialId: string) {
+  return findUsages(materialId);
+}
+const error = (status: number, error: string) =>
+  Response.json({ error }, { status });
+export async function handleCourses(req: Request) {
+  const path = new URL(req.url).pathname;
+  const parts = path
+    .split("/")
+    .slice(4)
+    .map((part) => part.toLowerCase());
+  if (req.method === "GET" && path === "/api/v1/courses/library") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await library(account))
+      : error(401, "sign_in_required");
+  }
+  if (req.method === "POST" && parts.at(-1) === "progress")
+    return handleProgress(req, parts, path.startsWith("/api/v1/lessons/"));
+  if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
+    const [mid, assets, key] = parts;
+    if (
+      req.method !== "GET" ||
+      !mid ||
+      !z.uuid().safeParse(mid).success ||
+      !(
+        parts.length === 1 ||
+        (parts.length === 3 &&
+          (assets === "assets" || assets === "playback") &&
+          z.uuid().safeParse(key).success)
+      )
+    )
+      return error(404, "not_found");
+    return readLesson(mid, key, assets, req.headers, null);
+  }
+  if (req.method === "POST" && parts.length === 0) {
+    const auth = await authorizeAuthor(req.headers);
+    if (auth instanceof Response) return auth;
+    if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+      return error(415, "json_required");
+    const parsed = programmeCommand.safeParse(await readJson(req, 160000));
+    if (!parsed.success) return error(400, "invalid_command");
+    const c = parsed.data;
+    switch (c.action) {
+      case "list":
+        return Response.json({ courses: await courses(true) });
+      case "addLesson": {
+        const lesson = await addLesson(c, (client) =>
+          createCourseLesson(client, c.title, c.text, c.publish),
+        );
+        return lesson
+          ? Response.json(lesson)
+          : error(409, "programme_conflict");
+      }
+      case "create":
+        return Response.json(await createCourse(c.title));
+      case "read": {
+        const row = await getCourse(c.courseId);
+        return row
+          ? Response.json({ course: row, materials: await materialFacts() })
+          : error(404, "not_found");
+      }
+      case "syncVideoPrivacy":
+        return (await syncVideoPrivacy([c.materialId]))
+          ? Response.json({ ok: true })
+          : error(503, "embed_privacy_unconfirmed");
+      case "publishLessons": {
+        const outcome = await publishLessons(c.lessons);
+        return outcome === true
+          ? Response.json({ ok: true })
+          : error(
+              outcome === "embed_privacy_unconfirmed" ? 503 : 409,
+              outcome || "edition_conflict",
+            );
+      }
+      case "save": {
+        const ids = [
+          ...new Set(placements(c.entries).map((p) => p.materialId)),
+        ];
+        if ((await materialFacts(ids)).length !== ids.length)
+          return error(400, "unknown_material");
+      }
+    }
+    const row = await changeCourse(c);
+    return row ? Response.json(row) : error(409, "programme_conflict");
+  }
+  if (req.method !== "GET") return error(405, "method");
+  const account = await resolveAccount(req.headers);
+  const author = account?.role === "author";
+  if (!parts.length)
+    return Response.json({ author, courses: await courses(author) });
+  const [id, lessons, mid, assets, key] = parts;
+  if (!id || !z.uuid().safeParse(id).success) return error(404, "not_found");
+  const row = await getCourse(id);
+  if (!row || !row.published) return error(404, "not_found");
+  const refs = placements(row.published);
+  if (parts.length === 1) {
+    const facts = (await materialFacts(refs.map((p) => p.materialId)))
+      .filter((m) => m.released !== null)
+      .map(({ id, title, open }) => ({ id, title, open }));
+    const released = new Set(facts.map((m) => m.id));
+    const entries = row.published.flatMap((e): typeof row.entries =>
+      "lessons" in e
+        ? [
+            {
+              ...e,
+              lessons: e.lessons.filter((p) => released.has(p.materialId)),
+            },
+          ]
+        : released.has(e.materialId)
+          ? [e]
+          : [],
+    );
+    return Response.json({
+      id,
+      title: row.title,
+      entries,
+      materials: facts,
+      author,
+    });
+  }
+  if (
+    !mid ||
+    lessons !== "lessons" ||
+    !refs.some((p) => p.materialId === mid) ||
+    !(
+      parts.length === 3 ||
+      (parts.length === 5 &&
+        (assets === "assets" || assets === "playback") &&
+        z.uuid().safeParse(key).success)
+    )
+  )
+    return error(404, "not_found");
+  return readLesson(mid, key, assets, req.headers, id);
+}
+
+async function handleProgress(
+  req: Request,
+  parts: string[],
+  standalone: boolean,
+) {
+  const mid = standalone ? parts[0] : parts[2];
+  const course = standalone ? null : parts[0];
+  if (
+    !(standalone
+      ? parts.length === 2
+      : parts.length === 4 &&
+        parts[1] === "lessons" &&
+        z.uuid().safeParse(course).success) ||
+    !mid ||
+    !z.uuid().safeParse(mid).success
+  )
+    return error(404, "not_found");
+  const account = await resolveAccount(req.headers);
+  if (!account) return error(401, "sign_in_required");
+  const edition = await editionAccess(mid, course ?? null, account);
+  if (!edition) return error(404, "not_found");
+  if (!edition.allowed) return error(403, "course_required");
+  const input = z
+    .union([
+      z.strictObject({ visit: z.literal(true) }),
+      z.strictObject({ completed: z.boolean() }),
+      z.strictObject({
+        block: z.uuid(),
+        recording: z.uuid(),
+        visitId: z.uuid(),
+        seconds: z.number().nonnegative().max(31536000),
+      }),
+    ])
+    .safeParse(await readJson(req, 4096));
+  if (!input.success) return error(400, "invalid_progress");
+  if ("visit" in input.data)
+    return Response.json(
+      { visitId: await visit(account.accountId, mid, course ?? null) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  if ("completed" in input.data)
+    await mark(account.accountId, mid, input.data.completed);
+  else {
+    const { block, recording } = input.data;
+    if (
+      (await publishedRecordingId(mid, block, edition.info.generation)) !==
+      recording
+    )
+      return error(409, "recording_changed");
+    if (
+      !(await savePosition({
+        account: account.accountId,
+        material: mid,
+        ...input.data,
+      }))
+    )
+      return error(409, "visit_changed");
+  }
+  return Response.json({ ok: true });
+}
+async function editionAccess(
+  mid: string,
+  course: string | null,
+  account: { accountId: string; role: "author" | "buyer" } | null,
+) {
+  const info = (await materialFacts([mid]))[0];
+  if (!info?.released) return null;
+  const courses = await publishedCoursesFor(mid);
+  if (course && !courses.includes(course)) return null;
+  const allowed = (await lessonAccess(account)).allows(
+    "published",
+    info.open,
+    course ? [course] : courses,
+  );
+  return { info, allowed };
+}
+async function readLesson(
+  mid: string,
+  key: string | undefined,
+  resource: string | undefined,
+  headers: Headers,
+  course: string | null,
+) {
+  const account = await resolveAccount(headers);
+  const edition = await editionAccess(mid, course, account);
+  if (!edition) return error(404, "not_found");
+  if (!edition.allowed) return error(account ? 403 : 401, "course_required");
+  if (key && resource === "playback") {
+    if (!edition.info.open) return error(409, "viewer_session_unverified");
+    const playback = await issuePlayback(mid, key, edition.info.generation);
+    if (!account || !playback.ok) return playback;
+    const data = z
+      .object({
+        embed: z.url(),
+        recording: z.uuid(),
+        drm: z.object({ auth: z.object({ token: z.string() }) }).optional(),
+      })
+      .parse(await playback.json());
+    return Response.json(
+      { ...data, seconds: await position(account.accountId, data.recording) },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+  const material = await publishedMaterial(mid, edition.info.generation);
+  if (!material) return error(409, "edition_changed");
+  return key
+    ? publicationAsset(material, key)
+    : Response.json({
+        material,
+        author: account?.role === "author",
+        completed: account ? await completed(account.accountId, mid) : null,
+      });
+}
+export { authorizePlayback as providerAuthorization };

@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+export const materialPath = "/api/v1/materials";
+export const materialLimit = 3 * 1024 * 1024;
+const id = z.uuid();
+const text = z.string().trim().min(1).max(16000);
+export const blockBody = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("text"),
+    text,
+    style: z.enum(["paragraph", "heading", "quote"]),
+  }),
+  z.strictObject({
+    kind: z.literal("diagram"),
+    text: z.string().max(16000).regex(/\S/u),
+  }),
+  z.strictObject({ kind: z.literal("video"), text }),
+  z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
+  z.strictObject({ kind: z.literal("file"), text, assetId: id }),
+  z.strictObject({ kind: z.literal("image"), text, assetId: id }),
+  z.strictObject({ kind: z.literal("reference"), text, target: id }),
+]);
+const fileCommand = {
+  materialId: id,
+  blockId: id,
+  filename: text.max(255),
+  bytes: z.int().positive(),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+};
+export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("video_start"), ...fileCommand }),
+  z.strictObject({
+    action: z.literal("video_replace"),
+    previous: id,
+    ...fileCommand,
+  }),
+  z.strictObject({
+    action: z.literal("video_resolve"),
+    materialId: id,
+    blockId: id,
+    version: z.int().positive(),
+    recordingId: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_detach"),
+    version: z.int().positive(),
+    materialId: id,
+    blockId: id,
+    previous: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_delete"),
+    materialId: id,
+    recordingId: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_preview"),
+    materialId: id,
+    blockId: id,
+  }),
+  z.strictObject({
+    action: z.literal("video_status"),
+    materialId: id,
+    blockId: id,
+  }),
+  z.strictObject({ action: z.literal("create"), title: text.max(200) }),
+  z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),
+  z.strictObject({ action: z.literal("read"), materialId: id }),
+  z.strictObject({
+    action: z.literal("append"),
+    materialId: id,
+    body: blockBody,
+  }),
+  z.strictObject({
+    action: z.literal("move"),
+    materialId: id,
+    blockId: id,
+    beforeBlockId: id
+      .nullable()
+      .describe(
+        "ID блока, перед которым поставить блок, или null для конца урока",
+      ),
+  }),
+  z.strictObject({
+    action: z.literal("edit"),
+    materialId: id,
+    blockId: id,
+    version: z.int().positive(),
+    body: blockBody,
+  }),
+  z.strictObject({
+    action: z.literal("upload"),
+    materialId: id,
+    mime: z.enum([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "application/octet-stream",
+    ]),
+    data: z.base64().min(4).max(2800000),
+  }),
+]);
+export const block = z.strictObject({
+  id,
+  version: z.int().positive(),
+  body: blockBody,
+  alternatives: z.array(blockBody),
+});
+export const draft = z.strictObject({
+  id,
+  title: text,
+  blocks: z.array(block),
+});
+export type Draft = z.infer<typeof draft>;
+export type MaterialCommand = z.infer<typeof materialCommand>;
+export type BlockBody = z.infer<typeof blockBody>;
+export interface Usage {
+  title: string;
+  route: string;
+}
