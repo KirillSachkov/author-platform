@@ -1,3 +1,4 @@
+import { courseNavigation } from "./course-navigation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -23,6 +24,11 @@ const price = (value: number) =>
   );
 function layout(title: string, body: string) {
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.55 system-ui;background:#faf8f3;color:#21352b;margin:0}main{max-width:44rem;padding:1.2rem;margin:auto}h1{font:2.6rem Georgia,serif}article{padding:1rem 0;border-top:1px solid #b9c4bb;overflow-wrap:anywhere}a{color:#19543e}button,select{font:inherit;padding:.55rem;max-width:100%;margin:.3rem .4rem .3rem 0}button{background:#215640;color:white;border:0;border-radius:.25rem}li{margin:.25rem 0}</style><main><nav><a href="/offers">Предложения</a> · <a href="/orders">Мои покупки</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></html>`;
+}
+function checkoutNavigation(items: z.infer<typeof offer>[]) {
+  if (items.length !== 1) return "";
+  const course = items[0]?.parts.find((part) => part.kind === "course");
+  return course ? courseNavigation(course.id) : "";
 }
 function summary(o: z.infer<typeof offer>) {
   const club = o.parts.find((p) => p.kind === "club");
@@ -190,7 +196,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     res.end(
       layout(
         "Мои покупки",
-        rows
+        (rows
           .map(
             (o) =>
               `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
@@ -214,7 +220,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                         : `<form data-order="${o.id}">${choice(o)}</form>`
               }</article>`,
           )
-          .join("") || "Покупок пока нет.",
+          .join("") || "Покупок пока нет.") +
+          (id ? checkoutNavigation(rows) : ""),
       ),
     );
     return;
@@ -233,13 +240,14 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   res.end(
     layout(
       "Предложения",
-      items
+      (items
         .map((o) =>
           o.openCourse
             ? `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
             : `<article>${summary(o)}<form data-offer="${o.id}">${choice(o)}</form></article>`,
         )
-        .join("") || "Доступных предложений пока нет.",
+        .join("") || "Доступных предложений пока нет.") +
+        (singleOffer ? checkoutNavigation(items) : ""),
     ),
   );
 }

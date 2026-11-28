@@ -107,7 +107,7 @@ await test("verification displays legacy records, current results, and separate 
   const initial = await read();
   assert.match(card(initial, 25), new RegExp(historicalRevision));
   assert.match(card(initial, 25), /Нужна повторная проверка/);
-  assert.match(card(initial, 22), /data-status="planned"/);
+  assert.match(card(initial, 22), /data-status="available"/);
   assert.doesNotMatch(card(initial, 25), /data-status="passed"/);
   assert.match(card(initial, 25), /Личная приёмка ожидается/);
 

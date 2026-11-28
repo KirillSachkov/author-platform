@@ -24,3 +24,30 @@ await test("a lesson in a course links back to its published programme", async (
   assert.ok(dock);
   assert.ok(dock.includes('href="/courses/' + course + '?published=1"'));
 });
+
+await test("the buyer can return to the offered course from checkout", async (t) => {
+  const course = "00000000-0000-4000-8000-000000000045";
+  const offer = "00000000-0000-4000-8000-000000000047";
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      methods: ["test"],
+      offers: [
+        {
+          id: offer,
+          title: "Практикум",
+          amount: 36000,
+          currency: "RUB",
+          methods: ["test"],
+          parts: [{ kind: "course", title: "Свет", id: course, days: null }],
+        },
+      ],
+    }),
+  );
+  t.after(web.close);
+  const response = await fetch(web.url + "/offers/" + offer);
+  assert.equal(response.status, 200);
+  assert.match(
+    await response.text(),
+    new RegExp('href="/courses/' + course + '\\?published=1"'),
+  );
+});

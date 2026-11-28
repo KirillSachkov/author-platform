@@ -182,7 +182,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         res,
         "/author/materials/" + material.id,
         url.pathname.startsWith("/courses/")
-          ? courseNavigation(id!, material.id)
+          ? courseNavigation(id, material.id)
           : "",
       );
     }
@@ -204,7 +204,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.end(
       page(
         material.title,
-        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}${standalone ? "" : courseNavigation(id!, material.id)}<script type="module" src="/learning.js"></script>`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id + "?published=1"}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}${standalone ? "" : courseNavigation(id, material.id)}<script type="module" src="/learning.js"></script>`,
       ),
     );
     return;
@@ -238,7 +238,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
               : renderLesson(e),
           )
           .join("") || "<p>В программе пока нет опубликованных уроков.</p>") +
-        courseNavigation(id!, result.materials[0]?.id),
+        courseNavigation(
+          id,
+          entries
+            .flatMap((entry) => ("lessons" in entry ? entry.lessons : [entry]))
+            .find((entry) =>
+              result.materials.some((m) => m.id === entry.materialId),
+            )?.materialId,
+        ),
     ),
   );
 }
