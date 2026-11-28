@@ -139,8 +139,6 @@ try:
     assert rows() == ["outside", "outside"]
     group_invite = invite()
     channel_path = path + "/" + targets[0]["id"]
-    def join_channel(link, update_id):
-        return submit(link, user, update_id, chat=channel)
 
     full_refund(both)
     assert rows() == ["outside"]
@@ -148,7 +146,7 @@ try:
     assert submit(group_invite, user, next(updates))
     wait(lambda: ["declineChatJoinRequest", group, str(user)] in read()["events"])
     channel_invite = expect(200, channel_path, {}, buyer)[1]["url"]
-    assert join_channel(channel_invite, next(updates))
+    assert submit(channel_invite, user, next(updates), chat=channel)
     wait(lambda: ["approveChatJoinRequest", channel, str(user)] in read()["events"])
     expect(200, "courses/"+cid+"/lessons/"+mid, session=buyer)
     full_refund(channel_only)

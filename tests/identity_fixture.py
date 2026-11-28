@@ -39,4 +39,3 @@ def start(sender, token):
 
 def decide(sender, attempt, choice="approve", update_id=None):
     return update(sender, choice + ":" + attempt["attemptId"], True, update_id)
-
