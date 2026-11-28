@@ -56,9 +56,9 @@ def play(web, playback, external, clip, proof):
                     return subprocess.check_output(browser + list(args), text=True).strip()
                 try:
                     command("open", local)
-                    command("eval", "const v=document.querySelector('video');v.muted=true;v.currentTime=0;void v.play();true")
+                    command("eval", "(async()=>{const v=document.querySelector('video');v.muted=true;v.currentTime=0;await v.play();return true})()")
                     command("wait", "--fn", "document.querySelector('video')?.currentTime > 0.4")
-                    frame = json.loads(command("eval", "const v=document.querySelector('video');v.pause();({width:v.videoWidth,height:v.videoHeight,seconds:v.currentTime})"))
+                    frame = json.loads(command("eval", "(()=>{const v=document.querySelector('video');v.pause();return {width:v.videoWidth,height:v.videoHeight,seconds:v.currentTime}})()"))
                     assert frame["width"] == 96 and frame["height"] == 64 and frame["seconds"] > .4
                     Path(proof, "decoded-frame.json").write_text(json.dumps(frame))
                     command("screenshot", str(Path(proof, "restored-player.png")))
