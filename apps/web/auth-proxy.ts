@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { accountView, authSuccess } from "../../packages/contracts/identity.js";
 import {
   telegramBeginResult,
+  telegramLinkResult,
   telegramStatusResult,
 } from "../../packages/contracts/telegram.js";
 
@@ -13,6 +14,7 @@ export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
     case "/api/v1/account":
     case "/api/v1/author":
+    case `${telegramPrefix}link`:
       return request.method === "GET";
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
@@ -33,6 +35,8 @@ function successSchema(request: IncomingMessage) {
       return telegramBeginResult;
     case `${telegramPrefix}status`:
       return telegramStatusResult;
+    case `${telegramPrefix}link`:
+      return telegramLinkResult;
     default:
       return request.method === "GET" ? accountView : authSuccess;
   }

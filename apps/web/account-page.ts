@@ -96,6 +96,8 @@ export function accountPage(authorPage: boolean) {
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
           <button id="telegram-link" type="button" class="secondary" hidden>Подключить Telegram</button>
+          <p id="telegram-link-error" role="status" hidden>Не удалось проверить привязку Telegram.</p>
+          <button id="telegram-link-retry" type="button" class="secondary" hidden>Проверить привязку ещё раз</button>
           <button id="sign-out" type="button" class="secondary">Выйти</button>
         </div>
       </section>

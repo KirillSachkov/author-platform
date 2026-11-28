@@ -2,6 +2,7 @@ import type { AccountView } from "../../packages/contracts/identity.js";
 import type {
   telegramBegin,
   telegramBeginResult,
+  telegramLinkResult,
   telegramProof,
   telegramStatusResult,
 } from "../../packages/contracts/telegram.js";
@@ -9,6 +10,7 @@ import type { z } from "zod";
 
 type TelegramBegin = z.infer<typeof telegramBegin>;
 type TelegramBeginResult = z.infer<typeof telegramBeginResult>;
+type TelegramLink = z.infer<typeof telegramLinkResult>;
 type TelegramStatus = z.infer<typeof telegramStatusResult>;
 type TelegramAttempt = {
   purpose: TelegramBegin["purpose"];
@@ -46,6 +48,7 @@ let deliveryAddress = "";
 let submitting = false;
 let telegramAttempt: TelegramAttempt | undefined;
 let telegramPoll: number | undefined;
+let telegramLinkRequest: AbortController | undefined;
 
 function announce(message = "", error = false) {
   feedback.toggleAttribute("data-error", error);
@@ -67,6 +70,7 @@ function show(screen: keyof typeof screens, focus = true) {
 }
 
 function showEmailForm(focus = true) {
+  resetTelegramLink();
   deliveryAddress = "";
   recipient.textContent = "";
   code.value = "";
@@ -88,7 +92,42 @@ function showDenied(signedOut: boolean, focus: boolean) {
   show("denied", focus);
 }
 
+function resetTelegramLink() {
+  telegramLinkRequest?.abort();
+  telegramLinkRequest = undefined;
+  element("account-telegram").hidden = true;
+  element("account-telegram-id").textContent = "";
+  element("telegram-link").hidden = true;
+  element("telegram-link-error").hidden = true;
+  element("telegram-link-retry").hidden = true;
+}
+
+async function loadTelegramLink() {
+  resetTelegramLink();
+  const request = new AbortController();
+  telegramLinkRequest = request;
+  try {
+    const response = await fetch("/api/v1/auth/telegram/link", {
+      signal: request.signal,
+    });
+    if (response.status !== 200)
+      throw new Error("Telegram linkage unavailable");
+    const { telegramId } = (await response.json()) as TelegramLink;
+    if (request.signal.aborted) return;
+    element("account-telegram").hidden = telegramId === null;
+    element("account-telegram-id").textContent = telegramId ?? "";
+    element("telegram-link").hidden = telegramId !== null;
+  } catch {
+    if (request.signal.aborted) return;
+    element("telegram-link-error").hidden = false;
+    element("telegram-link-retry").hidden = false;
+  } finally {
+    if (telegramLinkRequest === request) telegramLinkRequest = undefined;
+  }
+}
+
 async function loadPage(focus = true) {
+  resetTelegramLink();
   announce();
   show("loading", false);
   try {
@@ -112,14 +151,9 @@ async function loadPage(focus = true) {
     accountEmail.textContent = account.email;
     accountRole.textContent =
       account.role === "author" ? "Автор" : "Покупатель";
-    const telegramId = "telegramId" in account ? account.telegramId : null;
-    element("account-telegram").hidden = typeof telegramId !== "string";
-    element("account-telegram-id").textContent =
-      typeof telegramId === "string" ? telegramId : "";
-    element("telegram-link").hidden =
-      authorPage || typeof telegramId === "string";
     element("author-link").hidden = authorPage || account.role !== "author";
     show("account", focus);
+    if (!authorPage) loadTelegramLink().catch(showConnectionError);
   } catch {
     show("unavailable", focus);
   }
@@ -258,9 +292,6 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        if (!status.telegramId || !/^[1-9]\d*$/.test(status.telegramId)) {
-          throw new Error("Telegram ID unavailable");
-        }
         announce();
         showTelegramApproval(attempt, status.telegramId);
         break;
@@ -309,7 +340,7 @@ async function beginTelegram(body: TelegramBegin) {
       );
       return;
     }
-    const { attemptId, browserSecret, botUrl } =
+    const { attemptId, browserSecret, botUrl, confirmationCode } =
       (await response.json()) as TelegramBeginResult;
     const url = new URL(botUrl);
     const token = url.searchParams.get("start");
@@ -337,7 +368,7 @@ async function beginTelegram(body: TelegramBegin) {
       proof: { attemptId, browserSecret },
       approved: false,
     };
-    element("telegram-attempt").textContent = attemptId.slice(0, 8);
+    element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =
       body.purpose === "link" ? "Подключение Telegram" : "Вход через Telegram";
     telegramComplete.textContent =
@@ -423,6 +454,9 @@ element("email-form").addEventListener("submit", (event) => {
 
 element("telegram-link").addEventListener("click", () => {
   beginTelegram({ purpose: "link" }).catch(showConnectionError);
+});
+element("telegram-link-retry").addEventListener("click", () => {
+  loadTelegramLink().catch(showConnectionError);
 });
 telegramCheck.addEventListener("click", () => {
   checkTelegramStatus().catch(showConnectionError);
