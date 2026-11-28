@@ -56,6 +56,8 @@ def verify(author, buyer):
     assert n == reads == 1 and original["id"] != external and original["endpoint"] and original["state"] == "uploading"
     paused=step(check,state="suspended")[0]["attempt"]
     assert paused["state"]=="uploading" and paused["endpoint"]==original["endpoint"], "suspended upload must remain resumable"
+    mismatch=step(check,state="done",mode="mismatch")[0]
+    assert mismatch["attempt"]["endpoint"] is None and mismatch["warning"]=="recording_mismatch", "mismatched identity must withhold the transfer address"
     again,n,_ = step(start)
     assert n == 0 and again["attempt"]["id"] == original["id"] and again["attempt"]["state"] == "processing"
     step({**start,"fingerprint":"b"*64},code=409)
@@ -82,6 +84,9 @@ def verify(author, buyer):
     rejected,n,_ = step({**start,"blockId":third},mode="rejected")
     assert n == 1 and rejected["attempt"]["state"] == "rejected"
     assert step({**start,"blockId":third})[1] == 0
+    external=str(uuid4())
+    failed,n,_=step({**start,"blockId":block()},state="error")
+    assert n==1 and failed["attempt"]["state"]=="failed" and failed["attempt"]["endpoint"] is None
     assert sql("SELECT count(*) FROM materials_video_uploads WHERE material=:'mid' AND state='ready';", mid=mid) == "2"
     evidence("controlled","Две независимые попытки сохранили ID после перезапуска процесса. Раннее и повторное событие, отсутствие события, неоднозначный init и явный отказ проверены. Прямые запросы гостя и покупателя получили 401 и 403.")
 

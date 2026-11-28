@@ -52,6 +52,8 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   }
   function describe(result: Result) {
     const row = result.attempt;
+    if (result.warning === "recording_mismatch")
+      return "Kinescope вернул другую запись или проект. Передача остановлена. Проверь настройки проекта и повтори сверку.";
     if (row?.state === "uploading" && row.transferIssue === "expired")
       return (
         "Срок адреса передачи истёк. Сверь запись " +

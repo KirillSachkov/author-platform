@@ -1,5 +1,4 @@
 services:
   api:
     env_file:
-      - path: ${KINESCOPE_PRIVATE_FILE:?}
-        format: raw
+      - ${KINESCOPE_PRIVATE_FILE:?}

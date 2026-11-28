@@ -100,7 +100,12 @@ export async function videoCommand(
     return Response.json({ error: "different_file" }, { status: 409 });
   try {
     await reconcile(row);
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "recording_mismatch")
+      return Response.json({
+        attempt: { ...view(row), endpoint: null, embed: null },
+        warning: "recording_mismatch",
+      });
     return Response.json({ attempt: view(row), warning: "lookup_unavailable" });
   }
   const latest = await findAttempt(materialId, blockId);
