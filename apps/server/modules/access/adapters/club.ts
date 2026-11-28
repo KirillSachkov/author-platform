@@ -1,7 +1,12 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool, type PoolClient } from "pg";
 const db = new Pool({ allowExitOnIdle: true });
 type Transaction = Pick<PoolClient, "query">;
-export async function lockClub(client: Transaction, account: string) {
+// Share the account lock with membership removal, including when no grant exists yet.
+export async function lockClub(
+  client: { query: TransactionQuery },
+  account: string,
+) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
     account,
   ]);
