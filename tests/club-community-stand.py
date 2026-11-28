@@ -1,0 +1,133 @@
+"""On a fresh controlled stand, check actual Telegram membership after loss of club rights."""
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from cabinet_fixture import sql
+from community_purchase import submit_join, wait
+from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
+from support_bank_fixture import attempt, notify, order_row, setup
+
+club = "00000000-0000-4000-8000-000000000040"
+alias = "00000000-0000-4000-8000-000000000041"
+course_group = "00000000-0000-4000-8000-000000000039"
+chat = "-1003802"
+course_chat = "-1003801"
+person = str(user)
+stranger = str(user + 1)
+state_file = "/tmp/community-provider.json"
+
+
+def save(state):
+    output("docker", "exec", "-i", bot, "sh", "-c", "cat > " + state_file, data=json.dumps(state))
+
+
+def read():
+    return json.loads(output("docker", "exec", bot, "cat", state_file))
+
+
+def member(chat_id, who=person):
+    return read()["members"].get(chat_id + ":" + who)
+
+
+setup()
+save(dict(members={chat + ":" + stranger: "member"}, events=[]))
+fixture = Path(__file__).with_name("community-provider-fixture.mjs").read_text()
+output("docker", "exec", "-i", bot, "sh", "-c", "cat > /tmp/club-community.mjs", data=fixture)
+output("docker", "exec", "-d", "-w", "/app/dist/packages", bot, "sh", "-c",
+       "node --input-type=module < /tmp/club-community.mjs")
+email, owner = account()
+_, buyer = account()
+role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+output(*role, "grant", data=email)
+
+
+def offer(title, parts):
+    return expect(200, "commerce/offers", dict(title=title, amount=41000, parts=parts), owner)[1]["id"]
+
+
+def payment(offer_id, state="paid"):
+    order = str(uuid4())
+    expect(200, "commerce/orders", dict(id=order, offer=offer_id), buyer)
+    record = attempt(buyer, order, 41000, "test")
+    assert notify(record, state=state) == (200, "OK")
+    wait(lambda: order_row(buyer, order)["state"] == ("issued" if state == "paid" else "failed"))
+    return record
+
+
+def admit(target, chat_id):
+    path = "community/target-" + target
+    invitation = expect(200, path + "/" + target, {}, buyer)[1]["url"]
+    assert submit_join(invitation, user, next(updates), chat_id)
+    wait(lambda: member(chat_id) == "member")
+    wait(lambda: expect(200, path, session=buyer)[1]["rows"][0]["state"] == "member")
+
+
+def retained_by_alias():
+    wait(lambda: sql("SELECT 1 FROM community_join_requests WHERE person=:'p' AND managed_target=:'t' AND NOT released",
+                     p=person, t=alias) == "1", timeout=90)
+    assert member(chat) == "member"
+    assert expect(200, "community/target-" + alias, session=buyer)[1]["rows"][0]["state"] == "member"
+
+
+def refund(record):
+    result = expect(200, "support", dict(action="refund", connection="test",
+                    external_id=record["reference"]), owner)[1]
+    assert result["status"] == "confirmed"
+
+
+try:
+    proof, token = begin("link", buyer)
+    start(user, token)
+    decide(user, proof)
+    expect(200, prefix + "complete", proof, buyer)
+    group = lambda target: dict(kind="community", id=target, title="Группа", days=None)
+    payment(offer("Группа курса", [group(course_group)]))
+    admit(course_group, course_chat)
+    tariff = offer("Полгода в клубе", [dict(kind="club", id=club, title="Клуб", months=6, days=None)])
+    first = payment(tariff)
+    admit(club, chat)
+    payment(tariff, state="failed")
+    assert expect(200, "community/club", session=buyer)[1]["rows"][0]["state"] == "member"
+
+    # Expiry with another paid basis retains the chat. Refunding that last basis removes it.
+    independent_offer = offer("Отдельный доступ в клубную группу", [group(alias)])
+    overlapping = payment(independent_offer)
+    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=first["order"])
+    # Wait until the worker has retained the managed admission under the remaining target.
+    retained_by_alias()
+    refund(overlapping)
+    expect(403, "community/club/" + club, {}, buyer)
+    wait(lambda: member(chat) == "left", timeout=90)
+
+    refund(first)  # Close the expired period before the next independent scenario.
+
+    # A failed removal must reconsider purchases confirmed before its retry.
+    final = payment(tariff)
+    admit(club, chat)
+    save({**read(), "failRemoval": True})
+    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=final["order"])
+    wait(lambda: ["removalUnavailable", chat, person] in read()["events"], timeout=90)
+    assert member(chat) == "member"
+    expect(403, "community/club/" + club, {}, buyer)
+    restored = payment(independent_offer)
+    retained_by_alias()
+    save({**read(), "failRemoval": False})
+    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=restored["order"])
+    wait(lambda: member(chat) == "left", timeout=90)
+    refund(final)
+    refunded = payment(tariff)
+    admit(club, chat)
+    save({**read(), "events": [e for e in read()["events"] if e[0] != "removalUnavailable"], "failRemoval": True})
+    refund(refunded)
+    expect(403, "community/club/" + club, {}, buyer)
+    wait(lambda: ["removalUnavailable", chat, person] in read()["events"], timeout=90)
+    save({**read(), "failRemoval": False})
+    wait(lambda: member(chat) == "left", timeout=90)
+    assert member(chat, stranger) == "member" and member(course_chat) == "member"
+    removals = [e for e in read()["events"] if e[0] == "unbanChatMember"]
+    assert removals == [["unbanChatMember", chat, person]] * 3
+finally:
+    output(*role, "revoke", data=email)
+
+print("PASS", revision, "controlled PostgreSQL: decline, overlapping rights, final refund and expiry, retry, unrelated memberships")

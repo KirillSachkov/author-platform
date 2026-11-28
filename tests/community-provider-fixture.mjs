@@ -47,6 +47,9 @@ serveTelegramOperations(async (method,body)=>{
     },100);
     throw new Error("Unknown approval outcome");
   }
+  if(method==="unbanChatMember" && state.failRemoval){
+    state.events.push(["removalUnavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Removal unavailable");
+  }
   if(method==="approveChatJoinRequest")state.members[chat+":"+person]="member";
   else if(method==="unbanChatMember")state.members[chat+":"+person]="left";
   else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
