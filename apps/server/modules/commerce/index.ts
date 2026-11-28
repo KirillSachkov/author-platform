@@ -23,7 +23,9 @@ export async function requestRefund(input: {
 }) {
   const refund = await db.startRefund(input.connection, input.external_id);
   if (!refund) return null;
-  return { status: refund.payment ? await submitRefund(refund.payment) : refund.status };
+  return {
+    status: refund.payment ? await submitRefund(refund.payment) : refund.status,
+  };
 }
 
 async function submitRefund(payment: db.RefundRequest) {

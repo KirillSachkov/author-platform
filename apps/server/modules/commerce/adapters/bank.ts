@@ -356,7 +356,12 @@ export async function verifiedCharge(r: Result) {
 
 export async function cancelPayment(payment: RefundRequest) {
   if (!configuredMethods().includes(payment.connection)) return "pending";
-  const { attempt_id: id, external_id: reference, request_id: requestId, amount } = payment;
+  const {
+    attempt_id: id,
+    external_id: reference,
+    request_id: requestId,
+    amount,
+  } = payment;
   if (payment.connection === "test") {
     const reply = z
       .strictObject({
@@ -367,7 +372,13 @@ export async function cancelPayment(payment: RefundRequest) {
         status: z.enum(["pending", "confirmed", "failed"]),
       })
       .parse(
-        await testBank("refund", { id, reference, requestId, amount, currency: "RUB" }),
+        await testBank("refund", {
+          id,
+          reference,
+          requestId,
+          amount,
+          currency: "RUB",
+        }),
       );
     return reply.status;
   }

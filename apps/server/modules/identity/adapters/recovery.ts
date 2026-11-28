@@ -1,7 +1,6 @@
 import {
   createHash,
   createHmac,
-  randomInt,
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
@@ -42,17 +41,28 @@ function error(status: number, error: string) {
   return Response.json({ error }, { status });
 }
 
-function status(row: Recovery) {
+type RecoveryStatus = Pick<Recovery, "id" | "state" | "expired" | "failures">;
+
+function status(row: RecoveryStatus) {
   if (row.state === "conflict") return error(409, "conflict");
   if (row.state === "pending" && (row.expired || row.failures >= 3))
     return error(409, "expired");
   return Response.json({ id: row.id, state: row.state });
 }
 
-function hashCode(id: string, code: string) {
+function recoveryMac(value: string) {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret) throw new Error("Missing identity secret");
-  return createHmac("sha256", secret).update(`recovery/${id}/${code}`).digest();
+  return createHmac("sha256", secret).update(value).digest();
+}
+
+function hashCode(id: string, code: string) {
+  return recoveryMac(`recovery/${id}/${code}`);
+}
+
+function deliveryCode(id: string) {
+  const value = recoveryMac(`recovery-delivery/${id}`).readUIntBE(0, 6);
+  return String(value % 1_000_000).padStart(6, "0");
 }
 
 async function telegramSnapshot(db: PoolClient, accountId: string) {
@@ -73,15 +83,15 @@ function recoveryLink(id: string) {
   return origin ? new URL(path, origin).href : path;
 }
 
-export function beginRecovery(
+export async function beginRecovery(
   authorAccountId: string,
   accountId: string,
   input: unknown,
 ) {
   const parsed = beginInput.safeParse(input);
-  if (!parsed.success) return Promise.resolve(error(400, "invalid_request"));
+  if (!parsed.success) return error(400, "invalid_request");
   const { idempotencyKey, email } = parsed.data;
-  return identityTransaction(async (db) => {
+  const recovery = await identityTransaction(async (db) => {
     const author = await db.query(
       "SELECT 1 FROM identity.author WHERE user_id=$1",
       [authorAccountId],
@@ -93,14 +103,14 @@ export function beginRecovery(
     ]);
     const {
       rows: [prior],
-    } = await db.query<Recovery>(
-      `SELECT *, expires<=clock_timestamp() AS expired FROM identity.account_recovery
+    } = await db.query<Pick<Recovery, "id" | "account_id" | "new_email">>(
+      `SELECT id, account_id, new_email FROM identity.account_recovery
        WHERE author_id=$1 AND idempotency_key=$2`,
       [authorAccountId, idempotencyKey],
     );
     if (prior)
       return prior.account_id === accountId && prior.new_email === email
-        ? status(prior)
+        ? prior.id
         : error(409, "conflict");
 
     const {
@@ -120,19 +130,6 @@ export function beginRecovery(
     if (account.occupied) return error(409, "conflict");
     const links = await telegramSnapshot(db, accountId);
     const id = randomUUID();
-    const code = String(randomInt(1_000_000)).padStart(6, "0");
-    const delivery = await withDeliveryReservation(
-      createHash("sha256").update(`recovery/${email}`).digest("hex"),
-      async () => {
-        await sendContactMail(
-          email,
-          "Подтверждение восстановления кабинета",
-          `Открой страницу ${recoveryLink(id)} и введи код ${code}. Код действует ${codeLifetimeMinutes} минут.`,
-        );
-      },
-    );
-    if (delivery === "limited") return error(429, "rate_limited");
-    if (delivery === "failed") return error(503, "delivery_failed");
     await db.query(
       `INSERT INTO identity.account_recovery
          (id, author_id, idempotency_key, account_id, old_email, new_email, contact_version, telegram_links, code_hash, expires)
@@ -146,11 +143,51 @@ export function beginRecovery(
         email,
         account.contact_version,
         links,
-        hashCode(id, code).toString("hex"),
+        hashCode(id, deliveryCode(id)).toString("hex"),
         codeLifetimeMinutes,
       ],
     );
-    return Response.json({ id, state: "pending" });
+    return id;
+  });
+  return typeof recovery === "string" ? deliverRecovery(recovery) : recovery;
+}
+
+function deliverRecovery(id: string) {
+  // SMTP can accept a message even if its acknowledgement is lost. The
+  // committed challenge remains usable, and resending uses the same proof.
+  return identityTransaction(async (db) => {
+    const {
+      rows: [row],
+    } = await db.query<
+      RecoveryStatus & { new_email: string; delivered: boolean }
+    >(
+      `SELECT id, state, failures, new_email, delivered_at IS NOT NULL AS delivered,
+              expires<=clock_timestamp() AS expired
+       FROM identity.account_recovery WHERE id=$1 FOR UPDATE`,
+      [id],
+    );
+    if (!row) return error(404, "not_found");
+    const ready = status(row);
+    if (!ready.ok || row.state === "done" || row.delivered) return ready;
+    const delivery = await withDeliveryReservation(
+      createHash("sha256").update(`recovery/${row.new_email}`).digest("hex"),
+      async () => {
+        await sendContactMail(
+          row.new_email,
+          "Подтверждение восстановления кабинета",
+          `Открой страницу ${recoveryLink(id)} и введи код ${deliveryCode(id)}. Код действует ${codeLifetimeMinutes} минут.`,
+        );
+      },
+    );
+    if (delivery === "limited") return error(429, "rate_limited");
+    if (delivery === "failed") return error(503, "delivery_failed");
+    await db.query(
+      `UPDATE identity.account_recovery
+       SET delivered_at=clock_timestamp(), expires=clock_timestamp()+$2::integer*interval '1 minute'
+       WHERE id=$1`,
+      [id, codeLifetimeMinutes],
+    );
+    return ready;
   });
 }
 

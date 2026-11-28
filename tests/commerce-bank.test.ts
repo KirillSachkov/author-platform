@@ -7,12 +7,11 @@ await test("a signed fiscal receipt identifies its payment without confirming th
   process.env.TBANK_TERMINAL = "terminal-test";
   process.env.TBANK_PASSWORD = "fixture-password";
   const id = "0845ab6d-83d3-49ae-a45b-6a17cda5eaee";
-  const fields = {
+  const payload = {
     Amount: 36000,
     ErrorCode: "0",
     FiscalDocumentNumber: 754980,
     OrderId: id,
-    Password: "fixture-password",
     PaymentId: "754980",
     Status: "RECEIPT",
     Success: true,
@@ -20,10 +19,10 @@ await test("a signed fiscal receipt identifies its payment without confirming th
     Type: 1,
     Url: "https://fiscal.example.test/check/754980",
   };
-  const token = createHash("sha256")
-    .update(Object.values(fields).join(""))
-    .digest("hex");
-  const { Password: _password, ...payload } = fields;
+  const values = Object.entries({ ...payload, Password: "fixture-password" })
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, value]) => value);
+  const token = createHash("sha256").update(values.join("")).digest("hex");
   assert.deepEqual(
     notice(
       "tbank",

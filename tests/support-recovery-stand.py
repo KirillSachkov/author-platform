@@ -3,11 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from identity_fixture import (account, begin, cookie, decide, expect, output,
-                              prefix, revision, start, status, user, web)
+                              prefix, revision, sql, start, status, user, web)
 from support_bank_fixture import purchase, setup
 
 
@@ -15,17 +15,29 @@ def address():
     return f"recovery-{uuid4().hex}@example.test"
 
 
+inbox = status["mailboxUrl"] + "/api/v1/"
+
+
+def messages_for(email, subject):
+    with urlopen(inbox + "messages", timeout=4) as response:
+        messages = json.load(response)["messages"]
+    return [item for item in messages
+            if item["Subject"] == subject and any(to["Address"] == email for to in item["To"])]
+
+
 def message(email, subject):
-    inbox = status["mailboxUrl"] + "/api/v1/"
     for _ in range(80):
-        with urlopen(inbox + "messages", timeout=4) as response:
-            messages = json.load(response)["messages"]
-        for item in messages:
-            if item["Subject"] == subject and any(to["Address"] == email for to in item["To"]):
-                with urlopen(inbox + "message/" + item["ID"], timeout=4) as response:
-                    return json.load(response)["Text"]
+        for item in messages_for(email, subject):
+            with urlopen(inbox + "message/" + item["ID"], timeout=4) as response:
+                return json.load(response)["Text"]
         time.sleep(.15)
     raise AssertionError("Expected synthetic mail missing: " + subject)
+
+
+def mail_chaos(config):
+    with urlopen(Request(inbox + "chaos", method="PUT", data=json.dumps(config).encode(),
+                         headers={"Content-Type": "application/json"}), timeout=4) as response:
+        assert response.status == 200
 
 
 def sign_in(email):
@@ -114,10 +126,37 @@ try:
     assert expect(200, "auth/telegram/link", session=buyer)[1] == {"telegramId": str(user)}
 
     new_email = address()
-    request, challenge = initiate(new_email)
+    request = command(new_email)
+    with urlopen(inbox + "chaos", timeout=4) as response:
+        initial_chaos = json.load(response)
+    try:
+        mail_chaos({"Recipient": {"ErrorCode": 451, "Probability": 100}})
+        assert expect(503, "support", request, author)[1]["error"] == "delivery_failed"
+        durable_id = sql("SELECT id FROM identity.account_recovery WHERE idempotency_key=:'key'",
+                         key=request["idempotencyKey"])
+        assert durable_id, "Recovery challenge must remain after SMTP failure"
+        assert identity(buyer) == identity(second_session) == original
+    finally:
+        mail_chaos(initial_chaos)
+    challenge = expect(200, "support", request, author)[1]
+    assert challenge == {"id": durable_id, "state": "pending"}
     assert expect(200, "support", request, author)[1] == challenge
     assert expect(409, "support", {**request, "email": address()}, author)[1]["error"] == "conflict"
     proof = verification(new_email, challenge)
+    assert len(messages_for(new_email, "Подтверждение восстановления кабинета")) == 1
+
+    # Simulate losing the database acknowledgement after SMTP accepted the mail.
+    sql("UPDATE identity.account_recovery SET delivered_at=NULL WHERE id=:'id'",
+        id=challenge["id"])
+    assert expect(200, "support", request, author)[1] == challenge
+    replays = messages_for(new_email, "Подтверждение восстановления кабинета")
+    assert len(replays) == 2
+    for item in replays:
+        with urlopen(inbox + "message/" + item["ID"], timeout=4) as response:
+            text = json.load(response)["Text"]
+        assert "/account/recovery?id=" + proof["id"] in text
+        assert re.search(r"введи код (\d{6})", text).group(1) == proof["code"]
+
     wrong_code = str((int(proof["code"]) + 1) % 1_000_000).zfill(6)
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
     assert identity(buyer) == identity(second_session) == original
@@ -130,6 +169,7 @@ try:
     recovered = sign_in(new_email)
     assert expect(200, "support", request, author)[1] == done
     assert confirm(200, proof) == done
+    assert len(messages_for(new_email, "Подтверждение восстановления кабинета")) == 2
     assert identity(recovered) == {**original, "email": new_email}
     assert expect(200, "auth/telegram/link", session=recovered)[1] == {"telegramId": None}
     blocked, token = begin("login", email=new_email)
@@ -144,6 +184,6 @@ try:
     print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit",
                       "ownerOnly": True, "independentEvidence": True, "conflictsSafe": True,
                       "sameCabinetAndProgress": True, "oldSessionsRevoked": True,
-                      "telegramUnlinked": True, "idempotent": True}))
+                      "telegramUnlinked": True, "idempotent": True, "smtpRetry": True}))
 finally:
     output(*role, "revoke", data=author_email)

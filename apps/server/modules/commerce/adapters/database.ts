@@ -208,8 +208,6 @@ export async function record(
       await updatePurchaseRevocation(c, a.order_id);
     }
     if (status === "refunded") {
-      // Serialize observation with in-flight issuance on this purchase.
-      await c.query("SELECT FROM commerce_purchases WHERE order_id=$1 FOR UPDATE", [a.order_id]);
       await c.query(
         `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,confirmed_at)
  VALUES($1,$2,$3,'confirmed',now()) ON CONFLICT(connection,external_id) DO UPDATE SET status='confirmed',confirmed_at=now()
@@ -294,14 +292,17 @@ export interface RefundPayment {
   amount: number;
 }
 
-export interface RefundRequest extends RefundPayment, Pick<Order, "email" | "title"> {
+export interface RefundRequest
+  extends RefundPayment, Pick<Order, "email" | "title"> {
   request_id: string;
 }
 
 export async function startRefund(connection: Method, external: string) {
   return transaction(async (client) => {
     const payment = (
-      await client.query<Omit<RefundRequest, "request_id"> & { order_id: string }>(
+      await client.query<
+        Omit<RefundRequest, "request_id"> & { order_id: string }
+      >(
         `SELECT m.connection,m.external_id,m.attempt_id,m.amount,o.email,o.title,o.id AS order_id
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE m.connection=$1 AND m.external_id=$2 FOR UPDATE OF o`,
@@ -309,7 +310,10 @@ export async function startRefund(connection: Method, external: string) {
       )
     ).rows[0];
     if (!payment) return null;
-    const started = await client.query<{status: RefundStatus; request_id: string}>(
+    const started = await client.query<{
+      status: RefundStatus;
+      request_id: string;
+    }>(
       `INSERT INTO commerce_refunds(connection,external_id,attempt_id,status,requested_at)
  VALUES($1,$2,$3,'pending',now())
  ON CONFLICT(connection,external_id) DO UPDATE SET requested_at=now()
@@ -319,10 +323,14 @@ export async function startRefund(connection: Method, external: string) {
     );
     const current = started.rows[0];
     if (current) {
-      if (current.status === "confirmed") await updatePurchaseRevocation(client, payment.order_id);
+      if (current.status === "confirmed")
+        await updatePurchaseRevocation(client, payment.order_id);
       return {
         status: current.status,
-        payment: current.status === "pending" ? {...payment, request_id: current.request_id} : null,
+        payment:
+          current.status === "pending"
+            ? { ...payment, request_id: current.request_id }
+            : null,
       };
     }
     const { rows } = await client.query<{ status: RefundStatus }>(
@@ -376,12 +384,7 @@ export async function issueNext(
   return transaction(async (c) => {
     const o = (
       await c.query<Order & { paid_at: string }>(
-        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
- WHERE NOT p.issued AND p.revoked_at IS NULL AND EXISTS (
-   SELECT FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id
-   LEFT JOIN commerce_refunds r ON r.connection=m.connection AND r.external_id=m.external_id AND r.status='confirmed'
-   WHERE a.order_id=o.id AND r.connection IS NULL
- ) ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued AND p.revoked_at IS NULL ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
       )
     ).rows[0];
     if (o) {

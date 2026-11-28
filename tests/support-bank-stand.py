@@ -1,0 +1,126 @@
+"""Observe fiscal states and support-approved refunds through the running owned stand."""
+
+from secrets import randbelow
+
+from identity_fixture import account, expect, output, sql
+from support_bank_fixture import (
+    attempt, checkout, container, notify, order_row, purchase, setup, wait,
+)
+
+setup()
+email, author = account()
+_, buyer = account()
+_, other = account()
+output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "grant", data=email)
+
+
+def verify():
+    document_id = str(1_000_000_000 + randbelow(2_000_000_000))
+    refund_document_id = str(3_000_000_000 + randbelow(1_000_000_000))
+
+
+    def course(action, **fields):
+        return expect(200, "courses", dict(action=action, **fields), author)[1]
+
+
+    def detail(order):
+        return expect(200, "support", dict(action="read", id=order), author)[1]
+
+
+    def refund(payment, session=author, code=200):
+        return expect(code, "support", dict(action="refund", connection=payment["connection"],
+                                             external_id=payment["reference"]), session)[1]
+
+
+    course_id = course("create", title="Разбор контрольной покупки")["id"]
+    material = course("addLesson", courseId=course_id, version=1, title="Упражнение",
+                      text="Учебный пример.", publish=True)["materialId"]
+    course("publishProgramme", courseId=course_id, version=2)
+    lesson = f"courses/{course_id}/lessons/{material}"
+
+    first = checkout(author, buyer, course_id, 37001, "tbank")
+    assert notify(first, "RECEIPT", Type=1, FiscalDocumentNumber=int(document_id),
+                  Url=f"https://fiscal.example.test/document/{document_id}") == (200, "OK")
+    early = detail(first["order"])
+    assert not early["order"]["paid"] and not early["payments"]
+    assert len(early["receipts"]) == 1 and early["receipts"][0]["documentId"] == document_id
+    expect(403, lesson, session=buyer)
+    expect(403, "support", dict(action="read", id=first["order"]), other)
+    refund(first, other, 403)
+    refund(first, code=404)
+
+    # Two actual charges on the same order provide one set of rights.
+    duplicate = attempt(buyer, first["order"], first["amount"], "test")
+    assert notify(first) == (200, "OK")
+    assert notify(duplicate) == (200, "OK")
+    wait(lambda: order_row(buyer, first["order"])["issued"])
+    expect(200, lesson, session=buyer)
+    assert notify(first, "RECEIPT", Type=1, FiscalDocumentNumber=int(document_id),
+                  Url=f"https://fiscal.example.test/document/{document_id}") == (200, "OK")
+    assert notify(first, "RECEIPT", Type=1, Success=False, ErrorCode="1") == (200, "OK")
+    assert len([r for r in detail(first["order"])["receipts"] if r["documentId"] == document_id]) == 1
+    assert len(expect(200, "support", dict(action="list", query=document_id), author)[1]["orders"]) == 1
+
+    # Missing receipt eventually shows the unavailable state and can still arrive.
+    sql("UPDATE commerce_receipts SET updated_at=now()-interval '2 hours' WHERE connection='test' AND external_id=:'ref' AND kind='payment'",
+        ref=duplicate["reference"])
+    wait(lambda: any(r["connection"] == "test" and r["status"] == "unavailable"
+                     for r in detail(first["order"])["receipts"]))
+    assert notify(duplicate, state="receipt", receipt=dict(kind="payment", status="issued",
+                  id=f"late-{document_id}", url=None)) == (200, "OK")
+    assert any(r["documentId"] == f"late-{document_id}" and r["status"] == "issued"
+               for r in detail(first["order"])["receipts"])
+
+    independent = purchase(author, buyer, course_id, 37002)
+    assert refund(first)["status"] == "confirmed"
+    assert refund(first)["status"] == "confirmed"
+    refunded_orders = expect(200, "support", dict(action="list", status="refunded", query=first["order"]), author)[1]["orders"]
+    assert any(row["id"] == first["order"] and row["issued"] for row in refunded_orders)
+    assert notify(first, "RECEIPT", Type=2, FiscalDocumentNumber=int(refund_document_id),
+                  Url=f"https://fiscal.example.test/document/{refund_document_id}") == (200, "OK")
+    assert any(r["kind"] == "refund" and r["documentId"] == refund_document_id
+               for r in detail(first["order"])["receipts"])
+    assert order_row(buyer, first["order"])["issued"]
+    assert refund(duplicate)["status"] == "confirmed"
+    assert order_row(buyer, first["order"])["state"] == "refunded"
+    expect(200, lesson, session=buyer)
+    assert refund(independent)["status"] == "confirmed"
+    expect(403, lesson, session=buyer)
+
+    # A bank-observed refund leaves existing rights in place until support approves.
+    observed = purchase(author, buyer, course_id, 37007, "tbank")
+    assert notify(observed, "REFUNDED") == (200, "OK")
+    assert notify(observed, "REFUNDED") == (200, "OK")
+    assert detail(observed["order"])["payments"][0]["refundStatus"] == "observed"
+    expect(200, lesson, session=buyer)
+    assert refund(observed)["status"] == "confirmed"
+    expect(403, lesson, session=buyer)
+
+    # A refund arriving before the charge does not create a payment or issue access.
+    early_refund = checkout(author, buyer, course_id, 37008, "tbank")
+    assert notify(early_refund, "REFUNDED") == (200, "OK")
+    assert notify(early_refund, "REFUNDED") == (200, "OK")
+    assert not detail(early_refund["order"])["payments"]
+    expect(403, lesson, session=buyer)
+    assert notify(early_refund) == (200, "OK")
+    assert refund(early_refund)["status"] == "confirmed"
+    assert order_row(buyer, early_refund["order"])["state"] == "refunded"
+
+    # The double loses one response after applying Cancel and another before applying it.
+    # Worker reconciliation and idempotent replay both converge on the same full refund.
+    for amount in (37003, 37004):
+        uncertain = purchase(author, buyer, course_id, amount, "tbank")
+        assert refund(uncertain)["status"] == "pending"
+        expect(200, lesson, session=buyer)
+        sql("UPDATE commerce_refunds SET checked_at=now()-interval '1 minute' WHERE connection='tbank' AND external_id=:'ref'",
+            ref=uncertain["reference"])
+        wait(lambda: order_row(buyer, uncertain["order"])["state"] == "refunded")
+        expect(403, lesson, session=buyer)
+
+    print("PASS #37", "early, missing, late and repeated receipts; owner approval; multiple charges and purchases; refund reconciliation")
+
+
+try:
+    verify()
+finally:
+    output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "revoke", data=email)
