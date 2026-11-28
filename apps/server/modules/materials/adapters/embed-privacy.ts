@@ -9,34 +9,45 @@ export type EmbedPrivacy = z.infer<typeof embedPrivacy>;
 export type OwnedVideo = { id: string; project: string; external: string };
 const hidden: EmbedPrivacy = { privacy_type: "nowhere", privacy_domains: [] };
 
+function request(row: OwnedVideo, signal: AbortSignal, update?: EmbedPrivacy) {
+  const token = process.env.KINESCOPE_API_TOKEN;
+  if (!token || row.project !== process.env.KINESCOPE_PROJECT_ID)
+    throw new Error("provider_unavailable");
+  return fetch("https://api.kinescope.io/v1/videos/" + row.external, {
+    method: update ? "PATCH" : "GET",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    ...(update
+      ? {
+          body: JSON.stringify({
+            ...update,
+            privacy_domains: update.privacy_domains ?? [],
+          }),
+        }
+      : {}),
+    redirect: "error",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  });
+}
+
+export async function requestedDeletionMissing(
+  row: OwnedVideo,
+  signal: AbortSignal,
+) {
+  const reply = await request(row, signal);
+  if (reply.status === 404) return true;
+  if (!reply.ok) throw new Error("privacy_unconfirmed");
+  return false;
+}
+
 async function api(
   row: OwnedVideo,
   signal: AbortSignal,
   update?: EmbedPrivacy,
 ) {
-  const token = process.env.KINESCOPE_API_TOKEN;
-  if (!token || row.project !== process.env.KINESCOPE_PROJECT_ID)
-    throw new Error("provider_unavailable");
-  const reply = await fetch(
-    "https://api.kinescope.io/v1/videos/" + row.external,
-    {
-      method: update ? "PATCH" : "GET",
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": "application/json",
-      },
-      ...(update
-        ? {
-            body: JSON.stringify({
-              ...update,
-              privacy_domains: update.privacy_domains ?? [],
-            }),
-          }
-        : {}),
-      redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-    },
-  );
+  const reply = await request(row, signal, update);
   if (!reply.ok) throw new Error("privacy_unconfirmed");
   if (update) return;
   return embedPrivacy

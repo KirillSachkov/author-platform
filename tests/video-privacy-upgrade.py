@@ -1,5 +1,6 @@
-"""Run before/after material migrations in a disposable schema on a stand or local PostgreSQL."""
+"""Run before/after material migrations in a disposable database on a stand or local PostgreSQL."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ from uuid import uuid4
 args=argparse.ArgumentParser()
 args.add_argument("--stand",action="store_true")
 stand=args.parse_args().stand
-schema="upgrade_"+uuid4().hex
+database="upgrade_"+uuid4().hex
 if stand:
     status=json.loads(subprocess.check_output(["./stand","status"],text=True))
     assert status["owned"] and status["health"]=="ready"
@@ -18,10 +19,10 @@ if stand:
 else:
     prefix=["psql"]
 
-def sql(statement,**variables):
+def sql(statement,*,admin=False,**variables):
     options=[item for k,v in variables.items() for item in ("-v",k+"="+str(v))]
-    return subprocess.check_output([*prefix,"-XAtq","-v","ON_ERROR_STOP=1",*options],text=True,
-        input="SET search_path TO "+schema+";\n"+statement).strip()
+    return subprocess.check_output([*prefix,*([] if admin else ["-d",database]),"-XAtq","-v","ON_ERROR_STOP=1",*options],text=True,
+        input=statement).strip()
 
 migrations=sorted(Path("apps/server/modules/materials/migrations").glob("*.sql"))
 def apply(files):
@@ -45,8 +46,13 @@ def ready(mid,external=None,owner=None,encrypted=False,state="ready"):
 def bind(row):
     sql("INSERT INTO materials_published_videos(material,block,recording) SELECT material,block,id FROM materials_video_uploads WHERE id=:'id'",id=row["id"])
 
-sql("CREATE SCHEMA "+schema)
+sql("CREATE DATABASE "+database,admin=True)
 try:
+    apply([Path("apps/server/modules/identity/migrations/001-identity.sql"),Path("apps/server/modules/delegation/migrations/001-connections.sql")])
+    token="a"*43
+    sql("""INSERT INTO identity."user"(id,name,email,"createdAt","updatedAt") VALUES ('test','Автор','author@example.test',now(),now());
+        INSERT INTO identity.author(user_id) VALUES ('test');
+        INSERT INTO delegation_connections(account_id,fingerprint) VALUES ('test',:'fingerprint')""",fingerprint=hashlib.sha256(token.encode()).hexdigest())
     apply(p for p in migrations if p.name<"007")
     mid=lesson(True)
     retired=ready(mid)
@@ -61,18 +67,27 @@ try:
     ready(mid,live["external"],old_project)
     ready(mid,encrypted=True)
     ready(mid,state="processing")
+    deleted_alias=ready(lesson(False),owner=old_project)
+    deleted_owner=ready(lesson(),external=deleted_alias["external"])
+    sql("UPDATE materials_video_uploads SET deleting=true,deleted=true,delete_requested=true,embed=NULL WHERE id=:'id'",id=deleted_owner["id"])
+    lost_alias=ready(lesson(False),owner=old_project)
+    lost_owner=ready(lesson(),external=lost_alias["external"])
+    sql("UPDATE materials_video_uploads SET deleting=true,delete_requested=true,init_sent=true WHERE id=:'id'",id=lost_owner["id"])
     batch_material=lesson(False)
     batch=[ready(batch_material),ready(batch_material)]
     apply(p for p in migrations if p.name>="007")
+    sql("DELETE FROM materials_published_videos WHERE recording=:'id'",id=alias["id"])
     fixture=Path("tests/video-privacy-upgrade.mjs").read_text()
-    env=dict(os.environ,PGOPTIONS="-c search_path="+schema)
+    env=dict(os.environ,PGDATABASE=database)
     node=["node","--input-type=module","-e",fixture]
     if stand:
-        node=["docker","exec","-i","-e","PGOPTIONS="+env["PGOPTIONS"],"-w","/app/dist/apps",status["project"]+"-api-1",*node]
+        node=["docker","exec","-i","-e","PGDATABASE="+database,"-w","/app/dist/apps",status["project"]+"-api-1",*node]
     subprocess.run(node,cwd=None if stand else "dist/apps",env=env,check=True,text=True,
-        input=json.dumps(dict(project=project,retired=retired,alias=alias,owner=owner,batch=batch)))
+        input=json.dumps(dict(project=project,token=token,retired=retired,alias=alias,owner=owner,batch=batch,deletedAlias=deleted_alias,lostAlias=lost_alias)))
     assert sql("SELECT embed_privacy_state||':'||(embed_privacy_before->>'privacy_type') FROM materials_video_uploads WHERE id=:'id'",id=owner["id"])=="closed:custom"
     assert sql("SELECT count(*) FROM materials_video_uploads WHERE material=:'m' AND embed_privacy_state='closed'",m=batch_material)=="2"
-    print("PASS: pre-007 retired recording, canonical alias, open reference, DRM, incomplete upload, bounded batch and repeat")
+    assert sql("SELECT embed_privacy_state FROM materials_video_uploads WHERE id=:'id'",id=deleted_alias["id"])=="original"
+    assert sql("SELECT deleted FROM materials_video_uploads WHERE id=:'id'",id=lost_owner["id"])=="t"
+    print("PASS: alias pending blocks deletion; confirmed legacy deletion clears alias; pre-007 retired recording, canonical alias, open reference, DRM, incomplete upload, bounded batch and repeat")
 finally:
-    sql("DROP SCHEMA "+schema+" CASCADE")
+    sql("DROP DATABASE "+database,admin=True)

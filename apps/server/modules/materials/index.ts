@@ -116,8 +116,8 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     if (!row) return error(409, "recording_referenced_or_unknown");
     if (!row.deleted) {
       if (
-        row.init_sent &&
-        row.state !== "rejected" &&
+        (row.external !== null ||
+          (row.init_sent && row.state !== "rejected")) &&
         !(await removeOwned(row))
       )
         return error(503, "deletion_unconfirmed");

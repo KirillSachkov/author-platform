@@ -214,13 +214,36 @@ export async function detach(
   }
 }
 export async function reserveDeletion(material: string, id: string) {
-  const r = await database.query(
-    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND embed_privacy_state NOT IN ('closing','opening') AND (external IS NOT NULL OR state='rejected' OR NOT init_sent) AND NOT EXISTS(SELECT 1 FROM materials_published_videos p JOIN materials_video_uploads ref ON ref.id=p.recording WHERE ref.id=u.id OR ref.external=u.external) AND NOT EXISTS (SELECT 1 FROM materials_video_uploads other WHERE other.external=u.external AND other.id<>u.id AND (other.attached OR other.variant)) RETURNING u.*",
-    [material, id],
-  );
-  return r.rowCount
-    ? attempt.extend({ deleted: z.boolean() }).parse(r.rows[0])
-    : null;
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    // Keep the eligibility check in a fresh statement after any concurrent privacy sync commits.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended(external::text,0)) FROM materials_video_uploads WHERE material=$1 AND id=$2 AND external IS NOT NULL",
+      [material, id],
+    );
+    const r = await client.query(
+      `UPDATE materials_video_uploads u SET deleting=true
+       WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant
+       AND embed_privacy_state NOT IN ('closing','opening')
+       AND (external IS NOT NULL OR state='rejected' OR NOT init_sent)
+       AND NOT EXISTS(SELECT 1 FROM materials_published_videos p JOIN materials_video_uploads ref ON ref.id=p.recording WHERE ref.id=u.id OR ref.external=u.external)
+       AND NOT EXISTS(SELECT 1 FROM materials_video_uploads other WHERE other.external=u.external AND other.id<>u.id
+         AND (other.attached OR other.variant OR other.embed_privacy_state IN ('closing','opening')))
+       RETURNING u.*`,
+      [material, id],
+    );
+    const candidate = r.rowCount
+      ? attempt.extend({ deleted: z.boolean() }).parse(r.rows[0])
+      : null;
+    await client.query("COMMIT");
+    return candidate;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 export async function markDeleted(id: string) {
   await database.query(
