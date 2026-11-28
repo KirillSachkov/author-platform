@@ -411,3 +411,67 @@ await test("Telegram linkage has a separate session-aware endpoint and preserves
   assert.equal(invalid.status, 502);
   assert.equal((await fetch(linkUrl, { method: "POST" })).status, 404);
 });
+
+await test("contact changes use POST, same-origin JSON and the existing browser session", async (t) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const forwarded: string[] = [];
+  const web = await startWebFixture(async (req, res) => {
+    assert.equal(req.method, "POST");
+    assert.equal(req.headers.cookie, "session=fixture");
+    assert.equal(req.headers.authorization, undefined);
+    assert.deepEqual(await readJson(req), { id });
+    forwarded.push(req.url ?? "");
+    if (req.url?.endsWith("/status")) {
+      return json(
+        res,
+        200,
+        { id, state: "conflict" },
+        { "Set-Cookie": "session=unexpected; HttpOnly" },
+      );
+    }
+    if (req.url?.endsWith("/cancel")) {
+      return json(res, 409, { error: "expired" });
+    }
+    return json(res, 200, { id, state: "current" });
+  });
+  t.after(() => web.close());
+
+  const path = web.url + "/api/v1/account/contact/";
+  const post = (operation: string, headers: Record<string, string> = {}) =>
+    fetch(path + operation, {
+      method: "POST",
+      headers: {
+        Origin: web.url,
+        "Content-Type": "application/json",
+        Cookie: "session=fixture",
+        ...headers,
+      },
+      body: JSON.stringify({ id }),
+    });
+
+  assert.equal((await fetch(path + "status")).status, 404);
+  assert.equal(
+    (await post("status", { Origin: "http://other.example.test" })).status,
+    403,
+  );
+  assert.equal(
+    (await post("status", { Authorization: "Bearer synthetic" })).status,
+    401,
+  );
+  assert.equal((await post("unknown")).status, 404);
+  const status = await post("status");
+  assert.equal(status.status, 200);
+  assert.equal(status.headers.get("cache-control"), "no-store");
+  assert.deepEqual(status.headers.getSetCookie(), []);
+  assert.deepEqual(await status.json(), { id, state: "conflict" });
+  const expired = await post("cancel");
+  assert.equal(expired.status, 409);
+  assert.deepEqual(await expired.json(), { error: "expired" });
+  assert.equal((await post("next")).status, 502);
+  assert.deepEqual(
+    forwarded,
+    ["status", "cancel", "next"].map(
+      (operation) => "/api/v1/account/contact/" + operation,
+    ),
+  );
+});

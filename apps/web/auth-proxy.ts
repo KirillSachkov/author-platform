@@ -5,6 +5,7 @@ import {
   authorContext,
 } from "../../packages/contracts/delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
 
 import {
   accountView,
@@ -19,6 +20,12 @@ import {
 
 const maxBodyBytes = 4096;
 const telegramPrefix = "/api/v1/auth/telegram/";
+const contactPrefix = "/api/v1/account/contact/";
+const contactResult = z.object({
+  id: z.uuid(),
+  botUrl: z.url().optional(),
+  confirmationCode: z.string().optional(),
+});
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
@@ -36,6 +43,11 @@ export function isAccountApiRoute(request: IncomingMessage) {
     case `${telegramPrefix}status`:
     case `${telegramPrefix}complete`:
     case `${telegramPrefix}cancel`:
+    case `${contactPrefix}begin`:
+    case `${contactPrefix}current`:
+    case `${contactPrefix}next`:
+    case `${contactPrefix}cancel`:
+    case `${contactPrefix}status`:
       return request.method === "POST";
     default:
       return false;
@@ -53,6 +65,17 @@ function successSchema(request: IncomingMessage) {
       return telegramStatusResult;
     case `${telegramPrefix}link`:
       return telegramLinkResult;
+    case `${contactPrefix}begin`:
+      return contactResult.extend({ state: z.literal("current") });
+    case `${contactPrefix}current`:
+    case `${contactPrefix}next`:
+      return contactResult.extend({ state: z.enum(["next", "done"]) });
+    case `${contactPrefix}cancel`:
+      return contactResult.extend({ state: z.literal("cancelled") });
+    case `${contactPrefix}status`:
+      return contactResult.extend({
+        state: z.enum(["current", "next", "done", "cancelled", "conflict"]),
+      });
     default:
       return request.method === "GET" ? accountView : authSuccess;
   }
@@ -131,6 +154,12 @@ export async function proxyAccountApi(
   request: IncomingMessage,
   response: ServerResponse,
 ) {
+  const contact = request.url?.startsWith(contactPrefix);
+  if (contact && request.headers.authorization !== undefined) {
+    sendError(response, 401, "sign_in_required");
+    request.resume();
+    return;
+  }
   const headers = new Headers();
   if (request.headers.cookie) headers.set("Cookie", request.headers.cookie);
 
@@ -154,7 +183,9 @@ export async function proxyAccountApi(
         redirect: "error",
         // SMTP bounds its own network exchange. A shorter proxy deadline could
         // report a failure after the replacement code has already been sent.
-        ...(request.url === "/api/v1/auth/request-code"
+        ...(request.url === "/api/v1/auth/request-code" ||
+        request.url === `${contactPrefix}begin` ||
+        request.url === `${contactPrefix}current`
           ? {}
           : { signal: AbortSignal.timeout(5000) }),
       },
@@ -165,8 +196,10 @@ export async function proxyAccountApi(
         : Buffer.from(await upstream.arrayBuffer());
     const telegram = request.url?.startsWith(telegramPrefix);
     const cookies =
-      !telegram ||
-      (request.url === `${telegramPrefix}complete` && upstream.status === 200)
+      !contact &&
+      (!telegram ||
+        (request.url === `${telegramPrefix}complete` &&
+          upstream.status === 200))
         ? upstream.headers.getSetCookie()
         : [];
     response

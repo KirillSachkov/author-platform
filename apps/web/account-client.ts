@@ -31,6 +31,7 @@ const screens = {
   code: element("code-step"),
   account: element("signed-in"),
   telegram: element("telegram-step"),
+  contact: element("contact-step"),
 };
 const email = element<HTMLInputElement>("email");
 const code = element<HTMLInputElement>("code");
@@ -69,6 +70,271 @@ function show(screen: keyof typeof screens, focus = true) {
   if (focus) screens[screen].querySelector("h2")?.focus();
 }
 
+type ContactKind = "email" | "telegram" | "unlink";
+type ContactStep = {
+  id: string;
+  state: "current" | "next";
+  botUrl?: string;
+  confirmationCode?: string;
+};
+type ContactResult =
+  ContactStep | { id: string; state: "done" | "cancelled" | "conflict" };
+type ContactFlow = {
+  kind: ContactKind;
+  current: "email" | "telegram";
+  step?: ContactStep;
+};
+const contactCopy = {
+  email: { title: "Смена почты", success: "Почта изменена." },
+  telegram: { title: "Замена Telegram", success: "Telegram заменён." },
+  unlink: { title: "Отвязка Telegram", success: "Telegram отвязан." },
+};
+const contactErrors = {
+  invalid_code: "Неверный код. Проверь письмо и попробуй ещё раз.",
+  delivery_failed: "Не удалось отправить письмо. Попробуй ещё раз.",
+  rate_limited: "Слишком много попыток. Попробуй чуть позже.",
+  pending:
+    "Подтверждение в Telegram пока не получено. Подтверди запрос в боте и попробуй ещё раз.",
+  expired: "Срок запроса истёк. Начни заново.",
+  cancelled: "Запрос отменён. Можно начать заново.",
+  conflict:
+    "Не удалось изменить контакт. Проверь данные. Если контакт уже связан с другим кабинетом, обратись в поддержку.",
+  invalid_request: "Проверь данные и попробуй ещё раз.",
+};
+let contactFlow: ContactFlow | undefined;
+const contactAddress = element<HTMLInputElement>("contact-email");
+const contactCode = element<HTMLInputElement>("contact-code");
+const contactBot = element<HTMLAnchorElement>("contact-bot");
+const contactMethod = element<HTMLSelectElement>("contact-method");
+const contactMethodField = element("contact-method-field");
+const contactStatus = element("contact-status");
+
+function telegramDestination(botUrl: string) {
+  const url = new URL(botUrl);
+  const token = url.searchParams.get("start");
+  if (token && /^[\w-]{1,64}$/.test(token) && !url.username && !url.password) {
+    if (url.origin === "https://telegram.invalid") {
+      return { command: `/start ${token}` };
+    }
+    if (url.origin === "https://t.me" && /^\/[\w]+$/.test(url.pathname)) {
+      return { href: url.href };
+    }
+  }
+  return undefined;
+}
+
+function contactUsesTelegram(flow: ContactFlow, state: ContactStep["state"]) {
+  return state === "current"
+    ? flow.current === "telegram"
+    : flow.kind === "telegram";
+}
+
+function updateContactMethod() {
+  contactMethodField.hidden =
+    contactFlow?.kind !== "email" ||
+    contactFlow.step !== undefined ||
+    !element("account-telegram-id").textContent;
+  contactMethod.disabled = contactMethodField.hidden || submitting;
+}
+
+function renderContact(flow: ContactFlow) {
+  const { kind, step } = flow;
+  const viaBot = step !== undefined && contactUsesTelegram(flow, step.state);
+  const destination =
+    viaBot && step.botUrl && step.confirmationCode
+      ? telegramDestination(step.botUrl)
+      : undefined;
+  const showAddress = !step && kind === "email";
+  const showCode = step !== undefined && !viaBot;
+  contactAddress.disabled = !showAddress;
+  contactCode.disabled = !showCode;
+  contactCode.value = "";
+  element("contact-address").hidden = !showAddress;
+  element("contact-code-field").hidden = !showCode;
+  element("contact-title").textContent = contactCopy[kind].title;
+  updateContactMethod();
+  contactStatus.hidden = true;
+
+  const detail = element("contact-detail");
+  if (!step) {
+    detail.textContent =
+      kind === "email"
+        ? ""
+        : "Прежний Telegram потеряет доступ к кабинету и будет удалён из закрытых чатов, открытых через этот кабинет.";
+  } else if (showCode) {
+    const recipient =
+      step.state === "current"
+        ? accountEmail.textContent
+        : contactAddress.value.trim();
+    detail.textContent = `Код отправлен на ${recipient}.`;
+  } else if (destination && step.state === "next") {
+    detail.textContent = "Открой бота из нового аккаунта Telegram.";
+  } else if (!destination) {
+    detail.textContent =
+      "Не удалось получить ссылку на бота. Отмени запрос и начни заново.";
+  } else {
+    detail.textContent = "Открой бота из привязанного аккаунта Telegram.";
+  }
+  detail.hidden = !detail.textContent;
+
+  element("contact-number").hidden = !destination;
+  element("contact-confirmation").textContent = destination
+    ? (step?.confirmationCode ?? "")
+    : "";
+  element("contact-command").textContent = destination?.command ?? "";
+  element("contact-controlled").hidden = !destination?.command;
+  contactBot.removeAttribute("href");
+  contactBot.hidden = !destination?.href;
+  if (destination?.href) contactBot.href = destination.href;
+
+  const submit = element("contact-submit");
+  submit.hidden = viaBot && !destination;
+  submit.textContent = viaBot
+    ? "Я подтвердил в Telegram"
+    : step
+      ? "Подтвердить"
+      : "Продолжить";
+  show("contact");
+}
+
+function openContact(kind: ContactKind) {
+  if (submitting) return;
+  contactFlow = { kind, current: "email" };
+  contactAddress.value = "";
+  contactMethod.value = "email";
+  announce();
+  renderContact(contactFlow);
+}
+
+async function closeContact(message: string, error = false) {
+  contactFlow = undefined;
+  contactCode.value = "";
+  contactAddress.value = "";
+  contactBot.removeAttribute("href");
+  element("contact-command").textContent = "";
+  element("contact-confirmation").textContent = "";
+  await loadPage();
+  announce(message, error);
+}
+
+async function submitContact(action?: "cancel" | "status") {
+  const flow = contactFlow;
+  if (submitting || !flow) return;
+  const { kind, step } = flow;
+  if (!step && action) {
+    if (action === "cancel") {
+      contactFlow = undefined;
+      contactAddress.value = "";
+      show("account");
+      announce();
+    }
+    return;
+  }
+
+  if (!step) {
+    flow.current =
+      !contactMethod.disabled && contactMethod.value === "telegram"
+        ? "telegram"
+        : "email";
+  }
+  const body = step
+    ? {
+        id: step.id,
+        ...(!action && !contactUsesTelegram(flow, step.state)
+          ? { code: contactCode.value.trim() }
+          : {}),
+      }
+    : {
+        kind,
+        current: flow.current,
+        ...(kind === "email" ? { email: contactAddress.value.trim() } : {}),
+      };
+  submitting = true;
+  lockActions(true);
+  contactMethod.disabled = true;
+  contactAddress.readOnly = contactCode.readOnly = true;
+  announce(action === "cancel" ? "Отменяем запрос…" : "Проверяем запрос…");
+  try {
+    const response = await fetch(
+      `/api/v1/account/contact/${action ?? step?.state ?? "begin"}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    if (contactFlow !== flow) return;
+    if (response.status === 401) {
+      await closeContact("Войди снова, чтобы изменить контакты.", true);
+      return;
+    }
+    if (!response.ok) {
+      const { error } = (await response.json()) as {
+        error: keyof typeof contactErrors;
+      };
+      if (contactFlow !== flow) return;
+      if (
+        error === "expired" ||
+        error === "cancelled" ||
+        (step && error === "conflict")
+      ) {
+        await closeContact(contactErrors[error], error !== "cancelled");
+      } else if (
+        error === "pending" &&
+        step &&
+        !contactUsesTelegram(flow, step.state)
+      ) {
+        contactStatus.hidden = false;
+        announce("Шаг ещё не подтверждён. Проверь состояние запроса.", true);
+      } else if (Object.hasOwn(contactErrors, error)) {
+        announce(contactErrors[error], true);
+      } else {
+        throw new Error("Contact request failed");
+      }
+      return;
+    }
+    const result = (await response.json()) as ContactResult;
+    if (contactFlow !== flow) return;
+    if (step && result.id !== step.id)
+      throw new Error("Unexpected contact request");
+    switch (result.state) {
+      case "done":
+        await closeContact(contactCopy[kind].success);
+        break;
+      case "cancelled":
+      case "conflict":
+        await closeContact(
+          contactErrors[result.state],
+          result.state === "conflict",
+        );
+        break;
+      case "current":
+      case "next":
+        flow.step =
+          step?.state === result.state && !result.botUrl && step.botUrl
+            ? step
+            : result;
+        renderContact(flow);
+        announce(action === "status" ? "Запрос ещё открыт." : "");
+        break;
+    }
+  } catch {
+    if (contactFlow !== flow) return;
+    contactStatus.hidden = !step;
+    announce(
+      step
+        ? "Не удалось получить результат. Проверь состояние запроса."
+        : "Не удалось начать запрос. Попробуй ещё раз.",
+      true,
+    );
+  } finally {
+    contactAddress.readOnly = contactCode.readOnly = false;
+    lockActions(false);
+    submitting = false;
+    updateContactMethod();
+  }
+}
+
 function showEmailForm(focus = true) {
   resetTelegramLink();
   deliveryAddress = "";
@@ -98,6 +364,8 @@ function resetTelegramLink() {
   element("account-telegram").hidden = true;
   element("account-telegram-id").textContent = "";
   element("telegram-link").hidden = true;
+  element("replace-telegram").hidden = true;
+  element("unlink-telegram").hidden = true;
   element("telegram-link-error").hidden = true;
   element("telegram-link-retry").hidden = true;
 }
@@ -117,6 +385,9 @@ async function loadTelegramLink() {
     element("account-telegram").hidden = telegramId === null;
     element("account-telegram-id").textContent = telegramId ?? "";
     element("telegram-link").hidden = telegramId !== null;
+    element("replace-telegram").hidden = telegramId === null;
+    element("unlink-telegram").hidden = telegramId === null;
+    updateContactMethod();
   } catch {
     if (request.signal.aborted) return;
     element("telegram-link-error").hidden = false;
@@ -342,26 +613,10 @@ async function beginTelegram(body: TelegramBegin) {
     }
     const { attemptId, browserSecret, botUrl, confirmationCode } =
       (await response.json()) as TelegramBeginResult;
-    const url = new URL(botUrl);
-    const token = url.searchParams.get("start");
-    if (
-      !token ||
-      !/^[\w-]{1,64}$/.test(token) ||
-      url.username ||
-      url.password
-    ) {
-      throw new Error("Invalid bot link");
-    }
-    if (url.origin === "https://telegram.invalid") {
-      telegramCommand.textContent = `/start ${token}`;
-    } else if (
-      url.origin === "https://t.me" &&
-      /^\/[\w]+$/.test(url.pathname)
-    ) {
-      telegramBot.href = url.href;
-    } else {
-      throw new Error("Invalid bot link");
-    }
+    const destination = telegramDestination(botUrl);
+    if (!destination) throw new Error("Invalid bot link");
+    if (destination.command) telegramCommand.textContent = destination.command;
+    if (destination.href) telegramBot.href = destination.href;
 
     telegramAttempt = {
       purpose: body.purpose,
@@ -455,6 +710,23 @@ element("email-form").addEventListener("submit", (event) => {
 element("telegram-link").addEventListener("click", () => {
   beginTelegram({ purpose: "link" }).catch(showConnectionError);
 });
+element("change-email").addEventListener("click", () => openContact("email"));
+element("replace-telegram").addEventListener("click", () =>
+  openContact("telegram"),
+);
+element("unlink-telegram").addEventListener("click", () =>
+  openContact("unlink"),
+);
+element("contact-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitContact().catch(showConnectionError);
+});
+element("contact-cancel").addEventListener("click", () => {
+  submitContact("cancel").catch(showConnectionError);
+});
+contactStatus.addEventListener("click", () => {
+  submitContact("status").catch(showConnectionError);
+});
 element("telegram-link-retry").addEventListener("click", () => {
   loadTelegramLink().catch(showConnectionError);
 });
@@ -512,6 +784,7 @@ element("retry").addEventListener("click", () => {
 
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
+    contactFlow = undefined;
     clearTelegramAttempt();
     loadPage(false).catch(showConnectionError);
   }

@@ -27,12 +27,12 @@ export function accountPage(authorPage: boolean) {
     p { margin: 0 0 1rem; overflow-wrap: anywhere; }
     .muted, dt { color: #4c5d53; }
     form { display: grid; gap: .75rem; }
-    input, button { font: inherit; }
-    input {
+    input, select, button { font: inherit; }
+    input, select {
       width: 100%; min-width: 0; min-height: 48px; padding: .6rem .75rem; color: inherit;
       border: 1px solid #6b7c72; border-radius: .5rem; background: #fff;
     }
-    button, .actions a { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
+    button, .actions a, #contact-bot { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
     .primary { background: #23583f; border: 1px solid #23583f; color: #fff; font-weight: 600; }
     button.secondary { border: 1px solid #a2b3a7; color: #23583f; background: #fff; }
     .actions { display: grid; gap: .5rem; margin-block-start: .75rem; }
@@ -96,10 +96,42 @@ export function accountPage(authorPage: boolean) {
         ${authorPage ? '<p><a href="/author/clients">Агентские клиенты</a></p>' : ""}
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
+          <button id="change-email" type="button" class="secondary" ${authorPage ? "hidden" : ""}>Сменить почту</button>
           <button id="telegram-link" type="button" class="secondary" hidden>Подключить Telegram</button>
+          <button id="replace-telegram" type="button" class="secondary" hidden>Заменить Telegram</button>
+          <button id="unlink-telegram" type="button" class="secondary" hidden>Отвязать Telegram</button>
           <p id="telegram-link-error" role="status" hidden>Не удалось проверить привязку Telegram.</p>
           <button id="telegram-link-retry" type="button" class="secondary" hidden>Проверить привязку ещё раз</button>
           <button id="sign-out" type="button" class="secondary">Выйти</button>
+        </div>
+      </section>
+      <section id="contact-step" hidden>
+        <h2 id="contact-title" tabindex="-1">Смена почты</h2>
+        <p id="contact-detail" class="muted" hidden></p>
+        <p id="contact-number" hidden>Сверь номер запроса <strong id="contact-confirmation"></strong> в личном чате с ботом. Подтверди запрос кнопкой в боте и вернись в эту вкладку.</p>
+        <p id="contact-controlled" hidden>Тестовый режим. Передай синтетическому боту команду <code id="contact-command"></code></p>
+        <form id="contact-form" method="post">
+          <div id="contact-address">
+            <label for="contact-email">Новая почта</label>
+            <input id="contact-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+          </div>
+          <div id="contact-method-field" hidden>
+            <label for="contact-method">Подтвердить смену через</label>
+            <select id="contact-method" disabled>
+              <option value="email">Текущую почту</option>
+              <option value="telegram">Привязанный Telegram</option>
+            </select>
+          </div>
+          <div id="contact-code-field" hidden>
+            <label for="contact-code">Код из письма</label>
+            <input id="contact-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" disabled required>
+          </div>
+          <a id="contact-bot" class="primary" target="_blank" rel="noopener noreferrer" hidden>Открыть бота в Telegram</a>
+          <button id="contact-submit" class="primary" type="submit">Продолжить</button>
+        </form>
+        <div class="actions">
+          <button id="contact-status" class="secondary" type="button" hidden>Проверить состояние запроса</button>
+          <button id="contact-cancel" class="secondary" type="button">Отменить</button>
         </div>
       </section>
       <section id="telegram-step" hidden>
