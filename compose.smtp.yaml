@@ -1,0 +1,14 @@
+services:
+  api:
+    # The file stays 0600 and only its owner can read it in this container.
+    user: "${SMTP_FILE_OWNER:?}"
+    environment:
+      SMTP_CONFIG_FILE: /run/author-platform/smtp.json
+      SMTP_CONFIG_REVISION: ${SMTP_FILE_REVISION:?}
+    volumes:
+      - type: bind
+        source: ${SMTP_PRIVATE_FILE:?}
+        target: /run/author-platform/smtp.json
+        read_only: true
+        bind:
+          create_host_path: false

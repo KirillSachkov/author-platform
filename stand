@@ -13,6 +13,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import stat
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -87,11 +88,31 @@ def retain(state):
     save(STATE / (state["project"] + ".json"), state)
     LEASE.unlink(missing_ok=True)
 
+def smtp_binding():
+    configured = os.environ.get("STAND_SMTP_CONFIG_FILE")
+    if not configured:
+        return None
+    try:
+        path = Path(configured).resolve(strict=True)
+        info = path.stat()
+    except OSError:
+        raise SystemExit("Не удалось открыть приватную конфигурацию SMTP") from None
+    if (path.is_relative_to(ROOT) or not stat.S_ISREG(info.st_mode) or
+            stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_uid != os.getuid()):
+        raise SystemExit("Для SMTP нужен личный файл 0600 вне рабочей копии")
+    return {"path": str(path), "owner": f"{info.st_uid}:{info.st_gid}",
+            "version": f"{info.st_ino}-{info.st_mtime_ns}"}
+
 def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                COMPOSE_PROJECT_NAME=state["project"])
-    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml", *arguments]
+    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
+    if binding := state.get("smtp"):
+        env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
+                   SMTP_FILE_REVISION=binding["version"])
+        command.extend(["-f", "compose.smtp.yaml"])
+    command.extend(arguments)
     directory = Path(state["snapshot"])
     if capture:
         return output(*command, cwd=directory, env=env)
@@ -100,6 +121,7 @@ def compose(state, *arguments, capture=False, lock=None):
 
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
+    status["mailMode"] = "external" if state.get("smtp") else "local"
     status.update(owned=owns(state), url=None, health="unavailable", services={})
     if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
         status["health"] = "different-daemon"
@@ -116,7 +138,7 @@ def describe(state):
             all(value == "healthy" for value in status["services"].values())):
         return status
     port = compose(state, "port", "web", "8080", capture=True)
-    if services.get("mailpit") == "healthy" and status["owned"]:
+    if services.get("mailpit") == "healthy" and status["owned"] and not state.get("smtp"):
         mail_port = compose(state, "port", "mailpit", "8025", capture=True).rsplit(":", 1)[1]
         status["mailboxUrl"] = "http://localhost:" + mail_port
     status["url"] = "http://" + port
@@ -210,7 +232,8 @@ def run(action):
             return {"health":"stopped"}
         if output("git", "status", "--porcelain", "--untracked-files=normal"):
             raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
-        if state and state["revision"] == revision:
+        binding = smtp_binding()
+        if state and state["revision"] == revision and state.get("smtp") == binding:
             status = describe(state)
             if status["health"] == "ready" and status["revision"] == revision:
                 return status
@@ -228,7 +251,7 @@ def run(action):
         if state.get("revision"):
             prior = describe(state)
             state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-        state.update(revision=revision, snapshot=str(directory),
+        state.update(smtp=binding, revision=revision, snapshot=str(directory),
                      since=datetime.datetime.now(datetime.timezone.utc).isoformat())
         # Reject an invalid candidate before changing the record used to observe and stop the active build.
         try:

@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from http.cookies import SimpleCookie
+import hashlib
 import json
 import re
 import subprocess
@@ -18,6 +19,7 @@ def output(*args, **opts):
 status = json.loads(output("./stand", "status"))
 revision = output("git", "rev-parse", "HEAD")
 assert status["health"] == "ready" and status["owned"] and revision == status["revision"]
+assert status["mailMode"] == "local", "Для синтетических отправок нужен Mailpit"
 url = status["url"]
 mail = status["mailboxUrl"]
 api = status["project"] + "-api-1"
@@ -88,6 +90,37 @@ def configure_mail(config):
         assert reply.status == 200
 
 
+def verify_inflight_delivery():
+    address = f"boundary-{uuid4().hex}@example.test"
+    key = hashlib.sha256(address.encode()).hexdigest()
+    # Hold the verification write in PostgreSQL, which leaves an actual API
+    # request in flight without depending on SMTP latency or wall time.
+    command = ["docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as gate:
+        gate.stdin.write("BEGIN; LOCK TABLE identity.verification IN ACCESS EXCLUSIVE MODE;\n\\echo holding\n")
+        gate.stdin.flush()
+        assert gate.stdout.readline().strip() == "holding"
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            first = executor.submit(call, "auth/request-code", {"email": address})
+            try:
+                end = time.monotonic() + 5
+                while time.monotonic() < end:
+                    if sql(f"SELECT count(*) FROM identity.mail_window WHERE address_key = '{key}';") == "1":
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError("Отправка не началась")
+                assert sql(f"UPDATE identity.mail_window SET started_at = now() - interval '61 seconds' WHERE address_key = '{key}';") == "UPDATE 1"
+                expect(429, "auth/request-code", {"email": address})
+            finally:
+                gate.stdin.write("ROLLBACK;\n\\q\n")
+                gate.stdin.flush()
+                gate.wait(timeout=5)
+            assert first.result()[0] == 200
+    expect(200, "auth/request-code", {"email": address})
+
+
+verify_inflight_delivery()
 expect(401, "author")
 expect(401, "account")
 expect(400, "auth/request-code", {"email": "ошибка"})
@@ -129,6 +162,19 @@ _, account = expect(200, "account", cookie=cookie)
 assert account["role"] == "buyer" and account["email"] == email
 assert sql('SELECT id FROM identity."user" WHERE email = :\'email\' AND "emailVerified";') == account["accountId"]
 expect(403, "author", cookie=cookie)
+# The server and browser both receive the same fixed seven-day term. Move the
+# synthetic session past the library's normal refresh threshold, then read it
+# through both public routes and verify neither extends the original grant.
+assert any("max-age=604800" in header.lower() for header in winner[1].get_all("Set-Cookie"))
+session_filter = """WHERE "userId" = (SELECT id FROM identity."user" WHERE email = :'email')"""
+assert sql('SELECT round(extract(epoch FROM ("expiresAt" - "createdAt"))) FROM identity.session ' + session_filter + ';') == "604800"
+assert sql("""UPDATE identity.session SET "expiresAt" = "expiresAt" - interval '2 days' """ + session_filter + ';') == "UPDATE 1"
+expiry_query = 'SELECT "expiresAt" FROM identity.session ' + session_filter + ';'
+deadline = sql(expiry_query)
+for route, code_expected in [("account", 200), ("author", 403)]:
+    headers, _ = expect(code_expected, route, cookie=cookie)
+    assert not headers.get_all("Set-Cookie")
+    assert sql(expiry_query) == deadline
 
 output("docker", "restart", api)
 for attempt in range(60):
@@ -182,6 +228,6 @@ finally:
 assert restored["owned"] and restored["health"] == "ready" and restored["services"]["mailpit"] == "healthy"
 assert restored["revision"] == revision and restored["project"] == status["project"]
 print(json.dumps({"revision": revision, "provider": "local SMTP (Mailpit)", "database": "PostgreSQL",
-                  "mailpitRestartedByStand": True, "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
+                  "fixedSessionDeadline": True, "inFlightAcrossWindow": True, "mailpitRestartedByStand": True, "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
                   "expiredCodeRejected": True, "revokedSessionRejected": True,
                   "guest": 401, "buyer": 403, "author": 200, "revokedAuthor": 403}))
