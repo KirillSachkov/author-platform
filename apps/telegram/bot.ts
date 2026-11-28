@@ -167,8 +167,14 @@ async function run(file: string) {
   }
 }
 if (process.env.TELEGRAM_CONFIG_FILE)
-  await run(process.env.TELEGRAM_CONFIG_FILE).catch(() => {
-    console.error("Telegram configuration or connection unavailable");
+  await run(process.env.TELEGRAM_CONFIG_FILE).catch((error: unknown) => {
+    const reason =
+      error instanceof z.ZodError
+        ? "invalid fields"
+        : error instanceof Error
+          ? error.name
+          : "unknown";
+    console.error("Telegram configuration or connection unavailable", reason);
     process.exitCode = 1;
   });
 else serveReadiness();
