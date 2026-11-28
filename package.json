@@ -6,14 +6,14 @@
   "scripts": {
     "format": "prettier --check \"apps/**/*.ts\" \"packages/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint apps packages tests",
+    "lint": "eslint --no-error-on-unmatched-pattern \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\"",
     "boundaries": "node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run format && npm run boundaries",
     "build": "tsc"
   },
   "dependencies": {
     "pg": "8.23.1",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
