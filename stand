@@ -7,6 +7,7 @@ from http.client import HTTPException
 import json
 import os
 import pwd
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -49,8 +50,8 @@ def owns(state, *, require_identity=False):
         return False
     return identity(ROOT) == state["identity"]
 
-def saved_receipt(directory):
-    return next((path for path in directory.glob("ap-*.json")
+def saved_receipt(directory, light=False):
+    return next((path for path in directory.glob("lp-*.json" if light else "ap-*.json")
                  if owns(json.loads(path.read_text()), require_identity=True)), None)
 
 def import_saved_receipt(daemon, active):
@@ -83,14 +84,17 @@ def import_saved_receipt(daemon, active):
         save(dest, record)
         old.unlink()
 
-def retain(state):
+def retain(state, lease):
     save(STATE / (state["project"] + ".json"), state)
-    LEASE.unlink(missing_ok=True)
+    lease.unlink(missing_ok=True)
 
 def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                COMPOSE_PROJECT_NAME=state["project"])
-    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml", *arguments]
+    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
+    if state.get("light"):
+        command.extend(["-f", "compose.light.yaml"])
+    command.extend(arguments)
     directory = Path(state["snapshot"])
     if capture:
         return output(*command, cwd=directory, env=env)
@@ -108,7 +112,7 @@ def describe(state):
     raw = compose(state, "ps", "--all", "--format", "json", capture=True)
     items = json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines()]
     services = {item["Service"]: item.get("Health") or item["State"] for item in items}
-    status["services"] = {s: services.get(s, "absent") for s in sorted(SERVICES)}
+    status["services"] = {s: services.get(s, "absent") for s in sorted({"web", "api", "postgres"} if state.get("light") else SERVICES)}
     migration = next((i for i in items if i["Service"] == "migrate"), {})
     if not (migration.get("State") == "exited" and migration.get("ExitCode") == 0 and
             all(value == "healthy" for value in status["services"].values())):
@@ -145,23 +149,65 @@ def snapshot(revision, directory):
             raise SystemExit("Не удалось извлечь ревизию")
     scratch.rename(directory)
 
-def run(action):
+# Leave room for the host in addition to the build and its runtime services.
+HOST_RESERVE_MIB = 1024
+BUILD_MIB = 1024
+RUNTIME_MIB = {"light": 704, "full": 1024}
+
+def available_mib():
+    if sys.platform == "darwin":
+        stats = output("vm_stat")
+        size = int(re.search(r"page size of (\d+) bytes", stats)[1])
+        pages = {key: int(value) for key, value in
+                 re.findall(r"^([^:]+):\s+(\d+)\.", stats, re.MULTILINE)}
+        reclaimable = min(pages["Pages inactive"], pages["File-backed pages"])
+        return (pages["Pages free"] + pages["Pages speculative"] + reclaimable) * size // 2**20
+    meminfo = Path("/proc/meminfo").read_text()
+    return int(re.search(r"^MemAvailable:\s+(\d+) kB", meminfo, re.MULTILINE)[1]) // 1024
+
+def read_record(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+
+def public_owner(record):
+    if record:
+        return {key: record[key] for key in ("owner", "worktree", "revision")}
+
+def machine_budget(busy):
+    return dict(availableMiB=available_mib(), busy=busy, heavyLimit=1,
+                operation=public_owner(read_record(STATE / "operation.json")) if busy else None,
+                requiredMiB={mode: HOST_RESERVE_MIB + BUILD_MIB + runtime
+                             for mode, runtime in RUNTIME_MIB.items()},
+                slots={mode: public_owner(read_record(STATE / (mode + ".json")))
+                       for mode in RUNTIME_MIB})
+
+def run(action, light=False):
+    lease = STATE / "light.json" if light else LEASE
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     revision = output("git", "rev-parse", "HEAD")
     with (STATE / "controller.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            pending = json.loads(LEASE.read_text()) if LEASE.exists() else {}
+            if action == "budget":
+                return machine_budget(True)
+            pending = read_record(STATE / "operation.json") or {}
             raise SystemExit("Слот занят операцией стенда " + pending.get("owner", ""))
-        state = json.loads(LEASE.read_text()) if LEASE.exists() else None
+        if action == "budget":
+            return machine_budget(False)
+        owner = output("git", "branch", "--show-current") or revision[:12]
+        save(STATE / "operation.json", dict(owner=owner, worktree=str(ROOT), revision=revision))
+        state = json.loads(lease.read_text()) if lease.exists() else None
         if action == "status":
             return describe(state) if state else {"health":"stopped","owned":False}
         daemon = output("docker", "info", "--format", "{{.ID}}")
         if state and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
-        import_saved_receipt(daemon, state)
-        saved = saved_receipt(STATE)
+        if not light:
+            import_saved_receipt(daemon, state)
+        saved = saved_receipt(STATE, light)
         active = state is not None and owns(state, require_identity=True)
         if state and not active:
             if saved and action in ("clean", "stop"):
@@ -170,7 +216,7 @@ def run(action):
                 "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + state["project"]
             ):
                 # A lock holder cannot still be building. Keep the old owner's disk data.
-                retain(state)
+                retain(state, lease)
                 state = None
             else:
                 raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
@@ -198,10 +244,10 @@ def run(action):
                         shutil.rmtree(snapshots)
                     (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
                     if active:
-                        LEASE.unlink(missing_ok=True)
+                        lease.unlink(missing_ok=True)
                 elif active:
                     # Keep the worktree's durable volume and release the full slot.
-                    retain(state)
+                    retain(state, lease)
             return {"health":"stopped"}
         if output("git", "status", "--porcelain", "--untracked-files=normal"):
             raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
@@ -209,13 +255,18 @@ def run(action):
             status = describe(state)
             if status["health"] == "ready" and status["revision"] == revision:
                 return status
+        mode = "light" if light else "full"
+        budget = machine_budget(True)
+        required = budget["requiredMiB"][mode]
+        if budget["availableMiB"] < required:
+            raise SystemExit(f"Доступно {budget['availableMiB']} МиБ памяти, нужно {required} МиБ ({mode})")
         new_project = state is None
         if new_project:
             receipt = receipt_path(ROOT)
             if not receipt.exists():
                 receipt.write_text(secrets.token_hex(24))
-            state = dict(identity=identity(ROOT), owner=output("git", "branch", "--show-current") or revision[:12],
-                         worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
+            state = dict(identity=identity(ROOT), owner=owner,
+                         worktree=str(ROOT), light=light, project=("lp-" if light else "ap-") + secrets.token_hex(8),
                          password=secrets.token_urlsafe(32), daemon=daemon)
         snapshots = STATE / state["project"] if new_project else Path(state["snapshot"]).parent
         directory = snapshots / revision
@@ -232,10 +283,10 @@ def run(action):
             if new_project:
                 shutil.rmtree(STATE / state["project"])
             raise
-        save(LEASE, state)
+        save(lease, state)
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-        compose(state, "build", "api", "telegram", lock=lock)
-        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", lock=lock)
+        compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
         status = describe(state)
         if status["health"] != "ready" or status["revision"] != revision:
             raise SystemExit("Стенд не готов")
@@ -243,9 +294,11 @@ def run(action):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget"])
+    parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
+    args = parser.parse_args()
     os.umask(0o077)
     try:
-        print(json.dumps(run(parser.parse_args().action), ensure_ascii=False))
+        print(json.dumps(run(args.action, light=args.light), ensure_ascii=False))
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)

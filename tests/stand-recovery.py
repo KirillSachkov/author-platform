@@ -61,6 +61,23 @@ class StandRecovery(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
+    def test_insufficient_machine_memory_refuses_build_before_reserving(self):
+        with patch.dict(self.run_stand.__globals__, available_mib=lambda: 256):
+            with self.assertRaisesRegex(SystemExit, "256 МиБ"):
+                self.run_stand("up", light=True)
+            budget = self.run_stand("budget")
+        self.assertEqual(budget["availableMiB"], 256)
+        self.assertEqual(budget["slots"]["full"]["owner"], "fixture")
+        self.assertIsNone(budget["slots"]["light"])
+        self.assertFalse(budget["busy"])
+        self.assertEqual(list(self.directory.glob("lp-*")), [])
+
+    def test_light_slot_is_independent_of_full_stand(self):
+        self.assertEqual(self.run_stand("status", light=True)["health"], "stopped")
+        self.run_stand("clean", light=True)
+        self.assertTrue(self.lease.exists())
+        self.assertTrue(self.snapshot.exists())
+
     def test_malformed_http_is_unavailable_with_reason(self):
         for body in (b'{"revision":[]}', b'{"revision":null}', b'[]', b'{'):
             with self.subTest(body=body), patch.dict(
