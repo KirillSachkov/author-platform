@@ -174,9 +174,15 @@ def main():
         observed["author"], body = check_role(status, 200, author)
         assert f"<code>{status['revision']}</code>" in body
         assert '<a href="/account"><code>/account</code></a>' in body
-        for issue in (23, 24, 25):
+        historical = {
+            23: "0cdd3758e09165c749271a34e5dc0fbbf41dd419",
+            24: "2496010f804bbb6f42d9cbf14075468414776f93",
+            25: "cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5",
+        }
+        for issue, prior_revision in historical.items():
             card = body.split(f'<article id="check-{issue}">', 1)[1].split("</article>", 1)[0]
-            assert "прежние сборки" in card.lower()
+            details = card.split("<details>", 1)[1].split("</details>", 1)[0]
+            assert f"<code>{prior_revision}</code>" in details, issue
         assert "Запланировано" in body and "Личная приёмка ожидается" in body
         observed["public"] = json.loads(command(
             "docker", "exec", "-i", status["project"] + "-web-1",
