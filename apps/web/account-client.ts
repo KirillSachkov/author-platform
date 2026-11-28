@@ -1,3 +1,5 @@
+import type { AccountView } from "../../packages/contracts/identity.js";
+
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
@@ -77,19 +79,7 @@ async function loadPage(focus = true) {
       return;
     }
     if (response.status !== 200) throw new Error("Account unavailable");
-    const account: unknown = await response.json();
-    if (
-      !account ||
-      typeof account !== "object" ||
-      !("accountId" in account) ||
-      typeof account.accountId !== "string" ||
-      !("email" in account) ||
-      typeof account.email !== "string" ||
-      !("role" in account) ||
-      (account.role !== "author" && account.role !== "buyer")
-    ) {
-      throw new Error("Invalid account response");
-    }
+    const account = (await response.json()) as AccountView;
     if (authorPage && account.role !== "author") {
       showDenied(false, focus);
       return;
@@ -129,8 +119,14 @@ async function submit(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    const result: unknown =
+      response.status === 200 ? await response.json().catch(() => null) : null;
     if (
-      response.status === 200 ||
+      (result !== null &&
+        typeof result === "object" &&
+        "ok" in result &&
+        result.ok === true &&
+        Object.keys(result).length === 1) ||
       (operation === "sign-out" && response.status === 401)
     ) {
       announce();
@@ -139,7 +135,7 @@ async function submit(
       const message =
         response.status === 429
           ? "Слишком много попыток. Попробуй чуть позже."
-          : response.status >= 500
+          : response.status === 200 || response.status >= 500
             ? "Сервис временно недоступен. Попробуй ещё раз."
             : rejected;
       announce(message, true);
@@ -214,5 +210,3 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) loadPage(false).catch(showConnectionError);
 });
 await loadPage(false);
-
-export {};

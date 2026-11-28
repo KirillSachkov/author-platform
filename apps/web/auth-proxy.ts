@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { accountView, authSuccess } from "../../packages/contracts/identity.js";
+
 const maxBodyBytes = 4096;
 
 export function isAccountApiRoute(request: IncomingMessage) {
@@ -113,7 +115,11 @@ export async function proxyAccountApi(
         signal: AbortSignal.timeout(5000),
       },
     );
-    const result = Buffer.from(await upstream.arrayBuffer());
+    const schema = request.method === "GET" ? accountView : authSuccess;
+    const result =
+      upstream.status === 200
+        ? JSON.stringify(schema.parse(await upstream.json()))
+        : Buffer.from(await upstream.arrayBuffer());
     const cookies = upstream.headers.getSetCookie();
     response
       .writeHead(upstream.status, {

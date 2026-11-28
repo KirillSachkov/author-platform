@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { json, readJson, startWebFixture } from "./web-auth.fixture.mjs";
+import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
-test("web forwards the authentication contract and HttpOnly session cookies", async () => {
-  const requests = [];
+await test("web forwards the authentication contract and HttpOnly session cookies", async () => {
+  const requests: (string | undefined)[][] = [];
   const account = {
     accountId: "fixture-account",
     email: "buyer@example.test",
@@ -19,9 +19,19 @@ test("web forwards the authentication contract and HttpOnly session cookies", as
       req.headers["content-type"],
     ]);
     switch (req.url) {
-      case "/api/v1/auth/request-code":
-        assert.deepEqual(await readJson(req), { email: account.email });
-        return json(res, 200, {});
+      case "/api/v1/auth/request-code": {
+        const body = await readJson(req);
+        if (body && typeof body === "object" && "email" in body) {
+          if (body.email === "limited@example.test") {
+            return json(res, 429, { error: "too_many_requests" });
+          }
+          if (body.email === "unavailable@example.test") {
+            return json(res, 503, { error: "mail_unavailable" });
+          }
+        }
+        assert.deepEqual(body, { email: account.email });
+        return json(res, 200, { ok: true });
+      }
       case "/api/v1/auth/sign-in":
         assert.deepEqual(await readJson(req), {
           email: account.email,
@@ -30,12 +40,12 @@ test("web forwards the authentication contract and HttpOnly session cookies", as
         return json(
           res,
           200,
-          {},
+          { ok: true },
           { "Set-Cookie": [session, "other=fixture; HttpOnly"] },
         );
       case "/api/v1/auth/sign-out":
         assert.deepEqual(await readJson(req), {});
-        return json(res, 200, {}, { "Set-Cookie": clearing });
+        return json(res, 200, { ok: true }, { "Set-Cookie": clearing });
       case "/api/v1/account":
         return req.headers.cookie
           ? json(res, 200, account)
@@ -48,7 +58,7 @@ test("web forwards the authentication contract and HttpOnly session cookies", as
   });
 
   try {
-    const auth = (operation, body) =>
+    const auth = (operation: string, body: Record<string, string>) =>
       fetch(`${web.url}/api/v1/auth/${operation}`, {
         method: "POST",
         headers: {
@@ -62,10 +72,19 @@ test("web forwards the authentication contract and HttpOnly session cookies", as
     assert.equal(guest.status, 401);
     assert.deepEqual(await guest.json(), { error: "unauthorized" });
 
-    assert.equal(
-      (await auth("request-code", { email: account.email })).status,
-      200,
-    );
+    const sent = await auth("request-code", { email: account.email });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(await sent.json(), { ok: true });
+    const limited = await auth("request-code", {
+      email: "limited@example.test",
+    });
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: "too_many_requests" });
+    const unavailable = await auth("request-code", {
+      email: "unavailable@example.test",
+    });
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { error: "mail_unavailable" });
     const signIn = await auth("sign-in", {
       email: account.email,
       code: "012345",
@@ -100,22 +119,24 @@ test("web forwards the authentication contract and HttpOnly session cookies", as
   }
 });
 
-test("auth proxy protects POST by the actual Host and bounds JSON bodies", async () => {
+await test("auth proxy protects POST by the actual Host and bounds JSON bodies", async () => {
   let forwarded = 0;
-  const web = await startWebFixture((req, res) => {
+  const web = await startWebFixture((_req, res) => {
     forwarded++;
-    return json(res, 200, {});
+    return json(res, 200, { ok: true });
   });
 
   try {
     const url = `${web.url}/api/v1/auth/sign-out`;
-    const post = (headers, body = "{}") =>
-      fetch(url, {
+    const post = (headers: Record<string, string>, body: BodyInit = "{}") => {
+      const options = {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body,
         duplex: "half",
-      });
+      } as const;
+      return fetch(url, options);
+    };
 
     const foreign = "http://another.example.test";
     for (const headers of [
@@ -131,7 +152,7 @@ test("auth proxy protects POST by the actual Host and bounds JSON bodies", async
     ]) {
       const response = await post(headers);
       assert.equal(response.status, 403);
-      assert.equal(typeof (await response.json()).error, "string");
+      assert.deepEqual(await response.json(), { error: "forbidden" });
     }
 
     assert.equal(
@@ -152,7 +173,7 @@ test("auth proxy protects POST by the actual Host and bounds JSON bodies", async
     });
     const oversized = await post({ Origin: web.url }, chunked);
     assert.equal(oversized.status, 413);
-    assert.equal(typeof (await oversized.json()).error, "string");
+    assert.deepEqual(await oversized.json(), { error: "payload_too_large" });
 
     assert.equal((await fetch(url)).status, 404);
     assert.equal((await fetch(`${web.url}/api/v1/auth/unknown`)).status, 404);
@@ -172,7 +193,7 @@ test("auth proxy protects POST by the actual Host and bounds JSON bodies", async
   }
 });
 
-test("an unavailable account API returns a JSON error through the web proxy", async (t) => {
+await test("an unavailable account API returns a JSON error through the web proxy", async (t) => {
   const web = await startWebFixture((req) => req.socket.destroy());
   t.after(() => web.close());
 
@@ -180,4 +201,38 @@ test("an unavailable account API returns a JSON error through the web proxy", as
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), { error: "unavailable" });
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+await test("the web proxy rejects invalid success responses before forwarding session cookies", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/account") {
+      return res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end("{");
+    }
+    return json(res, 200, {}, { "Set-Cookie": "session=fixture; HttpOnly" });
+  });
+  t.after(() => web.close());
+
+  for (const path of [
+    "account",
+    "author",
+    "auth/request-code",
+    "auth/sign-in",
+    "auth/sign-out",
+  ]) {
+    const response = await fetch(
+      `${web.url}/api/v1/${path}`,
+      path.startsWith("auth/")
+        ? {
+            method: "POST",
+            headers: { Origin: web.url, "Content-Type": "application/json" },
+            body: "{}",
+          }
+        : undefined,
+    );
+    assert.equal(response.status, 502, path);
+    assert.deepEqual(await response.json(), { error: "unavailable" }, path);
+    assert.deepEqual(response.headers.getSetCookie(), [], path);
+  }
 });

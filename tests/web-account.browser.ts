@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { accountFixture, json, startWebFixture } from "./web-auth.fixture.mjs";
+import { accountFixture, json, startWebFixture } from "./web-auth.fixture.js";
 
 const exec = promisify(execFile);
 
-async function mobileBrowser(t) {
+async function mobileBrowser(t: TestContext) {
   const { stdout } = await exec("agent-browser", [
     "session",
     "id",
@@ -16,7 +16,7 @@ async function mobileBrowser(t) {
     "author-platform",
   ]);
   const flags = ["--namespace", "kirill-agents", "--session", stdout.trim()];
-  const browser = async (...args) => {
+  const browser = async (...args: string[]) => {
     const result = await exec("agent-browser", [...flags, ...args], {
       timeout: 15000,
     });
@@ -27,7 +27,7 @@ async function mobileBrowser(t) {
   return browser;
 }
 
-test("a guest can open the account from home on a phone", async (t) => {
+await test("a guest can open the account from home on a phone", async (t) => {
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/stand") {
       return json(res, 200, {
@@ -54,14 +54,42 @@ test("a guest can open the account from home on a phone", async (t) => {
   assert.equal(fits, "true");
 });
 
-test("a buyer can correct the address, resend after network failure and return to the same account", async (t) => {
+await test("the browser keeps the email form open when requesting a code returns 200 without confirmation", async (t) => {
   const web = await startWebFixture(accountFixture());
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
-  const click = (name) =>
+  await browser("open", `${web.url}/account`);
+  await browser("wait", "--text", "Вход по почте");
+  await browser(
+    "network",
+    "route",
+    `${web.url}/api/v1/auth/request-code`,
+    "--body",
+    "{}",
+  );
+  await browser("find", "label", "Адрес почты", "fill", "buyer@example.test");
+  await browser("find", "role", "button", "click", "--name", "Получить код");
+  await browser(
+    "wait",
+    "--fn",
+    "!document.querySelector('#email-form button').disabled",
+  );
+
+  const snapshot = await browser("snapshot");
+  assert.match(snapshot, /Вход по почте/);
+  assert.doesNotMatch(snapshot, /Введи код из письма/);
+  assert.match(snapshot, /Сервис временно недоступен/);
+});
+
+await test("a buyer can correct the address, resend after network failure and return to the same account", async (t) => {
+  const web = await startWebFixture(accountFixture());
+  t.after(() => web.close());
+  const browser = await mobileBrowser(t);
+  const click = (name: string) =>
     browser("find", "role", "button", "click", "--name", name);
-  const fill = (label, value) => browser("find", "label", label, "fill", value);
-  const wait = (text) => browser("wait", "--text", text);
+  const fill = (label: string, value: string) =>
+    browser("find", "label", label, "fill", value);
+  const wait = (text: string) => browser("wait", "--text", text);
 
   await browser("open", `${web.url}/account`);
   await wait("Вход по почте");
@@ -104,9 +132,12 @@ test("a buyer can correct the address, resend after network failure and return t
   await wait("Вход по почте");
 });
 
-test("an author can recover from a failed load and leave the author area after session revocation", async (t) => {
+await test("an author can recover from a failed load and leave the author area after session revocation", async (t) => {
   const fixture = accountFixture();
-  const deliverCode = Promise.withResolvers();
+  let releaseDelivery!: () => void;
+  const delivery = new Promise<void>((resolve) => {
+    releaseDelivery = resolve;
+  });
   let loadingFailed = false;
   let revoked = false;
   const web = await startWebFixture(async (req, res) => {
@@ -116,16 +147,17 @@ test("an author can recover from a failed load and leave the author area after s
       return json(res, 503, { error: "unavailable" });
     }
     if (req.url === "/api/v1/auth/request-code") {
-      await deliverCode.promise;
+      await delivery;
     }
     return fixture(req, res);
   });
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
-  const click = (name) =>
+  const click = (name: string) =>
     browser("find", "role", "button", "click", "--name", name);
-  const fill = (label, value) => browser("find", "label", label, "fill", value);
-  const wait = (text) => browser("wait", "--text", text);
+  const fill = (label: string, value: string) =>
+    browser("find", "label", label, "fill", value);
+  const wait = (text: string) => browser("wait", "--text", text);
 
   await browser("open", `${web.url}/author`);
   await wait("Войди в кабинет");
@@ -141,7 +173,7 @@ test("an author can recover from a failed load and leave the author area after s
     const pending = await browser("snapshot", "-i");
     assert.match(pending, /Получить код.*disabled/);
   } finally {
-    deliverCode.resolve();
+    releaseDelivery();
   }
   await wait("Код отправлен на author@example.test");
   await fill("Код из письма", "012345");
