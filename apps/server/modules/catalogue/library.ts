@@ -1,4 +1,4 @@
-import { activity, courseVisits } from "../learning/index.js";
+import { activity, continuations } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
 import { materialFacts, publishedMaterial } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
@@ -7,11 +7,10 @@ export async function library(account: {
   accountId: string;
   role: "author" | "buyer";
 }) {
-  const [history, access, programmes, visits] = await Promise.all([
+  const [history, access, programmes] = await Promise.all([
     activity(account.accountId),
     lessonAccess(account),
     publishedProgrammes(),
-    courseVisits(account.accountId),
   ]);
   const owned = access.grants;
   const facts = new Map(
@@ -23,6 +22,8 @@ export async function library(account: {
     courseId: string | null;
     completed: boolean;
     route: string;
+    videoBlocks: string[];
+    lastBlock: string | null;
   }[] = [];
   for (const item of history) {
     const info = facts.get(item.material);
@@ -47,48 +48,47 @@ export async function library(account: {
     if (!edition) continue;
     const route =
       (course ? "/courses/" + course.id : "") + "/lessons/" + item.material;
-    const block = edition.blocks.find(
-      (b) => b.id === item.last_block && b.body.kind === "video",
-    );
+    const videoBlocks = edition.blocks
+      .filter((b) => b.body.kind === "video")
+      .map((b) => b.id);
     materials.push({
       id: item.material,
       title: edition.title,
       courseId: course?.id ?? null,
       completed: item.completed,
-      route: route + (block ? "#video-" + block.id : ""),
+      route,
+      videoBlocks,
+      lastBlock: item.last_block,
     });
   }
-  const courses = programmes.flatMap((c) => {
-    const current = new Set(
-      placements(c.published ?? []).map((p) => p.materialId),
-    );
-    const eligible = visits.filter(
-      (v) =>
-        v.course === c.id &&
-        current.has(v.material) &&
-        access.allows("published", facts.get(v.material)?.open ?? false, [
+  const accessible = programmes.map((c) => ({
+    id: c.id,
+    title: c.title,
+    materials: placements(c.published ?? [])
+      .filter((p) =>
+        access.allows("published", facts.get(p.materialId)?.open ?? false, [
           c.id,
         ]),
-    );
-    const last = eligible
-      .map((v) => materials.find((m) => m.id === v.material))
-      .find((m) => m !== undefined);
-    if (!owned.has(c.id) && !last) return [];
-    return [
-      {
-        id: c.id,
-        title: c.title,
-        continueRoute: last
-          ? "/courses/" +
-            c.id +
-            "/lessons/" +
-            last.id +
-            (last.route.includes("#")
-              ? last.route.slice(last.route.indexOf("#"))
-              : "")
-          : null,
-      },
-    ];
-  });
-  return { courses, materials, purchases: null };
+      )
+      .map((p) => p.materialId),
+  }));
+  const resume = await continuations(account.accountId, accessible, materials);
+  const courses = accessible
+    .filter((c) => owned.has(c.id) || resume.courses.has(c.id))
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      continueRoute: resume.courses.get(c.id) ?? null,
+    }));
+  return {
+    courses,
+    materials: materials.map(({ id, title, courseId, completed, route }) => ({
+      id,
+      title,
+      courseId,
+      completed,
+      route: route + (resume.anchors.get(id) ?? ""),
+    })),
+    purchases: null,
+  };
 }

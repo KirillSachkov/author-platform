@@ -14,8 +14,40 @@ export function mark(account: string, material: string, value: boolean) {
 export function position(account: string, recording: string) {
   return database.position(account, recording);
 }
-export function courseVisits(account: string) {
-  return database.courseVisits(account);
+export async function continuations(
+  account: string,
+  programmes: { id: string; materials: string[] }[],
+  materials: { id: string; videoBlocks: string[]; lastBlock: string | null }[],
+) {
+  const visits = await database.courseVisits(account);
+  const anchors = new Map(
+    materials.map((m) => [
+      m.id,
+      m.lastBlock && m.videoBlocks.includes(m.lastBlock)
+        ? "#video-" + m.lastBlock
+        : "",
+    ]),
+  );
+  const courses = new Map<string, string>();
+  for (const programme of programmes) {
+    const eligible = new Set(programme.materials);
+    const latest = visits.find(
+      (v) =>
+        v.course === programme.id &&
+        eligible.has(v.material) &&
+        anchors.has(v.material),
+    );
+    if (latest)
+      courses.set(
+        programme.id,
+        "/courses/" +
+          programme.id +
+          "/lessons/" +
+          latest.material +
+          (anchors.get(latest.material) ?? ""),
+      );
+  }
+  return { courses, anchors };
 }
 export async function visit(
   account: string,

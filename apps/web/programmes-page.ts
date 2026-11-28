@@ -1,3 +1,4 @@
+import { libraryReply } from "../../packages/contracts/learning.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -123,17 +124,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (url.pathname === "/courses/library") {
-    const result = z
-      .object({
-        courses: z.array(
-          courseSummary.extend({ continueRoute: z.string().nullable() }),
-        ),
-        materials: z.array(
-          courseSummary.extend({ route: z.string(), completed: z.boolean() }),
-        ),
-        purchases: z.null(),
-      })
-      .parse(data);
+    const result = libraryReply.parse(data);
     const myCourses = result.courses
       .map(
         (c) =>

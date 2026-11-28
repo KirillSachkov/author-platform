@@ -267,10 +267,19 @@ import type { ProgrammeCommand } from "../../../../packages/contracts/programmes
 export function materialFacts(ids?: string[]) {
   return facts(ids);
 }
-export function publishLessons(
+import { synchronizeEmbeds } from "./adapters/privacy-database.js";
+export function syncVideoPrivacy(ids: string[]) {
+  return synchronizeEmbeds(ids);
+}
+export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
 ) {
-  return publishSelected(lessons);
+  const result = await publishSelected(lessons);
+  if (result !== true) return result;
+  return (
+    (await synchronizeEmbeds(lessons.map((l) => l.materialId))) ||
+    ("embed_privacy_unconfirmed" as const)
+  );
 }
 export function publishedMaterial(id: string, generation: number) {
   return readPublication(id, generation);

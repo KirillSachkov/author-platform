@@ -20,7 +20,7 @@ function request(url: string, body?: object) {
     signal: AbortSignal.timeout(5000),
   });
 }
-export const uploadLabel = (row: Attempt) => "ap-upload-" + row.id;
+export const uploadLabel = (row: Pick<Attempt, "id">) => "ap-upload-" + row.id;
 export async function initialize(row: Attempt) {
   const project = await request(api + "/v1/projects/" + row.project);
   if (!project.ok) throw new Error("project_unavailable");

@@ -35,16 +35,17 @@ export async function getDraft(id: string) {
 }
 export async function authorEdition(id: string) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
+    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_video_uploads u WHERE u.material=d.id AND u.embed_privacy_state IN ('closing','opening')) AS \"privacyPending\" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
     [id],
   );
   if (!result.rowCount) return null;
-  const { version, released, generation, open, ...row } = draft
+  const { version, released, generation, open, privacyPending, ...row } = draft
     .extend({
       version: z.int(),
       released: z.int().nullable(),
       generation: z.int(),
       open: z.boolean(),
+      privacyPending: z.boolean(),
     })
     .parse(result.rows[0]);
   return {
@@ -56,6 +57,7 @@ export async function authorEdition(id: string) {
       released,
       generation,
       open,
+      privacyPending,
     },
   };
 }
@@ -76,11 +78,23 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
     );
     const row = result.rowCount ? draft.parse(result.rows[0]) : undefined;
     const status = row ? apply(row) : 404;
-    if (row && (status === 200 || status === 409))
+    if (row && (status === 200 || status === 409)) {
       await client.query(
         "UPDATE materials_drafts SET blocks=$2,version=version+1 WHERE id=$1",
         [id, JSON.stringify(row.blocks)],
       );
+      const videoBlocks = row.blocks
+        .filter(
+          (b) =>
+            b.body.kind === "video" ||
+            b.alternatives.some((v) => v.kind === "video"),
+        )
+        .map((b) => b.id);
+      await client.query(
+        "UPDATE materials_video_uploads SET attached=false,variant=false WHERE material=$1 AND (attached OR variant) AND NOT(block=ANY($2::uuid[]))",
+        [id, videoBlocks],
+      );
+    }
     await client.query("COMMIT");
     return { row, status };
   } catch (error) {
@@ -98,12 +112,27 @@ export async function materialFacts(ids?: string[]) {
   );
   return result.rows.map((r) => lessonInfo.parse(r));
 }
+async function retireEmbeds(
+  client: PoolClient,
+  material: string,
+  retained: string[],
+) {
+  await client.query(
+    "UPDATE materials_video_uploads u SET embed_privacy_state='closing' FROM materials_published_videos p WHERE p.material=$1 AND p.recording=u.id AND NOT(u.id=ANY($2::uuid[])) AND NOT u.encrypted AND u.embed_privacy_state IN ('original','opening') AND NOT EXISTS (SELECT 1 FROM materials_published_videos other JOIN materials_publications pub ON pub.id=other.material JOIN materials_video_uploads shared ON shared.id=other.recording WHERE shared.external=u.external AND other.material<>$1 AND pub.open)",
+    [material, retained],
+  );
+}
 export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
 ) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
+    // Provider video identity is shared by every placement. Take the same locks as privacy reconciliation.
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended(external::text,0)) FROM (SELECT DISTINCT external FROM materials_video_uploads WHERE material=ANY($1::uuid[]) AND external IS NOT NULL ORDER BY external) recordings",
+      [lessons.map((l) => l.materialId)],
+    );
     for (const lesson of [...lessons].sort((a, b) =>
       a.materialId.localeCompare(b.materialId),
     )) {
@@ -137,6 +166,7 @@ export async function publishLessons(
         (lesson.version === current.version ||
           (row.success && lesson.version === row.data.version))
       ) {
+        await retireEmbeds(client, lesson.materialId, []);
         await client.query(
           "UPDATE materials_publications SET open=false,generation=generation+1 WHERE id=$1",
           [lesson.materialId],
@@ -182,6 +212,14 @@ export async function publishLessons(
         await client.query("ROLLBACK");
         return false;
       }
+      const retained = recordings.rows.map((r) => r.id);
+      if (current?.open)
+        await retireEmbeds(client, lesson.materialId, retained);
+      if (open && retained.length)
+        await client.query(
+          "UPDATE materials_video_uploads SET embed_privacy_state='opening' WHERE external IN (SELECT external FROM materials_video_uploads WHERE id=ANY($1::uuid[])) AND embed_privacy_state IN ('closed','closing')",
+          [retained],
+        );
       await client.query(
         "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",
         [

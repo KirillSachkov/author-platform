@@ -33,6 +33,7 @@ export const edition = z.strictObject({
 });
 export const programmeCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("syncVideoPrivacy"), materialId: id }),
   z.strictObject({
     action: z.literal("addLesson"),
     courseId: id,
@@ -78,5 +79,6 @@ export const lessonInfo = z.object({
   released: z.int().nullable(),
   generation: z.int().nonnegative(),
   open: z.boolean(),
+  privacyPending: z.boolean().optional(),
 });
 export const courseSummary = z.object({ id, title });

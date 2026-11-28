@@ -30,6 +30,15 @@ async function send(command: ProgrammeCommand) {
         failure &&
         typeof failure === "object" &&
         "error" in failure &&
+        failure.error === "embed_privacy_unconfirmed"
+      )
+        throw new Error(
+          "Изменение сохранено на платформе. Настройки внешнего плеера ещё не подтверждены. Обнови страницу и повтори сверку с Kinescope.",
+        );
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
         failure.error === "viewer_session_unverified"
       )
         throw new Error(
@@ -222,6 +231,15 @@ if (releaseForm)
               }),
         },
       ],
+    }),
+  );
+
+const syncForm = document.querySelector<HTMLFormElement>("#sync-video-privacy");
+if (syncForm)
+  form("sync-video-privacy", () =>
+    submit({
+      action: "syncVideoPrivacy",
+      materialId: syncForm.dataset.materialId ?? "",
     }),
   );
 

@@ -20,6 +20,7 @@ import {
   createCourseLesson,
   publishedMaterial,
   publishLessons,
+  syncVideoPrivacy,
   publicationAsset,
 } from "../materials/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
@@ -96,11 +97,18 @@ export async function handleCourses(req: Request) {
           ? Response.json({ course: row, materials: await materialFacts() })
           : error(404, "not_found");
       }
+      case "syncVideoPrivacy":
+        return (await syncVideoPrivacy([c.materialId]))
+          ? Response.json({ ok: true })
+          : error(503, "embed_privacy_unconfirmed");
       case "publishLessons": {
         const outcome = await publishLessons(c.lessons);
         return outcome === true
           ? Response.json({ ok: true })
-          : error(409, outcome || "edition_conflict");
+          : error(
+              outcome === "embed_privacy_unconfirmed" ? 503 : 409,
+              outcome || "edition_conflict",
+            );
       }
       case "save": {
         const ids = [

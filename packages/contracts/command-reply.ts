@@ -46,6 +46,7 @@ const programmeResults = {
   list: z.strictObject({ courses: z.array(courseSummary) }),
   read: z.strictObject({ course, materials: z.array(lessonInfo) }),
   addLesson: z.strictObject({ materialId: z.uuid(), route }),
+  syncVideoPrivacy: z.strictObject({ ok: z.literal(true) }),
   publishLessons: z.strictObject({ ok: z.literal(true) }),
 };
 const envelope = z.strictObject({
@@ -64,6 +65,7 @@ const failure = z.strictObject({
     "programme_conflict",
     "edition_conflict",
     "unavailable",
+    "embed_privacy_unconfirmed",
   ]),
 });
 const failureUnverified = z.strictObject({

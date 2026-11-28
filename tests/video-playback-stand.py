@@ -210,6 +210,20 @@ def verify():
     pending=provider(dict(start,blockId=block2),ext2,mode="detach_during_init")["attempt"]
     assert sql("SELECT external FROM materials_video_uploads WHERE id=:'id'",id=pending["id"])==ext2
     provider(deletion(pending["id"]),ext2,title=pending["label"])
+    # Choosing text resolves the conflict and releases the draft's recording without removing the text.
+    changed=add(dict(kind="video",text="Подпись"))
+    changed_ids=dict(materialId=mid,blockId=changed)
+    ext3=str(uuid4())
+    uploaded=provider(dict(start,blockId=changed),ext3)["attempt"]
+    material("edit",**changed_ids,version=1,body=dict(kind="video",text="Правка"))
+    text_body=dict(kind="text",style="paragraph",text="Теперь текст")
+    conflict=material("edit",409,**changed_ids,version=1,body=text_body)["draft"]["blocks"][-1]
+    assert conflict["alternatives"]==[text_body]
+    material("edit",**changed_ids,version=conflict["version"],body=text_body)
+    read=material("read",materialId=mid)
+    assert read["draft"]["blocks"][-1]["body"]==text_body
+    assert uploaded["id"] in [r["id"] for r in read["detached"]]
+    provider(deletion(uploaded["id"]),ext3,title=uploaded["label"])
     proof_result()
     print("PASS: published order, private preview denied, public guest, public licence revoked on closure, expired grant, replacement, foreign and referenced delete, late event")
 

@@ -32,6 +32,8 @@ async function material(command) {
     }),
   );
 }
+let privacy=input.privacy;
+const privacyWrites=[];
 let starts = 0,
   reads = 0;
 globalThis.fetch = async (url, options) => {
@@ -120,6 +122,16 @@ globalThis.fetch = async (url, options) => {
     });
   }
   assert.equal(target.pathname, "/v1/videos/" + input.external);
+  if(options.method==="PATCH"){
+    assert.equal(target.pathname,"/v1/videos/"+input.external);
+    assert.ok(privacy);
+    const change=JSON.parse(options.body);
+    assert.deepEqual(Object.keys(change).sort(),["privacy_domains","privacy_type"]);
+    privacyWrites.push(change);
+    privacy=change;
+    if(input.mode==="privacy_lost_response") throw new Error("response_lost");
+    return Response.json({data:{}});
+  }
   if (input.mode === "missing") return new Response(null, { status: 404 });
   let state = input.state;
   if (input.mode === "race" && reads === 1) {
@@ -140,6 +152,7 @@ globalThis.fetch = async (url, options) => {
       project_id:
         input.mode === "mismatch" ? crypto.randomUUID() : input.project,
       status: state,
+      ...privacy,
 
       title: input.title ?? "synthetic",
       embed_link: "https://kinescope.io/embed/synthetic",
@@ -148,7 +161,7 @@ globalThis.fetch = async (url, options) => {
 };
 async function respond() {
   if (input.webhook !== undefined) return webhook(input.webhook);
-  if (input.command.action === "publishLessons") {
+  if (["publishLessons","syncVideoPrivacy"].includes(input.command.action)) {
     if (input.mode === "no_attestation")
       delete process.env.KINESCOPE_DRM_ATTESTATION;
     if (input.mode === "expired_attestation") {
@@ -178,6 +191,6 @@ console.log(
     code: reply.status,
     body: await reply.text(),
     starts,
-    reads,
+    reads,privacy,privacyWrites,
   }),
 );

@@ -78,7 +78,7 @@ try {
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика.",
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),

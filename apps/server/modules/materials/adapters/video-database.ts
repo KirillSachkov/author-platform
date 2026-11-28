@@ -161,7 +161,7 @@ export async function publicRecording(
     "SELECT u.*, edition.generation FROM materials_video_uploads u " +
       "JOIN materials_published_videos p ON p.recording=u.id AND p.material=u.material AND p.block=u.block " +
       "JOIN materials_publications edition ON edition.id=p.material " +
-      "WHERE edition.open AND u.state='ready' AND NOT u.deleting AND u.project=$1 AND " +
+      "WHERE edition.open AND u.embed_privacy_state='original' AND u.state='ready' AND NOT u.deleting AND u.project=$1 AND " +
       (byExternal
         ? "u.external=$2"
         : "p.material=$2 AND p.block=$3 AND edition.generation=$4"),
@@ -215,7 +215,7 @@ export async function detach(
 }
 export async function reserveDeletion(material: string, id: string) {
   const r = await database.query(
-    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND (external IS NOT NULL OR state='rejected' OR NOT init_sent) AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
+    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND embed_privacy_state NOT IN ('closing','opening') AND (external IS NOT NULL OR state='rejected' OR NOT init_sent) AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
     [material, id],
   );
   return r.rowCount

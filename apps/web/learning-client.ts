@@ -1,5 +1,8 @@
 import type { Kinescope } from "@kinescope/player-iframe-api-loader/types/index.js";
-import { providerAddress } from "../../packages/contracts/video-result.js";
+import {
+  playbackReply,
+  visitReply,
+} from "../../packages/contracts/learning.js";
 
 let loading: Promise<Kinescope.IframePlayer> | undefined;
 function sdk() {
@@ -56,37 +59,6 @@ completion?.addEventListener("click", () => {
       completion.disabled = false;
     });
 });
-function readSession(value: unknown) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("embed" in value) ||
-    !("recording" in value) ||
-    typeof value.recording !== "string"
-  )
-    throw new Error("invalid_session");
-  const embed = providerAddress(value.embed, "embed");
-  if (new URL(embed).search) throw new Error("invalid_embed");
-  const seconds = "seconds" in value ? value.seconds : 0;
-  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0)
-    throw new Error("invalid_position");
-  let token: string | undefined;
-  if ("drm" in value) {
-    const drm = value.drm;
-    if (
-      !drm ||
-      typeof drm !== "object" ||
-      !("auth" in drm) ||
-      !drm.auth ||
-      typeof drm.auth !== "object" ||
-      !("token" in drm.auth) ||
-      typeof drm.auth.token !== "string"
-    )
-      throw new Error("invalid_drm");
-    token = drm.auth.token;
-  }
-  return { embed, seconds, recording: value.recording, token };
-}
 async function mount(section: HTMLElement, visitId: string | null) {
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
@@ -110,7 +82,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
       }
       throw new Error("playback_unavailable");
     }
-    const session = readSession(await response.json());
+    const session = playbackReply.parse(await response.json());
     const factory = await sdk();
     const player = await factory.create(target, {
       url: session.embed,
@@ -122,8 +94,8 @@ async function mount(section: HTMLElement, visitId: string | null) {
         playsInline: true,
       },
       ui: { language: "ru" },
-      ...(session.token
-        ? { playlist: [{ drm: { auth: { token: session.token } } }] }
+      ...(session.drm?.auth.token
+        ? { playlist: [{ drm: { auth: { token: session.drm?.auth.token } } }] }
         : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
@@ -208,15 +180,7 @@ async function startLesson() {
   if (completion) {
     try {
       const response = await save({ visit: true });
-      const data: unknown = await response.json();
-      if (
-        !data ||
-        typeof data !== "object" ||
-        !("visitId" in data) ||
-        typeof data.visitId !== "string"
-      )
-        throw new Error("invalid_visit");
-      visitId = data.visitId;
+      visitId = visitReply.parse(await response.json()).visitId;
     } catch {
       const message = document.querySelector("[data-completion-status]");
       if (message)
