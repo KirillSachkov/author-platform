@@ -4,6 +4,7 @@ import {
   revokePath,
   authorContext,
 } from "../../packages/contracts/delegation.js";
+import { TLSSocket } from "node:tls";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
@@ -85,7 +86,8 @@ function hasSameOrigin(request: IncomingMessage) {
     return false;
   }
   try {
-    return new URL(`http://${host}`).origin === origin;
+    const scheme = request.socket instanceof TLSSocket ? "https" : "http";
+    return new URL(`${scheme}://${host}`).origin === origin;
   } catch {
     return false;
   }

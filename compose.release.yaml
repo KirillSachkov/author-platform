@@ -1,0 +1,40 @@
+# Runtime has no route to providers. The operator connects over loopback TLS.
+networks:
+  ingress: {}
+  default:
+    internal: true
+services:
+  mailpit:
+    ports: !reset []
+  api:
+    build:
+      labels:
+        org.opencontainers.image.revision: ${REVISION:?}
+  telegram:
+    build:
+      labels:
+        org.opencontainers.image.revision: ${REVISION:?}
+  web:
+    ports: !reset []
+    user: "${RELEASE_UID:?}:${RELEASE_GID:?}"
+    environment:
+      STAND_TLS: "1"
+      NODE_EXTRA_CA_CERTS: /stand-tls/cert.pem
+    volumes:
+      - "${RELEASE_TLS:?}:/stand-tls:ro"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('https://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  ingress:
+    image: ${COMPOSE_PROJECT_NAME}-application
+    labels:
+      org.author-platform.stand: full
+    networks: [default, ingress]
+    ports: ["127.0.0.1::8080"]
+    command: ["node", "/app/dist/apps/web/release-ingress.js"]
+    depends_on:
+      web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 3s
+      timeout: 4s
+      retries: 10
