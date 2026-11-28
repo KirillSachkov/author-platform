@@ -28,12 +28,10 @@ def api(status):
     with urlopen(status["url"] + "/api/v1/stand", timeout=5) as response:
         return json.load(response)
 
-def verify_light_race(roots, full):
-    if json.loads(command(roots[0], "./stand", "status", "--light").stdout)["health"] != "stopped":
-        raise SystemExit("Лёгкий слот занят")
+def race_for_slot(roots, *options):
     with tempfile.TemporaryDirectory() as logs:
         with (Path(logs) / "first").open("w+") as first, (Path(logs) / "second").open("w+") as second:
-            processes = [subprocess.Popen(["./stand", "up", "--light"], cwd=root, env=environment(root),
+            processes = [subprocess.Popen(["./stand", "up", *options], cwd=root, env=environment(root),
                                           stdout=log, stderr=log) for root, log in zip(roots, (first, second))]
             codes = [process.wait() for process in processes]
             for log in (first, second):
@@ -42,7 +40,12 @@ def verify_light_race(roots, full):
             assert codes.count(0) == 1, [log[-1000:] for log in transcripts]
             winner = codes.index(0)
             assert "Слот занят" in transcripts[1 - winner], transcripts[1 - winner]
-    owner, other = roots[winner], roots[1 - winner]
+    return roots[winner], roots[1 - winner]
+
+def verify_light_race(roots, full):
+    if json.loads(command(roots[0], "./stand", "status", "--light").stdout)["health"] != "stopped":
+        raise SystemExit("Лёгкий слот занят")
+    owner, other = race_for_slot(roots, "--light")
     light = json.loads(command(owner, "./stand", "status", "--light").stdout)
     assert light["owned"] and light["health"] == "ready"
     running = command(owner, "docker", "ps", "--filter", "label=com.docker.compose.project=" + light["project"],
@@ -73,17 +76,7 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
     if status(roots[0])["health"] != "stopped":
         raise SystemExit("Полный слот занят, проверка ожидает свободного стенда")
     try:
-        # Write potentially large Compose logs to files to avoid pipe backpressure.
-        with (Path(scratch) / "first.log").open("w+") as first, (Path(scratch) / "second.log").open("w+") as second:
-            processes = [subprocess.Popen(["./stand", "up"], cwd=root, env=environment(root), stdout=log, stderr=log)
-                         for root, log in zip(roots, (first, second))]
-            codes = [p.wait() for p in processes]
-            if codes.count(0) != 1:
-                for log in (first, second):
-                    log.seek(0)
-                    print(log.read()[-3000:])
-                raise AssertionError(f"Expected one owner, got {codes}")
-        owner, foreign = roots[codes.index(0)], roots[1 - codes.index(0)]
+        owner, foreign = race_for_slot(roots)
         before = status(owner)
         assert before["health"] == "ready" and before["owned"]
         verify_light_race(roots, before)
