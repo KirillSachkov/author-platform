@@ -97,6 +97,11 @@ actual = ("В новом проекте после рестарта покупа
 reference = proof.relative_to(root / ".evidence") / "recovery.json"
 (proof / "recovery.json").write_text(json.dumps(dict(revision=revision, provider="controlled", actual=actual,
     backup=manifest, reconciliation=backlog), ensure_ascii=False, indent=2))
+if not args.browser:
+    print(actual + " Для записи результата в реестр проверь воспроизведение с --browser.")
+    sys.exit(0)
+frame = json.loads((proof / "decoded-frame.json").read_text())
+actual += f" Браузер декодировал кадр {frame['width']}×{frame['height']} на {frame['seconds']:.2f} с."
 registry = root / ".evidence/feature-checks/43.json"
 registry.parent.mkdir(parents=True, exist_ok=True)
 record = json.loads(registry.read_text()) if registry.exists() else {"evidence":[], "ownerAcceptance":[]}

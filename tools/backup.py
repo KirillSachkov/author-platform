@@ -77,6 +77,8 @@ def reconcile(state, compose):
       UNION ALL SELECT 'refund',request_id,status FROM commerce_refunds WHERE status='pending'
       UNION ALL SELECT 'club-reminder',r.order_id,'scheduled' FROM commerce_club_reminders r
         JOIN commerce_purchases p ON p.order_id=r.order_id WHERE NOT r.sent AND p.revoked_at IS NULL
+      UNION ALL SELECT 'decline-mail',parent_attempt,'pending' FROM commerce_club_consents
+        WHERE state='declined' AND NOT declined_notified
       UNION ALL SELECT 'renewal',attempt_id,stage FROM commerce_club_renewals
         WHERE stage <> 'closed'
     ) work"""
