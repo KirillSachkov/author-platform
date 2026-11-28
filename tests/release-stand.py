@@ -3,6 +3,7 @@ import argparse
 import datetime
 import json
 from pathlib import Path
+import shutil
 import ssl
 import subprocess
 import tempfile
@@ -16,8 +17,8 @@ def run(*args, check=True):
     return subprocess.run(args, cwd=checkout, check=check, text=True, capture_output=True)
 
 
-def deploy():
-    result = run("./stand", "up", "--release", check=False)
+def deploy(*options):
+    result = run("./stand", "up", "--release", *options, check=False)
     assert result.returncode == 0, result.stderr[-5000:]
     status = json.loads(result.stdout)
     assert status["health"] == "ready" and status["url"].startswith("https://127.0.0.1:")
@@ -28,7 +29,7 @@ def deploy():
     return status, sample
 
 
-def fixture(sql, message):
+def commit_migration(sql, message):
     migration = checkout / "apps/server/modules/stand/migrations/999-rehearsal.sql"
     migration.write_text(sql)
     run("git", "add", str(migration))
@@ -41,7 +42,7 @@ def containers(project):
                "label=com.docker.compose.project=" + project).stdout.split()
 
 
-def rehearse():
+def rehearse(bundle):
     first, sample = deploy()
     assert sample["sample"] == "Пробный урок"
     project = first["project"]
@@ -49,6 +50,7 @@ def rehearse():
     assert manifest["revision"] == first["revision"]
     assert set(manifest["images"]) == {"api", "web", "worker", "telegram", "migrate", "mailpit", "postgres", "ingress"}
     assert all("@sha256:" in image for image in manifest["images"].values())
+    transfer = json.loads(run("./stand", "export", "--bundle", bundle).stdout)
     container_ids = containers(project)
     for service in manifest["images"]:
         details = json.loads(run("docker", "inspect", project + "-" + service + "-1").stdout)[0]
@@ -63,7 +65,7 @@ def rehearse():
     assert again["manifest"] == manifest and containers(project) == container_ids
     psql = ["docker", "exec", "-i", project + "-postgres-1", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform"]
     run(*psql, "-c", "UPDATE stand.samples SET title='synthetic-retained' WHERE id=1")
-    broken = fixture("UPDATE stand.samples SET title='should-roll-back';\nSELECT 1 / 0;\n", "Synthetic failed deployment")
+    broken = commit_migration("UPDATE stand.samples SET title='should-roll-back';\nSELECT 1 / 0;\n", "Synthetic failed deployment")
     # Hold the migration at its normal PostgreSQL advisory lock until the contender has returned.
     with subprocess.Popen(psql, cwd=checkout, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as db:
         db.stdin.write("BEGIN; SELECT pg_advisory_xact_lock(270023); SELECT 'locked';\n")
@@ -75,7 +77,7 @@ def rehearse():
             try:
                 deadline = time.monotonic() + 120
                 while time.monotonic() < deadline:
-                    waiting = run(*psql, "-c", "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted")
+                    waiting = run(*psql, "-c", "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=270023 AND objsubid=1 AND NOT granted")
                     if int(waiting.stdout):
                         break
                     assert updating.poll() is None, "Выкладка завершилась до миграции"
@@ -97,41 +99,70 @@ def rehearse():
     older = run("./stand", "up", "--release", check=False)
     assert older.returncode and "исправляющая ревизия" in older.stderr
     run("git", "checkout", "--quiet", "--detach", broken)
-    repaired = fixture("SELECT 1;\n", "Synthetic forward repair")
+    repaired = commit_migration("SELECT 1;\n", "Synthetic forward repair")
     restored, sample = deploy()
     assert restored["revision"] == repaired and restored["project"] == project and sample["sample"] == "synthetic-retained"
-    return dict(revision=first["revision"], images=manifest["images"], repeat="same containers",
+    return dict(revision=first["revision"], bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
                 concurrent="refused", migration=dict(revision=broken, sqlstate="22012", rolledBack=True),
                 repair=dict(revision=repaired, sample=sample["sample"]), https="verified", provider="controlled")
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--evidence", type=Path)
-args = parser.parse_args()
-with tempfile.TemporaryDirectory() as directory:
-    checkout = Path(directory) / "checkout"
-    subprocess.run(["git", "clone", "--quiet", "--no-local", str(ROOT), str(checkout)], check=True)
-    run("git", "checkout", "--quiet", "--detach",
-        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
-    try:
-        report = rehearse()
-    finally:
-        run("./stand", "clean")
-print(json.dumps(report, ensure_ascii=False))
-if args.evidence:
-    report_path = args.evidence / "release.json"
+def publish_report(directory, revision, result, actual, observed):
+    checked_at = datetime.datetime.now(datetime.timezone.utc)
+    stamp = checked_at.strftime("%Y%m%dT%H%M%S%fZ")
+    report_path = directory / f"release-{revision}-{stamp}.json"
     reference = report_path.resolve().relative_to((ROOT / ".evidence").resolve()).as_posix()
-    args.evidence.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2))
+    directory.mkdir(parents=True, exist_ok=True)
+    with report_path.open("x") as file:
+        json.dump(dict(observed, revision=revision, result=result, actual=actual), file, indent=2, ensure_ascii=False)
     registry = ROOT / ".evidence/feature-checks/42.json"
     registry.parent.mkdir(parents=True, exist_ok=True)
     local = json.loads(registry.read_text()) if registry.exists() else {}
-    entry = dict(revision=report["revision"], date=datetime.date.today().isoformat(), result="passed",
-                 provider="controlled", reference=reference,
-                 actual="HTTPS и digest всех процессов совпали. Повтор сохранил контейнеры. Вторая выкладка отклонена. После SQLSTATE 22012 исправляющая сборка открыла прежнюю запись.")
-    if entry not in local.setdefault("evidence", []):
-        local["evidence"].append(entry)
+    local.setdefault("evidence", []).append(dict(revision=revision, date=checked_at.date().isoformat(),
+                                                result=result, provider="controlled", reference=reference, actual=actual))
     with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temporary:
         json.dump(local, temporary, ensure_ascii=False, indent=2)
     Path(temporary.name).chmod(0o644)
     Path(temporary.name).replace(registry)
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--evidence", type=Path)
+parser.add_argument("--bundle-output", type=Path, help="сохранить переносимый комплект в новый каталог")
+args = parser.parse_args()
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+directory = Path(tempfile.mkdtemp())
+checkout = directory / "checkout"
+bundle = args.bundle_output.resolve() if args.bundle_output else directory / "bundle"
+stage = "исходная выкладка и исправление миграции"
+try:
+    subprocess.run(["git", "clone", "--quiet", "--no-local", str(ROOT), str(checkout)], check=True)
+    run("git", "checkout", "--quiet", "--detach", revision)
+    try:
+        report = rehearse(bundle)
+    finally:
+        run("./stand", "clean")
+    stage = "перенос комплекта в чистый проект"
+    checkout = directory / "restored"
+    subprocess.run(["git", "clone", "--quiet", str(bundle / "source.bundle"), str(checkout)], check=True)
+    run("git", "checkout", "--quiet", "--detach", revision)
+    try:
+        missing = run("docker", "image", "inspect", report["images"]["api"], check=False)
+        assert missing.returncode, "Образ приложения должен отсутствовать до переноса"
+        rejected = run("./stand", "up", "--release", "--bundle", bundle, "--bundle-id", "0" * 64, check=False)
+        assert rejected.returncode and "Контрольная сумма" in rejected.stderr
+        status, sample = deploy("--bundle", bundle, "--bundle-id", report["bundleId"])
+        assert sample["sample"] == "Пробный урок" and status["manifest"]["images"] == report["images"]
+        report["transfer"] = "same OCI digests, clean project, verified HTTPS"
+    finally:
+        run("./stand", "clean")
+    shutil.rmtree(directory)
+except BaseException:
+    if args.evidence:
+        publish_report(args.evidence, revision, "failed", "Проверка завершилась с ошибкой на этапе «" + stage + "».",
+                       dict(stage=stage))
+    raise
+print(json.dumps(report, ensure_ascii=False))
+if args.evidence:
+    publish_report(args.evidence, revision, "passed",
+                   "HTTPS и digest совпали в двух проектах. Перенос восстановил образы без сборки. Повтор сохранил контейнеры. Конкурент получил отказ. После SQLSTATE 22012 исправляющая ревизия открыла прежнюю запись.", report)
