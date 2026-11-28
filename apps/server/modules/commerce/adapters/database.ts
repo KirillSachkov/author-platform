@@ -442,6 +442,8 @@ async function recordPayment(
             (SELECT parent_attempt FROM commerce_club_renewals WHERE attempt_id=$1)`,
               [aid, expires],
             );
+          if (expires && !purchase.issued)
+            await refreshReminder(c, a.account_id, expires);
           await c.query(
             "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
             [aid],
@@ -500,7 +502,34 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
       OR parent_attempt IN (SELECT r.parent_attempt FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=$1))`,
         [order],
       );
+    const club = (
+      await client.query<{ account_id: string }>(
+        `SELECT account_id FROM commerce_orders WHERE id=$1 AND parts @> '[{"kind":"club"}]'::jsonb`,
+        [order],
+      )
+    ).rows[0];
+    if (club) {
+      const { expires } = await clubTerm(client, club.account_id);
+      if (expires) {
+        // A refund of an earlier prepaid period changes the surviving expiry.
+        await refreshReminder(client, club.account_id, expires);
+      }
+    }
   }
+}
+
+async function refreshReminder(
+  client: PoolClient,
+  account: string,
+  expires: string,
+) {
+  await client.query(
+    `UPDATE commerce_club_reminders SET expires_at=$2,sent=false
+    WHERE expires_at<>$2 AND order_id=(SELECT r.order_id FROM commerce_club_reminders r
+       JOIN commerce_orders o ON o.id=r.order_id JOIN commerce_purchases p ON p.order_id=r.order_id AND p.revoked_at IS NULL
+       WHERE o.account_id=$1 ORDER BY p.paid_at DESC,r.order_id DESC LIMIT 1)`,
+    [account, expires],
+  );
 }
 
 export async function recordReceipt(

@@ -160,9 +160,10 @@ export async function mailClub(
       }>(`SELECT r.order_id,r.expires_at,o.email FROM commerce_club_reminders r JOIN commerce_orders o ON o.id=r.order_id
       JOIN commerce_purchases p ON p.order_id=o.id AND p.revoked_at IS NULL
       WHERE NOT r.sent AND r.expires_at BETWEEN now() AND now()+interval '3 days'
+      AND NOT EXISTS(SELECT FROM commerce_club_consents s WHERE s.account_id=o.account_id AND s.state='active')
       AND NOT EXISTS(SELECT FROM commerce_club_reminders later JOIN commerce_orders lo ON lo.id=later.order_id
         JOIN commerce_purchases lp ON lp.order_id=lo.id AND lp.revoked_at IS NULL
-        WHERE lo.account_id=o.account_id AND later.expires_at>r.expires_at)
+        WHERE lo.account_id=o.account_id AND (lp.paid_at,later.order_id)>(p.paid_at,r.order_id))
       ORDER BY expires_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
     ).rows[0];
     if (reminder) {
