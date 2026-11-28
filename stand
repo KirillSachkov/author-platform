@@ -25,18 +25,38 @@ def save(path, value):
     temporary.write_text(json.dumps(value))
     temporary.replace(path)
 
-def compose(state, *arguments, capture=False):
+def receipt_path(root):
+    gitdir = output("git", "rev-parse", "--absolute-git-dir", cwd=root)
+    return Path(gitdir) / "author-platform-worktree-id"
+
+def identity(root):
+    if not root.exists():
+        return None
+    try:
+        return [root.stat().st_dev, root.stat().st_ino, receipt_path(root).read_text()]
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+
+def owns(state):
+    return state["worktree"] == str(ROOT) and identity(ROOT) == state["identity"]
+
+def retain(state):
+    save(STATE / (state["project"] + ".json"), state)
+    LEASE.unlink(missing_ok=True)
+
+def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                COMPOSE_PROJECT_NAME=state["project"])
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml", *arguments]
     directory = Path(state["snapshot"])
     if capture:
         return output(*command, cwd=directory, env=env)
-    subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True)
+    subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True,
+                   pass_fds=(lock.fileno(),) if lock else ())
 
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
-    status.update(owned=state["worktree"] == str(ROOT), url=None, health="unavailable", services={})
+    status.update(owned=owns(state), url=None, health="unavailable", services={})
     if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
         status["health"] = "different-daemon"
         return status
@@ -54,8 +74,12 @@ def describe(state):
     status["url"] = "http://" + port
     try:
         with urlopen(status["url"] + "/api/v1/stand", timeout=4) as response:
-            if json.load(response)["revision"] == state["revision"]:
+            serving = json.load(response)["revision"]
+            if serving in {state["revision"], state.get("previous")}:
                 status["health"] = "ready"
+                status["revision"] = serving
+                if serving != state["revision"]:
+                    status["requestedRevision"] = state["revision"]
     except (OSError, ValueError, KeyError):
         pass
     return status
@@ -85,20 +109,27 @@ def run(action):
         state = json.loads(LEASE.read_text()) if LEASE.exists() else None
         if action == "status":
             return describe(state) if state else {"health":"stopped","owned":False}
-        if state and state["worktree"] != str(ROOT):
-            raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
         daemon = output("docker", "info", "--format", "{{.ID}}")
         if state and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
+        if state and not owns(state):
+            owner_exists = identity(Path(state["worktree"])) == state["identity"]
+            containers = output("docker", "ps", "-aq", "--filter",
+                                "label=com.docker.compose.project=" + state["project"])
+            if not owner_exists and not containers:
+                retain(state)
+                state = None
+            else:
+                raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
         saved = next((p for p in STATE.glob("ap-*.json")
-                      if json.loads(p.read_text())["worktree"] == str(ROOT)), None)
+                      if owns(json.loads(p.read_text()))), None)
         if not state and saved:
             state = json.loads(saved.read_text())
             if state["daemon"] != daemon:
                 raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
         if action in ("stop", "clean"):
             if state:
-                compose(state, "down", *(["--volumes"] if action == "clean" else []))
+                compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
                 if action == "clean":
                     for suffix in ("application", "telegram"):
                         image = state["project"] + "-" + suffix
@@ -110,29 +141,34 @@ def run(action):
                     LEASE.unlink(missing_ok=True)
                 else:
                     # Keep the worktree's durable volume and release the full slot.
-                    save(STATE / (state["project"] + ".json"), state)
-                    LEASE.unlink(missing_ok=True)
+                    retain(state)
             return {"health":"stopped"}
         if output("git", "status", "--porcelain", "--untracked-files=normal"):
             raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
         if state and state["revision"] == revision:
             status = describe(state)
-            if status["health"] == "ready":
+            if status["health"] == "ready" and status["revision"] == revision:
                 return status
         if not state:
-            state = dict(owner=output("git", "branch", "--show-current") or revision[:12],
+            receipt = receipt_path(ROOT)
+            if not receipt.exists():
+                receipt.write_text(secrets.token_hex(24))
+            state = dict(identity=identity(ROOT), owner=output("git", "branch", "--show-current") or revision[:12],
                          worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
                          password=secrets.token_urlsafe(32), daemon=daemon)
         directory = STATE / state["project"] / revision
         snapshot(revision, directory)
+        if state.get("revision"):
+            prior = describe(state)
+            state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
         state.update(revision=revision, snapshot=str(directory),
                      since=datetime.datetime.now(datetime.timezone.utc).isoformat())
         save(LEASE, state)
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-        compose(state, "build", "api", "telegram")
-        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120")
+        compose(state, "build", "api", "telegram", lock=lock)
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", lock=lock)
         status = describe(state)
-        if status["health"] != "ready":
+        if status["health"] != "ready" or status["revision"] != revision:
             raise SystemExit("Стенд не готов")
         return status
 
