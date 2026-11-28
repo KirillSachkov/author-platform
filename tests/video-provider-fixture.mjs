@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const input = JSON.parse(readFileSync(0, "utf8"));
-process.env.KINESCOPE_DELETE_TOKEN="synthetic-delete";
+process.env.KINESCOPE_DELETE_TOKEN = "synthetic-delete";
 process.env.KINESCOPE_PROJECT_ID = input.project;
 process.env.KINESCOPE_API_TOKEN = "synthetic-provider-token";
 process.env.KINESCOPE_WEBHOOK_CREDENTIALS = "synthetic:fixture";
@@ -23,6 +23,15 @@ const webhook = (valid) =>
       }),
     }),
   );
+async function material(command) {
+  return handleMaterials(
+    new Request("http://localhost/api/v1/materials", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: input.cookie },
+      body: JSON.stringify(command),
+    }),
+  );
+}
 let starts = 0,
   reads = 0;
 globalThis.fetch = async (url, options) => {
@@ -34,10 +43,13 @@ globalThis.fetch = async (url, options) => {
       headers: { "Upload-Offset": "0" },
     });
   }
-  if(options.method==="DELETE"){
-    assert.equal(new Headers(options.headers).get("authorization"), "Bearer synthetic-delete");
-    assert.equal(new URL(url).pathname,"/v1/videos/"+input.external);
-    return Response.json({data:{success:true}});
+  if (options.method === "DELETE") {
+    assert.equal(
+      new Headers(options.headers).get("authorization"),
+      "Bearer synthetic-delete",
+    );
+    assert.equal(new URL(url).pathname, "/v1/videos/" + input.external);
+    return Response.json({ data: { success: true } });
   }
   assert.equal(
     options.headers.Authorization,
@@ -46,6 +58,33 @@ globalThis.fetch = async (url, options) => {
   const target = new URL(url);
   if (target.hostname === "uploader.kinescope.io") {
     assert.equal(target.pathname, "/v2/init");
+    if (input.mode === "detach_during_init") {
+      const recording = JSON.parse(options.body).title.slice(
+        "ap-upload-".length,
+      );
+      const { materialId, blockId } = input.command;
+      assert.equal(
+        (
+          await material({
+            action: "video_detach",
+            materialId,
+            blockId,
+            previous: recording,
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await material({
+            action: "video_delete",
+            materialId,
+            recordingId: recording,
+          })
+        ).status,
+        409,
+      );
+    }
     starts++;
     if (input.mode === "unknown") throw new Error("synthetic lost reply");
     if (input.mode === "rejected") return new Response(null, { status: 403 });
@@ -58,7 +97,10 @@ globalThis.fetch = async (url, options) => {
     });
   }
   assert.equal(target.hostname, "api.kinescope.io");
-  if(target.pathname==="/v1/projects/"+input.project)return Response.json({data:{id:input.project,encrypted:input.encrypted===true}});
+  if (target.pathname === "/v1/projects/" + input.project)
+    return Response.json({
+      data: { id: input.project, encrypted: input.encrypted === true },
+    });
   reads++;
   if (target.pathname === "/v1/videos") {
     const match = {
@@ -67,11 +109,12 @@ globalThis.fetch = async (url, options) => {
       project_id: input.project,
     };
     return Response.json({
-      data: [match],
+      data: input.mode === "detach_during_init" ? [] : [match],
       meta: { pagination: { total: input.mode === "ambiguous" ? 2 : 1 } },
     });
   }
   assert.equal(target.pathname, "/v1/videos/" + input.external);
+  if (input.mode === "missing") return new Response(null, { status: 404 });
   let state = input.state;
   if (input.mode === "race" && reads === 1) {
     const poll = await handleMaterials(
@@ -97,16 +140,26 @@ globalThis.fetch = async (url, options) => {
     },
   });
 };
-const reply =
-  input.webhook !== undefined
-    ? await webhook(input.webhook)
-    : await handleMaterials(
-        new Request("http://localhost/api/v1/materials", {
-          method: "POST",
-          headers: { "content-type": "application/json", Cookie: input.cookie },
-          body: JSON.stringify(input.command),
-        }),
-      );
+async function respond() {
+  if (input.webhook !== undefined) return webhook(input.webhook);
+  if (input.command.action === "publishLessons") {
+    if (input.mode === "missing_signing")
+      delete process.env.KINESCOPE_PLAYBACK_SECRET;
+    if (input.mode === "wrong_strict")
+      delete process.env.KINESCOPE_STRICT_PROJECT;
+    const { handleCourses } =
+      await import("../apps/server/modules/catalogue/index.js");
+    return handleCourses(
+      new Request("http://localhost/api/v1/courses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: input.cookie },
+        body: JSON.stringify(input.command),
+      }),
+    );
+  }
+  return material(input.command);
+}
+const reply = await respond();
 console.log(
   JSON.stringify({
     code: reply.status,

@@ -110,11 +110,19 @@ def verify():
     provider(deletion(candidate["id"]),original,409)
     material("video_resolve",**ids,version=info["publication"]["version"],recordingId=new["id"])
     callback(original,play(),200)
+    info=material("read",materialId=mid)["publication"]
+    release=dict(action="publishLessons",lessons=[dict(materialId=mid,version=info["version"])])
+    for mode in ("missing_signing","wrong_strict"):
+        provider(release,replacement,409,mode=mode)
+        callback(original,play(),200)
     publish(False)
     callback(original,initial,403)
     callback(replacement,play(),200)
     blocks=expect(200,"lessons/"+mid,session=buyer)[1]["material"]["blocks"]
     assert [b["id"] for b in blocks]==[first,block,last]
+    provider(deletion(row["id"]),original,503,mode="missing")
+    provider(deletion(row["id"]),original,503,title=row["label"],state="processing")
+    assert sql("SELECT delete_requested FROM materials_video_uploads WHERE id=:'id'",id=row["id"])=="f"
     provider(deletion(row["id"]),original,503,title="foreign")
     provider(deletion(row["id"]),original,title=row["label"])
     provider(None,original,webhook=True)
@@ -125,7 +133,25 @@ def verify():
     provider(deletion(new["id"]),replacement,title=new["label"])
     expect(409,path,session=buyer)
     material("video_delete",409,materialId=mid,recordingId=str(uuid4()))
+    block2=add(dict(kind="video",text="Загрузка на момент открепления"))
+    ext2=str(uuid4())
+    pending=provider(dict(start,blockId=block2),ext2,mode="detach_during_init")["attempt"]
+    assert sql("SELECT external FROM materials_video_uploads WHERE id=:'id'",id=pending["id"])==ext2
+    provider(deletion(pending["id"]),ext2,title=pending["label"])
+    proof_result()
     print("PASS: published order, preview, guest, grant expiry, unauthorized session, replacement, foreign and referenced delete, late event")
+
+def proof_result():
+    from datetime import date
+    from identity_fixture import revision
+    ref=f"stand-{revision}/playback-controlled.json"
+    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили доступ гостя, покупателя и автора, отказ чужому сеансу и после истечения права. Обработчик лицензии повторил проверку. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
+    target=Path(".evidence",ref);target.parent.mkdir(parents=True,exist_ok=True)
+    target.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
+    registry=Path(".evidence/feature-checks/33.json");registry.parent.mkdir(parents=True,exist_ok=True)
+    record=json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
+    record["evidence"]=[e for e in record["evidence"] if (e["revision"],e["provider"])!=(revision,"controlled")]+[entry]
+    registry.write_text(json.dumps(record,ensure_ascii=False,indent=2))
 
 output(*role,"grant",data=email)
 try:
