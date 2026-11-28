@@ -132,6 +132,22 @@ try:
     assert member(chat) == "member" and member(chat, stranger) == "member"
     removals = [e for e in read()["events"] if e[0] == "unbanChatMember"]
     assert removals == [["unbanChatMember", chat, person]] * 3 + [["unbanChatMember", course_chat, person]]
+    # Restore a historical invitation whose original physical chat has since been replaced.
+    old_chat="-1003899"
+    state=read()
+    state["members"].update({old_chat+":"+person:"member",old_chat+":"+stranger:"member"})
+    save(state)
+    def old_command(action,who):
+        return output("docker","exec",bot,"node","-e",
+            """fetch('http://localhost:8081/community',{method:'POST',headers:{authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'content-type':'application/json'},body:JSON.stringify(JSON.parse(process.argv[1]))}).then(r=>console.log(r.status))""",
+            json.dumps(dict(chat=old_chat,person=who,action=action)))
+    assert old_command("remove",stranger)=="403"
+    sql("""UPDATE community_invitations i SET chat=:'old'
+        FROM community_join_requests r WHERE r.digest=i.digest AND r.approved AND NOT r.released
+        AND r.person=:'p' AND i.chat=:'chat'""",old=old_chat,p=person,chat=chat)
+    wait(lambda: member(old_chat)=="left",timeout=90)
+    assert member(old_chat,stranger)=="member" and member(chat)=="member"
+    assert old_command("remove",person)=="403"
 finally:
     output(*role, "revoke", data=email)
 

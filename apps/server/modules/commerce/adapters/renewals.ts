@@ -84,11 +84,15 @@ export async function prepareRenewal(terminal: string) {
        JOIN commerce_orders o ON o.id=a.order_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
          AND r.stage IN ('created','initializing') AND a.external_id IS NULL
-       ORDER BY r.due LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`,
+       AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
     if (!job) return;
+    await c.query(
+      "UPDATE commerce_club_renewals SET prepare_after=now()+interval '15 seconds' WHERE attempt_id=$1",
+      [job.id],
+    );
     const found = await reconcile(job);
     if (!found) return;
     await c.query(
@@ -96,7 +100,8 @@ export async function prepareRenewal(terminal: string) {
       [job.id],
     );
     if (found !== "missing") return { job, found };
-    const result = await initialize(job);
+    const result = await initialize(job).catch(() => undefined);
+    if (!result) return;
     await c.query(
       "UPDATE commerce_attempts SET external_id=$2,status='pending',checked_at=now() WHERE id=$1",
       [job.id, result.external],

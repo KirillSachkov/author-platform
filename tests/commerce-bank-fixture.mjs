@@ -78,6 +78,7 @@ createServer(async (req, res) => {
       res.writeHead(503).end();
       return;
     }
+    if(amount===41020 && !existsSync("/tmp/accept-parent-init")){res.writeHead(503).end();return;}
     const reference = String(++counters[method]);
     const url = "https://bank.example.test/form/" + id + "/" + reference;
     const fact = {
@@ -93,11 +94,11 @@ createServer(async (req, res) => {
       const type=b.DATA.OperationInitiatorType;
       initiators.set(reference,type);
       if(type!=="0")observe(id,{action:"init",type,amount});
-      if(type==="R" && amount===41003){res.writeHead(503).end();return;}
+      if(type==="R" && [41003,41021].includes(amount)){res.writeHead(503).end();return;}
       if(type==="R" && amount===41005)while(!existsSync("/tmp/release-"+id) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,30));
     }
     if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
-    if (amount === 36001) {
+    if (amount === 36001 || amount === 41026) {
       res.writeHead(503).end();
       return;
     }
@@ -116,6 +117,11 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (fact?.Amount===41007 && initiators.get(fact.PaymentId)==="1"){res.writeHead(503).end();return;}
+    if (fact?.Amount===41022 && !existsSync("/tmp/binding-"+fact.OrderId)) {
+      const sibling = {...fact,PaymentId:fact.PaymentId+"2",Status:"REJECTED"};
+      payments.set(sibling.PaymentId,sibling);
+    }
     if (fact?.Amount === 41005 && initiators.get(fact.PaymentId)==="R" && !existsSync("/tmp/release-"+b.OrderId)) { res.writeHead(503).end(); return; }
     if (fact?.Amount === 36004 && !existsSync("/tmp/list-" + fact.PaymentId)) {
       res.writeHead(503).end();
@@ -131,11 +137,15 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/GetState") {
     const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
+    if ((matched?.Amount===41021 && initiators.get(matched.PaymentId)==="R") ||
+        (matched?.Amount===41022 && payments.get(matched.OrderId)===matched && !existsSync("/tmp/binding-"+matched.OrderId))) {
+      res.writeHead(503).end();return;
+    }
     if(matched?.Amount===41012 && initiators.get(matched.PaymentId)==="R"){
       if(existsSync("/tmp/expire-"+matched.OrderId)) matched.Status="DEADLINE_EXPIRED";
       observe(matched.OrderId,{action:"state",status:matched.Status});
     }
-    if(matched && existsSync("/tmp/binding-"+matched.OrderId)){
+    if(matched && payments.get(matched.OrderId)===matched && existsSync("/tmp/binding-"+matched.OrderId)){
       const fields={...matched,Status:"CONFIRMED",RebillId:matched.PaymentId};
       const signed={...fields,Password:process.env.TBANK_PASSWORD};
       const Token=createHash("sha256").update(Object.keys(signed).sort().map(k=>String(signed[k])).join("")).digest("hex");

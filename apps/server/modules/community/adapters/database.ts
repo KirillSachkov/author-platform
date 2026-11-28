@@ -283,9 +283,25 @@ export async function managedAdmissions(
     )
   ).rows;
 }
+export async function hasManagedAdmission(
+  bot: string,
+  chat: string,
+  person: string,
+) {
+  return (
+    (
+      await db.query(
+        `SELECT 1 FROM community_join_requests r JOIN community_invitations i USING(digest)
+    WHERE r.bot=$1 AND i.bot=r.bot AND i.chat=$2 AND i.person=$3 AND r.person=i.person
+    AND r.approved AND r.managed_by IS NOT NULL AND NOT r.released LIMIT 1`,
+        [bot, chat, person],
+      )
+    ).rowCount === 1
+  );
+}
 // Finished requests no longer use retry_after for approval. Lease them in due order
 // so an unavailable chat cannot block other recipients, including across restarts.
-export async function nextManagedAdmission(bot: string, chats: string[]) {
+export async function nextManagedAdmission(bot: string) {
   const { rows } = await db.query<{
     account: string;
     update_id: string;
@@ -296,13 +312,13 @@ export async function nextManagedAdmission(bot: string, chats: string[]) {
     `WITH due AS (
       SELECT r.update_id,i.chat FROM community_join_requests r
       JOIN community_invitations i USING(digest)
-      WHERE r.bot=$1 AND i.chat=ANY($2::text[]) AND r.person=i.person AND r.managed_by IS NOT NULL AND r.finished
+      WHERE r.bot=$1 AND r.person=i.person AND r.managed_by IS NOT NULL AND r.finished
         AND r.approved AND r.settle_after IS NULL AND NOT r.released AND r.retry_after<=now()
       ORDER BY r.retry_after,r.update_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
     ) UPDATE community_join_requests r SET retry_after=now()+interval '10 seconds' FROM due
       WHERE r.bot=$1 AND r.update_id=due.update_id
       RETURNING r.update_id,r.managed_by AS account,r.managed_target AS target,r.person,due.chat`,
-    [bot, chats],
+    [bot],
   );
   return rows[0];
 }

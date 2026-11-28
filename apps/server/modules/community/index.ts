@@ -22,6 +22,7 @@ import {
   awaitMembership,
   dispatchApproval,
   transferAdmission,
+  hasManagedAdmission,
   managedAdmissions,
   nextManagedAdmission,
   releaseAdmission,
@@ -47,11 +48,7 @@ export function clubCommunityParts() {
     }));
 }
 export function clubCommunityIds() {
-  return new Set(
-    settings()
-      .targets.filter((t) => t.scope === "club")
-      .map((t) => t.id),
-  );
+  return new Set(clubCommunityParts().map((t) => t.id));
 }
 const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
@@ -228,6 +225,23 @@ export async function processCommunityRequest() {
 }
 export async function handleCommunity(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path === "/internal/community/managed" && request.method === "POST") {
+    const secret = process.env.TELEGRAM_INTERNAL_SECRET;
+    if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
+      return fail(403);
+    const command = communityCommand.safeParse(await readJson(request));
+    if (
+      !command.success ||
+      command.data.action !== "remove" ||
+      !(await hasManagedAdmission(
+        bot(),
+        command.data.chat,
+        command.data.person,
+      ))
+    )
+      return fail(403);
+    return new Response(null, { status: 204 });
+  }
   if (path === "/internal/community/join" && request.method === "POST")
     return receive(request);
   const account = await resolveAccount(request.headers);
@@ -371,10 +385,8 @@ async function reconcileAdmission(
 
 export async function processManagedMembership() {
   const configured = settings().targets;
-  const chats = configured.map((t) => t.chat);
-  if (!chats.length) return false;
   const botId = bot();
-  const admission = await nextManagedAdmission(botId, chats);
+  const admission = await nextManagedAdmission(botId);
   if (!admission) return false;
   await reconcileAdmission(
     { ...admission, bot: botId },

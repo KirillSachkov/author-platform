@@ -12,8 +12,7 @@ export async function recordVisit(
        starts AS (INSERT INTO activity.club_course_start(subject,course,started_at)
      SELECT $3::jsonb->>'account',course,opened FROM visit
        CROSS JOIN unnest($4::uuid[]) AS course
-     ON CONFLICT(subject,course) DO UPDATE SET started_at=excluded.started_at
-       WHERE excluded.started_at < activity.club_course_start.started_at)
+     ON CONFLICT(subject,course) DO UPDATE SET started_at=least(excluded.started_at,activity.club_course_start.started_at))
      SELECT activity.append($1,$2,$3,opened) FROM visit`,
     [type, randomUUID(), objects, clubCourses],
   );

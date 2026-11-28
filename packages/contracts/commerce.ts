@@ -41,6 +41,7 @@ export const offer = offerInput.extend({
   currency: z.literal("RUB"),
   methods: z.array(methods),
   openCourse: z.uuid().optional(),
+  nextDate: z.iso.date().optional(),
   clubExpiry: z.string().optional(),
 });
 export const orderView = offer.extend({

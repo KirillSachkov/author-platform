@@ -45,18 +45,21 @@ def checkout(buyer,offer):
     return order
 
 addresses = {}
-def parent(amount,buyer=None):
+def parent(amount,buyer=None,settle=True):
     if not buyer:
         address,buyer=account()
         addresses[buyer]=address
     offer=tariff(amount,1)
     o=checkout(buyer,offer)
-    date=call("offers/"+offer,buyer)["offers"][0]["clubExpiry"][:10]
+    quote=call("offers/"+offer,buyer)["offers"][0]
+    date=quote["nextDate"]
+    assert date==quote["clubExpiry"][:10]
     consent=dict(mode="monthly-card",amount=amount,nextDate=date)
     for body in [dict(connection="test",consent=consent),dict(connection="tbank"),dict(connection="tbank",consent=dict(consent,amount=amount+1))]:
         expect(409,"commerce/attempts",dict(order=o,**body),buyer)
     body=dict(order=o,connection="tbank",consent=consent)
     a,ref=call("attempts",buyer,body)["url"].split("/")[-2:]
+    if not settle: return buyer,a,ref,o
     if amount==41008:
         call("subscription/cancel",buyer,dict(id=a))
         expect(409,"commerce/attempts",body,buyer)
@@ -135,6 +138,65 @@ def confirm_late(a):
     wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=a)=="paid")
 
 try:
+    # A lost parent Init response can mean the bank never created the order.
+    _,buyer=account()
+    output(*exec_api,"rm","-f","/tmp/accept-parent-init")
+    missing_offer=tariff(41020,1)
+    missing_order=checkout(buyer,missing_offer)
+    date=call("offers/"+missing_offer,buyer)["offers"][0]["clubExpiry"][:10]
+    body=dict(order=missing_order,connection="tbank",consent=dict(mode="monthly-card",amount=41020,nextDate=date))
+    try:
+        call("attempts",buyer,body)
+    except (AssertionError,ValueError): pass
+    else: raise AssertionError("expected a lost Init response")
+    missing=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=missing_order)
+    assert missing
+    expect(409,"commerce/attempts",body,buyer)
+    sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at='epoch' WHERE id=:'a'",a=missing)
+    wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=missing)=="failed")
+    output(*exec_api,"touch","/tmp/accept-parent-init")
+    retry=call("attempts",buyer,body)["url"].split("/")[-2]
+    assert retry!=missing
+    checks["missing_parent_init"]=True
+
+    _,lost_buyer=account()
+    lost_offer=tariff(41026,1)
+    lost_order=checkout(lost_buyer,lost_offer)
+    lost_quote=call("offers/"+lost_offer,lost_buyer)["offers"][0]
+    lost_body=dict(order=lost_order,connection="tbank",consent=dict(mode="monthly-card",amount=41026,nextDate=lost_quote["nextDate"]))
+    try:
+        call("attempts",lost_buyer,lost_body)
+    except (AssertionError,ValueError): pass
+    else: raise AssertionError("expected the accepted Init response to be lost")
+    lost=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=lost_order)
+    output(*exec_api,"touch","/tmp/binding-"+lost)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=lost)
+    wait(lambda:call("subscription",lost_buyer)["state"]=="active")
+    assert log(lost)==[dict(action="init",type="1",amount=41026)]
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=lost_order)=="1"
+    checks["accepted_parent_init_lost_response"]=True
+
+    # A cancelled form may still pay after its replacement has activated.
+    buyer,old,old_ref,old_order=parent(41024,settle=False)
+    call("subscription/cancel",buyer,dict(id=old))
+    _,current,_,current_order=parent(41025,buyer)
+    notify(old,old_ref,41024,"CONFIRMED",RebillId=old_ref)
+    assert sql("""SELECT s.next_due=r.expires_at+interval '1 month' AND s.amount=41025
+      FROM commerce_club_consents s,access_purchase_rights r
+      WHERE s.parent_attempt=:'a' AND r.purchase_id=:'o' AND r.kind='club'""",a=current,o=current_order)=="t"
+    assert call("subscription",buyer)["state"]=="active"
+    checks["late_parent_extends_current_schedule"]=True
+
+    # Incomplete lookup: a failed sibling cannot decline the actual parent.
+    buyer,a,ref,_=parent(41022,settle=False)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
+    wait(lambda:sql("SELECT recheck_order FROM commerce_attempts WHERE id=:'a'",a=a)=="t")
+    assert call("subscription",buyer)["state"]=="pending"
+    output(*exec_api,"touch","/tmp/binding-"+a)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
+    wait(lambda:call("subscription",buyer)["state"]=="active")
+    checks["partial_parent_decline"]=True
+
     for amount in (41001,41002,41003,41004,41005,41006,41007,41008):
         buyer, a, ref, order = parent(amount)
         with urlopen(Request(web+"/club",headers={"Cookie":buyer})) as r: assert "Отключить автопродление" in r.read().decode()
@@ -146,7 +208,7 @@ try:
             assert call("subscription",buyer)["state"]=="prepaid" and not child(a)
             checks["prepaid_before_dispatch"]=True
             continue
-        if amount==41001:
+        if amount in (41001,41005):
             output("docker","stop","--time","1",status["project"]+"-worker-1")
         due(a)
         if amount==41001:
@@ -163,19 +225,24 @@ try:
             worker_pass(2,disabled=True)
             assert charged(attempt)
             output("docker","start",status["project"]+"-worker-1")
-        renewal=wait(lambda:child(a))
         if amount==41005:
-            wait(lambda:log(renewal))
-            call("subscription/cancel",buyer,dict(id=a))
-            output(*exec_api,"touch","/tmp/release-"+renewal)
-            wait(lambda:sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=renewal))
+            with ThreadPoolExecutor(1) as pool:
+                dispatch=pool.submit(worker_pass)
+                renewal=wait(lambda:child(a))
+                wait(lambda:log(renewal))
+                call("subscription/cancel",buyer,dict(id=a))
+                output(*exec_api,"touch","/tmp/release-"+renewal)
+                dispatch.result()
+            assert sql("SELECT external_id FROM commerce_attempts WHERE id=:'a'",a=renewal)
             worker_pass(2)
             assert not charged(renewal)
+            output("docker","start",status["project"]+"-worker-1")
             assert call("subscription",buyer)["state"]=="cancelled"
             sql("UPDATE commerce_club_reminders SET expires_at=now()+interval '1 day' WHERE order_id=:'o'",o=order)
             wait(lambda:received(buyer,"Скоро заканчивается доступ в клуб","Следующий период можно оплатить"))
             checks["cancel_before_charge"]=True
             continue
+        renewal=wait(lambda:child(a))
         wait(lambda:charged(renewal),timeout=45)
         if amount==41002:
             wait(lambda:call("subscription",buyer)["state"]=="declined")
@@ -242,6 +309,24 @@ try:
     assert after["state"]=="active" and after["next_due"]<before
     assert datetime.fromisoformat(after["next_due"])==datetime.fromisoformat(expect(200,"courses/club",session=buyer)[1]["expires"])
     checks["refund_reschedules_monthly"]=True
+
+    stalled,first,_,_=parent(41021)
+    _,second,_,_=parent(41023)
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    due(first)
+    worker_pass()
+    broken=child(first)
+    assert log(broken)==[dict(action="init",type="R",amount=41021)]
+    # The bank accepted Init, but every GetState on its discovered id is unavailable.
+    sql("UPDATE commerce_club_renewals SET prepare_after='epoch' WHERE attempt_id=:'a'",a=broken)
+    worker_pass()
+    assert sql("SELECT recheck_order FROM commerce_attempts WHERE id=:'a'",a=broken)=="t"
+    due(second)
+    worker_pass()
+    assert charged(child(second)) and not charged(broken)
+    call("subscription/cancel",stalled,dict(id=first))
+    output("docker","start",status["project"]+"-worker-1")
+    checks["independent_queue_progress"]=True
 
     buyer,parent_id,_,_=parent(41012)
     output("docker","stop","--time","1",status["project"]+"-worker-1")

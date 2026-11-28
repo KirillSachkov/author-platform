@@ -52,50 +52,72 @@ def has_group(buyer):
 def expire(order):
     sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'o'",o=order)
 
-def check_historical_starts():
+def check_historical_starts(previous_043):
     # Replay the upgrade with the event shapes and paid periods available in #40.
     scratch="club_upgrade_"+uuid4().hex
     psql=["docker","exec","-i",db,"psql","-XAtq","-v","ON_ERROR_STOP=1","-U","platform"]
     course_id=str(uuid4())
     def query(text):
         return output(*psql,"-d",scratch,"-v","course="+course_id,"-v","club="+club_id,data=text)
-    def migration(module,name):
-        query((Path("apps/server/modules")/module/"migrations"/name).read_text())
+    root=Path("apps/server/modules")
+    applied=set()
+    def upgrade(include):
+        pending=[p for p in sorted(root.glob("*/migrations/*.sql")) if p not in applied and include(p)]
+        query("".join("BEGIN;\n"+p.read_text()+"\nINSERT INTO platform_migrations VALUES ('"+
+            str(p.relative_to(root))+"'); COMMIT;\n" for p in pending))
+        applied.update(pending)
     output(*psql,"-c","CREATE DATABASE "+scratch)
     try:
-        for name in ("001-course-grants.sql","002-purchase-rights.sql","003-revocable-rights.sql","040-club.sql"):
-            migration("access",name)
-        migration("activity","001-journal.sql")
-        migration("activity","040-course-start.sql")
+        query("CREATE TABLE platform_migrations(name text PRIMARY KEY)")
+        # The accepted main already contains the commerce and community migrations through 044/045.
+        main_limit={"access":40,"activity":40,"commerce":45,"community":46}
+        def accepted(p):
+            return int(p.name[:3])<main_limit.get(p.parents[1].name,1000)
+        upgrade(accepted)
+        upgrade(lambda p:p.name in ("040-club.sql","040-course-start.sql"))
         query("""
             INSERT INTO access_club_selection VALUES ('course',:'course','2026-03-01');
             INSERT INTO access_club_periods
             SELECT gen_random_uuid(),subject,joined::timestamptz,6 FROM (VALUES
               ('direct','2026-01-01'),('programme','2026-01-01'),('new','2026-04-01'),
-              ('lapsed','2025-01-01'),('independent','2026-01-01')) members(subject,joined);
+              ('lapsed','2025-01-01'),('independent','2026-01-01'),('expired','2026-01-01'),
+              ('repeat','2026-01-01'),('later-purchase','2026-01-01')) members(subject,joined);
             INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
             SELECT purchase_id,account_id,'club',:'club',paid_at+interval '6 months' FROM access_club_periods;
             SELECT activity.append('lesson.opened',account_id,jsonb_build_object('account',account_id) ||
-              CASE WHEN account_id IN ('direct','independent') THEN jsonb_build_object('targets',jsonb_build_array(
+              CASE WHEN account_id IN ('direct','independent','expired','later-purchase') THEN jsonb_build_object('targets',jsonb_build_array(
                 jsonb_build_object('kind','course','id',:'course'::text)))
               ELSE jsonb_build_object('course',:'course'::text) END,'2026-02-01')
             FROM access_club_periods;
         """)
-        migration("access","042-historical-club-access.sql")
-        migration("access","043-historical-course-basis.sql")
-        query("INSERT INTO access_purchase_rights VALUES(gen_random_uuid(),'independent','course',:'course',NULL,NULL)")
-        query("BEGIN; CREATE TABLE platform_migrations(name text PRIMARY KEY);"+
-              Path("apps/server/modules/activity/migrations/042-club-course-start.sql").read_text()+
-              "INSERT INTO platform_migrations VALUES('activity/migrations/042-club-course-start.sql'); COMMIT;")
-        migration("activity","043-qualified-historical-start.sql")
+        query("""INSERT INTO access_purchase_rights VALUES
+          (gen_random_uuid(),'independent','course',:'course',NULL,NULL),
+          (gen_random_uuid(),'expired','course',:'course','2026-01-20',NULL),
+          (gen_random_uuid(),'later-purchase','course',:'course',NULL,NULL);
+          SELECT activity.append('purchase.confirmed',purchase_id::text,'{}','2026-02-20')
+          FROM access_purchase_rights WHERE account_id='later-purchase' AND kind='course'""")
+        upgrade(lambda p:p.name in ("042-historical-club-access.sql","042-club-course-start.sql"))
+        # The actual 042 reader locked the inferred row without replacing xmin.
+        query("""BEGIN; INSERT INTO activity.club_course_start VALUES('repeat',:'course','2026-02-15')
+          ON CONFLICT(subject,course) DO UPDATE SET started_at=excluded.started_at
+          WHERE excluded.started_at<activity.club_course_start.started_at;
+          SELECT activity.append('lesson.opened','repeat-confirmed',
+            jsonb_build_object('account','repeat','course',:'course'::text),'2026-02-15'); COMMIT;""")
+        if previous_043:
+            upgrade(lambda p:p.name.startswith("043-"))
+        upgrade(lambda p:True)
+        expected=["direct","expired","later-purchase"]
+        if not previous_043:
+            expected.append("repeat")
         assert query("""SELECT account_id FROM access_club_periods
             WHERE activity.course_started_before(account_id,:'course','2026-03-01')
-            ORDER BY account_id""").splitlines()==["direct"]
+            ORDER BY account_id""").splitlines()==expected
     finally:
         output(*psql,"-c","DROP DATABASE "+scratch)
 
 try:
-    check_historical_starts()
+    for previous_043 in [False,True]:
+        check_historical_starts(previous_043)
     cid,mid=new_course("Композиция")
     preview=course("addLesson",courseId=cid,version=3,title="Знакомство",text="Пример",publish=True)["materialId"]
     course("publishLessons",lessons=[dict(materialId=preview,version=1,visibility=dict(open=True,expectedGeneration=1))])

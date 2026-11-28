@@ -188,6 +188,7 @@ export async function handleCommerce(
         ...(course ? { openCourse: course.id } : {}),
         ...(club && rights
           ? {
+              ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
               clubExpiry: (club.months === 1
                 ? rights.month
                 : club.months === 6
@@ -316,19 +317,10 @@ export async function handleCommerce(
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const r = await initialize(start.attempt, account.accountId);
-    if (
-      !(await db.record(
-        start.attempt.id,
-        b.data.connection,
-        r.external,
-        start.attempt.amount,
-        "pending",
-        r.url,
-      ))
-    )
-      return fail(409);
-    return Response.json({ url: r.url });
+    const url = await db.initializeCheckout(start.attempt, () =>
+      initialize(start.attempt, account.accountId),
+    );
+    return url ? Response.json({ url }) : fail(409);
   }
   return fail(404);
 }

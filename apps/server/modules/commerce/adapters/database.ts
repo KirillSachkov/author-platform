@@ -221,7 +221,7 @@ export async function startAttempt(
       (
         await c.query(
           `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
-            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR EXISTS(
+            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) OR EXISTS(
             SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
           [account],
         )
@@ -258,6 +258,35 @@ export async function startAttempt(
       attempt: { ...a, amount: o.amount, email: o.email, title: o.title },
       fresh: true,
     };
+  });
+}
+export async function initializeCheckout(
+  attempt: Attempt,
+  init: () => Promise<{ external: string; url: string }>,
+) {
+  return transaction(async (c) => {
+    await c.query("SELECT FROM commerce_orders WHERE id=$1 FOR UPDATE", [
+      attempt.order_id,
+    ]);
+    const ready = await c.query(
+      "SELECT FROM commerce_attempts WHERE id=$1 AND status='unknown' AND external_id IS NULL FOR UPDATE",
+      [attempt.id],
+    );
+    if (!ready.rowCount) return;
+    const result = await init();
+    if (
+      await recordPayment(
+        c,
+        attempt.id,
+        attempt.connection,
+        result.external,
+        attempt.amount,
+        "pending",
+        result.url,
+      )
+    )
+      return result.url;
+    return undefined;
   });
 }
 export async function record(
@@ -302,17 +331,16 @@ export async function recordReconciliation(
       retry ||
       states.some((s) => s.status === "authorized" || s.status === "pending");
     for (const state of states) {
-      // A failed sibling or a partial lookup cannot retire the dispatched renewal.
       if (
-        attempt.method === "card-renewal" &&
+        (attempt.method === "card-renewal" ||
+          attempt.method === "card-parent") &&
         state.status === "failed" &&
         (unresolved ||
+          states.some((s) => s.status === "paid") ||
           (attempt.external_id !== null &&
             state.external !== attempt.external_id))
-      ) {
-        retry = true;
+      )
         continue;
-      }
       if (
         state.id !== attempt.id ||
         !(await recordPayment(
@@ -324,8 +352,8 @@ export async function recordReconciliation(
           state.status,
           undefined,
           true,
-          !retry &&
-            (state.external === attempt.external_id || states.length === 1)
+          state.external === attempt.external_id ||
+            (!retry && !attempt.external_id && states.length === 1)
             ? state.rebill
             : undefined,
         ))
@@ -467,11 +495,7 @@ async function recordPayment(
         const { expires } = await clubTerm(c, a.account_id);
         if (club.months === 1) {
           if (!purchase.issued)
-            await c.query(
-              `UPDATE commerce_club_consents SET next_due=$2 WHERE state='active' AND parent_attempt IN
-            (SELECT parent_attempt FROM commerce_club_renewals WHERE attempt_id=$1)`,
-              [aid, expires],
-            );
+            await rescheduleActive(c, a.account_id, expires);
           if (expires && !purchase.issued)
             await c.query(
               "INSERT INTO commerce_club_reminders(order_id,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING",
@@ -564,17 +588,25 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
       if (expires) {
         // A refund of an earlier prepaid period changes the surviving expiry.
         await refreshReminder(client, club.account_id, expires);
-        await client.query(
-          `UPDATE commerce_club_renewals r SET stage='closed' FROM commerce_club_consents s WHERE s.parent_attempt=r.parent_attempt AND s.account_id=$1 AND s.state='active' AND r.stage IN ('created','initializing') AND r.due<>$2`,
-          [club.account_id, expires],
-        );
-        await client.query(
-          "UPDATE commerce_club_consents SET next_due=$2 WHERE account_id=$1 AND state='active'",
-          [club.account_id, expires],
-        );
+        await rescheduleActive(client, club.account_id, expires);
       }
     }
   }
+}
+
+async function rescheduleActive(
+  client: PoolClient,
+  account: string,
+  expires: string | null,
+) {
+  await client.query(
+    "UPDATE commerce_club_consents SET next_due=$2 WHERE account_id=$1 AND state='active'",
+    [account, expires],
+  );
+  await client.query(
+    `UPDATE commerce_club_renewals r SET stage='closed' FROM commerce_club_consents s WHERE s.parent_attempt=r.parent_attempt AND s.account_id=$1 AND s.state='active' AND r.stage IN ('created','initializing') AND r.due<>$2`,
+    [account, expires],
+  );
 }
 
 async function refreshReminder(
@@ -827,7 +859,11 @@ export async function paymentFacts() {
 
 export async function recordMissing(id: string) {
   await db.query(
-    "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND method NOT IN ('card-parent','card-renewal') AND status='unknown' AND external_id IS NULL AND created_at<now()-interval '2 minutes'",
+    `WITH missing AS (UPDATE commerce_attempts SET status='failed',recheck_order=false
+      WHERE id=$1 AND method<>'card-renewal' AND status='unknown' AND external_id IS NULL
+        AND created_at<now()-interval '2 minutes' RETURNING id)
+      UPDATE commerce_club_consents SET state='cancelled',stopped_at=now()
+      WHERE state='pending' AND parent_attempt IN (SELECT id FROM missing)`,
     [id],
   );
 }

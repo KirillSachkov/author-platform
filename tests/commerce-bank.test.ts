@@ -341,3 +341,53 @@ await test("a lookup binds only a signed record for the requested order, termina
     assert.deepEqual(await reconcile(attempt), { states: [], retry: true });
   }
 });
+
+await test("a missing sibling cannot settle an open payment, but permits a final result on the known payment", async (t) => {
+  const id = crypto.randomUUID();
+  process.env.TBANK_TERMINAL = "original";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const attempt = {
+    id,
+    order_id: id,
+    terminal: "original",
+    amount: 100,
+    external_id: "123",
+    connection: "tbank" as const,
+    method: "card-renewal",
+    status: "unknown",
+    payment_url: null,
+  };
+  let status = "NEW";
+  t.mock.method(globalThis, "fetch", (url: string, options: RequestInit) => {
+    const body = JSON.parse(options.body as string) as { PaymentId: string };
+    const fields = { OrderId: id, TerminalKey: "original" };
+    return Response.json(
+      url.endsWith("/CheckOrder")
+        ? {
+            ...fields,
+            Success: true,
+            Payments: [{ PaymentId: "123" }, { PaymentId: "456" }],
+          }
+        : body.PaymentId === "456"
+          ? { ...fields, PaymentId: "456", Success: false, ErrorCode: "335" }
+          : {
+              ...fields,
+              PaymentId: "123",
+              Amount: 100,
+              Status: status,
+              Success: true,
+            },
+    );
+  });
+  const { reconcile } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  assert.deepEqual(await reconcile(attempt), {
+    states: [{ id, external: "123", amount: 100, status: "pending" }],
+    retry: true,
+  });
+  status = "DEADLINE_EXPIRED";
+  assert.deepEqual(await reconcile(attempt), {
+    states: [{ id, external: "123", amount: 100, status: "failed" }],
+    retry: false,
+  });
+});

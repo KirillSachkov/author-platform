@@ -36,10 +36,10 @@ function summary(o: z.infer<typeof offer>) {
 function choice(o: z.infer<typeof offer>) {
   const club = o.parts.find((p) => p.kind === "club");
   if (club?.months === 1) {
-    if (!o.clubExpiry)
+    if (!o.nextDate)
       return '<a href="/account" data-return>Войти для оплаты</a>';
   }
-  const date = o.clubExpiry?.slice(0, 10);
+  const date = o.nextDate;
   const consent =
     club?.months === 1 && date
       ? `<label><input type="checkbox" required name="consent" data-date="${h(date)}" data-amount="${o.amount}"> Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${h(date)} (UTC). Отключить автопродление можно в клубе.</label><br>`

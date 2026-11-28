@@ -7,7 +7,10 @@ import { resolveAccount } from "../identity/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
 import { courses } from "./adapters/database.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
-import { selectionCommand } from "../../../../packages/contracts/club.js";
+import {
+  clubView,
+  selectionCommand,
+} from "../../../../packages/contracts/club.js";
 
 export async function handleClub(req: Request) {
   const account = await resolveAccount(req.headers);
@@ -54,5 +57,11 @@ export async function handleClub(req: Request) {
         ]
       : [];
   });
-  return Response.json({ author, expires: rights.expires, items });
+  return Response.json(
+    clubView.parse({
+      author,
+      expires: rights.expires?.toISOString() ?? null,
+      items,
+    }),
+  );
 }

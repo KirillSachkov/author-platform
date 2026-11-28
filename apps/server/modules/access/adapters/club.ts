@@ -41,21 +41,30 @@ export async function registerPeriod(
   );
   await schedulePeriods(client, account);
 }
+const membership = `WITH membership AS (
+  SELECT max(expires_at) AS expires FROM access_purchase_rights
+  WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
+), terms AS (
+  SELECT expires,greatest(expires,statement_timestamp()) AS base FROM membership
+), calendar AS (
+  SELECT *,base+interval '1 month' AS month FROM terms
+), quote AS (
+  SELECT *,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar
+)`;
 export async function clubRights(account: string) {
   const { rows } = await db.query<{
     expires: Date | null;
     month: Date;
+    next_date: string;
     halfYear: Date;
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `WITH membership AS (
-    SELECT max(expires_at) AS expires FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL AND expires_at>statement_timestamp()
-  ) SELECT expires,greatest(expires,statement_timestamp())+interval '1 month' AS month,greatest(expires,statement_timestamp())+interval '6 months' AS "halfYear",
-    greatest(expires,statement_timestamp())+interval '12 months' AS year,
+    `${membership} SELECT CASE WHEN expires>statement_timestamp() THEN expires END AS expires,
+    month,next_date,base+interval '6 months' AS "halfYear",base+interval '12 months' AS year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
-    FROM access_club_selection WHERE expires IS NOT NULL AND (archived_at IS NULL OR
-    (kind='course' AND activity.course_started_before($1,target_id,archived_at)))),'[]') AS entries FROM membership`,
+    FROM access_club_selection WHERE expires>statement_timestamp() AND (archived_at IS NULL OR
+    (kind='course' AND activity.course_started_before($1,target_id,archived_at)))),'[]') AS entries FROM quote`,
     [account],
   );
   return rows[0]!;
@@ -93,12 +102,6 @@ export async function clubTerm(client: Transaction, account: string) {
   const { rows } = await client.query<{
     expires: string | null;
     next_date: string;
-  }>(
-    `
-    SELECT max(expires_at)::text AS expires,
-    ((greatest(max(expires_at),statement_timestamp())+interval '1 month') AT TIME ZONE 'UTC')::date::text AS next_date
-    FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL`,
-    [account],
-  );
+  }>(`${membership} SELECT expires::text,next_date FROM quote`, [account]);
   return rows[0]!;
 }
