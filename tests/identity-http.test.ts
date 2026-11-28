@@ -37,3 +37,14 @@ await test("a mistyped code returns an actionable rejection", async () => {
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invalid_code" });
 });
+
+await test("linking Telegram requires a verified cabinet", async () => {
+  const response = await handleIdentity(
+    new Request("http://localhost/api/v1/auth/telegram/begin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ purpose: "link" }),
+    }),
+  );
+  assert.equal(response.status, 401);
+});

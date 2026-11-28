@@ -98,6 +98,10 @@ export function accountFixture() {
         return account
           ? json(res, 200, account)
           : json(res, 401, { error: "unauthorized" });
+      case "/api/v1/auth/telegram/link":
+        return account
+          ? json(res, 200, { telegramId: null })
+          : json(res, 401, { error: "unauthorized" });
       case "/api/v1/author":
         if (!account) return json(res, 401, { error: "unauthorized" });
         return account.role === "author"

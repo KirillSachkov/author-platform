@@ -1,3 +1,16 @@
+import {
+  beginTelegram,
+  acknowledgeTelegram,
+  browserTelegram,
+  linkedTelegram,
+  receiveTelegram,
+} from "./adapters/telegram.js";
+import {
+  telegramEvent,
+  telegramAcknowledgement,
+  telegramProof,
+  telegramBegin,
+} from "../../../../packages/contracts/telegram.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { createHash } from "node:crypto";
 import {
@@ -8,7 +21,11 @@ import {
   type AccountView,
 } from "../../../../packages/contracts/identity.js";
 
-import { auth, issueAndDeliverCode } from "./adapters/better-auth.js";
+import {
+  auth,
+  issueAndDeliverCode,
+  issueTelegramSession,
+} from "./adapters/better-auth.js";
 import {
   configureAuthor as changeGrant,
   isAuthor as hasGrant,
@@ -57,6 +74,14 @@ export async function handleIdentity(request: Request): Promise<Response> {
           decision.status === 401 ? "sign_in_required" : "author_required",
         );
   }
+  if (request.method === "GET" && path === "/api/v1/auth/telegram/link") {
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json({
+          telegramId: (await linkedTelegram(account.accountId)) ?? null,
+        })
+      : error(401, "sign_in_required");
+  }
   if (request.method === "GET" && path === "/api/v1/account") {
     const account = await resolveAccount(request.headers);
     return account ? Response.json(account) : error(401, "sign_in_required");
@@ -66,6 +91,52 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return error(415, "json_required");
   const body = await readJson(request);
+  if (
+    path === "/api/v1/auth/internal/telegram" ||
+    path === "/api/v1/auth/internal/telegram/ack"
+  ) {
+    const key = process.env.TELEGRAM_INTERNAL_SECRET;
+    if (!key || request.headers.get("authorization") !== "Bearer " + key)
+      return error(403, "forbidden");
+    if (path.endsWith("/ack")) {
+      const ack = telegramAcknowledgement.safeParse(body);
+      if (!ack.success) return error(400, "invalid_update");
+      await acknowledgeTelegram(ack.data.updateId, ack.data.outcome);
+      return Response.json({ ok: true });
+    }
+    const event = telegramEvent.safeParse(body);
+    return event.success
+      ? Response.json(await receiveTelegram(event.data))
+      : error(400, "invalid_update");
+  }
+  if (path === "/api/v1/auth/telegram/begin") {
+    const parsed = telegramBegin.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_request");
+    if (parsed.data.purpose === "login")
+      return Response.json(
+        await beginTelegram("login", null, parsed.data.email),
+      );
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json(await beginTelegram("link", account.accountId))
+      : error(401, "sign_in_required");
+  }
+  const action = path.slice("/api/v1/auth/telegram/".length);
+  if (
+    path.startsWith("/api/v1/auth/telegram/") &&
+    (action === "status" || action === "complete" || action === "cancel")
+  ) {
+    const proof = telegramProof.safeParse(body);
+    if (!proof.success) return error(400, "invalid_request");
+    const account = await resolveAccount(request.headers);
+    return browserTelegram(
+      action,
+      proof.data.attemptId,
+      proof.data.browserSecret,
+      account?.accountId ?? null,
+      issueTelegramSession,
+    );
+  }
   if (path === "/api/v1/auth/request-code") {
     const parsed = requestCode.safeParse(body);
     if (!parsed.success) return error(400, "invalid_address");

@@ -11,23 +11,50 @@ import {
   authorView,
   authSuccess,
 } from "../../packages/contracts/identity.js";
+import {
+  telegramBeginResult,
+  telegramLinkResult,
+  telegramStatusResult,
+} from "../../packages/contracts/telegram.js";
 
 const maxBodyBytes = 4096;
+const telegramPrefix = "/api/v1/auth/telegram/";
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
     case contextPath:
     case "/api/v1/account":
     case "/api/v1/author":
+    case `${telegramPrefix}link`:
       return request.method === "GET";
     case connectPath:
     case revokePath:
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
     case "/api/v1/auth/sign-out":
+    case `${telegramPrefix}begin`:
+    case `${telegramPrefix}status`:
+    case `${telegramPrefix}complete`:
+    case `${telegramPrefix}cancel`:
       return request.method === "POST";
     default:
       return false;
+  }
+}
+
+function successSchema(request: IncomingMessage) {
+  if (request.url === contextPath) return authorContext;
+  switch (request.url) {
+    case "/api/v1/author":
+      return authorView;
+    case `${telegramPrefix}begin`:
+      return telegramBeginResult;
+    case `${telegramPrefix}status`:
+      return telegramStatusResult;
+    case `${telegramPrefix}link`:
+      return telegramLinkResult;
+    default:
+      return request.method === "GET" ? accountView : authSuccess;
   }
 }
 
@@ -132,19 +159,16 @@ export async function proxyAccountApi(
           : { signal: AbortSignal.timeout(5000) }),
       },
     );
-    const schema =
-      request.url === contextPath
-        ? authorContext
-        : request.url === "/api/v1/author"
-          ? authorView
-          : request.method === "GET"
-            ? accountView
-            : authSuccess;
     const result =
       upstream.status === 200
-        ? JSON.stringify(schema.parse(await upstream.json()))
+        ? JSON.stringify(successSchema(request).parse(await upstream.json()))
         : Buffer.from(await upstream.arrayBuffer());
-    const cookies = upstream.headers.getSetCookie();
+    const telegram = request.url?.startsWith(telegramPrefix);
+    const cookies =
+      !telegram ||
+      (request.url === `${telegramPrefix}complete` && upstream.status === 200)
+        ? upstream.headers.getSetCookie()
+        : [];
     response
       .writeHead(upstream.status, {
         "Content-Type": "application/json",

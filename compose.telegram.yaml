@@ -1,0 +1,18 @@
+services:
+  api:
+    environment:
+      TELEGRAM_BOT_ID: ${TELEGRAM_ID:?}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_USERNAME:?}
+  telegram:
+    user: "${TELEGRAM_FILE_OWNER:?}"
+    environment:
+      TELEGRAM_CONFIG_FILE: /run/author-platform/telegram.json
+      TELEGRAM_CONFIG_REVISION: ${TELEGRAM_FILE_REVISION:?}
+      TELEGRAM_BOT_ID: ${TELEGRAM_ID:?}
+    volumes:
+      - type: bind
+        source: ${TELEGRAM_PRIVATE_FILE:?}
+        target: /run/author-platform/telegram.json
+        read_only: true
+        bind:
+          create_host_path: false

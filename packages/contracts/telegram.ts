@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { normalizedEmail } from "./identity.js";
+
+export const telegramBegin = z.discriminatedUnion("purpose", [
+  z.strictObject({ purpose: z.literal("link") }),
+  z.strictObject({ purpose: z.literal("login"), email: normalizedEmail }),
+]);
+export const telegramProof = z.strictObject({
+  attemptId: z.uuid(),
+  browserSecret: z.string().regex(/^[\w-]{43}$/),
+});
+const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
+export const telegramLinkResult = z.strictObject({
+  telegramId: telegramId.nullable(),
+});
+export const confirmationCode = (id: string) => id.slice(0, 8);
+export const telegramBeginResult = telegramProof.extend({
+  botUrl: z.url(),
+  confirmationCode: z.string().regex(/^[a-f0-9]{8}$/),
+});
+export const telegramStatusResult = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("approved"), telegramId }),
+  z.strictObject({
+    state: z.enum(["pending", "cancelled", "expired", "conflict", "consumed"]),
+    telegramId: z.null(),
+  }),
+]);
+const updateFields = {
+  updateId: z.number().int().nonnegative(),
+  telegramId,
+};
+export const telegramEvent = z.discriminatedUnion("action", [
+  z.strictObject({ ...updateFields, action: z.literal("material") }),
+  z.strictObject({
+    ...updateFields,
+    action: z.literal("start"),
+    token: z.string().regex(/^[\w-]{32}$/),
+  }),
+  z.strictObject({
+    ...updateFields,
+    action: z.enum(["approve", "deny"]),
+    attemptId: z.uuid(),
+  }),
+]);
+export type TelegramEvent = z.infer<typeof telegramEvent>;
+export const botReply = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("material") }),
+  z.strictObject({
+    kind: z.literal("prompt"),
+    purpose: z.enum(["login", "link"]),
+    attemptId: z.uuid(),
+  }),
+  z.strictObject({ kind: z.literal("message"), text: z.string() }),
+]);
+export type BotReply = z.infer<typeof botReply>;
+
+export const telegramAcknowledgement = z.strictObject({
+  updateId: updateFields.updateId,
+  outcome: z.enum(["delivered", "rejected"]),
+});

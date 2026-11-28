@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { accountFixture, json, startWebFixture } from "./web-auth.fixture.js";
+import {
+  accountFixture,
+  json,
+  readJson,
+  startWebFixture,
+} from "./web-auth.fixture.js";
 
 const exec = promisify(execFile);
 
@@ -188,4 +193,172 @@ await test("an author can recover from a failed load and leave the author area a
   await wait("Войди в кабинет");
   await browser("reload");
   await wait("Войди в кабинет");
+});
+
+await test("the original mobile tab shows the approved Telegram ID before signing in", async (t) => {
+  const proof = {
+    attemptId: "11111111-1111-4111-8111-111111111111",
+    browserSecret: "A".repeat(43),
+  };
+  const telegramId = "1234567890";
+  let state = "pending";
+  let completed = false;
+  const web = await startWebFixture(async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return req.headers.cookie === "session=fixture"
+          ? json(res, 200, {
+              accountId: "fixture-buyer",
+              email: "buyer@example.test",
+              role: "buyer",
+            })
+          : json(res, 401, { error: "unauthorized" });
+      case "/api/v1/auth/telegram/begin":
+        assert.deepEqual(await readJson(req), {
+          purpose: "login",
+          email: "buyer@example.test",
+        });
+        return json(res, 200, {
+          ...proof,
+          botUrl: "https://telegram.invalid/?start=synthetic",
+          confirmationCode: "d7e8f900",
+        });
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId });
+      case "/api/v1/auth/telegram/status":
+        assert.deepEqual(await readJson(req), proof);
+        return json(res, 200, {
+          state,
+          telegramId: state === "approved" ? telegramId : null,
+        });
+      case "/api/v1/auth/telegram/complete":
+        assert.deepEqual(await readJson(req), proof);
+        assert.equal(state, "approved");
+        completed = true;
+        return json(
+          res,
+          200,
+          { ok: true },
+          {
+            "Set-Cookie": "session=fixture; Path=/; HttpOnly",
+          },
+        );
+      default:
+        return json(res, 404, { error: "not_found" });
+    }
+  });
+  t.after(() => web.close());
+  const browser = await mobileBrowser(t);
+  const click = (name: string) =>
+    browser("find", "role", "button", "click", "--name", name);
+
+  await browser("open", `${web.url}/account`);
+  await browser("wait", "--text", "Вход по почте");
+  await browser("find", "label", "Адрес почты", "fill", "buyer@example.test");
+  await click("Войти через Telegram");
+  await browser("wait", "--text", "/start synthetic");
+  assert.match(await browser("snapshot"), /d7e8f900/);
+  assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
+
+  state = "approved";
+  await browser("wait", "--text", telegramId);
+  assert.equal(completed, false);
+  assert.equal(await browser("get", "url"), `${web.url}/account`);
+  assert.equal(
+    await browser(
+      "eval",
+      "localStorage.length === 0 && sessionStorage.length === 0",
+    ),
+    "true",
+  );
+  assert.doesNotMatch(
+    await browser("snapshot"),
+    new RegExp(proof.browserSecret),
+  );
+  await click("Подтвердить вход");
+  await browser("wait", "--text", "Ты вошёл в кабинет");
+  assert.equal(completed, true);
+});
+
+await test("a signed-in buyer can cancel linking and then explicitly confirm a different attempt", async (t) => {
+  const telegramId = "9876543210";
+  const ids = [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+  ];
+  const browserSecret = "B".repeat(43);
+  let attempt = 0;
+  let cancelled: unknown;
+  let linked = false;
+  let linkLookupFailed = false;
+  const web = await startWebFixture(async (req, res) => {
+    const proof = { attemptId: ids[attempt - 1], browserSecret };
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, {
+          accountId: "fixture-buyer",
+          email: "buyer@example.test",
+          role: "buyer",
+        });
+      case "/api/v1/auth/telegram/link":
+        if (!linkLookupFailed) {
+          linkLookupFailed = true;
+          return json(res, 503, { error: "unavailable" });
+        }
+        return json(res, 200, { telegramId: linked ? telegramId : null });
+      case "/api/v1/auth/telegram/begin":
+        assert.deepEqual(await readJson(req), { purpose: "link" });
+        return json(res, 200, {
+          attemptId: ids[attempt++],
+          browserSecret,
+          botUrl: "https://t.me/example_test_bot?start=synthetic",
+          confirmationCode: "d7e8f900",
+        });
+      case "/api/v1/auth/telegram/status":
+        assert.deepEqual(await readJson(req), proof);
+        return json(
+          res,
+          200,
+          attempt === 1
+            ? { state: "pending", telegramId: null }
+            : { state: "approved", telegramId },
+        );
+      case "/api/v1/auth/telegram/cancel":
+        cancelled = await readJson(req);
+        assert.deepEqual(cancelled, proof);
+        return json(res, 200, { ok: true });
+      case "/api/v1/auth/telegram/complete":
+        assert.deepEqual(await readJson(req), proof);
+        assert.equal(attempt, 2);
+        linked = true;
+        return json(res, 200, { ok: true });
+      default:
+        return json(res, 404, { error: "not_found" });
+    }
+  });
+  t.after(() => web.close());
+  const browser = await mobileBrowser(t);
+  const click = (name: string) =>
+    browser("find", "role", "button", "click", "--name", name);
+
+  await browser("open", `${web.url}/account`);
+  await browser("wait", "--text", "Ты вошёл в кабинет");
+  await browser("wait", "--text", "Не удалось проверить привязку Telegram");
+  assert.match(await browser("snapshot", "-i"), /Выйти/);
+  await click("Проверить привязку ещё раз");
+  await browser("wait", "#telegram-link");
+  await click("Подключить Telegram");
+  await browser("wait", "--text", "Открыть бота в Telegram");
+  await click("Отменить");
+  await browser("wait", "--text", "Запрос отменён");
+  assert.deepEqual(cancelled, { attemptId: ids[0], browserSecret });
+  await browser("wait", "#telegram-link");
+  await click("Подключить Telegram");
+  await browser("wait", "--text", telegramId);
+  assert.equal(linked, false);
+  await click("Подтвердить привязку");
+  await browser("wait", "--text", "Telegram подключён");
+  await browser("reload");
+  await browser("wait", "--text", telegramId);
+  assert.doesNotMatch(await browser("snapshot", "-i"), /Подключить Telegram/);
 });

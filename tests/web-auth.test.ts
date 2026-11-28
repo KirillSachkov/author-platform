@@ -220,6 +220,10 @@ await test("the web proxy rejects invalid success responses before forwarding se
     "auth/request-code",
     "auth/sign-in",
     "auth/sign-out",
+    "auth/telegram/begin",
+    "auth/telegram/status",
+    "auth/telegram/cancel",
+    "auth/telegram/complete",
   ]) {
     const response = await fetch(
       `${web.url}/api/v1/${path}`,
@@ -250,4 +254,160 @@ await test("a delayed mail acknowledgement reaches the requesting browser", asyn
   });
   assert.equal(reply.status, 200);
   assert.deepEqual(await reply.json(), { ok: true });
+});
+
+await test("Telegram confirmation keeps the browser proof in POST bodies and forwards cookies only from successful completion", async (t) => {
+  const proof = {
+    attemptId: "11111111-1111-4111-8111-111111111111",
+    browserSecret: "A".repeat(43),
+  };
+  const begin = {
+    ...proof,
+    confirmationCode: "d7e8f900",
+    botUrl: "https://telegram.invalid/?start=synthetic",
+  };
+  const status = { state: "approved", telegramId: "1234567890" };
+  let reportedStatus: unknown = status;
+  const session = "session=fixture; Path=/; HttpOnly";
+  const web = await startWebFixture(async (req, res) => {
+    const headers = { "Set-Cookie": session };
+    assert.equal(req.method, "POST");
+    switch (req.url) {
+      case "/api/v1/auth/telegram/begin":
+        assert.deepEqual(await readJson(req), {
+          purpose: "login",
+          email: "buyer@example.test",
+        });
+        return json(res, 200, begin, headers);
+      case "/api/v1/auth/telegram/status":
+        assert.deepEqual(await readJson(req), proof);
+        return json(res, 200, reportedStatus, headers);
+      case "/api/v1/auth/telegram/cancel":
+        assert.deepEqual(await readJson(req), proof);
+        return json(res, 200, { ok: true }, headers);
+      case "/api/v1/auth/telegram/complete":
+        if (
+          ((await readJson(req)) as typeof proof).browserSecret !==
+          proof.browserSecret
+        ) {
+          return json(res, 403, { error: "forbidden" }, headers);
+        }
+        return json(res, 200, { ok: true }, headers);
+      default:
+        return json(res, 500, { error: "unexpected fixture request" });
+    }
+  });
+  t.after(() => web.close());
+
+  const telegram = (path: string, body: object, origin = web.url) =>
+    fetch(web.url + path, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal(
+    (await fetch(`${web.url}/api/v1/auth/telegram/status`)).status,
+    404,
+  );
+  assert.equal(
+    (await telegram("/api/v1/auth/telegram/unknown", proof)).status,
+    404,
+  );
+  const completePath = "/api/v1/auth/telegram/complete";
+  assert.equal(
+    (await telegram(completePath, proof, "http://other.example.test")).status,
+    403,
+  );
+  for (const [operation, body, expected] of [
+    [
+      "/api/v1/auth/telegram/begin",
+      { purpose: "login", email: "buyer@example.test" },
+      begin,
+    ],
+    ["/api/v1/auth/telegram/status", proof, status],
+    ["/api/v1/auth/telegram/cancel", proof, { ok: true }],
+  ] as const) {
+    const response = await telegram(operation, body);
+    assert.equal(response.status, 200, operation);
+    assert.equal(response.headers.get("cache-control"), "no-store", operation);
+    assert.deepEqual(response.headers.getSetCookie(), [], operation);
+    assert.deepEqual(await response.json(), expected, operation);
+  }
+
+  for (const invalidStatus of [
+    { state: "approved", telegramId: null },
+    { state: "pending", telegramId: "1234567890" },
+  ]) {
+    reportedStatus = invalidStatus;
+    const response = await telegram("/api/v1/auth/telegram/status", proof);
+    assert.equal(response.status, 502);
+    assert.deepEqual(response.headers.getSetCookie(), []);
+  }
+
+  const refused = await telegram(completePath, {
+    ...proof,
+    browserSecret: "B".repeat(43),
+  });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(refused.headers.getSetCookie(), []);
+  const complete = await telegram(completePath, proof);
+  assert.equal(complete.status, 200);
+  assert.deepEqual(complete.headers.getSetCookie(), [session]);
+});
+
+await test("Telegram linkage has a separate session-aware endpoint and preserves the account v1 contract", async (t) => {
+  const account = {
+    accountId: "fixture-buyer",
+    email: "buyer@example.test",
+    role: "buyer",
+  };
+  const web = await startWebFixture((req, res) => {
+    assert.equal(req.method, "GET");
+    if (req.url === "/api/v1/account") return json(res, 200, account);
+    assert.equal(req.url, "/api/v1/auth/telegram/link");
+    switch (req.headers.cookie) {
+      case "session=linked":
+        return json(
+          res,
+          200,
+          { telegramId: "1234567890" },
+          {
+            "Set-Cookie": "session=fixture; HttpOnly",
+          },
+        );
+      case "session=unlinked":
+        return json(res, 200, { telegramId: null });
+      case "session=invalid":
+        return json(res, 200, { telegramId: 1234567890 });
+      default:
+        return json(res, 401, { error: "unauthorized" });
+    }
+  });
+  t.after(() => web.close());
+
+  const linked = { headers: { Cookie: "session=linked" } };
+  const accountResponse = await fetch(web.url + "/api/v1/account", linked);
+  assert.equal(accountResponse.status, 200);
+  assert.deepEqual(await accountResponse.json(), account);
+
+  const linkUrl = web.url + "/api/v1/auth/telegram/link";
+  const guest = await fetch(linkUrl);
+  assert.equal(guest.status, 401);
+  assert.deepEqual(await guest.json(), { error: "unauthorized" });
+  const current = await fetch(linkUrl, linked);
+  assert.equal(current.status, 200);
+  assert.equal(current.headers.get("cache-control"), "no-store");
+  assert.deepEqual(current.headers.getSetCookie(), []);
+  assert.deepEqual(await current.json(), { telegramId: "1234567890" });
+  const unlinked = await fetch(linkUrl, {
+    headers: { Cookie: "session=unlinked" },
+  });
+  assert.equal(unlinked.status, 200);
+  assert.deepEqual(await unlinked.json(), { telegramId: null });
+  const invalid = await fetch(linkUrl, {
+    headers: { Cookie: "session=invalid" },
+  });
+  assert.equal(invalid.status, 502);
+  assert.equal((await fetch(linkUrl, { method: "POST" })).status, 404);
 });
