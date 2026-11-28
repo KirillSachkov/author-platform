@@ -35,7 +35,7 @@ export async function getDraft(id: string) {
 }
 export async function authorEdition(id: string) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_video_uploads u WHERE u.material=d.id AND u.embed_privacy_state IN ('closing','opening')) AS \"privacyPending\" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
+    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_video_uploads u WHERE (u.material=d.id OR u.embed_privacy_request=d.id) AND u.embed_privacy_state IN ('closing','opening')) AS \"privacyPending\" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
     [id],
   );
   if (!result.rowCount) return null;
@@ -118,8 +118,20 @@ async function retireEmbeds(
   retained: string[],
 ) {
   await client.query(
-    "UPDATE materials_video_uploads u SET embed_privacy_state='closing' FROM materials_published_videos p WHERE p.material=$1 AND p.recording=u.id AND NOT(u.id=ANY($2::uuid[])) AND NOT u.encrypted AND u.embed_privacy_state IN ('original','opening') AND NOT EXISTS (SELECT 1 FROM materials_published_videos other JOIN materials_publications pub ON pub.id=other.material JOIN materials_video_uploads shared ON shared.id=other.recording WHERE shared.external=u.external AND other.material<>$1 AND pub.open)",
-    [material, retained],
+    `WITH retiring AS (
+       SELECT DISTINCT u.external,u.id FROM materials_published_videos p
+       JOIN materials_video_uploads u ON u.id=p.recording
+       WHERE p.material=$1 AND NOT u.encrypted AND NOT(u.id=ANY($2::uuid[]))
+       AND NOT EXISTS (SELECT 1 FROM materials_published_videos other
+         JOIN materials_publications pub ON pub.id=other.material
+         JOIN materials_video_uploads shared ON shared.id=other.recording
+         WHERE shared.external=u.external AND other.material<>$1 AND pub.open)
+     )
+     UPDATE materials_video_uploads SET embed_privacy_state='closing',embed_privacy_request=$1
+     WHERE embed_privacy_state IN ('original','opening') AND id IN (
+       SELECT coalesce((SELECT owner.id FROM materials_video_uploads owner
+         WHERE owner.project=$3 AND owner.external=r.external AND NOT owner.deleted),r.id) FROM retiring r)`,
+    [material, retained, process.env.KINESCOPE_PROJECT_ID ?? null],
   );
 }
 export async function publishLessons(
@@ -130,7 +142,7 @@ export async function publishLessons(
     await client.query("BEGIN");
     // Provider video identity is shared by every placement. Take the same locks as privacy reconciliation.
     await client.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended(external::text,0)) FROM (SELECT DISTINCT external FROM materials_video_uploads WHERE material=ANY($1::uuid[]) AND external IS NOT NULL ORDER BY external) recordings",
+      "SELECT pg_advisory_xact_lock(hashtextextended(external::text,0)) FROM (SELECT DISTINCT external FROM materials_video_uploads WHERE (material=ANY($1::uuid[]) OR id IN (SELECT recording FROM materials_published_videos WHERE material=ANY($1::uuid[]))) AND external IS NOT NULL ORDER BY external) recordings",
       [lessons.map((l) => l.materialId)],
     );
     for (const lesson of [...lessons].sort((a, b) =>
@@ -217,8 +229,8 @@ export async function publishLessons(
         await retireEmbeds(client, lesson.materialId, retained);
       if (open && retained.length)
         await client.query(
-          "UPDATE materials_video_uploads SET embed_privacy_state='opening' WHERE external IN (SELECT external FROM materials_video_uploads WHERE id=ANY($1::uuid[])) AND embed_privacy_state IN ('closed','closing')",
-          [retained],
+          "UPDATE materials_video_uploads SET embed_privacy_state='opening',embed_privacy_request=$2 WHERE external IN (SELECT external FROM materials_video_uploads WHERE id=ANY($1::uuid[])) AND embed_privacy_state IN ('closed','closing')",
+          [retained, lesson.materialId],
         );
       await client.query(
         "INSERT INTO materials_publications(id,title,blocks,version,open) VALUES($1,$2,$3,$4,coalesce($5,false)) ON CONFLICT(id) DO UPDATE SET generation=materials_publications.generation+1,title=excluded.title,blocks=excluded.blocks,version=excluded.version,open=coalesce($5,materials_publications.open)",

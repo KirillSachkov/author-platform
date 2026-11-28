@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 from uuid import uuid4
-from identity_fixture import account, expect, output, status
+from identity_fixture import account, expect, output, revision, sql, status
 
 project = "00000000-0000-4000-8000-000000000034"
 email, author = account()
@@ -42,6 +42,26 @@ def verify():
     for path in paths:
         playback=expect(200,path)[1]
         assert playback["recording"]==recording["id"] and "drm" not in playback
+    # Simulate an imported publication whose separate local record carries the same provider ID.
+    # Current uploads enforce UNIQUE(project,external); a historical project reference can still differ.
+    alias=edit("create",title="Историческая публикация")["id"]
+    alias_block=edit("append",materialId=alias,body=dict(kind="text",text="Архив",style="paragraph"))["draft"]["blocks"][0]["id"]
+    def alias_release(opened):
+        edition=edit("read",materialId=alias)["publication"]
+        return dict(action="publishLessons",lessons=[dict(materialId=alias,version=edition["version"],
+                    visibility=dict(open=opened,expectedGeneration=edition["generation"]))])
+    expect(200,"courses",alias_release(True),author)
+    sql("""WITH historic AS (INSERT INTO materials_video_uploads(material,block,project,filename,bytes,fingerprint,state,external,attached)
+        SELECT :'mid',:'block',:'oldProject',filename,bytes,fingerprint,state,external,false FROM materials_video_uploads WHERE id=:'original'
+        RETURNING id) INSERT INTO materials_published_videos(material,block,recording) SELECT :'mid',:'block',id FROM historic""",
+        mid=alias,block=alias_block,oldProject=str(uuid4()),original=recording["id"])
+    shared=sync(custom,visibility(False))
+    assert shared["code"]==200 and not shared["privacyWrites"]
+    last=sync(custom,alias_release(False))
+    assert last["code"]==200 and last["privacyWrites"]==[hidden]
+    restored=sync(hidden,visibility(True))
+    assert restored["code"]==200 and restored["privacyWrites"]==[custom]
+    expect(200,"courses",alias_release(False),author)
     denied=sync(custom,visibility(False),title="Другая запись")
     assert denied["code"]==503 and not denied["privacyWrites"]
     for path in paths:
@@ -76,6 +96,11 @@ def verify():
     assert released["code"]==200 and released["privacyWrites"]==[hidden]
     assert expect(200,"lessons/"+mid)[1]["material"]["blocks"][0]["body"]==text
     assert provider(delete,title=recording["label"])["code"]==200
+    proof=Path(".evidence","stand-"+revision,"plain-embed-privacy.json")
+    proof.parent.mkdir(parents=True,exist_ok=True)
+    proof.write_text(json.dumps(dict(revision=revision,provider="controlled",courses=2,sharedExternalPreserved=shared["privacyWrites"]==[],
+        lastReferenceRevoked=last["privacyWrites"]==[hidden],lostResponse=lost["code"],retryWrites=len(retried["privacyWrites"]),
+        restoredPolicy=restored["privacy"]["privacy_type"],concurrent=sorted(r["code"] for r in results),releasedText=True),indent=2))
     print("PASS: plain embed in two courses, local closure, ownership, lost response, retry, restore domains and concurrent publication")
 
 output(*role,"grant",data=email)

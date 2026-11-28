@@ -47,7 +47,7 @@ async function synchronize(id: string) {
       if (row.embed_privacy_before)
         await confirmPrivacy(row, row.embed_privacy_before, opening);
       await client.query(
-        "UPDATE materials_video_uploads SET embed_privacy_state=$2,embed_privacy_before=CASE WHEN $2='original' THEN NULL ELSE embed_privacy_before END WHERE id=$1",
+        "UPDATE materials_video_uploads SET embed_privacy_state=$2,embed_privacy_request=NULL,embed_privacy_before=CASE WHEN $2='original' THEN NULL ELSE embed_privacy_before END WHERE id=$1",
         [id, opening ? "original" : "closed"],
       );
       await client.query("COMMIT");
@@ -63,7 +63,7 @@ async function synchronize(id: string) {
 
 export async function synchronizeEmbeds(materials: string[]) {
   const rows = await database.query<{ id: string }>(
-    "SELECT id FROM materials_video_uploads WHERE external IN (SELECT external FROM materials_video_uploads WHERE material=ANY($1::uuid[])) AND embed_privacy_state IN ('closing','opening') ORDER BY id",
+    "SELECT id FROM materials_video_uploads WHERE (embed_privacy_request=ANY($1::uuid[]) OR material=ANY($1::uuid[])) AND embed_privacy_state IN ('closing','opening') ORDER BY id",
     [materials],
   );
   let confirmed = true;
