@@ -117,6 +117,15 @@ call("orders",dict(id=lost,offer=lost_offer),buyer)
 expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
 expect(409,"commerce/attempts",attempt("test",lost),buyer)
 wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==1 for o in call("orders",None,buyer)))
+missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
+missing=str(uuid4())
+call("orders",dict(id=missing,offer=missing_offer),buyer)
+expect(503,"commerce/attempts",attempt("test",missing),buyer)
+expect(409,"commerce/attempts",attempt("tbank",missing),buyer)
+# Move the reconciliation clock forward for this isolated attempt.
+sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at=now()-interval '1 minute' WHERE order_id=:'o'",o=missing)
+wait(lambda:any(o["id"]==missing and o["state"]=="failed" for o in call("orders",None,buyer)))
+assert call("attempts",attempt("tbank",missing),buyer)["url"].startswith("https://bank.example.test/")
 output(*role,"revoke",data=email)
 print("PASS",status["revision"],"two bank facts, duplicate and reordered callbacks, one purchase, PostgreSQL rights, worker restart, SMTP recovery, second browser session, CheckOrder/GetState")
 

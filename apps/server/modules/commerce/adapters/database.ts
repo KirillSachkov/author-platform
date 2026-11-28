@@ -70,6 +70,7 @@ export async function reserve(
     )
   ).rows[0];
 }
+const blockingStates = ["unknown", "authorized"];
 export async function orders(account: string) {
   return (
     await db.query<
@@ -82,9 +83,9 @@ export async function orders(account: string) {
     >(
       `SELECT o.id,o.title,o.amount,o.currency,o.parts,p.order_id IS NOT NULL AS paid,coalesce(p.issued,false) AS issued,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
- CASE WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND status IN ('authorized','unknown')) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
+ CASE WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND status=ANY($2::text[])) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
  FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 ORDER BY o.created_at DESC`,
-      [account],
+      [account, blockingStates],
     )
   ).rows;
 }
@@ -115,10 +116,7 @@ export async function startAttempt(
         [order],
       )
     ).rows;
-    if (
-      attempts.some((a) => a.status === "unknown" || a.status === "authorized")
-    )
-      return null;
+    if (attempts.some((a) => blockingStates.includes(a.status))) return null;
     const previous = attempts.find(
       (a) => a.connection === connection && a.payment_url,
     );

@@ -194,8 +194,16 @@ export async function initialize(a: Attempt) {
 }
 export async function reconcile(a: Attempt) {
   if (!configuredMethods().includes(a.connection)) return;
-  if (a.connection === "test")
-    return secondary(await testBank("lookup", { id: a.id }));
+  if (a.connection === "test") {
+    const reply = await testBank("lookup", { id: a.id });
+    if (
+      z
+        .strictObject({ id: z.literal(a.id), state: z.literal("missing") })
+        .safeParse(reply).success
+    )
+      return "missing";
+    return secondary(reply);
+  }
   let id = a.external_id;
   if (!id) {
     const reply = await bank("CheckOrder", { OrderId: a.id });
