@@ -19,6 +19,7 @@ const { values } = parseArgs({
 });
 const root = realpathSync(values.root ?? ".");
 const components = {
+  mcp: "apps/mcp",
   web: "apps/web",
   server: "apps/server",
   telegram: "apps/telegram",
@@ -27,6 +28,7 @@ const components = {
   tests: "tests",
 };
 const sharedDependencies = {
+  mcp: ["contracts"],
   web: ["contracts"],
   server: ["contracts", "runtime"],
   telegram: ["contracts", "runtime"],

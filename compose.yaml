@@ -57,6 +57,7 @@ services:
     environment:
       <<: [*environment, *database]
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
+      STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
     command: ["node", "dist/apps/server/api.js"]
     depends_on:

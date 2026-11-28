@@ -1,3 +1,9 @@
+import {
+  contextPath,
+  connectPath,
+  revokePath,
+  authorContext,
+} from "../../packages/contracts/delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { accountView, authSuccess } from "../../packages/contracts/identity.js";
@@ -12,10 +18,13 @@ const telegramPrefix = "/api/v1/auth/telegram/";
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
+    case contextPath:
     case "/api/v1/account":
     case "/api/v1/author":
     case `${telegramPrefix}link`:
       return request.method === "GET";
+    case connectPath:
+    case revokePath:
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
     case "/api/v1/auth/sign-out":
@@ -30,6 +39,7 @@ export function isAccountApiRoute(request: IncomingMessage) {
 }
 
 function successSchema(request: IncomingMessage) {
+  if (request.url === contextPath) return authorContext;
   switch (request.url) {
     case `${telegramPrefix}begin`:
       return telegramBeginResult;

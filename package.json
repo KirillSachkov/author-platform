@@ -14,6 +14,7 @@
   "dependencies": {
     "@better-auth/core": "1.7.28",
     "@better-auth/kysely-adapter": "1.7.28",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "better-auth": "1.7.28",
     "kysely": "0.29.9",
     "nodemailer": "10.6.1",
