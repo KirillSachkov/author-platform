@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import release
+from tools import release, release_bundle
 
 
 class ReleaseContract(unittest.TestCase):
@@ -21,6 +21,30 @@ class ReleaseContract(unittest.TestCase):
                         dict(valid, images=dict(images, api="latest")), dict(valid, images=dict(images, web=[]))):
             with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
                 release.validate_manifest(invalid, sha)
+
+    def test_cleanup_requires_owned_digest_references_before_removing_any_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "imported-images.json"
+            state = dict(snapshot=tmp + "/snapshot", project="project-a", daemon="one", password="test")
+            images = ["app@sha256:" + "b" * 64]
+            signature = release_bundle.ownership_signature(state, images)
+            path.write_text(json.dumps(dict(images=images, signature=signature)))
+            self.assertEqual(release_bundle.owned_images(state), images)
+            with self.assertRaises(SystemExit):
+                release_bundle.owned_images(dict(state, project="other"))
+            for invalid in ({"latest": True}, dict(images=["latest"], signature=signature),
+                            dict(images=images, signature="0"*64)):
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(SystemExit):
+                    release_bundle.owned_images(state)
+
+    def test_export_requires_a_complete_history(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as lock:
+            clone = Path(tmp) / "checkout"
+            subprocess.run(["git", "clone", "--quiet", "--depth", "1", Path(__file__).resolve().parents[1].as_uri(), clone],
+                           check=True)
+            with self.assertRaisesRegex(SystemExit, "--unshallow"):
+                release_bundle.export_bundle(Path(tmp) / "bundle", {}, clone, lock)
 
     def test_renewal_preserves_valid_pair_and_repairs_key_and_expiry(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as lock:
