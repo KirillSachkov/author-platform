@@ -13,6 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import release, release_bundle
 
 
+def add_bytes(archive, name, raw):
+    member = tarfile.TarInfo(name)
+    member.size = len(raw)
+    archive.addfile(member, io.BytesIO(raw))
+
+
 class ReleaseContract(unittest.TestCase):
     def test_manifest_requires_exact_services_and_digests(self):
         ref = "sample@sha256:" + "d" * 64
@@ -39,7 +45,7 @@ class ReleaseContract(unittest.TestCase):
             for invalid in (None, [], {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
                                       "manifests": [{"digest": 7}]}):
                 with tarfile.open(path, "w") as archive:
-                    archive.addfile(tarfile.TarInfo("oci-layout"))
+                    add_bytes(archive, "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
                     index = tarfile.TarInfo("index.json")
                     if invalid is None:
                         index.type = tarfile.DIRTYPE
@@ -50,6 +56,27 @@ class ReleaseContract(unittest.TestCase):
                         archive.addfile(index, io.BytesIO(raw))
                 with self.assertRaises(SystemExit):
                     release_bundle.verify_archive(path, {"images": {}})
+
+    def test_oci_layout_requires_supported_version_with_a_valid_index(self):
+        digest = "sha256:" + "d" * 64
+        ref = "docker.io/library/sample@" + digest
+        manifest = {"images": {"api": ref}}
+        index = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
+                 "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 100,
+                                "digest": digest, "annotations": {"io.containerd.image.name": ref}}]}
+        valid = b'{"imageLayoutVersion":"1.0.0"}'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "images.tar"
+            for layout in (valid, b"", b"bad-json", b"[]", b"{}", b'{"imageLayoutVersion":"2.0.0"}'):
+                with self.subTest(layout=layout):
+                    with tarfile.open(path, "w") as archive:
+                        add_bytes(archive, "index.json", json.dumps(index).encode())
+                        add_bytes(archive, "oci-layout", layout)
+                    if layout == valid:
+                        release_bundle.verify_archive(path, manifest)
+                    else:
+                        with self.assertRaises(SystemExit):
+                            release_bundle.verify_archive(path, manifest)
 
     def test_cleanup_requires_owned_digest_references_before_removing_any_image(self):
         with tempfile.TemporaryDirectory() as tmp:

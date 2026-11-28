@@ -105,6 +105,9 @@ def verify_archive(path, manifest):
                 raise SystemExit("Некорректный состав файлов OCI-архива")
             if not all(archive.getmember(name).isfile() for name in ("index.json", "oci-layout")):
                 raise SystemExit("Метаданные OCI должны быть обычными файлами")
+            layout = json.load(archive.extractfile("oci-layout"))
+            if not isinstance(layout, dict) or layout.get("imageLayoutVersion") != "1.0.0":
+                raise SystemExit("Неподдерживаемая версия OCI layout")
             index = json.load(archive.extractfile("index.json"))
             if index != transport_index(index, manifest):
                 raise SystemExit("OCI-архив содержит другие имена или digest образов")
