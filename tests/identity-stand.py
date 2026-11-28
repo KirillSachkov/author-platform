@@ -76,15 +76,33 @@ def session_cookie(headers: Message):
     return "; ".join(f"{key}={m.value}" for key, m in cookies.items())
 
 
-def author(action):
+def author(action, address=email):
     return output("docker", "exec", "-i", api, "node", "dist/apps/server/author.js", action,
-                  input=email + "\n")
+                  input=address + "\n")
+
+
+def configure_mail(config):
+    req = Request(mail + "/api/v1/chaos", method="PUT", data=json.dumps(config).encode(),
+                  headers={"Content-Type": "application/json"})
+    with urlopen(req, timeout=5) as reply:
+        assert reply.status == 200
 
 
 expect(401, "author")
 expect(401, "account")
 expect(400, "auth/request-code", {"email": "ошибка"})
 assert sql("SELECT count(*) FROM identity.author;") == "0", "Нужен отдельный стенд без назначенного автора"
+second = f"second-{uuid4().hex}@example.test"
+prior_mail_config = inbox("chaos")
+try:
+    configure_mail({"Recipient": {"ErrorCode": 451, "Probability": 100}})
+    _, failure = expect(503, "auth/request-code", {"email": second})
+    assert failure == {"error": "mail_unavailable"}
+finally:
+    configure_mail(prior_mail_config)
+second_code, _ = code_for(second)
+headers, _ = expect(200, "auth/sign-in", {"email": second, "code": second_code})
+second_cookie = session_cookie(headers)
 code, message = code_for(email)
 signin = {"email": email, "code": code}
 wrong = str((int(code) + 1) % 1000000).zfill(6)
@@ -116,6 +134,13 @@ author("grant")
 try:
     author("grant")
     assert expect(200, "author", cookie=cookie)[1]["role"] == "author"
+    try:
+        author("grant", second)
+    except subprocess.CalledProcessError as refusal:
+        assert refusal.returncode == 1
+    else:
+        raise AssertionError("Другой кабинет получил уже назначенную роль")
+    expect(403, "author", cookie=second_cookie)
     assert sql("SELECT count(*) FROM identity.author;") == "1"
 finally:
     author("revoke")
@@ -134,6 +159,6 @@ assert sql("""UPDATE identity.verification SET "expiresAt" = now() - interval '1
 expect(400, "auth/sign-in", {"email": email, "code": code})
 expect(429, "auth/request-code", {"email": email})
 print(json.dumps({"revision": revision, "provider": "local SMTP (Mailpit)", "database": "PostgreSQL",
-                  "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
+                  "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
                   "expiredCodeRejected": True, "revokedSessionRejected": True,
                   "guest": 401, "buyer": 403, "author": 200, "revokedAuthor": 403}))
