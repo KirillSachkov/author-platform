@@ -30,17 +30,6 @@ def inspect(directory, max_hours=None):
     return manifest
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Проверить целостность и свежесть копии")
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--max-hours", type=int, default=24)
-    args = parser.parse_args()
-    try:
-        print(json.dumps(inspect(args.directory, args.max_hours)))
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        sys.exit(str(error))
-
-
 def create(directory, state, compose, lock):
     if directory.exists():
         raise ValueError("Выбери новый каталог резервной копии")
@@ -78,15 +67,29 @@ def reconcile(state, compose):
       SELECT 'payment' AS kind, id, status AS state FROM commerce_attempts
         WHERE status IN ('unknown','pending','authorized') OR recheck_order
       UNION ALL SELECT 'purchase',order_id,mail_state FROM commerce_purchases
-        WHERE NOT issued OR mail_state <> 'sent'
+        WHERE revoked_at IS NULL AND (NOT issued OR mail_state <> 'sent')
       UNION ALL SELECT 'delivery',id,state FROM funnels.delivery
         WHERE (state='pending' AND due_at <= now()) OR state IN ('sending','unknown')
       UNION ALL SELECT 'contact-mail',change_id,'due' FROM identity.contact_notification
         WHERE retry_after <= now()
       UNION ALL SELECT 'video',id,state FROM materials_video_uploads
         WHERE NOT deleted AND (state <> 'ready' OR deleting)
+      UNION ALL SELECT 'refund',request_id,status FROM commerce_refunds WHERE status='pending'
+      UNION ALL SELECT 'club-reminder',r.order_id,'scheduled' FROM commerce_club_reminders r
+        JOIN commerce_purchases p ON p.order_id=r.order_id WHERE NOT r.sent AND p.revoked_at IS NULL
       UNION ALL SELECT 'renewal',attempt_id,stage FROM commerce_club_renewals
         WHERE stage <> 'closed'
     ) work"""
     return json.loads(compose(state, "exec", "-T", "postgres", "psql", "-XAt",
                               "-U", "platform", "-d", "platform", "-c", query, capture=True))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Проверить целостность и свежесть копии")
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--max-hours", type=int, default=24)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(inspect(args.directory, args.max_hours)))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        sys.exit(str(error))

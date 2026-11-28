@@ -480,10 +480,12 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         return {"health":"stopped"}
     if output("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
-    if action in ("backup", "reconcile"):
+    if action in ("backup", "reconcile", "verify-videos"):
         from tools import backup
         if not active or state["revision"] != revision or describe(state)["health"] != "ready":
             raise SystemExit("Нужен собственный готовый стенд текущей ревизии")
+        if action == "verify-videos":
+            return json.loads(compose(state, "exec", "-T", "api", "node", "dist/apps/server/verify-videos.js", capture=True))
         if action == "reconcile":
             return backup.reconcile(state, compose)
         return backup.create(bundle, state, compose, lock)
@@ -625,7 +627,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export", "backup", "restore", "reconcile"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export", "backup", "restore", "reconcile", "verify-videos"])
     parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
     parser.add_argument("--release", action="store_true", help="поставить изолированный выпуск по digest и проверить HTTPS")
     parser.add_argument("--bundle", type=Path, help="каталог переносимого выпуска")

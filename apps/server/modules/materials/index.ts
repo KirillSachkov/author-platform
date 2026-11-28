@@ -11,7 +11,7 @@ import {
 import { removeOwned } from "./adapters/kinescope.js";
 import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
-export { videoWebhook } from "./video.js";
+export { videoWebhook, verifyPublishedVideos } from "./video.js";
 import { videoCommand, recoverDetached } from "./video.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";

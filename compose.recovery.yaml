@@ -8,3 +8,6 @@ services:
     networks: [default, browser]
   mailpit:
     networks: [default, browser]
+  worker: &observer
+    command: ["node", "--input-type=module", "-e", "import {serveReadiness} from './dist/packages/runtime/readiness.js'; serveReadiness()"]
+  telegram: *observer

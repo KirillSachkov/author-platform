@@ -1,12 +1,10 @@
 """Create and reopen a synthetic buyer's order across independent stand projects."""
 import base64
 import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
 import sys
-import time
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -16,6 +14,7 @@ phase, exchange = sys.argv[1:]
 path = Path(exchange)
 container = status["project"] + "-api-1"
 external = os.environ["PLAYBACK_TEST_IDS"].split(",")[0]
+clip = Path("tests/fixtures/recovery.webm").read_bytes()
 project = "00000000-0000-4000-8000-000000000033"
 
 
@@ -26,7 +25,7 @@ def author_command(route, action, **fields):
 def video(action, mode="normal", **fields):
     command = dict(action=action, materialId=material, blockId=block, **fields)
     payload = dict(command=command, cookie=author, external=external, project=project,
-                   encrypted=True, state="done", mode=mode)
+                   encrypted=True, state="done", mode=mode, embed="https://kinescope.io/embed/" + external)
     result = json.loads(output("docker", "exec", "-i", "-w", "/app/dist/apps", container,
                                "node", "--input-type=module", "-e", Path("tests/video-provider-fixture.mjs").read_text(),
                                data=json.dumps(payload)))
@@ -53,42 +52,27 @@ if phase == "seed":
     author_command("materials", "append", materialId=material, body=dict(kind="file", text="Тетрадь", assetId=asset))
     block = author_command("materials", "append", materialId=material,
                            body=dict(kind="video", text="Свет"))["draft"]["blocks"][-1]["id"]
-    assert video("video_start", bytes=15, fingerprint="a"*64, filename="light.mp4")["attempt"]["state"] == "ready"
+    assert video("video_start", bytes=len(clip), fingerprint=hashlib.sha256(clip).hexdigest(), filename="light.webm")["attempt"]["state"] == "ready"
     edition = author_command("materials", "read", materialId=material)["publication"]
     author_command("courses", "publishLessons", lessons=[dict(materialId=material, version=edition["version"],
                    visibility=dict(open=True, expectedGeneration=edition["generation"]))])
     course = author_command("courses", "create", title="Свет")["id"]
     author_command("courses", "save", courseId=course, version=1, entries=[dict(id=str(uuid4()), materialId=material)])
-    author_command("courses", "publishProgramme", courseId=course, version=2)
-    offer = expect(200, "commerce/offers", dict(title="Свет", amount=36000,
-                   parts=[dict(kind="course", title="Свет", id=course, days=None)]), author)[1]["id"]
-    order = str(uuid4())
-    expect(200, "commerce/orders", dict(id=order, offer=offer), buyer)
-    fixture = Path("tests/commerce-bank-fixture.mjs").read_text()
-    output("docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/bank.mjs", data=fixture)
-    output("docker", "exec", "-d", container, "node", "/tmp/bank.mjs")
-    output("docker", "exec", container, "node", "-e",
-           "fetch('http://localhost:9866/ready').then(r=>{if(!r.ok)process.exit(1)})")
-    url = expect(200, "commerce/attempts", dict(order=order, connection="test"), buyer)[1]["url"]
-    attempt, reference = url.split("/")[-2:]
-    event = json.dumps(dict(id=attempt, reference=reference, amount=36000, currency="RUB", state="paid")).encode()
-    profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
-    signature = hmac.new(profile["TEST_BANK_SECRET"].encode(), event, hashlib.sha256).hexdigest()
-    with urlopen(Request(web + "/integrations/payments/test", data=event,
-                 headers={"Content-Type":"application/json", "X-Payment-Signature":signature})) as accepted:
-        assert accepted.read() == b"OK"
-    for _ in range(100):
-        if purchase_messages() == 1 and sql("SELECT mail_state FROM commerce_purchases") == "sent":
-            break
-        time.sleep(.2)
-    else:
-        raise AssertionError("Письмо о покупке не доставлено")
+    locked = author_command("courses", "addLesson", courseId=course, version=2,
+                            title="Закрытая практика", text="Практика со светом", publish=True)["materialId"]
+    author_command("courses", "publishProgramme", courseId=course, version=3)
+    from support_bank_fixture import purchase, setup, wait
+    setup()
+    order = purchase(author, buyer, course, 36000)["order"]
+    wait(lambda: purchase_messages() == 1 and sql("SELECT mail_state FROM commerce_purchases") == "sent")
     sql("INSERT INTO funnels.contact(bot,id,seen_entry_at) VALUES('controlled','43001',now())")
     operation = str(uuid4())
     author_command("funnels", "broadcast", operationId=operation, recipients=["43001"], text="Практикум")
     assert tick()["outcome"] == "delivered"
+    pending = str(uuid4())
+    author_command("funnels", "broadcast", operationId=pending, recipients=["43001"], text="После сверки")
     path.write_text(json.dumps(dict(email=email, buyer=buyer_email, material=material, block=block,
-                                    asset=asset, course=course, order=order, operation=operation)))
+                                    asset=asset, locked=locked, course=course, order=order, operation=operation, pending=pending)))
 else:
     sample = json.loads(path.read_text())
     _, author = account(sample["email"])
@@ -97,20 +81,27 @@ else:
     lesson = f"courses/{sample['course']}/lessons/{material}"
     orders = expect(200, "commerce/orders", session=buyer)[1]
     assert len(orders) == 1 and orders[0]["id"] == sample["order"] and orders[0]["issued"] and orders[0]["payments"] == 1
+    restricted = f"courses/{sample['course']}/lessons/{sample['locked']}"
+    expect(401, restricted)
+    expect(200, restricted, session=buyer)
     expect(200, lesson, session=buyer)
     with urlopen(Request(web + "/api/v1/" + lesson + "/assets/" + sample["asset"], headers={"Cookie":buyer})) as file:
         assert file.read() == b"Synthetic workbook 43"
-    assert video("video_status")["attempt"]["state"] == "ready"
+    audit = video("verify_published")
+    assert len(audit) == 1 and audit[0]["available"] and audit[0]["external"] == external
     playback = expect(200, lesson + "/playback/" + block, session=buyer)[1]
-    assert playback["embed"] == "https://kinescope.io/embed/synthetic"
-    with urlopen(Request(web + "/integrations/kinescope/v1/authorize",
-                 data=json.dumps(dict(id=external, type="vod", token=playback["drm"]["auth"]["token"])).encode(),
-                 headers={"Content-Type":"application/json","Authorization":"Basic " + base64.b64encode(b"synthetic:playback").decode()})) as reply:
-        assert reply.status == 200
-    assert video("video_status", mode="missing")["warning"] == "lookup_unavailable"
+    assert playback["embed"] == "https://kinescope.io/embed/" + external
+    from recovery_player import play
+    play(web, playback, external, clip, os.environ.get("RECOVERY_BROWSER_PROOF"))
+    assert video("verify_published", mode="missing")[0]["available"] is False
     # Exercise a full worker pass, then inspect both local delivery sinks.
     output("docker", "exec", container, "node", "--input-type=module", "-e",
            "const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases();process.exit(0)")
-    assert purchase_messages() == 0 and tick()["kind"] == "idle"
+    pending = author_command("funnels", "status", operationId=sample["pending"])
+    assert pending["deliveries"] == {"pending": 1}
+    backlog = json.loads(output("./stand", "reconcile"))
+    assert len(backlog) == 1 and backlog[0]["kind"] == "delivery" and backlog[0]["state"] == "pending"
+    assert purchase_messages() == 0
+    assert tick()["text"] == "После сверки" and tick()["kind"] == "idle"
     assert author_command("funnels", "status", operationId=sample["operation"])["deliveries"] == {"delivered":1}
     assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "1"

@@ -260,6 +260,13 @@ export async function detachedRecordings(material: string) {
   ).rows;
 }
 
+export async function publishedRecordings() {
+  const result = await database.query(
+    "SELECT u.* FROM materials_published_videos p JOIN materials_video_uploads u ON u.id=p.recording ORDER BY u.id",
+  );
+  return attempt.array().parse(result.rows);
+}
+
 export async function recordingById(id: string) {
   const r = await database.query(
     "SELECT * FROM materials_video_uploads WHERE id=$1 AND NOT deleting",

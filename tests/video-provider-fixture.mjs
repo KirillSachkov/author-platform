@@ -155,11 +155,15 @@ globalThis.fetch = async (url, options) => {
       ...privacy,
 
       title: input.title ?? "synthetic",
-      embed_link: "https://kinescope.io/embed/synthetic",
+      embed_link: input.embed ?? "https://kinescope.io/embed/synthetic",
     },
   });
 };
 async function respond() {
+  if (input.command?.action === "verify_published") {
+    const { verifyPublishedVideos } = await import("../apps/server/modules/materials/index.js");
+    return Response.json(await verifyPublishedVideos());
+  }
   if (input.webhook !== undefined) return webhook(input.webhook);
   if (["publishLessons","syncVideoPrivacy"].includes(input.command.action)) {
     if (input.mode === "no_attestation")

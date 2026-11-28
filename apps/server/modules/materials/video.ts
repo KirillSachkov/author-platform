@@ -11,6 +11,7 @@ import {
 } from "./adapters/kinescope.js";
 import {
   confirm,
+  publishedRecordings,
   recordingById,
   findAttempt,
   findExternal,
@@ -19,6 +20,23 @@ import {
   type Attempt,
   type Start,
 } from "./adapters/video-database.js";
+
+export async function verifyPublishedVideos() {
+  const results = [];
+  for (const row of await publishedRecordings()) {
+    let available = false;
+    if (row.external && row.project === process.env.KINESCOPE_PROJECT_ID) {
+      try {
+        const current = await inspect(row);
+        available = current?.state === "ready" && current.embed === row.embed;
+      } catch {
+        // A missing response or a mismatched project cannot confirm the stored link.
+      }
+    }
+    results.push({ recording: row.id, external: row.external, available });
+  }
+  return results;
+}
 
 async function reconcile(initial: Attempt) {
   let row = initial;
