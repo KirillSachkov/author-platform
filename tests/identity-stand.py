@@ -172,7 +172,16 @@ limit_email = f"limit-{uuid4().hex}@example.test"
 for _ in range(3):
     expect(200, "auth/request-code", {"email": limit_email})
 expect(429, "auth/request-code", {"email": limit_email})
+output("docker", "stop", status["project"] + "-mailpit-1")
+try:
+    stopped = json.loads(output("./stand", "status"))
+    assert stopped["owned"] and stopped["health"] == "unavailable"
+    assert stopped["services"]["mailpit"] != "healthy"
+finally:
+    restored = json.loads(output("./stand", "up"))
+assert restored["owned"] and restored["health"] == "ready" and restored["services"]["mailpit"] == "healthy"
+assert restored["revision"] == revision and restored["project"] == status["project"]
 print(json.dumps({"revision": revision, "provider": "local SMTP (Mailpit)", "database": "PostgreSQL",
-                  "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
+                  "mailpitRestartedByStand": True, "deliveryFailureAndRecovery": True, "oneTimeSignIn": True, "sameCabinet": True, "restart": True,
                   "expiredCodeRejected": True, "revokedSessionRejected": True,
                   "guest": 401, "buyer": 403, "author": 200, "revokedAuthor": 403}))
