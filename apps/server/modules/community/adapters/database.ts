@@ -219,7 +219,7 @@ export async function nextRequest(bot: string) {
     `
     WITH claimed AS (
       UPDATE community_join_requests SET retry_after=now()+interval '45 seconds'
-      WHERE (bot,update_id)=(SELECT bot,update_id FROM community_join_requests WHERE bot=$1 AND NOT finished AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      WHERE (bot,update_id)=(SELECT bot,update_id FROM community_open_requests WHERE bot=$1 AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *
     )
     SELECT r.update_id,r.person,r.approved,r.managed_by IS NOT NULL AS managed,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
@@ -310,10 +310,9 @@ export async function nextManagedAdmission(bot: string) {
     chat: string;
   }>(
     `WITH due AS (
-      SELECT r.update_id,i.chat FROM community_join_requests r
-      JOIN community_invitations i USING(digest)
-      WHERE r.bot=$1 AND r.person=i.person AND r.managed_by IS NOT NULL AND r.finished
-        AND r.approved AND r.settle_after IS NULL AND NOT r.released AND r.retry_after<=now()
+      SELECT r.update_id,i.chat FROM community_managed_reviews r
+      JOIN community_invitations i USING(digest,person)
+      WHERE r.bot=$1 AND r.retry_after<=now()
       ORDER BY r.retry_after,r.update_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
     ) UPDATE community_join_requests r SET retry_after=now()+interval '10 seconds' FROM due
       WHERE r.bot=$1 AND r.update_id=due.update_id

@@ -52,7 +52,7 @@ await test("the buyer can return to the offered course from checkout", async (t)
   );
 });
 
-await test("offer and order let the buyer choose either programme in either order", async (t) => {
+await test("offer and order link once to each programme before and after issue", async (t) => {
   const id = "00000000-0000-4000-8000-000000000047";
   const parts = ["Свет", "Цвет"].map((title, i) => ({
     kind: "course",
@@ -68,6 +68,7 @@ await test("offer and order let the buyer choose either programme in either orde
     methods: ["test"],
     parts,
   };
+  let issued = false;
   let openCourse: string | undefined;
   const web = await startWebFixture((req, res) =>
     json(
@@ -77,10 +78,10 @@ await test("offer and order let the buyer choose either programme in either orde
         ? [
             {
               ...offer,
-              paid: false,
-              issued: false,
-              payments: 0,
-              state: "awaiting",
+              paid: issued,
+              issued,
+              payments: Number(issued),
+              state: issued ? "issued" : "awaiting",
               openCourse,
             },
           ]
@@ -88,25 +89,40 @@ await test("offer and order let the buyer choose either programme in either orde
     ),
   );
   t.after(web.close);
+  async function checkProgrammes(path: string) {
+    const response = await fetch(web.url + path + id, {
+      redirect: "manual",
+    });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    for (const part of parts) {
+      const links = [
+        ...html.matchAll(
+          new RegExp(
+            '<a href="/courses/' + part.id + '\\?published=1"[^>]*>([^<]*)</a>',
+            "g",
+          ),
+        ),
+      ];
+      assert.equal(links.length, 1, `${path} ${part.title} (issued=${issued})`);
+      assert.ok(links[0]?.[1]?.includes(part.title));
+    }
+  }
   for (const hasAccess of [false, true]) {
     parts.reverse();
     openCourse = hasAccess ? parts[0]?.id : undefined;
-    for (const route of ["/offers/", "/orders/"]) {
-      const response = await fetch(web.url + route + id, {
-        redirect: "manual",
-      });
-      assert.equal(response.status, 200);
-      const html = await response.text();
-      for (const part of parts)
-        assert.ok(
-          html.includes(
-            'href="/courses/' +
-              part.id +
-              '?published=1">' +
-              part.title +
-              "</a>",
-          ),
-        );
-    }
+    issued = false;
+    await checkProgrammes("/offers/");
+    await checkProgrammes("/orders/");
+    issued = true;
+    await checkProgrammes("/orders/");
   }
+  parts.pop();
+  const single = await fetch(web.url + "/orders/" + id);
+  const html = await single.text();
+  assert.match(html, /aria-label="Нижняя навигация курса"/);
+  assert.equal(
+    html.split("/courses/" + parts[0]?.id + "?published=1").length,
+    2,
+  );
 });

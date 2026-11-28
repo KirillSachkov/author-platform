@@ -8,6 +8,9 @@ import sys
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from backup_commerce_queue import assert_commerce_queue, assert_manual_reminder, seed_commerce_queue, wait_commerce_due
+from backup_identity_queue import assert_identity_queue, seed_identity_queue
+from backup_media_community_queue import assert_media_community, seed_media_community
 from cabinet_fixture import account, bot, expect, output, sql, status, web
 
 phase, exchange = sys.argv[1:]
@@ -75,9 +78,7 @@ def start_monthly_renewal(author):
 
 
 def replay_monthly_renewal(period):
-    from support_bank_fixture import setup
     profile = path.parent / "bank.env"
-    setup(profile)
     # Deliver the same due instant again, using the recovered consent and bank references.
     sql("""UPDATE commerce_club_consents s SET next_due=r.due FROM commerce_club_renewals r
            WHERE s.parent_attempt=r.parent_attempt AND r.attempt_id=:'child'""", child=period["child"])
@@ -123,10 +124,30 @@ if phase == "seed":
     delivery = sql("UPDATE funnels.delivery SET due_at=now()+interval '1 day' WHERE operation_id=:'op' RETURNING id", op=pending)
     notification = str(uuid4())
     sql("INSERT INTO identity.contact_notification VALUES(:'id','delayed@example.test',now()+interval '1 day')", id=notification)
-    path.write_text(json.dumps(dict(email=email, buyer=buyer_email, material=material, block=block,
+    media_community = seed_media_community(author)
+    identity_queue = seed_identity_queue(expect(200, "account", session=buyer)[1]["accountId"], order, author)
+    commerce_queue = seed_commerce_queue(period)
+    path.write_text(json.dumps(dict(commerceQueue=commerce_queue, identityQueue=identity_queue, mediaCommunity=media_community, email=email, buyer=buyer_email, material=material, block=block,
                                     asset=asset, locked=locked, course=course, order=order, operation=operation, pending=pending, delivery=delivery, notification=notification, period=period)))
 else:
     sample = json.loads(path.read_text())
+    from support_bank_fixture import setup
+    setup(path.parent / "bank.env")
+    wait_commerce_due(sample["commerceQueue"])
+    backlog = json.loads(output("./stand", "reconcile"))
+    jobs = {(row["kind"], row["id"], row["state"]) for row in backlog}
+    assert_commerce_queue(sample["commerceQueue"], backlog, bank_calls())
+    assert_media_community(sample["mediaCommunity"], backlog)
+    assert_identity_queue(sample["identityQueue"], jobs)
+    assert ("delivery", sample["delivery"], "pending") in jobs, backlog
+    assert ("contact-mail", sample["notification"], "scheduled") in jobs, backlog
+    def snapshot(rows):
+        return sorted(json.dumps(row, sort_keys=True) for row in rows)
+    assert snapshot(backlog) == snapshot(json.loads(output("./stand", "reconcile")))
+    assert not bank_calls()
+    with urlopen(status["mailboxUrl"] + "/api/v1/messages") as reply:
+        assert json.load(reply)["total"] == 0
+    (path.parent / "restored-queue.json").write_text(json.dumps(backlog))
     _, author = account(sample["email"])
     _, buyer = account(sample["buyer"])
     material, block = sample["material"], sample["block"]
@@ -140,23 +161,20 @@ else:
     with urlopen(Request(web + "/api/v1/" + lesson + "/assets/" + sample["asset"], headers={"Cookie":buyer})) as file:
         assert file.read() == b"Synthetic workbook 43"
     audit = video("verify_published")
-    assert len(audit) == 1 and audit[0]["available"] and audit[0]["external"] == external
+    assert any(row["external"] == external and row["available"] for row in audit)
     playback = expect(200, lesson + "/playback/" + block, session=buyer)[1]
     assert playback["embed"] == "https://kinescope.io/embed/" + external
     from recovery_player import play
     play(web, lesson, block, buyer, playback, external, clip, os.environ.get("RECOVERY_BROWSER_PROOF"))
-    assert video("verify_published", mode="missing")[0]["available"] is False
+    assert any(row["external"] == external and not row["available"] for row in video("verify_published", mode="missing"))
     calls = replay_monthly_renewal(sample["period"])
     (path.parent / "bank-replay.json").write_text(json.dumps(calls))
     pending = author_command("funnels", "status", operationId=sample["pending"])
     assert pending["deliveries"] == {"pending": 1}
-    backlog = json.loads(output("./stand", "reconcile"))
-    jobs = {(row["kind"], row["id"], row["state"]) for row in backlog}
-    assert ("delivery", sample["delivery"], "pending") in jobs, backlog
-    assert ("contact-mail", sample["notification"], "scheduled") in jobs, backlog
     assert tick()["kind"] == "idle"
     assert purchase_messages() == 0
     with urlopen(status["mailboxUrl"] + "/api/v1/messages") as reply:
         assert all(r["Address"] != "delayed@example.test" for m in json.load(reply)["messages"] for r in m["To"])
     assert author_command("funnels", "status", operationId=sample["operation"])["deliveries"] == {"delivered":1}
     assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "3"
+    assert_manual_reminder(sample["commerceQueue"])

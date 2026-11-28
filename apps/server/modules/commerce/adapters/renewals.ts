@@ -51,14 +51,8 @@ export async function reserveRenewal(terminal: string) {
         order_id: string;
       }>(
         `
-      SELECT s.parent_attempt,s.next_due,a.order_id FROM commerce_club_consents s
-      JOIN commerce_attempts a ON a.id=s.parent_attempt
-      JOIN commerce_payments p ON p.attempt_id=a.id AND p.external_id=s.parent_payment AND p.connection=a.connection
-      JOIN commerce_purchases u ON u.order_id=a.order_id AND u.revoked_at IS NULL
-      WHERE s.state='active' AND s.next_due<=now() AND s.terminal=$1 AND a.terminal=s.terminal AND a.connection='tbank'
-        AND NOT EXISTS(SELECT FROM commerce_refunds f WHERE f.attempt_id=a.id AND f.external_id=s.parent_payment AND f.status='confirmed')
-        AND s.rebill_id IS NOT NULL AND NOT EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
-          AND (r.stage NOT IN ('closed','deferred') OR (r.stage='closed' AND r.due=s.next_due)))
+      SELECT s.parent_attempt,s.next_due,a.order_id FROM commerce_due_renewals s
+      JOIN commerce_attempts a ON a.id=s.parent_attempt WHERE s.terminal=$1
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal],
       )
@@ -242,8 +236,8 @@ export async function mailClub(
       await c.query<{
         order_id: string;
         account_id: string;
-      }>(`SELECT r.order_id,o.account_id FROM commerce_club_reminders r
-      JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at IS NULL AND NOT r.sent LIMIT 1`)
+      }>(`SELECT r.order_id,o.account_id FROM commerce_reminders_without_term r
+      JOIN commerce_orders o ON o.id=r.order_id LIMIT 1`)
     ).rows[0];
     if (historical) {
       const { expires } = await clubTerm(c, historical.account_id);
@@ -277,13 +271,8 @@ export async function mailClub(
         order_id: string;
         email: string;
         expires_at: Date;
-      }>(`SELECT r.order_id,r.expires_at,o.email FROM commerce_club_reminders r JOIN commerce_orders o ON o.id=r.order_id
-      JOIN commerce_purchases p ON p.order_id=o.id AND p.revoked_at IS NULL
-      WHERE NOT r.sent AND r.expires_at BETWEEN now() AND now()+interval '3 days'
-      AND NOT EXISTS(SELECT FROM commerce_club_consents s WHERE s.account_id=o.account_id AND s.state='active')
-      AND NOT EXISTS(SELECT FROM commerce_club_reminders later JOIN commerce_orders lo ON lo.id=later.order_id
-        JOIN commerce_purchases lp ON lp.order_id=lo.id AND lp.revoked_at IS NULL
-        WHERE lo.account_id=o.account_id AND (lp.paid_at,later.order_id)>(p.paid_at,r.order_id))
+      }>(`SELECT r.order_id,r.expires_at,o.email FROM commerce_eligible_club_reminders r
+      JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at<=now()+interval '3 days'
       ORDER BY expires_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
     ).rows[0];
     if (reminder) {

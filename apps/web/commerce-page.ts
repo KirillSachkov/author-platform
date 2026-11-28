@@ -213,6 +213,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
               `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
                 o.issued
                   ? o.parts
+                      .filter((p) => !id || p.kind !== "course")
                       .map((p) =>
                         p.kind === "club"
                           ? ""

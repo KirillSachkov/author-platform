@@ -1,6 +1,6 @@
 """Rehearse a backup on two disposable full stands, using controlled providers."""
 import argparse
-from datetime import date
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,7 @@ root = Path(__file__).resolve().parents[1]
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 parser = argparse.ArgumentParser()
 parser.add_argument("--browser", action="store_true", help="снять экран отдельной headless-сессией agent-browser")
+parser.add_argument("--upgrade-from", help="перед снимком обновить исходный стенд с указанной ревизии")
 args = parser.parse_args()
 proof = root / ".evidence" / ("stand-" + revision)
 proof.mkdir(parents=True, exist_ok=True)
@@ -40,6 +41,7 @@ def rehearse(private):
     env["PLAYBACK_TEST_IDS"] = run("python3", "tests/video-playback-stand.py", "--prepare-profile", private / "video.env")
     env["STAND_BANK_CONFIG_FILE"] = str(private / "bank.env")
     run("python3", "tests/commerce-profile.py", private / "bank.env")
+    run("python3", "tests/community-profile.py", private / "bank.env")
     for phase in ("seed", "restore"):
         checkout = private / phase
         run("git", "clone", "-q", "--no-local", root, checkout)
@@ -50,6 +52,20 @@ def rehearse(private):
                 env["RECOVERY_BROWSER_PROOF"] = str(proof)
         action = ["up"] if phase == "seed" else ["restore", "--bundle", bundle]
         try:
+            if phase == "seed" and args.upgrade_from:
+                run("git", "checkout", "-q", "--detach", args.upgrade_from, cwd=checkout)
+                before = json.loads(run("./stand", "up", cwd=checkout))
+                assert before["revision"] == run("git", "rev-parse", args.upgrade_from)
+                psql = ["docker", "exec", before["project"] + "-postgres-1", "psql", "-XAtq",
+                        "-v", "ON_ERROR_STOP=1", "-U", "platform", "-c"]
+                old_id = "00000000-0000-4000-8000-000000000043"
+                run(*psql, """INSERT INTO identity.telegram_receipt(bot,update_id,reply)
+                           VALUES ('controlled',43,'{"kind":"material"}')""")
+                run(*psql, f"""INSERT INTO identity.contact_notification VALUES
+                           ('{old_id}','upgrade@example.test',now()+interval '1 day')""")
+                old = json.loads(run("./stand", "reconcile", cwd=checkout))
+                assert any(r["id"] == old_id for r in old)
+                run("git", "checkout", "-q", "--detach", revision, cwd=checkout)
             if phase == "restore":
                 # Interrupt the object import after the real transactional pg_restore.
                 shim = private / "bin"
@@ -78,13 +94,21 @@ def rehearse(private):
                 assert internal == "true"
                 run("./stand", "stop", cwd=checkout)
                 status = json.loads(run("./stand", "up", cwd=checkout))
+            if phase == "seed" and args.upgrade_from:
+                assert before["project"] == status["project"]
+                after = json.loads(run("./stand", "reconcile", cwd=checkout))
+                assert any(r["id"] == old_id for r in after)
+                assert any(r["id"] == "controlled:43" and r["kind"] == "telegram-reply" for r in after)
+                (proof / "upgrade.json").write_text(json.dumps(dict(previous=before["revision"], revision=revision,
+                    sameProject=True, before=old, after=after), indent=2))
             run("python3", "tests/backup-journey.py", phase, exchange, cwd=checkout)
             if phase == "seed":
                 source = status["project"]
                 manifest = json.loads(run("./stand", "backup", "--bundle", bundle, cwd=checkout))
+                assert datetime.fromisoformat(manifest["created"]) < datetime.fromisoformat(json.loads(exchange.read_text())["commerceQueue"]["due_at"])
                 assert manifest == json.loads(run("python3", "tools/backup.py", bundle, cwd=checkout))
             else:
-                backlog = json.loads(run("./stand", "reconcile", cwd=checkout))
+                backlog = json.loads((private / "restored-queue.json").read_text())
                 assert backlog
                 run("python3", "tests/stand-smoke.py", "--evidence", proof, cwd=checkout)
                 if args.browser:
@@ -112,7 +136,7 @@ else:
 
 actual = ("В новом проекте после рестарта покупатель вошёл по почте, увидел выданный заказ и открыл урок. "
           "Байты тетради совпали. Управляемый провайдер подтвердил привязку, callback разрешил получить видеофайл. "
-          "Сверка показала отложенные рассылку и письмо. Бот в ожидании, почтовых отправок нет. "
+          "Сверка показала срок продления до резервирования, чек, операции приватности видео, заявки сообщества, проверку членства и неподтверждённые доставки. При активном автопродлении напоминания подавлены, после отмены видно одно для последней покупки. Бот в ожидании, почтовых отправок нет. "
           "Управляемый банк зарегистрировал одно списание за период. Два повтора обработчика "
           "того же периода после восстановления сохранили один платёж, без новых Init и Charge.")
 reference = proof.relative_to(root / ".evidence") / "recovery.json"

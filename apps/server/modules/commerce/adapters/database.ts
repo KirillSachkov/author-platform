@@ -899,7 +899,7 @@ export async function recordReceipt(
 
 export async function markUnavailableReceipts() {
   await db.query(
-    "UPDATE commerce_receipts SET status='unavailable',updated_at=now() WHERE status='pending' AND updated_at<now()-interval '1 hour'",
+    "UPDATE commerce_pending_receipts SET status='unavailable',updated_at=now() WHERE due_at<now()",
   );
 }
 

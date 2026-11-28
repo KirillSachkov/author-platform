@@ -32,7 +32,6 @@ interface Recovery {
   contact_version: number;
   telegram_links: string;
   code_hash: string;
-  failures: number;
   state: "pending" | "done" | "conflict";
   expired: boolean;
 }
@@ -41,12 +40,11 @@ function error(status: number, error: string) {
   return Response.json({ error }, { status });
 }
 
-type RecoveryStatus = Pick<Recovery, "id" | "state" | "expired" | "failures">;
+type RecoveryStatus = Pick<Recovery, "id" | "state" | "expired">;
 
 function status(row: RecoveryStatus) {
   if (row.state === "conflict") return error(409, "conflict");
-  if (row.state === "pending" && (row.expired || row.failures >= 3))
-    return error(409, "expired");
+  if (row.state === "pending" && row.expired) return error(409, "expired");
   return Response.json({ id: row.id, state: row.state });
 }
 
@@ -161,9 +159,8 @@ function deliverRecovery(id: string) {
     } = await db.query<
       RecoveryStatus & { new_email: string; delivered: boolean }
     >(
-      `SELECT id, state, failures, new_email, delivered_at IS NOT NULL AS delivered,
-              expires<=clock_timestamp() AS expired
-       FROM identity.account_recovery WHERE id=$1 FOR UPDATE`,
+      `SELECT id, state, new_email, delivered_at IS NOT NULL AS delivered, expired
+       FROM identity.recovery_challenges WHERE id=$1 FOR UPDATE`,
       [id],
     );
     if (!row) return error(404, "not_found");
@@ -242,9 +239,9 @@ export function confirmRecovery(input: unknown) {
     const {
       rows: [row],
     } = await db.query<Recovery>(
-      `SELECT id, account_id, old_email, new_email, contact_version, code_hash, failures, state,
-              telegram_links::text AS telegram_links, expires<=clock_timestamp() AS expired
-       FROM identity.account_recovery WHERE id=$1 FOR UPDATE`,
+      `SELECT id, account_id, old_email, new_email, contact_version, code_hash, state,
+              telegram_links::text AS telegram_links, expired
+       FROM identity.recovery_challenges WHERE id=$1 FOR UPDATE`,
       [id],
     );
     if (!row) return error(400, "invalid_code");

@@ -63,13 +63,15 @@ def restore(directory, state, compose, lock):
 
 def reconcile(state, compose):
     # One read-only statement gives the operator IDs from the same database snapshot.
-    query = """SELECT coalesce(json_agg(row_to_json(work)), '[]') FROM (
-      SELECT * FROM commerce_recovery_queue
-      UNION ALL SELECT * FROM funnels.recovery_queue
-      UNION ALL SELECT * FROM identity.recovery_queue
-      UNION ALL SELECT * FROM materials_recovery_queue
+    query = """SELECT coalesce(json_agg(item), '[]') FROM (
+      SELECT row_to_json(q) AS item FROM commerce_recovery_queue q
+      UNION ALL SELECT row_to_json(q) FROM funnels.recovery_queue q
+      UNION ALL SELECT row_to_json(q) FROM identity.recovery_queue q
+      UNION ALL SELECT row_to_json(q) FROM materials_recovery_queue q
+      UNION ALL SELECT row_to_json(q) FROM community_recovery_queue q
     ) work"""
-    return json.loads(compose(state, "exec", "-T", "postgres", "psql", "-XAt",
+    return json.loads(compose(state, "exec", "-T", "-e", "PGOPTIONS=-c default_transaction_read_only=on",
+                              "postgres", "psql", "-XAt",
                               "-U", "platform", "-d", "platform", "-c", query, capture=True))
 
 

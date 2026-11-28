@@ -51,6 +51,7 @@ globalThis.fetch = async (url, options) => {
       "Bearer synthetic-delete",
     );
     assert.equal(new URL(url).pathname, "/v1/videos/" + input.external);
+    if (input.mode === "delete_unavailable") return new Response(null, { status: 503 });
     return Response.json({ data: { success: true } });
   }
   assert.equal(
