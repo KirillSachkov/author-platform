@@ -90,7 +90,7 @@ def retain(state, lease):
 
 def compose(state, *arguments, capture=False, lock=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
-               COMPOSE_PROJECT_NAME=state["project"])
+               STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
     if state.get("light"):
         command.extend(["-f", "compose.light.yaml"])
@@ -184,7 +184,6 @@ def machine_budget(busy):
                        for mode in RUNTIME_MIB})
 
 def run(action, light=False):
-    lease = STATE / "light.json" if light else LEASE
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     revision = output("git", "rev-parse", "HEAD")
     with (STATE / "controller.lock").open("a") as lock:
@@ -199,105 +198,146 @@ def run(action, light=False):
             return machine_budget(False)
         owner = output("git", "branch", "--show-current") or revision[:12]
         save(STATE / "operation.json", dict(owner=owner, worktree=str(ROOT), revision=revision))
-        state = json.loads(lease.read_text()) if lease.exists() else None
-        if action == "status":
-            return describe(state) if state else {"health":"stopped","owned":False}
-        daemon = output("docker", "info", "--format", "{{.ID}}")
-        if state and state["daemon"] != daemon:
+        if action == "finish":
+            return {mode: operate("finish-one", mode == "light", lock, owner, revision)
+                    for mode in ("light", "full")}
+        return operate(action, light, lock, owner, revision)
+
+def restore_lease(lease, mode, daemon):
+    projects = set(output("docker", "ps", "--filter", "label=org.author-platform.stand=" + mode,
+                          "--format", '{{.Label "com.docker.compose.project"}}').splitlines())
+    if not projects:
+        return None
+    prefix = "lp-" if mode == "light" else "ap-"
+    if len(projects) == 1:
+        project = projects.pop()
+        if re.fullmatch(prefix + "[a-z0-9]+", project):
+            record = read_record(STATE / (project + ".json"))
+            if record and record["project"] == project and record["daemon"] == daemon and (
+                    bool(record.get("light")) == (mode == "light")):
+                save(lease, record)
+                return record
+    raise SystemExit("Слот занят живыми контейнерами без согласованной квитанции")
+
+def operate(action, light, lock, owner, revision):
+    lease = STATE / "light.json" if light else LEASE
+    state = json.loads(lease.read_text()) if lease.exists() else None
+    mode = "light" if light else "full"
+    daemon = output("docker", "info", "--format", "{{.ID}}")
+    if state is None:
+        state = restore_lease(lease, mode, daemon)
+    if action == "status":
+        return describe(state) if state else {"health": "stopped", "owned": False}
+    if state and state["daemon"] != daemon and action != "finish-one":
+        raise SystemExit("Сменился Docker daemon, проверь контекст")
+    if not light:
+        import_saved_receipt(daemon, state)
+    saved = saved_receipt(STATE, light)
+    active = state is not None and owns(state, require_identity=True)
+    if action == "finish-one":
+        if state and not active and not saved:
+            return {"health": "foreign"}
+        if active and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
-        if not light:
-            import_saved_receipt(daemon, state)
-        saved = saved_receipt(STATE, light)
-        active = state is not None and owns(state, require_identity=True)
-        if state and not active:
-            if saved and action in ("clean", "stop"):
-                state = None
-            elif action == "up" and not output(
-                "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + state["project"]
-            ):
-                # A lock holder cannot still be building. Keep the old owner's disk data.
+        action = "clean"
+    if state and not active:
+        if saved and action in ("clean", "stop"):
+            state = None
+        elif action == "up" and not output(
+            "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + state["project"]
+        ):
+            # A lock holder cannot still be building. Keep the old owner's disk data.
+            retain(state, lease)
+            state = None
+        else:
+            raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
+    if state is None and saved:
+        state = json.loads(saved.read_text())
+        if state["daemon"] != daemon:
+            raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
+    if action in ("stop", "clean"):
+        if state:
+            if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
+                compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
+            project_filter = "label=com.docker.compose.project=" + state["project"]
+            if output("docker", "ps", "-aq", "--filter", project_filter):
+                raise SystemExit("Остались контейнеры проекта, квитанция сохранена")
+            if action == "clean":
+                for resource in ("volume", "network"):
+                    if output("docker", resource, "ls", "-q", "--filter", project_filter):
+                        raise SystemExit(f"Остались ресурсы {resource}, квитанция сохранена")
+                for suffix in ("application", "telegram"):
+                    image = state["project"] + "-" + suffix
+                    if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0:
+                        subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
+                snapshots = Path(state["snapshot"]).parent
+                if snapshots.exists():
+                    shutil.rmtree(snapshots)
+                (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
+                if active:
+                    lease.unlink(missing_ok=True)
+            elif active:
+                # Keep the worktree's durable volume and release the full slot.
                 retain(state, lease)
-                state = None
-            else:
-                raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
-        if state is None and saved:
-            state = json.loads(saved.read_text())
-            if state["daemon"] != daemon:
-                raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
-        if action in ("stop", "clean"):
-            if state:
-                if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
-                    compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
-                else:
-                    project_filter = "label=com.docker.compose.project=" + state["project"]
-                    for listing in (("ps", "-aq"), ("volume", "ls", "-q"), ("network", "ls", "-q")):
-                        if output("docker", *listing, "--filter", project_filter):
-                            raise SystemExit("Снимок отсутствует, у проекта остались ресурсы Docker")
-                if action == "clean":
-                    for suffix in ("application", "telegram"):
-                        image = state["project"] + "-" + suffix
-                        if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL).returncode == 0:
-                            subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
-                    snapshots = Path(state["snapshot"]).parent
-                    if snapshots.exists():
-                        shutil.rmtree(snapshots)
-                    (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-                    if active:
-                        lease.unlink(missing_ok=True)
-                elif active:
-                    # Keep the worktree's durable volume and release the full slot.
-                    retain(state, lease)
-            return {"health":"stopped"}
-        if output("git", "status", "--porcelain", "--untracked-files=normal"):
-            raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
-        if state and state["revision"] == revision:
-            status = describe(state)
-            if status["health"] == "ready" and status["revision"] == revision:
-                return status
-        mode = "light" if light else "full"
-        budget = machine_budget(True)
-        required = budget["requiredMiB"][mode]
-        if budget["availableMiB"] < required:
-            raise SystemExit(f"Доступно {budget['availableMiB']} МиБ памяти, нужно {required} МиБ ({mode})")
-        new_project = state is None
-        if new_project:
-            receipt = receipt_path(ROOT)
-            if not receipt.exists():
-                receipt.write_text(secrets.token_hex(24))
-            state = dict(identity=identity(ROOT), owner=owner,
-                         worktree=str(ROOT), light=light, project=("lp-" if light else "ap-") + secrets.token_hex(8),
-                         password=secrets.token_urlsafe(32), daemon=daemon)
-        snapshots = STATE / state["project"] if new_project else Path(state["snapshot"]).parent
-        directory = snapshots / revision
-        snapshot(revision, directory)
-        if state.get("revision"):
-            prior = describe(state)
-            state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-        state.update(revision=revision, snapshot=str(directory),
-                     since=datetime.datetime.now(datetime.timezone.utc).isoformat())
-        # Reject an invalid candidate before changing the record used to observe and stop the active build.
-        try:
-            compose(state, "config", "--quiet", lock=lock)
-        except subprocess.CalledProcessError:
-            if new_project:
-                shutil.rmtree(STATE / state["project"])
-            raise
-        save(lease, state)
-        (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-        compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
-        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
+        return {"health":"stopped"}
+    if output("git", "status", "--porcelain", "--untracked-files=normal"):
+        raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
+    if state and state["revision"] == revision:
         status = describe(state)
-        if status["health"] != "ready" or status["revision"] != revision:
-            raise SystemExit("Стенд не готов")
-        return status
+        if status["health"] == "ready" and status["revision"] == revision:
+            return status
+    budget = machine_budget(True)
+    required = budget["requiredMiB"][mode]
+    if budget["availableMiB"] < required:
+        raise SystemExit(f"Доступно {budget['availableMiB']} МиБ памяти, нужно {required} МиБ ({mode})")
+    new_project = state is None
+    if new_project:
+        receipt = receipt_path(ROOT)
+        if not receipt.exists():
+            receipt.write_text(secrets.token_hex(24))
+        state = dict(identity=identity(ROOT), owner=owner,
+                     worktree=str(ROOT), light=light, project=("lp-" if light else "ap-") + secrets.token_hex(8),
+                     password=secrets.token_urlsafe(32), daemon=daemon)
+    snapshots = STATE / state["project"] if new_project else Path(state["snapshot"]).parent
+    directory = snapshots / revision
+    if not new_project:
+        prior = describe(state)
+        state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
+    state.update(revision=revision, snapshot=str(directory),
+                 since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    record_path = STATE / (state["project"] + ".json")
+    if new_project:
+        # Journal ownership before extraction; a killed caller can recover even a partial snapshot.
+        save(record_path, state)
+    snapshot(revision, directory)
+    # Reject an invalid candidate before changing the record used to observe and stop the active build.
+    try:
+        compose(state, "config", "--quiet", lock=lock)
+    except subprocess.CalledProcessError:
+        if new_project:
+            shutil.rmtree(STATE / state["project"])
+            record_path.unlink()
+        raise
+    save(lease, state)
+    save(record_path, state)
+    compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+    compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
+    status = describe(state)
+    if status["health"] != "ready" or status["revision"] != revision:
+        raise SystemExit("Стенд не готов")
+    return status
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish"])
     parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
     args = parser.parse_args()
     os.umask(0o077)
+    if args.action == "up" and shutil.which("agent-heavy") and not os.environ.pop("AP_STAND_ADMITTED", ""):
+        # The machine queue may delay admission. Inspect live memory inside its slot.
+        os.environ["AP_STAND_ADMITTED"] = "1"
+        os.execvp("agent-heavy", ["agent-heavy", "--", sys.executable, __file__, *sys.argv[1:]])
     try:
         print(json.dumps(run(args.action, light=args.light), ensure_ascii=False))
     except subprocess.CalledProcessError as error:

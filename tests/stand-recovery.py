@@ -46,7 +46,7 @@ class StandRecovery(unittest.TestCase):
           *'ps --all --format json') echo 'SERVICES' ;;
           *'port web 8080') echo '127.0.0.1:8080' ;;
           'image inspect '*) exit 1 ;;
-          'ps -aq '*|'volume ls '*|'network ls '*|*'down --volumes'|*' down') ;;
+          'ps --filter '*|'ps -aq '*|'volume ls '*|'network ls '*|*'down --volumes'|*' down') ;;
           *) exit 99 ;;
         esac
         """.replace("SERVICES", json.dumps(services)))
@@ -71,6 +71,45 @@ class StandRecovery(unittest.TestCase):
         self.assertIsNone(budget["slots"]["light"])
         self.assertFalse(budget["busy"])
         self.assertEqual(list(self.directory.glob("lp-*")), [])
+
+    def test_finish_verifies_process_exit_and_preserves_foreign_instance(self):
+        foreign = dict(self.state, project="lp-foreign", worktree=str(self.home / "foreign"), light=True)
+        other = self.directory / "light.json"
+        other.write_text(json.dumps(foreign))
+        docker = self.home / "docker"
+        shim = docker.read_text()
+        docker.write_text(shim.replace("info*)", "'ps -aq '*) echo remaining ;;\n          info*)"))
+        with self.assertRaisesRegex(SystemExit, "контейнер"):
+            self.run_stand("finish")
+        self.assertTrue(self.lease.exists())
+        docker.write_text(shim)
+        result = self.run_stand("finish")
+        self.assertEqual(result["full"]["health"], "stopped")
+        self.assertEqual(result["light"]["health"], "foreign")
+        self.assertFalse(self.lease.exists())
+        self.assertEqual(json.loads(other.read_text()), foreign)
+
+    def test_missing_lease_is_rebuilt_from_live_project_and_durable_receipt(self):
+        self.lease.rename(self.directory / (self.state["project"] + ".json"))
+        docker = self.home / "docker"
+        docker.write_text(docker.read_text().replace("info*)",
+            "'ps --filter '*org.author-platform.stand=full*) echo ap-synthetic ;;\n          info*)"))
+        with patch.dict(self.run_stand.__globals__, urlopen=lambda *a, **kw:
+                        io.BytesIO(json.dumps({"revision": self.revision}).encode())):
+            self.assertEqual(self.run_stand("up")["health"], "ready")
+        self.assertEqual(json.loads(self.lease.read_text())["project"], "ap-synthetic")
+
+    def test_finish_recovers_own_files_after_interrupted_snapshot(self):
+        def interrupt(revision, directory):
+            directory.with_suffix(".tmp").mkdir(parents=True)
+            raise KeyboardInterrupt
+
+        with patch.dict(self.run_stand.__globals__, snapshot=interrupt, available_mib=lambda: 8192):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_stand("up", light=True)
+        self.run_stand("clean", light=True)
+        self.assertEqual(list(self.directory.glob("lp-*")), [])
+        self.assertTrue(self.snapshot.is_dir())
 
     def test_light_slot_is_independent_of_full_stand(self):
         self.assertEqual(self.run_stand("status", light=True)["health"], "stopped")
