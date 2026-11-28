@@ -9,6 +9,7 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { communityRights, purchasedCommunities } from "../access/index.js";
 import { confirmedTelegram, resolveAccount } from "../identity/index.js";
 import {
+  observeMembership,
   saveInvitation,
   queueRequest,
   nextRequest,
@@ -85,6 +86,9 @@ export async function processCommunityRequest() {
         }
       : { action: "decline", chat: request.chat, person: request.person },
   );
+  if (allowed && result.state === "requested") return; // Re-observe membership after Telegram processes approval.
+  if (allowed && result.state === "member")
+    await observeMembership(request.account_id, request.target, true);
   if (result.state !== "unavailable")
     await finishRequest(bot(), request.update_id);
 }
@@ -154,6 +158,8 @@ export async function handleCommunity(request: Request) {
           chat: t.chat,
           person,
         });
+        if (state === "member" || state === "outside" || state === "restricted")
+          await observeMembership(account.accountId, t.id, state === "member");
         if (state === "member") {
           return {
             ...row,

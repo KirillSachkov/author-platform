@@ -1,7 +1,10 @@
+import { handleEvents } from "./modules/activity/index.js";
+import { feedPath } from "../../packages/contracts/event-feed.js";
+const events = toNodeHandler(handleEvents);
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
-import { handleFunnels } from "./modules/funnels/index.js";
+import { handleFunnels, knownSource } from "./modules/funnels/index.js";
 import { handleCommerce } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -28,7 +31,9 @@ const materials = toNodeHandler((request: Request) =>
 );
 const courses = toNodeHandler(handleCourses);
 const delegation = toNodeHandler(handleDelegation);
-const commerce = toNodeHandler(handleCommerce);
+const commerce = toNodeHandler((request: Request) =>
+  handleCommerce(request, knownSource),
+);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   if (
@@ -36,6 +41,11 @@ createServer((req, res) => {
   ) {
     res.setHeader("Cache-Control", "no-store");
     communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url?.split("?")[0] === feedPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    events(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);

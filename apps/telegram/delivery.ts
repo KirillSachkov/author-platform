@@ -1,8 +1,11 @@
 import {
   funnelBotPath,
   funnelDelivery,
+  funnelDispatchResult,
+  funnelOutcome,
   type FunnelDelivery,
 } from "../../packages/contracts/funnels.js";
+import type { z } from "zod";
 import {
   confirmationCode,
   botReply,
@@ -10,7 +13,7 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate } from "./update.js";
 
-async function internal(path: string, body: unknown) {
+async function internal(path: string, body: unknown, timeout = 10000) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: {
@@ -19,7 +22,7 @@ async function internal(path: string, body: unknown) {
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
@@ -107,8 +110,20 @@ export function delivery(chat: string, reply: BotReply) {
 }
 
 export async function claimFunnel() {
-  const response = await internal(funnelBotPath + "claim", {});
+  const response = await internal(funnelBotPath + "reserve", {});
   return funnelDelivery.nullable().parse(await response.json());
+}
+
+export async function dispatchFunnel(
+  id: string,
+  controlledOutcome?: z.infer<typeof funnelOutcome>,
+) {
+  const response = await internal(
+    funnelBotPath + "dispatch",
+    { id, controlledOutcome },
+    45000,
+  );
+  return funnelDispatchResult.parse(await response.json());
 }
 
 export function acknowledgeFunnel(

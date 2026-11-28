@@ -1,3 +1,5 @@
+import { serveEvents } from "./event-page.js";
+import { feedPath } from "../../packages/contracts/event-feed.js";
 import { serveCommunity } from "./community-page.js";
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
@@ -54,6 +56,12 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (
+    [feedPath, "/author/events"].includes((req.url ?? "").split("?")[0] ?? "")
+  ) {
+    serveEvents(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
     return;
@@ -71,7 +79,7 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
-      req.url ?? "",
+      (req.url ?? "").split("?")[0] ?? "",
     )
   ) {
     serveCommerce(req, res).catch(() =>

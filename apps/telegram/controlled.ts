@@ -3,25 +3,32 @@ import {
   delivery,
   acknowledgeFunnel,
   claimFunnel,
+  dispatchFunnel,
   funnelMessage,
 } from "./delivery.js";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID)
   throw new Error("Controlled mode required");
 if (process.argv[2] === "tick") {
-  const job = await claimFunnel();
-  if (!job) console.log(JSON.stringify({ kind: "idle" }));
-  else {
-    const outcome = process.argv[3] ?? "delivered";
-    if (
-      outcome !== "delivered" &&
-      outcome !== "rejected" &&
-      outcome !== "unknown"
-    )
-      throw new Error("Unknown controlled response");
-    await acknowledgeFunnel(job.id, outcome);
+  const outcome = process.argv[3] ?? "delivered";
+  if (
+    outcome !== "delivered" &&
+    outcome !== "rejected" &&
+    outcome !== "unknown"
+  )
+    throw new Error("Unknown controlled response");
+  for (;;) {
+    const job = await claimFunnel();
+    if (!job) {
+      console.log(JSON.stringify({ kind: "idle" }));
+      break;
+    }
+    const dispatch = await dispatchFunnel(job.id, outcome);
+    if (dispatch === "stale" || dispatch === "suppressed") continue;
+    if (dispatch === "send") await acknowledgeFunnel(job.id, outcome);
     console.log(
       JSON.stringify({ ...job, outcome, method: funnelMessage(job).method }),
     );
+    break;
   }
 } else {
   const chunks: Buffer[] = [];

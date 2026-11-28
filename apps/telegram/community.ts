@@ -43,6 +43,11 @@ import {
   communityCommand,
   inviteUrl,
 } from "../../packages/contracts/community.js";
+import {
+  funnelRelayRequest,
+  type FunnelDelivery,
+  type funnelOutcome,
+} from "../../packages/contracts/funnels.js";
 export async function communityOperation(
   call: Call,
   bot: string,
@@ -76,13 +81,21 @@ export async function communityOperation(
   return { state, invite: link.invite_link };
 }
 
-export function serveCommunity(call: Call, bot: string, chats: Set<string>) {
+export function serveTelegramOperations(
+  call: Call,
+  bot: string,
+  chats: Set<string>,
+  sendFunnel: (
+    delivery: FunnelDelivery,
+  ) => Promise<z.infer<typeof funnelOutcome>>,
+) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const secret = process.env.TELEGRAM_INTERNAL_SECRET;
+    const relay = req.url === "/funnel-delivery";
     if (
       !secret ||
       req.headers.authorization !== "Bearer " + secret ||
-      req.url !== "/community" ||
+      (!relay && req.url !== "/community") ||
       req.method !== "POST"
     ) {
       res.writeHead(403).end();
@@ -91,17 +104,27 @@ export function serveCommunity(call: Call, bot: string, chats: Set<string>) {
     try {
       const chunks: Buffer[] = [];
       let size = 0;
+      const limit = relay ? 32768 : 4096;
       for await (const chunk of req as AsyncIterable<Buffer>) {
         size += chunk.length;
-        if (size > 4096) {
+        if (size > limit) {
           res.writeHead(413).end();
           return;
         }
         chunks.push(chunk);
       }
-      const command = communityCommand.parse(
-        JSON.parse(Buffer.concat(chunks).toString("utf8")),
-      );
+      const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (relay) {
+        const { delivery, startBefore } = funnelRelayRequest.parse(body);
+        if (res.destroyed || Date.now() >= startBefore) {
+          res.writeHead(503).end();
+          return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(await sendFunnel(delivery)));
+        return;
+      }
+      const command = communityCommand.parse(body);
       if (!chats.has(command.chat)) {
         res.writeHead(403).end();
         return;

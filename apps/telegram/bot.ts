@@ -6,11 +6,13 @@ import {
   processUpdate,
   delivery,
   claimFunnel,
+  dispatchFunnel,
   acknowledgeFunnel,
   funnelMessage,
 } from "./delivery.js";
 
-import { serveCommunity } from "./community.js";
+import { serveTelegramOperations } from "./community.js";
+import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
   communitySettings,
   joinRequest,
@@ -81,10 +83,21 @@ async function run(file: string) {
     throw new Error("Bot identity mismatch");
   let offset: number | undefined;
   const chats = new Set(bot.communities?.targets.map((t) => t.chat));
-  serveCommunity(
+  async function sendFunnel(job: FunnelDelivery) {
+    const message = funnelMessage(job);
+    try {
+      return (await call(message.method, message.body)) === rejected
+        ? "rejected"
+        : "delivered";
+    } catch {
+      return "unknown";
+    }
+  }
+  serveTelegramOperations(
     (method, body) => call(method, JSON.stringify(body)),
     bot.bot_id,
     chats,
+    sendFunnel,
   );
   serveReadiness();
 
@@ -93,17 +106,8 @@ async function run(file: string) {
       try {
         const pending = await claimFunnel();
         if (pending) {
-          const message = funnelMessage(pending);
-          let outcome: "delivered" | "rejected" | "unknown";
-          try {
-            outcome =
-              (await call(message.method, message.body)) === rejected
-                ? "rejected"
-                : "delivered";
-          } catch {
-            outcome = "unknown";
-          }
-          await acknowledgeFunnel(pending.id, outcome);
+          if ((await dispatchFunnel(pending.id)) === "send")
+            await acknowledgeFunnel(pending.id, await sendFunnel(pending));
           continue;
         }
       } catch {

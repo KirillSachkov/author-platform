@@ -211,6 +211,8 @@ function cookieResponse(response: Response) {
 }
 
 import { sessionActive as activeSession } from "./adapters/database.js";
+import { readLinkedAccount } from "./adapters/database.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 export function sessionActive(account: string, session: string) {
   return activeSession(account, session);
 }
@@ -228,4 +230,12 @@ export function sendTransactionalMail(
 
 export function confirmedTelegram(accountId: string) {
   return linkedTelegram(accountId);
+}
+
+export function confirmedTelegramAccount(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
+  return readLinkedAccount(query, bot, telegramId);
 }

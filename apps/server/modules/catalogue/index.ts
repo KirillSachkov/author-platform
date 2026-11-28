@@ -1,3 +1,4 @@
+import { recordVisit } from "../activity/index.js";
 import { library } from "./library.js";
 import {
   completed,
@@ -148,6 +149,11 @@ export async function handleCourses(req: Request) {
           ? [e]
           : [],
     );
+    if (account)
+      await recordVisit("programme.opened", {
+        account: account.accountId,
+        course: id,
+      });
     return Response.json({
       id,
       title: row.title,
@@ -276,6 +282,12 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
+  if (!key && account)
+    await recordVisit("lesson.opened", {
+      account: account.accountId,
+      course,
+      lesson: mid,
+    });
   return key
     ? publicationAsset(material, key)
     : Response.json({

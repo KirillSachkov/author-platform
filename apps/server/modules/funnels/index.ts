@@ -2,21 +2,56 @@ import {
   funnelAck,
   funnelBotPath,
   funnelCommand,
+  funnelDispatchRequest,
   funnelEvent,
+  funnelOutcome,
   funnelPath,
+  type FunnelDelivery,
 } from "../../../../packages/contracts/funnels.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { confirmedTelegram } from "../identity/index.js";
+import { hasConfirmedPurchase } from "../commerce/index.js";
+import {
+  confirmedTelegram,
+  confirmedTelegramAccount,
+} from "../identity/index.js";
 import {
   applyFunnelCommand,
   claimFunnelDelivery,
+  dispatchFunnelDelivery,
   receiveFunnelEvent,
   settleFunnelDelivery,
 } from "./adapters/database.js";
 
+import { knownSource as findSource } from "./adapters/database.js";
+export function knownSource(tag: string) {
+  return findSource(tag);
+}
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
+
+async function relayDelivery(delivery: FunnelDelivery, secret: string) {
+  try {
+    const response = await fetch(
+      process.env.TELEGRAM_FUNNEL_RELAY_URL ??
+        "http://telegram:8081/funnel-delivery",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + secret,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ delivery, startBefore: Date.now() + 2000 }),
+        signal: AbortSignal.timeout(38000),
+        redirect: "error",
+      },
+    );
+    if (response.ok) return funnelOutcome.parse(await response.json());
+  } catch {
+    // Telegram may already have received the message.
+  }
+  return "unknown";
+}
 
 export async function handleFunnels(request: Request) {
   const path = new URL(request.url).pathname;
@@ -62,7 +97,40 @@ export async function handleFunnels(request: Request) {
       return Response.json({ ok: true });
     }
     case funnelBotPath + "claim":
-      return Response.json(await claimFunnelDelivery(bot));
+    case funnelBotPath + "reserve":
+      return Response.json(
+        await claimFunnelDelivery(bot, path === funnelBotPath + "reserve"),
+      );
+    case funnelBotPath + "dispatch": {
+      const dispatch = funnelDispatchRequest.safeParse(await readJson(request));
+      if (
+        !dispatch.success ||
+        (dispatch.data.controlledOutcome && bot !== "controlled")
+      )
+        return error(400, "invalid_dispatch");
+      const { id, controlledOutcome } = dispatch.data;
+      return Response.json(
+        await dispatchFunnelDelivery(
+          bot,
+          id,
+          async (query, telegramId, offerId) => {
+            const account = await confirmedTelegramAccount(
+              query,
+              bot,
+              telegramId,
+            );
+            return (
+              account !== undefined &&
+              hasConfirmedPurchase(query, account, offerId)
+            );
+          },
+          (delivery) =>
+            controlledOutcome
+              ? Promise.resolve(controlledOutcome)
+              : relayDelivery(delivery, secret),
+        ),
+      );
+    }
     case funnelBotPath + "ack": {
       const ack = funnelAck.safeParse(await readJson(request));
       if (!ack.success) return error(400, "invalid_acknowledgement");

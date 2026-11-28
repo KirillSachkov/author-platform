@@ -2,6 +2,17 @@ import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
+export async function observeMembership(
+  account: string,
+  target: string,
+  member: boolean,
+) {
+  await db.query(
+    `INSERT INTO community_membership_observations(account_id,target,member) VALUES ($1,$2,$3)
+    ON CONFLICT(account_id,target) DO UPDATE SET member=excluded.member WHERE community_membership_observations.member<>excluded.member`,
+    [account, target, member],
+  );
+}
 export async function saveInvitation(
   url: string,
   bot: string,

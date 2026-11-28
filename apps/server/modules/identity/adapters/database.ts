@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
 export const database = new Pool({
   options: "-c search_path=identity",
@@ -13,6 +14,23 @@ export async function isAuthor(accountId: string) {
     [accountId],
   );
   return result.rowCount === 1;
+}
+
+export async function readLinkedAccount(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
+  // The link trigger orders even the first link against an in-progress dispatch.
+  await query(
+    "SELECT pg_advisory_xact_lock_shared(identity.telegram_link_key($1, $2))",
+    [bot, telegramId],
+  );
+  const result = await query<{ account_id: string }>(
+    "SELECT account_id FROM identity.telegram_link WHERE bot = $1 AND telegram_id = $2",
+    [bot, telegramId],
+  );
+  return result.rows[0]?.account_id;
 }
 
 // A delivery holds a dedicated database connection. Better Auth can still

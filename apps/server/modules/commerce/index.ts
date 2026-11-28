@@ -1,3 +1,4 @@
+import { recordVisit } from "../activity/index.js";
 import { clubCommunityIds } from "../community/index.js";
 import { z } from "zod";
 import {
@@ -7,6 +8,7 @@ import {
 import { grantPurchase } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as db from "./adapters/database.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import {
   enabledMethods,
   verifiedCharge,
@@ -47,7 +49,10 @@ const fail = (status: number) =>
     { error: status === 401 ? "sign_in_required" : "request_rejected" },
     { status },
   );
-export async function handleCommerce(req: Request) {
+export async function handleCommerce(
+  req: Request,
+  resolveSource: (tag: string) => Promise<string | null>,
+) {
   const path = new URL(req.url).pathname;
   const callback =
     path === "/billing/tbank/notification"
@@ -85,6 +90,19 @@ export async function handleCommerce(req: Request) {
       methods: enabledMethods(),
     });
   const account = await resolveAccount(req.headers);
+  if (req.method === "GET" && route.startsWith("offers/")) {
+    const offerId = route.slice(7);
+    const offer = (await db.offers()).find((o) => o.id === offerId);
+    if (!offer) return fail(404);
+    const tag = new URL(req.url).searchParams.get("source");
+    const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
+    await recordVisit("offer.opened", {
+      offer: offerId,
+      linkSource: source,
+      account: account?.accountId ?? null,
+    });
+    return Response.json({ offers: [offer], methods: enabledMethods() });
+  }
   if (!account) return fail(401);
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
@@ -162,4 +180,12 @@ export async function purchaseHistory(account: string) {
       amount,
       currency,
     }));
+}
+
+export function hasConfirmedPurchase(
+  query: TransactionQuery,
+  account: string,
+  offer: string,
+) {
+  return db.readConfirmedPurchase(query, account, offer);
 }

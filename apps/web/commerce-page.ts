@@ -127,9 +127,19 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
+  const singleOffer = /^\/offers\/[\da-f-]{36}$/.test(path);
+  const response = await get(
+    singleOffer
+      ? path.slice(1) + new URL(req.url ?? "/", "http://localhost").search
+      : "offers",
+  );
+  if (response.status === 404) {
+    res.writeHead(404).end(layout("Предложение не найдено", ""));
+    return;
+  }
   const catalog = z
     .object({ offers: z.array(offer), methods: z.array(methods) })
-    .parse(await (await get("offers")).json());
+    .parse(await response.json());
   if (path === "/orders" || path.startsWith("/orders/")) {
     const r = await get("orders");
     if (!r.ok) {

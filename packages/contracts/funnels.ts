@@ -107,6 +107,21 @@ export const funnelAck = z.strictObject({
   id: z.uuid(),
   outcome: z.enum(["delivered", "rejected", "unknown"]),
 });
+export const funnelOutcome = funnelAck.shape.outcome;
+export const funnelDispatchRequest = z.strictObject({
+  id: z.uuid(),
+  controlledOutcome: funnelOutcome.optional(),
+});
+export const funnelDispatchResult = z.enum([
+  "send",
+  "stale",
+  "suppressed",
+  ...funnelOutcome.options,
+]);
+export const funnelRelayRequest = z.strictObject({
+  delivery: funnelDelivery,
+  startBefore: z.int(),
+});
 export const funnelReply = z.strictObject({
   status: z.number().int().min(200).max(599),
   view: z.record(z.string(), z.unknown()),

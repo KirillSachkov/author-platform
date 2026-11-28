@@ -7,6 +7,7 @@ import type {
   FunnelDelivery,
 } from "../../../../../packages/contracts/funnels.js";
 import { validateGraph } from "../graph.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
 const pool = new Pool({ allowExitOnIdle: true });
 type Db = PoolClient;
@@ -26,9 +27,18 @@ type Delivery = {
   contact_id: string;
   participation_id: string | null;
   step_id: string | null;
+  entry_update_id: string | null;
+  offer_id: string | null;
+  state: string;
   kind: "material" | "step" | "service" | "broadcast";
   body: Omit<FunnelDelivery, "id" | "chat">;
 };
+type Outcome = "delivered" | "rejected" | "unknown";
+type Purchased = (
+  query: TransactionQuery,
+  telegramId: string,
+  offerId: string,
+) => Promise<boolean>;
 type Result = { status: number; view: Record<string, unknown> };
 
 const ok = (view: Result["view"]): Result => ({ status: 200, view });
@@ -37,12 +47,12 @@ const error = (status: number, error: string): Result => ({
   view: { error },
 });
 
-async function transaction<T>(run: (db: Db) => Promise<T>) {
+async function transaction<T>(run: (db: Db) => Promise<T>, queue = true) {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
     // Preference, stop and first dispatch claim are ordered across processes.
-    await db.query("SELECT pg_advisory_xact_lock(350017)");
+    if (queue) await db.query("SELECT pg_advisory_xact_lock(350017)");
     const result = await run(db);
     await db.query("COMMIT");
     return result;
@@ -52,6 +62,17 @@ async function transaction<T>(run: (db: Db) => Promise<T>) {
   } finally {
     db.release();
   }
+}
+
+export async function knownSource(tag: string) {
+  return (
+    (
+      await pool.query<{ tag: string }>(
+        "SELECT tag FROM funnels.source WHERE tag=$1",
+        [tag],
+      )
+    ).rows[0]?.tag ?? null
+  );
 }
 
 async function readDraft(db: Db, slug: string) {
@@ -73,7 +94,7 @@ async function enqueue(
     participation?: string;
     operation?: string | null;
     step?: string;
-    entryUpdateId?: number;
+    entryUpdateId?: number | string | null;
     offerId?: string | undefined;
   },
 ) {
@@ -102,6 +123,7 @@ async function enqueueStep(
   db: Db,
   participation: Participation,
   stepId: string,
+  entryUpdate: string | null,
 ) {
   const step = participation.content.steps.find(({ id }) => id === stepId);
   if (!step) throw new Error("Published chain has no such step");
@@ -112,6 +134,7 @@ async function enqueueStep(
     participation: participation.id,
     operation: participation.operation_id,
     step: stepId,
+    entryUpdateId: entryUpdate,
     offerId: participation.operation_id ? undefined : step.offerId,
     delay: participation.operation_id ? 0 : step.delaySeconds,
     body: {
@@ -215,10 +238,10 @@ async function choose(
     [delivery.id],
   );
   await db.query(
-    "UPDATE funnels.event SET delivery_id = $3 WHERE bot = $1 AND update_id = $2",
-    [bot, event.updateId, delivery.id],
+    "UPDATE funnels.event SET delivery_id = $3, next_step = $4 WHERE bot = $1 AND update_id = $2",
+    [bot, event.updateId, delivery.id, next],
   );
-  await enqueueStep(db, participant, next);
+  await enqueueStep(db, participant, next, delivery.entry_update_id);
 }
 
 export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
@@ -501,47 +524,132 @@ export function applyFunnelCommand(
   });
 }
 
-export function claimFunnelDelivery(
+const deliveryPayload = (job: Delivery): FunnelDelivery => ({
+  id: job.id,
+  chat: job.contact_id,
+  ...job.body,
+});
+
+export async function claimFunnelDelivery(
   bot: string,
+  guarded: boolean,
 ): Promise<FunnelDelivery | null> {
-  return transaction(async (db) => {
-    await db.query(
-      `UPDATE funnels.delivery SET state = 'unknown', settled_at = clock_timestamp()
-       WHERE bot = $1 AND state = 'sending' AND claimed_at < clock_timestamp() - interval '2 minutes'`,
+  // Recovery may append activity. Commit it before any dispatch waits on a purchase.
+  await transaction(async (db) => {
+    const { rows } = await db.query<Delivery>(
+      `WITH expired AS (
+         SELECT id FROM funnels.delivery
+         WHERE bot = $1 AND state = 'sending'
+           AND claimed_at < clock_timestamp() - interval '2 minutes'
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE funnels.delivery d
+       SET state = COALESCE(d.dispatch_outcome, 'unknown'), settled_at = clock_timestamp()
+       FROM expired WHERE d.id = expired.id RETURNING d.*`,
       [bot],
     );
+    for (const job of rows) {
+      if (job.state === "delivered" || job.state === "suppressed")
+        await enqueueFollowingStep(db, job);
+    }
+  });
+  return transaction(async (db) => {
     const job = (
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
-       WHERE id = (SELECT id FROM funnels.delivery
-         WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
-         ORDER BY due_at, id LIMIT 1) RETURNING *`,
-        [bot],
+         WHERE id = (SELECT id FROM funnels.delivery
+           WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
+             AND ($2::boolean OR kind <> 'step' OR offer_id IS NULL)
+           ORDER BY due_at, id LIMIT 1)
+         RETURNING *`,
+        [bot, guarded],
       )
     ).rows[0];
-    return job ? { id: job.id, chat: job.contact_id, ...job.body } : null;
+    return job ? deliveryPayload(job) : null;
   });
+}
+
+export async function dispatchFunnelDelivery(
+  bot: string,
+  id: string,
+  purchased: Purchased,
+  send: (job: FunnelDelivery) => Promise<Outcome>,
+) {
+  const reserved = (
+    await pool.query<Delivery>(
+      "SELECT * FROM funnels.delivery WHERE bot = $1 AND id = $2 AND state = 'sending'",
+      [bot, id],
+    )
+  ).rows[0];
+  if (!reserved) return "stale";
+  const offer = reserved.offer_id;
+  if (reserved.kind !== "step" || offer === null) return "send";
+  // Commit the dispatch marker before transport. An uncertain request is never retried.
+  const started = await pool.query(
+    `UPDATE funnels.delivery SET dispatch_started = true, claimed_at = clock_timestamp()
+     WHERE bot = $1 AND id = $2 AND state = 'sending' AND NOT dispatch_started`,
+    [bot, id],
+  );
+  if (!started.rowCount) return "stale";
+  const outcome = await transaction(async (db) => {
+    const current = await db.query(
+      "SELECT id FROM funnels.delivery WHERE id = $1 AND state = 'sending' FOR UPDATE",
+      [id],
+    );
+    if (!current.rowCount) return "stale";
+    const suppress = await purchased(
+      (statement, parameters) => db.query(statement, parameters),
+      reserved.contact_id,
+      offer,
+    );
+    const result = suppress
+      ? "suppressed"
+      : await send(deliveryPayload(reserved));
+    // Keep the identity and payment locks until the transport has settled.
+    // Append the terminal activity in a later transaction.
+    await db.query(
+      "UPDATE funnels.delivery SET dispatch_outcome = $2 WHERE id = $1",
+      [id, result],
+    );
+    return result;
+  }, false);
+  if (outcome !== "stale") await settleFunnelDelivery(bot, id);
+  return outcome;
 }
 
 export function settleFunnelDelivery(
   bot: string,
   id: string,
-  outcome: "delivered" | "rejected" | "unknown",
+  outcome?: Outcome,
 ) {
   return transaction(async (db) => {
     const job = (
       await db.query<Delivery>(
-        `UPDATE funnels.delivery SET state = $2, settled_at = clock_timestamp()
-       WHERE id = $1 AND state = 'sending' AND bot = $3 RETURNING *`,
+        `UPDATE funnels.delivery SET state = COALESCE(dispatch_outcome, $2), settled_at = clock_timestamp()
+         WHERE id = $1 AND state = 'sending' AND bot = $3
+           AND CASE WHEN kind = 'step' AND offer_id IS NOT NULL
+                    THEN dispatch_outcome IS NOT NULL ELSE $2 IS NOT NULL END
+         RETURNING *`,
         [id, outcome, bot],
       )
     ).rows[0];
-    if (!job?.participation_id || outcome !== "delivered") return;
-    const participant = await activeParticipation(db, job.participation_id);
-    if (!participant) return;
-    if (job.kind === "material")
-      return enqueueStep(db, participant, participant.content.first);
-    const step = participant.content.steps.find(({ id }) => id === job.step_id);
-    if (step?.next) await enqueueStep(db, participant, step.next);
+    if (job && (job.state === "delivered" || job.state === "suppressed"))
+      await enqueueFollowingStep(db, job);
   });
+}
+
+async function enqueueFollowingStep(db: Db, job: Delivery) {
+  if (!job.participation_id) return;
+  const participant = await activeParticipation(db, job.participation_id);
+  if (!participant) return;
+  if (job.kind === "material")
+    return enqueueStep(
+      db,
+      participant,
+      participant.content.first,
+      job.entry_update_id,
+    );
+  const step = participant.content.steps.find(({ id }) => id === job.step_id);
+  if (step?.next)
+    await enqueueStep(db, participant, step.next, job.entry_update_id);
 }

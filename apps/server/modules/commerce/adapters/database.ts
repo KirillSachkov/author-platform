@@ -5,6 +5,7 @@ import {
   offerInput,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const db = new Pool({ allowExitOnIdle: true });
 async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await db.connect();
@@ -38,6 +39,25 @@ export interface Attempt {
   status: string;
   payment_url: string | null;
   amount: number;
+}
+const purchaseKey = (account: string, offer: string) =>
+  JSON.stringify([account, offer]);
+
+export async function readConfirmedPurchase(
+  query: TransactionQuery,
+  account: string,
+  offer: string,
+) {
+  // Read in a new statement after the lock wait so a racing commit is visible.
+  await query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 39))", [
+    purchaseKey(account, offer),
+  ]);
+  const result = await query(
+    `SELECT 1 FROM commerce_orders o JOIN commerce_purchases p ON p.order_id = o.id
+     WHERE o.account_id = $1 AND o.offer_id = $2 LIMIT 1`,
+    [account, offer],
+  );
+  return result.rows.length > 0;
 }
 export async function offers() {
   return (
@@ -142,8 +162,8 @@ export async function record(
 ) {
   return transaction(async (c) => {
     const a = (
-      await c.query<Attempt>(
-        `SELECT a.*,o.amount FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
+      await c.query<Attempt & { account_id: string; offer_id: string }>(
+        `SELECT a.*,o.amount,o.account_id,o.offer_id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
         [aid, connection],
       )
     ).rows[0];
@@ -165,6 +185,9 @@ export async function record(
       [aid, external, status, url ?? null],
     );
     if (status === "paid") {
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 39))", [
+        purchaseKey(a.account_id, a.offer_id),
+      ]);
       const fact = await c.query(
         "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
         [connection, external, aid, amount],
