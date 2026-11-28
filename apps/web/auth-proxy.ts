@@ -1,3 +1,9 @@
+import {
+  contextPath,
+  connectPath,
+  revokePath,
+  authorContext,
+} from "../../packages/contracts/delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
@@ -10,9 +16,12 @@ const maxBodyBytes = 4096;
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
+    case contextPath:
     case "/api/v1/account":
     case "/api/v1/author":
       return request.method === "GET";
+    case connectPath:
+    case revokePath:
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
     case "/api/v1/auth/sign-out":
@@ -124,11 +133,13 @@ export async function proxyAccountApi(
       },
     );
     const schema =
-      request.url === "/api/v1/author"
-        ? authorView
-        : request.method === "GET"
-          ? accountView
-          : authSuccess;
+      request.url === contextPath
+        ? authorContext
+        : request.url === "/api/v1/author"
+          ? authorView
+          : request.method === "GET"
+            ? accountView
+            : authSuccess;
     const result =
       upstream.status === 200
         ? JSON.stringify(schema.parse(await upstream.json()))

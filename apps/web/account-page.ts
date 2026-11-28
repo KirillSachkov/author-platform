@@ -89,6 +89,7 @@ export function accountPage(authorPage: boolean) {
           <dt>Почта</dt><dd id="account-email"></dd>
           <dt>Роль</dt><dd id="account-role"></dd>
         </dl>
+        ${authorPage ? '<p><a href="/author/clients">Агентские клиенты</a></p>' : ""}
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <button id="sign-out" type="button" class="secondary">Выйти</button>
       </section>
