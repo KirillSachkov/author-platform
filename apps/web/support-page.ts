@@ -175,7 +175,8 @@ function records(title: string, entries: string[], empty: string) {
 }
 
 function refundControls(payment: SupportDetail["payments"][number]) {
-  if (payment.refundStatus === "confirmed") return "";
+  if (payment.refundStatus === "confirmed" || payment.refundStatus === "failed")
+    return "";
   if (payment.refundStatus === "pending") {
     return '<button class="secondary" type="button" data-refresh>Проверить статус</button>';
   }

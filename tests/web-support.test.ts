@@ -88,6 +88,14 @@ await test("an author can search orders and read the fiscal and delivery states"
             confirmedAt: "2026-11-28T10:05:00Z",
             refundStatus: "observed",
           },
+          {
+            connection: "test",
+            externalId: "test-final-decline",
+            amount: 1234,
+            attemptId,
+            confirmedAt: "2026-11-28T10:05:00Z",
+            refundStatus: "failed",
+          },
         ],
         receipts: [
           {
@@ -134,6 +142,14 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Запросить возврат/);
   assert.match(page, /Банк подтвердил возврат, ожидается решение поддержки/);
   assert.match(page, /Подтвердить возврат и отозвать основание/);
+  assert.doesNotMatch(page, /type="hidden" value="test-final-decline"/);
+  const malformed = await fetch(web.url + "/api/v1/support", {
+    method: "POST",
+    headers: { Origin: web.url, "Content-Type": "application/json" },
+    body: "{",
+  });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: "invalid_json" });
   assert.match(page, /Чек оплаты/);
   assert.match(page, /Чек возврата/);
   assert.match(page, /Ожидает фискализации/);

@@ -23,7 +23,8 @@ export async function listSupport(
    LEFT JOIN commerce_receipts r ON r.attempt_id=a.id
    WHERE a.order_id=o.id AND ($2=a.id::text OR $2=a.external_id OR $2=m.external_id OR $2=r.receipt_id)))
  AND CASE $3::text WHEN 'awaiting' THEN p.order_id IS NULL WHEN 'paid' THEN p.order_id IS NOT NULL
- WHEN 'issued' THEN p.issued AND p.revoked_at IS NULL WHEN 'refunded' THEN p.revoked_at IS NOT NULL
+ WHEN 'issued' THEN p.issued AND p.revoked_at IS NULL WHEN 'refunded' THEN EXISTS (
+ SELECT FROM commerce_refunds f JOIN commerce_attempts a ON a.id=f.attempt_id WHERE a.order_id=o.id AND f.status='confirmed')
  WHEN 'receipt_missing' THEN EXISTS (
  SELECT FROM commerce_attempts a JOIN commerce_payments m ON m.attempt_id=a.id
  LEFT JOIN commerce_receipts r ON r.connection=m.connection AND r.external_id=m.external_id AND r.kind='payment'
