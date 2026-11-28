@@ -42,9 +42,17 @@ import {
   verificationRoute,
 } from "./feature-check-page.js";
 import { escapeHtml } from "./html.js";
+import {
+  mobilePrototypeRoute,
+  mobilePrototypeScript,
+  serveMobilePrototype,
+} from "./mobile-prototype-page.js";
 
 const scripts = new Map(
   Object.entries({
+    ...(verificationEnabled
+      ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
+      : {}),
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
@@ -159,6 +167,17 @@ const handleRequest: RequestListener = (req, res) => {
       res
         .writeHead(503, { "Cache-Control": "no-store" })
         .end("Материалы временно недоступны"),
+    );
+    return;
+  }
+  if (
+    verificationEnabled &&
+    req.method === "GET" &&
+    req.url?.startsWith(mobilePrototypeRoute) &&
+    req.url.split("?")[0] === mobilePrototypeRoute
+  ) {
+    serveMobilePrototype(req, res, new URL(req.url, "http://localhost")).catch(
+      () => res.destroy(),
     );
     return;
   }
