@@ -1,0 +1,128 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+const maxBodyBytes = 4096;
+
+export function isAccountApiRoute(request: IncomingMessage) {
+  switch (request.url) {
+    case "/api/v1/account":
+    case "/api/v1/author":
+      return request.method === "GET";
+    case "/api/v1/auth/request-code":
+    case "/api/v1/auth/sign-in":
+    case "/api/v1/auth/sign-out":
+      return request.method === "POST";
+    default:
+      return false;
+  }
+}
+
+function sendError(response: ServerResponse, status: number, error: string) {
+  response
+    .writeHead(status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...(status === 413 ? { Connection: "close" } : {}),
+    })
+    .end(JSON.stringify({ error }));
+}
+
+function hasSameOrigin(request: IncomingMessage) {
+  const { host, origin } = request.headers;
+  if (
+    !host ||
+    /[\s/\\@?#]/.test(host) ||
+    request.headersDistinct.host?.length !== 1 ||
+    !origin
+  ) {
+    return false;
+  }
+  try {
+    return new URL(`http://${host}`).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+async function readPostBody(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<string | undefined> {
+  if (!hasSameOrigin(request)) {
+    sendError(response, 403, "forbidden");
+    return;
+  }
+
+  const mediaType = request.headers["content-type"]?.split(";")[0];
+  if (mediaType?.trim().toLowerCase() !== "application/json") {
+    sendError(response, 415, "unsupported_media_type");
+    return;
+  }
+
+  if (Number(request.headers["content-length"]) > maxBodyBytes) {
+    sendError(response, 413, "payload_too_large");
+    return;
+  }
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request.iterator({
+    destroyOnReturn: false,
+  }) as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > maxBodyBytes) {
+      sendError(response, 413, "payload_too_large");
+      return;
+    }
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks).toString("utf8");
+  try {
+    JSON.parse(body);
+    return body;
+  } catch {
+    sendError(response, 400, "invalid_json");
+    return;
+  }
+}
+
+export async function proxyAccountApi(
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
+  const headers = new Headers();
+  if (request.headers.cookie) headers.set("Cookie", request.headers.cookie);
+
+  try {
+    let body: string | undefined;
+    if (request.method === "POST") {
+      body = await readPostBody(request, response);
+      if (body === undefined) {
+        request.resume();
+        return;
+      }
+      headers.set("Content-Type", "application/json");
+    }
+
+    const upstream = await fetch(
+      new URL(request.url ?? "", process.env.API_URL),
+      {
+        method: request.method ?? "GET",
+        headers,
+        ...(body === undefined ? {} : { body }),
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    const result = Buffer.from(await upstream.arrayBuffer());
+    const cookies = upstream.headers.getSetCookie();
+    response
+      .writeHead(upstream.status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        ...(cookies.length ? { "Set-Cookie": cookies } : {}),
+      })
+      .end(result);
+  } catch {
+    sendError(response, 502, "unavailable");
+  }
+}

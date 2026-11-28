@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fetchSample } from "../../packages/contracts/stand.js";
+
+import { accountPage } from "./account-page.js";
+import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 function html(text: string) {
   return text
@@ -8,7 +12,35 @@ function html(text: string) {
     .replaceAll(">", "&gt;");
 }
 
-createServer((req, res) => {
+const accountScript = readFileSync(
+  new URL("./account-client.js", import.meta.url),
+);
+
+const server = createServer((req, res) => {
+  if (req.method === "GET" && ["/account", "/author"].includes(req.url ?? "")) {
+    res
+      .writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      })
+      .end(accountPage(req.url === "/author"));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/account.js") {
+    res
+      .writeHead(200, {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      })
+      .end(accountScript);
+    return;
+  }
+  if (isAccountApiRoute(req)) {
+    proxyAccountApi(req, res).catch(() => res.destroy());
+    return;
+  }
   if (
     req.method !== "GET" ||
     !["/", "/health", "/api/v1/stand"].includes(req.url ?? "")
@@ -37,8 +69,16 @@ createServer((req, res) => {
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><h1>${html(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+<main><nav><a href="/account">Личный кабинет</a></nav><h1>${html(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     },
     () => res.writeHead(503).end("Стенд временно недоступен"),
   );
-}).listen(8080);
+});
+
+const port = Number(process.env.PORT ?? 8080);
+server.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {
+  const address = server.address();
+  if (address && typeof address === "object") {
+    console.log(`Web listening on ${address.port}`);
+  }
+});
