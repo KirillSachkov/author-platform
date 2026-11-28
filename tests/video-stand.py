@@ -46,7 +46,7 @@ def verify(author, buyer):
     def step(command=None, code=200, **overrides):
         payload = dict(command=command,cookie=author,external=external,project=project,state="processing")
         payload.update(overrides)
-        raw = output("docker","exec","-i",status["project"]+"-api-1","node","--input-type=module","-e",
+        raw = output("docker","exec","-i","-w","/app/dist/apps",status["project"]+"-api-1","node","--input-type=module","-e",
                      Path("tests/video-provider-fixture.mjs").read_text(),data=json.dumps(payload))
         result = json.loads(raw)
         assert result["code"] == code

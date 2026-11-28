@@ -6,7 +6,7 @@ process.env.KINESCOPE_PROJECT_ID = input.project;
 process.env.KINESCOPE_API_TOKEN = "synthetic-provider-token";
 process.env.KINESCOPE_WEBHOOK_CREDENTIALS = "synthetic:fixture";
 const { handleMaterials, videoWebhook } =
-  await import("./dist/apps/server/modules/materials/index.js");
+  await import("../apps/server/modules/materials/index.js");
 const webhook = (valid) =>
   videoWebhook(
     new Request("http://localhost/integrations/kinescope/v1/webhook", {
