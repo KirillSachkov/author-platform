@@ -36,18 +36,18 @@ export async function library(account: {
       placements(c.published ?? []).some((p) => p.materialId === item.material),
     );
     if (
-      !access.materials.has(item.material) &&
       !access.allows(
         "published",
         info.open,
         containing.map((c) => c.id),
+        item.material,
       )
     )
       continue;
     const course = containing.find(
       (c) =>
         c.id === item.last_course &&
-        access.allows("published", info.open, [c.id]),
+        access.allows("published", info.open, [c.id], item.material),
     );
     const edition = await publishedMaterial(item.material, info.generation);
     if (!edition) continue;
@@ -71,9 +71,12 @@ export async function library(account: {
     title: c.title,
     materials: placements(c.published ?? [])
       .filter((p) =>
-        access.allows("published", facts.get(p.materialId)?.open ?? false, [
-          c.id,
-        ]),
+        access.allows(
+          "published",
+          facts.get(p.materialId)?.open ?? false,
+          [c.id],
+          p.materialId,
+        ),
       )
       .map((p) => p.materialId),
   }));

@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   methods,
   offerInput,
+  type Part,
   offerBodyBytes,
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase, clubRights } from "../access/index.js";
@@ -140,19 +141,18 @@ export async function handleCommerce(
   }
   const route = path.slice("/api/v1/commerce/".length);
   const account = await resolveAccount(req.headers);
-  const catalog = async () => {
+  const checkoutTerms = async () => {
     const rights = account ? await clubRights(account.accountId) : null;
     const courses = new Set(
       rights?.entries.filter((e) => e.kind === "course").map((e) => e.id),
     );
-    return (await db.offers()).map((o) => {
-      const club = o.parts.find((p) => p.kind === "club");
-      const openCourse = o.parts.find(
+    return (parts: Part[]) => {
+      const course = parts.find(
         (p) => p.kind === "course" && courses.has(p.id),
       );
+      const club = parts.find((p) => p.kind === "club");
       return {
-        ...o,
-        ...(openCourse ? { openCourse: openCourse.id } : {}),
+        ...(course ? { openCourse: course.id } : {}),
         ...(club && rights
           ? {
               clubExpiry: (club.months === 6
@@ -162,7 +162,11 @@ export async function handleCommerce(
             }
           : {}),
       };
-    });
+    };
+  };
+  const catalog = async () => {
+    const terms = await checkoutTerms();
+    return (await db.offers()).map((o) => ({ ...o, ...terms(o.parts) }));
   };
   if (req.method === "GET" && route === "offers")
     return Response.json({
@@ -185,10 +189,14 @@ export async function handleCommerce(
   if (!account) return fail(401);
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
-    const orders = await db.orders(account.accountId);
+    const [orders, terms] = await Promise.all([
+      db.orders(account.accountId),
+      checkoutTerms(),
+    ]);
     return Response.json(
       orders.map((order) => ({
         ...order,
+        ...(!order.paid ? terms(order.parts) : {}),
         club:
           order.issued &&
           order.parts.some(

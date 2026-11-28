@@ -24,17 +24,29 @@ export async function lessonAccess(
 ) {
   const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
   const club = subject ? await clubRights(subject.accountId) : null;
+  const clubCourses = new Set<string>();
   const materials = new Set<string>();
-  for (const item of club?.entries ?? [])
-    (item.kind === "course" ? grants : materials).add(item.id);
+  for (const item of club?.entries ?? []) {
+    if (item.kind === "course") {
+      grants.add(item.id);
+      if (!item.archived) clubCourses.add(item.id);
+    } else materials.add(item.id);
+  }
   return {
-    materials,
+    clubCourses,
     grants,
-    allows(edition: "preview" | "published", open: boolean, courses: string[]) {
+    allows(
+      edition: "preview" | "published",
+      open: boolean,
+      courses: string[],
+      material: string,
+    ) {
       return (
         subject?.role === "author" ||
         (edition === "published" &&
-          (open || courses.some((id) => grants.has(id))))
+          (open ||
+            materials.has(material) ||
+            courses.some((id) => grants.has(id))))
       );
     },
   };

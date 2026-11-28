@@ -190,9 +190,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       )
                       .join(" ") +
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
-                  : o.paid || o.state === "unknown"
-                    ? ""
-                    : `<form data-order="${o.id}">${choice(catalog.methods)}</form>`
+                  : o.openCourse
+                    ? `<a href="/courses/${o.openCourse}?published=1">Открыть курс</a>`
+                    : o.paid || o.state === "unknown"
+                      ? ""
+                      : `<form data-order="${o.id}">${choice(catalog.methods)}</form>`
               }</article>`,
           )
           .join("") || "Покупок пока нет.",

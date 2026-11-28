@@ -5,12 +5,18 @@ const db = new Pool({ allowExitOnIdle: true });
 export async function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
   objects: Record<string, string | null | { kind: "course"; id: string }[]>,
+  clubCourses: string[] = [],
 ) {
-  await db.query("SELECT activity.append($1,$2,$3)", [
-    type,
-    randomUUID(),
-    objects,
-  ]);
+  await db.query(
+    `WITH visit AS (SELECT clock_timestamp() AS opened),
+       starts AS (INSERT INTO activity.club_course_start(subject,course,started_at)
+     SELECT $3::jsonb->>'account',course,opened FROM visit
+       CROSS JOIN unnest($4::uuid[]) AS course
+     ON CONFLICT(subject,course) DO UPDATE SET started_at=excluded.started_at
+       WHERE excluded.started_at < activity.club_course_start.started_at)
+     SELECT activity.append($1,$2,$3,opened) FROM visit`,
+    [type, randomUUID(), objects, clubCourses],
+  );
 }
 
 export async function readEvents(after: string, limit: number) {
