@@ -1,4 +1,7 @@
-import { parseCommandReply } from "../../packages/contracts/command-reply.js";
+import {
+  parseCommandReply,
+  delegatedRequestTimeout,
+} from "../../packages/contracts/command-reply.js";
 import type { ProgrammeCommand } from "../../packages/contracts/programmes.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 import { execFile } from "node:child_process";
@@ -26,6 +29,7 @@ async function exchange(
   project: string,
   input: string,
   operation?: "programme" | "material",
+  action?: string,
 ) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
   const status = await exec("./stand", ["status", ...mode], { timeout: 15000 });
@@ -61,7 +65,10 @@ async function exchange(
       ...(operation ? [operation] : []),
     ],
     {
-      timeout: operation === "material" ? 25000 : 8000,
+      timeout: Math.max(
+        operation === "material" ? 25000 : 8000,
+        delegatedRequestTimeout(action) + 3000,
+      ),
       maxBuffer: 32 * 1024 * 1024,
     },
   );
@@ -84,6 +91,11 @@ export async function draftFromStand(
   return parseCommandReply(
     operation,
     command,
-    await exchange(project, JSON.stringify({ token, command }), operation),
+    await exchange(
+      project,
+      JSON.stringify({ token, command }),
+      operation,
+      command.action,
+    ),
   );
 }

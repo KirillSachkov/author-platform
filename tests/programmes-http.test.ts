@@ -31,6 +31,16 @@ await test("publication replies preserve the protected-viewer refusal and reject
   });
   const denial = { status: 409, view: { error: "viewer_session_unverified" } };
   assert.deepEqual(parseCommandReply("programme", command, denial), denial);
+  const pending = { status: 503, view: { error: "embed_privacy_unconfirmed" } };
+  assert.deepEqual(parseCommandReply("programme", command, pending), pending);
+  assert.deepEqual(
+    parseCommandReply(
+      "programme",
+      { action: "syncVideoPrivacy", materialId: crypto.randomUUID() },
+      pending,
+    ),
+    pending,
+  );
   assert.throws(() =>
     parseCommandSuccess("programme", "addLesson", {
       materialId: "not-an-id",

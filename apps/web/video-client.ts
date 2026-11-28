@@ -46,7 +46,8 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
           ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
           : result.error === "protection_required"
             ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
-            : result.error === "replacement_conflict"
+            : result.error === "replacement_conflict" ||
+                result.error === "video_block_missing"
               ? "Видеоблок изменился. Обнови страницу и проверь правки."
               : result.error === "different_file"
                 ? "Для продолжения нужен исходный файл."

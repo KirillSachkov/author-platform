@@ -73,6 +73,12 @@ const failureUnverified = z.strictObject({
 });
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
+export function delegatedRequestTimeout(action?: string) {
+  if (action === "publishLessons" || action === "syncVideoPrivacy")
+    return 35000;
+  return action?.startsWith("video_") ? 20000 : 5000;
+}
+
 export function parseCommandReply(
   operation: "material" | "programme",
   command: MaterialCommand | ProgrammeCommand,

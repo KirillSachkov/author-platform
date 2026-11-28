@@ -9,7 +9,11 @@ export type EmbedPrivacy = z.infer<typeof embedPrivacy>;
 export type OwnedVideo = { id: string; project: string; external: string };
 const hidden: EmbedPrivacy = { privacy_type: "nowhere", privacy_domains: [] };
 
-async function api(row: OwnedVideo, update?: EmbedPrivacy) {
+async function api(
+  row: OwnedVideo,
+  signal: AbortSignal,
+  update?: EmbedPrivacy,
+) {
   const token = process.env.KINESCOPE_API_TOKEN;
   if (!token || row.project !== process.env.KINESCOPE_PROJECT_ID)
     throw new Error("provider_unavailable");
@@ -30,7 +34,7 @@ async function api(row: OwnedVideo, update?: EmbedPrivacy) {
           }
         : {}),
       redirect: "error",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     },
   );
   if (!reply.ok) throw new Error("privacy_unconfirmed");
@@ -43,8 +47,8 @@ async function api(row: OwnedVideo, update?: EmbedPrivacy) {
     })
     .parse(z.object({ data: z.unknown() }).parse(await reply.json()).data);
 }
-export async function readPrivacy(row: OwnedVideo) {
-  return embedPrivacy.parse(await api(row));
+export async function readPrivacy(row: OwnedVideo, signal: AbortSignal) {
+  return embedPrivacy.parse(await api(row, signal));
 }
 function same(a: EmbedPrivacy, b: EmbedPrivacy) {
   return (
@@ -58,14 +62,15 @@ export async function confirmPrivacy(
   row: OwnedVideo,
   before: EmbedPrivacy,
   opening: boolean,
+  signal: AbortSignal,
 ) {
-  const current = await readPrivacy(row);
+  const current = await readPrivacy(row, signal);
   const target = opening ? before : hidden;
   if (same(current, target)) return;
   // An independent change to the provider's settings belongs to the owner.
   if (!same(current, opening ? hidden : before))
     throw new Error("privacy_changed");
-  await api(row, target);
-  if (!same(await readPrivacy(row), target))
+  await api(row, signal, target);
+  if (!same(await readPrivacy(row, signal), target))
     throw new Error("privacy_unconfirmed");
 }

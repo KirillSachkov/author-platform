@@ -1,4 +1,7 @@
-import { parseCommandReply } from "../../packages/contracts/command-reply.js";
+import {
+  parseCommandReply,
+  delegatedRequestTimeout,
+} from "../../packages/contracts/command-reply.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { z } from "zod";
 import {
@@ -39,7 +42,7 @@ try {
       },
       redirect: "error",
       signal: AbortSignal.timeout(
-        message?.command.action.startsWith("video_") ? 20000 : 5000,
+        delegatedRequestTimeout(message?.command.action),
       ),
     },
   );

@@ -128,10 +128,8 @@ async function retireEmbeds(
          WHERE shared.external=u.external AND other.material<>$1 AND pub.open)
      )
      UPDATE materials_video_uploads SET embed_privacy_state='closing',embed_privacy_request=$1
-     WHERE embed_privacy_state IN ('original','opening') AND id IN (
-       SELECT coalesce((SELECT owner.id FROM materials_video_uploads owner
-         WHERE owner.project=$3 AND owner.external=r.external AND NOT owner.deleted),r.id) FROM retiring r)`,
-    [material, retained, process.env.KINESCOPE_PROJECT_ID ?? null],
+     WHERE embed_privacy_state IN ('original','opening') AND id IN (SELECT id FROM retiring)`,
+    [material, retained],
   );
 }
 export async function publishLessons(

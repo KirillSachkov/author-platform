@@ -123,3 +123,21 @@ await test("delegated reads validate the reply for the requested video operation
     assert.throws(() => parseCommandReply("material", command, reply));
   }
 });
+
+await test("a concurrent change of the video block type reaches both web and MCP as a conflict", () => {
+  const command = {
+    action: "video_start" as const,
+    materialId: crypto.randomUUID(),
+    blockId: crypto.randomUUID(),
+    filename: "synthetic.mp4",
+    bytes: 1,
+    fingerprint: "a".repeat(64),
+  };
+  const view = { error: "video_block_missing" };
+  assert.deepEqual(parseVideoResponse(409, view, command.action), view);
+  assert.deepEqual(
+    parseCommandReply("material", command, { status: 409, view }),
+    { status: 409, view },
+  );
+  assert.deepEqual(parseVideoResponse(404, view, command.action), view);
+});
