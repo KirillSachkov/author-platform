@@ -508,8 +508,17 @@ def operate(action, light, lock, owner, revision):
             raise SystemExit("Стенд не готов")
         return status
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
-        if light and new_project:
-            stop_project(state, "clean", lease, True, lock)
+        if new_project:
+            print(f"Не удалось запустить проект {state['project']}", file=sys.stderr)
+            try:
+                logs = compose(state, "logs", "--no-color", "--no-log-prefix", "--tail", "40", "migrate", capture=True)
+                failure = re.search(r"^psql:[^\n]*: (?:ERROR|FATAL): +([0-9A-Z]{5}):", logs, re.MULTILINE)
+                if failure:
+                    print(f"Ошибка миграции PostgreSQL, SQLSTATE {failure[1]}", file=sys.stderr)
+            except (subprocess.CalledProcessError, UnicodeError):
+                pass
+            finally:
+                stop_project(state, "clean", lease, True, lock)
         raise
 
 if __name__ == "__main__":

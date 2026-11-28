@@ -1,6 +1,8 @@
 """Launch two disposable checkouts against the normal machine-wide controller."""
+import argparse
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -69,6 +71,41 @@ def verify_light_race(roots, full):
     assert api(full)["sample"] == "Пробный урок"
     print("PASS: concurrent light admission, foreign cleanup denied, PostgreSQL isolation, verified stop")
 
+def verify_failed_initial_full(owner, parked, healthy):
+    project = healthy["project"]
+    marker = "synthetic-retained"
+    psql = ["docker", "exec", project + "-postgres-1", "psql", "-XAt", "-v", "ON_ERROR_STOP=1",
+            "-U", "platform", "-c"]
+    command(parked, *psql, "UPDATE stand.samples SET title='synthetic-retained' WHERE id=1")
+    command(parked, "./stand", "stop")
+    revision = command(owner, "git", "rev-parse", "HEAD").stdout.strip()
+    commit_fixture(owner, "Dockerfile", "INVALID instruction\n", "Synthetic failure before containers")
+    assert command(owner, "./stand", "up", check=False).returncode != 0
+    command(owner, "git", "reset", "--hard", revision)
+    migration = "apps/server/modules/stand/migrations/999-broken.sql"
+    commit_fixture(owner, migration, "SELECT 1 / 0;\n", "Synthetic migration failure")
+    failure = command(owner, "./stand", "up", check=False)
+    assert failure.returncode and "SQLSTATE 22012" in failure.stderr, failure.stderr[-2000:]
+    failed = re.search(r"Не удалось запустить проект (ap-[0-9a-f]{16})", failure.stderr)[1]
+    assert failed != project
+    # The first command from another checkout must acquire the slot without operator cleanup.
+    restored = json.loads(command(parked, "./stand", "up").stdout)
+    assert restored["owned"] and restored["health"] == "ready" and restored["project"] == project
+    assert api(restored)["sample"] == marker
+    for listing in (("ps", "-aq"), ("volume", "ls", "-q"), ("network", "ls", "-q")):
+        assert not command(owner, "docker", *listing, "--filter", "label=com.docker.compose.project=" + failed).stdout.strip()
+    for tag in ("application", "telegram"):
+        assert command(owner, "docker", "image", "inspect", failed + "-" + tag, check=False).returncode != 0
+    commit_fixture(parked, migration, "SELECT 1 / 0;\n", "Synthetic failed update")
+    assert command(parked, "./stand", "up", check=False).returncode
+    assert command(parked, *psql, "SELECT title FROM stand.samples WHERE id=1").stdout.strip() == marker
+    print("PASS: failed initial full migration released slot, second checkout ready, failed project removed, "
+          "foreign volume and data from failed update preserved")
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--full-recovery-only", action="store_true")
+options = parser.parse_args()
+
 with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
     roots = [Path(scratch) / name for name in ("first", "second")]
     for root in roots:
@@ -76,6 +113,11 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
     if status(roots[0])["health"] != "stopped":
         raise SystemExit("Полный слот занят, проверка ожидает свободного стенда")
     try:
+        if options.full_recovery_only:
+            owner, parked = roots
+            healthy = json.loads(command(parked, "./stand", "up").stdout)
+            verify_failed_initial_full(owner, parked, healthy)
+            raise SystemExit(0)
         owner, foreign = race_for_slot(roots)
         before = status(owner)
         assert before["health"] == "ready" and before["owned"]
@@ -119,22 +161,16 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         for tag in ("application", "telegram"):
             assert command(owner, "docker", "image", "inspect", before["project"] + "-" + tag, check=False).returncode != 0
         assert status(foreign)["project"] == other["project"] and status(foreign)["health"] == "ready"
-        command(foreign, "./stand", "clean")
-        # A failed initial build releases capacity while the failed worktree still exists.
-        commit_fixture(owner, "Dockerfile", "INVALID instruction\n", "Synthetic failure before containers")
-        assert command(owner, "./stand", "up", check=False).returncode != 0
-        commit_fixture(foreign, "apps/server/modules/stand/migrations/999-broken.sql",
-                       "SELECT 1 / 0;\n", "Synthetic migration failure")
-        result = command(foreign, "./stand", "up", check=False)
-        assert result.returncode != 0 and status(foreign)["health"] == "unavailable"
-        project = status(foreign)["project"]
-        logs = command(foreign, "docker", "logs", project + "-migrate-1")
-        assert "division by zero" in logs.stderr
-        command(foreign, "./stand", "clean")
-        command(owner, "./stand", "clean")
-        print("PASS: one slot across XDG roots, repeat, foreign stop rejected, row survived restart, failed migration")
+        verify_failed_initial_full(owner, foreign, other)
+        print("PASS: one slot across XDG roots, repeat, foreign stop rejected, row survived restart")
     finally:
         if "moved" in locals() and moved.exists() and not owner.exists():
             moved.rename(owner)
-        for root in roots:
-            command(root, "./stand", "finish")
+        if options.full_recovery_only:
+            for root in roots:
+                current = status(root)
+                if current["owned"] or current["health"] == "stopped":
+                    command(root, "./stand", "clean")
+        else:
+            for root in roots:
+                command(root, "./stand", "finish")

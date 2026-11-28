@@ -208,6 +208,27 @@ class StandRecovery(unittest.TestCase):
         self.assertEqual(list(self.directory.glob("lp-*")), [])
         self.assertTrue(self.snapshot.is_dir())
 
+    def test_failed_initial_full_migration_releases_slot_and_reports_only_sqlstate(self):
+        self.lease.unlink()
+        docker = self.home / "docker"
+        docker.write_text(docker.read_text().replace("info*)", """
+          *'config --quiet'|*'build api telegram') ;;
+          *'120 web') exit 23 ;;
+          *'logs --no-color --no-log-prefix --tail 40 migrate')
+            echo 'psql:/source/broken.sql:1: ERROR:  22012: private-detail' ;;
+          info*)"""))
+        with patch.dict(self.run_stand.__globals__, available_mib=lambda: 8192):
+            with tempfile.TemporaryFile(mode="w+") as diagnostic, patch("sys.stderr", diagnostic):
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    self.run_stand("up")
+                diagnostic.seek(0)
+                message = diagnostic.read()
+        self.assertEqual(failure.exception.returncode, 23)
+        self.assertEqual(self.run_stand("status")["health"], "stopped")
+        self.assertEqual(list(self.directory.glob("ap-*")), [self.snapshot.parent])
+        self.assertIn("SQLSTATE 22012", message)
+        self.assertNotIn("private-detail", message)
+
     def test_heavy_verification_holds_machine_slot_between_builds(self):
         with (self.directory / "heavy.lock").open("a") as running:
             fcntl.flock(running, fcntl.LOCK_EX)
