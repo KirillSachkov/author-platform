@@ -92,7 +92,20 @@ async function mount(section: HTMLElement) {
     const response = await fetch(
       "/api/v1" + location.pathname + "/playback/" + block,
     );
-    if (!response.ok) throw new Error("playback_unavailable");
+    if (!response.ok) {
+      const failure: unknown = await response.json();
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
+        failure.error === "viewer_session_unverified"
+      ) {
+        message.textContent =
+          "Защищённый просмотр недоступен: сервис видео не подтвердил сеанс зрителя.";
+        return;
+      }
+      throw new Error("playback_unavailable");
+    }
     const session = readSession(await response.json());
     const factory = await sdk();
     const player = await factory.create(target, {

@@ -23,12 +23,23 @@ async function send(command: ProgrammeCommand) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(command),
     });
-    if (!reply.ok)
+    if (!reply.ok) {
+      const failure: unknown = await reply.json().catch(() => null);
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "error" in failure &&
+        failure.error === "viewer_session_unverified"
+      )
+        throw new Error(
+          "Закрытый видеоурок нельзя опубликовать. Kinescope не подтверждает сеанс зрителя при выдаче лицензии.",
+        );
       throw new Error(
         reply.status === 409
-          ? "Публикация или сохранение отклонены. Обнови страницу, проверь версию, конфликты и готовность видео. Закрытой записи нужен настроенный DRM."
+          ? "Публикация или сохранение отклонены. Обнови страницу, проверь версию, конфликты и готовность видео."
           : "Не удалось сохранить изменение.",
       );
+    }
     const result = (await reply.json()) as {
       id?: unknown;
       materialId?: unknown;

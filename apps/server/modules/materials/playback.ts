@@ -1,82 +1,81 @@
-import { playbackAvailable } from "./protection.js";
-import { providerAddress } from "../../../../packages/contracts/video-result.js";
-import { createHmac, timingSafeEqual, createHash } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { z } from "zod";
+import { providerAddress } from "../../../../packages/contracts/video-result.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
-import { editionRecording } from "./adapters/video-database.js";
+import { publicRecording } from "./adapters/video-database.js";
+import { playbackAvailable } from "./protection.js";
 
-const claims = z.object({
-  material: z.uuid(),
-  block: z.uuid(),
-  course: z.uuid().nullable(),
-  generation: z.int().optional(),
-  preview: z.boolean(),
-  account: z.string().nullable(),
-  session: z.string().nullable(),
-  delegation: z.string().nullable(),
-  recording: z.uuid(),
-  external: z.uuid(),
-  exp: z.int(),
-});
-export type PlaybackContext = Omit<
-  z.infer<typeof claims>,
-  "recording" | "external" | "exp"
->;
-const sign = (payload: string, key: string) =>
-  createHmac("sha256", key).update(payload).digest("base64url");
-const equal = (a: string, b: string) =>
-  timingSafeEqual(
-    createHash("sha256").update(a).digest(),
-    createHash("sha256").update(b).digest(),
-  );
-export async function issuePlayback(
-  context: PlaybackContext,
-  open: boolean,
-  generation?: number,
+const lifetime = 300;
+type PublicRecording = NonNullable<Awaited<ReturnType<typeof publicRecording>>>;
+function signature(
+  row: PublicRecording,
+  expires: number,
+  nonce: string,
+  key: string,
 ) {
-  const row = await editionRecording(
-    context.material,
-    context.block,
-    context.preview,
-    generation,
-  );
-  if (
-    !row?.embed ||
-    !row.external ||
-    row.project !== process.env.KINESCOPE_PROJECT_ID
-  )
+  // Reconstruct edition identifiers from the published recording on each license request.
+  return createHmac("sha256", key)
+    .update(
+      JSON.stringify([
+        "public-playback-v1",
+        row.project,
+        row.external,
+        row.material,
+        row.block,
+        row.id,
+        row.generation,
+        expires,
+        nonce,
+      ]),
+    )
+    .digest("base64url");
+}
+
+export async function issuePlayback(
+  material: string,
+  block: string,
+  generation: number,
+) {
+  const row = await publicRecording({ material, block, generation });
+  if (!row?.embed || !row.external)
     return Response.json({ error: "recording_unavailable" }, { status: 409 });
-  if (!playbackAvailable(row, open && !context.preview))
+  if (!playbackAvailable(row, true))
     return Response.json({ error: "protection_required" }, { status: 409 });
   const url = new URL(providerAddress(row.embed, "embed"));
+  url.search = "";
+  let drm;
   if (row.encrypted || row.project === process.env.KINESCOPE_STRICT_PROJECT) {
     const key = process.env.KINESCOPE_PLAYBACK_SECRET;
     if (!key)
       return Response.json({ error: "protection_required" }, { status: 503 });
-    const payload = Buffer.from(
-      JSON.stringify({
-        ...context,
-        generation,
-        recording: row.id,
-        external: row.external,
-        exp: Math.floor(Date.now() / 1000) + 300,
-      }),
-    ).toString("base64url");
-    url.searchParams.set("drmauthtoken", payload + "." + sign(payload, key));
+    const expires = Math.floor(Date.now() / 1000) + lifetime;
+    const nonce = randomBytes(16).toString("base64url");
+    drm = {
+      auth: {
+        token: [expires, nonce, signature(row, expires, nonce, key)].join("."),
+      },
+    };
   }
-  return Response.json({ embed: url.href, recording: row.id });
+  return Response.json(
+    { embed: url.href, recording: row.id, drm },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
-export async function authorizePlayback(
-  req: Request,
-  allowed: (ctx: PlaybackContext) => Promise<boolean>,
-) {
+
+export async function authorizePlayback(req: Request) {
   const credentials = process.env.KINESCOPE_CALLBACK_CREDENTIALS;
   if (req.method !== "POST") return new Response(null, { status: 405 });
+  const digest = (value: string) => createHash("sha256").update(value).digest();
   if (
     !credentials ||
-    !equal(
-      req.headers.get("authorization") ?? "",
-      "Basic " + Buffer.from(credentials).toString("base64"),
+    !timingSafeEqual(
+      digest(req.headers.get("authorization") ?? ""),
+      digest("Basic " + Buffer.from(credentials).toString("base64")),
     )
   )
     return new Response(null, { status: 401 });
@@ -84,36 +83,30 @@ export async function authorizePlayback(
     .object({
       type: z.literal("vod"),
       id: z.uuid(),
-      token: z.string().max(4096),
+      token: z.string().max(128),
     })
     .safeParse(await readJson(req));
   const key = process.env.KINESCOPE_PLAYBACK_SECRET;
-  if (!input.success || !key) return new Response(null, { status: 403 });
-  const [payload, sig, ...extra] = input.data.token.split(".");
-  if (!payload || !sig || extra.length || !equal(sig, sign(payload, key)))
-    return new Response(null, { status: 403 });
-  const ctx = claims.parse(
-    JSON.parse(Buffer.from(payload, "base64url").toString()),
+  const deny = () => new Response(null, { status: 403 });
+  if (!input.success || !key) return deny();
+  const parts = /^(\d{10})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(
+    input.data.token,
   );
-  if (
-    ctx.exp <= Date.now() / 1000 ||
-    ctx.external !== input.data.id ||
-    !(await allowed(ctx))
-  )
-    return new Response(null, { status: 403 });
-  const row = await editionRecording(
-    ctx.material,
-    ctx.block,
-    ctx.preview,
-    ctx.generation,
-  );
+  if (!parts) return deny();
+  const [, deadline, nonce, mac] = parts;
+  const expires = Number(deadline);
+  const now = Math.floor(Date.now() / 1000);
+  if (!nonce || !mac || expires <= now || expires > now + lifetime)
+    return deny();
+  const row = await publicRecording({ external: input.data.id });
   if (
     !row ||
-    row.id !== ctx.recording ||
-    row.external !== ctx.external ||
-    row.project !== process.env.KINESCOPE_PROJECT_ID ||
-    !playbackAvailable(row, false)
+    !playbackAvailable(row, true) ||
+    !timingSafeEqual(
+      Buffer.from(mac),
+      Buffer.from(signature(row, expires, nonce, key)),
+    )
   )
-    return new Response(null, { status: 403 });
+    return deny();
   return Response.json({ authorized: true });
 }

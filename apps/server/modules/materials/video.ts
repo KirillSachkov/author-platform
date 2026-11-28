@@ -56,7 +56,7 @@ function view(row: Attempt) {
     transferIssue: row.expired ? "expired" : null,
     state: row.state,
     externalId: row.external,
-    embed: row.embed,
+    embed: null,
     endpoint: row.state === "uploading" && !row.expired ? row.endpoint : null,
     filename: row.filename,
     bytes: row.bytes,

@@ -16,12 +16,13 @@ type Recording = {
   external: string | null;
 };
 export function playbackAvailable(recording: Recording, open: boolean) {
-  if (recording.project !== process.env.KINESCOPE_PROJECT_ID) return false;
+  if (!open || recording.project !== process.env.KINESCOPE_PROJECT_ID)
+    return false;
   if (
     !recording.encrypted &&
     recording.project !== process.env.KINESCOPE_STRICT_PROJECT
   )
-    return open;
+    return true;
   const secret = process.env.KINESCOPE_PLAYBACK_SECRET,
     credentials = process.env.KINESCOPE_CALLBACK_CREDENTIALS,
     callback = process.env.KINESCOPE_CALLBACK_URL;

@@ -1,11 +1,6 @@
-import { issuePlayback } from "./playback.js";
-export {
-  issuePlayback,
-  authorizePlayback,
-  type PlaybackContext,
-} from "./playback.js";
+export { issuePlayback, authorizePlayback } from "./playback.js";
 import {
-  editionRecording,
+  publicRecording,
   detach,
   reserveDeletion,
   markDeleted,
@@ -14,8 +9,6 @@ import {
   resolveVariant,
 } from "./adapters/video-database.js";
 import { removeOwned } from "./adapters/kinescope.js";
-import { playbackSessionId } from "../identity/index.js";
-import { lessonAllowed } from "../access/index.js";
 import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
 export { videoWebhook } from "./video.js";
@@ -58,12 +51,7 @@ function summary(row: Draft) {
   return { id: row.id, title: row.title, route: route(row.id) };
 }
 
-async function run(
-  command: MaterialCommand,
-  courseUsages: CourseUsages,
-  auth: { accountId: string; fingerprint?: string },
-  headers: Headers,
-) {
+async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (command.action === "create") {
     const row = await createDraft(command.title);
     return Response.json({ ...summary(row), draft: row });
@@ -102,26 +90,8 @@ async function run(
   )
     return videoCommand(command);
   const { materialId } = command;
-  if (command.action === "video_preview") {
-    const session = auth.fingerprint ? null : await playbackSessionId(headers);
-    if (
-      (!session && !auth.fingerprint) ||
-      !(await lessonAllowed({ ...auth, role: "author" }, "preview", false, []))
-    )
-      return error(403, "author_required");
-    return issuePlayback(
-      {
-        material: materialId,
-        block: command.blockId,
-        preview: true,
-        course: null,
-        account: auth.accountId,
-        session: session ?? null,
-        delegation: auth.fingerprint ?? null,
-      },
-      false,
-    );
-  }
+  if (command.action === "video_preview")
+    return error(409, "viewer_session_unverified");
   if (command.action === "video_resolve")
     return (await resolveVariant(
       materialId,
@@ -261,7 +231,7 @@ export async function handleMaterials(
       await readJson(request, materialLimit),
     );
     return command.success
-      ? run(command.data, courseUsages, auth, request.headers)
+      ? run(command.data, courseUsages)
       : error(400, "invalid_command");
   }
   const parts = path.slice(materialPath.length + 1).split("/");
@@ -340,5 +310,7 @@ export async function publishedRecordingId(
   block: string,
   generation: number,
 ) {
-  return (await editionRecording(mid, block, false, generation))?.id ?? null;
+  return (
+    (await publicRecording({ material: mid, block, generation }))?.id ?? null
+  );
 }
