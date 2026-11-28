@@ -8,6 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -26,7 +27,7 @@ jobs:
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - uses: actions/upload-artifact@v4
         with:
-          name: stand-${{ github.sha }}
+          name: stand-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand/
           include-hidden-files: true
       - run: ./stand clean
