@@ -168,6 +168,9 @@ def describe(state):
     status["telegramMode"] = "external" if state.get("telegram") else "controlled"
     status["mailMode"] = "external" if state.get("smtp") else "local"
     status.update(owned=owns(state), url=None, health="unavailable", services={})
+    if state.get("pendingRestore"):
+        status["reason"] = "Импорт резервной копии ещё не завершён"
+        return status
     if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
         status["health"] = "different-daemon"
         return status
@@ -490,12 +493,18 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             return backup.reconcile(state, compose)
         return backup.create(bundle, state, compose, lock)
     restoring = action == "restore"
-    if restoring:
-        if state:
-            raise SystemExit("Для восстановления нужен новый проект с пустыми томами")
+    pending = state and state.get("pendingRestore")
+    if restoring or pending:
         from tools import backup
-        if backup.inspect(bundle)["revision"] != revision:
+        if restoring and state and not state.get("recoveryPoint"):
+            raise SystemExit("Для восстановления нужен новый проект с пустыми томами")
+        bundle = bundle if restoring else Path(pending)
+        point = backup.inspect(bundle)
+        if point["revision"] != revision:
             raise SystemExit("Для восстановления нужна ревизия копии")
+        if state and state["recoveryPoint"] != point:
+            raise SystemExit("Проект принадлежит другой резервной копии")
+        restoring = not state or bool(pending)
     if action == "export":
         from tools.release_bundle import export_bundle
         if not active or not state.get("release") or state["revision"] != revision:
@@ -505,7 +514,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             raise SystemExit("Проверка готовности выпуска не прошла")
         return export_bundle(bundle, current["manifest"], ROOT, lock)
     imported = None
-    if bundle and not restoring:
+    if bundle and releasing:
         from tools.release_bundle import inspect_bundle
         imported = inspect_bundle(bundle, bundle_id, revision)
         if state and state["revision"] == revision:
@@ -568,6 +577,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     state.update(recovery=restoring or state.get("recovery", False), transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
                  release=releasing, crmReader=reader, bank=bank, kinescope=kinescope, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    if restoring:
+        state.update(pendingRestore=str(bundle), recoveryPoint=point)
     record_path = STATE / (state["project"] + ".json")
     if new_project:
         # Journal ownership before extraction; a killed caller can recover even a partial snapshot.
@@ -599,6 +610,9 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
         if restoring:
             backup.restore(bundle, state, compose, lock)
+            del state["pendingRestore"]
+            save(lease, state)
+            save(record_path, state)
         if not light:
             compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
             port = compose(state, "port", endpoint_service(state), "8080", capture=True)
@@ -621,7 +635,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             except (subprocess.CalledProcessError, UnicodeError):
                 pass
             finally:
-                if new_project:
+                if new_project and not state.get("pendingRestore"):
                     stop_project(state, "clean", lease, True, lock)
         raise
 

@@ -1,5 +1,6 @@
 """Exercise controller recovery with disposable receipts and controlled Docker/HTTP replies."""
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -68,6 +70,54 @@ class StandRecovery(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "новый проект"):
             self.run_stand("restore", bundle=self.home / "backup")
         self.assertTrue(self.lease.exists())
+
+    def test_interrupted_restore_resumes_before_reporting_ready(self):
+        (self.root / "compose.yaml").touch()
+        self.git("add", "compose.yaml")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=test@example.test", "commit", "-qm", "compose")
+        self.revision = self.git("rev-parse", "HEAD")
+        self.enterContext(patch.object(sys, "path", [str(STAND.parent), *sys.path]))
+        self.lease.unlink()
+        bundle = self.home / "point"
+        bundle.mkdir()
+        files = {}
+        for name in ("database.dump", "objects.tar"):
+            (bundle / name).write_bytes(name.encode())
+            files[name] = hashlib.sha256(name.encode()).hexdigest()
+        (bundle / "backup.json").write_text(json.dumps(dict(
+            format=1, revision=self.revision, files=files, created="2026-01-01T00:00:00+00:00")))
+        database = []
+        objects = []
+        def compose(state, *args, **kwargs):
+            if "pg_restore" in args:
+                if database and "--clean" not in args:
+                    raise AssertionError("database already contains the restored schema")
+                database[:] = [kwargs["stdin"].read()]
+            elif "tar" in args:
+                if not objects:
+                    objects.append(b"partial")
+                    raise InterruptedError("controller killed after database commit")
+                objects[:] = [kwargs["stdin"].read()]
+            elif "ps" in args:
+                return json.dumps([dict(Service="web", Health="healthy"),
+                                   dict(Service="migrate", State="exited", ExitCode=0)])
+            elif "--services" in args:
+                return "web"
+            elif "port" in args:
+                return "127.0.0.1:8080"
+            elif "--wait-timeout" in args:
+                self.assertEqual(objects, [b"objects.tar"])
+        with patch.dict(self.run_stand.__globals__, compose=compose, available_mib=lambda: 8192,
+                        urlopen=lambda *a, **kw: io.BytesIO(json.dumps({"revision": self.revision}).encode())):
+            with self.assertRaises(InterruptedError):
+                self.run_stand("restore", bundle=bundle)
+            self.assertNotEqual(self.run_stand("status")["health"], "ready")
+            self.assertEqual(self.run_stand("up")["health"], "ready")
+            self.assertEqual(database, [b"database.dump"])
+            self.assertEqual(objects, [b"objects.tar"])
+            objects.append(b"post-restore")
+            self.assertEqual(self.run_stand("restore", bundle=bundle)["health"], "ready")
+            self.assertIn(b"post-restore", objects)
 
     def test_saved_release_options_must_be_boolean(self):
         for field in ("release", "transferred"):

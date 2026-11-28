@@ -27,8 +27,11 @@ function layout(title: string, body: string) {
 }
 function checkoutNavigation(items: z.infer<typeof offer>[]) {
   if (items.length !== 1) return "";
-  const course = items[0]?.parts.find((part) => part.kind === "course");
-  return course ? courseNavigation(course.id) : "";
+  const courses =
+    items[0]?.parts.filter((part) => part.kind === "course") ?? [];
+  if (courses.length > 1)
+    return `<nav aria-label="Выбери программу курса"><h2>Выбери программу</h2><ul>${courses.map((part) => `<li><a href="/courses/${part.id}?published=1">${h(part.title)}</a></li>`).join("")}</ul></nav>`;
+  return courses[0] ? courseNavigation(courses[0].id) : "";
 }
 function summary(o: z.infer<typeof offer>) {
   const club = o.parts.find((p) => p.kind === "club");
@@ -212,7 +215,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       .join(" ") +
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
                   : o.openCourse
-                    ? `<a href="/courses/${o.openCourse}?published=1">Открыть курс</a>`
+                    ? o.parts.filter((p) => p.kind === "course").length > 1
+                      ? id
+                        ? ""
+                        : `<a href="/orders/${o.id}">Выбрать программу</a>`
+                      : `<a href="/courses/${o.openCourse}?published=1">Открыть курс</a>`
                     : o.paid || o.state === "unknown"
                       ? ""
                       : o.automatic
@@ -228,7 +235,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   }
   const id = path.split("/")[2];
   const items = catalog.offers.filter((o) => !id || o.id === id);
-  if (singleOffer && items[0]?.openCourse) {
+  if (
+    singleOffer &&
+    items[0]?.openCourse &&
+    items[0].parts.filter((p) => p.kind === "course").length === 1
+  ) {
     res
       .writeHead(303, {
         location: "/courses/" + items[0].openCourse + "?published=1",
@@ -243,7 +254,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       (items
         .map((o) =>
           o.openCourse
-            ? `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
+            ? o.parts.filter((p) => p.kind === "course").length > 1
+              ? singleOffer
+                ? summary(o)
+                : `<article><a href="/offers/${o.id}">Выбрать программу «${h(o.title)}»</a></article>`
+              : `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
             : `<article>${summary(o)}<form data-offer="${o.id}">${choice(o)}</form></article>`,
         )
         .join("") || "Доступных предложений пока нет.") +

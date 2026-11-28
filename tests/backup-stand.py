@@ -50,9 +50,27 @@ def rehearse(private):
                 env["RECOVERY_BROWSER_PROOF"] = str(proof)
         action = ["up"] if phase == "seed" else ["restore", "--bundle", bundle]
         try:
+            if phase == "restore":
+                # Interrupt the object import after the real transactional pg_restore.
+                shim = private / "bin"
+                shim.mkdir()
+                docker = shutil.which("docker")
+                wrapper = shim / "docker"
+                wrapper.write_text("#!/bin/sh\n" +
+                    'case " $* " in *" tar -C /var/lib/material-objects -xf - "*) exit 43;; esac\n' +
+                    'exec "$RECOVERY_REAL_DOCKER" "$@"\n')
+                wrapper.chmod(0o700)
+                interrupted = subprocess.run(["./stand", *action], cwd=checkout, capture_output=True,
+                    env=dict(env, PATH=str(shim) + os.pathsep + env["PATH"], RECOVERY_REAL_DOCKER=docker))
+                assert interrupted.returncode != 0, "Восстановление прошло без объектов"
+                interrupted_state = json.loads(run("./stand", "status", cwd=checkout))
+                assert interrupted_state["owned"] and interrupted_state["health"] != "ready"
+                action = ["up"]
             status = json.loads(run("./stand", *action, cwd=checkout))
             assert status["owned"] and status["revision"] == revision
             if phase == "restore":
+                redelivery = json.loads(run("./stand", "restore", "--bundle", bundle, cwd=checkout))
+                assert redelivery["project"] == status["project"] and redelivery["health"] == "ready"
                 assert source != status["project"]
                 internal = run("docker", "network", "inspect", status["project"]+"_default", "--format", "{{.Internal}}")
                 assert internal == "true"
@@ -65,7 +83,7 @@ def rehearse(private):
                 assert manifest == json.loads(run("python3", "tools/backup.py", bundle, cwd=checkout))
             else:
                 backlog = json.loads(run("./stand", "reconcile", cwd=checkout))
-                assert backlog == [], backlog
+                assert backlog
                 run("python3", "tests/stand-smoke.py", "--evidence", proof, cwd=checkout)
                 if args.browser:
                     session = run("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "issue43")
@@ -79,11 +97,11 @@ def rehearse(private):
                         run(*browser, "close")
         finally:
             clean(checkout)
-    return manifest, backlog
+    return manifest, backlog, json.loads((private / "bank-replay.json").read_text())
 
 scratch = Path(tempfile.mkdtemp())
 try:
-    manifest, backlog = rehearse(scratch)
+    manifest, backlog, bank = rehearse(scratch)
 except BaseException:
     print(f"Закрытый каталог репетиции сохранён: {scratch}", file=sys.stderr)
     raise
@@ -92,11 +110,12 @@ else:
 
 actual = ("В новом проекте после рестарта покупатель вошёл по почте, увидел выданный заказ и открыл урок. "
           "Байты тетради совпали. Управляемый провайдер подтвердил привязку, callback разрешил получить видеофайл. "
-          "При 404 сверка показала ошибку доступности. После прохода обработчика остались одна попытка и один платёж, "
-          "в новой почте нет письма о покупке. Сверка сохранила ожидающую рассылку, тестовый бот доставил её по явной команде и перешёл в ожидание.")
+          "Сверка показала отложенные рассылку и письмо. Бот в ожидании, почтовых отправок нет. "
+          "Управляемый банк зарегистрировал одно списание за период. Два повтора обработчика "
+          "того же периода после восстановления сохранили один платёж, без новых Init и Charge.")
 reference = proof.relative_to(root / ".evidence") / "recovery.json"
 (proof / "recovery.json").write_text(json.dumps(dict(revision=revision, provider="controlled", actual=actual,
-    backup=manifest, reconciliation=backlog), ensure_ascii=False, indent=2))
+    backup=manifest, reconciliation=backlog, bank=bank), ensure_ascii=False, indent=2))
 if not args.browser:
     print(actual + " Для записи результата в реестр проверь воспроизведение с --browser.")
     sys.exit(0)

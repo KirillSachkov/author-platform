@@ -42,6 +42,54 @@ def purchase_messages():
         return sum(m["Subject"] == "Покупка доступна" for m in json.load(reply)["messages"])
 
 
+def bank_calls():
+    raw = output("docker", "exec", container, "sh", "-c",
+                 "if test -f /tmp/bank-submissions.jsonl; then cat /tmp/bank-submissions.jsonl; fi")
+    return [json.loads(line) for line in raw.splitlines()]
+
+
+def start_monthly_renewal(author):
+    from support_bank_fixture import notify, wait
+    _, member = account()
+    amount = 43000
+    club = "00000000-0000-4000-8000-000000000040"
+    offer = expect(200, "commerce/offers", dict(title="Практика", amount=amount,
+                   parts=[dict(kind="club", id=club, title="Клуб", months=1, days=None)]), author)[1]
+    order = str(uuid4())
+    expect(200, "commerce/orders", dict(id=order, offer=offer["id"]), member)
+    quote = expect(200, "commerce/offers/" + offer["id"], session=member)[1]["offers"][0]
+    consent = dict(mode="monthly-card", amount=amount, nextDate=quote["nextDate"])
+    result = expect(200, "commerce/attempts", dict(order=order, connection="tbank", consent=consent), member)[1]
+    parent, reference = result["url"].split("/")[-2:]
+    payment = dict(connection="tbank", attempt=parent, amount=amount, reference=reference)
+    assert notify(payment, RebillId=reference) == (200, "OK")
+    sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'id'", id=parent)
+    child = wait(lambda: sql("""SELECT r.attempt_id FROM commerce_club_renewals r
+        JOIN commerce_payments p ON p.attempt_id=r.attempt_id WHERE r.parent_attempt=:'id' AND r.stage='closed'""", id=parent))
+    calls = bank_calls()
+    assert [e["order"] for e in calls if e.get("initiator") == "R"] == [child]
+    charged = sql("SELECT external_id FROM commerce_payments WHERE attempt_id=:'id'", id=child)
+    assert [e["payment"] for e in calls if e["path"] == "/v2/Charge"] == [charged]
+    wait(lambda: sql("SELECT count(*) FROM commerce_purchases WHERE mail_state='sent'") == "3")
+    return dict(parent=parent, child=child, calls=calls)
+
+
+def replay_monthly_renewal(period):
+    from support_bank_fixture import setup
+    profile = path.parent / "bank.env"
+    setup(profile)
+    # Deliver the same due instant again, using the recovered consent and bank references.
+    sql("""UPDATE commerce_club_consents s SET next_due=r.due FROM commerce_club_renewals r
+           WHERE s.parent_attempt=r.parent_attempt AND r.attempt_id=:'child'""", child=period["child"])
+    script = """const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
+                await processRenewal(); await processRenewal(); process.exit(0)"""
+    output("docker", "exec", "--env-file", profile, container, "node", "--input-type=module", "-e", script)
+    assert bank_calls() == [], "Банк получил повторный Init или Charge"
+    assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'id'", id=period["parent"]) == "1"
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'id'", id=period["child"]) == "1"
+    return dict(before=period["calls"], replay=bank_calls())
+
+
 if phase == "seed":
     email, author = account()
     buyer_email, buyer = account()
@@ -65,14 +113,18 @@ if phase == "seed":
     setup()
     order = purchase(author, buyer, course, 36000)["order"]
     wait(lambda: purchase_messages() == 1 and sql("SELECT mail_state FROM commerce_purchases") == "sent")
+    period = start_monthly_renewal(author)
     sql("INSERT INTO funnels.contact(bot,id,seen_entry_at) VALUES('controlled','43001',now())")
     operation = str(uuid4())
     author_command("funnels", "broadcast", operationId=operation, recipients=["43001"], text="Практикум")
     assert tick()["outcome"] == "delivered"
     pending = str(uuid4())
     author_command("funnels", "broadcast", operationId=pending, recipients=["43001"], text="После сверки")
+    delivery = sql("UPDATE funnels.delivery SET due_at=now()+interval '1 day' WHERE operation_id=:'op' RETURNING id", op=pending)
+    notification = str(uuid4())
+    sql("INSERT INTO identity.contact_notification VALUES(:'id','delayed@example.test',now()+interval '1 day')", id=notification)
     path.write_text(json.dumps(dict(email=email, buyer=buyer_email, material=material, block=block,
-                                    asset=asset, locked=locked, course=course, order=order, operation=operation, pending=pending)))
+                                    asset=asset, locked=locked, course=course, order=order, operation=operation, pending=pending, delivery=delivery, notification=notification, period=period)))
 else:
     sample = json.loads(path.read_text())
     _, author = account(sample["email"])
@@ -92,16 +144,19 @@ else:
     playback = expect(200, lesson + "/playback/" + block, session=buyer)[1]
     assert playback["embed"] == "https://kinescope.io/embed/" + external
     from recovery_player import play
-    play(web, playback, external, clip, os.environ.get("RECOVERY_BROWSER_PROOF"))
+    play(web, lesson, block, buyer, playback, external, clip, os.environ.get("RECOVERY_BROWSER_PROOF"))
     assert video("verify_published", mode="missing")[0]["available"] is False
-    # Exercise a full worker pass, then inspect both local delivery sinks.
-    output("docker", "exec", container, "node", "--input-type=module", "-e",
-           "const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');await processPurchases();process.exit(0)")
+    calls = replay_monthly_renewal(sample["period"])
+    (path.parent / "bank-replay.json").write_text(json.dumps(calls))
     pending = author_command("funnels", "status", operationId=sample["pending"])
     assert pending["deliveries"] == {"pending": 1}
     backlog = json.loads(output("./stand", "reconcile"))
-    assert len(backlog) == 1 and backlog[0]["kind"] == "delivery" and backlog[0]["state"] == "pending"
+    jobs = {(row["kind"], row["id"], row["state"]) for row in backlog}
+    assert ("delivery", sample["delivery"], "pending") in jobs, backlog
+    assert ("contact-mail", sample["notification"], "scheduled") in jobs, backlog
+    assert tick()["kind"] == "idle"
     assert purchase_messages() == 0
-    assert tick()["text"] == "После сверки" and tick()["kind"] == "idle"
+    with urlopen(status["mailboxUrl"] + "/api/v1/messages") as reply:
+        assert all(r["Address"] != "delayed@example.test" for m in json.load(reply)["messages"] for r in m["To"])
     assert author_command("funnels", "status", operationId=sample["operation"])["deliveries"] == {"delivered":1}
-    assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "1"
+    assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "3"

@@ -195,6 +195,11 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(verification, /Личная приёмка ожидается/);
   assert.doesNotMatch(verification, /Принято владельцем/);
 
+  await writeFile(join(evidence, "25.json"), "{");
+  const damaged = card(await read(), 25);
+  assert.match(damaged, /Не удалось прочитать локальное доказательство/);
+  assert.match(damaged, /data-status="available"/);
+
   const updated = await startWebFixture(
     (_req, res) =>
       json(res, 200, {

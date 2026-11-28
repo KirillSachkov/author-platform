@@ -51,3 +51,62 @@ await test("the buyer can return to the offered course from checkout", async (t)
     new RegExp('href="/courses/' + course + '\\?published=1"'),
   );
 });
+
+await test("offer and order let the buyer choose either programme in either order", async (t) => {
+  const id = "00000000-0000-4000-8000-000000000047";
+  const parts = ["Свет", "Цвет"].map((title, i) => ({
+    kind: "course",
+    title,
+    id: "00000000-0000-4000-8000-00000000004" + i,
+    days: null,
+  }));
+  const offer = {
+    id,
+    title: "Практикум",
+    amount: 36000,
+    currency: "RUB",
+    methods: ["test"],
+    parts,
+  };
+  let openCourse: string | undefined;
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url?.endsWith("/orders")
+        ? [
+            {
+              ...offer,
+              paid: false,
+              issued: false,
+              payments: 0,
+              state: "awaiting",
+              openCourse,
+            },
+          ]
+        : { methods: ["test"], offers: [{ ...offer, openCourse }] },
+    ),
+  );
+  t.after(web.close);
+  for (const hasAccess of [false, true]) {
+    parts.reverse();
+    openCourse = hasAccess ? parts[0]?.id : undefined;
+    for (const route of ["/offers/", "/orders/"]) {
+      const response = await fetch(web.url + route + id, {
+        redirect: "manual",
+      });
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      for (const part of parts)
+        assert.ok(
+          html.includes(
+            'href="/courses/' +
+              part.id +
+              '?published=1">' +
+              part.title +
+              "</a>",
+          ),
+        );
+    }
+  }
+});

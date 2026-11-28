@@ -54,7 +54,7 @@ def create(directory, state, compose, lock):
 def restore(directory, state, compose, lock):
     compose(state, "up", "-d", "--wait", "postgres", lock=lock)
     with (directory / FILES[0]).open("rb") as dump:
-        compose(state, "exec", "-T", "postgres", "pg_restore", "--single-transaction",
+        compose(state, "exec", "-T", "postgres", "pg_restore", "--clean", "--if-exists", "--single-transaction",
                 "--no-owner", "--no-acl", "-U", "platform", "-d", "platform", stdin=dump, lock=lock)
     with (directory / FILES[1]).open("rb") as archive:
         compose(state, "run", "--rm", "-T", "--no-deps", "api", "tar", "-C",
@@ -64,23 +64,10 @@ def restore(directory, state, compose, lock):
 def reconcile(state, compose):
     # One read-only statement gives the operator IDs from the same database snapshot.
     query = """SELECT coalesce(json_agg(row_to_json(work)), '[]') FROM (
-      SELECT 'payment' AS kind, id, status AS state FROM commerce_attempts
-        WHERE status IN ('unknown','pending','authorized') OR recheck_order
-      UNION ALL SELECT 'purchase',order_id,mail_state FROM commerce_purchases
-        WHERE revoked_at IS NULL AND (NOT issued OR mail_state <> 'sent')
-      UNION ALL SELECT 'delivery',id,state FROM funnels.delivery
-        WHERE (state='pending' AND due_at <= now()) OR state IN ('sending','unknown')
-      UNION ALL SELECT 'contact-mail',change_id,'due' FROM identity.contact_notification
-        WHERE retry_after <= now()
-      UNION ALL SELECT 'video',id,state FROM materials_video_uploads
-        WHERE NOT deleted AND (state <> 'ready' OR deleting)
-      UNION ALL SELECT 'refund',request_id,status FROM commerce_refunds WHERE status='pending'
-      UNION ALL SELECT 'club-reminder',r.order_id,'scheduled' FROM commerce_club_reminders r
-        JOIN commerce_purchases p ON p.order_id=r.order_id WHERE NOT r.sent AND p.revoked_at IS NULL
-      UNION ALL SELECT 'decline-mail',parent_attempt,'pending' FROM commerce_club_consents
-        WHERE state='declined' AND NOT declined_notified
-      UNION ALL SELECT 'renewal',attempt_id,stage FROM commerce_club_renewals
-        WHERE stage <> 'closed'
+      SELECT * FROM commerce_recovery_queue
+      UNION ALL SELECT * FROM funnels.recovery_queue
+      UNION ALL SELECT * FROM identity.recovery_queue
+      UNION ALL SELECT * FROM materials_recovery_queue
     ) work"""
     return json.loads(compose(state, "exec", "-T", "postgres", "psql", "-XAt",
                               "-U", "platform", "-d", "platform", "-c", query, capture=True))

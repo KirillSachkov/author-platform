@@ -256,9 +256,9 @@ export async function mailClub(
       await c.query<{
         parent_attempt: string;
         email: string;
-      }>(`SELECT s.parent_attempt,o.email FROM commerce_club_consents s
+      }>(`SELECT s.parent_attempt,o.email FROM commerce_pending_decline_mail s
       JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
-      WHERE s.state='declined' AND NOT declined_notified ORDER BY stopped_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
+      ORDER BY stopped_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
     ).rows[0];
     if (failure) {
       await send(
