@@ -25,7 +25,14 @@ export const orderView = offer.extend({
   paid: z.boolean(),
   issued: z.boolean(),
   payments: z.int(),
-  state: z.enum(["awaiting", "unknown", "failed", "paid", "issued"]),
+  state: z.enum([
+    "awaiting",
+    "unknown",
+    "failed",
+    "paid",
+    "issued",
+    "refunded",
+  ]),
 });
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;

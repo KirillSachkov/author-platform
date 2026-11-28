@@ -64,7 +64,7 @@ export async function readSupport(id: string) {
     );
     const payments = await client.query(
       `SELECT m.connection,m.external_id AS "externalId",m.amount,m.attempt_id AS "attemptId",
- to_char(m.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "confirmedAt",f.status AS "refundStatus"
+ to_char(m.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "confirmedAt",CASE WHEN f.status='confirmed' AND f.requested_at IS NULL THEN 'observed' ELSE f.status END AS "refundStatus"
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id LEFT JOIN commerce_refunds f ON f.connection=m.connection AND f.external_id=m.external_id
  WHERE a.order_id=$1 ORDER BY m.confirmed_at,m.external_id`,
       [id],

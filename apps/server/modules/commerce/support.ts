@@ -1,10 +1,17 @@
-import { supportCommand } from "../../../../packages/contracts/support.js";
+import {
+  supportCommand,
+  type SupportCommand,
+} from "../../../../packages/contracts/support.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { beginRecovery } from "../identity/index.js";
 import { listSupport, readSupport } from "./adapters/support.js";
-import { requestRefund } from "./index.js";
-export async function handleSupport(request: Request) {
+export async function supportRequest(
+  request: Request,
+  refundPayment: (
+    input: Omit<Extract<SupportCommand, { action: "refund" }>, "action">,
+  ) => Promise<{ status: string } | null>,
+) {
   const author = await authorizeAuthor(request.headers);
   if (author instanceof Response) return author;
   if (request.method !== "POST")
@@ -18,7 +25,7 @@ export async function handleSupport(request: Request) {
   if (c.action === "list") return Response.json(await listSupport(c));
   const missing = () => Response.json({ error: "not_found" }, { status: 404 });
   if (c.action === "refund") {
-    const result = await requestRefund({
+    const result = await refundPayment({
       connection: c.connection,
       external_id: c.external_id,
     });

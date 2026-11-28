@@ -1,8 +1,7 @@
-import { handleSupport } from "./modules/commerce/support.js";
 import { supportPath } from "../../packages/contracts/support.js";
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
 import { handleFunnels } from "./modules/funnels/index.js";
-import { handleCommerce } from "./modules/commerce/index.js";
+import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,

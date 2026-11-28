@@ -136,6 +136,8 @@ function attemptLabel(status: string) {
 
 function refundLabel(status: string | null) {
   switch (status) {
+    case "observed":
+      return "Банк подтвердил возврат, ожидается решение поддержки";
     case "pending":
       return "Ожидает подтверждения банка";
     case "confirmed":
@@ -172,6 +174,26 @@ function records(title: string, entries: string[], empty: string) {
   }</section>`;
 }
 
+function refundControls(payment: SupportDetail["payments"][number]) {
+  if (payment.refundStatus === "confirmed") return "";
+  if (payment.refundStatus === "pending") {
+    return '<button class="secondary" type="button" data-refresh>Проверить статус</button>';
+  }
+  const observed = payment.refundStatus === "observed";
+  const label = observed
+    ? "Подтверждаю отзыв доступа по этому платежу"
+    : `Подтверждаю полный возврат ${money(payment.amount)} по этому платежу`;
+  return `<details><summary>${observed ? "Решение поддержки" : "Полный возврат"}</summary>
+    <form class="refund-form" method="post">
+      <input name="connection" type="hidden" value="${payment.connection}">
+      <input name="external_id" type="hidden" value="${escapeHtml(payment.externalId)}">
+      <label class="checkbox"><input type="checkbox" required>${label}</label>
+      <button type="submit">${observed ? "Подтвердить возврат и отозвать основание" : "Запросить возврат"}</button>
+      <p role="status"></p>
+    </form>
+  </details>`;
+}
+
 function detailPage(detail: SupportDetail) {
   const { order, attempts, payments, receipts } = detail;
   const attemptsView = records(
@@ -197,21 +219,7 @@ function detailPage(detail: SupportDetail) {
       <dt>Подтверждён</dt><dd>${timestamp(payment.confirmedAt)}</dd>
       <dt>Попытка оплаты</dt><dd>${escapeHtml(payment.attemptId)}</dd>
       <dt>Возврат</dt><dd>${refundLabel(payment.refundStatus)}</dd></dl>
-    ${
-      payment.refundStatus === "confirmed"
-        ? ""
-        : payment.refundStatus === "pending"
-          ? '<button class="secondary" type="button" data-refresh>Проверить статус</button>'
-          : `<details><summary>Полный возврат</summary>
-        <form class="refund-form" method="post">
-          <input name="connection" type="hidden" value="${payment.connection}">
-          <input name="external_id" type="hidden" value="${escapeHtml(payment.externalId)}">
-          <label class="checkbox"><input type="checkbox" required>Подтверждаю полный возврат ${money(payment.amount)} по этому платежу</label>
-          <button type="submit">Запросить возврат</button>
-          <p role="status"></p>
-        </form>
-      </details>`
-    }
+    ${refundControls(payment)}
   `,
     ),
     "Подтверждённых платежей пока нет.",

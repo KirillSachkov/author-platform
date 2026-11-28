@@ -1,3 +1,4 @@
+import { supportRequest } from "./support.js";
 import { z } from "zod";
 import {
   methods,
@@ -8,15 +9,55 @@ import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as db from "./adapters/database.js";
 import {
   enabledMethods,
+  cancelPayment,
   verifiedCharge,
   initialize,
   notice,
   reconcile,
+  refundedState,
 } from "./adapters/bank.js";
+
+export async function requestRefund(input: {
+  connection: z.infer<typeof methods>;
+  external_id: string;
+}) {
+  const refund = await db.startRefund(input.connection, input.external_id);
+  if (!refund) return null;
+  return { status: refund.payment ? await submitRefund(refund.payment) : refund.status };
+}
+
+async function submitRefund(payment: db.RefundRequest) {
+  // Retries have the same bank idempotency key, including after process restart.
+  const result = await cancelPayment(payment).catch(() => "pending");
+  if (result === "failed") {
+    return db.failRefund(payment.connection, payment.external_id);
+  }
+  if (result === "confirmed" && (await confirmRefund(payment))) {
+    return result;
+  }
+  return "pending";
+}
+
+function confirmRefund(payment: db.RefundPayment) {
+  return db.record(
+    payment.attempt_id,
+    payment.connection,
+    payment.external_id,
+    payment.amount,
+    "refunded",
+  );
+}
 
 export async function processPurchases() {
   await Promise.allSettled([
     db.issueNext(grantPurchase),
+    db.markUnavailableReceipts(),
+    (async () => {
+      const payment = await db.nextRefundRecheck();
+      if (!payment) return;
+      if (await refundedState(payment)) await confirmRefund(payment);
+      else await submitRefund(payment);
+    })(),
     db.mailNext(async (o) => {
       const url = new URL(
         "/orders/" + o.id,
@@ -58,6 +99,17 @@ export async function handleCommerce(req: Request) {
     const method = callback;
     const r = notice(method, await req.text(), req.headers);
     if (!r) return fail(400);
+    if (r.status === "receipt") {
+      return (await db.recordReceipt(
+        r.id,
+        method,
+        r.external,
+        r.amount,
+        r.receipt,
+      ))
+        ? new Response("OK")
+        : fail(400);
+    }
     if (!(await db.record(r.id, method, r.external, r.amount, r.status))) {
       if (
         method !== "tbank" ||
@@ -151,4 +203,8 @@ export async function purchaseHistory(account: string) {
       amount,
       currency,
     }));
+}
+
+export function handleSupport(request: Request) {
+  return supportRequest(request, requestRefund);
 }

@@ -80,6 +80,14 @@ await test("an author can search orders and read the fiscal and delivery states"
             confirmedAt: "2026-11-28T10:05:00Z",
             refundStatus: null,
           },
+          {
+            connection: "tbank",
+            externalId: "test-observed-refund",
+            amount: 1234,
+            attemptId,
+            confirmedAt: "2026-11-28T10:05:00Z",
+            refundStatus: "observed",
+          },
         ],
         receipts: [
           {
@@ -123,6 +131,9 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Попытки оплаты/);
   assert.match(page, /datetime="2026-11-28T10:05:00Z"/);
   assert.match(page, new RegExp(attemptId));
+  assert.match(page, /Запросить возврат/);
+  assert.match(page, /Банк подтвердил возврат, ожидается решение поддержки/);
+  assert.match(page, /Подтвердить возврат и отозвать основание/);
   assert.match(page, /Чек оплаты/);
   assert.match(page, /Чек возврата/);
   assert.match(page, /Ожидает фискализации/);

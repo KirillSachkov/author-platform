@@ -13,6 +13,7 @@ const labels = {
   failed: "Оплата отклонена",
   paid: "Оплачен, выдача в очереди",
   issued: "Покупка доступна",
+  refunded: "Полный возврат подтверждён",
 };
 const price = (value: number) =>
   new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(
