@@ -97,6 +97,10 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (fact?.Amount === 36004 && !existsSync("/tmp/list-" + fact.PaymentId)) {
+      res.writeHead(503).end();
+      return;
+    }
     reply({
       TerminalKey: b.TerminalKey,
       Success: true,
@@ -106,6 +110,8 @@ createServer(async (req, res) => {
     return;
   }
   if (req.url === "/v2/GetState") {
+    const reversed = [...payments.values()].find(p=>p.PaymentId===b.PaymentId && p.Amount===36004);
+    if (reversed) { reply({...reversed,Status:"REVERSED",Amount:0});return; }
     const extra = [...payments.values()].find(p => p.PaymentId === b.PaymentId && p.Amount === 36003);
     if (extra && payments.get(extra.OrderId) !== extra && !existsSync("/tmp/confirm-" + payments.get(extra.OrderId).PaymentId)) {
       res.writeHead(503).end();

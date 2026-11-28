@@ -33,7 +33,7 @@ export async function observeMembership<T extends { state: string }>(
     }
     if (result.state === "member") {
       await client.query(
-        `UPDATE community_join_requests r SET finished=true FROM community_invitations i
+        `UPDATE community_join_requests r SET finished=true,approved=(r.approved OR r.managed_by=$3) IS TRUE FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
            AND i.account_id=$3 AND i.target=$4 AND NOT r.finished`,
         [bot, person, account, target],
@@ -42,8 +42,8 @@ export async function observeMembership<T extends { state: string }>(
     if (result.state === "outside" || result.state === "restricted") {
       await client.query(
         `UPDATE community_join_requests r SET released=true FROM community_invitations i
-        WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.account_id=$3 AND i.target=$4
-          AND r.approved AND r.finished AND NOT r.released`,
+        WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND r.managed_by=$3 AND r.managed_target=$4
+          AND r.finished AND NOT r.released`,
         [bot, person, account, target],
       );
     }
@@ -153,9 +153,9 @@ export async function managedAdmissions(
 ) {
   return (
     await query<{ target: string; chat: string }>(
-      `SELECT DISTINCT i.target,i.chat FROM community_join_requests r JOIN community_invitations i USING(digest)
-      WHERE i.account_id=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND r.approved AND NOT r.released
-      ORDER BY i.chat,i.target`,
+      `SELECT DISTINCT r.managed_target AS target,i.chat FROM community_join_requests r JOIN community_invitations i USING(digest)
+      WHERE r.managed_by=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND NOT r.released
+      ORDER BY i.chat,target`,
       [account, bot, person],
     )
   ).rows;
@@ -169,8 +169,46 @@ export async function releaseAdmission(
 ) {
   await query(
     `UPDATE community_join_requests r SET released=true,finished=true FROM community_invitations i
-    WHERE i.digest=r.digest AND i.account_id=$1 AND i.target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person
-     AND r.approved AND NOT r.released`,
+    WHERE i.digest=r.digest AND r.managed_by=$1 AND r.managed_target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person
+     AND NOT r.released`,
     [account, target, bot, person],
+  );
+}
+
+export async function dispatchApproval(
+  bot: string,
+  update: string,
+  account: string,
+  target: string,
+) {
+  // Persist before the provider call, independently of its response or the observation transaction.
+  await db.query(
+    "UPDATE community_join_requests SET managed_by=$3,managed_target=$4 WHERE bot=$1 AND update_id=$2",
+    [bot, update, account, target],
+  );
+}
+export async function transferAdmission(
+  query: TransactionQuery,
+  account: string,
+  target: string,
+  bot: string,
+  person: string,
+  next: string,
+  nextTarget: string,
+) {
+  await query(
+    "UPDATE community_join_requests SET managed_by=$5,managed_target=$6 WHERE managed_by=$1 AND managed_target=$2 AND bot=$3 AND person=$4 AND NOT released",
+    [account, target, bot, person, next, nextTarget],
+  );
+}
+
+export async function clearDispatch(
+  query: TransactionQuery,
+  bot: string,
+  update: string,
+) {
+  await query(
+    "UPDATE community_join_requests SET managed_by=NULL,managed_target=NULL WHERE bot=$1 AND update_id=$2",
+    [bot, update],
   );
 }

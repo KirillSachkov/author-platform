@@ -52,7 +52,7 @@ await test("a signed fiscal receipt identifies its payment without confirming th
   );
 });
 
-await test("a reversed authorization releases the payment attempt", async (t) => {
+await test("a reversal resolves its payment ID while an incomplete order lookup requires retry", async (t) => {
   process.env.TBANK_TERMINAL = "terminal-test";
   process.env.TBANK_PASSWORD = "fixture-password";
   const id = "0845ab6d-83d3-49ae-a45b-6a17cda5eaee";

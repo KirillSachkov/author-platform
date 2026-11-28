@@ -89,6 +89,15 @@ def verify():
     assert any(r["documentId"] == f"late-{document_id}" and r["status"] == "issued" and r["url"]==late_url
                for r in detail(first["order"])["receipts"])
 
+    unknown_url="https://fiscal.example.test/document/separate-"+document_id
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=unknown_url))==(200,"OK")
+    numbered_url="https://fiscal.example.test/document/another-"+document_id
+    numbered_id="another-"+document_id
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=numbered_id,url=numbered_url))==(200,"OK")
+    receipts=detail(first["order"])["receipts"]
+    assert any(r["documentId"] is None and r["url"]==unknown_url for r in receipts)
+    assert any(r["documentId"]==numbered_id and r["url"]==numbered_url for r in receipts)
+    assert all(r["url"]!=unknown_url for r in receipts if r["documentId"])
     independent = purchase(author, buyer, course_id, 37002)
     assert refund(first)["status"] == "confirmed"
     assert refund(first)["status"] == "confirmed"

@@ -55,6 +55,14 @@ function confirmRefund(payment: db.RefundPayment) {
   );
 }
 
+async function reconcileNext(queue: "active" | "history") {
+  const a = await db.nextRecheck(queue);
+  if (!a) return;
+  const result = await reconcile(a);
+  if (result === "missing") await db.recordMissing(a.id);
+  else if (result)
+    await db.recordReconciliation(a, result.states, result.retry);
+}
 export async function processPurchases() {
   await Promise.allSettled([
     db.issueNext(grantPurchase),
@@ -76,16 +84,8 @@ export async function processPurchases() {
         o.title + "\nОткрыть программу в своём кабинете: " + url.href,
       );
     }),
-    (async () => {
-      const a = await db.nextRecheck();
-      if (!a) return;
-      const r = await reconcile(a);
-      if (r === "missing") {
-        await db.recordMissing(a.id);
-        return;
-      }
-      if (r) await db.recordReconciliation(a, r.states, r.retry);
-    })(),
+    reconcileNext("active"),
+    reconcileNext("history"),
   ]);
 }
 const fail = (status: number) =>

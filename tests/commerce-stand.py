@@ -146,6 +146,24 @@ assert paid_count(1)
 output("docker","exec",container,"touch","/tmp/confirm-"+reference)
 advance_recheck()
 wait(lambda:paid_count(2))
+# A reversal establishes the state of one ID. Keep retries blocked while CheckOrder is unavailable.
+reversed_offer=call("offers",{**conditions,"amount":36004},author)["id"]
+rev=str(uuid4())
+call("orders",dict(id=rev,offer=reversed_offer),buyer)
+aid,ref=call("attempts",attempt("tbank",rev),buyer)["url"].split("/")[-2:]
+# A backlog of cold paid attempts must progress alongside an active attempt.
+backlog="history-"+str(uuid4())+"-"
+sql("INSERT INTO commerce_attempts(order_id,connection,method,external_id,status,checked_at) SELECT :'o','tbank','card',:'prefix'||n,'paid',now()-interval '30 days' FROM generate_series(1,40) n",o=rev,prefix=backlog)
+sql("UPDATE commerce_attempts SET checked_at=now()-interval '7 hours' WHERE id=:'id'",id=aid)
+wait(lambda:sql("SELECT status='unknown' AND recheck_order FROM commerce_attempts WHERE id=:'id'",id=aid)=="t")
+assert int(sql("SELECT count(*) FROM commerce_attempts WHERE starts_with(external_id,:'prefix') AND checked_at<now()-interval '1 day'",prefix=backlog)) in range(1,40)
+sql("DELETE FROM commerce_attempts WHERE starts_with(external_id,:'prefix')",prefix=backlog)
+assert notify("tbank",{**confirm,"OrderId":aid,"PaymentId":ref,"Amount":0,"Status":"REVERSED"})==(200,"OK")
+expect(409,"commerce/attempts",attempt("test",rev),buyer)
+output("docker","exec",container,"touch","/tmp/list-"+ref)
+sql("UPDATE commerce_attempts SET checked_at=now()-interval '7 hours' WHERE id=:'id'",id=aid)
+wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'id'",id=aid)=="t")
+assert call("attempts",attempt("test",rev),buyer)["url"]
 missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
 missing=str(uuid4())
 call("orders",dict(id=missing,offer=missing_offer),buyer)

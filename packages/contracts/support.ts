@@ -73,7 +73,7 @@ export const supportDetail = z.strictObject({
       externalId: z.string(),
       documentId: z.string().nullable(),
       kind: z.enum(["payment", "refund"]),
-      status: z.enum(["pending", "issued", "unavailable"]),
+      status: z.enum(["pending", "issued", "unavailable", "unknown"]),
       url: z.string().nullable(),
     }),
   ),

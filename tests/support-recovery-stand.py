@@ -189,6 +189,7 @@ try:
         assert submit_join(invitation,user,next(updates),chat_id)
         wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
     if community_profile:
+        save_state({**read_state(),"loseApprovalReply":chat})
         for target,chat_id in zip(targets,(channel,chat),strict=True):
             join_managed(buyer,target,chat_id)
         save_state({**read_state(),"offlineChats":[channel]})
@@ -241,7 +242,27 @@ try:
     assert any(row["id"] == order and row["paid"] and row["issued"] for row in paid_orders)
     assert identity(racing_session) == racing_account
     assert identity(other) == other_account
-
+    if community_profile:
+        # Pause the worker while the retained membership changes cabinets.
+        successor = purchase(author,other,course_id,37008,communities=[targets[1]])
+        worker=status["project"]+"-worker-1"
+        def recover_to(sale,email):
+            req={**command(email),"id":sale}
+            challenge=expect(200,"support",req,author)[1]
+            confirm(200,verification(email,challenge))
+        output("docker","stop",worker)
+        try:
+            recover_to(order,address())
+            proof,token=begin("link",other)
+            start(user,token); decide(user,proof)
+            expect(200,prefix+"complete",proof,other)
+        finally:
+            output("docker","start",worker)
+        wait(lambda:sql("SELECT count(*) FROM identity.membership_reconciliation WHERE account_id=:'a' AND completed_at IS NULL",a=original["accountId"])=="0")
+        assert read_state()["members"][chat+":"+str(user)]=="member"
+        recover_to(successor["order"],address())
+        wait(lambda:read_state()["members"][chat+":"+str(user)]=="left")
+        assert read_state()["members"][independent+":"+str(user)]=="member"
     print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit",
                       "ownerOnly": True, "independentEvidence": True, "conflictsSafe": True,
                       "sameCabinetAndProgress": True, "oldSessionsRevoked": True,

@@ -27,6 +27,7 @@ serveTelegramOperations(async (method,body)=>{
   else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
   state.events.push([method,chat,person]);
   writeFileSync(file,JSON.stringify(state));
+  if(method==="approveChatJoinRequest" && state.loseApprovalReply===chat)throw new Error("Lost approval acknowledgement");
   return true;
 },"100",new Set(["-1003800","-1003801","-1003802"]),async ({id})=>{
   const hold="/tmp/funnel-relay-hold-"+id;

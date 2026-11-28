@@ -226,6 +226,7 @@ function detailPage(detail: SupportDetail) {
     "Подтверждённых платежей пока нет.",
   );
   const fiscalLabels = {
+    unknown: "Статус не подтверждён",
     pending: "Ожидает фискализации",
     unavailable: "Недоступен",
     issued: "Сформирован",
@@ -235,7 +236,7 @@ function detailPage(detail: SupportDetail) {
     receipts.map(
       (receipt) => `
     <h3>${receipt.kind === "payment" ? "Чек оплаты" : "Чек возврата"}</h3>
-    <dl><dt>Фискализация</dt><dd>${fiscalLabels[receipt.status]}${receipt.status === "issued" ? receiptLink(receipt.url) : ""}</dd>
+    <dl><dt>Фискализация</dt><dd>${fiscalLabels[receipt.status]}${receiptLink(receipt.url)}</dd>
       <dt>Платёж</dt><dd>${connectionName[receipt.connection]} · ${escapeHtml(receipt.externalId)}</dd>
       <dt>Номер чека</dt><dd>${escapeHtml(receipt.documentId ?? "Ещё не получен")}</dd></dl>
   `,

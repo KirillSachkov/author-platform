@@ -46,6 +46,14 @@ try:
             UPDATE community_membership_observations SET member=true WHERE contact='{new_contact}'""")
         assert query(scratch, f"SELECT count(*) FROM activity.event WHERE kind='community.joined' AND objects->>'contact'='{new_contact}'") == "1"
     apply("commerce", ["039-events.sql", "040-refund-event.sql"])
+    apply("commerce", ["042-receipt-documents.sql"])
+    query(scratch, """INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status,receipt_id,receipt_url)
+        SELECT connection,external_id,attempt_id,'payment','issued','legacy-a','https://fiscal.example.test/a'
+        FROM commerce_payments LIMIT 1;
+        INSERT INTO commerce_receipt_documents
+        SELECT connection,external_id,kind,d,NULL,now() FROM commerce_receipts CROSS JOIN (VALUES ('legacy-a'),('legacy-b')) AS doc(d)""")
+    apply("commerce", ["043-document-state.sql","044-receipt-observations.sql"])
+    assert query(scratch,"SELECT string_agg(status,',' ORDER BY receipt_id) FROM commerce_support_receipts WHERE receipt_id LIKE 'legacy-%'")=="unknown,unknown"
     apply("identity", ["039-link-events.sql"])
     apply("learning", ["039-historical-visits.sql"])
     for table, predicate, kind in (

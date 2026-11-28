@@ -17,6 +17,9 @@ import {
 import {
   observeMembership,
   awaitMembership,
+  dispatchApproval,
+  transferAdmission,
+  clearDispatch,
   managedAdmissions,
   releaseAdmission,
   saveInvitation,
@@ -129,6 +132,12 @@ export async function processCommunityRequest() {
         );
         if (expires > Date.now() / 1000) {
           if (observed.state !== "outside") return observed;
+          await dispatchApproval(
+            bot(),
+            request.update_id,
+            linked!,
+            request.target,
+          );
           const result = await telegram({
             action: "approve",
             ...recipient,
@@ -136,6 +145,8 @@ export async function processCommunityRequest() {
           });
           if (result.state === "requested")
             await awaitMembership(query, bot(), request.update_id);
+          if (result.state === "outside")
+            await clearDispatch(query, bot(), request.update_id);
           return result;
         }
       }
@@ -282,13 +293,15 @@ export function processLostMemberships() {
                   (await lockedCommunityExpiry(query, linked, current.id)) !==
                   undefined
                 ) {
-                  if (linked !== account)
-                    await releaseAdmission(
+                  if (linked !== account || target !== current.id)
+                    await transferAdmission(
                       query,
                       account,
                       target,
                       botId,
                       person,
+                      linked,
+                      current.id,
                     );
                   return { state: "retained" };
                 }
