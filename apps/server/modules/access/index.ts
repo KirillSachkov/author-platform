@@ -1,3 +1,18 @@
+import * as club from "./adapters/club.js";
+export function clubRights(account: string) {
+  return club.clubRights(account);
+}
+export function clubSelections() {
+  return club.clubSelections();
+}
+export function changeSelection(
+  kind: "course" | "material",
+  id: string,
+  action: "include" | "archive",
+) {
+  return club.changeSelection(kind, id, action);
+}
+
 import {
   activeCourses,
   grantPurchase as persistPurchase,
@@ -8,7 +23,12 @@ export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
 ) {
   const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
+  const club = subject ? await clubRights(subject.accountId) : null;
+  const materials = new Set<string>();
+  for (const item of club?.entries ?? [])
+    (item.kind === "course" ? grants : materials).add(item.id);
   return {
+    materials,
     grants,
     allows(edition: "preview" | "published", open: boolean, courses: string[]) {
       return (

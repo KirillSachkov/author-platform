@@ -1,3 +1,4 @@
+import { lockClub, registerPeriod, schedulePeriods } from "./club.js";
 import { Pool, type PoolClient } from "pg";
 const db = new Pool({ allowExitOnIdle: true });
 export async function activeCourses(account: string) {
@@ -14,10 +15,18 @@ export async function setPurchaseRevocation(
   purchase: string,
   revoked: boolean,
 ) {
+  const period = (
+    await client.query<{ account_id: string }>(
+      "SELECT account_id FROM access_club_periods WHERE purchase_id=$1",
+      [purchase],
+    )
+  ).rows[0];
+  if (period) await lockClub(client, period.account_id);
   await client.query(
     "UPDATE access_purchase_rights SET revoked_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE purchase_id=$1",
     [purchase, revoked],
   );
+  if (period) await schedulePeriods(client, period.account_id);
 }
 
 export async function grantPurchase(
@@ -27,6 +36,8 @@ export async function grantPurchase(
   parts: import("../../../../../packages/contracts/commerce.js").Part[],
   client: Pick<PoolClient, "query">,
 ) {
+  const club = parts.find((p) => p.kind === "club");
+  if (club) await lockClub(client, account);
   await client.query(
     `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
   SELECT $1,$2,kind,id, $3::timestamptz + days * interval '24 hours'
@@ -34,6 +45,8 @@ export async function grantPurchase(
   ON CONFLICT DO NOTHING`,
     [purchase, account, paidAt, JSON.stringify(parts)],
   );
+  if (club)
+    await registerPeriod(client, purchase, account, paidAt, club.months);
 }
 
 export async function communityRights(account: string) {

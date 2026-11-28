@@ -36,6 +36,7 @@ export async function library(account: {
       placements(c.published ?? []).some((p) => p.materialId === item.material),
     );
     if (
+      !access.materials.has(item.material) &&
       !access.allows(
         "published",
         info.open,

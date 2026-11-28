@@ -299,3 +299,12 @@ export async function newCourseLesson(
     );
   return row.id;
 }
+
+export async function publishedTitles(ids: string[] | null) {
+  return (
+    await database.query<{ id: string; title: string }>(
+      "SELECT id,title FROM materials_publications WHERE $1::uuid[] IS NULL OR id=ANY($1) ORDER BY title,id",
+      [ids],
+    )
+  ).rows;
+}

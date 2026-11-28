@@ -328,3 +328,8 @@ export async function publishedRecordingId(
     (await publicRecording({ material: mid, block, generation }))?.id ?? null
   );
 }
+
+import { publishedTitles } from "./adapters/database.js";
+export function publishedMaterialTitles(ids: string[] | null) {
+  return publishedTitles(ids);
+}

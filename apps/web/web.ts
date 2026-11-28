@@ -49,6 +49,8 @@ const scripts = new Map(
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
+    "/club.js": "./club-client.js",
+    "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
@@ -114,7 +116,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {

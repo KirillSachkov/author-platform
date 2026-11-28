@@ -60,7 +60,10 @@ const reply = z.object({
           z.string(),
           z.number(),
           z.array(
-            z.object({ kind: z.enum(["course", "community"]), id: z.uuid() }),
+            z.object({
+              kind: z.enum(["course", "community", "club"]),
+              id: z.uuid(),
+            }),
           ),
         ]),
       ),
@@ -99,7 +102,7 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
             .filter(([key]) => fields[key])
             .map(
               ([key, value]) =>
-                `<dt>${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => (v.kind === "course" ? "Курс " : "Сообщество ") + v.id).join(", ") : String(value))}</dd>`,
+                `<dt>${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => ({ course: "Курс ", club: "Клуб ", community: "Сообщество " })[v.kind] + v.id).join(", ") : String(value))}</dd>`,
             )
             .join("");
           const money =

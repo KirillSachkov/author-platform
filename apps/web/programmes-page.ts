@@ -49,7 +49,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     let body;
     if (
       req.method === "POST" &&
-      (url.pathname === api || url.pathname.endsWith("/progress"))
+      (url.pathname === api ||
+        url.pathname === api + "/club" ||
+        url.pathname.endsWith("/progress"))
     ) {
       body = await readPostBody(req, res, 160000);
       if (body === undefined) return;

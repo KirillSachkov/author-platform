@@ -590,3 +590,12 @@ export async function recordMissing(id: string) {
     [id],
   );
 }
+
+export async function orderOffer(id: string, account: string) {
+  return (
+    await db.query<{ offer_id: string }>(
+      "SELECT offer_id FROM commerce_orders WHERE id=$1 AND account_id=$2",
+      [id, account],
+    )
+  ).rows[0]?.offer_id;
+}

@@ -1,3 +1,4 @@
+import { clubContent } from "./club-page.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { communityView } from "../../packages/contracts/community.js";
 import { readPostBody } from "./auth-proxy.js";
@@ -42,7 +43,7 @@ export async function serveCommunity(
       "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     );
     res.end(
-      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>${title}</h1>${onboarding(target ? "target-" + target : "club")}</main></html>`,
+      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>${title}</h1>${target ? "" : await clubContent(req.headers.cookie ?? "")}${onboarding(target ? "target-" + target : "club")}</main></html>`,
     );
     return;
   }

@@ -24,7 +24,14 @@ function layout(title: string, body: string) {
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.55 system-ui;background:#faf8f3;color:#21352b;margin:0}main{max-width:44rem;padding:1.2rem;margin:auto}h1{font:2.6rem Georgia,serif}article{padding:1rem 0;border-top:1px solid #b9c4bb;overflow-wrap:anywhere}a{color:#19543e}button,select{font:inherit;padding:.55rem;max-width:100%;margin:.3rem .4rem .3rem 0}button{background:#215640;color:white;border:0;border-radius:.25rem}li{margin:.25rem 0}</style><main><nav><a href="/offers">Предложения</a> · <a href="/orders">Мои покупки</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></html>`;
 }
 function summary(o: z.infer<typeof offer>) {
-  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · разовая оплата</p><ul>${o.parts.map((p) => `<li>${p.kind === "course" ? "Курс" : "Сообщество"} «${h(p.title)}» · ${p.days === null ? "бессрочно" : p.days + " дн."}</li>`).join("")}</ul>`;
+  const club = o.parts.find((p) => p.kind === "club");
+  const term = (p: (typeof o.parts)[number]) =>
+    club
+      ? club.months + " мес."
+      : p.days === null
+        ? "бессрочно"
+        : p.days + " дн.";
+  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · разовая оплата</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
 }
 function choice(available: z.infer<typeof methods>[]) {
   return available.length
@@ -175,9 +182,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                 o.issued
                   ? o.parts
                       .map((p) =>
-                        p.kind === "community"
-                          ? `<a href="/communities/${p.id}">Открыть сообщество «${h(p.title)}»</a>`
-                          : `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
+                        p.kind === "club"
+                          ? ""
+                          : p.kind === "community"
+                            ? `<a href="/communities/${p.id}">Открыть сообщество «${h(p.title)}»</a>`
+                            : `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
                       )
                       .join(" ") +
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
@@ -193,14 +202,23 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   }
   const id = path.split("/")[2];
   const items = catalog.offers.filter((o) => !id || o.id === id);
+  if (singleOffer && items[0]?.openCourse) {
+    res
+      .writeHead(303, {
+        location: "/courses/" + items[0].openCourse + "?published=1",
+      })
+      .end();
+    return;
+  }
   if (id && !items.length) res.statusCode = 404;
   res.end(
     layout(
       "Предложения",
       items
-        .map(
-          (o) =>
-            `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods)}</form></article>`,
+        .map((o) =>
+          o.openCourse
+            ? `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
+            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods)}</form></article>`,
         )
         .join("") || "Доступных предложений пока нет.",
     ),

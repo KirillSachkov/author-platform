@@ -1,14 +1,14 @@
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { supportRequest } from "./support.js";
-import { clubCommunityIds } from "../community/index.js";
+import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
   offerInput,
   offerBodyBytes,
 } from "../../../../packages/contracts/commerce.js";
-import { grantPurchase } from "../access/index.js";
+import { grantPurchase, clubRights } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -139,15 +139,39 @@ export async function handleCommerce(
     return new Response("OK");
   }
   const route = path.slice("/api/v1/commerce/".length);
+  const account = await resolveAccount(req.headers);
+  const catalog = async () => {
+    const rights = account ? await clubRights(account.accountId) : null;
+    const courses = new Set(
+      rights?.entries.filter((e) => e.kind === "course").map((e) => e.id),
+    );
+    return (await db.offers()).map((o) => {
+      const club = o.parts.find((p) => p.kind === "club");
+      const openCourse = o.parts.find(
+        (p) => p.kind === "course" && courses.has(p.id),
+      );
+      return {
+        ...o,
+        ...(openCourse ? { openCourse: openCourse.id } : {}),
+        ...(club && rights
+          ? {
+              clubExpiry: (club.months === 6
+                ? rights.halfYear
+                : rights.year
+              ).toISOString(),
+            }
+          : {}),
+      };
+    });
+  };
   if (req.method === "GET" && route === "offers")
     return Response.json({
-      offers: await db.offers(),
+      offers: await catalog(),
       methods: enabledMethods(),
     });
-  const account = await resolveAccount(req.headers);
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7);
-    const offer = (await db.offers()).find((o) => o.id === offerId);
+    const offer = (await catalog()).find((o) => o.id === offerId);
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
@@ -167,7 +191,10 @@ export async function handleCommerce(
         ...order,
         club:
           order.issued &&
-          order.parts.some((p) => p.kind === "community" && clubs.has(p.id)),
+          order.parts.some(
+            (p) =>
+              p.kind === "club" || (p.kind === "community" && clubs.has(p.id)),
+          ),
       })),
     );
   }
@@ -183,11 +210,18 @@ export async function handleCommerce(
   if (route === "offers") {
     if (account.role !== "author") return fail(403);
     const b = offerInput.safeParse(body);
-    return b.success ? Response.json(await db.publishOffer(b.data)) : fail(400);
+    if (!b.success) return fail(400);
+    const club = b.data.parts.find((p) => p.kind === "club");
+    if (club) b.data.parts = [club, ...clubCommunityParts()];
+    return offerInput.safeParse(b.data).success
+      ? Response.json(await db.publishOffer(b.data))
+      : fail(400);
   }
   if (route === "orders") {
     const b = z.strictObject({ id: z.uuid(), offer: z.uuid() }).safeParse(body);
     if (!b.success) return fail(400);
+    if ((await catalog()).find((o) => o.id === b.data.offer)?.openCourse)
+      return fail(409);
     const order = await db.reserve(
       b.data.id,
       account.accountId,
@@ -202,6 +236,9 @@ export async function handleCommerce(
       .safeParse(body);
     if (!b.success || !enabledMethods().includes(b.data.connection))
       return fail(400);
+    const orderOffer = await db.orderOffer(b.data.order, account.accountId);
+    if ((await catalog()).find((o) => o.id === orderOffer)?.openCourse)
+      return fail(409);
     const start = await db.startAttempt(
       b.data.order,
       account.accountId,

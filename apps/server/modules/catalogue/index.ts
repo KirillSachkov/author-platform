@@ -1,4 +1,5 @@
 import { recordVisit } from "../activity/index.js";
+import { handleClub } from "./club.js";
 import { library } from "./library.js";
 import {
   completed,
@@ -43,6 +44,7 @@ const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export async function handleCourses(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === "/api/v1/courses/club") return handleClub(req);
   const parts = path
     .split("/")
     .slice(4)
@@ -247,11 +249,9 @@ async function editionAccess(
   const courses = await publishedCoursesFor(mid);
   if (course && !courses.includes(course)) return null;
   const access = await lessonAccess(account);
-  const allowed = access.allows(
-    "published",
-    info.open,
-    course ? [course] : courses,
-  );
+  const allowed =
+    (!course && access.materials.has(mid)) ||
+    access.allows("published", info.open, course ? [course] : courses);
   return {
     info,
     allowed,
