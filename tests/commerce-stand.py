@@ -5,3 +5,117 @@ from urllib.request import urlopen
 with urlopen(web + "/offers") as response:
     assert "Предложения" in response.read().decode()
 expect(401, "commerce/orders")
+
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import hmac, json, os, subprocess, time
+from pathlib import Path
+from urllib.request import Request
+from urllib.error import HTTPError
+from uuid import uuid4
+from identity_fixture import api, cookie, output, sql, status
+
+profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
+assert profile["TBANK_URL"] == "http://api:9866/v2" and profile["TEST_BANK_URL"] == "http://api:9866/test"
+container = status["project"]+"-api-1"
+worker = status["project"]+"-worker-1"
+fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
+output("docker","exec","-i",container,"sh","-c","cat > /tmp/bank-fixture.mjs",data=fixture)
+output("docker","exec","-d",container,"node","/tmp/bank-fixture.mjs")
+def wait(check):
+    for _ in range(160):
+        result = check()
+        if result: return result
+        time.sleep(.3)
+    raise AssertionError("Timed out waiting for " + check.__name__)
+
+def call(path, body, session):
+    return expect(200, "commerce/"+path, body, session)[1]
+
+def notify(method, body, *, invalid=False):
+    headers = {"Content-Type":"application/json"}
+    if method == "tbank":
+        fields = {**body, "Password":profile["TBANK_PASSWORD"]}
+        values = "".join(str(fields[k]).lower() if isinstance(fields[k],bool) else str(fields[k]) for k in sorted(fields))
+        body = {**body,"Token":"invalid" if invalid else sha256(values.encode()).hexdigest()}
+    data=json.dumps(body).encode()
+    if method == "test":
+        headers["X-Payment-Signature"]=hmac.new(profile["TEST_BANK_SECRET"].encode(),data,sha256).hexdigest()
+    req=Request(web+"/integrations/payments/"+method,data=data,headers=headers)
+    try: response=urlopen(req)
+    except HTTPError as e: response=e
+    with response: return response.status,response.read().decode()
+
+email,author=account()
+buyer_email,buyer=account()
+_,other=account()
+role=["docker","exec","-i",container,"node","dist/apps/server/author.js"]
+output(*role,"grant",data=email)
+def course(action,**fields):
+    return expect(200,"courses",dict(action=action,**fields),author)[1]
+cid=course("create",title="Основы композиции")["id"]
+mid=course("addLesson",courseId=cid,version=1,title="Ритм",text="Упражнение",publish=True)["materialId"]
+course("publishProgramme",courseId=cid,version=2)
+part=dict(kind="course",title="Основы композиции",id=cid,days=None)
+group=dict(kind="community",title="Практикум",id=str(uuid4()),days=30)
+conditions=dict(title="Курс с практикумом",amount=36000,parts=[part,group])
+offer=call("offers",conditions,author)["id"]
+order=str(uuid4())
+reserve=dict(id=order,offer=offer)
+assert call("orders",reserve,buyer)==call("orders",reserve,buyer)=={"id":order}
+def attempt(connection, target=order): return dict(order=target,connection=connection)
+expect(409,"commerce/attempts",attempt("test"),other)
+a,ref=call("attempts",attempt("tbank"),buyer)["url"].split("/")[-2:]
+b,second_ref=call("attempts",attempt("test"),buyer)["url"].split("/")[-2:]
+assert ref==second_ref
+confirm=dict(OrderId=a,Amount=36000,PaymentId=ref,TerminalKey=profile["TBANK_TERMINAL"],Success=True,Status="CONFIRMED")
+assert notify("tbank",confirm,invalid=True)[0]==400
+assert notify("tbank",{**confirm,"Amount":1})[0]==400
+assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
+assert not call("orders",None,buyer)[0]["paid"]
+assert not call("orders",None,other)
+expect(403,"commerce/payments",session=buyer)
+chaos=status["mailboxUrl"]+"/api/v1/chaos"
+with urlopen(chaos) as r: before=json.load(r)
+def mail_config(value):
+    with urlopen(Request(chaos,method="PUT",data=json.dumps(value).encode(),headers={"Content-Type":"application/json"})) as r: assert r.status==200
+mail_config({"Recipient":{"ErrorCode":451,"Probability":100}})
+output("docker","stop",worker)
+try:
+    event=dict(id=b,reference=ref,amount=36000,currency="RUB",state="paid")
+    assert notify("test",event)==(200,"OK")
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(lambda _:notify("tbank",confirm),range(2)))==[(200,"OK")]*2
+    assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
+    row=call("orders",None,buyer)[0]
+    assert row["paid"] and not row["issued"] and row["payments"]==2
+    output("docker","start",worker)
+    wait(lambda: call("orders",None,buyer)[0]["issued"])
+    assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND ((kind='course' AND expires_at IS NULL) OR (kind='community' AND expires_at=(SELECT paid_at+interval '30 days' FROM commerce_purchases WHERE order_id=:'o')))",o=order)=="2"
+    wait(lambda:sql("SELECT mail_after>now() AND mail_state='pending' FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t")
+    expect(200,f"courses/{cid}/lessons/{mid}",session=buyer)
+    facts=[f for f in call("payments",None,author) if f["order_id"]==order]
+    assert {f["connection"] for f in facts}=={"test","tbank"} and len(facts)==2
+finally:
+    output("docker","start",worker)
+    mail_config(before)
+def inbox():
+    with urlopen(status["mailboxUrl"]+"/api/v1/messages") as r:return json.load(r)["messages"]
+def message():
+    return next((m for m in inbox() if m["Subject"]=="Покупка доступна" and m["To"][0]["Address"]==buyer_email),None)
+msg=wait(message)
+with urlopen(status["mailboxUrl"]+"/api/v1/message/"+msg["ID"]) as r: assert web+"/orders" in json.load(r)["Text"]
+expect(200,"auth/request-code",{"email":buyer_email})
+otp=next(m for m in inbox() if m["Subject"]=="Код входа в кабинет" and m["To"][0]["Address"]==buyer_email)
+import re
+with urlopen(status["mailboxUrl"]+"/api/v1/message/"+otp["ID"]) as r: code=re.search(r"\b\d{6}\b",json.load(r)["Text"]).group()
+second=cookie(expect(200,"auth/sign-in",{"email":buyer_email,"code":code})[0])
+with urlopen(Request(web+"/orders",headers={"Cookie":second})) as r: assert "/courses/"+cid+"?published=1" in r.read().decode()
+lost_offer=call("offers",{**conditions,"amount":36001},author)["id"]
+lost=str(uuid4())
+call("orders",dict(id=lost,offer=lost_offer),buyer)
+expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
+expect(409,"commerce/attempts",attempt("test",lost),buyer)
+wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==1 for o in call("orders",None,buyer)))
+output(*role,"revoke",data=email)
+print("PASS",status["revision"],"two bank facts, duplicate and reordered callbacks, one purchase, PostgreSQL rights, worker restart, SMTP recovery, second browser session, CheckOrder/GetState")

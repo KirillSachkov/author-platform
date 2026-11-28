@@ -128,7 +128,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const catalog = z
     .object({ offers: z.array(offer), methods: z.array(methods) })
     .parse(await (await get("offers")).json());
-  if (path === "/orders") {
+  if (path === "/orders" || path.startsWith("/orders/")) {
     const r = await get("orders");
     if (!r.ok) {
       res
@@ -136,14 +136,19 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         .end(layout("Мои покупки", '<a href="/account">Войти в кабинет</a>'));
       return;
     }
-    const rows = z.array(orderView).parse(await r.json());
+    const id = path.split("/")[2];
+    const rows = z
+      .array(orderView)
+      .parse(await r.json())
+      .filter((o) => !id || o.id === id);
+    if (id && !rows.length) res.statusCode = 404;
     res.end(
       layout(
         "Мои покупки",
         rows
           .map(
             (o) =>
-              `<article>${summary(o)}<p>${labels[o.state]}</p>${
+              `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
                 o.issued
                   ? o.parts
                       .filter((p) => p.kind === "course")

@@ -17,7 +17,7 @@ export async function processPurchases() {
   await Promise.allSettled([
     db.issueNext(grantPurchase),
     db.mailNext(async (o) => {
-      const url = new URL("/orders", process.env.COMMERCE_ORIGIN);
+      const url = new URL("/orders/" + o.id, process.env.COMMERCE_ORIGIN);
       await sendTransactionalMail(
         o.email,
         "Покупка доступна",
@@ -28,6 +28,10 @@ export async function processPurchases() {
       const a = await db.nextRecheck();
       if (!a) return;
       const r = await reconcile(a);
+      if (r === "missing") {
+        await db.recordMissing(a.id);
+        return;
+      }
       if (r && r.id === a.id)
         await db.record(a.id, a.connection, r.external, r.amount, r.status);
     })(),

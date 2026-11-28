@@ -12,7 +12,7 @@ export async function activeCourses(account: string) {
 export async function grantPurchase(
   purchase: string,
   account: string,
-  paidAt: Date,
+  paidAt: string,
   parts: import("../../../../../packages/contracts/commerce.js").Part[],
 ) {
   await db.query(

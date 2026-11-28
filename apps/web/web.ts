@@ -50,7 +50,7 @@ const scripts = new Map(
 );
 const handleRequest: RequestListener = (req, res) => {
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|integrations\/payments\/(?:tbank|test))$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|integrations\/payments\/(?:tbank|test))$/.test(
       req.url ?? "",
     )
   ) {

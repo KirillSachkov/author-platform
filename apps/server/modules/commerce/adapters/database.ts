@@ -82,7 +82,7 @@ export async function orders(account: string) {
     >(
       `SELECT o.id,o.title,o.amount,o.currency,o.parts,p.order_id IS NOT NULL AS paid,coalesce(p.issued,false) AS issued,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
- CASE WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
+ CASE WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND status IN ('authorized','unknown')) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
  FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 ORDER BY o.created_at DESC`,
       [account],
     )
@@ -119,7 +119,9 @@ export async function startAttempt(
       attempts.some((a) => a.status === "unknown" || a.status === "authorized")
     )
       return null;
-    const previous = attempts.find((a) => a.connection === connection);
+    const previous = attempts.find(
+      (a) => a.connection === connection && a.payment_url,
+    );
     if (previous)
       return { attempt: { ...previous, amount: o.amount }, fresh: false };
     const a = (
@@ -179,14 +181,14 @@ export async function issueNext(
   grant: (
     id: string,
     account: string,
-    paid: Date,
+    paid: string,
     parts: Part[],
   ) => Promise<void>,
 ) {
   return transaction(async (c) => {
     const o = (
-      await c.query<Order & { paid_at: Date }>(
-        `SELECT o.*,p.paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+      await c.query<Order & { paid_at: string }>(
+        `SELECT o.*,p.paid_at::text AS paid_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE NOT p.issued ORDER BY p.paid_at LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
       )
     ).rows[0];
     if (o) {
@@ -227,4 +229,11 @@ export async function paymentFacts() {
       "SELECT a.order_id,m.connection,m.external_id,m.amount,m.confirmed_at FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id ORDER BY m.confirmed_at DESC LIMIT 200",
     )
   ).rows as unknown[];
+}
+
+export async function recordMissing(id: string) {
+  await db.query(
+    "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND status='unknown' AND external_id IS NULL AND created_at<now()-interval '2 minutes'",
+    [id],
+  );
 }

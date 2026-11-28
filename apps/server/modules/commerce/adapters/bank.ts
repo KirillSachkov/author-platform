@@ -13,7 +13,9 @@ const bankNotice = z.object({
   Amount: z.int().positive(),
   Status: z.string(),
   TerminalKey: z.string(),
-  Success: z.boolean(),
+  Success: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .transform((v) => v === true || v === "true"),
   Currency: z
     .union([z.literal("RUB"), z.literal("643"), z.literal(643)])
     .optional(),
@@ -85,7 +87,7 @@ function secondary(value: unknown) {
   const b = testState.parse(value);
   return { id: b.id, external: b.reference, amount: b.amount, status: b.state };
 }
-export function enabledMethods(): Method[] {
+function configuredMethods(): Method[] {
   return [
     ...(process.env.TBANK_TERMINAL && process.env.TBANK_PASSWORD
       ? ["tbank" as const]
@@ -95,8 +97,12 @@ export function enabledMethods(): Method[] {
       : []),
   ];
 }
-export function notice(connection: Method, raw: string, headers: Headers) {
-  if (!enabledMethods().includes(connection)) return;
+export function enabledMethods() {
+  const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
+  return configuredMethods().filter((m) => !disabled.includes(m));
+}
+function parseNotice(connection: Method, raw: string, headers: Headers) {
+  if (!configuredMethods().includes(connection)) return;
   if (connection === "test") {
     if (
       !equal(
@@ -112,6 +118,13 @@ export function notice(connection: Method, raw: string, headers: Headers) {
   const fields = z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
   if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!))) return;
   return result(fields);
+}
+export function notice(connection: Method, raw: string, headers: Headers) {
+  try {
+    return parseNotice(connection, raw, headers);
+  } catch {
+    return undefined;
+  }
 }
 async function post(
   endpoint: string,
@@ -142,15 +155,13 @@ function testBank(action: string, body: unknown) {
 }
 export async function initialize(a: Attempt) {
   if (a.connection === "test") {
-    const r = z
-      .object({ reference: external, url: paymentUrl })
-      .parse(
-        await testBank("create", {
-          id: a.id,
-          amount: a.amount,
-          currency: "RUB",
-        }),
-      );
+    const r = z.object({ reference: external, url: paymentUrl }).parse(
+      await testBank("create", {
+        id: a.id,
+        amount: a.amount,
+        currency: "RUB",
+      }),
+    );
     return { external: r.reference, url: r.url };
   }
   const origin = process.env.COMMERCE_ORIGIN;
@@ -171,8 +182,8 @@ export async function initialize(a: Attempt) {
         DATA: { OperationInitiatorType: "0" },
         ...(origin
           ? {
-              SuccessURL: new URL("/orders", origin).href,
-              FailURL: new URL("/orders", origin).href,
+              SuccessURL: new URL("/orders/" + a.order_id, origin).href,
+              FailURL: new URL("/orders/" + a.order_id, origin).href,
               NotificationURL: new URL("/integrations/payments/tbank", origin)
                 .href,
             }
@@ -182,18 +193,31 @@ export async function initialize(a: Attempt) {
   return { external: r.PaymentId, url: r.PaymentURL };
 }
 export async function reconcile(a: Attempt) {
-  if (!enabledMethods().includes(a.connection)) return;
+  if (!configuredMethods().includes(a.connection)) return;
   if (a.connection === "test")
     return secondary(await testBank("lookup", { id: a.id }));
   let id = a.external_id;
   if (!id) {
+    const reply = await bank("CheckOrder", { OrderId: a.id });
+    if (
+      z
+        .object({
+          Success: z.union([z.literal(false), z.literal("false")]),
+          ErrorCode: z.union([z.literal(335), z.literal("335")]),
+        })
+        .safeParse(reply).success
+    )
+      return "missing";
     const found = z
       .object({
         Success: z.literal(true),
+        TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
         OrderId: z.literal(a.id),
-        Payments: z.array(z.object({ PaymentId: external })).length(1),
+        Payments: z.array(z.object({ PaymentId: external })).max(100),
       })
-      .parse(await bank("CheckOrder", { OrderId: a.id }));
+      .parse(reply);
+    if (found.Payments.length === 0) return "missing";
+    if (found.Payments.length !== 1) return;
     id = found.Payments[0]!.PaymentId;
   }
   const state = result(await bank("GetState", { PaymentId: id }));
