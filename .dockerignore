@@ -1,0 +1,5 @@
+*
+!package*.json
+!apps/**
+!packages/**
+!tsconfig.json

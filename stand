@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Manage the full local platform across worktrees (POSIX)."""
+import argparse
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parent
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform"
+LEASE = STATE / "full.json"
+SERVICES = {"api", "postgres", "telegram", "web", "worker"}
+
+def output(*command, cwd=ROOT, env=None):
+    return subprocess.check_output(command, cwd=cwd, env=env, text=True).strip()
+
+def save(path, value):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value))
+    temporary.replace(path)
+
+def compose(state, *arguments, capture=False):
+    env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
+               COMPOSE_PROJECT_NAME=state["project"])
+    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml", *arguments]
+    directory = Path(state["snapshot"])
+    if capture:
+        return output(*command, cwd=directory, env=env)
+    subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True)
+
+def describe(state):
+    status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
+    status.update(owned=state["worktree"] == str(ROOT), url=None, health="unavailable", services={})
+    if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
+        status["health"] = "different-daemon"
+        return status
+    if not (Path(state["snapshot"]) / "compose.yaml").is_file():
+        return status
+    raw = compose(state, "ps", "--all", "--format", "json", capture=True)
+    items = json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines()]
+    services = {item["Service"]: item.get("Health") or item["State"] for item in items}
+    status["services"] = {s: services.get(s, "absent") for s in sorted(SERVICES)}
+    migration = next((i for i in items if i["Service"] == "migrate"), {})
+    if not (migration.get("State") == "exited" and migration.get("ExitCode") == 0 and
+            all(value == "healthy" for value in status["services"].values())):
+        return status
+    port = compose(state, "port", "web", "8080", capture=True)
+    status["url"] = "http://" + port
+    try:
+        with urlopen(status["url"] + "/api/v1/stand", timeout=4) as response:
+            if json.load(response)["revision"] == state["revision"]:
+                status["health"] = "ready"
+    except (OSError, ValueError, KeyError):
+        pass
+    return status
+
+def snapshot(revision, directory):
+    if directory.exists():
+        return
+    scratch = directory.with_suffix(".tmp")
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    scratch.mkdir(parents=True)
+    with subprocess.Popen(["git", "archive", revision], cwd=ROOT, stdout=subprocess.PIPE) as archive:
+        subprocess.run(["tar", "-x", "-C", scratch], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise SystemExit("Не удалось извлечь ревизию")
+    scratch.rename(directory)
+
+def run(action):
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    revision = output("git", "rev-parse", "HEAD")
+    with (STATE / "controller.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pending = json.loads(LEASE.read_text()) if LEASE.exists() else {}
+            raise SystemExit("Слот занят операцией стенда " + pending.get("owner", ""))
+        state = json.loads(LEASE.read_text()) if LEASE.exists() else None
+        if action == "status":
+            return describe(state) if state else {"health":"stopped","owned":False}
+        if state and state["worktree"] != str(ROOT):
+            raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
+        daemon = output("docker", "info", "--format", "{{.ID}}")
+        if state and state["daemon"] != daemon:
+            raise SystemExit("Сменился Docker daemon, проверь контекст")
+        if action in ("stop", "clean"):
+            if state:
+                compose(state, "down", *(["--volumes"] if action == "clean" else []))
+                if action == "clean":
+                    shutil.rmtree(STATE / state["project"])
+                    LEASE.unlink()
+                else:
+                    # Keep the worktree's durable volume and release the full slot.
+                    save(STATE / (state["project"] + ".json"), state)
+                    LEASE.unlink()
+            return {"health":"stopped"}
+        if output("git", "status", "--porcelain", "--untracked-files=normal"):
+            raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
+        if state and state["revision"] == revision:
+            status = describe(state)
+            if status["health"] == "ready":
+                return status
+        if not state:
+            saved = next((p for p in STATE.glob("ap-*.json")
+                          if json.loads(p.read_text())["worktree"] == str(ROOT)), None)
+            if saved:
+                state = json.loads(saved.read_text())
+                if state["daemon"] != daemon:
+                    raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
+            else:
+                state = dict(owner=output("git", "branch", "--show-current") or revision[:12],
+                             worktree=str(ROOT), project="ap-" + secrets.token_hex(8),
+                             password=secrets.token_urlsafe(32), daemon=daemon)
+        directory = STATE / state["project"] / revision
+        snapshot(revision, directory)
+        state.update(revision=revision, snapshot=str(directory),
+                     since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        save(LEASE, state)
+        (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
+        compose(state, "build", "api", "telegram")
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120")
+        status = describe(state)
+        if status["health"] != "ready":
+            raise SystemExit("Стенд не готов")
+        return status
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["up", "status", "stop", "clean"])
+    os.umask(0o077)
+    try:
+        print(json.dumps(run(parser.parse_args().action), ensure_ascii=False))
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
