@@ -2,7 +2,11 @@
 
 Working title for a public monorepo for configurable creator products. The first release will connect a video, an author’s Telegram bot, a purchase and access to a published lesson.
 
-Start with the [product brief](docs/product/brief.md). Product naming, sign-in, authorization and delivery milestones are design topics for the first project session.
+Start with the [product brief](docs/product/brief.md). The [release specification](https://github.com/KirillSachkov/author-platform/issues/17) indexes the five implementation specifications.
+
+## Локальная проверка
+
+Для владельца доступны [сценарии проверки функций](docs/design/feature-checks.md) и [порядок работы с локальным стендом](docs/design/local-stand.md).
 
 ## Agent Kit
 

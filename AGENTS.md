@@ -1,9 +1,24 @@
 # Author Platform
 
-Session mode: main (initial design). The first assignment is a design discussion with the owner.
+Configurable creator products in a public monorepo. Read the [product brief](docs/product/brief.md) before shaping the design.
 
-Read [the product brief](docs/product/brief.md) before shaping the design. Use the project-local Agent Kit skills from the manifest. For the initial discovery use Wayfinder and grill-with-docs. Record agreed terminology in GLOSSARY.md, durable architecture decisions in docs/adr/, and the decision map in this repository’s GitHub Issues. Keep open questions distinct from accepted decisions.
+## Language
 
-Use setup-project with the owner to settle the implementation workflow, test strategy, review and delivery rules before implementation. The README describes the pinned harness check.
+Write to people in Russian: replies, issues, specs, PRs and reports. Write agent instructions and skills in English.
 
-Public examples and tests use synthetic people, purchases, lessons and media. Keep private product content, account records and credentials in their designated private stores.
+## Agent skills
+
+Use the project-local Agent Kit skills from the manifest. For design discovery use Wayfinder and grill-with-docs.
+- GitHub Issues and decision maps: docs/agents/issue-tracker.md.
+- Implementation ticket labels: docs/agents/triage-labels.md.
+- Domain language and decisions: docs/agents/domain.md.
+- Delivery and verification: docs/agents/project-settings.md.
+- Implementation takes place in a task worktree. This initial design session uses the main checkout.
+- Choose test seams from docs/agents/testing.md. Agree a new seam when a change lacks coverage.
+- Review against CODING_STANDARDS.md.
+- Before starting, refreshing or stopping a stand, follow docs/design/local-stand.md. Update the owner verification entry for each delivered feature.
+
+## Project rules
+
+Keep open questions distinct from accepted decisions. Implementation requires a subsequent assignment.
+Use synthetic people, purchases, lessons and media in public examples, tests and evidence. Keep private content, account records and credentials in their designated stores. The README documents the pinned harness check.
