@@ -23,11 +23,34 @@ export const communityResult = z.object({
     "unavailable",
     "requested",
   ]),
-  removed: z.literal(true).optional(),
   cancelled: z.literal(true).optional(),
+  removed: z.literal(true).optional(),
+
   invite: inviteUrl.optional(),
 });
+const memberStatus = z.object({
+  status: z.enum([
+    "creator",
+    "administrator",
+    "member",
+    "restricted",
+    "left",
+    "kicked",
+  ]),
+  is_member: z.boolean().optional(),
+  user: z.object({ id: z.number().int().positive() }),
+});
+export const membershipUpdate = z.object({
+  chat: z.object({ id: z.number().int().negative() }),
+  date: z.number().int().nonnegative(),
+  old_chat_member: memberStatus,
+  new_chat_member: memberStatus,
+  invite_link: z.object({ invite_link: z.string().max(1024) }).optional(),
+  via_join_request: z.boolean().optional(),
+  via_chat_folder_invite_link: z.boolean().optional(),
+});
 export const joinRequest = z.object({
+  date: z.number().int().nonnegative().optional(),
   chat: z.object({ id: z.number().int().negative() }),
   from: z.object({ id: z.number().int().positive(), is_bot: z.literal(false) }),
   invite_link: z.object({ invite_link: z.string() }).optional(),

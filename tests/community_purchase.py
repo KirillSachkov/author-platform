@@ -45,5 +45,14 @@ def purchase(targets, *, standalone=False):
 def submit_join(url,person,update,chat):
     event=dict(event=dict(chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
     event["event"]["from"]=event["event"].pop("from_")
+    return submit_event(event)
+
+def submit_membership(chat,person,update,url=None):
+    membership=dict(chat={"id":int(chat)},date=int(time.time()),old_chat_member={"status":"left","user":{"id":person}},
+                    new_chat_member={"status":"member","user":{"id":person}})
+    if url is not None:membership["invite_link"]={"invite_link":url}
+    return submit_event(dict(membership=membership, updateId=update))
+
+def submit_event(event):
     script="""const r=await fetch(new URL('/internal/community/join',process.env.API_URL),{method:'POST',headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},body:process.argv[1]});if(!r.ok)throw new Error('request rejected');console.log(await r.text());"""
     return json.loads(output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(event)))["handled"]

@@ -8,6 +8,7 @@ export async function observeMembership<T extends { state: string }>(
   target: string,
   bot: string,
   person: string,
+  chat: string,
   observe: (query: TransactionQuery) => Promise<T>,
 ) {
   const client = await db.connect();
@@ -18,6 +19,10 @@ export async function observeMembership<T extends { state: string }>(
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1,3902))",
       [JSON.stringify([bot, person, target])],
+    );
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,3903))",
+      [JSON.stringify([bot, person, chat])],
     );
     const result = await observe((statement, parameters) =>
       client.query(statement, parameters),
@@ -33,7 +38,7 @@ export async function observeMembership<T extends { state: string }>(
     }
     if (result.state === "member") {
       await client.query(
-        `UPDATE community_join_requests r SET finished=true,settle_after=NULL,approved=(r.approved OR r.managed_by=$3) IS TRUE FROM community_invitations i
+        `UPDATE community_join_requests r SET finished=true,settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
            AND ((i.account_id=$3 AND i.target=$4 AND NOT r.finished AND (r.managed_by IS NOT NULL OR r.approved)) OR (r.managed_by=$3 AND r.managed_target=$4 AND NOT r.released AND r.settle_after IS NOT NULL))`,
         [bot, person, account, target],
@@ -43,7 +48,7 @@ export async function observeMembership<T extends { state: string }>(
       await client.query(
         `UPDATE community_join_requests r SET released=true FROM community_invitations i
         WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND r.managed_by=$3 AND r.managed_target=$4
-          AND r.finished AND NOT r.released AND r.settle_after IS NULL`,
+          AND r.approved AND r.finished AND NOT r.released AND r.settle_after IS NULL`,
         [bot, person, account, target],
       );
     }
@@ -70,22 +75,123 @@ export async function saveInvitation(
     [digest(url), bot, chat, person, account, target, expires],
   );
 }
-export async function queueRequest(
+// Telegram sends updates in order. A replay must not revive an earlier invitation.
+export async function ingestAdmission(
   bot: string,
-  update: number,
   chat: string,
   person: string,
-  url: string,
+  update: number,
+  date: number,
+  apply: (query: TransactionQuery) => Promise<boolean>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const accepted = await client.query(
+      `INSERT INTO community_source_cursor VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(bot,chat,person) DO UPDATE SET occurred_at=excluded.occurred_at,update_id=excluded.update_id
+    WHERE (community_source_cursor.occurred_at,community_source_cursor.update_id)<(excluded.occurred_at,excluded.update_id)`,
+      [bot, chat, person, date, update],
+    );
+    const handled =
+      !!accepted.rowCount &&
+      (await apply((stmt, args) => client.query(stmt, args)));
+    await client.query("COMMIT");
+    return handled;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+export async function acceptRequest(
+  query: TransactionQuery,
+  bot: string,
+  chat: string,
+  person: string,
+  update: number,
+  url: string | undefined,
+  eligible: (account: string, target: string) => Promise<boolean>,
+) {
+  await query("SELECT pg_advisory_xact_lock(hashtextextended($1,3903))", [
+    JSON.stringify([bot, person, chat]),
+  ]);
+  const key = url ? digest(url) : null;
+  // A newer application for this recipient replaces its predecessor. A worker must not moderate the replacement using old authority.
+  await query(
+    `UPDATE community_join_requests r SET finished=true,released=true FROM community_invitations i
+ WHERE i.digest=r.digest AND r.bot=$1 AND i.chat=$2 AND r.person=$3 AND NOT r.released`,
+    [bot, chat, person],
+  );
+  const {
+    rows: [invite],
+  } = await query<{ account_id: string; target: string; valid: boolean }>(
+    "SELECT account_id,target,person=$3 AND expires>now() AS valid FROM community_invitations WHERE bot=$1 AND chat=$2 AND digest=$4",
+    [bot, chat, person, key],
+  );
+  if (!invite) return false;
+  const managed =
+    invite.valid && (await eligible(invite.account_id, invite.target));
+  const inserted = await query(
+    `INSERT INTO community_join_requests(bot,update_id,digest,person,managed_by,managed_target)
+ VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING update_id`,
+    [
+      bot,
+      update,
+      key,
+      person,
+      managed ? invite.account_id : null,
+      managed ? invite.target : null,
+    ],
+  );
+  return inserted.rows.length === 1;
+}
+export async function applyMembershipSource(
+  query: TransactionQuery,
+  bot: string,
+  chat: string,
+  person: string,
+  member: boolean,
+  url: string | undefined,
+  independent: boolean,
+) {
+  await query("SELECT pg_advisory_xact_lock(hashtextextended($1,3903))", [
+    JSON.stringify([bot, person, chat]),
+  ]);
+  if (member && !url && !independent) return false;
+  const key = url ? digest(url) : null;
+  const { rows } = await query<{
+    managed_by: string;
+    managed_target: string;
+    confirmed: boolean;
+  }>(
+    `WITH facts AS (UPDATE community_join_requests r SET
+    approved=($4 AND r.digest IS NOT DISTINCT FROM $5),released=NOT ($4 AND r.digest IS NOT DISTINCT FROM $5),settle_after=NULL,finished=true
+    FROM community_invitations i WHERE i.digest=r.digest AND r.bot=$1 AND i.chat=$2 AND r.person=$3 AND r.managed_by IS NOT NULL AND NOT r.released
+    RETURNING r.managed_by,r.managed_target,r.approved AS confirmed) SELECT managed_by,managed_target,bool_or(confirmed) AS confirmed FROM facts GROUP BY managed_by,managed_target`,
+    [bot, chat, person, member, key],
+  );
+  for (const row of rows)
+    await query(
+      `INSERT INTO community_membership_observations(account_id,target,contact,member) VALUES($1,$2,activity.contact_ref($3,$4),$5)
+   ON CONFLICT(account_id,target,contact) DO UPDATE SET member=excluded.member WHERE community_membership_observations.member<>excluded.member`,
+      [row.managed_by, row.managed_target, bot, person, row.confirmed],
+    );
+  return true;
+}
+export async function requestOpen(
+  query: TransactionQuery,
+  bot: string,
+  update: string,
 ) {
   return (
     (
-      await db.query(
-        `INSERT INTO community_join_requests(bot, update_id,digest,person)
-    SELECT bot,$2,digest,$4 FROM community_invitations WHERE bot=$1 AND chat=$3 AND digest=$5
-    ON CONFLICT DO NOTHING`,
-        [bot, update, chat, person, digest(url)],
+      await query(
+        "SELECT 1 FROM community_join_requests WHERE bot=$1 AND update_id=$2 AND NOT finished AND NOT released",
+        [bot, update],
       )
-    ).rowCount === 1
+    ).rows.length === 1
   );
 }
 export async function nextRequest(bot: string) {
@@ -98,6 +204,7 @@ export async function nextRequest(bot: string) {
     active: boolean;
     approved: boolean;
     unsettled: boolean;
+    managed: boolean;
     target: string;
     expires: number;
   }>(
@@ -107,7 +214,7 @@ export async function nextRequest(bot: string) {
       WHERE (bot,update_id)=(SELECT bot,update_id FROM community_join_requests WHERE bot=$1 AND NOT finished AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *
     )
-    SELECT r.update_id,r.person,r.approved,r.settle_after IS NOT NULL AS unsettled,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
+    SELECT r.update_id,r.person,r.approved,r.managed_by IS NOT NULL AS managed,r.settle_after IS NOT NULL AS unsettled,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
     FROM claimed r JOIN community_invitations i USING(digest)`,
     [bot],
   );
@@ -157,9 +264,9 @@ export async function managedAdmissions(
       target: string;
       chat: string;
       unsettled: boolean;
-      can_cancel: boolean;
+      confirmed: boolean;
     }>(
-      `SELECT r.managed_target AS target,i.chat,bool_or(r.settle_after IS NOT NULL) AS unsettled,coalesce(max(r.settle_after)<=clock_timestamp(),false) AS can_cancel FROM community_join_requests r JOIN community_invitations i USING(digest)
+      `SELECT r.managed_target AS target,i.chat,bool_or(r.settle_after IS NOT NULL) AS unsettled,bool_or(r.approved) AS confirmed FROM community_join_requests r JOIN community_invitations i USING(digest)
       WHERE r.managed_by=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND NOT r.released
       GROUP BY i.chat,r.managed_target ORDER BY i.chat,target`,
       [account, bot, person],

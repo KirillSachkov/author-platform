@@ -12,7 +12,7 @@ from identity_fixture import (account, begin, cookie, decide, expect, output,
                               prefix, revision, sql, start, status, user, web)
 from support_bank_fixture import purchase, setup, wait
 from identity_fixture import bot, updates
-from community_purchase import submit_join
+from community_purchase import submit_join, submit_membership
 
 
 def address():
@@ -188,6 +188,7 @@ try:
         invitation=expect(200,path+"/"+target,{},session)[1]["url"]
         assert submit_join(invitation,user,next(updates),chat_id)
         wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
+        assert submit_membership(chat_id,user,next(updates),invitation)
     if community_profile:
         save_state({**read_state(),"loseApprovalReply":chat,"deferredApproval":channel})
         for target,chat_id in zip(targets,(channel,chat),strict=True):
@@ -225,6 +226,10 @@ try:
         assert sql("SELECT completed_at IS NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t"
         save_state({**read_state(),"applyDeferred":True})
         wait(lambda:read_state()["members"].get(channel+":"+str(user))=="member")
+        assert not submit_membership(channel,user,next(updates))
+        assert sql("SELECT completed_at IS NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t"
+        assert submit_membership(channel,user,next(updates),url)
+        assert ["declineChatJoinRequest",channel,str(user)] not in read_state()["events"]
         sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
         wait(lambda: sql("SELECT completed_at IS NOT NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
         assert read_state()["members"][channel+":"+str(user)]=="left"
@@ -238,24 +243,6 @@ try:
         link,token=begin("link",recovered)
         start(user,token); decide(user,link)
         expect(200,prefix+"complete",link,recovered)
-        # An administrator accepts this exact paid personal invitation before the worker handles it.
-        target=targets[1]
-        url=expect(200,"community/target-"+target+"/"+target,{},recovered)[1]["url"]
-        worker=status["project"]+"-worker-1"
-        output("docker","stop",worker)
-        try:
-            assert submit_join(url,user,next(updates),chat)
-            state=read_state();state["members"][chat+":"+str(user)]="member";save_state(state)
-        finally:output("docker","start",worker)
-        wait(lambda:sql("SELECT count(*) FROM community_join_requests WHERE managed_by=:'a' AND managed_target=:'t' AND finished AND NOT released",a=original["accountId"],t=target)=="1")
-        after="0"; observed=[]
-        while True:
-            page=expect(200,"events?limit=100&after="+after,session=author)[1]
-            observed.extend(e["id"] for e in page["events"] if e["type"]=="community.joined"
-                       and e["objects"].get("account")==original["accountId"] and e["objects"].get("community")==targets[1])
-            if not page["events"]:break
-            after=page["nextCursor"]
-        assert len(set(observed))==2
     assert expect(200, lesson, session=recovered)[1]["completed"]
     paid_orders = expect(200, "commerce/orders", session=recovered)[1]
     assert any(row["id"] == order and row["paid"] and row["issued"] for row in paid_orders)
@@ -263,7 +250,7 @@ try:
     assert identity(other) == other_account
     if community_profile:
         # Pause the worker while the retained membership changes cabinets.
-        successor = purchase(author,other,course_id,37008,communities=[targets[1]])
+        successor = purchase(author,other,course_id,37008,communities=targets)
         worker=status["project"]+"-worker-1"
         def recover_to(sale,email):
             req={**command(email),"id":sale}
@@ -271,10 +258,24 @@ try:
             confirm(200,verification(email,challenge))
         output("docker","stop",worker)
         try:
+            target=targets[1]
+            url=expect(200,"community/target-"+target+"/"+target,{},recovered)[1]["url"]
+            assert submit_join(url,user,next(updates),chat)
+            state=read_state();state["members"][chat+":"+str(user)]="member";save_state(state)
+            # Recovery completes before any worker sees the administrator's approval.
             recover_to(order,address())
+            assert submit_membership(chat,user,next(updates),url)
+            assert sql("SELECT count(*) FROM activity.event WHERE kind='community.joined' AND objects->>'account'=:'a' AND objects->>'community'=:'t'",a=original["accountId"],t=target)=="2"
             proof,token=begin("link",other)
             start(user,token); decide(user,proof)
             expect(200,prefix+"complete",proof,other)
+            target=targets[0]
+            another=expect(200,"community/target-"+target+"/"+target,{},other)[1]["url"]
+            assert submit_join(another,user,next(updates),channel)
+            foreign="https://t.me/+independent"
+            assert not submit_join(foreign,user,next(updates),channel)
+            state=read_state();state["members"][channel+":"+str(user)]="member";save_state(state)
+            assert submit_membership(channel,user,next(updates),foreign)
         finally:
             output("docker","start",worker)
         wait(lambda:sql("SELECT count(*) FROM identity.membership_reconciliation WHERE account_id=:'a' AND completed_at IS NULL",a=original["accountId"])=="0")
@@ -282,6 +283,7 @@ try:
         recover_to(successor["order"],address())
         wait(lambda:read_state()["members"][chat+":"+str(user)]=="left")
         assert read_state()["members"][independent+":"+str(user)]=="member"
+        assert read_state()["members"][channel+":"+str(user)]=="member"
     if community_profile:
         wait(lambda:json.loads(output("./stand","status"))["health"]=="ready")
     print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit",

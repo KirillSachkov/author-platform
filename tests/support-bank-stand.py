@@ -107,6 +107,12 @@ def verify():
     assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="unavailable",id="resolved",url=pending_url))==(200,"OK")
     assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=pending_url))==(200,"OK")
     assert any(r["documentId"]=="resolved" and r["status"]=="issued" for r in detail(first["order"])["receipts"])
+    shared_url="https://fiscal.example.test/document/shared-"+document_id
+    for shared_id in ("shared-a","shared-b"):
+        assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="unavailable",id=shared_id,url=shared_url))==(200,"OK")
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=shared_url))==(200,"OK")
+    rows=[r for r in detail(first["order"])["receipts"] if r["url"]==shared_url]
+    assert {r["documentId"]:r["status"] for r in rows}=={None:"issued","shared-a":"unavailable","shared-b":"unavailable"}
     independent = purchase(author, buyer, course_id, 37002)
     assert refund(first)["status"] == "confirmed"
     assert refund(first)["status"] == "confirmed"

@@ -7,6 +7,7 @@ import {
   communityResult,
   communitySettings,
   joinRequest,
+  membershipUpdate,
 } from "../../../../packages/contracts/community.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { communityRights, purchasedCommunities } from "../access/index.js";
@@ -24,7 +25,10 @@ import {
   managedAdmissions,
   releaseAdmission,
   saveInvitation,
-  queueRequest,
+  acceptRequest,
+  ingestAdmission,
+  applyMembershipSource,
+  requestOpen,
   nextRequest,
   finishRequest,
   pending,
@@ -61,28 +65,74 @@ function checkMembership(
   target: string,
   command: z.infer<typeof communityCommand>,
 ) {
-  return observeMembership(account, target, bot(), command.person, () =>
-    telegram(command),
+  return observeMembership(
+    account,
+    target,
+    bot(),
+    command.person,
+    command.chat,
+    () => telegram(command),
   );
 }
 async function receive(request: Request) {
   const secret = process.env.TELEGRAM_INTERNAL_SECRET;
   if (!secret || request.headers.get("authorization") !== "Bearer " + secret)
     return fail(403);
-  const { updateId, event } = z
-    .object({ updateId: z.number().int().nonnegative(), event: joinRequest })
+  const body = z
+    .union([
+      z.object({ updateId: z.int().nonnegative(), event: joinRequest }),
+      z.object({
+        updateId: z.int().nonnegative(),
+        membership: membershipUpdate,
+      }),
+    ])
     .parse(await readJson(request));
-  const url = event.invite_link?.invite_link;
-  const handled =
-    url &&
-    (await queueRequest(
-      bot(),
-      updateId,
-      String(event.chat.id),
-      String(event.from.id),
-      url,
-    ));
-  return Response.json({ handled: !!handled });
+  const event = "event" in body ? body.event : body.membership;
+  const chat = String(event.chat.id);
+  const targets = settings().targets.filter((t) => t.chat === chat);
+  if (!targets.length) return Response.json({ handled: false });
+  const botId = bot();
+  const person = String(
+    "from" in event ? event.from.id : event.new_chat_member.user.id,
+  );
+  const handled = await ingestAdmission(
+    botId,
+    chat,
+    person,
+    body.updateId,
+    event.date ?? Math.floor(Date.now() / 1000),
+    async (query) => {
+      if ("from" in event)
+        return acceptRequest(
+          query,
+          botId,
+          chat,
+          person,
+          body.updateId,
+          event.invite_link?.invite_link,
+          async (account, target) =>
+            targets.some((t) => t.id === target) &&
+            (await confirmedTelegramAccount(query, botId, person)) ===
+              account &&
+            (await lockedCommunityExpiry(query, account, target)) !== undefined,
+        );
+      const member = (m: typeof event.new_chat_member) =>
+        ["creator", "administrator", "member"].includes(m.status) ||
+        (m.status === "restricted" && !!m.is_member);
+      if (member(event.old_chat_member) === member(event.new_chat_member))
+        return false;
+      return applyMembershipSource(
+        query,
+        botId,
+        chat,
+        person,
+        member(event.new_chat_member),
+        event.invite_link?.invite_link,
+        !!event.via_join_request || !!event.via_chat_folder_invite_link,
+      );
+    },
+  );
+  return Response.json({ handled });
 }
 
 export async function processCommunityRequest() {
@@ -110,7 +160,10 @@ export async function processCommunityRequest() {
     request.target,
     bot(),
     request.person,
+    request.chat,
     async (query) => {
+      if (!(await requestOpen(query, bot(), request.update_id)))
+        return { state: "superseded" };
       const recipient = { chat: request.chat, person: request.person };
       if (
         request.person === request.recipient &&
@@ -124,6 +177,8 @@ export async function processCommunityRequest() {
           bot(),
           request.person,
         );
+        if (request.managed && linked !== request.account_id)
+          return { state: "unresolved" };
         const expiry =
           linked === request.account_id
             ? await lockedCommunityExpiry(query, linked, request.target)
@@ -134,15 +189,14 @@ export async function processCommunityRequest() {
           Date.now() / 1000 + 5,
         );
         if (expires > Date.now() / 1000) {
-          if (observed.state !== "outside" && observed.state !== "member")
-            return observed;
+          if (observed.state !== "outside") return observed;
           await dispatchApproval(
             bot(),
             request.update_id,
             linked!,
             request.target,
           );
-          if (observed.state === "member") return observed;
+
           const result = await telegram({
             action: "approve",
             ...recipient,
@@ -155,7 +209,10 @@ export async function processCommunityRequest() {
           return result;
         }
       }
+      if (request.unsettled) return { state: "unresolved" };
       const decline = await telegram({ action: "decline", ...recipient });
+      if (decline.cancelled)
+        await clearDispatch(query, bot(), request.update_id);
       // Declining a request does not observe the person's membership.
       return {
         state: decline.state === "outside" ? "declined" : decline.state,
@@ -278,6 +335,7 @@ export function processLostMemberships() {
           target,
           botId,
           person,
+          chat,
           async (query) => {
             const currentAdmissions = await managedAdmissions(
               account,
@@ -310,18 +368,15 @@ export function processLostMemberships() {
                 }
               }
             }
+            if (!basis.confirmed) {
+              // A status read alone cannot identify which invitation admitted the person.
+              await telegram({ action: "observe", chat, person });
+              return { state: "unresolved" };
+            }
             const result = await telegram({ action: "remove", chat, person });
             if (result.state === "outside" || result.state === "restricted") {
-              if (basis.unsettled && !result.removed) {
-                // A timed-out approval can still take effect. Only an observed removal
-                // or a confirmed cancellation closes a dispatch with unknown outcome.
-                if (
-                  !basis.can_cancel ||
-                  !(await telegram({ action: "decline", chat, person }))
-                    .cancelled
-                )
-                  return { state: "unavailable" };
-              }
+              if (basis.unsettled && !result.removed)
+                return { state: "unresolved" };
               await releaseAdmission(query, account, target, botId, person);
             }
             return result;

@@ -17,6 +17,7 @@ import {
   approvalTimeoutMs,
   communitySettings,
   joinRequest,
+  membershipUpdate,
 } from "../../packages/contracts/community.js";
 const config = z.object({
   communities: communitySettings.optional(),
@@ -128,13 +129,31 @@ async function run(file: string) {
           JSON.stringify({
             offset,
             timeout: 20,
-            allowed_updates: ["message", "callback_query", "chat_join_request"],
+            allowed_updates: [
+              "message",
+              "callback_query",
+              "chat_join_request",
+              "chat_member",
+            ],
           }),
         ),
       );
       for (const update of updates) {
         const join = joinRequest.safeParse(update.chat_join_request);
-        if (join.success && chats.has(String(join.data.chat.id))) {
+        const membership = membershipUpdate.safeParse(update.chat_member);
+        const communityEvent = join.success
+          ? { event: join.data }
+          : membership.success
+            ? { membership: membership.data }
+            : undefined;
+        if (
+          communityEvent &&
+          chats.has(
+            String(
+              (communityEvent.event ?? communityEvent.membership)!.chat.id,
+            ),
+          )
+        ) {
           const response = await fetch(
             new URL("/internal/community/join", process.env.API_URL),
             {
@@ -145,7 +164,7 @@ async function run(file: string) {
               },
               body: JSON.stringify({
                 updateId: update.update_id,
-                event: join.data,
+                ...communityEvent,
               }),
               signal: AbortSignal.timeout(20000),
             },

@@ -396,7 +396,7 @@ export async function recordReceipt(
         );
         await client.query(
           `INSERT INTO commerce_receipt_links(connection,external_id,kind,receipt_url,status)
-        SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS(SELECT FROM commerce_receipt_documents
+        SELECT $1,$2,$3,$4,$5 WHERE 1<>(SELECT count(*) FROM commerce_receipt_documents
           WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4))
         ON CONFLICT(connection,external_id,kind,receipt_url) DO UPDATE SET status=CASE WHEN commerce_receipt_links.status='issued' THEN 'issued' ELSE excluded.status END`,
           [...key, receipt.url, receipt.status],
@@ -413,7 +413,7 @@ export async function recordReceipt(
     );
     if (saved.rows[0]?.receipt_url)
       await client.query(
-        "DELETE FROM commerce_receipt_links WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4)",
+        "DELETE FROM commerce_receipt_links WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4) AND 1=(SELECT count(*) FROM commerce_receipt_documents WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4))",
         [...key, saved.rows[0].receipt_url],
       );
     return true;
