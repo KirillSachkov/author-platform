@@ -64,6 +64,11 @@ class StandRecovery(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
+    def test_restore_requires_a_new_project_even_for_its_owner(self):
+        with self.assertRaisesRegex(SystemExit, "новый проект"):
+            self.run_stand("restore", bundle=self.home / "backup")
+        self.assertTrue(self.lease.exists())
+
     def test_saved_release_options_must_be_boolean(self):
         for field in ("release", "transferred"):
             self.lease.write_text(json.dumps(dict(self.state, **{field: "false"})))

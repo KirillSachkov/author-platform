@@ -115,7 +115,7 @@ def private_binding(service):
     return {"path": str(path), "owner": f"{info.st_uid}:{info.st_gid}",
             "version": f"{info.st_ino}-{info.st_mtime_ns}"}
 
-def compose(state, *arguments, capture=False, lock=None, preparing=False):
+def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=None, stdout=None):
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
@@ -129,6 +129,8 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False):
     env["CRM_READER_SHA256"] = state.get("crmReader") or ""
     env["TELEGRAM_ACCOUNT_URL"] = state.get("accountUrl", "")
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
+    if state.get("recovery"):
+        command.extend(["-f", "compose.recovery.yaml"])
     if state.get("release"):
         from tools import release
         arguments_release, environment = release.compose_arguments(state, preparing)
@@ -155,7 +157,7 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False):
     directory = Path(state["snapshot"])
     if capture:
         return output(*command, cwd=directory, env=env)
-    subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True,
+    subprocess.run(command, cwd=directory, env=env, stdin=stdin, stdout=stdout or sys.stderr, check=True,
                    pass_fds=(lock.fileno(),) if lock else ())
 
 def endpoint_service(state):
@@ -298,8 +300,8 @@ def heavy_slot(nested_build):
 
 def run(action, light=False, command=None, bundle=None, bundle_id=None):
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if action in ("heavy", "up", "release", "export"):
-        with heavy_slot(nested_build=action in ("up", "release", "export")) as reservation:
+    if action in ("heavy", "up", "release", "export", "backup", "restore"):
+        with heavy_slot(nested_build=action in ("up", "release", "export", "backup", "restore")) as reservation:
             if action == "heavy":
                 lock, token = reservation
                 # A surviving Compose child can still hold the lifecycle lock after its parent died.
@@ -343,7 +345,7 @@ def validate_record(record, mode, project=None, importing=None):
     error = "Некорректная квитанция проекта, ресурсы сохранены"
     if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in fields):
         raise SystemExit(error)
-    if any(key in record and type(record[key]) is not bool for key in ("release", "transferred")):
+    if any(key in record and type(record[key]) is not bool for key in ("release", "transferred", "recovery")):
         raise SystemExit(error)
     if record.get("transferred") and not record.get("release"):
         raise SystemExit(error)
@@ -478,6 +480,20 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         return {"health":"stopped"}
     if output("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
+    if action in ("backup", "reconcile"):
+        from tools import backup
+        if not active or state["revision"] != revision or describe(state)["health"] != "ready":
+            raise SystemExit("Нужен собственный готовый стенд текущей ревизии")
+        if action == "reconcile":
+            return backup.reconcile(state, compose)
+        return backup.create(bundle, state, compose, lock)
+    restoring = action == "restore"
+    if restoring:
+        if state:
+            raise SystemExit("Для восстановления нужен новый проект с пустыми томами")
+        from tools import backup
+        if backup.inspect(bundle)["revision"] != revision:
+            raise SystemExit("Для восстановления нужна ревизия копии")
     if action == "export":
         from tools.release_bundle import export_bundle
         if not active or not state.get("release") or state["revision"] != revision:
@@ -487,7 +503,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             raise SystemExit("Проверка готовности выпуска не прошла")
         return export_bundle(bundle, current["manifest"], ROOT, lock)
     imported = None
-    if bundle:
+    if bundle and not restoring:
         from tools.release_bundle import inspect_bundle
         imported = inspect_bundle(bundle, bundle_id, revision)
         if state and state["revision"] == revision:
@@ -509,6 +525,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     kinescope = private_binding("KINESCOPE")
     binding = private_binding("SMTP")
     telegram = private_binding("TELEGRAM")
+    if (restoring or (state and state.get("recovery"))) and (binding or telegram or bank):
+        raise SystemExit("Восстановление использует только локальную почту, банк и Telegram")
     if telegram:
         try:
             profile = json.loads(Path(telegram["path"]).read_text())
@@ -545,7 +563,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     if not new_project:
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-    state.update(transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
+    state.update(recovery=restoring or state.get("recovery", False), transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
                  release=releasing, crmReader=reader, bank=bank, kinescope=kinescope, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     record_path = STATE / (state["project"] + ".json")
@@ -577,6 +595,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
                 compose(state, "stop", "web", "telegram", "worker", "api", lock=lock)
         else:
             compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+        if restoring:
+            backup.restore(bundle, state, compose, lock)
         if not light:
             compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
             port = compose(state, "port", endpoint_service(state), "8080", capture=True)
@@ -605,7 +625,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export"])
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy", "export", "backup", "restore", "reconcile"])
     parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
     parser.add_argument("--release", action="store_true", help="поставить изолированный выпуск по digest и проверить HTTPS")
     parser.add_argument("--bundle", type=Path, help="каталог переносимого выпуска")
@@ -620,9 +640,9 @@ if __name__ == "__main__":
     else:
         command = None
         args = parser.parse_args()
-    if args.action == "export":
+    if args.action in ("backup", "restore", "export"):
         if not args.bundle or args.light or args.release or args.bundle_id:
-            parser.error("для export нужен --bundle <новый каталог>")
+            parser.error("для этой команды нужен --bundle <новый каталог>")
     elif args.bundle or args.bundle_id:
         if not (args.release and args.bundle and args.bundle_id):
             parser.error("для импорта нужны up --release --bundle <каталог> --bundle-id <SHA-256>")
@@ -638,7 +658,7 @@ if __name__ == "__main__":
             release_lock = (STATE / "release.lock").open("a")
             if not try_lock(release_lock):
                 sys.exit("Выкладка уже выполняется")
-    if args.action in ("up", "heavy", "export") and shutil.which("agent-heavy") and not admitted:
+    if args.action in ("up", "heavy", "export", "backup", "restore") and shutil.which("agent-heavy") and not admitted:
         # The machine queue may delay admission. Inspect live memory inside its slot.
         os.environ["AP_STAND_ADMITTED"] = "1"
         command_line = ["agent-heavy", "--", sys.executable, __file__, *sys.argv[1:]]

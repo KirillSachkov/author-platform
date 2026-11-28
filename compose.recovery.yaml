@@ -1,0 +1,10 @@
+# Only the browser and the local test inbox need a host port.
+networks:
+  default:
+    internal: true
+  browser: {}
+services:
+  web:
+    networks: [default, browser]
+  mailpit:
+    networks: [default, browser]
