@@ -1,4 +1,8 @@
-import { botReply, type BotReply } from "../../packages/contracts/telegram.js";
+import {
+  confirmationCode,
+  botReply,
+  type BotReply,
+} from "../../packages/contracts/telegram.js";
 import { readUpdate } from "./update.js";
 
 async function internal(path: string, body: unknown) {
@@ -26,11 +30,13 @@ export async function processUpdate(raw: unknown) {
     ? {
         chat: event.telegramId,
         reply,
-        acknowledge: () => internal("/ack", { updateId: event.updateId }),
+        acknowledge: (outcome: "rejected" | "delivered") =>
+          internal("/ack", { updateId: event.updateId, outcome }),
       }
     : null;
 }
 export function delivery(chat: string, reply: BotReply) {
+  const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
     const form = new FormData();
     form.set("chat_id", chat);
@@ -44,7 +50,8 @@ export function delivery(chat: string, reply: BotReply) {
     );
     form.set(
       "caption",
-      "Пробный урок. Чтобы продолжить в кабинете, открой сайт, подтверди почту и выбери привязку Telegram.",
+      "Пробный урок. Чтобы продолжить в кабинете, открой сайт, подтверди почту и выбери привязку Telegram." +
+        (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
   }
@@ -57,7 +64,7 @@ export function delivery(chat: string, reply: BotReply) {
               ? "Подтвердить вход в кабинет?"
               : "Привязать этот Telegram к кабинету?") +
             " Сверь номер запроса с исходной вкладкой: " +
-            reply.attemptId.slice(0, 8) +
+            confirmationCode(reply.attemptId) +
             ". Твой Telegram ID: " +
             chat +
             ". Если запрос создал другой человек, отмени его.",
@@ -73,6 +80,9 @@ export function delivery(chat: string, reply: BotReply) {
             ],
           },
         }
-      : { chat_id: chat, text: reply.text };
+      : {
+          chat_id: chat,
+          text: reply.text + (cabinet ? " Кабинет: " + cabinet : ""),
+        };
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }

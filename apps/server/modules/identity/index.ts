@@ -20,7 +20,11 @@ import {
   type AccountView,
 } from "../../../../packages/contracts/identity.js";
 
-import { auth, issueAndDeliverCode } from "./adapters/better-auth.js";
+import {
+  auth,
+  issueAndDeliverCode,
+  issueTelegramSession,
+} from "./adapters/better-auth.js";
 import {
   configureAuthor as changeGrant,
   isAuthor as hasGrant,
@@ -39,9 +43,7 @@ export async function resolveAccount(
   const session = await auth().api.getSession({ headers });
   if (!session?.user.emailVerified) return null;
   const { id: accountId, email } = session.user;
-  const telegramId = await linkedTelegram(accountId);
   return {
-    ...(telegramId ? { telegramId } : {}),
     accountId,
     email,
     role: (await isAuthor(accountId))
@@ -71,6 +73,14 @@ export async function handleIdentity(request: Request): Promise<Response> {
           decision.status === 401 ? "sign_in_required" : "author_required",
         );
   }
+  if (request.method === "GET" && path === "/api/v1/auth/telegram/link") {
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json({
+          telegramId: (await linkedTelegram(account.accountId)) ?? null,
+        })
+      : error(401, "sign_in_required");
+  }
   if (request.method === "GET" && path === "/api/v1/account") {
     const account = await resolveAccount(request.headers);
     return account ? Response.json(account) : error(401, "sign_in_required");
@@ -90,7 +100,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
     if (path.endsWith("/ack")) {
       const ack = telegramAcknowledgement.safeParse(body);
       if (!ack.success) return error(400, "invalid_update");
-      await acknowledgeTelegram(ack.data.updateId);
+      await acknowledgeTelegram(ack.data.updateId, ack.data.outcome);
       return Response.json({ ok: true });
     }
     const event = telegramEvent.safeParse(body);
@@ -123,11 +133,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
       proof.data.attemptId,
       proof.data.browserSecret,
       account?.accountId ?? null,
-      (id) =>
-        auth().api.issueTelegramSession({
-          body: { accountId: id },
-          asResponse: true,
-        }),
+      issueTelegramSession,
     );
   }
   if (path === "/api/v1/auth/request-code") {

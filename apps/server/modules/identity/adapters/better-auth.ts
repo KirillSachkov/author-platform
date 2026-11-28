@@ -1,6 +1,8 @@
+import { kyselyAdapter } from "@better-auth/kysely-adapter";
+import type { Transaction } from "kysely";
 import { createAuthEndpoint } from "@better-auth/core/api";
 import { setSessionCookie } from "better-auth/cookies";
-import { runWithTransaction } from "@better-auth/core/context";
+import { runWithAdapter, runWithTransaction } from "@better-auth/core/context";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { codeLifetimeMinutes, deliverCode } from "./mail.js";
@@ -23,14 +25,13 @@ function configureAuth() {
       {
         id: "telegram-session",
         endpoints: {
-          issueTelegramSession: createAuthEndpoint(
+          issueTelegramSession: createAuthEndpoint.serverOnly(
             { method: "POST", body: z.strictObject({ accountId: z.string() }) },
             async (ctx) => {
               const user = await ctx.context.internalAdapter.findUserById(
                 ctx.body.accountId,
               );
               if (!user?.emailVerified) throw ctx.error("FORBIDDEN");
-              // Use a separate connection while the confirmation transaction holds its row lock.
               const session = await ctx.context.internalAdapter.createSession(
                 user.id,
               );
@@ -65,4 +66,21 @@ export async function issueAndDeliverCode(email: string) {
     });
     await deliverCode({ email, otp });
   });
+}
+
+export async function issueTelegramSession(
+  accountId: string,
+  transaction: Transaction<unknown>,
+) {
+  const identity = auth();
+  const adapter = kyselyAdapter(transaction, {
+    type: "postgres",
+    transaction: false,
+  })(identity.options);
+  return runWithAdapter(adapter, () =>
+    identity.api.issueTelegramSession({
+      body: { accountId },
+      asResponse: true,
+    }),
+  );
 }

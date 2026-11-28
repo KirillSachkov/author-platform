@@ -1,7 +1,8 @@
 CREATE TABLE identity.telegram_link (
-  account_id text PRIMARY KEY REFERENCES identity."user"(id) ON DELETE CASCADE,
-  telegram_id text NOT NULL UNIQUE,
-  bot text NOT NULL
+  account_id text NOT NULL REFERENCES identity."user"(id) ON DELETE CASCADE,
+  telegram_id text NOT NULL,
+  bot text NOT NULL,
+  PRIMARY KEY(bot,account_id), UNIQUE(bot,telegram_id)
 );
 CREATE TABLE identity.telegram_attempt (
   id uuid PRIMARY KEY,
@@ -16,6 +17,6 @@ CREATE TABLE identity.telegram_attempt (
 );
 CREATE INDEX telegram_attempt_expiry ON identity.telegram_attempt(expires);
 CREATE TABLE identity.telegram_receipt (
-  bot text NOT NULL, update_id bigint NOT NULL, reply jsonb, delivered boolean NOT NULL DEFAULT false, received timestamptz NOT NULL DEFAULT now(),
+  bot text NOT NULL, update_id bigint NOT NULL, reply jsonb, outcome text CHECK (outcome IN ('delivered','rejected')), received timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(bot,update_id)
 );

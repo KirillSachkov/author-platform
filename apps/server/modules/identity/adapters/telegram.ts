@@ -1,7 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { Pool, type PoolClient } from "pg";
+import {
+  CompiledQuery,
+  Kysely,
+  PostgresDialect,
+  type Transaction,
+} from "kysely";
 import {
   botReply,
+  confirmationCode,
   type BotReply,
   type TelegramEvent,
 } from "../../../../../packages/contracts/telegram.js";
@@ -18,27 +24,16 @@ interface Attempt {
   telegram_id: string | null;
   expired: boolean;
 }
-// Better Auth uses its own pool to issue a session while these transactions hold the attempt lock.
-const transactions = new Pool({
-  max: 4,
-  connectionTimeoutMillis: 5000,
-  allowExitOnIdle: true,
+const connection = new Kysely<unknown>({
+  dialect: new PostgresDialect({ pool: database }),
 });
-async function transaction<T>(
-  operation: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  const db = await transactions.connect();
-  try {
-    await db.query("BEGIN");
-    const result = await operation(db);
-    await db.query("COMMIT");
-    return result;
-  } catch (e) {
-    await db.query("ROLLBACK");
-    throw e;
-  } finally {
-    db.release();
-  }
+type TelegramTransaction = Transaction<unknown>;
+function query<Row = unknown>(
+  db: TelegramTransaction,
+  statement: string,
+  parameters: unknown[] = [],
+) {
+  return db.executeQuery<Row>(CompiledQuery.raw(statement, parameters));
 }
 export async function linkedTelegram(accountId: string) {
   const result = await database.query<{ telegram_id: string }>(
@@ -75,21 +70,31 @@ export async function beginTelegram(
     botIdentity() === "controlled"
       ? "https://telegram.invalid/"
       : "https://t.me/" + process.env.TELEGRAM_BOT_USERNAME;
-  return { attemptId, browserSecret, botUrl: base + "?start=" + token };
+  return {
+    attemptId,
+    confirmationCode: confirmationCode(attemptId),
+    browserSecret,
+    botUrl: base + "?start=" + token,
+  };
 }
 const decline: BotReply = {
   kind: "message",
   text: "Этот запрос недоступен. Начни заново в исходной вкладке.",
 };
-async function decide(db: PoolClient, event: TelegramEvent): Promise<BotReply> {
+async function decide(
+  db: TelegramTransaction,
+  event: TelegramEvent,
+): Promise<BotReply> {
   if (event.action === "material") return { kind: "material" };
   const lookup =
     event.action === "start"
-      ? await db.query<Attempt>(
+      ? await query<Attempt>(
+          db,
           "SELECT *, expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE start_hash=$1 AND bot=$2 FOR UPDATE",
           [digest(event.token), botIdentity()],
         )
-      : await db.query<Attempt>(
+      : await query<Attempt>(
+          db,
           "SELECT *, expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE id=$1 AND bot=$2 FOR UPDATE",
           [event.attemptId, botIdentity()],
         );
@@ -107,7 +112,8 @@ async function decide(db: PoolClient, event: TelegramEvent): Promise<BotReply> {
       !(await matchesLink(db, row.account_id, event.telegramId))
     )
       return decline;
-    await db.query(
+    await query(
+      db,
       "UPDATE identity.telegram_attempt SET telegram_id=$2 WHERE id=$1",
       [row.id, event.telegramId],
     );
@@ -115,7 +121,7 @@ async function decide(db: PoolClient, event: TelegramEvent): Promise<BotReply> {
   }
   if (row.telegram_id !== event.telegramId) return decline;
   const approved = event.action === "approve";
-  await db.query("UPDATE identity.telegram_attempt SET state=$2 WHERE id=$1", [
+  await query(db, "UPDATE identity.telegram_attempt SET state=$2 WHERE id=$1", [
     row.id,
     approved ? "approved" : "cancelled",
   ]);
@@ -127,25 +133,29 @@ async function decide(db: PoolClient, event: TelegramEvent): Promise<BotReply> {
   };
 }
 export async function receiveTelegram(event: TelegramEvent) {
-  return transaction(async (db) => {
-    await db.query(
+  return connection.transaction().execute(async (db) => {
+    await query(
+      db,
       "DELETE FROM identity.telegram_receipt WHERE received < now() - interval '8 days'",
     );
-    const claimed = await db.query(
+    const claimed = await query(
+      db,
       "INSERT INTO identity.telegram_receipt(bot,update_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
       [botIdentity(), event.updateId],
     );
-    if (!claimed.rowCount) {
-      const prior = await db.query<{ reply: unknown; delivered: boolean }>(
-        "SELECT reply,delivered FROM identity.telegram_receipt WHERE bot=$1 AND update_id=$2",
+    if (!claimed.numAffectedRows) {
+      const prior = await query<{ reply: unknown; outcome: string | null }>(
+        db,
+        "SELECT reply,outcome FROM identity.telegram_receipt WHERE bot=$1 AND update_id=$2",
         [botIdentity(), event.updateId],
       );
-      return prior.rows[0]?.delivered
+      return prior.rows[0]?.outcome
         ? null
         : botReply.parse(prior.rows[0]?.reply);
     }
     const reply = await decide(db, event);
-    await db.query(
+    await query(
+      db,
       "UPDATE identity.telegram_receipt SET reply=$3 WHERE bot=$1 AND update_id=$2",
       [botIdentity(), event.updateId, JSON.stringify(reply)],
     );
@@ -153,25 +163,30 @@ export async function receiveTelegram(event: TelegramEvent) {
   });
 }
 async function matchesLink(
-  db: PoolClient,
+  db: TelegramTransaction,
   accountId: string | null,
   telegramId: string,
 ) {
-  const result = await db.query(
+  const result = await query(
+    db,
     "SELECT 1 FROM identity.telegram_link WHERE account_id=$1 AND telegram_id=$2 AND bot=$3 FOR SHARE",
     [accountId, telegramId, botIdentity()],
   );
-  return result.rowCount === 1;
+  return result.rows.length === 1;
 }
 export async function browserTelegram(
   action: "status" | "cancel" | "complete",
   id: string,
   secret: string,
   accountId: string | null,
-  issueSession: (id: string) => Promise<Response>,
+  issueSession: (
+    id: string,
+    transaction: TelegramTransaction,
+  ) => Promise<Response>,
 ) {
-  return transaction(async (db) => {
-    const result = await db.query<Attempt>(
+  return connection.transaction().execute(async (db) => {
+    const result = await query<Attempt>(
+      db,
       "SELECT *, expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE id=$1 AND secret_hash=$2 AND bot=$3 FOR UPDATE",
       [id, digest(secret), botIdentity()],
     );
@@ -191,7 +206,8 @@ export async function browserTelegram(
       action === "cancel" &&
       ["pending", "approved", "cancelled"].includes(state)
     ) {
-      await db.query(
+      await query(
+        db,
         "UPDATE identity.telegram_attempt SET state='cancelled' WHERE id=$1",
         [id],
       );
@@ -205,13 +221,15 @@ export async function browserTelegram(
     )
       return Response.json({ error: state }, { status: 409 });
     if (row.purpose === "link") {
-      await db.query(
+      await query(
+        db,
         "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
         [row.account_id, row.telegram_id, botIdentity()],
       );
     }
     if (!(await matchesLink(db, row.account_id, row.telegram_id))) {
-      await db.query(
+      await query(
+        db,
         "UPDATE identity.telegram_attempt SET state='conflict' WHERE id=$1",
         [id],
       );
@@ -219,10 +237,11 @@ export async function browserTelegram(
     }
     const response =
       row.purpose === "login"
-        ? await issueSession(row.account_id)
+        ? await issueSession(row.account_id, db)
         : Response.json({ ok: true });
     if (!response.ok) throw new Error("Session unavailable");
-    await db.query(
+    await query(
+      db,
       "UPDATE identity.telegram_attempt SET state='consumed' WHERE id=$1",
       [id],
     );
@@ -230,9 +249,12 @@ export async function browserTelegram(
   });
 }
 
-export async function acknowledgeTelegram(updateId: number) {
+export async function acknowledgeTelegram(
+  updateId: number,
+  outcome: "rejected" | "delivered",
+) {
   await database.query(
-    "UPDATE identity.telegram_receipt SET delivered=true WHERE bot=$1 AND update_id=$2",
-    [botIdentity(), updateId],
+    "UPDATE identity.telegram_receipt SET outcome=$3 WHERE bot=$1 AND update_id=$2 AND outcome IS NULL",
+    [botIdentity(), updateId, outcome],
   );
 }

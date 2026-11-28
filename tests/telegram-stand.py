@@ -69,17 +69,18 @@ def account():
 
 def begin(purpose, session=None, email=None):
     _, result = expect(200, prefix + "begin", {"purpose":purpose, **({"email": email} if email else {})}, session)
+    assert result.pop("confirmationCode") == result["attemptId"][:8]
     url = urlparse(result.pop("botUrl"))
     assert url.hostname == "telegram.invalid"
     return result, parse_qs(url.query)["start"][0]
 
-def update(sender, text, callback=False, update_id=None):
+def update(sender, text, callback=False, update_id=None, delivery="delivered"):
     person = {"id": sender, "is_bot": False}
     chat = {"type": "private", "id": sender}
     event = {"callback_query": {"id": "synthetic", "from": person, "message": {"chat": chat}, "data": text}} if callback else {
         "message": {"chat": chat, "from": person, "text": text}}
     event["update_id"] = next(updates) if update_id is None else update_id
-    return json.loads(output("docker","exec","-i",bot,"node","dist/apps/telegram/controlled.js",data=json.dumps(event)))
+    return json.loads(output("docker","exec","-i",bot,"node","dist/apps/telegram/controlled.js",delivery,data=json.dumps(event)))
 
 def start(sender, token):
     return update(sender, "/start " + token)
@@ -91,7 +92,11 @@ def sql(statement, **variables):
     args = [item for key, value in variables.items() for item in ("-v", f"{key}={value}")]
     return output("docker", "exec", "-i", db, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform", *args, data=statement)
 
-assert update(user, "/start")["method"] == "sendDocument"
+material = update(user, "/start")
+assert material["method"] == "sendDocument" and material["accountUrl"] == web + "/account"
+refusal = next(updates)
+assert update(other, "/start", update_id=refusal, delivery="rejected")["outcome"] == "rejected"
+assert sql("SELECT outcome FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'n';", n=refusal) == "rejected"
 expect(401, "author")
 expect(401, prefix + "begin", {"purpose":"link"})
 email, first = account()
@@ -103,18 +108,29 @@ expect(409, prefix+"complete", proof, first)
 decide(other, proof)
 assert expect(200,prefix+"status",proof,first)[1]["state"] == "pending"
 receipt = next(updates)
+# The core accepted this update but the controlled sender could not deliver its response.
+try:
+    update(user,"approve:"+proof["attemptId"],True,receipt,"unavailable")
+except subprocess.CalledProcessError:
+    pass
+else:
+    raise AssertionError("Temporary delivery rejection missing")
+assert expect(200,prefix+"status",proof,first)[1]["state"] == "approved"
+output("docker","restart",bot)
 assert decide(user, proof, update_id=receipt)["kind"] == "message"
 output("docker","restart",bot)
 assert decide(user, proof, update_id=receipt)["kind"] == "ignored"
 assert expect(200,prefix+"status",proof,first)[1] == {"state":"approved", "telegramId":str(user)}
 expect(403,prefix+"complete",proof,second)
 expect(200,prefix+"complete",proof,first)
-assert expect(200,"account",session=first)[1] == {**identity, "telegramId":str(user)}
+assert expect(200,"account",session=first)[1] == identity
+assert set(identity) == {"accountId","email","role"}
+assert expect(200,prefix+"link",session=first)[1] == {"telegramId":str(user)}
 occupied, token = begin("link", second)
 start(user,token)
 decide(user,occupied)
 expect(409,prefix+"complete",occupied,second)
-assert "telegramId" not in expect(200,"account",session=second)[1]
+assert expect(200,prefix+"link",session=second)[1] == {"telegramId":None}
 cancelled, token = begin("login", email=email)
 start(user,token)
 decide(user,cancelled,"deny")
@@ -128,6 +144,16 @@ assert start(user,token)["kind"] == "prompt"
 decide(user,proof)
 another, _ = begin("login", email=email)
 expect(409,prefix+"complete",another)
+# Fail the final state write for this synthetic attempt only. Both the session
+# insert and consumption must roll back before the same approved request retries.
+sql("ALTER TABLE identity.telegram_attempt ADD CONSTRAINT proof_27_rollback CHECK(id <> :'id' OR state <> 'consumed') NOT VALID;",id=proof["attemptId"])
+try:
+    failed, _ = expect(503,prefix+"complete",proof)
+    assert not failed.get("Set-Cookie")
+    assert expect(200,prefix+"status",proof)[1]["state"] == "approved"
+    assert sql('SELECT count(*) FROM identity.session WHERE "userId"=:\'id\';',id=identity["accountId"]) == "1"
+finally:
+    sql("ALTER TABLE identity.telegram_attempt DROP CONSTRAINT proof_27_rollback;")
 with ThreadPoolExecutor(2) as pool:
     results = list(pool.map(lambda _: api(prefix+"complete",proof),range(2)))
 assert sorted(r[0] for r in results) == [200,409]
@@ -144,6 +170,6 @@ expect(409,prefix+"complete",expired)
 assert sql("SELECT count(*) FROM identity.telegram_link WHERE account_id=:'id' AND telegram_id=:'tg';",id=identity["accountId"],tg=user) == "1"
 assert sql('SELECT count(*) FROM identity.session WHERE "userId"=:\'id\';', id=identity["accountId"]) == "2"
 print(json.dumps({"revision":revision,"provider":"controlled","database":"PostgreSQL",
-    "freeFile":"sendDocument","originalAccount":True,"concurrentComplete":[200,409],"persistedSessions":2,
+    "freeFile":"sendDocument","rollback":"approved_without_session","provider403":"rejected","originalAccount":True,"concurrentComplete":[200,409],"persistedSessions":2,
     "duplicateAfterRestart":"ignored","guestAuthor":401,"buyerAuthor":403,"occupied":"conflict",
     "forwarded":"pending","cancelled":"cancelled","expired":"expired"}))

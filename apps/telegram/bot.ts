@@ -20,6 +20,7 @@ const incoming = z
     callback_query: z.object({ id: z.string() }).passthrough().optional(),
   })
   .passthrough();
+const rejected = Symbol("rejected");
 async function run(file: string) {
   const bot = config.parse(JSON.parse(await readFile(file, "utf8")));
   async function call(method: string, body: string | FormData) {
@@ -41,7 +42,7 @@ async function run(file: string) {
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
         (method.startsWith("send") && reply.error_code === 403)
       )
-        return;
+        return rejected;
       throw new Error("Telegram request unsuccessful");
     }
     return reply.result;
@@ -73,8 +74,10 @@ async function run(file: string) {
         const outcome = await processUpdate(update);
         if (outcome) {
           const message = delivery(outcome.chat, outcome.reply);
-          await call(message.method, message.body);
-          await outcome.acknowledge();
+          const sent = await call(message.method, message.body);
+          await outcome.acknowledge(
+            sent === rejected ? "rejected" : "delivered",
+          );
           if (update.callback_query)
             await call(
               "answerCallbackQuery",

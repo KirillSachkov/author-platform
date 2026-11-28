@@ -16,6 +16,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -118,6 +119,7 @@ def compose(state, *arguments, capture=False, lock=None):
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
     env["TELEGRAM_INTERNAL_SECRET"] = hmac.digest(state["password"].encode(), b"telegram-bot-v1", "sha256").hex()
+    env["TELEGRAM_ACCOUNT_URL"] = state.get("accountUrl", "")
     command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
     if state.get("light"):
         command.extend(["-f", "compose.light.yaml"])
@@ -433,6 +435,12 @@ def operate(action, light, lock, owner, revision):
             profile = json.loads(Path(telegram["path"]).read_text())
             if not str(profile["bot_id"]).isdigit() or not re.fullmatch(r"[A-Za-z0-9_]+", profile["bot_username"]):
                 raise ValueError()
+            if origin := profile.get("account_origin"):
+                parsed = urlsplit(origin)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+                    raise ValueError()
+                telegram["origin"] = origin.rstrip("/")
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
@@ -476,6 +484,12 @@ def operate(action, light, lock, owner, revision):
     save(record_path, state)
     try:
         compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+        if not light:
+            compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", "web", lock=lock)
+            port = compose(state, "port", "web", "8080", capture=True)
+            state["accountUrl"] = ((telegram or {}).get("origin") or "http://" + port) + "/account"
+            save(lease, state)
+            save(record_path, state)
         compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
         status = describe(state)
         if status["health"] != "ready" or status["revision"] != revision:

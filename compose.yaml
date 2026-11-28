@@ -80,6 +80,7 @@ services:
     <<: *app
     environment:
       <<: *environment
+      TELEGRAM_ACCOUNT_URL: ${TELEGRAM_ACCOUNT_URL:-}
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
     image: ${COMPOSE_PROJECT_NAME}-telegram
     build:

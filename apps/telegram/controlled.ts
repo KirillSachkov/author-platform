@@ -10,6 +10,18 @@ const result = await processUpdate(
 if (!result) console.log(JSON.stringify({ kind: "ignored" }));
 else {
   const message = delivery(result.chat, result.reply);
-  await result.acknowledge();
-  console.log(JSON.stringify({ ...result.reply, method: message.method }));
+  const outcome = process.argv[2] ?? "delivered";
+  if (outcome === "unavailable")
+    throw new Error("Controlled delivery unavailable");
+  if (outcome !== "rejected" && outcome !== "delivered")
+    throw new Error("Unknown controlled response");
+  await result.acknowledge(outcome);
+  console.log(
+    JSON.stringify({
+      ...result.reply,
+      outcome,
+      method: message.method,
+      accountUrl: process.env.TELEGRAM_ACCOUNT_URL,
+    }),
+  );
 }
