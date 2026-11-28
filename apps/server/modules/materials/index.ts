@@ -41,21 +41,24 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (command.action === "search") {
     const query = command.query.toLocaleLowerCase();
     const matches = (await listDrafts()).flatMap((row) => {
-      const fragments = row.blocks.flatMap((b, index) =>
-        query &&
-        [b.body.text, b.body.kind === "interactive" ? b.body.answer : ""].some(
-          (s) => s.toLocaleLowerCase().includes(query),
-        )
-          ? [
-              {
-                blockId: b.id,
-                before: row.blocks[index - 1]?.body.text ?? null,
-                text: b.body.text,
-                after: row.blocks[index + 1]?.body.text ?? null,
-              },
-            ]
-          : [],
-      );
+      const fragments = row.blocks.flatMap((block, index) => {
+        if (!query) return [];
+        const { body } = block;
+        const fields =
+          body.kind === "interactive" ? [body.text, body.answer] : [body.text];
+        const text = fields.find((field) =>
+          field.toLocaleLowerCase().includes(query),
+        );
+        if (text === undefined) return [];
+        return [
+          {
+            blockId: block.id,
+            before: row.blocks[index - 1]?.body.text ?? null,
+            text,
+            after: row.blocks[index + 1]?.body.text ?? null,
+          },
+        ];
+      });
       return fragments.length || row.title.toLocaleLowerCase().includes(query)
         ? [{ ...summary(row), fragments }]
         : [];
@@ -91,6 +94,25 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     )
       return error(400, "invalid_image");
     return Response.json({ assetId: await storeObject(materialId, data) });
+  }
+  if (command.action === "move") {
+    const { row, status } = await changeDraft(materialId, (draft) => {
+      const current = draft.blocks.find(
+        (block) => block.id === command.blockId,
+      );
+      if (!current) return 404;
+      if (current.id === command.beforeBlockId) return 200;
+      const remaining = draft.blocks.filter((block) => block.id !== current.id);
+      const position =
+        command.beforeBlockId === null
+          ? remaining.length
+          : remaining.findIndex((block) => block.id === command.beforeBlockId);
+      if (position < 0) return 404;
+      remaining.splice(position, 0, current);
+      draft.blocks = remaining;
+      return 200;
+    });
+    return status === 404 ? missing() : Response.json({ draft: row });
   }
   const body = command.body;
   if (

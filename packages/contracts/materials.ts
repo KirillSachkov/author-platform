@@ -10,7 +10,10 @@ export const blockBody = z.discriminatedUnion("kind", [
     text,
     style: z.enum(["paragraph", "heading", "quote"]),
   }),
-  z.strictObject({ kind: z.literal("diagram"), text }),
+  z.strictObject({
+    kind: z.literal("diagram"),
+    text: z.string().max(16000).regex(/\S/u),
+  }),
   z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
   z.strictObject({ kind: z.literal("file"), text, assetId: id }),
   z.strictObject({ kind: z.literal("image"), text, assetId: id }),
@@ -24,6 +27,16 @@ export const materialCommand = z.discriminatedUnion("action", [
     action: z.literal("append"),
     materialId: id,
     body: blockBody,
+  }),
+  z.strictObject({
+    action: z.literal("move"),
+    materialId: id,
+    blockId: id,
+    beforeBlockId: id
+      .nullable()
+      .describe(
+        "ID блока, перед которым поставить блок, или null для конца урока",
+      ),
   }),
   z.strictObject({
     action: z.literal("edit"),
