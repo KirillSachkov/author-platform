@@ -1,0 +1,86 @@
+import { kyselyAdapter } from "@better-auth/kysely-adapter";
+import type { Transaction } from "kysely";
+import { createAuthEndpoint } from "@better-auth/core/api";
+import { setSessionCookie } from "better-auth/cookies";
+import { runWithAdapter, runWithTransaction } from "@better-auth/core/context";
+import { betterAuth } from "better-auth";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { codeLifetimeMinutes, deliverCode } from "./mail.js";
+import { z } from "zod";
+import { database } from "./database.js";
+
+function configureAuth() {
+  const secret = z.string().min(32).parse(process.env.BETTER_AUTH_SECRET);
+  return betterAuth({
+    database,
+    secret,
+    telemetry: { enabled: false },
+    baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost",
+    session: {
+      expiresIn: 7 * 24 * 60 * 60,
+      disableSessionRefresh: true,
+      cookieCache: { enabled: false },
+    },
+    plugins: [
+      {
+        id: "telegram-session",
+        endpoints: {
+          issueTelegramSession: createAuthEndpoint.serverOnly(
+            { method: "POST", body: z.strictObject({ accountId: z.string() }) },
+            async (ctx) => {
+              const user = await ctx.context.internalAdapter.findUserById(
+                ctx.body.accountId,
+              );
+              if (!user?.emailVerified) throw ctx.error("FORBIDDEN");
+              const session = await ctx.context.internalAdapter.createSession(
+                user.id,
+              );
+              await setSessionCookie(ctx, { user, session });
+              return ctx.json({ ok: true });
+            },
+          ),
+        },
+      },
+      emailOTP({
+        storeOTP: "hashed",
+        expiresIn: codeLifetimeMinutes * 60,
+        allowedAttempts: 3,
+        sendVerificationOTP: deliverCode,
+      }),
+    ],
+  });
+}
+let instance: ReturnType<typeof configureAuth> | undefined;
+export function auth() {
+  return (instance ??= configureAuth());
+}
+
+export async function issueAndDeliverCode(email: string) {
+  const identity = auth();
+  const { adapter } = await identity.$context;
+  // Roll back the replacement if SMTP rejects it; the last delivered code is
+  // still usable. The per-address reservation bounds concurrent deliveries.
+  await runWithTransaction(adapter, async () => {
+    const otp = await identity.api.createVerificationOTP({
+      body: { email, type: "sign-in" },
+    });
+    await deliverCode({ email, otp });
+  });
+}
+
+export async function issueTelegramSession(
+  accountId: string,
+  transaction: Transaction<unknown>,
+) {
+  const identity = auth();
+  const adapter = kyselyAdapter(transaction, {
+    type: "postgres",
+    transaction: false,
+  })(identity.options);
+  return runWithAdapter(adapter, () =>
+    identity.api.issueTelegramSession({
+      body: { accountId },
+      asResponse: true,
+    }),
+  );
+}

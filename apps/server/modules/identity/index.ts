@@ -1,0 +1,211 @@
+import {
+  contactRequest,
+  deliverContactNotification as sendPendingNotice,
+} from "./adapters/contact.js";
+export function deliverContactNotification() {
+  return sendPendingNotice();
+}
+import {
+  beginTelegram,
+  acknowledgeTelegram,
+  browserTelegram,
+  linkedTelegram,
+  receiveTelegram,
+} from "./adapters/telegram.js";
+import {
+  telegramEvent,
+  telegramAcknowledgement,
+  telegramProof,
+  telegramBegin,
+} from "../../../../packages/contracts/telegram.js";
+import { readJson } from "../../../../packages/runtime/read-json.js";
+import { createHash } from "node:crypto";
+import {
+  normalizedEmail,
+  requestCode,
+  signIn,
+  signOut,
+  type AccountView,
+} from "../../../../packages/contracts/identity.js";
+
+import {
+  auth,
+  issueAndDeliverCode,
+  issueTelegramSession,
+} from "./adapters/better-auth.js";
+import {
+  configureAuthor as changeGrant,
+  isAuthor as hasGrant,
+  withDeliveryReservation,
+} from "./adapters/database.js";
+export function isAuthor(accountId: string) {
+  return hasGrant(accountId);
+}
+export function configureAuthor(action: "grant" | "revoke", email: string) {
+  return changeGrant(action, normalizedEmail.parse(email));
+}
+export async function resolveAccount(
+  headers: Headers,
+): Promise<AccountView | null> {
+  if (!headers.get("cookie")) return null;
+  const session = await auth().api.getSession({ headers });
+  if (!session?.user.emailVerified) return null;
+  const { id: accountId, email } = session.user;
+  return {
+    accountId,
+    email,
+    role: (await isAuthor(accountId))
+      ? ("author" as const)
+      : ("buyer" as const),
+  };
+}
+export async function requireAuthor(headers: Headers) {
+  const account = await resolveAccount(headers);
+  if (!account) return { ok: false as const, status: 401 as const };
+  if (account.role !== "author")
+    return { ok: false as const, status: 403 as const };
+  return { ok: true as const, account };
+}
+
+function error(status: number, error: string) {
+  return Response.json({ error }, { status });
+}
+export async function handleIdentity(request: Request): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (
+    request.method === "POST" &&
+    path.startsWith("/api/v1/account/contact/")
+  ) {
+    const account = await resolveAccount(request.headers);
+    if (!account || request.headers.has("authorization"))
+      return error(401, "sign_in_required");
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return error(415, "json_required");
+    return contactRequest(
+      account.accountId,
+      path.slice("/api/v1/account/contact/".length),
+      await readJson(request),
+    );
+  }
+  if (request.method === "GET" && path === "/api/v1/author") {
+    const decision = await requireAuthor(request.headers);
+    return decision.ok
+      ? Response.json(decision.account)
+      : error(
+          decision.status,
+          decision.status === 401 ? "sign_in_required" : "author_required",
+        );
+  }
+  if (request.method === "GET" && path === "/api/v1/auth/telegram/link") {
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json({
+          telegramId: (await linkedTelegram(account.accountId)) ?? null,
+        })
+      : error(401, "sign_in_required");
+  }
+  if (request.method === "GET" && path === "/api/v1/account") {
+    const account = await resolveAccount(request.headers);
+    return account ? Response.json(account) : error(401, "sign_in_required");
+  }
+  if (request.method !== "POST" || !path.startsWith("/api/v1/auth/"))
+    return error(404, "not_found");
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
+    return error(415, "json_required");
+  const body = await readJson(request);
+  if (
+    path === "/api/v1/auth/internal/telegram" ||
+    path === "/api/v1/auth/internal/telegram/ack"
+  ) {
+    const key = process.env.TELEGRAM_INTERNAL_SECRET;
+    if (!key || request.headers.get("authorization") !== "Bearer " + key)
+      return error(403, "forbidden");
+    if (path.endsWith("/ack")) {
+      const ack = telegramAcknowledgement.safeParse(body);
+      if (!ack.success) return error(400, "invalid_update");
+      await acknowledgeTelegram(ack.data.updateId, ack.data.outcome);
+      return Response.json({ ok: true });
+    }
+    const event = telegramEvent.safeParse(body);
+    return event.success
+      ? Response.json(
+          await receiveTelegram(
+            event.data,
+            request.headers.get("x-telegram-contact-change") === "1",
+          ),
+        )
+      : error(400, "invalid_update");
+  }
+  if (path === "/api/v1/auth/telegram/begin") {
+    const parsed = telegramBegin.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_request");
+    if (parsed.data.purpose === "login")
+      return Response.json(
+        await beginTelegram("login", null, parsed.data.email),
+      );
+    const account = await resolveAccount(request.headers);
+    return account
+      ? Response.json(await beginTelegram("link", account.accountId))
+      : error(401, "sign_in_required");
+  }
+  const action = path.slice("/api/v1/auth/telegram/".length);
+  if (
+    path.startsWith("/api/v1/auth/telegram/") &&
+    (action === "status" || action === "complete" || action === "cancel")
+  ) {
+    const proof = telegramProof.safeParse(body);
+    if (!proof.success) return error(400, "invalid_request");
+    const account = await resolveAccount(request.headers);
+    return browserTelegram(
+      action,
+      proof.data.attemptId,
+      proof.data.browserSecret,
+      account?.accountId ?? null,
+      issueTelegramSession,
+    );
+  }
+  if (path === "/api/v1/auth/request-code") {
+    const parsed = requestCode.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_address");
+    const { email } = parsed.data;
+    const key = createHash("sha256").update(email).digest("hex");
+    const result = await withDeliveryReservation(key, () =>
+      issueAndDeliverCode(email),
+    );
+    if (result === "limited") return error(429, "too_many_requests");
+    if (result === "failed") return error(503, "mail_unavailable");
+    return Response.json({ ok: true });
+  }
+  if (path === "/api/v1/auth/sign-in") {
+    const parsed = signIn.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_code");
+    const response = await auth().api.signInEmailOTP({
+      body: { email: parsed.data.email, otp: parsed.data.code },
+      asResponse: true,
+    });
+    if (!response.ok)
+      return response.status >= 500
+        ? error(503, "unavailable")
+        : error(400, "invalid_code");
+    return cookieResponse(response);
+  }
+  if (path === "/api/v1/auth/sign-out") {
+    if (!signOut.safeParse(body).success) return error(400, "invalid_request");
+    const response = await auth().api.signOut({
+      headers: request.headers,
+      asResponse: true,
+    });
+    if (!response.ok || (await resolveAccount(request.headers)))
+      return error(503, "unavailable");
+    return cookieResponse(response);
+  }
+  return error(404, "not_found");
+}
+function cookieResponse(response: Response) {
+  const headers = new Headers();
+  for (const cookie of response.headers.getSetCookie())
+    headers.append("set-cookie", cookie);
+  return Response.json({ ok: true }, { headers });
+}

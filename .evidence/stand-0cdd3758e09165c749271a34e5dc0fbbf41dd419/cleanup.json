@@ -1,0 +1,10 @@
+{
+  "health": "stopped",
+  "owned": false,
+  "containersRemoved": true,
+  "networkRemoved": true,
+  "volumeRemoved": true,
+  "applicationTagsRemoved": true,
+  "snapshotsAndProjectReceiptRemoved": true,
+  "evidenceSurvived": true
+}

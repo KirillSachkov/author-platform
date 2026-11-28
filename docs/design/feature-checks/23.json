@@ -1,0 +1,28 @@
+{
+  "issue": 23,
+  "title": "Запуск стенда",
+  "status": "available",
+  "role": "Оператор и гость",
+  "target": {
+    "kind": "command",
+    "value": "./stand up"
+  },
+  "steps": [
+    "Запусти стенд и открой выданный адрес.",
+    "Сравни ревизию с git rev-parse HEAD и повтори запуск.",
+    "На отдельном тестовом стенде выполни python3 tests/stand-smoke.py.",
+    "При свободном полном слоте выполни ./stand heavy -- python3 tests/stand-lifecycle.py --full-recovery-only."
+  ],
+  "expected": "Один адрес, точная ревизия и готовность шести сервисов. После сбоя первой миграции другая копия занимает слот и читает свои прежние данные.",
+  "evidence": [
+    {
+      "revision": "0cdd3758e09165c749271a34e5dc0fbbf41dd419",
+      "date": "2026-11-28",
+      "result": "passed",
+      "provider": "none",
+      "actual": "Независимая проверка подтвердила неизменный адрес, точный SHA и готовность пяти сервисов.",
+      "reference": "stand-0cdd3758e09165c749271a34e5dc0fbbf41dd419/report.md"
+    }
+  ],
+  "ownerAcceptance": []
+}

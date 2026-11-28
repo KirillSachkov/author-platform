@@ -1,0 +1,33 @@
+{
+  "name": "author-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "format": "prettier --check \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
+    "boundaries": "node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format && npm run boundaries",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@better-auth/core": "1.7.28",
+    "@better-auth/kysely-adapter": "1.7.28",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "better-auth": "1.7.28",
+    "kysely": "0.29.9",
+    "nodemailer": "10.6.1",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "eslint": "9.39.5",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

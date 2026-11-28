@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""Manage the full local platform across worktrees (POSIX)."""
+import argparse
+import datetime
+from contextlib import contextmanager
+import fcntl
+import hmac
+import stat
+from http.client import HTTPException
+import json
+import os
+import pwd
+import re
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parent
+STATE = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local/state/author-platform"
+LEASE = STATE / "full.json"
+
+def output(*command, cwd=ROOT, env=None):
+    return subprocess.check_output(command, cwd=cwd, env=env, text=True).strip()
+
+def save(path, value):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value))
+    temporary.replace(path)
+
+def receipt_path(root):
+    gitdir = output("git", "rev-parse", "--absolute-git-dir", cwd=root)
+    return Path(gitdir) / "author-platform-worktree-id"
+
+def identity(root):
+    if not root.exists():
+        return None
+    try:
+        return [root.stat().st_dev, root.stat().st_ino, receipt_path(root).read_text()]
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return None
+
+def owns(state, *, require_identity=False):
+    if state["worktree"] != str(ROOT):
+        return False
+    if not state.get("identity"):
+        if require_identity:
+            raise SystemExit("В старой квитанции отсутствует идентификатор рабочей копии. "
+                             "Сохрани данные прежним контроллером перед переходом")
+        return False
+    return identity(ROOT) == state["identity"]
+
+def saved_receipt(directory, light=False):
+    mode = "light" if light else "full"
+    for path in directory.glob("lp-*.json" if light else "ap-*.json"):
+        record = validate_record(json.loads(path.read_text()), mode, path.stem, importing=directory)
+        if owns(record, require_identity=True):
+            return path
+    return None
+
+def legacy_root():
+    return (Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "author-platform").resolve()
+
+def import_saved_receipt(daemon, active):
+    legacy = legacy_root()
+    if not legacy.is_dir() or legacy.resolve() == STATE.resolve():
+        return
+    with (legacy / "controller.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Слот занят старым контроллером")
+        if (legacy / "full.json").exists():
+            raise SystemExit("Сначала останови прежний стенд его контроллером")
+        old = saved_receipt(legacy)
+        if old is None:
+            return
+        record = json.loads(old.read_text())
+        if record["daemon"] != daemon:
+            raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
+        if (old.stem != record["project"] or
+                Path(record["snapshot"]).parent != legacy / old.stem):
+            raise SystemExit("Путь снимка не соответствует старой квитанции")
+        dest = STATE / old.name
+        if active and owns(active):
+            raise SystemExit("У рабочей копии уже есть активная квитанция")
+        existing = saved_receipt(STATE)
+        if ((existing and existing != dest) or
+                (dest.exists() and json.loads(dest.read_text()) != record)):
+            raise SystemExit("Конфликт сохранённых квитанций рабочей копии")
+        save(STATE / (old.stem + ".origin"), str(legacy))
+        save(dest, record)
+        old.unlink()
+
+def retain(state, lease):
+    save(STATE / (state["project"] + ".json"), state)
+    lease.unlink(missing_ok=True)
+
+def private_binding(service):
+    configured = os.environ.get(f"STAND_{service}_CONFIG_FILE")
+    if not configured:
+        return None
+    try:
+        path = Path(configured).resolve(strict=True)
+        info = path.stat()
+    except OSError:
+        raise SystemExit(f"Не удалось открыть приватную конфигурацию {service}") from None
+    if (path.is_relative_to(ROOT) or not stat.S_ISREG(info.st_mode) or
+            stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_uid != os.getuid()):
+        raise SystemExit(f"Для {service} нужен личный файл 0600 вне рабочей копии")
+    return {"path": str(path), "owner": f"{info.st_uid}:{info.st_gid}",
+            "version": f"{info.st_ino}-{info.st_mtime_ns}"}
+
+def compose(state, *arguments, capture=False, lock=None):
+    env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
+               STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
+               STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
+    evidence = Path(state["worktree"]) / ".evidence" / "feature-checks"
+    if evidence.is_dir() and evidence.resolve() == evidence:
+        env["STAND_FEATURE_EVIDENCE_SOURCE"] = str(evidence)
+    bot_namespace = (state.get("telegram") or {}).get("id", "controlled")
+    # A previous consumer may still be shutting down when Compose refreshes the API.
+    env["TELEGRAM_INTERNAL_SECRET"] = hmac.digest(
+        state["password"].encode(), ("telegram-bot-v1:" + bot_namespace).encode(), "sha256").hex()
+    env["TELEGRAM_ACCOUNT_URL"] = state.get("accountUrl", "")
+    command = ["docker", "compose", "-p", state["project"], "-f", "compose.yaml"]
+    if state.get("light"):
+        command.extend(["-f", "compose.light.yaml"])
+    if binding := state.get("smtp"):
+        env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
+                   SMTP_FILE_REVISION=binding["version"])
+        command.extend(["-f", "compose.smtp.yaml"])
+    if binding := state.get("telegram"):
+        env.update(TELEGRAM_PRIVATE_FILE=binding["path"], TELEGRAM_FILE_OWNER=binding["owner"],
+                   TELEGRAM_FILE_REVISION=binding["version"], TELEGRAM_ID=binding["id"],
+                   TELEGRAM_USERNAME=binding["username"])
+        command.extend(["-f", "compose.telegram.yaml"])
+    command.extend(arguments)
+    directory = Path(state["snapshot"])
+    if capture:
+        return output(*command, cwd=directory, env=env)
+    subprocess.run(command, cwd=directory, env=env, stdout=sys.stderr, check=True,
+                   pass_fds=(lock.fileno(),) if lock else ())
+
+def describe(state):
+    status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
+    status["telegramMode"] = "external" if state.get("telegram") else "controlled"
+    status["mailMode"] = "external" if state.get("smtp") else "local"
+    status.update(owned=owns(state), url=None, health="unavailable", services={})
+    if state["daemon"] != output("docker", "info", "--format", "{{.ID}}"):
+        status["health"] = "different-daemon"
+        return status
+    if not (Path(state["snapshot"]) / "compose.yaml").is_file():
+        return status
+    raw = compose(state, "ps", "--all", "--format", "json", capture=True)
+    items = json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines()]
+    services = {item["Service"]: item.get("Health") or item["State"] for item in items}
+    expected = set(compose(state, "config", "--services", capture=True).splitlines()) - {"migrate"}
+    if state.get("light"):
+        expected -= {"worker", "telegram"}
+    status["services"] = {s: services.get(s, "absent") for s in sorted(expected)}
+    if state.get("light"):
+        running = output("docker", "ps", "--filter", "label=com.docker.compose.project=" + state["project"],
+                         "--format", '{{.Label "com.docker.compose.service"}}').splitlines()
+        if sorted(running) != sorted(expected):
+            status["reason"] = "Фактически запущены сервисы: " + ", ".join(sorted(running))
+            return status
+    migration = next((i for i in items if i["Service"] == "migrate"), {})
+    if not (migration.get("State") == "exited" and migration.get("ExitCode") == 0 and
+            all(value == "healthy" for value in status["services"].values())):
+        return status
+    port = compose(state, "port", "web", "8080", capture=True)
+    if services.get("mailpit") == "healthy" and status["owned"] and not state.get("smtp"):
+        mail_port = compose(state, "port", "mailpit", "8025", capture=True).rsplit(":", 1)[1]
+        status["mailboxUrl"] = "http://localhost:" + mail_port
+    status["url"] = "http://" + port
+    try:
+        with urlopen(status["url"] + "/api/v1/stand", timeout=4) as response:
+            payload = json.load(response)
+            serving = payload.get("revision") if isinstance(payload, dict) else None
+            if not isinstance(serving, str):
+                status["reason"] = "В ответе API отсутствует строка revision"
+            elif serving in (state["revision"], state.get("previous")):
+                status["health"] = "ready"
+                status["revision"] = serving
+                if serving != state["revision"]:
+                    status["requestedRevision"] = state["revision"]
+            else:
+                status["reason"] = "Ревизия API отличается от ожидаемой"
+    except (OSError, ValueError, HTTPException):
+        status["reason"] = "Не удалось прочитать ответ API"
+    return status
+
+def snapshot(revision, directory):
+    if directory.exists():
+        return
+    scratch = directory.with_suffix(".tmp")
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    scratch.mkdir(parents=True)
+    with subprocess.Popen(["git", "archive", revision], cwd=ROOT, stdout=subprocess.PIPE) as archive:
+        subprocess.run(["tar", "-xp", "-C", scratch], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise SystemExit("Не удалось извлечь ревизию")
+    scratch.rename(directory)
+
+# Leave room for the host in addition to the build and its runtime services.
+HOST_RESERVE_MIB = 1024
+BUILD_MIB = 1024
+RUNTIME_MIB = {"light": 768, "full": 1024}
+
+def available_mib():
+    if sys.platform == "darwin":
+        stats = output("vm_stat")
+        size = int(re.search(r"page size of (\d+) bytes", stats)[1])
+        pages = {key: int(value) for key, value in
+                 re.findall(r"^([^:]+):\s+(\d+)\.", stats, re.MULTILINE)}
+        reclaimable = min(pages["Pages inactive"], pages["File-backed pages"])
+        return (pages["Pages free"] + pages["Pages speculative"] + reclaimable) * size // 2**20
+    meminfo = Path("/proc/meminfo").read_text()
+    return int(re.search(r"^MemAvailable:\s+(\d+) kB", meminfo, re.MULTILINE)[1]) // 1024
+
+def read_record(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+
+def public_owner(record):
+    if record:
+        return {key: record[key] for key in ("owner", "worktree", "revision")}
+
+def try_lock(lock):
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+def machine_budget(busy):
+    with (STATE / "heavy.lock").open("a") as lock:
+        heavy_busy = not try_lock(lock)
+        holder = public_owner(read_record(STATE / "heavy.json")) if heavy_busy else None
+    return dict(heavyBusy=heavy_busy, heavyOwner=holder, availableMiB=available_mib(), busy=busy, heavyLimit=1,
+                operation=public_owner(read_record(STATE / "operation.json")) if busy else None,
+                requiredMiB={mode: HOST_RESERVE_MIB + BUILD_MIB + runtime
+                             for mode, runtime in RUNTIME_MIB.items()},
+                slots={mode: public_owner(read_record(STATE / (mode + ".json")))
+                       for mode in RUNTIME_MIB})
+
+@contextmanager
+def heavy_slot(nested_build):
+    with (STATE / "heavy.lock").open("a") as lock:
+        if not try_lock(lock):
+            holder = read_record(STATE / "heavy.json") or {}
+            if nested_build and holder.get("token") and holder["token"] == os.environ.get("AP_HEAVY_TOKEN"):
+                yield None
+                return
+            raise SystemExit("Слот занят тяжёлой проверкой " + holder.get("owner", ""))
+        revision = output("git", "rev-parse", "HEAD")
+        owner = output("git", "branch", "--show-current") or revision[:12]
+        token = secrets.token_hex(24)
+        save(STATE / "heavy.json", dict(owner=owner, worktree=str(ROOT), revision=revision, token=token))
+        yield lock, token
+
+def run(action, light=False, command=None):
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if action in ("heavy", "up"):
+        with heavy_slot(nested_build=action == "up") as reservation:
+            if action == "heavy":
+                lock, token = reservation
+                # A surviving Compose child can still hold the lifecycle lock after its parent died.
+                with (STATE / "controller.lock").open("a") as controller_lock:
+                    if not try_lock(controller_lock):
+                        raise SystemExit("Слот занят операцией стенда")
+                available = available_mib()
+                if available < HOST_RESERVE_MIB + BUILD_MIB:
+                    raise SystemExit(f"Доступно {available} МиБ памяти для тяжёлой проверки")
+                return subprocess.run(command, env=dict(os.environ, AP_HEAVY_TOKEN=token),
+                                      pass_fds=(lock.fileno(),)).returncode
+            return controller(action, light)
+    return controller(action, light)
+
+def controller(action, light):
+    revision = output("git", "rev-parse", "HEAD")
+    with (STATE / "controller.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if action == "budget":
+                return machine_budget(True)
+            pending = read_record(STATE / "operation.json") or {}
+            raise SystemExit("Слот занят операцией стенда " + pending.get("owner", ""))
+        if action == "budget":
+            return machine_budget(False)
+        owner = output("git", "branch", "--show-current") or revision[:12]
+        save(STATE / "operation.json", dict(owner=owner, worktree=str(ROOT), revision=revision))
+        if action == "finish":
+            result = {}
+            for mode in ("light", "full"):
+                try:
+                    result[mode] = operate("finish-one", mode == "light", lock, owner, revision)
+                except (SystemExit, ValueError, OSError, subprocess.CalledProcessError) as error:
+                    result[mode] = {"health": "failed", "reason": str(error)}
+            return result
+        return operate(action, light, lock, owner, revision)
+
+def validate_record(record, mode, project=None, importing=None):
+    fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")
+    error = "Некорректная квитанция проекта, ресурсы сохранены"
+    if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in fields):
+        raise SystemExit(error)
+    identity = record.get("identity")
+    if not (isinstance(identity, list) and len(identity) == 3 and
+            all(type(n) is int for n in identity[:2]) and isinstance(identity[2], str) and identity[2]):
+        raise SystemExit(error + ": отсутствует идентификатор рабочей копии")
+    light = mode == "light"
+    if (record.get("light", False) is not light or
+            not re.fullmatch(("lp-" if light else "ap-") + "[0-9a-f]{16}", record["project"]) or
+            (project is not None and record["project"] != project) or
+            not re.fullmatch("[0-9a-f]{40}", record["revision"]) or not Path(record["worktree"]).is_absolute()):
+        raise SystemExit(error)
+    directory = Path(record["snapshot"])
+    if (directory.resolve() != directory or directory.name != record["revision"] or
+            directory.parent.name != record["project"]):
+        raise SystemExit(error)
+    origin = directory.parent.parent
+    if origin != STATE:
+        anchor = STATE / (record["project"] + ".origin")
+        if light:
+            raise SystemExit(error)
+        if read_record(anchor) != str(origin):
+            if origin != legacy_root() or (importing != origin and not owns(record)):
+                raise SystemExit(error + ": корень снимков не подтверждён")
+            # A pre-upgrade imported receipt can be rebound by its owner with the original XDG root.
+            if importing != origin:
+                save(anchor, str(origin))
+    return record
+
+def restore_lease(lease, mode, daemon):
+    labels = ("com.docker.compose.project", "com.docker.compose.project.working_dir", "org.author-platform.stand")
+    template = "[" + ",".join('{{json (.Label "' + key + '")}}' for key in labels) + "]"
+    rows = output("docker", "ps", "--filter", "label=com.docker.compose.project", "--format", template)
+    projects = set()
+    for line in rows.splitlines():
+        project, working_dir, label = json.loads(line)
+        directory = Path(working_dir)
+        legacy = (mode == "full" and not label and re.fullmatch(r"ap-[0-9a-f]{16}", project) and
+                  directory.parent.name == project and directory.parent.parent.name == "author-platform" and
+                  re.fullmatch(r"[0-9a-f]{40}", directory.name))
+        if label == mode or legacy:
+            projects.add((project, directory.parent))
+    if not projects:
+        return None
+    if len(projects) == 1:
+        project, snapshots = projects.pop()
+        if re.fullmatch(r"(lp|ap)-[0-9a-f]{16}", project):
+            record = read_record(STATE / (project + ".json"))
+            if record is not None:
+                validate_record(record, mode, project)
+                if record["daemon"] == daemon and Path(record["snapshot"]).parent == snapshots:
+                    save(lease, record)
+                    return record
+    raise SystemExit("Слот занят живыми контейнерами без согласованной квитанции")
+
+def stop_project(state, action, lease, active, lock):
+    if action == "stop" or (Path(state["snapshot"]) / "compose.yaml").is_file():
+        compose(state, "down", *(["--volumes"] if action == "clean" else []), lock=lock)
+    project_filter = "label=com.docker.compose.project=" + state["project"]
+    if output("docker", "ps", "-aq", "--filter", project_filter):
+        raise SystemExit("Остались контейнеры проекта, квитанция сохранена")
+    if action == "clean":
+        for resource in ("volume", "network"):
+            if output("docker", resource, "ls", "-q", "--filter", project_filter):
+                raise SystemExit(f"Остались ресурсы {resource}, квитанция сохранена")
+        for suffix in ("application", "telegram"):
+            image = state["project"] + "-" + suffix
+            if subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0:
+                subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
+        snapshots = Path(state["snapshot"]).parent
+        if snapshots.exists():
+            shutil.rmtree(snapshots)
+        (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
+        if active:
+            lease.unlink(missing_ok=True)
+        (STATE / (state["project"] + ".origin")).unlink(missing_ok=True)
+    elif active:
+        # Keep the worktree's durable volume and release the full slot.
+        retain(state, lease)
+
+def operate(action, light, lock, owner, revision):
+    lease = STATE / "light.json" if light else LEASE
+    mode = "light" if light else "full"
+    state = validate_record(json.loads(lease.read_text()), mode) if lease.exists() else None
+    daemon = output("docker", "info", "--format", "{{.ID}}")
+    if state is None:
+        state = restore_lease(lease, mode, daemon)
+    if action == "status":
+        return describe(state) if state else {"health": "stopped", "owned": False}
+    if state and state["daemon"] != daemon and action != "finish-one":
+        raise SystemExit("Сменился Docker daemon, проверь контекст")
+    if not light:
+        import_saved_receipt(daemon, state)
+    saved = saved_receipt(STATE, light)
+    active = state is not None and owns(state, require_identity=True)
+    if action == "finish-one":
+        if state and not active and not saved:
+            return {"health": "foreign"}
+        if active and state["daemon"] != daemon:
+            raise SystemExit("Сменился Docker daemon, проверь контекст")
+        action = "clean"
+    if state and not active:
+        if saved and action in ("clean", "stop"):
+            state = None
+        elif action == "up" and not output(
+            "docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + state["project"]
+        ):
+            # A lock holder cannot still be building. Keep the old owner's disk data.
+            retain(state, lease)
+            state = None
+        else:
+            raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
+    if state is None and saved:
+        state = validate_record(json.loads(saved.read_text()), mode, saved.stem)
+        if state["daemon"] != daemon:
+            raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
+    if action in ("stop", "clean"):
+        if state:
+            stop_project(state, action, lease, active, lock)
+        return {"health":"stopped"}
+    if output("git", "status", "--porcelain", "--untracked-files=normal"):
+        raise SystemExit("Сначала сохрани изменения в Git, стенд проверяет точную ревизию")
+    binding = private_binding("SMTP")
+    telegram = private_binding("TELEGRAM")
+    if telegram:
+        try:
+            profile = json.loads(Path(telegram["path"]).read_text())
+            if not str(profile["bot_id"]).isdigit() or not re.fullmatch(r"[A-Za-z0-9_]+", profile["bot_username"]):
+                raise ValueError()
+            if origin := profile.get("account_origin"):
+                parsed = urlsplit(origin)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+                    raise ValueError()
+                telegram["origin"] = origin.rstrip("/")
+            telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
+        except (OSError, ValueError, KeyError, TypeError):
+            raise SystemExit("Некорректный профиль Telegram") from None
+    if state and state["revision"] == revision and state.get("smtp") == binding and state.get("telegram") == telegram:
+        status = describe(state)
+        if status["health"] == "ready" and status["revision"] == revision:
+            return status
+    budget = machine_budget(True)
+    required = budget["requiredMiB"][mode]
+    if budget["availableMiB"] < required:
+        raise SystemExit(f"Доступно {budget['availableMiB']} МиБ памяти, нужно {required} МиБ ({mode})")
+    new_project = state is None
+    if new_project:
+        receipt = receipt_path(ROOT)
+        if not receipt.exists():
+            receipt.write_text(secrets.token_hex(24))
+        state = dict(identity=identity(ROOT), owner=owner,
+                     worktree=str(ROOT), light=light, project=("lp-" if light else "ap-") + secrets.token_hex(8),
+                     password=secrets.token_urlsafe(32), daemon=daemon)
+    snapshots = STATE / state["project"] if new_project else Path(state["snapshot"]).parent
+    directory = snapshots / revision
+    if not new_project:
+        prior = describe(state)
+        state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
+    state.update(smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
+                 since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    record_path = STATE / (state["project"] + ".json")
+    if new_project:
+        # Journal ownership before extraction; a killed caller can recover even a partial snapshot.
+        save(record_path, state)
+    snapshot(revision, directory)
+    evidence = ROOT / ".evidence" / "feature-checks"
+    if evidence.resolve() != evidence:
+        raise SystemExit("Каталог доказательств должен находиться в этой рабочей копии")
+    evidence.mkdir(parents=True, exist_ok=True)
+    # Readable by the non-root web process through its read-only bind mount.
+    evidence.chmod(0o755)
+    # Reject an invalid candidate before changing the record used to observe and stop the active build.
+    try:
+        compose(state, "config", "--quiet", lock=lock)
+    except subprocess.CalledProcessError:
+        if new_project:
+            shutil.rmtree(STATE / state["project"])
+            record_path.unlink()
+        raise
+    save(lease, state)
+    save(record_path, state)
+    try:
+        compose(state, "build", *(["api"] if light else ["api", "telegram"]), lock=lock)
+        if not light:
+            compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", "web", lock=lock)
+            port = compose(state, "port", "web", "8080", capture=True)
+            state["accountUrl"] = ((telegram or {}).get("origin") or "http://" + port) + "/account"
+            save(lease, state)
+            save(record_path, state)
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
+        status = describe(state)
+        if status["health"] != "ready" or status["revision"] != revision:
+            raise SystemExit("Стенд не готов")
+        return status
+    except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
+        if new_project:
+            print(f"Не удалось запустить проект {state['project']}", file=sys.stderr)
+            try:
+                logs = compose(state, "logs", "--no-color", "--no-log-prefix", "--tail", "40", "migrate", capture=True)
+                failure = re.search(r"^psql:[^\n]*: (?:ERROR|FATAL): +([0-9A-Z]{5}):", logs, re.MULTILINE)
+                if failure:
+                    print(f"Ошибка миграции PostgreSQL, SQLSTATE {failure[1]}", file=sys.stderr)
+            except (subprocess.CalledProcessError, UnicodeError):
+                pass
+            finally:
+                stop_project(state, "clean", lease, True, lock)
+        raise
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["up", "status", "stop", "clean", "budget", "finish", "heavy"])
+    parser.add_argument("--light", action="store_true", help="проверить отдельные web, API и PostgreSQL")
+    if sys.argv[1:2] == ["heavy"]:
+        command = sys.argv[2:]
+        if command[:1] == ["--"]:
+            command = command[1:]
+        if not command:
+            parser.error("нужна команда после heavy --")
+        args = argparse.Namespace(action="heavy", light=False)
+    else:
+        command = None
+        args = parser.parse_args()
+    os.umask(0o077)
+    if args.action in ("up", "heavy") and shutil.which("agent-heavy") and not os.environ.pop("AP_STAND_ADMITTED", ""):
+        # The machine queue may delay admission. Inspect live memory inside its slot.
+        os.environ["AP_STAND_ADMITTED"] = "1"
+        os.execvp("agent-heavy", ["agent-heavy", "--", sys.executable, __file__, *sys.argv[1:]])
+    try:
+        result = run(args.action, light=args.light, command=command)
+        if args.action == "heavy":
+            sys.exit(result if result >= 0 else 128 - result)
+        print(json.dumps(result, ensure_ascii=False))
+        if args.action == "finish" and any(item["health"] == "failed" for item in result.values()):
+            sys.exit(1)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

@@ -4,3 +4,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+node_modules/
+dist/
+.evidence/
+.ci/

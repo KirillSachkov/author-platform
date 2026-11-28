@@ -1,0 +1,3 @@
+{
+  "accessibilityTree": "- main\n  - heading \"Пробный урок\" [level=1, ref=e1]\n  - paragraph\n    - StaticText \"Ревизия стенда\"\n    - LineBreak \"\\n\"\n    - code\n      - StaticText \"0cdd3758e09165c749271a34e5dc0fbbf41dd419\""
+}

@@ -1,0 +1,9 @@
+{
+  "revision": "0cdd3758e09165c749271a34e5dc0fbbf41dd419",
+  "expectedOwner": true,
+  "expectedWorktree": true,
+  "sameLoopbackUrl": true,
+  "sameProject": true,
+  "sameLease": true,
+  "servicesHealthy": true
+}

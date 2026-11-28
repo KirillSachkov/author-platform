@@ -1,0 +1,9 @@
+*
+!package*.json
+!apps/**
+!packages/**
+!tsconfig.json
+!docs/
+!docs/design/
+!docs/design/feature-checks/
+!docs/design/feature-checks/*.json

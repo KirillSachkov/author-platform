@@ -1,0 +1,87 @@
+import { Pool } from "pg";
+
+export const database = new Pool({
+  options: "-c search_path=identity",
+  connectionTimeoutMillis: 3000,
+  idleTimeoutMillis: 5000,
+  allowExitOnIdle: true,
+});
+
+export async function isAuthor(accountId: string) {
+  const result = await database.query(
+    "SELECT 1 FROM identity.author WHERE user_id = $1",
+    [accountId],
+  );
+  return result.rowCount === 1;
+}
+
+// A delivery holds a dedicated database connection. Better Auth can still
+// acquire a connection for its verification transaction at peak concurrency.
+const deliveries = new Pool({
+  connectionTimeoutMillis: 3000,
+  max: 4,
+  allowExitOnIdle: true,
+});
+export async function withDeliveryReservation(
+  key: string,
+  deliver: () => Promise<void>,
+) {
+  const connection = await deliveries.connect();
+  try {
+    const lock = await connection.query<{ owned: boolean }>(
+      "SELECT pg_try_advisory_lock(hashtextextended($1, 25)) AS owned",
+      [key],
+    );
+    if (!lock.rows[0]?.owned) return "limited";
+    await connection.query(
+      "DELETE FROM identity.mail_window WHERE started_at <= now() - interval '1 minute'",
+    );
+    const reservation = await connection.query<{ window: string }>(
+      `INSERT INTO identity.mail_window (address_key, started_at, sent, attempts)
+       VALUES ($1, now(), 1, 1)
+       ON CONFLICT (address_key) DO UPDATE SET attempts = mail_window.attempts + 1, sent = mail_window.sent + 1
+       WHERE mail_window.sent < 3 AND mail_window.attempts < 6
+       RETURNING started_at::text AS window`,
+      [key],
+    );
+    const window = reservation.rows[0]?.window;
+    if (!window) return "limited";
+    try {
+      await deliver();
+      return "delivered";
+    } catch {
+      // Failed SMTP still counts as an attempt. Refund only its own window.
+      await connection.query(
+        `UPDATE identity.mail_window SET sent = sent - 1
+        WHERE address_key = $1 AND started_at = $2::timestamptz`,
+        [key, window],
+      );
+      return "failed";
+    }
+  } finally {
+    // Closing this session releases its address lock, including after errors.
+    connection.release(true);
+  }
+}
+
+// An operator can repeat a grant to the same verified cabinet. Replacing a
+// different author requires first explicitly revoking that cabinet's grant.
+export async function configureAuthor(
+  action: "grant" | "revoke",
+  email: string,
+) {
+  const result =
+    action === "grant"
+      ? await database.query(
+          `INSERT INTO identity.author (user_id)
+     SELECT id FROM identity."user" WHERE email = $1 AND "emailVerified"
+     ON CONFLICT (singleton) DO UPDATE SET user_id = EXCLUDED.user_id
+     WHERE author.user_id = EXCLUDED.user_id`,
+          [email],
+        )
+      : await database.query(
+          `DELETE FROM identity.author USING identity."user" u WHERE user_id = u.id AND u.email = $1`,
+          [email],
+        );
+  return result.rowCount === 1;
+}

@@ -8,6 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -16,3 +17,35 @@ jobs:
           path: .ci/agent-kit
           persist-credentials: false
       - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build && node --test dist/tests/*.test.js
+      - run: python3 tests/stand-recovery.py
+      - run: ./stand up
+      - run: python3 tests/stand-smoke.py --evidence .evidence/stand
+      - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
+      - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
+      - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
+      - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
+      - uses: actions/checkout@v4
+        with:
+          ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
+          path: .ci/previous-bot
+          persist-credentials: false
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: .ci/previous-bot
+      - run: python3 tests/previous-telegram-stand.py > .evidence/stand/previous-telegram.json
+      - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
+      - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stand-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
+      - run: ./stand heavy -- python3 tests/stand-lifecycle.py

@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { json, startWebFixture } from "./web-auth.fixture.js";
+
+const route = "/author/verification";
+const revision = "a".repeat(40);
+const historicalRevision = "cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5";
+
+await test("only a local author can open platform verification from home or directly", async (t) => {
+  let authorRequests = 0;
+  const api: Parameters<typeof startWebFixture>[0] = (req, res) => {
+    if (req.url === "/api/v1/stand") {
+      return json(res, 200, { version: 1, revision, sample: "Пробный урок" });
+    }
+    assert.equal(req.url, "/api/v1/author");
+    authorRequests++;
+    switch (req.headers.cookie) {
+      case "session=author":
+        return json(res, 200, {
+          accountId: "fixture",
+          email: "author@example.test",
+          role: "author",
+        });
+      case "session=buyer":
+        return json(res, 403, { error: "forbidden" });
+      case "session=unavailable":
+        return json(res, 503, { error: "unavailable" });
+      default:
+        return json(res, 401, { error: "unauthorized" });
+    }
+  };
+  const local = await startWebFixture(api, {
+    PLATFORM_VERIFICATION: "local",
+    REVISION: revision,
+  });
+  t.after(local.close);
+  const publicWeb = await startWebFixture(api, { REVISION: revision });
+  t.after(publicWeb.close);
+
+  const request = (url: string, path: string, role: string) =>
+    fetch(url + path, { headers: { Cookie: "session=" + role } });
+
+  for (const [role, status] of [
+    ["guest", 401],
+    ["buyer", 403],
+    ["unavailable", 503],
+    ["author", 200],
+  ] as const) {
+    const direct = await request(local.url, route, role);
+    assert.equal(direct.status, status, role);
+    assert.equal(direct.headers.get("cache-control"), "no-store");
+    assert.equal(
+      (await direct.text()).includes("Вход по почтовому коду"),
+      role === "author",
+    );
+    const home = await request(local.url, "/", role);
+    assert.equal(
+      (await home.text()).includes('href="' + route + '"'),
+      role === "author",
+    );
+  }
+  const count = authorRequests;
+  assert.equal((await request(publicWeb.url, route, "author")).status, 404);
+  assert.doesNotMatch(
+    await (await request(publicWeb.url, "/", "author")).text(),
+    /Проверка платформы/,
+  );
+  assert.equal(authorRequests, count);
+});
+
+await test("verification displays legacy records, current results, and separate owner acceptance", async (t) => {
+  const evidence = await mkdtemp(join(tmpdir(), "platform-checks-"));
+  t.after(() => rm(evidence, { recursive: true, force: true }));
+  const web = await startWebFixture(
+    (_req, res) =>
+      json(res, 200, {
+        accountId: "fixture",
+        email: "author@example.test",
+        role: "author",
+      }),
+    {
+      REVISION: revision,
+      PLATFORM_VERIFICATION: "local",
+      PLATFORM_VERIFICATION_EVIDENCE: evidence,
+    },
+  );
+  t.after(web.close);
+
+  const read = async () => {
+    const response = await fetch(web.url + route, {
+      headers: { Cookie: "session=author" },
+    });
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  function card(page: string, issue: number) {
+    const article = page
+      .split(`<article id="check-${issue}">`)[1]
+      ?.split("</article>")[0];
+    assert(article, `Missing scenario #${issue}`);
+    return article;
+  }
+
+  const initial = await read();
+  assert.match(card(initial, 25), new RegExp(historicalRevision));
+  assert.match(card(initial, 25), /Нужна повторная проверка/);
+  assert.match(card(initial, 41), /data-status="planned"/);
+  assert.doesNotMatch(card(initial, 25), /data-status="passed"/);
+  assert.match(card(initial, 25), /Личная приёмка ожидается/);
+
+  await writeFile(
+    join(evidence, "25.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision,
+          date: "2026-11-28",
+          result: "passed",
+          provider: "controlled",
+          actual: "Код получен в тестовом ящике",
+          reference: "mailpit.json",
+        },
+        {
+          revision,
+          date: "2026-11-28",
+          result: "failed",
+          provider: "external",
+          actual: "SMTP отклонил письмо",
+          reference: "smtp.json",
+        },
+      ],
+      ownerAcceptance: [
+        {
+          revision,
+          date: "2026-11-28",
+          result: "accepted",
+          reference: "owner.md",
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    join(evidence, "26.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision: revision.toUpperCase(),
+          date: "2026-11-28",
+          result: "passed",
+          provider: "none",
+          actual: "Права проверены",
+          reference: "access.json",
+        },
+      ],
+    }),
+  );
+  const page = await read();
+  const email = card(page, 25);
+  assert.match(email, /data-status="failed"/);
+  assert.match(email, /Управляемый тестовый ответ/);
+  assert.match(email, /Внешний сервис/);
+  assert.match(email, /SMTP отклонил письмо/);
+  assert.match(email, /Принято владельцем/);
+  assert.match(email, new RegExp(revision));
+  const verification = card(page, 26);
+  assert.match(verification, /data-status="passed"/);
+  assert.match(verification, new RegExp(revision));
+  assert.match(verification, /Личная приёмка ожидается/);
+  assert.doesNotMatch(verification, /Принято владельцем/);
+
+  const updated = await startWebFixture(
+    (_req, res) =>
+      json(res, 200, {
+        accountId: "fixture",
+        email: "author@example.test",
+        role: "author",
+      }),
+    {
+      REVISION: "b".repeat(40),
+      PLATFORM_VERIFICATION: "local",
+      PLATFORM_VERIFICATION_EVIDENCE: evidence,
+    },
+  );
+  t.after(updated.close);
+  const response = await fetch(updated.url + route, {
+    headers: { Cookie: "session=author" },
+  });
+  assert.equal(response.status, 200);
+  const updatedPage = await response.text();
+  assert.match(updatedPage, new RegExp(`<code>${"b".repeat(40)}</code>`));
+  const historical = card(updatedPage, 26);
+  assert.match(historical, /data-status="available"/);
+  assert.match(historical, /Нужна повторная проверка/);
+  assert.match(historical, new RegExp(revision));
+  assert.doesNotMatch(historical, /data-status="passed"/);
+});
