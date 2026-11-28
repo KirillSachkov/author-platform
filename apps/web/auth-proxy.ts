@@ -1,8 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { accountView, authSuccess } from "../../packages/contracts/identity.js";
+import {
+  telegramBeginResult,
+  telegramStatusResult,
+} from "../../packages/contracts/telegram.js";
 
 const maxBodyBytes = 4096;
+const telegramPrefix = "/api/v1/auth/telegram/";
 
 export function isAccountApiRoute(request: IncomingMessage) {
   switch (request.url) {
@@ -12,9 +17,24 @@ export function isAccountApiRoute(request: IncomingMessage) {
     case "/api/v1/auth/request-code":
     case "/api/v1/auth/sign-in":
     case "/api/v1/auth/sign-out":
+    case `${telegramPrefix}begin`:
+    case `${telegramPrefix}status`:
+    case `${telegramPrefix}complete`:
+    case `${telegramPrefix}cancel`:
       return request.method === "POST";
     default:
       return false;
+  }
+}
+
+function successSchema(request: IncomingMessage) {
+  switch (request.url) {
+    case `${telegramPrefix}begin`:
+      return telegramBeginResult;
+    case `${telegramPrefix}status`:
+      return telegramStatusResult;
+    default:
+      return request.method === "GET" ? accountView : authSuccess;
   }
 }
 
@@ -119,12 +139,16 @@ export async function proxyAccountApi(
           : { signal: AbortSignal.timeout(5000) }),
       },
     );
-    const schema = request.method === "GET" ? accountView : authSuccess;
     const result =
       upstream.status === 200
-        ? JSON.stringify(schema.parse(await upstream.json()))
+        ? JSON.stringify(successSchema(request).parse(await upstream.json()))
         : Buffer.from(await upstream.arrayBuffer());
-    const cookies = upstream.headers.getSetCookie();
+    const telegram = request.url?.startsWith(telegramPrefix);
+    const cookies =
+      !telegram ||
+      (request.url === `${telegramPrefix}complete` && upstream.status === 200)
+        ? upstream.headers.getSetCookie()
+        : [];
     response
       .writeHead(upstream.status, {
         "Content-Type": "application/json",

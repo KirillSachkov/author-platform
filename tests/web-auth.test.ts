@@ -220,6 +220,10 @@ await test("the web proxy rejects invalid success responses before forwarding se
     "auth/request-code",
     "auth/sign-in",
     "auth/sign-out",
+    "auth/telegram/begin",
+    "auth/telegram/status",
+    "auth/telegram/cancel",
+    "auth/telegram/complete",
   ]) {
     const response = await fetch(
       `${web.url}/api/v1/${path}`,
@@ -250,4 +254,92 @@ await test("a delayed mail acknowledgement reaches the requesting browser", asyn
   });
   assert.equal(reply.status, 200);
   assert.deepEqual(await reply.json(), { ok: true });
+});
+
+await test("Telegram confirmation keeps the browser proof in POST bodies and forwards cookies only from successful completion", async (t) => {
+  const proof = {
+    attemptId: "11111111-1111-4111-8111-111111111111",
+    browserSecret: "A".repeat(43),
+  };
+  const begin = {
+    ...proof,
+    botUrl: "https://telegram.invalid/?start=synthetic",
+  };
+  const status = { state: "approved", telegramId: "1234567890" };
+  const session = "session=fixture; Path=/; HttpOnly";
+  const web = await startWebFixture(async (req, res) => {
+    const headers = { "Set-Cookie": session };
+    assert.equal(req.method, "POST");
+    switch (req.url) {
+      case "/api/v1/auth/telegram/begin":
+        assert.deepEqual(await readJson(req), {
+          purpose: "login",
+          email: "buyer@example.test",
+        });
+        return json(res, 200, begin, headers);
+      case "/api/v1/auth/telegram/status":
+        assert.deepEqual(await readJson(req), proof);
+        return json(res, 200, status, headers);
+      case "/api/v1/auth/telegram/cancel":
+        assert.deepEqual(await readJson(req), proof);
+        return json(res, 200, { ok: true }, headers);
+      case "/api/v1/auth/telegram/complete":
+        if (
+          ((await readJson(req)) as typeof proof).browserSecret !==
+          proof.browserSecret
+        ) {
+          return json(res, 403, { error: "forbidden" }, headers);
+        }
+        return json(res, 200, { ok: true }, headers);
+      default:
+        return json(res, 500, { error: "unexpected fixture request" });
+    }
+  });
+  t.after(() => web.close());
+
+  const telegram = (path: string, body: object, origin = web.url) =>
+    fetch(web.url + path, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal(
+    (await fetch(`${web.url}/api/v1/auth/telegram/status`)).status,
+    404,
+  );
+  assert.equal(
+    (await telegram("/api/v1/auth/telegram/unknown", proof)).status,
+    404,
+  );
+  const completePath = "/api/v1/auth/telegram/complete";
+  assert.equal(
+    (await telegram(completePath, proof, "http://other.example.test")).status,
+    403,
+  );
+  for (const [operation, body, expected] of [
+    [
+      "/api/v1/auth/telegram/begin",
+      { purpose: "login", email: "buyer@example.test" },
+      begin,
+    ],
+    ["/api/v1/auth/telegram/status", proof, status],
+    ["/api/v1/auth/telegram/cancel", proof, { ok: true }],
+  ] as const) {
+    const response = await telegram(operation, body);
+    assert.equal(response.status, 200, operation);
+    assert.equal(response.headers.get("cache-control"), "no-store", operation);
+    assert.deepEqual(response.headers.getSetCookie(), [], operation);
+    assert.deepEqual(await response.json(), expected, operation);
+  }
+
+  const refused = await telegram(completePath, {
+    ...proof,
+    browserSecret: "B".repeat(43),
+  });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(refused.headers.getSetCookie(), []);
+  const complete = await telegram(completePath, proof);
+  assert.equal(complete.status, 200);
+  assert.deepEqual(complete.headers.getSetCookie(), [session]);
 });

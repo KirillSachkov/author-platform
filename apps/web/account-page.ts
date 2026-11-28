@@ -32,8 +32,8 @@ export function accountPage(authorPage: boolean) {
       width: 100%; min-width: 0; min-height: 48px; padding: .6rem .75rem; color: inherit;
       border: 1px solid #6b7c72; border-radius: .5rem; background: #fff;
     }
-    button { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
-    button.primary { background: #23583f; border: 1px solid #23583f; color: #fff; font-weight: 600; }
+    button, .actions a { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
+    .primary { background: #23583f; border: 1px solid #23583f; color: #fff; font-weight: 600; }
     button.secondary { border: 1px solid #a2b3a7; color: #23583f; background: #fff; }
     .actions { display: grid; gap: .5rem; margin-block-start: .75rem; }
     button:disabled { cursor: wait; opacity: .65; }
@@ -63,11 +63,12 @@ export function accountPage(authorPage: boolean) {
       </section>
       <section id="email-step" hidden>
         <h2 tabindex="-1">Вход по почте</h2>
-        <p class="muted">Пришлём код на твой адрес.</p>
+        <p class="muted">Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
         <form id="email-form" method="post">
           <label for="email">Адрес почты</label>
           <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
           <button class="primary" type="submit">Получить код</button>
+          <button id="telegram-login" class="secondary" type="submit">Войти через Telegram</button>
         </form>
       </section>
       <section id="code-step" hidden>
@@ -88,9 +89,27 @@ export function accountPage(authorPage: boolean) {
         <dl>
           <dt>Почта</dt><dd id="account-email"></dd>
           <dt>Роль</dt><dd id="account-role"></dd>
+          <div id="account-telegram" hidden>
+            <dt>Telegram подключён</dt><dd id="account-telegram-id"></dd>
+          </div>
         </dl>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
-        <button id="sign-out" type="button" class="secondary">Выйти</button>
+        <div class="actions">
+          <button id="telegram-link" type="button" class="secondary" hidden>Подключить Telegram</button>
+          <button id="sign-out" type="button" class="secondary">Выйти</button>
+        </div>
+      </section>
+      <section id="telegram-step" hidden>
+        <h2 id="telegram-title" tabindex="-1">Подтверждение через Telegram</h2>
+        <p id="telegram-wait">В личном чате с ботом сверь номер запроса <strong id="telegram-attempt"></strong>, подтверди запрос и вернись в эту вкладку.</p>
+        <p id="telegram-controlled" hidden>Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code></p>
+        <p id="telegram-approved" tabindex="-1" hidden>Сверь Telegram ID <strong id="telegram-id"></strong> со своим аккаунтом. Если ID совпадает, подтверди действие в этой вкладке.</p>
+        <div class="actions">
+          <a id="telegram-bot" class="primary" target="_blank" rel="noopener noreferrer" hidden>Открыть бота в Telegram</a>
+          <button id="telegram-check" type="button" class="secondary">Проверить подтверждение</button>
+          <button id="telegram-complete" type="button" class="primary" hidden>Подтвердить</button>
+          <button id="telegram-cancel" type="button" class="secondary">Отменить</button>
+        </div>
       </section>
       <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
       <noscript><style>#loading { display: none; }</style><p>Для входа включи JavaScript в браузере.</p></noscript>
