@@ -13,7 +13,16 @@ export const libraryReply = z.object({
   materials: z.array(
     courseSummary.extend({ route: lessonRoute, completed: z.boolean() }),
   ),
-  purchases: z.null(),
+  purchases: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        title: z.string(),
+        amount: z.int().positive(),
+        currency: z.literal("RUB"),
+      }),
+    )
+    .nullable(),
 });
 export const visitReply = z.strictObject({ visitId: z.uuid() });
 export const playbackReply = z.strictObject({

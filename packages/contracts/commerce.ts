@@ -1,0 +1,31 @@
+import { z } from "zod";
+export const part = z.strictObject({
+  kind: z.enum(["course", "community"]),
+  id: z.uuid(),
+  title: z.string().trim().min(1).max(200),
+  days: z.int().positive().max(36500).nullable(),
+});
+export const offerInput = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  amount: z.int().positive().max(2147483647),
+  parts: z
+    .array(part)
+    .min(1)
+    .max(50)
+    .refine(
+      (parts) => new Set(parts.map((p) => p.kind + p.id)).size === parts.length,
+    ),
+});
+export type Part = z.infer<typeof part>;
+export const offer = offerInput.extend({
+  id: z.uuid(),
+  currency: z.literal("RUB"),
+});
+export const orderView = offer.extend({
+  paid: z.boolean(),
+  issued: z.boolean(),
+  payments: z.int(),
+  state: z.enum(["awaiting", "unknown", "failed", "paid", "issued"]),
+});
+export const methods = z.enum(["tbank", "test"]);
+export type Method = z.infer<typeof methods>;

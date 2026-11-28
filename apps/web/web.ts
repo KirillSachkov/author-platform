@@ -1,4 +1,5 @@
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
+import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
   webhookPath,
@@ -31,6 +32,7 @@ const scripts = new Map(
   Object.entries({
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
+    "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -58,6 +60,16 @@ const handleRequest: RequestListener = (req, res) => {
           "Cache-Control": "no-store",
         })
         .end(JSON.stringify({ error: "unavailable" })),
+    );
+    return;
+  }
+  if (
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/[^/?]+|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+      req.url ?? "",
+    )
+  ) {
+    serveCommerce(req, res).catch(() =>
+      res.writeHead(503).end("Оплата временно недоступна"),
     );
     return;
   }
@@ -173,7 +185,7 @@ const handleRequest: RequestListener = (req, res) => {
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Авторская платформа</title>
 <style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+<main><nav><a href="/offers">Предложения</a> · <a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };

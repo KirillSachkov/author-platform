@@ -140,7 +140,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.end(
       page(
         "Моё обучение",
-        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${materials || "<p>Начатых материалов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2><p>История покупок пока недоступна.</p></section>`,
+        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${materials || "<p>Начатых материалов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
       ),
     );
     return;

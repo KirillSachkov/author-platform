@@ -1,3 +1,4 @@
+import { purchaseHistory } from "../commerce/index.js";
 import { activity, continuations } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
 import { materialFacts, publishedMaterial } from "../materials/index.js";
@@ -89,6 +90,6 @@ export async function library(account: {
       completed,
       route: route + (resume.anchors.get(id) ?? ""),
     })),
-    purchases: null,
+    purchases: await purchaseHistory(account.accountId),
   };
 }
