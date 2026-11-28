@@ -70,14 +70,23 @@ def verify():
         assert len(rows) == 1 and rows[0]["url"].endswith("/" + document)
         assert [r["id"] for r in expect(200, "support", dict(action="list", query=document), author)[1]["orders"]] == [first["order"]]
 
+    # A document can be unavailable independently of another issued receipt.
+    missing_document = "4"+document_id
+    assert notify(first,"RECEIPT",Type=1,Success=False,ErrorCode="1",FiscalDocumentNumber=int(missing_document))==(200,"OK")
+    receipts=detail(first["order"])["receipts"]
+    assert next(r for r in receipts if r["documentId"]==missing_document)["status"]=="unavailable"
+    assert next(r for r in receipts if r["documentId"]==document_id)["status"]=="issued"
+    assert any(r["id"]==first["order"] for r in expect(200,"support",dict(action="list",status="receipt_missing",query=missing_document),author)[1]["orders"])
     # Missing receipt eventually shows the unavailable state and can still arrive.
     sql("UPDATE commerce_receipts SET updated_at=now()-interval '2 hours' WHERE connection='test' AND external_id=:'ref' AND kind='payment'",
         ref=duplicate["reference"])
     wait(lambda: any(r["connection"] == "test" and r["status"] == "unavailable"
                      for r in detail(first["order"])["receipts"]))
+    late_url="https://fiscal.example.test/document/late-"+document_id
+    assert notify(duplicate, state="receipt", receipt=dict(kind="payment",status="issued",id=None,url=late_url))==(200,"OK")
     assert notify(duplicate, state="receipt", receipt=dict(kind="payment", status="issued",
                   id=f"late-{document_id}", url=None)) == (200, "OK")
-    assert any(r["documentId"] == f"late-{document_id}" and r["status"] == "issued"
+    assert any(r["documentId"] == f"late-{document_id}" and r["status"] == "issued" and r["url"]==late_url
                for r in detail(first["order"])["receipts"])
 
     independent = purchase(author, buyer, course_id, 37002)

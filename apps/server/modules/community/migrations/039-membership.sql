@@ -1,5 +1,6 @@
+CREATE SEQUENCE community_observation_order;
 CREATE TABLE community_membership_observations (
- account_id text NOT NULL, target uuid NOT NULL, contact uuid NOT NULL, member boolean NOT NULL, PRIMARY KEY(account_id,target,contact)
+ account_id text NOT NULL, target uuid NOT NULL, contact uuid NOT NULL, observation bigint NOT NULL, member boolean NOT NULL, PRIMARY KEY(account_id,target,contact)
 );
 CREATE FUNCTION community_membership_event() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

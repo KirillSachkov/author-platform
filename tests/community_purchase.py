@@ -1,5 +1,5 @@
 """Issue course and community rights through a synthetic, signed one-time payment."""
-from cabinet_fixture import account, expect, output, status, web
+from cabinet_fixture import bot, account, expect, output, status, web
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -41,3 +41,9 @@ def purchase(targets, *, standalone=False):
     expect(403 if standalone else 200,f"courses/{cid}/lessons/{mid}",session=buyer)
     output("docker","exec","-i",api,"node","dist/apps/server/author.js","revoke",data=email)
     return buyer_email,buyer,cid,mid,order
+
+def submit_join(url,person,update,chat):
+    event=dict(event=dict(chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
+    event["event"]["from"]=event["event"].pop("from_")
+    script="""const r=await fetch(new URL('/internal/community/join',process.env.API_URL),{method:'POST',headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},body:process.argv[1]});if(!r.ok)throw new Error('request rejected');console.log(await r.text());"""
+    return json.loads(output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(event)))["handled"]

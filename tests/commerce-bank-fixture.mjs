@@ -1,5 +1,6 @@
 // Isolated stand only. Serve the bank protocol inside the task's API container.
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 const payments = new Map();
 const requests = new Map();
@@ -80,11 +81,11 @@ createServer(async (req, res) => {
       Success: true,
       OrderId: id,
       PaymentId: reference,
-      Status: amount === 36001 ? "CONFIRMED" : "NEW",
+      Status: [36001,36003].includes(amount) ? "CONFIRMED" : "NEW",
       Amount: amount,
     };
     payments.set(id, fact);
-    if (method === "tbank" && amount === 36001) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
+    if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
     if (amount === 36001) {
       res.writeHead(503).end();
       return;
@@ -100,11 +101,16 @@ createServer(async (req, res) => {
       TerminalKey: b.TerminalKey,
       Success: true,
       OrderId: b.OrderId,
-      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey) : [],
+      Payments: fact ? [...payments.values()].filter(p => p.OrderId === b.OrderId && p.TerminalKey && (p.Amount !== 36003 || p === fact || existsSync("/tmp/discover-" + fact.PaymentId))) : [],
     });
     return;
   }
   if (req.url === "/v2/GetState") {
+    const extra = [...payments.values()].find(p => p.PaymentId === b.PaymentId && p.Amount === 36003);
+    if (extra && payments.get(extra.OrderId) !== extra && !existsSync("/tmp/confirm-" + payments.get(extra.OrderId).PaymentId)) {
+      res.writeHead(503).end();
+      return;
+    }
     reply(
       [...payments.values()].find(
         (p) => p.TerminalKey && p.PaymentId === b.PaymentId,

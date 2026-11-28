@@ -213,6 +213,7 @@ export async function recordReconciliation(
     amount: number;
     status: PaymentState;
   }[],
+  retry: boolean,
 ) {
   return transaction(async (c) => {
     for (const state of states) {
@@ -229,15 +230,15 @@ export async function recordReconciliation(
           true,
         ))
       )
-        throw Error("Bank state does not match the attempt");
+        retry = true;
     }
     const open = states.some(
       (s) => s.status === "authorized" || s.status === "pending",
     );
-    if (states.length > 1 || attempt.recheck_order) {
+    if (attempt.connection === "tbank") {
       await c.query(
-        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status<>'paid' AND $2 THEN 'unknown' ELSE status END WHERE id=$1",
-        [attempt.id, open],
+        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 THEN 'unknown' ELSE status END WHERE id=$1",
+        [attempt.id, retry || (states.length > 1 && open)],
       );
     }
   });
@@ -293,7 +294,7 @@ async function recordPayment(
   if (status === "paid" || status === "refunded")
     await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
   await c.query(
-    `UPDATE commerce_attempts SET external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
+    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (connection='tbank' AND status<>'paid' AND $3='paid'), external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
     [aid, external, status, url ?? null],
   );
   if (status === "paid") {
@@ -364,13 +365,14 @@ export async function recordReceipt(
  ON CONFLICT(connection,external_id,kind) DO UPDATE SET
    status=CASE WHEN commerce_receipts.status='issued' THEN 'issued' ELSE excluded.status END,
    receipt_id=coalesce(commerce_receipts.receipt_id,excluded.receipt_id),
-   receipt_url=coalesce(commerce_receipts.receipt_url,excluded.receipt_url),
+   receipt_url=CASE WHEN commerce_receipts.receipt_id IS NULL OR commerce_receipts.receipt_id=excluded.receipt_id THEN coalesce(commerce_receipts.receipt_url,excluded.receipt_url) ELSE commerce_receipts.receipt_url END,
    updated_at=CASE WHEN commerce_receipts.status='issued' THEN commerce_receipts.updated_at ELSE now() END
- WHERE commerce_receipts.attempt_id=excluded.attempt_id RETURNING connection,external_id,kind
+ WHERE commerce_receipts.attempt_id=excluded.attempt_id RETURNING connection,external_id,kind,receipt_id,receipt_url
  ), document AS (
- INSERT INTO commerce_receipt_documents(connection,external_id,kind,receipt_id,receipt_url)
- SELECT connection,external_id,kind,$7,$8 FROM accepted WHERE $7 IS NOT NULL
- ON CONFLICT(connection,external_id,kind,receipt_id) DO UPDATE SET receipt_url=coalesce(commerce_receipt_documents.receipt_url,excluded.receipt_url)
+ INSERT INTO commerce_receipt_documents(connection,external_id,kind,receipt_id,receipt_url,status)
+ SELECT connection,external_id,kind,$7,coalesce($8,CASE WHEN receipt_id=$7 THEN receipt_url END),$6 FROM accepted WHERE $7 IS NOT NULL
+ ON CONFLICT(connection,external_id,kind,receipt_id) DO UPDATE SET receipt_url=coalesce(commerce_receipt_documents.receipt_url,excluded.receipt_url),
+   status=CASE WHEN commerce_receipt_documents.status='issued' THEN 'issued' ELSE excluded.status END
  ) SELECT 1 FROM accepted`,
     [
       aid,
@@ -487,7 +489,7 @@ export async function nextRefundRecheck() {
 }
 export async function nextRecheck() {
   return (
-    await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE (recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds' ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE ((recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds') OR (connection='tbank' AND status IN ('paid','refunded') AND checked_at<now()-interval '6 hours') ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE commerce_attempts a SET checked_at=now() FROM chosen,commerce_orders o WHERE a.id=chosen.id AND o.id=a.order_id RETURNING a.*,o.amount`)
   ).rows[0];
 }

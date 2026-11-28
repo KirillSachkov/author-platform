@@ -17,6 +17,8 @@ import {
 import {
   observeMembership,
   awaitMembership,
+  managedAdmissions,
+  releaseAdmission,
   saveInvitation,
   queueRequest,
   nextRequest,
@@ -127,7 +129,14 @@ export async function processCommunityRequest() {
         );
         if (expires > Date.now() / 1000) {
           if (observed.state !== "outside") return observed;
-          return telegram({ action: "approve", ...recipient, expires });
+          const result = await telegram({
+            action: "approve",
+            ...recipient,
+            expires,
+          });
+          if (result.state === "requested")
+            await awaitMembership(query, bot(), request.update_id);
+          return result;
         }
       }
       const decline = await telegram({ action: "decline", ...recipient });
@@ -137,10 +146,7 @@ export async function processCommunityRequest() {
       };
     },
   );
-  if (result.state === "requested") {
-    await awaitMembership(bot(), request.update_id);
-    return;
-  }
+  if (result.state === "requested") return;
   if (result.state !== "unavailable")
     await finishRequest(bot(), request.update_id);
 }
@@ -244,23 +250,62 @@ export async function handleCommunity(request: Request) {
 }
 
 export function processLostMemberships() {
-  return reconcilePreviousTelegram(bot(), async (person, linked, query) => {
-    const targets = settings().targets;
-    for (const chat of new Set(targets.map((t) => t.chat))) {
-      let keep = false;
-      for (const target of targets.filter((t) => t.chat === chat)) {
-        if (
-          linked &&
-          (await lockedCommunityExpiry(query, linked, target.id)) !== undefined
-        ) {
-          keep = true;
-          break;
-        }
+  const botId = bot();
+  return reconcilePreviousTelegram(botId, async (account, person) => {
+    const managed = await managedAdmissions(account, botId, person);
+    const configured = settings().targets;
+    let complete = true;
+    for (const { target, chat } of managed) {
+      try {
+        const result = await observeMembership(
+          account,
+          target,
+          botId,
+          person,
+          async (query) => {
+            const currentAdmissions = await managedAdmissions(
+              account,
+              botId,
+              person,
+              query,
+            );
+            if (
+              !currentAdmissions.some(
+                (row) => row.target === target && row.chat === chat,
+              )
+            )
+              return { state: "retained" };
+            const linked = await confirmedTelegramAccount(query, botId, person);
+            if (linked) {
+              for (const current of configured.filter((t) => t.chat === chat)) {
+                if (
+                  (await lockedCommunityExpiry(query, linked, current.id)) !==
+                  undefined
+                ) {
+                  if (linked !== account)
+                    await releaseAdmission(
+                      query,
+                      account,
+                      target,
+                      botId,
+                      person,
+                    );
+                  return { state: "retained" };
+                }
+              }
+            }
+            const result = await telegram({ action: "remove", chat, person });
+            if (result.state === "outside" || result.state === "restricted")
+              await releaseAdmission(query, account, target, botId, person);
+            return result;
+          },
+        );
+        if (!["retained", "outside", "restricted"].includes(result.state))
+          complete = false;
+      } catch {
+        complete = false;
       }
-      if (keep) continue;
-      const { state } = await telegram({ action: "remove", chat, person });
-      if (state !== "outside" && state !== "restricted") return false;
     }
-    return true;
+    return complete;
   });
 }

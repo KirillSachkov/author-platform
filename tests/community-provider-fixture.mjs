@@ -8,7 +8,7 @@ const file="/tmp/community-provider.json";
 serveTelegramOperations(async (method,body)=>{
   const state=JSON.parse(readFileSync(file,"utf8"));
   const {chat_id:chat,user_id:person}=body;
-  if(state.offline)throw new Error("Unavailable");
+  if(state.offline || state.offlineChats?.includes(chat))throw new Error("Unavailable");
   if(method==="getChatMember"){
     if(person==="100")return {status:"administrator",can_invite_users:!state.noAdmin};
     const hold="/tmp/community-observe-hold-"+person;

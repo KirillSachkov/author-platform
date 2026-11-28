@@ -84,7 +84,7 @@ export async function processPurchases() {
         await db.recordMissing(a.id);
         return;
       }
-      if (r) await db.recordReconciliation(a, r);
+      if (r) await db.recordReconciliation(a, r.states, r.retry);
     })(),
   ]);
 }

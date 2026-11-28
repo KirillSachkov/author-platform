@@ -78,9 +78,10 @@ await test("a reversed authorization releases the payment attempt", async (t) =>
     method: "card",
     payment_url: null,
   });
-  assert.deepEqual(result, [
-    { id, external: "1", amount: 0, status: "failed" },
-  ]);
+  assert.deepEqual(result, {
+    retry: true,
+    states: [{ id, external: "1", amount: 0, status: "failed" }],
+  });
 });
 
 await test("reconciliation after lost Init verifies every payment returned by CheckOrder", async (t) => {
@@ -115,11 +116,57 @@ await test("reconciliation after lost Init verifies every payment returned by Ch
       external_id: null,
       payment_url: null,
     }),
-    ["11", "12"].map((external) => ({
+    {
+      retry: false,
+      states: ["11", "12"].map((external) => ({
+        id,
+        external,
+        amount: 36000,
+        status: "paid",
+      })),
+    },
+  );
+});
+
+await test("a confirmed attempt discovers a later charge while another state is unavailable", async (t) => {
+  const id = crypto.randomUUID();
+  process.env.TBANK_TERMINAL = "terminal-test";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    const fields = JSON.parse(init.body as string) as { PaymentId: string };
+    const common = { TerminalKey: "terminal-test", Success: true, OrderId: id };
+    if (url.endsWith("/CheckOrder"))
+      return Response.json({
+        ...common,
+        Payments: [{ PaymentId: "1" }, { PaymentId: "2" }, { PaymentId: "3" }],
+      });
+    if (fields.PaymentId === "2") return new Response(null, { status: 503 });
+    return Response.json({
+      ...common,
+      PaymentId: fields.PaymentId,
+      Amount: 100,
+      Status: "CONFIRMED",
+    });
+  });
+  const { reconcile } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  const attempt = {
+    id,
+    order_id: id,
+    method: "card",
+    connection: "tbank" as const,
+    amount: 100,
+    status: "paid",
+    payment_url: null,
+    external_id: "1",
+  };
+  assert.deepEqual(await reconcile(attempt), {
+    states: ["1", "3"].map((external) => ({
       id,
       external,
-      amount: 36000,
+      amount: 100,
       status: "paid",
     })),
-  );
+    retry: true,
+  });
 });

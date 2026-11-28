@@ -29,6 +29,22 @@ try:
             "-d","platform","-c",f"COPY {table} ({columns}) TO STDOUT"],text=True)
         query(scratch, f"COPY {table} ({columns}) FROM STDIN;\n" + rows + "\\.\n")
     apply("activity", ["001-journal.sql"])
+    apply("community", ["001-invitations.sql", "002-join-requests.sql", "039-membership.sql", "040-approved-observation.sql"])
+    target, contact = str(uuid4()), str(uuid4())
+    row = f"'old','{target}','{contact}'"
+    query(scratch, f"INSERT INTO community_membership_observations VALUES ({row},nextval('community_observation_order'),true)")
+    for interim_schema in (False, True):
+        if interim_schema:
+            query(scratch, """ALTER TABLE community_join_requests DROP COLUMN released;
+                ALTER TABLE community_membership_observations DROP COLUMN observation;
+                DROP SEQUENCE community_observation_order""")
+        apply("community", ["041-membership-observation.sql"])
+        assert query(scratch, "SELECT bool_and(observation IS NOT NULL) FROM community_membership_observations") == "t"
+        new_contact = str(uuid4())
+        query(scratch, f"""INSERT INTO community_membership_observations(account_id,target,contact,member)
+            VALUES ('current','{target}','{new_contact}',false);
+            UPDATE community_membership_observations SET member=true WHERE contact='{new_contact}'""")
+        assert query(scratch, f"SELECT count(*) FROM activity.event WHERE kind='community.joined' AND objects->>'contact'='{new_contact}'") == "1"
     apply("commerce", ["039-events.sql", "040-refund-event.sql"])
     apply("identity", ["039-link-events.sql"])
     apply("learning", ["039-historical-visits.sql"])

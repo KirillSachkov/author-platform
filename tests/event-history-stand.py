@@ -105,24 +105,31 @@ def purchase_sources(events, offer):
         contact_entries.sort(key=lambda entry: entry[0])
 
     checkouts = {e["objects"]["order"]: event_time(e["occurredAt"]) for e in select(events, "checkout.started")}
+    checkout_binding = {}
     bindings = {}
     sources = {}
-    for event in events:
+    for position,event in enumerate(events):
         kind, fact = event["type"], event["objects"]
         if kind in ("account.linked", "account.link_observed"):
-            bindings[fact["account"]] = fact["contact"]
-        elif kind == "account.unlinked" and bindings.get(fact["account"]) == fact["contact"]:
+            bindings[fact["account"]] = (fact["contact"],position)
+        elif kind == "account.unlinked" and bindings.get(fact["account"],(None,))[0] == fact["contact"]:
             del bindings[fact["account"]]
+        elif kind == "checkout.started":
+            checkout_binding[fact["order"]] = bindings.get(fact["account"])
         elif kind == "purchase.confirmed" and fact["offer"] == offer:
+            binding=checkout_binding.get(fact["order"])
+            if not binding or binding != bindings.get(fact["account"]):
+                sources[fact["order"]]=[]
+                continue
             observed = event_time(event["occurredAt"])
             cutoff = checkouts.get(fact["order"]) if fact.get("timeBasis") == "platformConfirmation" else observed
             if cutoff is None:
                 sources[fact["order"]] = []
                 continue
-            candidates = [source for stamp, source in entries.get(bindings.get(fact["account"]), ())
+            candidates = [source for stamp, source in entries.get(binding[0], ())
                           if stamp <= cutoff]
             sources[fact["order"]] = [candidates[0], candidates[-1]] if len(candidates) > 1 else candidates
-            if any(cutoff < stamp <= observed for stamp, _ in entries.get(bindings.get(fact["account"]), ())):
+            if any(cutoff < stamp <= observed for stamp, _ in entries.get(binding[0], ())):
                 sources[fact["order"]] = [candidates[0], None] if candidates else []
     return sources
 
@@ -134,26 +141,30 @@ def verify_attribution_order():
     def purchase(order):
         return event(20, "purchase.confirmed", account="buyer", offer="offer", order=order, timeBasis="platformConfirmation")
 
+    def checkout(order):
+        return event(19,"checkout.started",account="buyer",order=order)
     events = [
-        *(event(19,"checkout.started",order=order) for order in ("before-link","linked","unlinked","relinked")),
-        event(15, "bot.entered", contact="original", source="middle"),
+        event(15,"bot.entered",contact="original",source="middle"),
+        checkout("before-link"),
+        event(16,"account.linked",account="buyer",contact="original"),
         purchase("before-link"),
-        event(25, "account.linked", account="buyer", contact="original"),
-        purchase("linked"),
-        event(29, "account.unlinked", account="buyer", contact="original"),
-        purchase("unlinked"),
-        event(30, "account.linked", account="buyer", contact="new"),
-        purchase("relinked"),
-        event(18, "bot.entered", contact="original", source="last"),
-        event(10, "bot.entered", contact="original", source="first"),
-        event(21, "bot.entered", contact="original", source="too-late"),
-        event(11, "bot.entered", contact="new", source="new-source"),
-        event(19, "bot.entered", contact="original"),
+        checkout("linked"), purchase("linked"),
+        checkout("replaced-during-payment"),
+        event(20,"account.unlinked",account="buyer",contact="original"),
+        checkout("unlinked"),purchase("unlinked"),
+        event(20,"account.linked",account="buyer",contact="new"),
+        purchase("replaced-during-payment"),
+        event(21,"checkout.started",account="buyer",order="relinked"),
+        event(22,"purchase.confirmed",account="buyer",offer="offer",order="relinked",timeBasis="platformConfirmation"),
+        event(18,"bot.entered",contact="original",source="last"),
+        event(10,"bot.entered",contact="original",source="first"),
+        event(21,"bot.entered",contact="original",source="too-late"),
+        event(11,"bot.entered",contact="new",source="new-source"),
     ]
-    assert purchase_sources(events, "offer") == {
-        "before-link": [], "linked": ["first", "last"], "unlinked": [], "relinked": ["new-source"],
+    assert purchase_sources(events,"offer") == {
+        "before-link":[], "linked":["first","last"], "unlinked":[],
+        "replaced-during-payment":[], "relinked":["new-source"],
     }
-    # The bank did not timestamp the charge. This entry fell between checkout and notification.
     ambiguous = events + [event(20,"bot.entered",contact="original",source="during-payment")]
     assert purchase_sources(ambiguous,"offer")["linked"] == ["first", None]
 
@@ -743,6 +754,18 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                    sale["reference"], unattributed_sale["reference"], *private_fiscal, *private_refund,
                    invitation, LESSON_TEXT, MATERIAL_TEXT, REMINDER, unknown):
         assert secret not in serialized, "Event feed exposed data outside the public contract"
+    # A marked contact connects only after the order, before its bank confirmation.
+    _, late_buyer = account()
+    late_order = str(uuid4())
+    expect(200, "commerce/orders", {"id": late_order, "offer": offer}, late_buyer)
+    late_sale = attempt(late_buyer, late_order, AMOUNT, "test")
+    proof, link = begin("link", late_buyer)
+    start(user + 1, link)
+    decide(user + 1, proof)
+    expect(200, "auth/telegram/complete", proof, late_buyer)
+    assert notify(late_sale) == (200, "OK")
+    late_history, tail = history(bearer=token)
+    assert purchase_sources(late_history, offer)[late_order] == []
     early_refund = verify_early_refund(owner, buyer, course, token, tail)
     replacement = verify_membership_replacement(other, other_email, other_id, course, token,
                                                 early_refund["cursor"])

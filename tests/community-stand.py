@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 from cabinet_fixture import sql
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
-from community_purchase import purchase, wait
+from community_purchase import purchase, wait, submit_join
 
 targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,title in enumerate(("Новости курса","Практикум","Клубная группа"))]
 fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
@@ -32,10 +32,7 @@ expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 invite_path=path+"/"+targets[1]["id"]
 def invite():return expect(200,invite_path,{},buyer)[1]["url"]
 def submit(url,person,update,chat=group):
-    event=dict(event=dict(chat=dict(id=int(chat)),from_=dict(id=person,is_bot=False),invite_link=dict(invite_link=url)),updateId=update)
-    event["event"]["from"]=event["event"].pop("from_")
-    script="""const r=await fetch(new URL('/internal/community/join',process.env.API_URL),{method:'POST',headers:{Authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'Content-Type':'application/json'},body:process.argv[1]});if(!r.ok)throw new Error('request rejected');console.log(await r.text());"""
-    return json.loads(output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(event)))["handled"]
+    return submit_join(url,person,update,chat)
 link=invite()
 assert submit(link,user+1,next(updates))
 wait(lambda:any(e==["declineChatJoinRequest",group,str(user+1)] for e in read()["events"]))

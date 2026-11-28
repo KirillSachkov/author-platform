@@ -139,11 +139,7 @@ export async function sessionActive(account: string, session: string) {
 
 export async function reconcilePreviousTelegram(
   bot: string,
-  reconcile: (
-    person: string,
-    linkedAccount: string | undefined,
-    query: TransactionQuery,
-  ) => Promise<boolean>,
+  reconcile: (account: string, person: string) => Promise<boolean>,
 ) {
   const {
     rows: [job],
@@ -158,15 +154,12 @@ export async function reconcilePreviousTelegram(
   await identityTransaction(async (db) => {
     const {
       rows: [row],
-    } = await db.query<{ previous_telegram: string }>(
-      "SELECT previous_telegram FROM identity.membership_reconciliation WHERE change_id=$1 AND completed_at IS NULL FOR UPDATE",
+    } = await db.query<{ previous_telegram: string; account_id: string }>(
+      "SELECT previous_telegram,account_id FROM identity.membership_reconciliation WHERE change_id=$1 AND completed_at IS NULL FOR UPDATE",
       [job.change_id],
     );
     if (!row) return;
-    const query: TransactionQuery = (statement, parameters) =>
-      db.query(statement, parameters);
-    const linked = await readLinkedAccount(query, bot, row.previous_telegram);
-    if (await reconcile(row.previous_telegram, linked, query)) {
+    if (await reconcile(row.account_id, row.previous_telegram)) {
       await db.query(
         "UPDATE identity.membership_reconciliation SET completed_at=clock_timestamp() WHERE change_id=$1",
         [job.change_id],

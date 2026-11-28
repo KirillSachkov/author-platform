@@ -129,6 +129,23 @@ call("orders",dict(id=lost,offer=lost_offer),buyer)
 expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
 expect(409,"commerce/attempts",attempt("test",lost),buyer)
 wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==2 for o in call("orders",None,buyer)))
+late_offer=call("offers",{**conditions,"amount":36003},author)["id"]
+late=str(uuid4())
+call("orders",dict(id=late,offer=late_offer),buyer)
+reference=call("attempts",attempt("tbank",late),buyer)["url"].rsplit("/",1)[-1]
+def advance_recheck():
+    sql("UPDATE commerce_attempts SET checked_at=now()-interval '7 hours' WHERE order_id=:'o'",o=late)
+def paid_count(n):
+    return any(o["id"]==late and o["issued"] and o["payments"]==n for o in call("orders",None,buyer))
+advance_recheck()
+wait(lambda:paid_count(1))
+output("docker","exec",container,"touch","/tmp/discover-"+reference)
+advance_recheck()
+wait(lambda:sql("SELECT recheck_order AND checked_at>now()-interval '1 minute' FROM commerce_attempts WHERE order_id=:'o'",o=late)=="t")
+assert paid_count(1)
+output("docker","exec",container,"touch","/tmp/confirm-"+reference)
+advance_recheck()
+wait(lambda:paid_count(2))
 missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
 missing=str(uuid4())
 call("orders",dict(id=missing,offer=missing_offer),buyer)

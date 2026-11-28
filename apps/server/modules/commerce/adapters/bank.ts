@@ -83,7 +83,7 @@ function bankEvent(value: unknown): BankEvent | undefined {
       receipt: {
         kind,
         status: issued ? "issued" : "unavailable",
-        id: issued ? (FiscalDocumentNumber ?? null) : null,
+        id: FiscalDocumentNumber ?? null,
         url: issued ? (paymentUrl.safeParse(Url).data ?? null) : null,
       },
     };
@@ -315,38 +315,44 @@ export async function reconcile(a: Attempt) {
         .safeParse(reply).success
     )
       return "missing";
-    return [secondary(reply)];
+    return { states: [secondary(reply)], retry: false };
   }
-  let ids = a.external_id ? [a.external_id] : [];
-  if (!ids.length || a.recheck_order) {
-    const reply = await bank("CheckOrder", { OrderId: a.id });
-    if (
-      z
-        .object({
-          Success: z.union([z.literal(false), z.literal("false")]),
-          ErrorCode: z.union([z.literal(335), z.literal("335")]),
-        })
-        .safeParse(reply).success
-    )
-      return "missing";
-    const found = z
+  const ids = new Set(a.external_id ? [a.external_id] : []);
+  const reply = await bank("CheckOrder", { OrderId: a.id }).catch(
+    () => undefined,
+  );
+  const found = z
+    .object({
+      Success: z.literal(true),
+      TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
+      OrderId: z.literal(a.id),
+      Payments: z.array(z.object({ PaymentId: external })).max(100),
+    })
+    .safeParse(reply);
+  let retry = !found.success;
+  if (found.success) {
+    for (const payment of found.data.Payments) ids.add(payment.PaymentId);
+    if (!ids.size) return "missing";
+  } else if (
+    !ids.size &&
+    z
       .object({
-        Success: z.literal(true),
-        TerminalKey: z.literal(process.env.TBANK_TERMINAL!),
-        OrderId: z.literal(a.id),
-        Payments: z.array(z.object({ PaymentId: external })).max(100),
+        Success: z.union([z.literal(false), z.literal("false")]),
+        ErrorCode: z.union([z.literal(335), z.literal("335")]),
       })
-      .parse(reply);
-    if (found.Payments.length === 0) return "missing";
-    ids = [...new Set(found.Payments.map((payment) => payment.PaymentId))];
+      .safeParse(reply).success
+  ) {
+    return "missing";
   }
   const states: Result[] = [];
   for (const id of ids) {
-    const state = result(await bank("GetState", { PaymentId: id }));
-    if (!state || state.external !== id || state.id !== a.id) return;
-    states.push(state);
+    const state = result(
+      await bank("GetState", { PaymentId: id }).catch(() => undefined),
+    );
+    if (state?.external === id && state.id === a.id) states.push(state);
+    else retry = true;
   }
-  return states;
+  return { states, retry };
 }
 
 export async function verifiedCharge(r: Result) {

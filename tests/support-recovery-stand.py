@@ -11,7 +11,8 @@ from uuid import uuid4
 from identity_fixture import (account, begin, cookie, decide, expect, output,
                               prefix, revision, sql, start, status, user, web)
 from support_bank_fixture import purchase, setup, wait
-from identity_fixture import bot
+from identity_fixture import bot, updates
+from community_purchase import submit_join
 
 
 def address():
@@ -87,7 +88,9 @@ try:
                        text="Упражнение", publish=True)["materialId"]
     course("publishProgramme", courseId=course_id, version=2)
     setup()
-    order = purchase(author, buyer, course_id, 37000)["order"]
+    community_profile = "COMMUNITY_SETTINGS=" in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text()
+    targets = ["00000000-0000-4000-8000-000000000038","00000000-0000-4000-8000-000000000039"]
+    order = purchase(author,buyer,course_id,37000,communities=targets if community_profile else ())["order"]
     lesson = f"courses/{course_id}/lessons/{lesson_id}"
     expect(200, lesson + "/progress", {"completed": True}, buyer)
 
@@ -168,18 +171,27 @@ try:
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
     assert identity(buyer) == identity(second_session) == original
 
-    community_profile = "COMMUNITY_SETTINGS=" in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text()
     state_file = "/tmp/community-provider.json"
-    chat = "-1003801"
+    channel,chat,independent="-1003800","-1003801","-1003802"
     def save_state(state):
         output("docker","exec","-i",bot,"sh","-c","cat > "+state_file,data=json.dumps(state))
     def read_state():
         return json.loads(output("docker","exec",bot,"cat",state_file))
     if community_profile:
         fixture = Path(__file__).with_name("community-provider-fixture.mjs").read_text()
-        save_state({"members":{chat+":"+str(user):"member"},"events":[],"offline":True})
+        save_state({"members":{independent+":"+str(user):"member"},"events":[]})
         output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
         output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+
+    def join_managed(session,target,chat_id):
+        path="community/target-"+target
+        invitation=expect(200,path+"/"+target,{},session)[1]["url"]
+        assert submit_join(invitation,user,next(updates),chat_id)
+        wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
+    if community_profile:
+        for target,chat_id in zip(targets,(channel,chat),strict=True):
+            join_managed(buyer,target,chat_id)
+        save_state({**read_state(),"offlineChats":[channel]})
 
     done = {"id": challenge["id"], "state": "done"}
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -198,16 +210,32 @@ try:
                   person=str(user), account=original["accountId"])
         assert job
         wait(lambda: sql("SELECT completed_at IS NULL AND retry_after>now() FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
-        assert read_state()["members"][chat+":"+str(user)]=="member"
-        save_state({**read_state(),"offline":False})
+        wait(lambda:read_state()["members"].get(chat+":"+str(user))=="left")
+        assert read_state()["members"][independent+":"+str(user)]=="member"
+        assert read_state()["members"][channel+":"+str(user)]=="member"
+        save_state({**read_state(),"offlineChats":[]})
         sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
         wait(lambda: sql("SELECT completed_at IS NOT NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
-        assert read_state()["members"][chat+":"+str(user)]=="left"
+        assert read_state()["members"][channel+":"+str(user)]=="left"
+        assert read_state()["members"][independent+":"+str(user)]=="member"
         assert read_state()["events"].count(["unbanChatMember",chat,str(user)])==1
 
     blocked, token = begin("login", email=new_email)
     assert start(user, token)["kind"] == "message"
     expect(409, prefix + "complete", blocked)
+    if community_profile:
+        link,token=begin("link",recovered)
+        start(user,token); decide(user,link)
+        expect(200,prefix+"complete",link,recovered)
+        join_managed(recovered,targets[1],chat)
+        after="0"; observed=[]
+        while True:
+            page=expect(200,"events?limit=100&after="+after,session=author)[1]
+            observed.extend(e["id"] for e in page["events"] if e["type"]=="community.joined"
+                       and e["objects"].get("account")==original["accountId"] and e["objects"].get("community")==targets[1])
+            if not page["events"]:break
+            after=page["nextCursor"]
+        assert len(set(observed))==2
     assert expect(200, lesson, session=recovered)[1]["completed"]
     paid_orders = expect(200, "commerce/orders", session=recovered)[1]
     assert any(row["id"] == order and row["paid"] and row["issued"] for row in paid_orders)

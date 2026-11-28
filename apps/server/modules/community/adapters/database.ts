@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
@@ -7,9 +8,7 @@ export async function observeMembership<T extends { state: string }>(
   target: string,
   bot: string,
   person: string,
-  observe: (
-    query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
-  ) => Promise<T>,
+  observe: (query: TransactionQuery) => Promise<T>,
 ) {
   const client = await db.connect();
   try {
@@ -37,6 +36,14 @@ export async function observeMembership<T extends { state: string }>(
         `UPDATE community_join_requests r SET finished=true FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
            AND i.account_id=$3 AND i.target=$4 AND NOT r.finished`,
+        [bot, person, account, target],
+      );
+    }
+    if (result.state === "outside" || result.state === "restricted") {
+      await client.query(
+        `UPDATE community_join_requests r SET released=true FROM community_invitations i
+        WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.account_id=$3 AND i.target=$4
+          AND r.approved AND r.finished AND NOT r.released`,
         [bot, person, account, target],
       );
     }
@@ -105,8 +112,12 @@ export async function nextRequest(bot: string) {
   );
   return row.rows[0];
 }
-export async function awaitMembership(bot: string, update: string) {
-  await db.query(
+export async function awaitMembership(
+  query: TransactionQuery,
+  bot: string,
+  update: string,
+) {
+  await query(
     "UPDATE community_join_requests SET approved=true,retry_after=now()+interval '3 seconds' WHERE bot=$1 AND update_id=$2",
     [bot, update],
   );
@@ -130,5 +141,36 @@ export async function pending(
         [bot, chat, person, account],
       )
     ).rowCount === 1
+  );
+}
+
+export async function managedAdmissions(
+  account: string,
+  bot: string,
+  person: string,
+  query: TransactionQuery = (statement, parameters) =>
+    db.query(statement, parameters),
+) {
+  return (
+    await query<{ target: string; chat: string }>(
+      `SELECT DISTINCT i.target,i.chat FROM community_join_requests r JOIN community_invitations i USING(digest)
+      WHERE i.account_id=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND r.approved AND NOT r.released
+      ORDER BY i.chat,i.target`,
+      [account, bot, person],
+    )
+  ).rows;
+}
+export async function releaseAdmission(
+  query: TransactionQuery,
+  account: string,
+  target: string,
+  bot: string,
+  person: string,
+) {
+  await query(
+    `UPDATE community_join_requests r SET released=true,finished=true FROM community_invitations i
+    WHERE i.digest=r.digest AND i.account_id=$1 AND i.target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person
+     AND r.approved AND NOT r.released`,
+    [account, target, bot, person],
   );
 }

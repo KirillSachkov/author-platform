@@ -27,9 +27,9 @@ export async function listSupport(
  SELECT FROM commerce_refunds f JOIN commerce_attempts a ON a.id=f.attempt_id WHERE a.order_id=o.id AND f.status='confirmed')
  WHEN 'receipt_missing' THEN EXISTS (
  SELECT FROM commerce_attempts a JOIN commerce_payments m ON m.attempt_id=a.id
- LEFT JOIN commerce_receipts r ON r.connection=m.connection AND r.external_id=m.external_id AND r.kind='payment'
+ LEFT JOIN commerce_support_receipts r ON r.connection=m.connection AND r.external_id=m.external_id AND r.kind='payment'
  LEFT JOIN commerce_refunds f ON f.connection=m.connection AND f.external_id=m.external_id
- LEFT JOIN commerce_receipts rr ON rr.connection=m.connection AND rr.external_id=m.external_id AND rr.kind='refund'
+ LEFT JOIN commerce_support_receipts rr ON rr.connection=m.connection AND rr.external_id=m.external_id AND rr.kind='refund'
  WHERE a.order_id=o.id AND (r.status IS DISTINCT FROM 'issued' OR (f.status='confirmed' AND rr.status IS DISTINCT FROM 'issued')))
  ELSE true END ORDER BY o.created_at DESC,o.id DESC LIMIT $4`,
     [
