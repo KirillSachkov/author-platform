@@ -75,6 +75,7 @@ const failureUnverified = z.strictObject({
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
 export function delegatedRequestTimeout(action?: string) {
+  if (action === "recover" || action === "refund") return 30000;
   if (action === "publishLessons" || action === "syncVideoPrivacy")
     return 35000;
   return action?.startsWith("video_") ? 20000 : 5000;

@@ -21,7 +21,7 @@ report.parent.mkdir(parents=True, exist_ok=True)
 report.write_text(json.dumps(entry, ensure_ascii=False, indent=2))
 registry = evidence / "feature-checks/37.json"
 record = json.loads(registry.read_text()) if registry.exists() else {"evidence": [], "ownerAcceptance": []}
-record["evidence"] = [e for e in record["evidence"] if e["revision"] != revision] + [entry]
+record["evidence"].append(entry)
 temporary = registry.with_suffix(".tmp")
 temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2))
 temporary.chmod(0o644)
