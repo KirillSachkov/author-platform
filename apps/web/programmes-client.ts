@@ -4,6 +4,7 @@ import type {
 } from "../../packages/contracts/programmes.js";
 const editor = document.querySelector<HTMLElement>("#editor");
 const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
+const confirmed = root?.cloneNode(true);
 const courseId = editor?.dataset.course ?? "";
 const version = Number(editor?.dataset.version);
 const status = document.querySelector('[role="status"]');
@@ -47,6 +48,8 @@ async function send(command: ProgrammeCommand) {
   } catch (e) {
     busy = command.action === "save";
     if (busy && editor) {
+      if (root && confirmed instanceof Element)
+        root.replaceChildren(...Array.from(confirmed.childNodes));
       editor.inert = true;
       const reload = document.createElement("a");
       reload.href = location.href;

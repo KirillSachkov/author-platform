@@ -146,6 +146,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     .object({
       title: z.string(),
       entries: outline,
+      author: z.boolean(),
       materials: z.array(courseSummary.extend({ open: z.boolean() })),
     })
     .parse(data);
@@ -159,13 +160,16 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.end(
     page(
       result.title,
-      entries
-        .map((e) =>
-          "lessons" in e
-            ? `<section><h2>${h(e.title)}</h2>${e.lessons.map(renderLesson).join("")}</section>`
-            : renderLesson(e),
-        )
-        .join("") || "<p>В программе пока нет опубликованных уроков.</p>",
+      (result.author
+        ? `<p><a href="/courses/${id}">Редактировать программу</a></p>`
+        : "") +
+        (entries
+          .map((e) =>
+            "lessons" in e
+              ? `<section><h2>${h(e.title)}</h2>${e.lessons.map(renderLesson).join("")}</section>`
+              : renderLesson(e),
+          )
+          .join("") || "<p>В программе пока нет опубликованных уроков.</p>"),
     ),
   );
 }
