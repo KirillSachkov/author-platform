@@ -1,6 +1,7 @@
 import {
   activeCourses,
   grantPurchase as persistPurchase,
+  setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
 
 export async function lessonAccess(
@@ -23,8 +24,17 @@ export function grantPurchase(
   account: string,
   paidAt: string,
   parts: import("../../../../packages/contracts/commerce.js").Part[],
+  transaction: Parameters<typeof persistPurchase>[4],
 ) {
-  return persistPurchase(purchase, account, paidAt, parts);
+  return persistPurchase(purchase, account, paidAt, parts, transaction);
+}
+
+export function setPurchaseRevocation(
+  transaction: Parameters<typeof persistRevocation>[0],
+  purchase: string,
+  revoked: boolean,
+) {
+  return persistRevocation(transaction, purchase, revoked);
 }
 import {
   communityRights as readRights,

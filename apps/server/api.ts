@@ -1,11 +1,12 @@
 import { handleEvents } from "./modules/activity/index.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
 const events = toNodeHandler(handleEvents);
+import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
 import { handleFunnels, knownSource } from "./modules/funnels/index.js";
-import { handleCommerce } from "./modules/commerce/index.js";
+import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
@@ -34,6 +35,7 @@ const delegation = toNodeHandler(handleDelegation);
 const commerce = toNodeHandler((request: Request) =>
   handleCommerce(request, knownSource),
 );
+const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   if (
@@ -57,6 +59,7 @@ createServer((req, res) => {
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
+    req.url === supportPath ||
     funnel ||
     payment ||
     course ||
@@ -69,21 +72,23 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (funnel
-      ? funnels
-      : payment
-        ? commerce
-        : req.url === authorizationPath
-          ? authorize
-          : req.url === webhookPath
-            ? webhook
-            : course
-              ? courses
-              : material
-                ? materials
-                : delegated
-                  ? delegation
-                  : identity)(req, res).catch(() => {
+    (req.url === supportPath
+      ? support
+      : funnel
+        ? funnels
+        : payment
+          ? commerce
+          : req.url === authorizationPath
+            ? authorize
+            : req.url === webhookPath
+              ? webhook
+              : course
+                ? courses
+                : material
+                  ? materials
+                  : delegated
+                    ? delegation
+                    : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

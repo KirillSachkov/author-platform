@@ -1,3 +1,7 @@
+import {
+  supportCommand,
+  type SupportCommand,
+} from "../../packages/contracts/support.js";
 import { funnelCommand } from "../../packages/contracts/funnels.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
@@ -32,8 +36,11 @@ async function context() {
 }
 
 async function runCommand(
-  command: z.infer<typeof programmeCommand> | z.infer<typeof materialCommand>,
-  operation: "programme" | "material",
+  command:
+    | z.infer<typeof programmeCommand>
+    | z.infer<typeof materialCommand>
+    | SupportCommand,
+  operation: "programme" | "material" | "support",
 ) {
   try {
     const { project, token } = readConnection();
@@ -83,6 +90,15 @@ try {
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),
+    );
+    server.registerTool(
+      "support",
+      {
+        description:
+          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать историю, запросить полный возврат или восстановление после личной проверки покупателя.",
+        inputSchema: z.strictObject({ command: supportCommand }),
+      },
+      ({ command }) => runCommand(command, "support"),
     );
     server.registerTool(
       "funnel",

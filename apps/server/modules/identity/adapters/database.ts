@@ -1,4 +1,5 @@
-import { Pool } from "pg";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
 export const database = new Pool({
@@ -7,6 +8,30 @@ export const database = new Pool({
   idleTimeoutMillis: 5000,
   allowExitOnIdle: true,
 });
+
+export const identityConnection = new Kysely<unknown>({
+  dialect: new PostgresDialect({ pool: database }),
+});
+
+export const emailLock =
+  "SELECT pg_advisory_xact_lock(hashtextextended($1, 37))";
+
+export async function identityTransaction<T>(
+  operation: (db: PoolClient) => Promise<T>,
+) {
+  const db = await database.connect();
+  try {
+    await db.query("BEGIN");
+    const result = await operation(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (err) {
+    await db.query("ROLLBACK");
+    throw err;
+  } finally {
+    db.release();
+  }
+}
 
 export async function isAuthor(accountId: string) {
   const result = await database.query(

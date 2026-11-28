@@ -1,3 +1,4 @@
+import type { SupportCommand } from "../../packages/contracts/support.js";
 import {
   funnelReply,
   type FunnelCommand,
@@ -32,7 +33,7 @@ const response = z.discriminatedUnion("status", [
 async function exchange(
   project: string,
   input: string,
-  operation?: "programme" | "material" | "funnel",
+  operation?: "programme" | "material" | "support" | "funnel",
   action?: string,
 ) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
@@ -89,8 +90,8 @@ export async function readFromStand(project: string, token: string) {
 export async function draftFromStand(
   project: string,
   token: string,
-  command: MaterialCommand | ProgrammeCommand,
-  operation: "programme" | "material" = "material",
+  command: MaterialCommand | ProgrammeCommand | SupportCommand,
+  operation: "programme" | "material" | "support" = "material",
 ) {
   return parseCommandReply(
     operation,

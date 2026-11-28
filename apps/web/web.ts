@@ -1,5 +1,17 @@
 import { serveEvents } from "./event-page.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
+import {
+  recoveryRoute,
+  serveRecovery,
+  serveSupport,
+  supportRoute,
+} from "./support-page.js";
+import {
+  proxyRecoveryConfirmation,
+  proxySupport,
+  recoveryConfirmPath,
+} from "./support-api.js";
+import { supportPath } from "../../packages/contracts/support.js";
 import { serveCommunity } from "./community-page.js";
 import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
@@ -33,6 +45,7 @@ import { escapeHtml } from "./html.js";
 
 const scripts = new Map(
   Object.entries({
+    "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
@@ -60,6 +73,25 @@ const handleRequest: RequestListener = (req, res) => {
     [feedPath, "/author/events"].includes((req.url ?? "").split("?")[0] ?? "")
   ) {
     serveEvents(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.method === "POST" && req.url === recoveryConfirmPath) {
+    proxyRecoveryConfirmation(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && req.url?.split("?")[0] === recoveryRoute) {
+    serveRecovery(req, res);
+    return;
+  }
+  if (req.method === "POST" && req.url === supportPath) {
+    proxySupport(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (
+    req.method === "GET" &&
+    (req.url === supportRoute || req.url?.startsWith(supportRoute + "/"))
+  ) {
+    serveSupport(req, res).catch(() => res.destroy());
     return;
   }
   if (req.url === "/club" || req.url?.startsWith("/api/v1/community/")) {

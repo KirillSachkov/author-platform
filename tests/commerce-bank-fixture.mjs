@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 const payments = new Map();
+const requests = new Map();
 const base = Date.now();
 const counters = { tbank: base, test: base };
 createServer(async (req, res) => {
@@ -37,10 +38,31 @@ createServer(async (req, res) => {
     return;
   }
   const reply = (obj) => res.end(JSON.stringify(obj));
+  const isFiscalized = process.env.TBANK_RECEIPT_TAXATION;
+  const validReceipt = (input, amount) => {
+    const item = input?.Items?.[0];
+    return (
+      !isFiscalized ||
+      (input?.Taxation === process.env.TBANK_RECEIPT_TAXATION &&
+        typeof input.Email === "string" &&
+        input.Email.endsWith("@example.test") &&
+        Array.isArray(input.Items) &&
+        input.Items.length === 1 &&
+        item.Price === amount &&
+        item.Quantity === 1 &&
+        item.Amount === amount &&
+        item.Tax === process.env.TBANK_RECEIPT_TAX &&
+        item.PaymentMethod === "full_payment" &&
+        item.PaymentObject === "service" &&
+        item.Name?.length > 0)
+    );
+  };
   if (req.url === "/v2/Init" || req.url === "/test/create") {
     if (
       method === "tbank" &&
-      (b.PayType !== "O" || b.DATA?.OperationInitiatorType !== "0")
+      (b.PayType !== "O" ||
+        b.DATA?.OperationInitiatorType !== "0" ||
+        !validReceipt(b.Receipt, b.Amount))
     ) {
       res.writeHead(400).end();
       return;
@@ -89,6 +111,50 @@ createServer(async (req, res) => {
     );
     return;
   }
+  if (req.url === "/v2/Cancel" || req.url === "/test/refund") {
+    const reference = b.PaymentId ?? b.reference;
+    const amount = b.Amount ?? b.amount;
+    const requestId = b.ExternalRequestId ?? b.requestId;
+    const payment =
+      method === "test"
+        ? payments.get(b.id)
+        : [...payments.values()].find(
+            (p) => p.TerminalKey && p.PaymentId === reference,
+          );
+    const previous = requests.get(payment?.OrderId);
+    if (
+      !payment ||
+      payment.Amount !== amount ||
+      payment.PaymentId !== reference ||
+      !/^[a-f0-9-]{36}$/.test(requestId) ||
+      (previous && previous !== requestId) ||
+      (method === "tbank" && !validReceipt(b.Receipt, amount))
+    ) {
+      res.writeHead(400).end();
+      return;
+    }
+    requests.set(payment.OrderId, requestId);
+    if (!previous && amount === 37004) {
+      res.writeHead(503).end();
+      return;
+    }
+    payment.Status = "REFUNDED";
+    if (!previous && amount === 37003) {
+      res.writeHead(503).end();
+      return;
+    }
+    reply(
+      method === "tbank"
+        ? {
+            ...payment,
+            ErrorCode: "0",
+            OriginalAmount: amount,
+            NewAmount: 0,
+          }
+        : { id: b.id, reference, amount, currency: "RUB", status: "confirmed" },
+    );
+    return;
+  }
   if (req.url === "/test/lookup") {
     const p = payments.get(b.id);
     reply(
@@ -98,7 +164,7 @@ createServer(async (req, res) => {
             reference: p.PaymentId,
             amount: p.Amount,
             currency: "RUB",
-            state: "pending",
+            state: p.Status === "REFUNDED" ? "refunded" : "pending",
           }
         : { id: b.id, state: "missing" },
     );

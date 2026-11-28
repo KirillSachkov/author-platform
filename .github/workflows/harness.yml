@@ -63,12 +63,17 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Проверить разовую оплату на PostgreSQL
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Проверить разовую оплату и поддержку на PostgreSQL
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
           python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py'
+          ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
       - uses: actions/upload-artifact@v4
         with:
           name: commerce-${{ github.event.pull_request.head.sha || github.sha }}
