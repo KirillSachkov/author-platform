@@ -1,8 +1,10 @@
 // Isolated stand only. Serve the bank protocol inside the task's API container.
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 const payments = new Map();
+const initiators = new Map();
+function observe(id,action){appendFileSync("/tmp/renewal-"+id+".jsonl",JSON.stringify(action)+"\n");}
 const requests = new Map();
 const base = Date.now();
 const counters = { tbank: base, test: base };
@@ -62,7 +64,9 @@ createServer(async (req, res) => {
     if (
       method === "tbank" &&
       (b.PayType !== "O" ||
-        b.DATA?.OperationInitiatorType !== "0" ||
+        !(b.DATA?.OperationInitiatorType === "0" ||
+          (b.DATA?.OperationInitiatorType==="1" && b.CustomerKey && b.Recurrent==="Y") ||
+          (b.DATA?.OperationInitiatorType==="R" && !b.Recurrent)) ||
         !validReceipt(b.Receipt, b.Amount))
     ) {
       res.writeHead(400).end();
@@ -85,6 +89,13 @@ createServer(async (req, res) => {
       Amount: amount,
     };
     payments.set(id, fact);
+    if(method==="tbank"){
+      const type=b.DATA.OperationInitiatorType;
+      initiators.set(reference,type);
+      if(type!=="0")observe(id,{action:"init",type,amount});
+      if(type==="R" && amount===41003){res.writeHead(503).end();return;}
+      if(type==="R" && amount===41005)await new Promise(resolve=>setTimeout(resolve,4000));
+    }
     if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
     if (amount === 36001) {
       res.writeHead(503).end();
@@ -94,6 +105,14 @@ createServer(async (req, res) => {
       method === "tbank" ? { ...fact, PaymentURL: url } : { reference, url },
     );
     return;
+  }
+  if(req.url==="/v2/Charge"){
+    const fact=[...payments.values()].find(p=>p.PaymentId===b.PaymentId);
+    if(!fact || initiators.get(b.PaymentId)!=="R" || initiators.get(String(b.RebillId))!=="1"){res.writeHead(400).end();return;}
+    observe(fact.OrderId,{action:"charge",binding:String(b.RebillId),amount:fact.Amount});
+    if(fact.Amount===41004 || fact.Amount===41006){res.writeHead(503).end();return;}
+    fact.Status=fact.Amount===41002 ? "REJECTED":"CONFIRMED";
+    reply(fact);return;
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
@@ -110,6 +129,8 @@ createServer(async (req, res) => {
     return;
   }
   if (req.url === "/v2/GetState") {
+    const matched=[...payments.values()].find(p=>p.PaymentId===b.PaymentId);
+    if(matched && existsSync("/tmp/resolve-"+matched.OrderId))matched.Status="CONFIRMED";
     const reversed = [...payments.values()].find(p=>p.PaymentId===b.PaymentId && p.Amount===36004);
     if (reversed) { reply({...reversed,Status:"REVERSED",Amount:0});return; }
     const extra = [...payments.values()].find(p => p.PaymentId === b.PaymentId && p.Amount === 36003);

@@ -31,11 +31,30 @@ function summary(o: z.infer<typeof offer>) {
       : p.days === null
         ? "бессрочно"
         : p.days + " дн.";
-  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · разовая оплата</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
+  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · ${club?.months === 1 ? "ежемесячная оплата картой" : "разовая оплата"}</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
 }
-function choice(available: z.infer<typeof methods>[]) {
+function choice(
+  available: z.infer<typeof methods>[],
+  o: z.infer<typeof offer>,
+) {
+  const club = o.parts.find((p) => p.kind === "club");
+  if (club?.months === 1) {
+    available = available.filter((m) => m === "tbank");
+    if (!o.clubExpiry)
+      return '<a href="/account" data-return>Войти для оплаты</a>';
+  }
+  const date = o.clubExpiry?.slice(0, 10);
+  const consent =
+    club?.months === 1 && date
+      ? `<label><input type="checkbox" required name="consent" data-date="${h(date)}" data-amount="${o.amount}"> Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${h(date)} (UTC). Отключить автопродление можно в клубе.</label><br>`
+      : "";
+  const switchTerms =
+    club && club.months !== 1
+      ? "<p>После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>"
+      : "";
+
   return available.length
-    ? `<label>Способ оплаты <select>${available.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
+    ? `${switchTerms}${consent}<label>Способ оплаты <select>${available.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
     : "<p>Способы оплаты пока недоступны.</p>";
 }
 export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
@@ -192,7 +211,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
                   : o.paid || o.state === "unknown"
                     ? ""
-                    : `<form data-order="${o.id}">${choice(catalog.methods)}</form>`
+                    : o.parts.some((p) => p.kind === "club" && p.months === 1)
+                      ? '<a href="/club">Выбрать тариф клуба</a>'
+                      : `<form data-order="${o.id}">${choice(catalog.methods, o)}</form>`
               }</article>`,
           )
           .join("") || "Покупок пока нет.",
@@ -218,7 +239,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         .map((o) =>
           o.openCourse
             ? `<article><a href="/courses/${o.openCourse}?published=1">Открыть курс «${h(o.parts.find((p) => p.id === o.openCourse)?.title ?? o.title)}»</a></article>`
-            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods)}</form></article>`,
+            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(catalog.methods, o)}</form></article>`,
         )
         .join("") || "Доступных предложений пока нет.",
     ),

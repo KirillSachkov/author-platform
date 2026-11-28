@@ -37,7 +37,10 @@ form?.addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = new FormData(form);
   const months = Number(fields.get("months"));
-  const title = "Клуб на " + months + " месяцев";
+  const title =
+    months === 1
+      ? "Клуб с ежемесячной оплатой"
+      : "Клуб на " + months + " месяцев";
   const button = form.querySelector("button");
   if (button)
     command(
@@ -58,3 +61,12 @@ form?.addEventListener("submit", (event) => {
       button,
     );
 });
+
+const cancel = document.querySelector<HTMLButtonElement>("[data-stop-renewal]");
+cancel?.addEventListener("click", () =>
+  command(
+    "commerce/subscription/cancel",
+    { id: cancel.dataset.stopRenewal },
+    cancel,
+  ),
+);

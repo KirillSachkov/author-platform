@@ -84,7 +84,7 @@ jobs:
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
           else
-            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:

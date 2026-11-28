@@ -6,13 +6,16 @@ import { z } from "zod";
 import {
   methods,
   offerInput,
+  renewalConsent,
   offerBodyBytes,
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase, clubRights } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
+import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 import {
+  chargeRenewal,
   enabledMethods,
   cancelPayment,
   verifiedCharge,
@@ -63,8 +66,26 @@ async function reconcileNext(queue: "active" | "history") {
   else if (result)
     await db.recordReconciliation(a, result.states, result.retry);
 }
+async function processRenewal() {
+  const terminal = process.env.TBANK_TERMINAL;
+  if (!terminal || !enabledMethods().includes("tbank")) return;
+  await subscriptions.reserveRenewal(terminal);
+  const job = await subscriptions.claimRenewal(terminal);
+  if (!job) return;
+  if (job.stage === "created") {
+    const r = await initialize(job);
+    await db.record(job.id, "tbank", r.external, job.amount, "pending");
+  } else if (job.external_id) {
+    await chargeRenewal(job.external_id, job.rebill_id);
+    const state = await reconcile(job);
+    if (state && state !== "missing")
+      await db.recordReconciliation(job, state.states, state.retry);
+  }
+}
 export async function processPurchases() {
   await Promise.allSettled([
+    processRenewal(),
+    subscriptions.mailClub(sendTransactionalMail),
     db.issueNext(grantPurchase),
     db.markUnavailableReceipts(),
     (async () => {
@@ -119,7 +140,18 @@ export async function handleCommerce(
         ? new Response("OK")
         : fail(400);
     }
-    if (!(await db.record(r.id, method, r.external, r.amount, r.status))) {
+    if (
+      !(await db.record(
+        r.id,
+        method,
+        r.external,
+        r.amount,
+        r.status,
+        undefined,
+        false,
+        "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined,
+      ))
+    ) {
       if (
         method !== "tbank" ||
         r.status !== "paid" ||
@@ -132,6 +164,7 @@ export async function handleCommerce(
           r.status,
           undefined,
           true,
+          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined,
         ))
       )
         return fail(400);
@@ -155,9 +188,11 @@ export async function handleCommerce(
         ...(openCourse ? { openCourse: openCourse.id } : {}),
         ...(club && rights
           ? {
-              clubExpiry: (club.months === 6
-                ? rights.halfYear
-                : rights.year
+              clubExpiry: (club.months === 1
+                ? rights.month
+                : club.months === 6
+                  ? rights.halfYear
+                  : rights.year
               ).toISOString(),
             }
           : {}),
@@ -183,6 +218,8 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
+  if (route === "subscription" && req.method === "GET")
+    return Response.json(await subscriptions.subscription(account.accountId));
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
     const orders = await db.orders(account.accountId);
@@ -207,6 +244,16 @@ export async function handleCommerce(
     req,
     route === "offers" ? offerBodyBytes : 32768,
   );
+  if (route === "subscription/cancel") {
+    const parsed = z.strictObject({ id: z.uuid() }).safeParse(body);
+    return parsed.success &&
+      (await subscriptions.cancelSubscription(
+        account.accountId,
+        parsed.data.id,
+      ))
+      ? Response.json({ ok: true })
+      : fail(404);
+  }
   if (route === "offers") {
     if (account.role !== "author") return fail(403);
     const b = offerInput.safeParse(body);
@@ -232,7 +279,11 @@ export async function handleCommerce(
   }
   if (route === "attempts") {
     const b = z
-      .strictObject({ order: z.uuid(), connection: methods })
+      .strictObject({
+        order: z.uuid(),
+        connection: methods,
+        consent: renewalConsent.optional(),
+      })
       .safeParse(body);
     if (!b.success || !enabledMethods().includes(b.data.connection))
       return fail(400);
@@ -243,13 +294,14 @@ export async function handleCommerce(
       b.data.order,
       account.accountId,
       b.data.connection,
+      b.data.consent,
     );
     if (!start) return fail(409);
     if (!start.fresh)
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const r = await initialize(start.attempt);
+    const r = await initialize(start.attempt, account.accountId);
     if (
       !(await db.record(
         start.attempt.id,

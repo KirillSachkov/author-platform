@@ -75,3 +75,10 @@ export function lockedCommunityExpiry(
 ) {
   return readLockedCommunityExpiry(query, account, target);
 }
+
+export function clubTerm(
+  client: Parameters<typeof club.clubTerm>[0],
+  account: string,
+) {
+  return club.clubTerm(client, account);
+}

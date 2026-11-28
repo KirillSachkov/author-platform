@@ -15,6 +15,10 @@ const bankNotice = z.object({
   Status: z.string(),
   TerminalKey: z.string(),
   ErrorCode: external.optional(),
+  RebillId: z
+    .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
+    .transform(String)
+    .optional(),
   Success: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((v) => v === true || v === "true"),
@@ -30,6 +34,7 @@ interface PaymentReference {
 }
 interface Result extends PaymentReference {
   status: Status;
+  rebill?: string;
 }
 type BankEvent =
   Result | (PaymentReference & { status: "receipt"; receipt: Receipt });
@@ -95,7 +100,13 @@ function bankEvent(value: unknown): BankEvent | undefined {
     ((b.Success && (!b.ErrorCode || b.ErrorCode === "0")) ||
       status === "failed")
   )
-    return { ...reference, status };
+    return {
+      ...reference,
+      status,
+      ...((status === "authorized" || status === "paid") && b.RebillId
+        ? { rebill: b.RebillId }
+        : {}),
+    };
   return undefined;
 }
 function result(value: unknown) {
@@ -265,7 +276,7 @@ function receiptPayload(sale: Sale) {
   };
 }
 
-export async function initialize(a: Attempt & Sale) {
+export async function initialize(a: Attempt & Sale, customer?: string) {
   if (a.connection === "test") {
     const r = z.object({ reference: external, url: paymentUrl }).parse(
       await testBank("create", {
@@ -291,7 +302,17 @@ export async function initialize(a: Attempt & Sale) {
         OrderId: a.id,
         Amount: a.amount,
         PayType: "O",
-        DATA: { OperationInitiatorType: "0" },
+        DATA: {
+          OperationInitiatorType:
+            a.method === "card-parent"
+              ? "1"
+              : a.method === "card-renewal"
+                ? "R"
+                : "0",
+        },
+        ...(a.method === "card-parent"
+          ? { Recurrent: "Y", CustomerKey: customer }
+          : {}),
         ...receiptPayload(a),
         ...(origin
           ? {
@@ -305,7 +326,11 @@ export async function initialize(a: Attempt & Sale) {
     );
   return { external: r.PaymentId, url: r.PaymentURL };
 }
+export async function chargeRenewal(payment: string, rebill: string) {
+  await bank("Charge", { PaymentId: payment, RebillId: rebill });
+}
 export async function reconcile(a: Attempt) {
+  if (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) return;
   if (!configuredMethods().includes(a.connection)) return;
   if (a.connection === "test") {
     const reply = await testBank("lookup", { id: a.id });

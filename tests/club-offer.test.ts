@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { offerInput } from "../packages/contracts/commerce.js";
 
-await test("club prepayment accepts six or twelve calendar months", () => {
+await test("club tariffs accept monthly membership and six or twelve prepaid months", () => {
   const validate = (months: number) =>
     offerInput.safeParse({
       title: "Клуб",
@@ -17,6 +17,7 @@ await test("club prepayment accepts six or twelve calendar months", () => {
         },
       ],
     }).success;
+  assert.equal(validate(1), true);
   assert.equal(validate(6), true);
   assert.equal(validate(12), true);
   assert.equal(validate(3), false);

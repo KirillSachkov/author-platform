@@ -2,14 +2,19 @@ import { Pool, type PoolClient } from "pg";
 import {
   type Part,
   type Method,
+  type RenewalConsent,
   offerInput,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { setPurchaseRevocation } from "../../access/index.js";
+import {
+  clubTerm,
+  grantPurchase,
+  setPurchaseRevocation,
+} from "../../access/index.js";
 import type { Receipt } from "../receipt.js";
-const db = new Pool({ allowExitOnIdle: true });
-async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
+export const db = new Pool({ allowExitOnIdle: true });
+export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -33,6 +38,7 @@ interface Order {
   parts: Part[];
 }
 export interface Attempt {
+  terminal?: string | null;
   recheck_order?: boolean;
   id: string;
   order_id: string;
@@ -132,6 +138,7 @@ export async function startAttempt(
   order: string,
   account: string,
   connection: Method,
+  consent?: RenewalConsent,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -149,6 +156,27 @@ export async function startAttempt(
       ).rowCount
     )
       return null;
+    if (
+      (
+        await c.query(
+          "SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=$1",
+          [order],
+        )
+      ).rowCount
+    )
+      return null;
+    const monthly = o.parts.some((p) => p.kind === "club" && p.months === 1);
+    if (monthly) {
+      const term = await clubTerm(c, account);
+      if (
+        connection !== "tbank" ||
+        !consent ||
+        consent.amount !== o.amount ||
+        consent.nextDate !== term.next_date ||
+        !process.env.TBANK_TERMINAL
+      )
+        return null;
+    } else if (consent) return null;
     const attempts = (
       await c.query<Attempt>(
         "SELECT * FROM commerce_attempts WHERE order_id=$1 AND (status IN ('unknown','pending','authorized') OR recheck_order) ORDER BY created_at DESC",
@@ -172,12 +200,42 @@ export async function startAttempt(
         },
         fresh: false,
       };
+    if (
+      monthly &&
+      (
+        await c.query(
+          "SELECT FROM commerce_club_consents WHERE account_id=$1 AND state IN ('pending','active')",
+          [account],
+        )
+      ).rowCount
+    )
+      return null;
     const a = (
       await c.query<Attempt>(
-        "INSERT INTO commerce_attempts(order_id,connection,method) VALUES($1,$2,$3) RETURNING *",
-        [order, connection, connection === "tbank" ? "card" : "test-once"],
+        "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
+        [
+          order,
+          connection,
+          monthly
+            ? "card-parent"
+            : connection === "tbank"
+              ? "card"
+              : "test-once",
+          monthly ? process.env.TBANK_TERMINAL : null,
+        ],
       )
     ).rows[0]!;
+    if (monthly && consent)
+      await c.query(
+        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date) VALUES($1,$2,$3,$4,$5)",
+        [
+          a.id,
+          account,
+          process.env.TBANK_TERMINAL,
+          consent.amount,
+          consent.nextDate,
+        ],
+      );
     return {
       attempt: { ...a, amount: o.amount, email: o.email, title: o.title },
       fresh: true,
@@ -192,6 +250,7 @@ export async function record(
   status: "pending" | "authorized" | "paid" | "failed" | "refunded",
   url?: string,
   additionalConfirmed = false,
+  rebill?: string,
 ) {
   return transaction((c) =>
     recordPayment(
@@ -203,6 +262,7 @@ export async function record(
       status,
       url,
       additionalConfirmed,
+      rebill,
     ),
   );
 }
@@ -256,15 +316,19 @@ async function recordPayment(
   status: "pending" | "authorized" | "paid" | "failed" | "refunded",
   url?: string,
   additionalConfirmed = false,
+  rebill?: string,
 ) {
   const a = (
-    await c.query<Attempt & { account_id: string; offer_id: string }>(
-      `SELECT a.*,o.amount,o.account_id,o.offer_id FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
+    await c.query<
+      Attempt & { account_id: string; offer_id: string; parts: Part[] }
+    >(
+      `SELECT a.*,o.amount,o.account_id,o.offer_id,o.parts FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1 AND a.connection=$2 FOR UPDATE OF o,a`,
       [aid, connection],
     )
   ).rows[0];
   if (
     !a ||
+    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
     (a.amount !== amount &&
       !(
         connection === "tbank" &&
@@ -300,6 +364,29 @@ async function recordPayment(
     `UPDATE commerce_attempts SET recheck_order=recheck_order OR (connection='tbank' AND status<>'paid' AND $3='paid'), external_id=coalesce(external_id,$2), status=CASE WHEN status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce($4,payment_url),checked_at=now() WHERE id=$1`,
     [aid, external, status, url ?? null],
   );
+  const club = a.parts.find((p) => p.kind === "club");
+  if (club) await clubTerm(c, a.account_id);
+  if (
+    rebill &&
+    a.method === "card-parent" &&
+    (!a.external_id || a.external_id === external) &&
+    (status === "paid" || status === "authorized")
+  )
+    await c.query(
+      "UPDATE commerce_club_consents SET rebill_id=coalesce(rebill_id,$2),parent_payment=coalesce(parent_payment,$3) WHERE parent_attempt=$1 AND (parent_payment IS NULL OR parent_payment=$3)",
+      [aid, rebill, external],
+    );
+  if (status === "failed" && a.status !== "paid") {
+    await c.query(
+      `UPDATE commerce_club_consents SET state='declined',stopped_at=now()
+      WHERE state IN ('active','pending') AND (parent_attempt=$1 OR parent_attempt IN (SELECT parent_attempt FROM commerce_club_renewals WHERE attempt_id=$1 AND stage<>'closed'))`,
+      [aid],
+    );
+    await c.query(
+      "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
+      [aid],
+    );
+  }
   if (status === "paid") {
     const fact = await c.query(
       "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
@@ -315,6 +402,60 @@ async function recordPayment(
       [connection, external, aid],
     );
     await updatePurchaseRevocation(c, a.order_id);
+    if (club) {
+      const purchase = (
+        await c.query<{
+          paid: string;
+          issued: boolean;
+          revoked_at: Date | null;
+        }>(
+          "SELECT paid_at::text AS paid,issued,revoked_at FROM commerce_purchases WHERE order_id=$1",
+          [a.order_id],
+        )
+      ).rows[0]!;
+      if (!purchase.revoked_at) {
+        if (!purchase.issued) {
+          await grantPurchase(
+            a.order_id,
+            a.account_id,
+            purchase.paid,
+            a.parts,
+            c,
+          );
+          await c.query(
+            "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
+            [a.order_id],
+          );
+        }
+        const { expires } = await clubTerm(c, a.account_id);
+        if (club.months === 1) {
+          await c.query(
+            `UPDATE commerce_club_consents SET state='active',next_due=$3
+            WHERE parent_attempt=$1 AND state='pending' AND parent_payment=$2 AND rebill_id IS NOT NULL`,
+            [aid, external, expires],
+          );
+          if (!purchase.issued)
+            await c.query(
+              `UPDATE commerce_club_consents SET next_due=$2 WHERE state='active' AND parent_attempt IN
+            (SELECT parent_attempt FROM commerce_club_renewals WHERE attempt_id=$1)`,
+              [aid, expires],
+            );
+          await c.query(
+            "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
+            [aid],
+          );
+        } else if (!purchase.issued) {
+          await c.query(
+            "UPDATE commerce_club_consents SET state='prepaid',stopped_at=now() WHERE account_id=$1 AND state IN ('active','pending')",
+            [a.account_id],
+          );
+          await c.query(
+            "INSERT INTO commerce_club_reminders(order_id,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING",
+            [a.order_id, expires],
+          );
+        }
+      }
+    }
   }
   if (status === "refunded") {
     await c.query(
@@ -348,7 +489,16 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
     [order],
   );
   const result = rows[0];
-  if (result) await setPurchaseRevocation(client, order, result.revoked);
+  if (result) {
+    await setPurchaseRevocation(client, order, result.revoked);
+    if (result.revoked)
+      await client.query(
+        `UPDATE commerce_club_consents SET state='refunded',stopped_at=now()
+      WHERE state IN ('active','pending') AND (parent_attempt IN(SELECT id FROM commerce_attempts WHERE order_id=$1)
+      OR parent_attempt IN (SELECT r.parent_attempt FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=$1))`,
+        [order],
+      );
+  }
 }
 
 export async function recordReceipt(
@@ -586,7 +736,7 @@ export async function paymentFacts() {
 
 export async function recordMissing(id: string) {
   await db.query(
-    "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND status='unknown' AND external_id IS NULL AND created_at<now()-interval '2 minutes'",
+    "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND method NOT IN ('card-parent','card-renewal') AND status='unknown' AND external_id IS NULL AND created_at<now()-interval '2 minutes'",
     [id],
   );
 }

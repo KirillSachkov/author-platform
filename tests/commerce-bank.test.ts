@@ -170,3 +170,34 @@ await test("a confirmed attempt discovers a later charge while another state is 
     retry: true,
   });
 });
+
+await test("a signed confirmation supplies the parent payment's rebill reference", () => {
+  const fields = {
+    Amount: 41000,
+    OrderId: "0845ab6d-83d3-49ae-a45b-6a17cda5eaee",
+    PaymentId: "410",
+    Status: "CONFIRMED",
+    Success: true,
+    TerminalKey: "terminal-test",
+    RebillId: "441",
+  };
+  process.env.TBANK_TERMINAL = fields.TerminalKey;
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const signed = Object.entries({
+    ...fields,
+    Password: "fixture-password",
+  }).sort(([a], [b]) => a.localeCompare(b, "en", { caseFirst: "upper" }));
+  const token = createHash("sha256")
+    .update(signed.map(([, v]) => String(v)).join(""))
+    .digest("hex");
+  assert.deepEqual(
+    notice("tbank", JSON.stringify({ ...fields, Token: token }), new Headers()),
+    {
+      id: fields.OrderId,
+      external: "410",
+      amount: 41000,
+      status: "paid",
+      rebill: "441",
+    },
+  );
+});

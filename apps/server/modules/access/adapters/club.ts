@@ -39,13 +39,14 @@ export async function registerPeriod(
 export async function clubRights(account: string) {
   const { rows } = await db.query<{
     expires: Date | null;
+    month: Date;
     halfYear: Date;
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
     `WITH membership AS (
     SELECT max(expires_at) AS expires FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL AND expires_at>statement_timestamp()
-  ) SELECT expires,greatest(expires,statement_timestamp())+interval '6 months' AS "halfYear",
+  ) SELECT expires,greatest(expires,statement_timestamp())+interval '1 month' AS month,greatest(expires,statement_timestamp())+interval '6 months' AS "halfYear",
     greatest(expires,statement_timestamp())+interval '12 months' AS year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
     FROM access_club_selection WHERE expires IS NOT NULL AND (archived_at IS NULL OR
@@ -80,4 +81,19 @@ export async function changeSelection(
       "UPDATE access_club_selection SET archived_at=coalesce(archived_at,clock_timestamp()) WHERE kind=$1 AND target_id=$2",
       [kind, id],
     );
+}
+
+export async function clubTerm(client: Transaction, account: string) {
+  await lockClub(client, account);
+  const { rows } = await client.query<{
+    expires: Date | null;
+    next_date: string;
+  }>(
+    `
+    SELECT max(expires_at) AS expires,
+    ((greatest(max(expires_at),statement_timestamp())+interval '1 month') AT TIME ZONE 'UTC')::date::text AS next_date
+    FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL`,
+    [account],
+  );
+  return rows[0]!;
 }

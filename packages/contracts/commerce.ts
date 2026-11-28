@@ -14,7 +14,7 @@ export const part = z.discriminatedUnion("kind", [
     kind: z.literal("club"),
     id: z.literal(clubId),
     days: z.null(),
-    months: z.union([z.literal(6), z.literal(12)]),
+    months: z.union([z.literal(1), z.literal(6), z.literal(12)]),
   }),
 ]);
 export const offerInput = z.strictObject({
@@ -56,3 +56,10 @@ export const orderView = offer.extend({
 });
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
+
+export const renewalConsent = z.strictObject({
+  mode: z.literal("monthly-card"),
+  amount: z.int().positive(),
+  nextDate: z.iso.date(),
+});
+export type RenewalConsent = z.infer<typeof renewalConsent>;
