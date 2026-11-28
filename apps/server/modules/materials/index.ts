@@ -9,6 +9,8 @@ import {
   reserveDeletion,
   markDeleted,
   detachedRecordings,
+  variants,
+  resolveVariant,
 } from "./adapters/video-database.js";
 import { removeOwned } from "./adapters/kinescope.js";
 import { playbackSessionId } from "../identity/index.js";
@@ -16,7 +18,7 @@ import { lessonAllowed } from "../access/index.js";
 import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
 export { videoWebhook } from "./video.js";
-import { videoCommand } from "./video.js";
+import { videoCommand, recoverDetached } from "./video.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -25,6 +27,7 @@ import {
   materialPath,
   type MaterialCommand,
   type Usage,
+  type BlockBody,
   type Draft,
 } from "../../../../packages/contracts/materials.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -118,15 +121,26 @@ async function run(
       false,
     );
   }
+  if (command.action === "video_resolve")
+    return (await resolveVariant(
+      materialId,
+      command.blockId,
+      command.recordingId,
+      command.version,
+    ))
+      ? Response.json({ ok: true })
+      : error(409, "replacement_conflict");
   if (command.action === "video_detach")
     return (await detach(materialId, command.blockId, command.previous))
       ? Response.json({ ok: true })
       : error(409, "replacement_conflict");
   if (command.action === "video_delete") {
+    await recoverDetached(materialId, command.recordingId);
     const row = await reserveDeletion(materialId, command.recordingId);
     if (!row) return error(409, "recording_referenced_or_unknown");
     if (!row.deleted) {
-      if (!(await removeOwned(row))) return error(503, "deletion_unconfirmed");
+      if (row.state !== "rejected" && !(await removeOwned(row)))
+        return error(503, "deletion_unconfirmed");
       await markDeleted(row.id);
     }
     return Response.json({ deleted: true });
@@ -150,6 +164,7 @@ async function run(
       draft: row,
       publication,
       courses,
+      variants: await variants(materialId),
       detached: await detachedRecordings(materialId),
       route: route(row.id),
       usages: [...usages, ...courses],
@@ -256,25 +271,13 @@ export async function handleMaterials(
   const key = z.uuid().safeParse(parts[2]);
   if (!material || !key.success) return missing();
   const row = await getDraft(material);
-  const references = row?.blocks
-    .flatMap((block) => [block.body, ...block.alternatives])
-    .filter(
-      (body) =>
-        (body.kind === "image" || body.kind === "file") &&
-        body.assetId === key.data,
-    );
-  if (!references?.length) return missing();
-  const inline = references.some((body) => body.kind === "image");
-  const bytes = await readObject(material, key.data);
-  return new Response(new Uint8Array(bytes), {
-    headers: {
-      "content-type":
-        (inline && imageType(bytes)) || "application/octet-stream",
-      "content-disposition": inline ? "inline" : "attachment",
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  return row
+    ? serveAsset(
+        material,
+        key.data,
+        row.blocks.flatMap((block) => [block.body, ...block.alternatives]),
+      )
+    : missing();
 }
 import {
   publishLessons as publishSelected,
@@ -293,14 +296,21 @@ export function publishedMaterial(id: string, generation: number) {
   return readPublication(id, generation);
 }
 export async function publicationAsset(row: Draft, key: string) {
-  const block = row.blocks.find(
-    (b) =>
-      (b.body.kind === "file" || b.body.kind === "image") &&
-      b.body.assetId === key,
+  return serveAsset(
+    row.id,
+    key,
+    row.blocks.map((block) => block.body),
   );
-  if (!block) return missing();
-  const bytes = await readObject(row.id, key);
-  const mime = block.body.kind === "image" && imageType(bytes);
+}
+async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
+  const references = bodies.filter(
+    (body) =>
+      (body.kind === "file" || body.kind === "image") && body.assetId === key,
+  );
+  if (!references.length) return missing();
+  const bytes = await readObject(material, key);
+  const mime =
+    references.some((body) => body.kind === "image") && imageType(bytes);
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": mime || "application/octet-stream",

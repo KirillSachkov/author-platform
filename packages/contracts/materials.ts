@@ -35,6 +35,13 @@ export const materialCommand = z.discriminatedUnion("action", [
     ...fileCommand,
   }),
   z.strictObject({
+    action: z.literal("video_resolve"),
+    materialId: id,
+    blockId: id,
+    version: z.int().positive(),
+    recordingId: id,
+  }),
+  z.strictObject({
     action: z.literal("video_detach"),
     materialId: id,
     blockId: id,

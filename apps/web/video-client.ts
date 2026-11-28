@@ -1,3 +1,4 @@
+import { parseVideoResponse } from "../../packages/contracts/video-result.js";
 import { fingerprint, transfer } from "./video-transfer.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 const states: Record<string, string> = {
@@ -10,18 +11,7 @@ const states: Record<string, string> = {
     "Kinescope отклонил загрузку. Проверь права ключа и создай новый видеоблок.",
   uploading: "Загрузка начата. Выбери тот же файл для продолжения.",
 };
-interface Result {
-  attempt?: {
-    id: string;
-    label: string;
-    transferIssue: string | null;
-    state: string;
-    endpoint: string | null;
-  } | null;
-  embed?: string;
-  warning?: string;
-  error?: string;
-}
+type Result = Exclude<ReturnType<typeof parseVideoResponse>, { error: string }>;
 for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   const file = section.querySelector("input"),
     status = section.querySelector("p"),
@@ -45,8 +35,12 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(command),
     });
-    const result = (await reply.json()) as Result;
-    if (!reply.ok)
+    const result = parseVideoResponse(
+      reply.status,
+      await reply.json(),
+      command.action,
+    );
+    if ("error" in result)
       throw new Error(
         result.error === "protection_required"
           ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
@@ -135,7 +129,7 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
         active = undefined;
         start.disabled = check.disabled = false;
         pause.disabled = true;
-        void refresh().catch(report);
+        replace.disabled = detach.disabled = !previous;
       });
   };
   start.onclick = () => begin();
@@ -170,23 +164,30 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
 }
 
 for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-delete-video]",
+  "[data-delete-video], [data-choice]",
 )) {
   button.onclick = () => {
     void fetch("/api/v1/materials", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "video_delete",
+        ...(button.dataset.choice
+          ? {
+              action: "video_resolve",
+              blockId: button.dataset.block,
+              version: Number(button.dataset.version),
+            }
+          : { action: "video_delete" }),
         materialId: button.dataset.material,
-        recordingId: button.dataset.deleteVideo,
+        recordingId: button.dataset.choice ?? button.dataset.deleteVideo,
       }),
     })
       .then((r) => {
         if (r.ok) location.reload();
         else
-          button.textContent =
-            r.status === 409
+          button.textContent = button.dataset.choice
+            ? "Версия черновика изменилась. Обнови страницу."
+            : r.status === 409
               ? "Запись используется в публикации"
               : "Удаление не подтверждено. Повторить";
       })

@@ -1,22 +1,12 @@
+import { providerAddress } from "../../../../../packages/contracts/video-result.js";
 import { z } from "zod";
-import type { Attempt } from "./video-database.js";
+import {
+  deletionRequested,
+  noteProjectEncryption,
+  type Attempt,
+} from "./video-database.js";
 const api = "https://api.kinescope.io";
 const uploader = "https://uploader.kinescope.io";
-function address(raw: string, upload: boolean) {
-  const url = new URL(raw);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !(upload
-      ? /^[a-z0-9-]*uploader[a-z0-9-]*\.kinescope\.io$/.test(url.hostname)
-      : url.hostname === "kinescope.io" ||
-        url.hostname.endsWith(".kinescope.io"))
-  )
-    throw new Error("invalid_provider_address");
-  return url.href;
-}
 function request(url: string, body?: object) {
   const token = process.env.KINESCOPE_API_TOKEN;
   if (!token) throw new Error("provider_unavailable");
@@ -32,6 +22,14 @@ function request(url: string, body?: object) {
 }
 export const uploadLabel = (row: Attempt) => "ap-upload-" + row.id;
 export async function initialize(row: Attempt) {
+  const project = await request(api + "/v1/projects/" + row.project);
+  if (!project.ok) throw new Error("project_unavailable");
+  const metadata = z
+    .object({
+      data: z.object({ id: z.literal(row.project), encrypted: z.boolean() }),
+    })
+    .parse(await project.json());
+  if (metadata.data.encrypted) await noteProjectEncryption(row.id);
   const reply = await request(uploader + "/v2/init", {
     parent_id: row.project,
     type: "video",
@@ -44,7 +42,10 @@ export async function initialize(row: Attempt) {
   const { data } = z
     .object({ data: z.object({ id: z.uuid(), endpoint: z.url() }) })
     .parse(await reply.json());
-  return { external: data.id, endpoint: address(data.endpoint, true) };
+  return {
+    external: data.id,
+    endpoint: providerAddress(data.endpoint, "upload"),
+  };
 }
 async function recover(row: Attempt) {
   const query = new URLSearchParams({
@@ -72,7 +73,7 @@ async function recover(row: Attempt) {
     : null;
 }
 export async function transferExpired(endpoint: string) {
-  const reply = await fetch(address(endpoint, true), {
+  const reply = await fetch(providerAddress(endpoint, "upload"), {
     method: "HEAD",
     headers: { "Tus-Resumable": "1.0.0" },
     redirect: "error",
@@ -91,7 +92,7 @@ export async function inspect(row: Attempt) {
         id: z.uuid(),
         project_id: z.uuid(),
         status: z.string(),
-        encrypted: z.boolean().optional(),
+
         embed_link: z.string().nullish(),
         title: z.string(),
       }),
@@ -103,20 +104,35 @@ export async function inspect(row: Attempt) {
     (!row.external && data.title !== uploadLabel(row))
   )
     throw new Error("recording_mismatch");
-  const embed = data.embed_link ? address(data.embed_link, false) : null;
-  const state =
-    data.status === "done" && embed
-      ? "ready"
-      : ["uploading", "pending", "suspended"].includes(data.status)
-        ? "uploading"
-        : ["pre-processing", "processing", "done"].includes(data.status)
-          ? "processing"
-          : "failed";
+  const embed = data.embed_link
+    ? providerAddress(data.embed_link, "embed")
+    : null;
+  let state: "ready" | "uploading" | "processing" | "failed";
+  switch (data.status) {
+    case "done":
+      state = embed ? "ready" : "processing";
+      break;
+    case "pending":
+    case "uploading":
+    case "suspended":
+      state = "uploading";
+      break;
+    case "pre-processing":
+    case "processing":
+      state = "processing";
+      break;
+    case "error":
+    case "aborted":
+      state = "failed";
+      break;
+    default:
+      throw new Error("unknown_provider_status");
+  }
   return {
     external: id,
     state,
     embed,
-    encrypted: data.encrypted === true,
+    encrypted: row.encrypted_at_init,
   } as const;
 }
 
@@ -130,7 +146,7 @@ export async function removeOwned(row: Attempt) {
     return false;
   const url = api + "/v1/videos/" + row.external;
   const read = await request(url);
-  if (read.status === 404) return true;
+  if (read.status === 404) return row.delete_requested;
   if (!read.ok) return false;
   const verified = z
     .object({
@@ -138,10 +154,12 @@ export async function removeOwned(row: Attempt) {
         id: z.literal(row.external),
         project_id: z.literal(row.project),
         title: z.literal(uploadLabel(row)),
+        status: z.enum(["done", "suspended", "error", "aborted"]),
       }),
     })
     .safeParse(await read.json());
   if (!verified.success) return false;
+  await deletionRequested(row.id);
   const reply = await fetch(url, {
     method: "DELETE",
     headers: { Authorization: "Bearer " + token },

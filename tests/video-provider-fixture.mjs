@@ -58,6 +58,7 @@ globalThis.fetch = async (url, options) => {
     });
   }
   assert.equal(target.hostname, "api.kinescope.io");
+  if(target.pathname==="/v1/projects/"+input.project)return Response.json({data:{id:input.project,encrypted:input.encrypted===true}});
   reads++;
   if (target.pathname === "/v1/videos") {
     const match = {
@@ -90,7 +91,7 @@ globalThis.fetch = async (url, options) => {
       project_id:
         input.mode === "mismatch" ? crypto.randomUUID() : input.project,
       status: state,
-      encrypted:input.encrypted===true,
+
       title: input.title ?? "synthetic",
       embed_link: "https://kinescope.io/embed/synthetic",
     },

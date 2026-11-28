@@ -21,6 +21,8 @@ const attempt = z.object({
   embed: z.string().nullable(),
   version: z.int(),
   encrypted: z.boolean(),
+  encrypted_at_init: z.boolean(),
+  delete_requested: z.boolean(),
   replaces: z.uuid().nullable(),
 });
 export type Attempt = z.infer<typeof attempt>;
@@ -40,15 +42,49 @@ export async function reserve(command: Start, project: string) {
       ],
     );
     if (!locked.rowCount) throw new Error("video_block_missing");
+    let variant = false;
     if (command.action === "video_replace") {
-      const detached = await client.query(
-        "UPDATE materials_video_uploads SET attached=false WHERE id=$1 AND material=$2 AND block=$3 AND attached",
-        [command.previous, command.materialId, command.blockId],
+      const current = await client.query(
+        "SELECT * FROM materials_video_uploads WHERE material=$1 AND block=$2 AND attached",
+        [command.materialId, command.blockId],
       );
-      if (!detached.rowCount) throw new Error("replacement_conflict");
+      if (!current.rowCount) throw new Error("replacement_conflict");
+      const active = attempt.parse(current.rows[0]);
+      const pending = await client.query(
+        "SELECT * FROM materials_video_uploads WHERE material=$1 AND block=$2 AND replaces=$3 AND fingerprint=$4 AND bytes=$5 AND (attached OR variant)",
+        [
+          command.materialId,
+          command.blockId,
+          command.previous,
+          command.fingerprint,
+          command.bytes,
+        ],
+      );
+      if (pending.rowCount) {
+        await client.query("COMMIT");
+        return { row: attempt.parse(pending.rows[0]), fresh: false };
+      }
+      variant = active.id !== command.previous;
+      if (variant && active.replaces !== command.previous)
+        throw new Error("replacement_conflict");
+      if (!variant) {
+        if (
+          (
+            await client.query(
+              "SELECT 1 FROM materials_video_uploads WHERE material=$1 AND block=$2 AND variant",
+              [command.materialId, command.blockId],
+            )
+          ).rowCount
+        )
+          throw new Error("replacement_conflict");
+        await client.query(
+          "UPDATE materials_video_uploads SET attached=false WHERE id=$1",
+          [active.id],
+        );
+      }
     }
     const result = await client.query(
-      "INSERT INTO materials_video_uploads(material,block,project,filename,bytes,fingerprint,replaces) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(material,block) WHERE attached DO NOTHING RETURNING *",
+      "INSERT INTO materials_video_uploads(material,block,project,filename,bytes,fingerprint,replaces,variant,attached) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOT $8) ON CONFLICT(material,block) WHERE attached DO NOTHING RETURNING *",
       [
         command.materialId,
         command.blockId,
@@ -57,6 +93,7 @@ export async function reserve(command: Start, project: string) {
         command.bytes,
         command.fingerprint,
         command.action === "video_replace" ? command.previous : null,
+        variant,
       ],
     );
     if (result.rowCount)
@@ -65,7 +102,9 @@ export async function reserve(command: Start, project: string) {
         [command.materialId],
       );
     await client.query("COMMIT");
-    return result.rowCount ? attempt.parse(result.rows[0]) : undefined;
+    return result.rowCount
+      ? { row: attempt.parse(result.rows[0]), fresh: true }
+      : undefined;
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -149,7 +188,7 @@ export async function detach(
       [material],
     );
     const r = await client.query(
-      "UPDATE materials_video_uploads SET attached=false WHERE material=$1 AND block=$2 AND id=$3 AND attached",
+      "UPDATE materials_video_uploads SET attached=false WHERE material=$1 AND block=$2 AND id=$3 AND attached AND NOT EXISTS(SELECT 1 FROM materials_video_uploads v WHERE v.material=$1 AND v.block=$2 AND v.variant)",
       [material, block, previous],
     );
     if (r.rowCount)
@@ -168,7 +207,7 @@ export async function detach(
 }
 export async function reserveDeletion(material: string, id: string) {
   const r = await database.query(
-    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
+    "UPDATE materials_video_uploads u SET deleting=true WHERE material=$1 AND id=$2 AND NOT attached AND NOT variant AND (external IS NOT NULL OR state='rejected') AND NOT EXISTS(SELECT 1 FROM materials_published_videos p WHERE p.recording=u.id) RETURNING u.*",
     [material, id],
   );
   return r.rowCount
@@ -184,8 +223,78 @@ export async function markDeleted(id: string) {
 export async function detachedRecordings(material: string) {
   return (
     await database.query<{ id: string; filename: string }>(
-      "SELECT id,filename FROM materials_video_uploads WHERE material=$1 AND NOT attached AND NOT deleted ORDER BY filename,id",
+      "SELECT id,filename FROM materials_video_uploads WHERE material=$1 AND NOT attached AND NOT variant AND NOT deleted ORDER BY filename,id",
       [material],
     )
   ).rows;
+}
+
+export async function recordingById(id: string) {
+  const r = await database.query(
+    "SELECT * FROM materials_video_uploads WHERE id=$1 AND NOT deleting",
+    [id],
+  );
+  return r.rowCount ? attempt.parse(r.rows[0]) : undefined;
+}
+export async function variants(material: string) {
+  return (
+    await database.query<{ id: string; block: string; filename: string }>(
+      "SELECT id,block,filename FROM materials_video_uploads u WHERE material=$1 AND (variant OR (attached AND EXISTS(SELECT 1 FROM materials_video_uploads v WHERE v.material=u.material AND v.block=u.block AND v.variant))) ORDER BY block,id",
+      [material],
+    )
+  ).rows;
+}
+export async function resolveVariant(
+  material: string,
+  block: string,
+  id: string,
+  version: number,
+) {
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query(
+      "SELECT id FROM materials_drafts WHERE id=$1 AND version=$2 FOR UPDATE",
+      [material, version],
+    );
+    const chosen = await client.query(
+      "SELECT id FROM materials_video_uploads WHERE material=$1 AND block=$2 AND id=$3 AND (attached OR variant) AND EXISTS(SELECT 1 FROM materials_video_uploads WHERE material=$1 AND block=$2 AND variant)",
+      [material, block, id],
+    );
+    if (!locked.rowCount || !chosen.rowCount) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    await client.query(
+      "UPDATE materials_video_uploads SET attached=false,variant=false WHERE material=$1 AND block=$2 AND (attached OR variant)",
+      [material, block],
+    );
+    await client.query(
+      "UPDATE materials_video_uploads SET attached=true WHERE id=$1",
+      [id],
+    );
+    await client.query(
+      "UPDATE materials_drafts SET version=version+1 WHERE id=$1",
+      [material],
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+export async function deletionRequested(id: string) {
+  await database.query(
+    "UPDATE materials_video_uploads SET delete_requested=true WHERE id=$1 AND deleting",
+    [id],
+  );
+}
+export async function noteProjectEncryption(id: string) {
+  await database.query(
+    "UPDATE materials_video_uploads SET encrypted_at_init=true WHERE id=$1",
+    [id],
+  );
 }

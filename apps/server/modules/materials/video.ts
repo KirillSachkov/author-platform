@@ -11,6 +11,7 @@ import {
 } from "./adapters/kinescope.js";
 import {
   confirm,
+  recordingById,
   findAttempt,
   findExternal,
   reserve,
@@ -41,7 +42,7 @@ async function reconcile(initial: Attempt) {
       )
     )
       return;
-    const updated = await findAttempt(initial.material, initial.block);
+    const updated = await recordingById(initial.id);
     if (!updated || updated.id !== initial.id) return;
     row = updated;
   }
@@ -80,7 +81,7 @@ export async function videoCommand(
     command.action !== "video_status" &&
     project &&
     ((command.action === "video_start" && !row) ||
-      (command.action === "video_replace" && row?.id === command.previous))
+      command.action === "video_replace")
   ) {
     let created;
     try {
@@ -93,20 +94,22 @@ export async function videoCommand(
         return Response.json({ error: error.message }, { status: 409 });
       throw error;
     }
-    if (created) {
+    if (created?.fresh) {
       let initialized;
       try {
-        initialized = await initialize(created);
+        initialized = await initialize(created.row);
       } catch {
-        return Response.json({ attempt: view(created) });
+        return Response.json({ attempt: view(created.row) });
       }
       await saveInit(
-        created,
+        created.row,
         initialized?.external ?? null,
         initialized?.endpoint ?? null,
       );
     }
-    row = await findAttempt(materialId, blockId);
+    row = created
+      ? await recordingById(created.row.id)
+      : await findAttempt(materialId, blockId);
   }
   if (!row)
     return command.action === "video_replace"
@@ -130,7 +133,7 @@ export async function videoCommand(
       });
     return Response.json({ attempt: view(row), warning: "lookup_unavailable" });
   }
-  const latest = await findAttempt(materialId, blockId);
+  const latest = await recordingById(row.id);
   return Response.json({ attempt: latest ? view(latest) : null });
 }
 export async function videoWebhook(request: Request) {
@@ -158,4 +161,16 @@ export async function videoWebhook(request: Request) {
   // Init also reconciles after binding, including when the event arrived first.
   if (row) await reconcile(row);
   return Response.json({ accepted: true });
+}
+
+export async function recoverDetached(material: string, id: string) {
+  const row = await recordingById(id);
+  if (
+    row &&
+    row.material === material &&
+    !row.external &&
+    row.state === "unknown" &&
+    row.project === process.env.KINESCOPE_PROJECT_ID
+  )
+    await reconcile(row);
 }

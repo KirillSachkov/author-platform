@@ -1,3 +1,4 @@
+import { providerAddress } from "../../packages/contracts/video-result.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -156,7 +157,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           .parse(await playback.json());
         return (
           content +
-          `<iframe title="${h(b.body.text)}" style="width:100%;aspect-ratio:16/9;border:0" allow="encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${h(embed)}"></iframe>`
+          `<iframe title="${h(b.body.text)}" style="width:100%;aspect-ratio:16/9;border:0" allow="encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" src="${h(providerAddress(embed, "embed"))}"></iframe>`
         );
       }),
     );

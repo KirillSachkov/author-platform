@@ -16,10 +16,10 @@ _, other = account()
 role = ["docker", "exec", "-i", status["project"]+"-api-1", "node", "dist/apps/server/author.js"]
 
 
-def callback(external, token, code, credentials="synthetic:playback"):
+def callback(external, token, code, credentials="synthetic:playback", kind="vod"):
     request = Request(web+"/integrations/kinescope/v1/authorize",
                       headers={"Content-Type": "application/json", "Authorization": "Basic "+base64.b64encode(credentials.encode()).decode()},
-                      data=json.dumps({"id":external,"token":token,"type":"vod"}).encode())
+                      data=json.dumps({"id":external,"token":token,"type":kind}).encode())
     try:
         response = urlopen(request)
     except HTTPError as err:
@@ -84,6 +84,7 @@ def verify():
         return token(expect(200,scoped,session=buyer)[1])
     initial=play()
     callback(original,initial,200)
+    callback(original,initial,403,kind="live")
     callback(original,initial,401,"synthetic:other")
     callback(replacement,initial,403)
     callback(original,"",403)
@@ -102,6 +103,12 @@ def verify():
     publish(False,409)
     callback(original,play(),200)
     provider(dict(action="video_status",**ids),replacement)
+    candidate=provider(dict(replace,previous=failed["id"],fingerprint="c"*64),str(uuid4()))["attempt"]
+    info=material("read",materialId=mid)
+    assert candidate["id"] in [r["id"] for r in info["variants"]]
+    publish(False,409)
+    provider(deletion(candidate["id"]),original,409)
+    material("video_resolve",**ids,version=info["publication"]["version"],recordingId=new["id"])
     callback(original,play(),200)
     publish(False)
     callback(original,initial,403)

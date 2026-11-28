@@ -1,3 +1,4 @@
+import { playbackAvailable } from "../protection.js";
 import { z } from "zod";
 import {
   lessonInfo,
@@ -140,8 +141,9 @@ export async function publishLessons(
         block: string;
         id: string;
         encrypted: boolean;
+        project: string;
       }>(
-        "SELECT block,id,encrypted FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
+        "SELECT block,id,encrypted,project FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
         [lesson.materialId, videos],
       );
       const current = await client.query<{ open: boolean }>(
@@ -151,7 +153,13 @@ export async function publishLessons(
       const open = lesson.visibility?.open ?? current.rows[0]?.open ?? false;
       if (
         recordings.rows.length !== videos.length ||
-        (!open && recordings.rows.some((r) => !r.encrypted))
+        recordings.rows.some((r) => !playbackAvailable(r, open)) ||
+        (
+          await client.query(
+            "SELECT 1 FROM materials_video_uploads WHERE material=$1 AND variant LIMIT 1",
+            [lesson.materialId],
+          )
+        ).rowCount
       ) {
         await client.query("ROLLBACK");
         return false;

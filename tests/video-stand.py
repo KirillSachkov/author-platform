@@ -60,6 +60,9 @@ def verify(author, buyer):
     assert mismatch["attempt"]["endpoint"] is None and mismatch["warning"]=="recording_mismatch", "mismatched identity must withhold the transfer address"
     again,n,_ = step(start)
     assert n == 0 and again["attempt"]["id"] == original["id"] and again["attempt"]["state"] == "processing"
+    unknown=step(check,state="new-provider-state")[0]
+    assert unknown["attempt"]["state"]=="processing" and unknown["warning"]=="lookup_unavailable"
+    assert sql("SELECT state FROM materials_video_uploads WHERE id=:'id';", id=original["id"])=="processing"
     step({**start,"fingerprint":"b"*64},code=409)
     assert step(webhook=False,code=401)[2] == 0
     assert step(check,webhook=True,state="done",mode="race")[2] >= 2

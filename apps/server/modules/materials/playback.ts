@@ -1,3 +1,5 @@
+import { playbackAvailable } from "./protection.js";
+import { providerAddress } from "../../../../packages/contracts/video-result.js";
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
 import { z } from "zod";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -44,17 +46,12 @@ export async function issuePlayback(
     row.project !== process.env.KINESCOPE_PROJECT_ID
   )
     return Response.json({ error: "recording_unavailable" }, { status: 409 });
-  const url = new URL(row.embed);
-  if (!row.encrypted) {
-    if (!open || context.preview)
-      return Response.json({ error: "protection_required" }, { status: 409 });
-  } else {
+  if (!playbackAvailable(row, open && !context.preview))
+    return Response.json({ error: "protection_required" }, { status: 409 });
+  const url = new URL(providerAddress(row.embed, "embed"));
+  if (row.encrypted) {
     const key = process.env.KINESCOPE_PLAYBACK_SECRET;
-    if (
-      !key ||
-      !process.env.KINESCOPE_CALLBACK_CREDENTIALS ||
-      process.env.KINESCOPE_STRICT_PROJECT !== row.project
-    )
+    if (!key)
       return Response.json({ error: "protection_required" }, { status: 503 });
     const payload = Buffer.from(
       JSON.stringify({
@@ -84,7 +81,11 @@ export async function authorizePlayback(
   )
     return new Response(null, { status: 401 });
   const input = z
-    .object({ id: z.uuid(), token: z.string().max(4096) })
+    .object({
+      type: z.literal("vod"),
+      id: z.uuid(),
+      token: z.string().max(4096),
+    })
     .safeParse(await readJson(req));
   const key = process.env.KINESCOPE_PLAYBACK_SECRET;
   if (!input.success || !key) return new Response(null, { status: 403 });
