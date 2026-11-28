@@ -5,9 +5,33 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
+import { renderScenario } from "../apps/web/feature-check-page.js";
+
 const route = "/author/verification";
 const revision = "a".repeat(40);
 const historicalRevision = "cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5";
+
+await test("a planned scenario shows the future route and awaits owner acceptance", () => {
+  const article = renderScenario(
+    {
+      issue: 1000,
+      title: "Запись на практикум",
+      status: "planned",
+      role: "Участник",
+      target: { kind: "route", value: "/workshop" },
+      steps: ["Открой запись на практикум."],
+      expected: "Открывается форма записи.",
+      evidence: [],
+      ownerAcceptance: [],
+    },
+    false,
+    revision,
+  );
+  assert.match(article, /data-status="planned">Запланировано</);
+  assert.match(article, /<code>\/workshop<\/code>/);
+  assert.doesNotMatch(article, /href="\/workshop"/);
+  assert.match(article, /Личная приёмка ожидается/);
+});
 
 await test("only a local author can open platform verification from home or directly", async (t) => {
   let authorRequests = 0;

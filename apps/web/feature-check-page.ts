@@ -92,7 +92,11 @@ function renderAcceptance(entry: Scenario["ownerAcceptance"][number]) {
   <code>${entry.revision}</code> · ${renderReference(entry.reference)}</li>`;
 }
 
-function renderScenario(row: Scenario, unreadable: boolean, revision: string) {
+export function renderScenario(
+  row: Scenario,
+  unreadable: boolean,
+  revision: string,
+) {
   const technical = forRevision(row.evidence, revision);
   const owner = forRevision(row.ownerAcceptance, revision);
   const latestByProvider = Object.keys(providers).map((provider) =>
