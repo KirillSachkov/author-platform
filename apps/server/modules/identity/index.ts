@@ -235,3 +235,7 @@ export function sendTransactionalMail(
 ) {
   return sendContactMail(email, subject, text);
 }
+
+export function confirmedTelegram(accountId: string) {
+  return linkedTelegram(accountId);
+}

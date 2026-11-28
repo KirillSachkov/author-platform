@@ -10,6 +10,7 @@ import {
   recoveryConfirmPath,
 } from "./support-api.js";
 import { supportPath } from "../../packages/contracts/support.js";
+import { isFunnelRoute, serveFunnels } from "./funnels-page.js";
 import { serveCommerce } from "./commerce-page.js";
 import { serveCourses } from "./programmes-page.js";
 import {
@@ -42,6 +43,8 @@ import { escapeHtml } from "./html.js";
 const scripts = new Map(
   Object.entries({
     "/support.js": "./support-client.js",
+    "/packages/contracts/funnels.js": "../../browser/funnels.js",
+    "/funnels.js": "./funnels-client.js",
     "/commerce.js": "./commerce-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
@@ -79,6 +82,17 @@ const handleRequest: RequestListener = (req, res) => {
     (req.url === supportRoute || req.url?.startsWith(supportRoute + "/"))
   ) {
     serveSupport(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (isFunnelRoute(req)) {
+    serveFunnels(req, res).catch(() =>
+      res
+        .writeHead(503, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        })
+        .end(JSON.stringify({ error: "unavailable" })),
+    );
     return;
   }
   if (

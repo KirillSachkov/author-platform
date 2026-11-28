@@ -1,5 +1,7 @@
 import { handleSupport } from "./modules/commerce/support.js";
 import { supportPath } from "../../packages/contracts/support.js";
+import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
+import { handleFunnels } from "./modules/funnels/index.js";
 import { handleCommerce } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -18,6 +20,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const funnels = toNodeHandler(handleFunnels);
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
@@ -29,6 +32,7 @@ const support = toNodeHandler(handleSupport);
 const commerce = toNodeHandler(handleCommerce);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
+  const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);
   const payment =
     /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(
       req.url ?? "",
@@ -38,6 +42,7 @@ createServer((req, res) => {
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
     req.url === supportPath ||
+    funnel ||
     payment ||
     course ||
     req.url === authorizationPath ||
@@ -51,19 +56,21 @@ createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store");
     (req.url === supportPath
       ? support
-      : payment
-        ? commerce
-        : req.url === authorizationPath
-          ? authorize
-          : req.url === webhookPath
-            ? webhook
-            : course
-              ? courses
-              : material
-                ? materials
-                : delegated
-                  ? delegation
-                  : identity)(req, res).catch(() => {
+      : funnel
+        ? funnels
+        : payment
+          ? commerce
+          : req.url === authorizationPath
+            ? authorize
+            : req.url === webhookPath
+              ? webhook
+              : course
+                ? courses
+                : material
+                  ? materials
+                  : delegated
+                    ? delegation
+                    : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

@@ -1,0 +1,406 @@
+import {
+  funnelCatalog,
+  funnelCommand,
+  funnelPath,
+  funnelPreview,
+  type FunnelCommand,
+  type FunnelDraft,
+} from "../../packages/contracts/funnels.js";
+
+function required<T extends Element>(
+  selector: string,
+  scope: ParentNode = document,
+) {
+  const node = scope.querySelector<T>(selector);
+  if (!node) throw new Error("Missing funnel control");
+  return node;
+}
+
+const editor = required<HTMLFormElement>("#draft");
+const draftSelect = required<HTMLSelectElement>("#drafts");
+const steps = required("#steps");
+const notice = required("#notice");
+const entry = required<HTMLFormElement>("#entry");
+const versionSelect = required<HTMLSelectElement>("[name=versionId]", entry);
+const broadcast = required<HTMLFormElement>("#broadcast");
+const tracker = required<HTMLFormElement>("#operation");
+const operationId = required<HTMLInputElement>("[name=operationId]", tracker);
+const draftResult = required("#draft-result");
+let currentRevision = 0;
+let currentSlug = "";
+let busy = false;
+const attempts = new Map<string, string>();
+const errors: Record<string, string> = {
+  stale_draft:
+    "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
+  invalid_graph:
+    "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
+  source_conflict: "Эта метка уже ведёт к другой версии.",
+  version_stopped: "Эта версия остановлена.",
+  owner_telegram_required:
+    "Сначала подтверди привязку своего Telegram в кабинете.",
+  operation_not_found: "Операция с таким кодом не найдена.",
+  invalid_request: "Проверь значения полей.",
+  author_required: "Доступ автора закрыт.",
+  sign_in_required: "Сеанс закончился. Войди в кабинет.",
+};
+
+async function request(command: FunnelCommand) {
+  if (!funnelCommand.safeParse(command).success)
+    throw new Error(errors.invalid_request);
+  const response = await fetch(funnelPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  const data = (await response.json()) as Record<string, unknown>;
+  if (!response.ok)
+    throw new Error(
+      (typeof data.error === "string" && errors[data.error]) ||
+        "Команда недоступна. Повтори позже.",
+    );
+  return data;
+}
+
+function run(action: () => Promise<void>) {
+  if (busy) return;
+  busy = true;
+  notice.textContent = "";
+  void action()
+    .catch((error: unknown) => {
+      notice.textContent =
+        error instanceof Error ? error.message : "Цепочки временно недоступны.";
+    })
+    .finally(() => {
+      busy = false;
+    });
+}
+
+function input(form: HTMLFormElement, name: string) {
+  return required<HTMLInputElement | HTMLTextAreaElement>(
+    '[name="' + name + '"]',
+    form,
+  );
+}
+
+function option(label: string, value: string) {
+  return new Option(label, value);
+}
+
+async function refresh() {
+  const catalog = funnelCatalog.parse(await request({ action: "list" }));
+  draftSelect.replaceChildren(
+    option("Новая цепочка", ""),
+    ...catalog.drafts.map((draft) => option(draft.title, draft.slug)),
+  );
+  draftSelect.value = currentSlug;
+
+  const versions = required("#versions");
+  const selection = versionSelect.value;
+  versions.replaceChildren();
+  versionSelect.replaceChildren(option("Выбери версию", ""));
+  for (const version of catalog.versions) {
+    const label = version.slug + " · редакция " + version.revision;
+    const row = document.createElement("li");
+    row.textContent =
+      label + (version.stopped ? " · остановлена" : " · действует ");
+    if (!version.stopped) {
+      versionSelect.add(option(label, version.versionId));
+      const stop = document.createElement("button");
+      stop.type = "button";
+      stop.textContent = "Остановить";
+      stop.setAttribute("aria-label", "Остановить " + label);
+      stop.onclick = () =>
+        run(async () => {
+          if (!window.confirm("Остановить оставшиеся отправки этой версии?"))
+            return;
+          await request({ action: "stop", versionId: version.versionId });
+          await refresh();
+        });
+      row.append(stop);
+    }
+    versions.append(row);
+  }
+  if (
+    Array.from(versionSelect.options).some(({ value }) => value === selection)
+  )
+    versionSelect.value = selection;
+
+  required("#sources").replaceChildren(
+    ...catalog.sources.map(({ source, versionId }) => {
+      const row = document.createElement("li");
+      const version = catalog.versions.find(
+        (record) => record.versionId === versionId,
+      );
+      row.textContent =
+        source +
+        (version
+          ? " · " + version.slug + " · редакция " + version.revision
+          : "");
+      return row;
+    }),
+  );
+}
+
+function addChoice(
+  container: Element,
+  choice?: { label: string; next: string },
+) {
+  if (container.children.length >= 5) return;
+  const template = required<HTMLTemplateElement>("#choice");
+  const row = required<HTMLFieldSetElement>(
+    "fieldset",
+    template.content.cloneNode(true) as DocumentFragment,
+  );
+  if (choice) {
+    required<HTMLInputElement>('[data-choice="label"]', row).value =
+      choice.label;
+    required<HTMLInputElement>('[data-choice="next"]', row).value = choice.next;
+  }
+  required<HTMLButtonElement>("[data-remove-choice]", row).onclick = () =>
+    row.remove();
+  container.append(row);
+}
+
+function addStep(step?: FunnelDraft["steps"][number]) {
+  const template = required<HTMLTemplateElement>("#step");
+  const fieldset = required<HTMLFieldSetElement>(
+    "fieldset",
+    template.content.cloneNode(true) as DocumentFragment,
+  );
+  const choices = required("[data-choices]", fieldset);
+  if (step) {
+    const values = { ...step, delaySeconds: String(step.delaySeconds) };
+    for (const name of [
+      "id",
+      "text",
+      "delaySeconds",
+      "next",
+      "offerId",
+    ] as const) {
+      required<HTMLInputElement | HTMLTextAreaElement>(
+        '[data-field="' + name + '"]',
+        fieldset,
+      ).value = values[name] ?? "";
+    }
+    for (const choice of step.choices ?? []) addChoice(choices, choice);
+  }
+  required<HTMLButtonElement>("[data-add-choice]", fieldset).onclick = () =>
+    addChoice(choices);
+  required<HTMLButtonElement>("[data-remove]", fieldset).onclick = () =>
+    fieldset.remove();
+  steps.append(fieldset);
+}
+
+function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
+  editor.reset();
+  currentSlug = slug;
+  currentRevision = revision;
+  input(editor, "slug").value = slug;
+  input(editor, "slug").readOnly = Boolean(slug);
+  steps.replaceChildren();
+  if (draft) {
+    input(editor, "title").value = draft.title;
+    input(editor, "first").value = draft.first;
+    input(editor, "materialTitle").value = draft.material.title;
+    input(editor, "materialContent").value = draft.material.content;
+    for (const step of draft.steps) addStep(step);
+  } else {
+    addStep();
+  }
+}
+
+function editDraft(): FunnelDraft {
+  return {
+    title: input(editor, "title").value,
+    material: {
+      title: input(editor, "materialTitle").value,
+      content: input(editor, "materialContent").value,
+    },
+    first: input(editor, "first").value.trim(),
+    steps: Array.from(steps.children, (fieldset) => {
+      const value = (field: string) =>
+        required<HTMLInputElement | HTMLTextAreaElement>(
+          '[data-field="' + field + '"]',
+          fieldset,
+        ).value.trim();
+      const next = value("next");
+      const offerId = value("offerId");
+      const choices = Array.from(
+        required("[data-choices]", fieldset).children,
+        (row) => ({
+          label: required<HTMLInputElement>('[data-choice="label"]', row).value,
+          next: required<HTMLInputElement>(
+            '[data-choice="next"]',
+            row,
+          ).value.trim(),
+        }),
+      );
+      return {
+        id: value("id"),
+        text: value("text"),
+        delaySeconds: Number(value("delaySeconds")),
+        ...(next ? { next } : {}),
+        ...(offerId ? { offerId } : {}),
+        ...(choices.length ? { choices } : {}),
+      };
+    }),
+  };
+}
+
+function operation(key: string) {
+  const id = attempts.get(key) ?? crypto.randomUUID();
+  attempts.set(key, id);
+  return id;
+}
+
+function saved() {
+  if (!currentSlug) throw new Error("Сначала сохрани черновик.");
+  return { slug: currentSlug, expectedRevision: currentRevision };
+}
+
+draftSelect.onchange = () => {
+  const slug = draftSelect.value;
+  run(async () => {
+    draftResult.textContent = "";
+    if (!slug) resetEditor();
+    else {
+      const view = funnelPreview.parse(
+        await request({ action: "preview", slug }),
+      );
+      resetEditor(slug, view.revision, view.draft);
+    }
+  });
+};
+required<HTMLButtonElement>("#add-step").onclick = () => {
+  if (steps.children.length < 30) addStep();
+};
+editor.onsubmit = (event) => {
+  event.preventDefault();
+  run(async () => {
+    const slug = input(editor, "slug").value;
+    const result = await request({
+      action: "save",
+      slug,
+      expectedRevision: currentRevision,
+      draft: editDraft(),
+    });
+    if (typeof result.revision !== "number")
+      throw new Error("Ответ сервера неполный.");
+    currentSlug = slug;
+    currentRevision = result.revision;
+    input(editor, "slug").readOnly = true;
+    draftResult.textContent = result.valid
+      ? "Черновик сохранён."
+      : "Черновик сохранён. " + errors.invalid_graph;
+    await refresh();
+  });
+};
+required<HTMLButtonElement>("#preview").onclick = () =>
+  run(async () => {
+    const { slug } = saved();
+    const view = funnelPreview.parse(
+      await request({ action: "preview", slug }),
+    );
+    draftResult.textContent = view.valid
+      ? "Редакция " + view.revision + " готова к публикации."
+      : (errors.invalid_graph ?? "");
+  });
+required<HTMLButtonElement>("#publish").onclick = () =>
+  run(async () => {
+    const version = saved();
+    if (
+      !window.confirm(
+        "Опубликовать сохранённую редакцию " + version.expectedRevision + "?",
+      )
+    )
+      return;
+    const view = await request({ action: "publish", ...version });
+    draftResult.textContent =
+      "Редакция опубликована. Теперь создай ссылку для источника.";
+    await refresh();
+    if (typeof view.versionId === "string")
+      versionSelect.value = view.versionId;
+  });
+required<HTMLButtonElement>("#test-run").onclick = () =>
+  run(async () => {
+    const version = saved();
+    const key = JSON.stringify({ action: "test", ...version });
+    const id = operation(key);
+    await request({ action: "test", ...version, operationId: id });
+    attempts.delete(key);
+    operationId.value = id;
+    draftResult.textContent =
+      "Открой свой Telegram. Ожидание между шагами пропущено.";
+  });
+entry.onsubmit = (event) => {
+  event.preventDefault();
+  run(async () => {
+    const view = await request({
+      action: "entry",
+      versionId: versionSelect.value,
+      source: input(entry, "source").value,
+    });
+    if (
+      typeof view.botUrl !== "string" ||
+      !/^https:\/\/(?:t\.me|telegram\.invalid)\//.test(view.botUrl)
+    )
+      throw new Error("Бот временно недоступен.");
+    const link = document.createElement("a");
+    link.href = view.botUrl;
+    link.textContent = view.botUrl;
+    required("#entry-result").replaceChildren(link);
+    await refresh();
+  });
+};
+broadcast.onsubmit = (event) => {
+  event.preventDefault();
+  run(async () => {
+    const recipients = input(broadcast, "recipients")
+      .value.split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const text = input(broadcast, "text").value;
+    if (!window.confirm("Запустить отправку указанным контактам?")) return;
+    const key = JSON.stringify({ action: "broadcast", recipients, text });
+    const id = operation(key);
+    await request({ action: "broadcast", operationId: id, recipients, text });
+    attempts.delete(key);
+    operationId.value = id;
+    broadcast.reset();
+    required("#broadcast-result").textContent =
+      "Рассылка поставлена в очередь.";
+  });
+};
+tracker.onsubmit = (event) => {
+  event.preventDefault();
+  run(async () => {
+    const view = await request({
+      action: "status",
+      operationId: operationId.value,
+    });
+    const labels: Record<string, string> = {
+      pending: "Ожидают",
+      sending: "Отправляются",
+      delivered: "Приняты Telegram",
+      rejected: "Отклонены Telegram",
+      suppressed: "Отменены",
+      unknown: "Результат неизвестен",
+    };
+    const deliveries = view.deliveries;
+    const result =
+      typeof deliveries === "object" && deliveries
+        ? Object.entries(deliveries)
+            .map(
+              ([state, count]) =>
+                (labels[state] ?? state) + " · " + String(count),
+            )
+            .join("\n")
+        : "";
+    required("#operation-result").textContent =
+      result || "У операции нет отправок.";
+  });
+};
+
+resetEditor();
+run(refresh);

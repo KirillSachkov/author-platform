@@ -67,3 +67,17 @@ await test("the private chat identifies the contact change being confirmed", asy
     assert.ok(typeof body === "string" && body.includes(expected));
   }
 });
+
+await test("a marked start link preserves its source and cannot be forwarded", () => {
+  const marked = { ...message, text: "/start f_video_demo" };
+  assert.deepEqual(readUpdate({ update_id: 46, message: marked }), {
+    updateId: 46,
+    telegramId: "123",
+    action: "entry",
+    source: "video_demo",
+  });
+  assert.equal(
+    readUpdate({ update_id: 47, message: { ...marked, forward_origin: {} } }),
+    null,
+  );
+});
