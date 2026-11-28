@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, db, expect, output, revision, sql, status, web
 from community_purchase import wait
 
 profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
@@ -20,6 +20,7 @@ output(*role,"grant",data=email)
 _,early=account()
 _,later=account()
 _,dual=account()
+_,new_member=account()
 club_id="00000000-0000-4000-8000-000000000040"
 group_id="00000000-0000-4000-8000-000000000039"
 
@@ -51,17 +52,73 @@ def has_group(buyer):
 def expire(order):
     sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'o'",o=order)
 
+def check_historical_starts():
+    # Replay the upgrade with the event shapes and paid periods available in #40.
+    scratch="club_upgrade_"+uuid4().hex
+    psql=["docker","exec","-i",db,"psql","-XAtq","-v","ON_ERROR_STOP=1","-U","platform"]
+    course_id=str(uuid4())
+    def query(text):
+        return output(*psql,"-d",scratch,"-v","course="+course_id,"-v","club="+club_id,data=text)
+    def migration(module,name):
+        query((Path("apps/server/modules")/module/"migrations"/name).read_text())
+    output(*psql,"-c","CREATE DATABASE "+scratch)
+    try:
+        for name in ("002-purchase-rights.sql","003-revocable-rights.sql","040-club.sql"):
+            migration("access",name)
+        migration("activity","001-journal.sql")
+        migration("activity","040-course-start.sql")
+        query("""
+            INSERT INTO access_club_selection VALUES ('course',:'course','2026-03-01');
+            INSERT INTO access_club_periods
+            SELECT gen_random_uuid(),subject,joined::timestamptz,6 FROM (VALUES
+              ('direct','2026-01-01'),('programme','2026-01-01'),('new','2026-04-01'),
+              ('lapsed','2025-01-01')) members(subject,joined);
+            INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+            SELECT purchase_id,account_id,'club',:'club',paid_at+interval '6 months' FROM access_club_periods;
+            SELECT activity.append('lesson.opened',account_id,jsonb_build_object('account',account_id) ||
+              CASE WHEN account_id='direct' THEN jsonb_build_object('targets',jsonb_build_array(
+                jsonb_build_object('kind','course','id',:'course'::text)))
+              ELSE jsonb_build_object('course',:'course'::text) END,'2026-02-01')
+            FROM access_club_periods;
+        """)
+        migration("access","042-historical-club-access.sql")
+        migration("activity","042-club-course-start.sql")
+        assert query("""SELECT account_id FROM access_club_periods
+            WHERE activity.course_started_before(account_id,:'course','2026-03-01')
+            ORDER BY account_id""").splitlines()==["direct","programme"]
+    finally:
+        output(*psql,"-c","DROP DATABASE "+scratch)
+
 try:
+    check_historical_starts()
     cid,mid=new_course("Композиция")
-    _,resource=new_course("Палитра")
+    preview=course("addLesson",courseId=cid,version=3,title="Знакомство",text="Пример",publish=True)["materialId"]
+    course("publishLessons",lessons=[dict(materialId=preview,version=1,visibility=dict(open=True,expectedGeneration=1))])
+    course("publishProgramme",courseId=cid,version=4)
+    resource_course,resource=new_course("Палитра")
+    sibling=course("addLesson",courseId=resource_course,version=3,title="Другой урок",text="Пример",publish=True)["materialId"]
+    course("publishProgramme",courseId=resource_course,version=4)
     select("include","course",cid)
     expect(403,"courses/club",dict(kind="course",id=cid,action="archive"),early)
     single=publish("Композиция и группа",[dict(kind="course",id=cid,title="Композиция",days=None),dict(kind="community",id=group_id,title="Практикум",days=None)])
     def tariff(months):
         return publish(f"Клуб на {months} месяцев",[dict(kind="club",id=club_id,title="Клуб",days=None,months=months)])
     half,year=tariff(6),tariff(12)
+    pending_course=str(uuid4())
+    call("commerce/orders",early,dict(id=pending_course,offer=single))
+    assert "Перейти к оплате" in page("/orders/"+pending_course,early)[1]
     standalone=pay(single,dual)
     early_order=pay(half,early)
+    pending_page=page("/orders/"+pending_course,early)[1]
+    assert f'href="/courses/{cid}?published=1"' in pending_page
+    assert "Перейти к оплате" not in pending_page and "/communities/"+group_id not in pending_page
+    expect(409,"commerce/attempts",dict(order=pending_course,connection="test"),early)
+    pending_renewal=str(uuid4())
+    call("commerce/orders",early,dict(id=pending_renewal,offer=year))
+    expiry=sql("""SELECT to_char((expires_at+interval '12 months') AT TIME ZONE 'UTC','DD.MM.YYYY')
+        FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'""",o=early_order)
+    renewal_page=page("/orders/"+pending_renewal,early)[1]
+    assert expiry in renewal_page and "Перейти к оплате" in renewal_page
     dual_order=pay(year,dual)
     later_order=pay(half,later)
     assert has_group(dual) and not has_group(early)
@@ -72,12 +129,28 @@ try:
     expect(403,"lessons/"+resource,session=early)
     select("include","material",resource)
     call("lessons/"+resource,early)
-    call("lessons/"+resource,later)
+    resource_route=f"courses/{resource_course}/lessons/{resource}"
+    call(resource_route+"/progress",later,{"completed":True})
+    assert call(resource_route,later)["completed"] and call("lessons/"+resource,later)["completed"]
+    expect(403,f"courses/{resource_course}/lessons/{sibling}",session=later)
+    assert resource_course not in items(later)
+    select("include","course",resource_course)
+    select("archive","course",resource_course)
+    assert resource_course not in items(later)
+    expect(403,f"courses/{resource_course}/lessons/{sibling}",session=later)
+    call(resource_route,later)
     lesson=f"courses/{cid}/lessons/{mid}"
-    call(lesson,early)
-    call(lesson+"/progress",early,{"visit":True})
-    call(lesson+"/progress",early,{"completed":True})
+    call(lesson,dual)
+    call("lessons/"+mid,early)
+    call("lessons/"+mid+"/progress",early,{"visit":True})
+    call("lessons/"+mid+"/progress",early,{"completed":True})
+    call(f"courses/{cid}/lessons/{preview}",new_member)
     select("archive","course",cid)
+    assert items(dual)[cid]=="archived"
+    pay(half,new_member)
+    assert cid not in items(new_member)
+    expect(403,lesson,session=new_member)
+    expect(403,"lessons/"+mid,session=new_member)
     assert cid not in items(later) and items(early)[cid]=="archived"
     assert call(lesson,early)["completed"] and call("lessons/"+mid,early)["completed"]
     assert any(c["id"]==cid for c in call("courses/library",early)["courses"])
@@ -109,7 +182,7 @@ finally:
     output(*role,"revoke",data=email)
 report=Path(".evidence")/("stand-"+revision)/"club.json"
 report.parent.mkdir(parents=True,exist_ok=True)
-actual="Предоплаты на 6 и 12 месяцев, повтор подтверждения и прибавление срока проверены в PostgreSQL. Клубный архив и прямая ссылка учитывают начало курса. После истечения сохранены отдельные курс и группа."
+actual="Предоплаты на 6 и 12 месяцев, повтор подтверждения и прибавление срока проверены в PostgreSQL. Архив учитывает начало курса через клуб по обеим ссылкам, включая старые события. Гостевой просмотр до вступления сохраняет ограничения архива. Выбранный материал и прогресс доступны из программы. Заказ показывает доступный курс или дату продления перед оплатой. После истечения сохранены отдельные курс и группа."
 report.write_text(json.dumps(dict(revision=revision,result="passed",provider="controlled",actual=actual),ensure_ascii=False,indent=2))
 register=Path(".evidence/feature-checks/40.json")
 register.parent.mkdir(parents=True,exist_ok=True)

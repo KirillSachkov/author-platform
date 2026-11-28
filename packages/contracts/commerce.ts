@@ -42,6 +42,7 @@ export const offer = offerInput.extend({
 });
 export const orderView = offer.extend({
   club: z.boolean().optional(),
+  automatic: z.boolean().optional(),
   paid: z.boolean(),
   issued: z.boolean(),
   payments: z.int(),

@@ -209,11 +209,13 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       )
                       .join(" ") +
                     (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
-                  : o.paid || o.state === "unknown"
-                    ? ""
-                    : o.parts.some((p) => p.kind === "club" && p.months === 1)
-                      ? '<a href="/club">Выбрать тариф клуба</a>'
-                      : `<form data-order="${o.id}">${choice(catalog.methods, o)}</form>`
+                  : o.openCourse
+                    ? `<a href="/courses/${o.openCourse}?published=1">Открыть курс</a>`
+                    : o.paid || o.state === "unknown"
+                      ? ""
+                      : o.automatic
+                        ? '<a href="/club">Выбрать тариф клуба</a>'
+                        : `<form data-order="${o.id}">${choice(catalog.methods, o)}</form>`
               }</article>`,
           )
           .join("") || "Покупок пока нет.",

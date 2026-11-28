@@ -5,8 +5,9 @@ import { readEvents, recordVisit as appendVisit } from "./adapters/database.js";
 export function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
   objects: Record<string, string | null | { kind: "course"; id: string }[]>,
+  clubCourses: string[] = [],
 ) {
-  return appendVisit(type, objects);
+  return appendVisit(type, objects, clubCourses);
 }
 
 export async function handleEvents(request: Request) {
