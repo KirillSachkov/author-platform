@@ -112,18 +112,21 @@ def run(action):
         daemon = output("docker", "info", "--format", "{{.ID}}")
         if state and state["daemon"] != daemon:
             raise SystemExit("Сменился Docker daemon, проверь контекст")
-        if state and not owns(state):
-            owner_exists = identity(Path(state["worktree"])) == state["identity"]
-            containers = output("docker", "ps", "-aq", "--filter",
-                                "label=com.docker.compose.project=" + state["project"])
-            if not owner_exists and not containers:
+        saved = next((p for p in STATE.glob("ap-*.json")
+                      if owns(json.loads(p.read_text()))), None)
+        active = state is not None and owns(state)
+        if state and not active:
+            if saved and action in ("clean", "stop"):
+                state = None
+            elif action == "up" and not output(
+                "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + state["project"]
+            ):
+                # A lock holder cannot still be building. Keep the old owner's disk data.
                 retain(state)
                 state = None
             else:
                 raise SystemExit(f"Слот занят. Владелец {state['owner']}, ревизия {state['revision']}")
-        saved = next((p for p in STATE.glob("ap-*.json")
-                      if owns(json.loads(p.read_text()))), None)
-        if not state and saved:
+        if state is None and saved:
             state = json.loads(saved.read_text())
             if state["daemon"] != daemon:
                 raise SystemExit("Сохранённые данные находятся в другом Docker daemon")
@@ -138,8 +141,9 @@ def run(action):
                             subprocess.run(["docker", "image", "rm", image], check=True, stdout=sys.stderr)
                     shutil.rmtree(STATE / state["project"])
                     (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
-                    LEASE.unlink(missing_ok=True)
-                else:
+                    if active:
+                        LEASE.unlink(missing_ok=True)
+                elif active:
                     # Keep the worktree's durable volume and release the full slot.
                     retain(state)
             return {"health":"stopped"}
@@ -149,7 +153,8 @@ def run(action):
             status = describe(state)
             if status["health"] == "ready" and status["revision"] == revision:
                 return status
-        if not state:
+        new_project = state is None
+        if new_project:
             receipt = receipt_path(ROOT)
             if not receipt.exists():
                 receipt.write_text(secrets.token_hex(24))
@@ -163,6 +168,13 @@ def run(action):
             state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
         state.update(revision=revision, snapshot=str(directory),
                      since=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        # Reject an invalid candidate before changing the record used to observe and stop the active build.
+        try:
+            compose(state, "config", "--quiet", lock=lock)
+        except subprocess.CalledProcessError:
+            if new_project:
+                shutil.rmtree(STATE / state["project"])
+            raise
         save(LEASE, state)
         (STATE / (state["project"] + ".json")).unlink(missing_ok=True)
         compose(state, "build", "api", "telegram", lock=lock)

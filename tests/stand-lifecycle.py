@@ -53,14 +53,26 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         assert command(owner, "./stand", "up", check=False).returncode != 0
         after_failure = status(owner)
         assert after_failure["health"] == "ready" and after_failure["revision"] == before["revision"]
+        (owner / "compose.yaml").write_text("services: [\n")
+        command(owner, "git", "add", "compose.yaml")
+        command(owner, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                "commit", "-qm", "Synthetic invalid Compose input")
+        assert command(owner, "./stand", "up", check=False).returncode != 0
+        assert status(owner)["revision"] == before["revision"] and status(owner)["health"] == "ready"
         command(owner, "git", "reset", "--hard", before["revision"])
         command(owner, "./stand", "stop")
         restarted = json.loads(command(owner, "./stand", "up").stdout)
         assert restarted["project"] == before["project"]
         command(owner, "python3", "tests/stand-smoke.py")
         command(owner, "./stand", "stop")
+        # Cleaning a parked project must leave the current full stand untouched.
+        other = json.loads(command(foreign, "./stand", "up").stdout)
         command(owner, "./stand", "clean")
         assert command(owner, "docker", "volume", "inspect", before["project"] + "_data", check=False).returncode != 0
+        for tag in ("application", "telegram"):
+            assert command(owner, "docker", "image", "inspect", before["project"] + "-" + tag, check=False).returncode != 0
+        assert status(foreign)["project"] == other["project"] and status(foreign)["health"] == "ready"
+        command(foreign, "./stand", "clean")
         # Reserve with a build failure before any container exists, then lose that worktree.
         dockerfile = owner / "Dockerfile"
         dockerfile.write_text("INVALID instruction\n")
@@ -68,7 +80,6 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         command(owner, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
                 "commit", "-qm", "Synthetic failure before creating containers")
         assert command(owner, "./stand", "up", check=False).returncode != 0
-        owner.rename(moved)
         broken = foreign / "apps/server/modules/stand/migrations/999-broken.sql"
         broken.write_text("SELECT 1 / 0;\n")
         command(foreign, "git", "add", ".")
@@ -80,7 +91,6 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         logs = command(foreign, "docker", "logs", project + "-migrate-1")
         assert "division by zero" in logs.stderr
         command(foreign, "./stand", "clean")
-        moved.rename(owner)
         command(owner, "./stand", "clean")
         print("PASS: one slot, repeat, foreign stop rejected, restart, failed migration")
     finally:
