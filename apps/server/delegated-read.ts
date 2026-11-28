@@ -1,4 +1,8 @@
 import {
+  supportCommand,
+  supportPath,
+} from "../../packages/contracts/support.js";
+import {
   parseCommandReply,
   delegatedRequestTimeout,
 } from "../../packages/contracts/command-reply.js";
@@ -16,20 +20,31 @@ import {
 
 try {
   const input = readFileSync(0, "utf8");
+  const support = process.argv[2] === "support";
   const programme = process.argv[2] === "programme";
   const message =
-    programme || process.argv[2] === "material"
+    support || programme || process.argv[2] === "material"
       ? z
           .strictObject({
             token: z.string(),
-            command: programme ? programmeCommand : materialCommand,
+            command: support
+              ? supportCommand
+              : programme
+                ? programmeCommand
+                : materialCommand,
           })
           .parse(JSON.parse(input))
       : undefined;
   const token = message?.token ?? input;
   const reply = await fetch(
     new URL(
-      programme ? "/api/v1/courses" : message ? materialPath : contextPath,
+      support
+        ? supportPath
+        : programme
+          ? "/api/v1/courses"
+          : message
+            ? materialPath
+            : contextPath,
       "http://127.0.0.1:8080",
     ),
     {
@@ -51,7 +66,7 @@ try {
     console.log(
       JSON.stringify(
         parseCommandReply(
-          programme ? "programme" : "material",
+          support ? "support" : programme ? "programme" : "material",
           message.command,
           { status: reply.status, view },
         ),

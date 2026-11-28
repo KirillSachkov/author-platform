@@ -1,3 +1,5 @@
+import { handleSupport } from "./modules/commerce/support.js";
+import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommerce } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -23,6 +25,7 @@ const materials = toNodeHandler((request: Request) =>
 );
 const courses = toNodeHandler(handleCourses);
 const delegation = toNodeHandler(handleDelegation);
+const support = toNodeHandler(handleSupport);
 const commerce = toNodeHandler(handleCommerce);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
@@ -34,6 +37,7 @@ createServer((req, res) => {
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
   const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
   if (
+    req.url === supportPath ||
     payment ||
     course ||
     req.url === authorizationPath ||
@@ -45,19 +49,21 @@ createServer((req, res) => {
     )
   ) {
     res.setHeader("Cache-Control", "no-store");
-    (payment
-      ? commerce
-      : req.url === authorizationPath
-        ? authorize
-        : req.url === webhookPath
-          ? webhook
-          : course
-            ? courses
-            : material
-              ? materials
-              : delegated
-                ? delegation
-                : identity)(req, res).catch(() => {
+    (req.url === supportPath
+      ? support
+      : payment
+        ? commerce
+        : req.url === authorizationPath
+          ? authorize
+          : req.url === webhookPath
+            ? webhook
+            : course
+              ? courses
+              : material
+                ? materials
+                : delegated
+                  ? delegation
+                  : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));

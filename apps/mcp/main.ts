@@ -1,3 +1,7 @@
+import {
+  supportCommand,
+  type SupportCommand,
+} from "../../packages/contracts/support.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -31,8 +35,11 @@ async function context() {
 }
 
 async function runCommand(
-  command: z.infer<typeof programmeCommand> | z.infer<typeof materialCommand>,
-  operation: "programme" | "material",
+  command:
+    | z.infer<typeof programmeCommand>
+    | z.infer<typeof materialCommand>
+    | SupportCommand,
+  operation: "programme" | "material" | "support",
 ) {
   try {
     const { project, token } = readConnection();
@@ -82,6 +89,15 @@ try {
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),
+    );
+    server.registerTool(
+      "support",
+      {
+        description:
+          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать историю, запросить полный возврат или восстановление после личной проверки покупателя.",
+        inputSchema: z.strictObject({ command: supportCommand }),
+      },
+      ({ command }) => runCommand(command, "support"),
     );
     await server.connect(new StdioServerTransport());
   } else if (
