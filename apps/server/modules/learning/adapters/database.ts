@@ -1,3 +1,4 @@
+import type { PositionUpdate } from "../position.js";
 import { Pool } from "pg";
 const db = new Pool({ allowExitOnIdle: true });
 export async function activity(account: string) {
@@ -63,14 +64,14 @@ export async function visit(
     [account, material, course, visitId],
   );
 }
-export async function savePosition(
-  account: string,
-  material: string,
-  block: string,
-  recording: string,
-  seconds: number,
-  visitId: string,
-) {
+export async function savePosition({
+  account,
+  material,
+  block,
+  recording,
+  seconds,
+  visitId,
+}: PositionUpdate) {
   const result = await db.query(
     `WITH active_visit AS (
  UPDATE learning_lessons SET last_block=$3 WHERE account_id=$1 AND material=$2 AND visit=$6 RETURNING account_id)

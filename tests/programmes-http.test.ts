@@ -1,3 +1,7 @@
+import {
+  parseCommandReply,
+  parseCommandSuccess,
+} from "../packages/contracts/command-reply.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { programmeCommand } from "../packages/contracts/programmes.js";
@@ -17,5 +21,23 @@ await test("publishing content preserves visibility unless the author changes a 
   assert.equal(
     accepts({ visibility: { open: false, expectedGeneration: 4 } }),
     true,
+  );
+});
+
+await test("publication replies preserve the protected-viewer refusal and reject invalid successful identifiers", () => {
+  const command = programmeCommand.parse({
+    action: "publishLessons",
+    lessons: [{ materialId: crypto.randomUUID(), version: 1 }],
+  });
+  const denial = { status: 409, view: { error: "viewer_session_unverified" } };
+  assert.deepEqual(parseCommandReply("programme", command, denial), denial);
+  assert.throws(() =>
+    parseCommandSuccess("programme", "addLesson", {
+      materialId: "not-an-id",
+      route: "/lessons/example",
+    }),
+  );
+  assert.throws(() =>
+    parseCommandSuccess("material", "upload", { assetId: "wrong" }),
   );
 });

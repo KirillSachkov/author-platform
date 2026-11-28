@@ -66,6 +66,9 @@ const failure = z.strictObject({
     "unavailable",
   ]),
 });
+const failureUnverified = z.strictObject({
+  error: z.literal("viewer_session_unverified"),
+});
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
 export function parseCommandReply(
@@ -78,6 +81,12 @@ export function parseCommandReply(
   if (operation === "material" && action.startsWith("video_")) {
     return { status, view: parseVideoResponse(status, view, action) };
   }
+  if (
+    operation === "programme" &&
+    action === "publishLessons" &&
+    status === 409
+  )
+    return { status, view: z.union([failureUnverified, failure]).parse(view) };
   if (status !== 200) {
     const schema =
       status === 409 && operation === "material" && action === "edit"
@@ -85,11 +94,19 @@ export function parseCommandReply(
         : failure;
     return { status, view: schema.parse(view) };
   }
+  return { status, view: parseCommandSuccess(operation, action, view) };
+}
+
+export function parseCommandSuccess(
+  operation: "material" | "programme",
+  action: string,
+  view: unknown,
+) {
   const schemas: Record<
     string,
     z.ZodType<Record<string, unknown>>
   > = operation === "material" ? materialResults : programmeResults;
   const schema = schemas[action];
   if (!schema) throw new TypeError("Unknown operation");
-  return { status, view: schema.parse(view) };
+  return schema.parse(view);
 }

@@ -53,6 +53,37 @@ jobs:
       - run: ./stand clean
         if: always()
       - run: ./stand heavy -- python3 tests/stand-lifecycle.py
+  learning-video:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        scenario: [playback, progress]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Проверить видео и обучение на выделенном стенде
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          umask 077
+          export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
+          if [ "$SCENARIO" = playback ]; then
+            PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE")
+            export PLAYBACK_TEST_IDS
+            ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
+          else
+            echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
+            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learning-video-stand.py'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
   release:
     runs-on: ubuntu-latest
     steps:

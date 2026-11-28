@@ -1,3 +1,4 @@
+import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Outline,
   ProgrammeCommand,
@@ -40,10 +41,11 @@ async function send(command: ProgrammeCommand) {
           : "Не удалось сохранить изменение.",
       );
     }
-    const result = (await reply.json()) as {
-      id?: unknown;
-      materialId?: unknown;
-    };
+    const result = parseCommandSuccess(
+      "programme",
+      command.action,
+      await reply.json(),
+    );
     if (
       command.action === "addLesson" &&
       typeof result.materialId === "string"
@@ -210,15 +212,32 @@ if (releaseForm)
         {
           materialId: releaseForm.dataset.materialId ?? "",
           version: Number(releaseForm.dataset.version),
-          ...(releaseForm.querySelector<HTMLInputElement>('input[name="open"]')
-            ?.defaultChecked === data.has("open")
+          ...(!data.has("open")
             ? {}
             : {
                 visibility: {
-                  open: data.has("open"),
+                  open: true,
                   expectedGeneration: Number(releaseForm.dataset.generation),
                 },
               }),
+        },
+      ],
+    }),
+  );
+
+const closeForm = document.querySelector<HTMLFormElement>("#close-lesson");
+if (closeForm)
+  form("close-lesson", () =>
+    submit({
+      action: "publishLessons",
+      lessons: [
+        {
+          materialId: closeForm.dataset.materialId ?? "",
+          version: Number(closeForm.dataset.version),
+          visibility: {
+            open: false,
+            expectedGeneration: Number(closeForm.dataset.generation),
+          },
         },
       ],
     }),

@@ -102,7 +102,12 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
       ? Response.json({ ok: true })
       : error(409, "replacement_conflict");
   if (command.action === "video_detach")
-    return (await detach(materialId, command.blockId, command.previous))
+    return (await detach(
+      materialId,
+      command.blockId,
+      command.previous,
+      command.version,
+    ))
       ? Response.json({ ok: true })
       : error(409, "replacement_conflict");
   if (command.action === "video_delete") {

@@ -52,13 +52,17 @@ def verify():
     expect(200, "courses", dict(action="publishLessons", lessons=[
         dict(materialId=mid, version=publication["version"], visibility=dict(open=True, expectedGeneration=0))
     ]), author)
-    route = "lessons/" + mid
+    cid=expect(200,"courses",dict(action="create",title="Повторение"),author)[1]["id"]
+    expect(200,"courses",dict(action="save",courseId=cid,version=1,entries=[dict(id=str(uuid4()),materialId=mid)]),author)
+    expect(200,"courses",dict(action="publishProgramme",courseId=cid,version=2),author)
+    route = f"courses/{cid}/lessons/{mid}"
     progress = route + "/progress"
     def visit(cookie):
         return expect(200, progress, {"visit": True}, cookie)[1]["visitId"]
     first = visit(buyer)
     for video, seconds in zip(videos, [7.25, 18.5]):
         expect(200, progress, dict(**video, visitId=first, seconds=seconds), buyer)
+    expect(200,progress,{"completed":True},buyer)
     desktop = another_session(email_buyer)
     assert desktop != buyer
     second = visit(desktop)
@@ -79,11 +83,13 @@ def verify():
     assert values == [7.25, 3.75]
     collection = expect(200, "courses/library", session=buyer)[1]["materials"]
     assert collection[0]["route"].endswith("#video-" + videos[1]["block"])
-    assert not collection[0]["completed"]
+    assert collection[0]["completed"]
+    course=expect(200,"courses/library",session=buyer)[1]["courses"][0]
+    assert course["continueRoute"]=="/"+route+"#video-"+videos[1]["block"]
     assert expect(200, "courses/library", session=other)[1]["materials"] == []
     proof = Path(".evidence", "stand-" + revision, "personal-progress.json")
     proof.parent.mkdir(parents=True, exist_ok=True)
-    proof.write_text(json.dumps({"databaseSeconds": values, "completed": False, "guestWrite": 401,
+    proof.write_text(json.dumps({"databaseSeconds": values, "completed": True, "guestWrite": 401,
                                  "foreignVisitWrite": 409, "staleWrite": 409, "wrongRecording": 409}, indent=2))
     print("PASS: two recording positions, deliberate rewind, stale page, guest, another account")
 

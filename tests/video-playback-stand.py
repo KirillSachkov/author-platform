@@ -84,6 +84,8 @@ def verify():
     first=add(dict(kind="text",style="heading",text="Начало"))
     block=add(dict(kind="video",text="Вращение"))
     last=add(dict(kind="text",style="paragraph",text="Конец"))
+    asset=material("upload",materialId=mid,mime="application/octet-stream",data="YWJj")["assetId"]
+    file=add(dict(kind="file",text="Тетрадь",assetId=asset))
     ids=dict(materialId=mid,blockId=block)
     def publish(open_,code=200):
         edition=material("read",materialId=mid)["publication"]
@@ -113,10 +115,10 @@ def verify():
     course("publishProgramme",courseId=course_id,version=2)
     path=f"lessons/{mid}/playback/{block}"
     scoped=f"courses/{course_id}/{path}"
+    assert publish(False,409)=={"error":"viewer_session_unverified"}
+    expect(404,f"lessons/{mid}")
     publish(True)
     guest=token(expect(200,path)[1])
-    callback(original,guest,200)
-    assert publish(False,409) == {"error":"viewer_session_unverified"}
     callback(original,guest,200)
     uid=expect(200,"account",session=buyer)[1]["accountId"]
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'uid',:'cid')",uid=uid,cid=course_id)
@@ -130,8 +132,16 @@ def verify():
     callback(replacement,initial,403)
     callback(original,"",403)
     callback(original,initial[:-1]+("B" if initial.endswith("A") else "A"),403)
-    # A closed edition created before upgrading must deny even its entitled buyer.
-    sql("UPDATE materials_publications SET open=false WHERE id=:'mid'",mid=mid)
+    material("edit",materialId=mid,blockId=first,version=1,body=dict(kind="text",style="heading",text="Черновое начало"))
+    publish(False)
+    callback(original,guest,403)
+    for lesson in (f"lessons/{mid}", f"courses/{course_id}/lessons/{mid}"):
+        for route in (lesson,lesson+"/assets/"+asset):
+            expect(401,route)
+            expect(403,route,session=other)
+        assert expect(200,lesson,session=buyer)[1]["material"]["blocks"][0]["body"]["text"]=="Начало"
+        with urlopen(Request(web+"/api/v1/"+lesson+"/assets/"+asset,headers={"Cookie":buyer})) as attachment:
+            assert attachment.read()==b"abc"
     for route in (path,scoped):
         expect(401,route)
         expect(403,route,session=other)
@@ -168,7 +178,7 @@ def verify():
     callback(original,initial,403)
     callback(replacement,play(),200)
     blocks=expect(200,"lessons/"+mid,session=buyer)[1]["material"]["blocks"]
-    assert [b["id"] for b in blocks]==[first,block,last]
+    assert [b["id"] for b in blocks]==[first,block,last,file]
     provider(deletion(row["id"]),original,503,mode="missing")
     provider(deletion(row["id"]),original,503,title=row["label"],state="processing")
     assert sql("SELECT delete_requested FROM materials_video_uploads WHERE id=:'id'",id=row["id"])=="f"
@@ -176,7 +186,20 @@ def verify():
     provider(deletion(row["id"]),original,title=row["label"])
     provider(None,original,webhook=True)
     assert sql("SELECT deleted FROM materials_video_uploads WHERE id=:'id'",id=row["id"])=="t"
-    material("video_detach",**ids,previous=new["id"])
+    def video_block():
+        return next(b for b in material("read",materialId=mid)["draft"]["blocks"] if b["id"]==block)
+    viewed=video_block()
+    caption=dict(kind="video",text="Новая подпись")
+    material("edit",**ids,version=viewed["version"],body=caption)
+    material("video_detach",409,**ids,previous=new["id"],version=viewed["version"])
+    material("edit",409,**ids,version=viewed["version"],body=viewed["body"])
+    conflict=video_block()
+    material("video_detach",409,**ids,previous=new["id"],version=conflict["version"])
+    assert video_block()==conflict and conflict["alternatives"]==[viewed["body"]]
+    material("edit",**ids,version=conflict["version"],body=caption)
+    material("video_detach",**ids,previous=new["id"],version=video_block()["version"])
+    provider(deletion(new["id"]),replacement,409)
+    publish(False)
     provider(deletion(new["id"]),replacement,409)
     publish(False)
     provider(deletion(new["id"]),replacement,title=new["label"])
@@ -188,13 +211,13 @@ def verify():
     assert sql("SELECT external FROM materials_video_uploads WHERE id=:'id'",id=pending["id"])==ext2
     provider(deletion(pending["id"]),ext2,title=pending["label"])
     proof_result()
-    print("PASS: published order, private preview denied, public guest, legacy closed edition denied, expired grant, replacement, foreign and referenced delete, late event")
+    print("PASS: published order, private preview denied, public guest, public licence revoked on closure, expired grant, replacement, foreign and referenced delete, late event")
 
 def proof_result():
     from datetime import date
     from identity_fixture import revision
     ref=f"stand-{revision}/playback-controlled.json"
-    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили открытый просмотр гостем и покупателем, отказ в закрытой публикации и предпросмотре. Для прежней закрытой редакции выдача и лицензия отклонены, истёкший грант не открыл урок. Обработчик лицензии отклонил изменённое разрешение и предыдущую редакцию. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
+    entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили открытый просмотр гостем и покупателем, отказ в закрытой публикации и предпросмотре. Закрытие опубликованного урока отозвало гостевой доступ к тексту и вложению и прежнюю лицензию. Покупатель с правом получил опубликованный текст и вложение, после истечения права урок оказался закрыт. Обработчик лицензии отклонил изменённое разрешение и предыдущую редакцию. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
     target=Path(".evidence",ref);target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
     registry=Path(".evidence/feature-checks/33.json");registry.parent.mkdir(parents=True,exist_ok=True)

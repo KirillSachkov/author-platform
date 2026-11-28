@@ -75,6 +75,7 @@ globalThis.fetch = async (url, options) => {
             materialId,
             blockId,
             previous: recording,
+            version: 1,
           })
         ).status,
         200,

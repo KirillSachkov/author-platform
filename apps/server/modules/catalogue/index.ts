@@ -24,7 +24,7 @@ import {
 } from "../materials/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
-import { lessonAllowed } from "../access/index.js";
+import { lessonAccess } from "../access/index.js";
 import {
   changeCourse,
   addLesson,
@@ -51,66 +51,8 @@ export async function handleCourses(req: Request) {
       ? Response.json(await library(account))
       : error(401, "sign_in_required");
   }
-  if (req.method === "POST" && parts.at(-1) === "progress") {
-    const standalone = path.startsWith("/api/v1/lessons/");
-    const mid = standalone ? parts[0] : parts[2];
-    const course = standalone ? null : parts[0];
-    if (
-      !(standalone
-        ? parts.length === 2
-        : parts.length === 4 &&
-          parts[1] === "lessons" &&
-          z.uuid().safeParse(course).success) ||
-      !mid ||
-      !z.uuid().safeParse(mid).success
-    )
-      return error(404, "not_found");
-    const account = await resolveAccount(req.headers);
-    if (!account) return error(401, "sign_in_required");
-    const edition = await editionAccess(mid, course ?? null, account);
-    if (!edition) return error(404, "not_found");
-    if (!edition.allowed) return error(403, "course_required");
-    const input = z
-      .union([
-        z.strictObject({ visit: z.literal(true) }),
-        z.strictObject({ completed: z.boolean() }),
-        z.strictObject({
-          block: z.uuid(),
-          recording: z.uuid(),
-          visitId: z.uuid(),
-          seconds: z.number().nonnegative().max(31536000),
-        }),
-      ])
-      .safeParse(await readJson(req, 4096));
-    if (!input.success) return error(400, "invalid_progress");
-    if ("visit" in input.data)
-      return Response.json(
-        { visitId: await visit(account.accountId, mid, course ?? null) },
-        { headers: { "Cache-Control": "no-store" } },
-      );
-    if ("completed" in input.data)
-      await mark(account.accountId, mid, input.data.completed);
-    else {
-      const { block, recording, seconds } = input.data;
-      if (
-        (await publishedRecordingId(mid, block, edition.info.generation)) !==
-        recording
-      )
-        return error(409, "recording_changed");
-      if (
-        !(await savePosition(
-          account.accountId,
-          mid,
-          block,
-          recording,
-          seconds,
-          input.data.visitId,
-        ))
-      )
-        return error(409, "visit_changed");
-    }
-    return Response.json({ ok: true });
-  }
+  if (req.method === "POST" && parts.at(-1) === "progress")
+    return handleProgress(req, parts, path.startsWith("/api/v1/lessons/"));
   if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
     const [mid, assets, key] = parts;
     if (
@@ -221,6 +163,66 @@ export async function handleCourses(req: Request) {
   return readLesson(mid, key, assets, req.headers, id);
 }
 
+async function handleProgress(
+  req: Request,
+  parts: string[],
+  standalone: boolean,
+) {
+  const mid = standalone ? parts[0] : parts[2];
+  const course = standalone ? null : parts[0];
+  if (
+    !(standalone
+      ? parts.length === 2
+      : parts.length === 4 &&
+        parts[1] === "lessons" &&
+        z.uuid().safeParse(course).success) ||
+    !mid ||
+    !z.uuid().safeParse(mid).success
+  )
+    return error(404, "not_found");
+  const account = await resolveAccount(req.headers);
+  if (!account) return error(401, "sign_in_required");
+  const edition = await editionAccess(mid, course ?? null, account);
+  if (!edition) return error(404, "not_found");
+  if (!edition.allowed) return error(403, "course_required");
+  const input = z
+    .union([
+      z.strictObject({ visit: z.literal(true) }),
+      z.strictObject({ completed: z.boolean() }),
+      z.strictObject({
+        block: z.uuid(),
+        recording: z.uuid(),
+        visitId: z.uuid(),
+        seconds: z.number().nonnegative().max(31536000),
+      }),
+    ])
+    .safeParse(await readJson(req, 4096));
+  if (!input.success) return error(400, "invalid_progress");
+  if ("visit" in input.data)
+    return Response.json(
+      { visitId: await visit(account.accountId, mid, course ?? null) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  if ("completed" in input.data)
+    await mark(account.accountId, mid, input.data.completed);
+  else {
+    const { block, recording } = input.data;
+    if (
+      (await publishedRecordingId(mid, block, edition.info.generation)) !==
+      recording
+    )
+      return error(409, "recording_changed");
+    if (
+      !(await savePosition({
+        account: account.accountId,
+        material: mid,
+        ...input.data,
+      }))
+    )
+      return error(409, "visit_changed");
+  }
+  return Response.json({ ok: true });
+}
 async function editionAccess(
   mid: string,
   course: string | null,
@@ -230,8 +232,7 @@ async function editionAccess(
   if (!info?.released) return null;
   const courses = await publishedCoursesFor(mid);
   if (course && !courses.includes(course)) return null;
-  const allowed = await lessonAllowed(
-    account,
+  const allowed = (await lessonAccess(account)).allows(
     "published",
     info.open,
     course ? [course] : courses,

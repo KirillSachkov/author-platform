@@ -38,6 +38,23 @@ async def check(directory, author, buyer):
                 assert not result.isError, (action, result.content)
                 return result.structuredContent
 
+            protected = await tool("create", title="Закрытый видеоурок")
+            async def publish(edition, **intent):
+                return await client.call_tool("programme", {"command":{"action":"publishLessons","lessons":[
+                    {"materialId":protected["id"],"version":edition["version"],**intent}
+                ]}})
+            protected_id = protected["id"]
+            initial = (await tool("read",materialId=protected_id))["publication"]
+            opened = await publish(initial,visibility={"open":True,"expectedGeneration":0})
+            assert not opened.isError
+            await tool("append", materialId=protected_id, body={"kind":"video","text":"Наблюдение"})
+            current = (await tool("read",materialId=protected_id))["publication"]
+            closed = await publish(current,visibility={"open":False,"expectedGeneration":current["generation"]})
+            assert not closed.isError and closed.structuredContent == {"ok": True}
+            expect(401,"lessons/"+protected_id)
+            denial = await publish(current)
+            assert denial.isError and denial.structuredContent == {"error":"viewer_session_unverified"}
+
             lesson = await tool("create", title="Синтетическая лаборатория")
             mid, route = lesson["id"], lesson["route"]
 

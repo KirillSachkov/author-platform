@@ -113,6 +113,36 @@ export async function publishLessons(
       );
       const snapshot = r.rows[0] as unknown;
       const row = draft.extend({ version: z.int() }).safeParse(snapshot);
+      const current = (
+        await client.query<{
+          open: boolean;
+          generation: number;
+          version: number;
+        }>(
+          "SELECT open,generation,version FROM materials_publications WHERE id=$1",
+          [lesson.materialId],
+        )
+      ).rows[0];
+      if (
+        lesson.visibility &&
+        (current?.generation ?? 0) !== lesson.visibility.expectedGeneration
+      ) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      // Revoking guest access applies to the current publication, even during draft replacement.
+      if (
+        lesson.visibility?.open === false &&
+        current?.open &&
+        (lesson.version === current.version ||
+          (row.success && lesson.version === row.data.version))
+      ) {
+        await client.query(
+          "UPDATE materials_publications SET open=false,generation=generation+1 WHERE id=$1",
+          [lesson.materialId],
+        );
+        continue;
+      }
       if (
         !row.success ||
         row.data.version !== lesson.version ||
@@ -120,19 +150,6 @@ export async function publishLessons(
       ) {
         await client.query("ROLLBACK");
         return false;
-      }
-      if (lesson.visibility) {
-        const current = await client.query<{ generation: number }>(
-          "SELECT generation FROM materials_publications WHERE id=$1",
-          [lesson.materialId],
-        );
-        if (
-          (current.rows[0]?.generation ?? 0) !==
-          lesson.visibility.expectedGeneration
-        ) {
-          await client.query("ROLLBACK");
-          return false;
-        }
       }
       const videos = row.data.blocks
         .filter((b) => b.body.kind === "video")
@@ -147,11 +164,7 @@ export async function publishLessons(
         "SELECT block,id,encrypted,project,external FROM materials_video_uploads WHERE material=$1 AND block=ANY($2::uuid[]) AND attached AND state='ready' AND NOT deleting FOR UPDATE",
         [lesson.materialId, videos],
       );
-      const current = await client.query<{ open: boolean }>(
-        "SELECT open FROM materials_publications WHERE id=$1",
-        [lesson.materialId],
-      );
-      const open = lesson.visibility?.open ?? current.rows[0]?.open ?? false;
+      const open = lesson.visibility?.open ?? current?.open ?? false;
       if (videos.length && !open) {
         await client.query("ROLLBACK");
         return "viewer_session_unverified" as const;

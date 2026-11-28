@@ -69,7 +69,7 @@ try {
       "material_draft",
       {
         description:
-          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
         inputSchema: z.strictObject({ command: materialCommand }),
       },
       ({ command }) => runCommand(command, "material"),
@@ -78,7 +78,7 @@ try {
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки.",
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),

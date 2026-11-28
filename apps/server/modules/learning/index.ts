@@ -1,3 +1,4 @@
+import type { PositionUpdate } from "./position.js";
 import { randomUUID } from "node:crypto";
 import * as database from "./adapters/database.js";
 
@@ -25,20 +26,6 @@ export async function visit(
   await database.visit(account, material, course, id);
   return id;
 }
-export function savePosition(
-  account: string,
-  material: string,
-  block: string,
-  recording: string,
-  seconds: number,
-  visitId: string,
-) {
-  return database.savePosition(
-    account,
-    material,
-    block,
-    recording,
-    seconds,
-    visitId,
-  );
+export function savePosition(update: PositionUpdate) {
+  return database.savePosition(update);
 }

@@ -182,14 +182,19 @@ export async function detach(
   material: string,
   block: string,
   previous: string,
+  version: number,
 ) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      "SELECT id FROM materials_drafts WHERE id=$1 FOR UPDATE",
-      [material],
+    const locked = await client.query(
+      "SELECT 1 FROM materials_drafts WHERE id=$1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(blocks) b WHERE b->>'id'=$2 AND b->'body'->>'kind'='video' AND (b->>'version')::integer=$3 AND b->'alternatives'='[]'::jsonb) FOR UPDATE",
+      [material, block, version],
     );
+    if (!locked.rowCount) {
+      await client.query("ROLLBACK");
+      return false;
+    }
     const r = await client.query(
       "UPDATE materials_video_uploads SET attached=false WHERE material=$1 AND block=$2 AND id=$3 AND attached AND NOT EXISTS(SELECT 1 FROM materials_video_uploads v WHERE v.material=$1 AND v.block=$2 AND v.variant)",
       [material, block, previous],

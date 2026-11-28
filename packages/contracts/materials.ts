@@ -43,6 +43,7 @@ export const materialCommand = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("video_detach"),
+    version: z.int().positive(),
     materialId: id,
     blockId: id,
     previous: id,

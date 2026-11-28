@@ -46,11 +46,13 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
           ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
           : result.error === "protection_required"
             ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
-            : result.error === "different_file"
-              ? "Для продолжения нужен исходный файл."
-              : reply.status === 503
-                ? "Проверь подключение Kinescope у автора."
-                : "Доступ к записи закрыт.",
+            : result.error === "replacement_conflict"
+              ? "Видеоблок изменился. Обнови страницу и проверь правки."
+              : result.error === "different_file"
+                ? "Для продолжения нужен исходный файл."
+                : reply.status === 503
+                  ? "Проверь подключение Kinescope у автора."
+                  : "Доступ к записи закрыт.",
       );
     return result;
   }
@@ -142,7 +144,12 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   };
   detach.onclick = () => {
     if (previous)
-      void call({ action: "video_detach", ...ids, previous })
+      void call({
+        action: "video_detach",
+        ...ids,
+        previous,
+        version: Number(section.dataset.version),
+      })
         .then(() => location.reload())
         .catch(report);
   };

@@ -1,3 +1,4 @@
+import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 
 const note = document.querySelector('[role="status"]');
@@ -17,7 +18,7 @@ async function call(command: MaterialCommand) {
         ? "Доступ к черновику закрыт."
         : "Не удалось сохранить. Проверь поля блока и повтори.",
     );
-  return (await reply.json()) as Record<string, unknown>;
+  return parseCommandSuccess("material", command.action, await reply.json());
 }
 async function save(form: HTMLFormElement) {
   const data = new FormData(form);

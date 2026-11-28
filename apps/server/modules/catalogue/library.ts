@@ -1,5 +1,5 @@
 import { activity, courseVisits } from "../learning/index.js";
-import { activeCourses } from "../access/index.js";
+import { lessonAccess } from "../access/index.js";
 import { materialFacts, publishedMaterial } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
@@ -7,13 +7,13 @@ export async function library(account: {
   accountId: string;
   role: "author" | "buyer";
 }) {
-  const [history, grants, programmes, visits] = await Promise.all([
+  const [history, access, programmes, visits] = await Promise.all([
     activity(account.accountId),
-    activeCourses(account.accountId),
+    lessonAccess(account),
     publishedProgrammes(),
     courseVisits(account.accountId),
   ]);
-  const owned = new Set(grants);
+  const owned = access.grants;
   const facts = new Map(
     (await materialFacts(history.map((h) => h.material))).map((m) => [m.id, m]),
   );
@@ -30,11 +30,19 @@ export async function library(account: {
     const containing = programmes.filter((c) =>
       placements(c.published ?? []).some((p) => p.materialId === item.material),
     );
-    const accessible = containing.filter(
-      (c) => info.open || account.role === "author" || owned.has(c.id),
+    if (
+      !access.allows(
+        "published",
+        info.open,
+        containing.map((c) => c.id),
+      )
+    )
+      continue;
+    const course = containing.find(
+      (c) =>
+        c.id === item.last_course &&
+        access.allows("published", info.open, [c.id]),
     );
-    if (!info.open && account.role !== "author" && !accessible.length) continue;
-    const course = accessible.find((c) => c.id === item.last_course);
     const edition = await publishedMaterial(item.material, info.generation);
     if (!edition) continue;
     const route =
@@ -58,18 +66,14 @@ export async function library(account: {
       (v) =>
         v.course === c.id &&
         current.has(v.material) &&
-        (owned.has(c.id) ||
-          account.role === "author" ||
-          facts.get(v.material)?.open),
+        access.allows("published", facts.get(v.material)?.open ?? false, [
+          c.id,
+        ]),
     );
     const last = eligible
       .map((v) => materials.find((m) => m.id === v.material))
-      .find((m) => m && !m.completed);
-    if (
-      !owned.has(c.id) &&
-      !eligible.some((v) => materials.some((m) => m.id === v.material))
-    )
-      return [];
+      .find((m) => m !== undefined);
+    if (!owned.has(c.id) && !last) return [];
     return [
       {
         id: c.id,

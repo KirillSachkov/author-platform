@@ -9,7 +9,7 @@
     "lint": "eslint \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
     "boundaries": "node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run format && npm run boundaries",
-    "build": "tsc"
+    "build": "tsc && esbuild packages/contracts/command-reply.ts --bundle --format=esm --platform=browser --minify --outfile=dist/browser/command-reply.js"
   },
   "dependencies": {
     "@better-auth/core": "1.7.28",
@@ -26,6 +26,7 @@
     "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
+    "esbuild": "0.27.2",
     "eslint": "9.39.5",
     "prettier": "3.10.1",
     "typescript": "5.9.3",
