@@ -18,12 +18,16 @@ import {
 } from "./feature-check-page.js";
 import { escapeHtml } from "./html.js";
 
-const accountScript = readFileSync(
-  new URL("./account-client.js", import.meta.url),
-);
-
-const delegationScript = readFileSync(
-  new URL("./delegation-client.js", import.meta.url),
+const scripts = new Map(
+  Object.entries({
+    "/account.js": "./account-client.js",
+    "/delegation.js": "./delegation-client.js",
+    "/packages/contracts/contact-result.js":
+      "../../packages/contracts/contact-result.js",
+  }).map(([route, file]) => [
+    route,
+    readFileSync(new URL(file, import.meta.url)),
+  ]),
 );
 const server = createServer((req, res) => {
   if (
@@ -52,16 +56,14 @@ const server = createServer((req, res) => {
       );
     return;
   }
-  if (
-    req.method === "GET" &&
-    ["/account.js", "/delegation.js"].includes(req.url ?? "")
-  ) {
+  const script = req.method === "GET" && scripts.get(req.url ?? "");
+  if (script) {
     res
       .writeHead(200, {
         "Content-Type": "text/javascript; charset=utf-8",
         "X-Content-Type-Options": "nosniff",
       })
-      .end(req.url === "/delegation.js" ? delegationScript : accountScript);
+      .end(script);
     return;
   }
   if (isAccountApiRoute(req)) {

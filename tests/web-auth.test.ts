@@ -475,3 +475,53 @@ await test("contact changes use POST, same-origin JSON and the existing browser 
     ),
   );
 });
+
+await test("the browser can load the shared contact contract and the proxy validates recovery replies", async (t) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const recovered = {
+    id,
+    state: "next",
+    botUrl: "https://t.me/example_test_bot?start=synthetic",
+    confirmationCode: "d7e8f900",
+  };
+  let upstream: unknown = recovered;
+  let statusCode = 200;
+  const web = await startWebFixture((_, res) =>
+    json(res, statusCode, upstream),
+  );
+  t.after(() => web.close());
+
+  const accountScript = await fetch(web.url + "/account.js");
+  const source = await accountScript.text();
+  const importPath = /from "([^"]*\/contact-result\.js)"/.exec(source)?.[1];
+  assert.ok(importPath);
+  const contractUrl = new URL(importPath, accountScript.url);
+  const contract = await fetch(contractUrl);
+  assert.equal(contract.status, 200);
+  assert.match(contract.headers.get("content-type") ?? "", /javascript/);
+  assert.match(await contract.text(), /export function parseContactResponse/);
+
+  const status = () =>
+    fetch(web.url + "/api/v1/account/contact/status", {
+      method: "POST",
+      headers: { Origin: web.url, "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+  const result = await status();
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), recovered);
+
+  for (const malformed of [
+    { ...recovered, id: 123 },
+    { ...recovered, botUrl: "invalid" },
+    { ...recovered, confirmationCode: 123 },
+  ]) {
+    upstream = malformed;
+    assert.equal((await status()).status, 502);
+  }
+  statusCode = 409;
+  upstream = { error: ["pending"] };
+  const malformedError = await status();
+  assert.equal(malformedError.status, 502);
+  assert.deepEqual(await malformedError.json(), { error: "unavailable" });
+});

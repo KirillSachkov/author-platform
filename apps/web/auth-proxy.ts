@@ -5,8 +5,12 @@ import {
   authorContext,
 } from "../../packages/contracts/delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { z } from "zod";
 
+import {
+  contactPaths,
+  isContactPath,
+  parseContactResponse,
+} from "../../packages/contracts/contact-result.js";
 import {
   accountView,
   authorView,
@@ -20,14 +24,9 @@ import {
 
 const maxBodyBytes = 4096;
 const telegramPrefix = "/api/v1/auth/telegram/";
-const contactPrefix = "/api/v1/account/contact/";
-const contactResult = z.object({
-  id: z.uuid(),
-  botUrl: z.url().optional(),
-  confirmationCode: z.string().optional(),
-});
 
 export function isAccountApiRoute(request: IncomingMessage) {
+  if (isContactPath(request.url)) return request.method === "POST";
   switch (request.url) {
     case contextPath:
     case "/api/v1/account":
@@ -43,11 +42,6 @@ export function isAccountApiRoute(request: IncomingMessage) {
     case `${telegramPrefix}status`:
     case `${telegramPrefix}complete`:
     case `${telegramPrefix}cancel`:
-    case `${contactPrefix}begin`:
-    case `${contactPrefix}current`:
-    case `${contactPrefix}next`:
-    case `${contactPrefix}cancel`:
-    case `${contactPrefix}status`:
       return request.method === "POST";
     default:
       return false;
@@ -65,17 +59,6 @@ function successSchema(request: IncomingMessage) {
       return telegramStatusResult;
     case `${telegramPrefix}link`:
       return telegramLinkResult;
-    case `${contactPrefix}begin`:
-      return contactResult.extend({ state: z.literal("current") });
-    case `${contactPrefix}current`:
-    case `${contactPrefix}next`:
-      return contactResult.extend({ state: z.enum(["next", "done"]) });
-    case `${contactPrefix}cancel`:
-      return contactResult.extend({ state: z.literal("cancelled") });
-    case `${contactPrefix}status`:
-      return contactResult.extend({
-        state: z.enum(["current", "next", "done", "cancelled", "conflict"]),
-      });
     default:
       return request.method === "GET" ? accountView : authSuccess;
   }
@@ -154,7 +137,7 @@ export async function proxyAccountApi(
   request: IncomingMessage,
   response: ServerResponse,
 ) {
-  const contact = request.url?.startsWith(contactPrefix);
+  const contact = isContactPath(request.url) ? request.url : undefined;
   if (contact && request.headers.authorization !== undefined) {
     sendError(response, 401, "sign_in_required");
     request.resume();
@@ -184,14 +167,18 @@ export async function proxyAccountApi(
         // SMTP bounds its own network exchange. A shorter proxy deadline could
         // report a failure after the replacement code has already been sent.
         ...(request.url === "/api/v1/auth/request-code" ||
-        request.url === `${contactPrefix}begin` ||
-        request.url === `${contactPrefix}current`
+        contact === contactPaths.begin ||
+        contact === contactPaths.current
           ? {}
           : { signal: AbortSignal.timeout(5000) }),
       },
     );
-    const result =
-      upstream.status === 200
+    const result = contact
+      ? JSON.stringify(
+          parseContactResponse(contact, upstream.status, await upstream.json())
+            .body,
+        )
+      : upstream.status === 200
         ? JSON.stringify(successSchema(request).parse(await upstream.json()))
         : Buffer.from(await upstream.arrayBuffer());
     const telegram = request.url?.startsWith(telegramPrefix);

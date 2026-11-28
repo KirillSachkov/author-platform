@@ -1,3 +1,8 @@
+import {
+  contactPaths,
+  parseContactResponse,
+  type ContactResult,
+} from "../../packages/contracts/contact-result.js";
 import type { AccountView } from "../../packages/contracts/identity.js";
 import type {
   telegramBegin,
@@ -71,14 +76,7 @@ function show(screen: keyof typeof screens, focus = true) {
 }
 
 type ContactKind = "email" | "telegram" | "unlink";
-type ContactStep = {
-  id: string;
-  state: "current" | "next";
-  botUrl?: string;
-  confirmationCode?: string;
-};
-type ContactResult =
-  ContactStep | { id: string; state: "done" | "cancelled" | "conflict" };
+type ContactStep = ContactResult & { state: "current" | "next" };
 type ContactFlow = {
   kind: ContactKind;
   current: "email" | "telegram";
@@ -101,6 +99,11 @@ const contactErrors = {
     "Не удалось изменить контакт. Проверь данные. Если контакт уже связан с другим кабинетом, обратись в поддержку.",
   invalid_request: "Проверь данные и попробуй ещё раз.",
 };
+
+function isContactError(error: string): error is keyof typeof contactErrors {
+  return Object.hasOwn(contactErrors, error);
+}
+
 let contactFlow: ContactFlow | undefined;
 const contactAddress = element<HTMLInputElement>("contact-email");
 const contactCode = element<HTMLInputElement>("contact-code");
@@ -255,24 +258,25 @@ async function submitContact(action?: "cancel" | "status") {
   contactAddress.readOnly = contactCode.readOnly = true;
   announce(action === "cancel" ? "Отменяем запрос…" : "Проверяем запрос…");
   try {
-    const response = await fetch(
-      `/api/v1/account/contact/${action ?? step?.state ?? "begin"}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
+    const operation = action ?? step?.state;
+    const path = operation ? contactPaths[operation] : contactPaths.begin;
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const parsed = parseContactResponse(
+      path,
+      response.status,
+      await response.json(),
     );
     if (contactFlow !== flow) return;
     if (response.status === 401) {
       await closeContact("Войди снова, чтобы изменить контакты.", true);
       return;
     }
-    if (!response.ok) {
-      const { error } = (await response.json()) as {
-        error: keyof typeof contactErrors;
-      };
-      if (contactFlow !== flow) return;
+    if (!parsed.ok) {
+      const { error } = parsed.body;
       if (
         error === "expired" ||
         error === "cancelled" ||
@@ -286,15 +290,14 @@ async function submitContact(action?: "cancel" | "status") {
       ) {
         contactStatus.hidden = false;
         announce("Шаг ещё не подтверждён. Проверь состояние запроса.", true);
-      } else if (Object.hasOwn(contactErrors, error)) {
+      } else if (isContactError(error)) {
         announce(contactErrors[error], true);
       } else {
         throw new Error("Contact request failed");
       }
       return;
     }
-    const result = (await response.json()) as ContactResult;
-    if (contactFlow !== flow) return;
+    const result = parsed.body;
     if (step && result.id !== step.id)
       throw new Error("Unexpected contact request");
     switch (result.state) {
@@ -313,7 +316,7 @@ async function submitContact(action?: "cancel" | "status") {
         flow.step =
           step?.state === result.state && !result.botUrl && step.botUrl
             ? step
-            : result;
+            : { ...result, state: result.state };
         renderContact(flow);
         announce(action === "status" ? "Запрос ещё открыт." : "");
         break;
