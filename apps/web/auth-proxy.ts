@@ -103,8 +103,6 @@ export async function proxyAccountApi(
   const headers = new Headers();
   if (request.headers.cookie) headers.set("Cookie", request.headers.cookie);
 
-  if (request.url === contextPath && request.headers.authorization)
-    headers.set("Authorization", request.headers.authorization);
   try {
     let body: string | undefined;
     if (request.method === "POST") {

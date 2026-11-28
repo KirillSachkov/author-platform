@@ -1,10 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import {
-  authorContext,
-  contextPath,
-} from "../../packages/contracts/delegation.js";
+import { authorContext } from "../../packages/contracts/delegation.js";
+import { readFromStand } from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -18,15 +16,9 @@ async function context() {
     return failure("Подключение не настроено.");
   }
   try {
-    const result = await fetch(new URL(contextPath, connection.origin), {
-      headers: { Authorization: "Bearer " + connection.token },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (result.status === 401 || result.status === 403)
-      return failure("Доступ закрыт.");
-    if (!result.ok) throw new Error();
-    const view = authorContext.parse(await result.json());
+    const result = await readFromStand(connection.project, connection.token);
+    if (result.status !== 200) return failure("Доступ закрыт.");
+    const view = result.view;
     return {
       content: [{ type: "text" as const, text: JSON.stringify(view) }],
       structuredContent: view,
@@ -59,6 +51,8 @@ try {
     console.log(setup(process.argv[3]));
   } else throw new Error();
 } catch {
-  console.error("Проверь адрес стенда и приватную настройку подключения.");
+  console.error(
+    "Проверь идентификатор стенда и приватную настройку подключения.",
+  );
   process.exitCode = 1;
 }

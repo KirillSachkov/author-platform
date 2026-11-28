@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  installationId,
   connectEnvironment,
   contextPath,
   connectPath,
@@ -26,7 +27,11 @@ async function context(accountId: string, requiredFingerprint?: string) {
   const fingerprint = await readFingerprint(accountId);
   if (requiredFingerprint && requiredFingerprint !== fingerprint)
     return denied(401);
-  return Response.json({ accountId, connected: fingerprint !== undefined });
+  return Response.json({
+    accountId,
+    installation: installationId.parse(process.env.STAND_PROJECT),
+    connected: fingerprint !== undefined,
+  });
 }
 
 export async function handleDelegation(request: Request) {

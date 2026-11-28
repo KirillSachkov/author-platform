@@ -1,3 +1,8 @@
+import {
+  contextPath,
+  connectPath,
+  revokePath,
+} from "../../packages/contracts/delegation.js";
 export const delegationPage = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Агентские клиенты · Раздел автора</title>
@@ -9,12 +14,12 @@ input{width:100%;margin:.5rem 0}a{color:#23583f}code,output{overflow-wrap:anywhe
 </style><script type="module" src="/delegation.js"></script></head><body><main>
 <nav><a href="/author">Раздел автора</a></nav><h1>Агентские клиенты</h1>
 <p id="status" role="status">Загружаем…</p>
-<section id="context" hidden><p>Кабинет автора<br><output id="account"></output></p>
-<form id="register" hidden><p>В рабочей среде выполни <code id="command"></code> и введи полученный отпечаток.</p>
+<section id="context" data-route="${contextPath}" hidden><p>Кабинет автора<br><output id="account"></output></p>
+<form id="register" method="post" action="${connectPath}" hidden><p>В рабочей среде выполни <code id="command"></code> и введи полученный отпечаток.</p>
 <label for="fingerprint">Отпечаток подключения</label><input id="fingerprint" required pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false">
 <button>Подключить среду</button></form>
 <div id="active" hidden><p>В каждом клиенте выбери транспорт stdio и укажи полный путь к команде <code>author-mcp</code> из этой рабочей копии.</p>
-<button id="revoke" type="button">Отозвать доступ клиентов</button></div></section>
+<button id="revoke" data-route="${revokePath}" type="button">Отозвать доступ клиентов</button></div></section>
 <a id="signin" href="/account" hidden>Войти в кабинет</a>
 <button id="refresh" type="button">Обновить состояние</button>
 </main></body></html>`;

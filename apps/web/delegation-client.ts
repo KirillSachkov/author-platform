@@ -4,9 +4,14 @@ import type { z } from "zod";
 function element(id: string) {
   return document.getElementById(id) as HTMLElement;
 }
+function route(id: string) {
+  const value = element(id).dataset.route;
+  if (!value) throw new Error("Missing API route");
+  return value;
+}
 const fingerprint = element("fingerprint") as HTMLInputElement;
 const status = element("status");
-element("command").textContent = "./author-mcp setup " + location.origin;
+
 let busy = false;
 function unavailable() {
   status.textContent = "Не удалось проверить подключение. Обнови состояние.";
@@ -22,13 +27,18 @@ async function refresh(action?: "connect" | "revoke") {
   try {
     let conflict = false;
     if (action) {
-      const response = await fetch("/api/v1/delegation/" + action, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          action === "connect" ? { fingerprint: fingerprint.value } : {},
-        ),
-      });
+      const response = await fetch(
+        action === "connect"
+          ? (element("register") as HTMLFormElement).action
+          : route("revoke"),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            action === "connect" ? { fingerprint: fingerprint.value } : {},
+          ),
+        },
+      );
       conflict = response.status === 409;
       if (
         response.status !== 401 &&
@@ -38,7 +48,7 @@ async function refresh(action?: "connect" | "revoke") {
       )
         throw new Error();
     }
-    const response = await fetch("/api/v1/delegation/context");
+    const response = await fetch(route("context"));
     if (response.status === 401 || response.status === 403) {
       element("signin").hidden = response.status !== 401;
       status.textContent =
@@ -49,6 +59,8 @@ async function refresh(action?: "connect" | "revoke") {
     }
     if (!response.ok) throw new Error();
     const context = (await response.json()) as z.infer<typeof authorContext>;
+    element("command").textContent =
+      "./author-mcp setup " + context.installation;
     element("account").textContent = context.accountId;
     element("context").hidden = false;
     element("active").hidden = !context.connected;

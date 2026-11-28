@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -77,8 +79,9 @@ def persisted(statement):
 
 
 async def verify(directory):
+    global origin
     env = {**os.environ, "XDG_CONFIG_HOME": directory}
-    fingerprint = output("./author-mcp", "setup", origin, env=env)
+    fingerprint = output("./author-mcp", "setup", project, env=env)
     private = json.loads((Path(directory) / "author-platform/connection.json").read_text())["token"]
     assert hashlib.sha256(private.encode()).hexdigest() == fingerprint
     registration = {"fingerprint": fingerprint}
@@ -93,7 +96,7 @@ async def verify(directory):
         assert web["connected"] is False
         assert api("delegation/connect", 200, registration, cookie)[1] == {"ok": True}
         account = web["accountId"]
-        expected = {"accountId": account, "connected": True}
+        expected = {"accountId": account, "connected": True, "installation": project}
         assert api("delegation/context", 200, cookie=cookie)[1] == expected
         assert persisted("SELECT fingerprint FROM delegation_connections;") == fingerprint
         node = await asyncio.create_subprocess_exec("node", "dist/tests/mcp-sdk-client.js", env=env,
@@ -101,21 +104,22 @@ async def verify(directory):
         async def read_node():
             node.stdin.write(b"read\n")
             await node.stdin.drain()
-            raw = await asyncio.wait_for(node.stdout.readline(), 10)
+            raw = await asyncio.wait_for(node.stdout.readline(), 45)
             assert private.encode() not in raw
             return json.loads(raw)
 
         try:
             assert (await read_node())["structuredContent"] == expected
-            output("docker", "restart", project + "-api-1")
-            for _ in range(60):
-                try:
-                    api("delegation/context", 200, cookie=cookie)
-                    break
-                except (OSError, AssertionError):
-                    await asyncio.sleep(0.25)
-            else:
-                raise AssertionError("API did not recover")
+            output("./stand", "stop", *light)
+            # Keep the former publishing port reserved during restart.
+            with socket.socket() as reserved:
+                reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                reserved.bind(("127.0.0.1", urlparse(origin).port))
+                restored = json.loads(output("./stand", "up", *light))
+            assert restored["owned"] and restored["revision"] == revision and restored["project"] == project
+            assert restored["mailMode"] == "local" and restored["url"] != origin
+            origin = restored["url"]
+            assert api("delegation/context", 200, cookie=cookie)[1] == expected
             params = StdioServerParameters(command="./author-mcp", env={"XDG_CONFIG_HOME": directory})
             async with stdio_client(params) as streams, ClientSession(*streams) as python:
                 await python.initialize()
@@ -125,16 +129,27 @@ async def verify(directory):
                     return reply
                 assert (await read_python()).structuredContent == expected
                 assert (await read_node())["structuredContent"] == expected
+                async def denied_both():
+                    ts = await read_node()
+                    py = await read_python()
+                    assert ts["isError"] and ts["content"] == [{"type": "text", "text": "Доступ закрыт."}]
+                    assert py.isError and len(py.content) == 1 and py.content[0].text == "Доступ закрыт."
                 role("revoke")
-                assert (await read_python()).isError and (await read_node())["isError"]
+                await denied_both()
                 role("grant")
+                assert (await read_python()).structuredContent == expected
+                assert (await read_node())["structuredContent"] == expected
                 assert api("delegation/revoke", 200, {}, cookie)[1] == {"ok": True}
-                assert (await read_python()).isError and (await read_node())["isError"]
+                await denied_both()
                 assert api("delegation/context", 200, cookie=cookie)[1] == web
                 assert persisted("SELECT count(*) FROM delegation_connections;") == "0"
         finally:
             node.stdin.close()
             await asyncio.wait_for(node.wait(), 10)
+        tracked = output("git", "ls-files", "-z").split("\0")
+        artifacts = [p for p in Path(".evidence").rglob("*") if p.is_file()]
+        for path in [Path(p) for p in tracked if p] + artifacts:
+            assert private.encode() not in path.read_bytes(), "Private token in checkout or evidence"
     finally:
         role("revoke")
 
@@ -144,5 +159,5 @@ with TemporaryDirectory() as directory:
     asyncio.run(verify(directory))
 print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit", "database": "PostgreSQL",
                   "clients": ["TypeScript SDK", "Python SDK"], "guest": 401, "buyer": 403, "author": 200,
-                  "sameContextAfterRestart": True, "roleRechecked": True, "bothDeniedAfterRevoke": True,
+                  "standStopUpChangedPort": True, "secretAbsentFromTrackedFilesAndEvidence": True, "sameContextAfterRestart": True, "roleRechecked": True, "bothDeniedAfterRevoke": True,
                   "webAuthorAfterRevoke": 200, "persistedDigestChecked": True, "secretAbsentFromReplies": True}))

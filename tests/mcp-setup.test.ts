@@ -11,7 +11,7 @@ await test("one private installation shows only the registration fingerprint", (
   try {
     const env = { ...process.env, XDG_CONFIG_HOME: directory };
     const setup = () =>
-      execFileSync("./author-mcp", ["setup", "http://127.0.0.1:1234"], {
+      execFileSync("./author-mcp", ["setup", "ap-0000000000000029"], {
         env,
         encoding: "utf8",
       }).trim();

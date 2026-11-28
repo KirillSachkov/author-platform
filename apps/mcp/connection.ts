@@ -14,16 +14,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 
-function origin(value: string) {
-  const url = new URL(value);
-  if (
-    url.origin !== value ||
-    url.protocol !== "http:" ||
-    url.hostname !== "127.0.0.1"
-  )
-    throw new Error("local origin required");
-  return value;
-}
+import { installationId } from "../../packages/contracts/delegation.js";
 function location(create: boolean) {
   const base = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
   if (!isAbsolute(base))
@@ -45,7 +36,8 @@ function location(create: boolean) {
   return join(dir, "connection.json");
 }
 const config = z.strictObject({
-  origin: z.string().transform(origin),
+  project: installationId,
+  worktree: z.string(),
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 export function readConnection() {
@@ -61,19 +53,23 @@ export function readConnection() {
       (info.mode & 0o077) !== 0
     )
       throw new Error("private file required");
-    return config.parse(JSON.parse(readFileSync(fd, "utf8")));
+    const connection = config.parse(JSON.parse(readFileSync(fd, "utf8")));
+    if (connection.worktree !== realpathSync("."))
+      throw new Error("different worktree");
+    return connection;
   } finally {
     closeSync(fd);
   }
 }
 export function setup(value: string) {
-  const endpoint = origin(value);
+  const project = installationId.parse(value);
   const path = location(true);
   try {
     writeFileSync(
       path,
       JSON.stringify({
-        origin: endpoint,
+        project,
+        worktree: realpathSync("."),
         token: randomBytes(32).toString("base64url"),
       }),
       { flag: "wx", mode: 0o600 },
@@ -83,6 +79,6 @@ export function setup(value: string) {
       throw err;
   }
   const connection = readConnection();
-  if (connection.origin !== endpoint) throw new Error("different installation");
+  if (connection.project !== project) throw new Error("different installation");
   return createHash("sha256").update(connection.token).digest("hex");
 }
