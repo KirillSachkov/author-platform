@@ -1,3 +1,5 @@
+x-stand-labels: &stand-labels
+  org.author-platform.stand: ${STAND_MODE:-full}
 x-postgres-env: &database
   PGHOST: postgres
   PGUSER: platform
@@ -18,6 +20,7 @@ x-app: &app
     retries: 10
 services:
   mailpit:
+    labels: *stand-labels
     image: ghcr.io/axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     environment:
       MP_ENABLE_CHAOS: "true"
@@ -28,6 +31,7 @@ services:
       timeout: 4s
       retries: 20
   postgres:
+    labels: *stand-labels
     image: postgres:18.6-alpine3.24
     environment:
       POSTGRES_USER: platform
@@ -40,6 +44,7 @@ services:
       timeout: 4s
       retries: 20
   migrate:
+    labels: *stand-labels
     image: postgres:18.6-alpine3.24
     environment: *database
     volumes: ["./apps/server/modules:/source/apps/server/modules:ro", "./tools/migrate.sh:/migrate.sh:ro"]
@@ -47,6 +52,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
   api:
+    labels: *stand-labels
     <<: *app
     environment:
       <<: [*environment, *database]
@@ -56,17 +62,20 @@ services:
       migrate: {condition: service_completed_successfully}
       mailpit: {condition: service_healthy}
   web:
+    labels: *stand-labels
     <<: *app
     ports: ["127.0.0.1::8080"]
     command: ["node", "dist/apps/web/web.js"]
     depends_on:
       api: {condition: service_healthy}
   worker:
+    labels: *stand-labels
     <<: *app
     command: ["node", "dist/apps/server/worker.js"]
     depends_on:
       api: {condition: service_healthy}
   telegram:
+    labels: *stand-labels
     <<: *app
     image: ${COMPOSE_PROJECT_NAME}-telegram
     build:

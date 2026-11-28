@@ -35,4 +35,4 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean
         if: always()
-      - run: python3 tests/stand-lifecycle.py
+      - run: ./stand heavy -- python3 tests/stand-lifecycle.py
