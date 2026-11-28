@@ -477,7 +477,9 @@ try:
         lookup=pool.submit(poll)
         wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+a))
         try:
-            notify(a,ref,41044,"AUTHORIZED")
+            # Simulate a previously started local transaction committing while
+            # the provider read is outstanding. Webhook locking is tested below.
+            sql("UPDATE commerce_attempts SET status='authorized' WHERE id=:'a'",a=a)
         finally:
             output(*exec_api,"touch","/tmp/finish-lookup-"+a)
         lookup.result()
@@ -488,6 +490,71 @@ try:
     assert not charged(a)
     output("docker","start",status["project"]+"-worker-1")
     checks["stale_confirmation_survives_refund"]=True
+
+    for amount,timeout in [(41045,False),(41046,True)]:
+        buyer,original,_,_=parent(amount)
+        output("docker","stop","--time","1",status["project"]+"-worker-1")
+        due(original)
+        isolated("await r.reserveRenewal(process.env.TBANK_TERMINAL);await r.prepareRenewal(process.env.TBANK_TERMINAL)")
+        a=child(original)
+        sibling("CONFIRMED")
+        output(*exec_api,"touch","/tmp/barrier-"+a)
+        if timeout: output(*exec_api,"touch","/tmp/timeout-"+a)
+        with ThreadPoolExecutor(1) as pool:
+            webhook=pool.submit(notify,a,"other-"+a,amount,"CONFIRMED")
+            wait(lambda: output(*exec_api,"sh","-c",'test -f "$1" && echo started || true',"_","/tmp/lookup-"+a))
+            try:
+                worker_pass(2)
+                assert not charged(a)
+                assert sql("SELECT recheck_order AND :'ref'=ANY(discovered) FROM commerce_attempts WHERE id=:'a'",ref="other-"+a,a=a)=="t"
+            finally:
+                output(*exec_api,"touch","/tmp/finish-lookup-"+a)
+            if timeout:
+                try: webhook.result()
+                except HTTPError: pass
+                else: raise AssertionError("unverified payment accepted")
+            else: webhook.result()
+        if timeout:
+            worker_pass(2)
+            assert not charged(a)
+            assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=a)=="0"
+            output(*exec_api,"rm","/tmp/timeout-"+a)
+            poll()
+        assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a' AND external_id=:'b'",a=a,b="other-"+a)=="1"
+        assert not charged(a)
+        call("subscription/cancel",buyer,dict(id=original))
+        output("docker","start",status["project"]+"-worker-1")
+    checks["signed_sibling_fences_dispatch_even_after_timeout"]=True
+
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    for amount in (41047,41048):
+        _,buyer=account()
+        offer=tariff(amount,1)
+        o=checkout(buyer,offer)
+        terms=call("offers/"+offer,buyer)["offers"][0]
+        body=dict(order=o,connection="tbank",consent=dict(mode="monthly-card",amount=amount,nextDate=terms["nextDate"]))
+        expect(503 if amount==41047 else 200,"commerce/attempts",body,buyer)
+        a=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=o)
+        poll()
+        expected="paid" if amount==41047 else "refunded"
+        assert sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=a)==expected
+        if amount==41047: call("subscription/cancel",buyer,dict(id=a))
+        else: assert call("subscription",buyer)["state"]=="refunded"
+        parent(amount+11,buyer,settle=False)
+    # A settled one-time attempt stays eligible for history after a primary refusal.
+    _,buyer=account()
+    o=checkout(buyer,tariff(41049,6))
+    a,ref=call("attempts",buyer,dict(order=o,connection="tbank"))["url"].split("/")[-2:]
+    sibling("CONFIRMED")
+    output(*exec_api,"touch","/tmp/reject-"+a)
+    poll()
+    assert sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=a)=="paid"
+    output(*exec_api,"touch","/tmp/third-"+a)
+    poll()
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=a)=="2"
+    assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'",o=o)=="1"
+    output("docker","start",status["project"]+"-worker-1")
+    checks["final_parent_and_late_one_time_history"]=True
 
     # A refund can be the first terminal observation of the dispatched renewal.
     buyer,original,_,_=parent(41030)

@@ -5,13 +5,11 @@ import json
 from uuid import uuid4
 from cabinet_fixture import sql
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
-from community_purchase import purchase, wait, submit_join, submit_event
+from community_purchase import provider_state_file as statefile, save_provider_state as save, purchase, wait, submit_join, submit_event
 
 targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,title in enumerate(("Новости курса","Практикум","Клубная группа"))]
 fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
 output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
-statefile="/tmp/community-provider.json"
-def save(data):output("docker","exec","-i",bot,"sh","-c","cat > "+statefile,data=json.dumps(data))
 def read():return json.loads(output("docker","exec",bot,"cat",statefile))
 channel,group="-1003800","-1003801"
 save(dict(members={channel+":"+str(user):"member"},events=[]))

@@ -103,6 +103,11 @@ createServer(async (req, res) => {
       if(type==="R" && amount===41005)while(!existsSync("/tmp/release-"+id) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,30));
     }
     if (method === "tbank" && [36001,36003].includes(amount)) payments.set(reference, {...fact, PaymentId:String(++counters[method])});
+    if (amount===41047 && initiators.get(reference)==="1"){
+      fact.Status="CONFIRMED";
+      const sibling={...fact,PaymentId:"declined-"+id,Status:"REJECTED"};
+      payments.set(sibling.PaymentId,sibling);res.writeHead(503).end();return;
+    }
     if (amount === 36001 || amount === 41026) {
       res.writeHead(503).end();
       return;
@@ -130,7 +135,12 @@ createServer(async (req, res) => {
     const fact = payments.get(b.OrderId);
     if(fact && existsSync("/tmp/sibling-"+b.OrderId)){
       const [Status,order]=readFileSync("/tmp/sibling-"+b.OrderId,"utf8").trim().split(" ");
+      if(existsSync("/tmp/reject-"+b.OrderId)) fact.Status="REJECTED";
       const sibling={...fact,PaymentId:"other-"+b.OrderId,Status};
+      if(existsSync("/tmp/third-"+b.OrderId)){
+        const third={...fact,PaymentId:"third-"+b.OrderId,Status:"CONFIRMED"};
+        payments.set(third.PaymentId,third);reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:[fact,sibling,third]});return;
+      }
       payments.set(sibling.PaymentId,sibling);
       reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:order==="first"?[sibling,fact]:[fact,sibling]});return;
     }
@@ -139,6 +149,7 @@ createServer(async (req, res) => {
       payments.set(sibling.PaymentId,sibling);
       reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:[sibling]});return;
     }
+    if(fact?.Amount===41048) fact.Status="REFUNDED";
     if (fact?.Amount===41007 && initiators.get(fact.PaymentId)==="1"){res.writeHead(503).end();return;}
     if (fact?.Amount===41022 && !existsSync("/tmp/binding-"+fact.OrderId)) {
       const sibling = {...fact,PaymentId:fact.PaymentId+"2",Status:"REJECTED"};
@@ -158,12 +169,17 @@ createServer(async (req, res) => {
     return;
   }
   if (req.url === "/v2/GetState") {
+    if (String(b.PaymentId).startsWith("other-") && !payments.has(b.PaymentId)){
+      const id=b.PaymentId.slice(6),original=payments.get(id);
+      if(original && existsSync("/tmp/sibling-"+id)) payments.set(b.PaymentId,{...original,PaymentId:b.PaymentId});
+    }
     const matched=[...payments.values()].find(p=>p.TerminalKey && p.PaymentId===b.PaymentId);
     if(matched?.PaymentId.startsWith("failed-") || (matched?.PaymentId.startsWith("other-") && existsSync("/tmp/barrier-"+matched.OrderId))){
       appendFileSync("/tmp/lookup-"+matched.OrderId,"started");
       while(!existsSync("/tmp/finish-lookup-"+matched.OrderId) && !res.destroyed) await new Promise(resolve=>setTimeout(resolve,20));
     }
     if(matched?.PaymentId.startsWith("other-") && existsSync("/tmp/sibling-"+matched.OrderId)){
+      if(existsSync("/tmp/timeout-"+matched.OrderId)){res.writeHead(503).end();return;}
       matched.Status=readFileSync("/tmp/sibling-"+matched.OrderId,"utf8").trim().split(" ")[0];
     }
     if ((matched?.Amount===41021 && initiators.get(matched.PaymentId)==="R") ||

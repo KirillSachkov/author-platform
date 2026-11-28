@@ -5,6 +5,13 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 import hmac, json, os, time
 
+provider_state_file = "/tmp/community-provider.json"
+
+def save_provider_state(state):
+    temporary = provider_state_file + "." + uuid4().hex
+    output("docker", "exec", "-i", bot, "sh", "-ec", 'cat > "$1" && mv "$1" "$2"',
+           "_", temporary, provider_state_file, data=json.dumps(state))
+
 def wait(check,timeout=35):
     end=time.monotonic()+timeout
     while time.monotonic()<end:

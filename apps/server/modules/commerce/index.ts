@@ -20,7 +20,7 @@ import { enabledMethods } from "./adapters/methods.js";
 import {
   chargeRenewal,
   cancelPayment,
-  verifiedMoneyNotice,
+  verifiedNotice,
   initialize,
   notice,
   reconcile,
@@ -141,36 +141,38 @@ export async function handleCommerce(
         ? new Response("OK")
         : fail(400);
     }
-    if (
-      !(await db.record(
-        r.id,
-        method,
-        r.external,
-        r.amount,
-        r.status,
-        undefined,
-        false,
-        "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined,
-      ))
-    ) {
-      if (
-        method !== "tbank" ||
-        (r.status !== "paid" && r.status !== "refunded") ||
-        !(await verifiedMoneyNotice(r)) ||
-        !(await db.record(
+    const accepted = await db.observeAttempt(
+      r.id,
+      async (a) => {
+        const reference = await db.registerNotice(
+          a,
+          method,
+          r.external,
+          r.amount,
+          method === "tbank" &&
+            (r.status === "refunded" || r.status === "failed"),
+        );
+        if (!reference) return false;
+        const observed =
+          reference === "check" ? await verifiedNotice(r) : undefined;
+        if (reference === "check" && !observed) return false;
+        const rebill =
+          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined;
+        return db.record(
           r.id,
           method,
           r.external,
           r.amount,
           r.status,
           undefined,
-          true,
-          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined,
-        ))
-      )
-        return fail(400);
-    }
-    return new Response("OK");
+          reference !== "original",
+          rebill,
+          observed?.status === "refunded",
+        );
+      },
+      true,
+    );
+    return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
   const account = await resolveAccount(req.headers);

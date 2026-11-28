@@ -12,7 +12,7 @@ from identity_fixture import (account, begin, cookie, decide, expect, output,
                               prefix, revision, sql, start, status, user, web)
 from support_bank_fixture import purchase, setup, wait
 from identity_fixture import bot, updates
-from community_purchase import submit_join, submit_membership
+from community_purchase import provider_state_file as state_file, save_provider_state as save_state, submit_join, submit_membership
 
 
 def address():
@@ -171,10 +171,7 @@ try:
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
     assert identity(buyer) == identity(second_session) == original
 
-    state_file = "/tmp/community-provider.json"
     channel,chat,independent="-1003800","-1003801","-1003802"
-    def save_state(state):
-        output("docker","exec","-i",bot,"sh","-c","cat > "+state_file+".tmp && mv "+state_file+".tmp "+state_file,data=json.dumps(state))
     def read_state():
         return json.loads(output("docker","exec",bot,"cat",state_file))
     if community_profile:

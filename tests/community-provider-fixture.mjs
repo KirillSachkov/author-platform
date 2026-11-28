@@ -1,17 +1,22 @@
 // Run only inside the isolated controlled bot, alongside its regular update entry point.
 import {serveTelegramOperations} from "../apps/telegram/operations.js";
-import {existsSync,readFileSync,writeFileSync} from "node:fs";
+import {existsSync,readFileSync,writeFileSync,renameSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {randomUUID} from "node:crypto";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID) throw new Error("Controlled bot required");
 const file="/tmp/community-provider.json";
+function save(state) {
+  const temporary=file+"."+randomUUID();
+  writeFileSync(temporary,JSON.stringify(state));
+  renameSync(temporary,file);
+}
 serveTelegramOperations(async (method,body)=>{
   const state=JSON.parse(readFileSync(file,"utf8"));
   const {chat_id:chat,user_id:person}=body;
   if(state.offline || state.offlineChats?.includes(chat))throw new Error("Unavailable");
   if(method==="getChatMember"){
     if(state.trackOutside && person!=="100" && chat===state.deferredApproval && !state.members[chat+":"+person]){
-      state.events.push(["outside",chat,person]);writeFileSync(file,JSON.stringify(state));
+      state.events.push(["outside",chat,person]);save(state);
     }
     if(person==="100")return {status:"administrator",can_invite_users:!state.noAdmin};
     const hold="/tmp/community-observe-hold-"+person;
@@ -31,30 +36,29 @@ serveTelegramOperations(async (method,body)=>{
   }
   if(method==="approveChatJoinRequest" && state.manualApprovalRace===chat){
     state.members[chat+":"+person]="member";state.events.push(["missing",chat,person]);
-    writeFileSync(file,JSON.stringify(state));return false;
+    save(state);return false;
   }
   if(method==="approveChatJoinRequest" && state.failApproval){
-    state.events.push(["unavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Approval unavailable");
+    state.events.push(["unavailable",chat,person]);save(state);throw new Error("Approval unavailable");
   }
   if(method==="approveChatJoinRequest" && state.deferredApproval===chat){
-    state.events.push(["dispatch",chat,person]);writeFileSync(file,JSON.stringify(state));
+    state.events.push(["dispatch",chat,person]);save(state);
     const pending=setInterval(()=>{
-      const raw=readFileSync(file,"utf8");if(!raw)return;
-      const latest=JSON.parse(raw);
+      const latest=JSON.parse(readFileSync(file,"utf8"));
       if(!latest.applyDeferred)return;
       clearInterval(pending);latest.members[chat+":"+person]="member";
-      latest.events.push(["lateMember",chat,person]);writeFileSync(file,JSON.stringify(latest));
+      latest.events.push(["lateMember",chat,person]);save(latest);
     },100);
     throw new Error("Unknown approval outcome");
   }
   if(method==="unbanChatMember" && state.failRemoval){
-    state.events.push(["removalUnavailable",chat,person]);writeFileSync(file,JSON.stringify(state));throw new Error("Removal unavailable");
+    state.events.push(["removalUnavailable",chat,person]);save(state);throw new Error("Removal unavailable");
   }
   if(method==="approveChatJoinRequest")state.members[chat+":"+person]="member";
   else if(method==="unbanChatMember")state.members[chat+":"+person]="left";
   else if(method!=="declineChatJoinRequest")throw new Error("Unexpected method");
   state.events.push([method,chat,person]);
-  writeFileSync(file,JSON.stringify(state));
+  save(state);
   if(method==="approveChatJoinRequest" && state.loseApprovalReply===chat)throw new Error("Lost approval acknowledgement");
   return true;
 },"100",new Set(["-1003800","-1003801","-1003802"]),async ({id})=>{

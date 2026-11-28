@@ -413,9 +413,9 @@ export async function verifiedCharge(r: Result) {
 }
 
 // A signed confirmation may be delivered after the bank has already refunded.
-export async function verifiedMoneyNotice(r: Result) {
+export async function verifiedNotice(r: Result) {
   const state = result(await bank("GetState", { PaymentId: r.external }));
-  return (
+  if (
     !!state &&
     state.id === r.id &&
     state.external === r.external &&
@@ -423,7 +423,9 @@ export async function verifiedMoneyNotice(r: Result) {
       (state.status === "refunded" && state.amount === 0)) &&
     (state.status === r.status ||
       (r.status === "paid" && state.status === "refunded"))
-  );
+  )
+    return state;
+  return undefined;
 }
 
 export async function cancelPayment(payment: RefundRequest) {

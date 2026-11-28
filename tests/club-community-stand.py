@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from cabinet_fixture import sql
-from community_purchase import submit_join, submit_membership, wait
+from community_purchase import provider_state_file as state_file, save_provider_state as save, submit_join, submit_membership, wait
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
 from support_bank_fixture import attempt, notify, order_row, setup
 
@@ -15,11 +15,7 @@ chat = "-1003802"
 course_chat = "-1003801"
 person = str(user)
 stranger = str(user + 1)
-state_file = "/tmp/community-provider.json"
 
-
-def save(state):
-    output("docker", "exec", "-i", bot, "sh", "-c", "cat > " + state_file, data=json.dumps(state))
 
 
 def read():

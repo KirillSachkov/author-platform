@@ -300,9 +300,10 @@ export async function record(
   url?: string,
   additionalConfirmed = false,
   rebill?: string,
+  observedRefund = false,
 ) {
-  return transaction((c) =>
-    recordPayment(
+  return transaction(async (c) => {
+    const accepted = await recordPayment(
       c,
       aid,
       connection,
@@ -312,8 +313,20 @@ export async function record(
       url,
       additionalConfirmed,
       rebill,
-    ),
-  );
+    );
+    if (accepted && observedRefund && status !== "refunded")
+      await recordPayment(
+        c,
+        aid,
+        connection,
+        external,
+        amount,
+        "refunded",
+        undefined,
+        additionalConfirmed,
+      );
+    return accepted;
+  });
 }
 
 type PaymentState = "pending" | "authorized" | "paid" | "failed" | "refunded";
@@ -399,51 +412,43 @@ export async function recordReconciliation(
         retry = true;
     }
 
-    if (
-      attempt.method === "card-parent" &&
-      !current.external_id &&
-      !retry &&
-      states.length > 1 &&
-      states.every((s) => s.status === "failed" || s.status === "refunded")
-    ) {
-      await c.query(
-        "UPDATE commerce_attempts SET status='failed' WHERE id=$1 AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=$1)",
-        [attempt.id],
-      );
-      await c.query(
-        "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=$1 AND state='pending' AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=$1)",
-        [attempt.id],
-      );
-    }
-    if (attempt.method === "card-renewal" && !retry && !open) {
-      const primary = current.external_id;
-      const original = states.find((state) => state.external === primary);
-      if (states.length && (!primary || original)) {
-        const outcome = paid
-          ? "paid"
-          : (original?.status ??
-            (states.some((s) => s.status === "refunded")
-              ? "refunded"
-              : "failed"));
-        if (!primary)
-          await c.query("UPDATE commerce_attempts SET status=$2 WHERE id=$1", [
-            attempt.id,
-            outcome,
-          ]);
+    if (!retry && !open && states.length) {
+      const facts = (
+        await c.query<{ paid: boolean; refunded: boolean }>(
+          `
+        SELECT EXISTS(SELECT FROM commerce_payments p WHERE p.attempt_id=$1 AND NOT EXISTS
+          (SELECT FROM commerce_refunds f WHERE (f.connection,f.external_id)=(p.connection,p.external_id) AND f.status='confirmed')) AS paid,
+          EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=$1 AND status='confirmed') AS refunded`,
+          [attempt.id],
+        )
+      ).rows[0]!;
+      const outcome = facts.paid
+        ? "paid"
+        : facts.refunded
+          ? "refunded"
+          : "failed";
+      await c.query("UPDATE commerce_attempts SET status=$2 WHERE id=$1", [
+        attempt.id,
+        outcome,
+      ]);
+      if (attempt.method === "card-parent" && outcome !== "paid") {
+        await c.query(
+          "UPDATE commerce_club_consents SET state=$2,stopped_at=now() WHERE parent_attempt=$1 AND state='pending'",
+          [attempt.id, outcome === "refunded" ? "refunded" : "declined"],
+        );
+      }
+      if (attempt.method === "card-renewal") {
         const closed = await c.query<{ parent_attempt: string }>(
           `UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1
             AND (stage IN ('charging','initializing','created') OR (stage='deferred' AND $2='paid')) RETURNING parent_attempt`,
           [attempt.id, outcome],
         );
-        if (
-          closed.rows[0] &&
-          (outcome === "failed" || outcome === "refunded")
-        ) {
+        if (closed.rows[0] && outcome !== "paid") {
           await c.query(
             "UPDATE commerce_club_consents SET state=$2,stopped_at=now() WHERE parent_attempt=$1 AND state='active'",
             [
               closed.rows[0].parent_attempt,
-              outcome === "failed" ? "declined" : "refunded",
+              outcome === "refunded" ? "refunded" : "declined",
             ],
           );
         }
@@ -481,22 +486,29 @@ export async function tryBankLock(client: PoolClient, id: string) {
     )
   ).rows[0]!.locked;
 }
-export async function observeAttempt(
+export async function observeAttempt<T>(
   id: string,
-  work: (a: Attempt) => Promise<void>,
+  work: (a: Attempt) => Promise<T>,
+  waitForObservation = false,
 ) {
   const client = await observations.connect();
   try {
     await client.query("BEGIN");
-    if (await tryBankLock(client, id)) {
+    if (waitForObservation)
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,42))",
+        [id],
+      );
+    if (waitForObservation || (await tryBankLock(client, id))) {
       const a = (
         await db.query<Attempt>(
           "SELECT a.*,o.amount FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id WHERE a.id=$1",
           [id],
         )
       ).rows[0];
-      if (a) await work(a);
+      if (a) return await work(a);
     }
+    return undefined;
   } finally {
     try {
       await client.query("ROLLBACK");
@@ -510,6 +522,50 @@ export async function rememberReferences(id: string, refs: string[]) {
     "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || $2::text[])),recheck_order=true WHERE id=$1 AND NOT discovered @> $2::text[]",
     [id, refs],
   );
+}
+
+// Register a signed notice before the first remote verification. Its
+// reference must belong to this local order and terminal before it can fence Init.
+export async function registerNotice(
+  a: Attempt,
+  connection: Method,
+  external: string,
+  amount: number,
+  zeroAllowed: boolean,
+) {
+  if (
+    a.connection !== connection ||
+    (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
+    (a.amount !== amount && !(zeroAllowed && amount === 0))
+  )
+    return;
+  return transaction(async (c) => {
+    const current = (
+      await c.query<Attempt>(
+        "SELECT * FROM commerce_attempts WHERE id=$1 FOR NO KEY UPDATE",
+        [a.id],
+      )
+    ).rows[0];
+    if (!current) return undefined;
+    const supplemental = current.external_id
+      ? current.external_id !== external
+      : current.discovered?.some((id) => id !== external);
+    if (supplemental && connection !== "tbank") return undefined;
+    if (!(await availableReference(c, connection, external, a.id)))
+      return undefined;
+    if (external !== current.external_id)
+      await c.query(
+        "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true,checked_at='epoch' WHERE id=$1",
+        [a.id, external],
+      );
+    if (!supplemental) return "original";
+    const known = await c.query(
+      `SELECT FROM commerce_payments WHERE connection=$1 AND external_id=$2 AND attempt_id=$3
+      UNION ALL SELECT FROM commerce_refunds WHERE connection=$1 AND external_id=$2 AND attempt_id=$3 AND status='confirmed'`,
+      [connection, external, a.id],
+    );
+    return known.rowCount ? "verified" : "check";
+  });
 }
 
 export async function availableReference(
@@ -589,11 +645,13 @@ async function recordPayment(
     return true;
   }
   const primary =
-    adoptReference && (!a.external_id || a.external_id === external);
+    adoptReference &&
+    (a.external_id === external ||
+      (!a.external_id && (a.discovered ?? []).every((id) => id === external)));
   if (status === "paid" || status === "refunded")
     await lockPurchaseChange(c, a.account_id, a.offer_id, a.order_id);
   await c.query(
-    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>'paid' AND $3='paid'), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),checked_at=now() WHERE id=$1`,
+    `UPDATE commerce_attempts SET recheck_order=recheck_order OR (method='card-renewal' AND $3 IN ('paid','refunded','failed')) OR (connection='tbank' AND status<>$3 AND $3 IN ('paid','refunded')), external_id=coalesce(external_id,CASE WHEN $5 THEN $2::text END), discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])), status=CASE WHEN NOT $5 OR status='paid' THEN status WHEN $3='pending' AND status IN ('authorized','failed') THEN status ELSE $3 END, payment_url=coalesce(CASE WHEN $5 THEN $4::text END,payment_url),checked_at=now() WHERE id=$1`,
     [aid, external, status, url ?? null, primary],
   );
   const club = a.parts.find((p) => p.kind === "club");
@@ -612,6 +670,7 @@ async function recordPayment(
   if (
     status === "failed" &&
     primary &&
+    !additionalConfirmed &&
     a.status !== "paid" &&
     a.method !== "card-renewal"
   ) {
@@ -959,8 +1018,11 @@ export async function nextRefundRecheck() {
 export async function nextRecheck(queue: "active" | "history") {
   const due =
     queue === "active"
-      ? "status NOT IN ('paid','refunded') AND (recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds'"
-      : "connection='tbank' AND status IN ('paid','refunded') AND checked_at<now()-CASE WHEN recheck_order THEN interval '15 seconds' ELSE interval '6 hours' END";
+      ? "(recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds'"
+      : `connection='tbank' AND NOT recheck_order AND status NOT IN ('unknown','authorized','pending')
+        AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
+          OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
+        AND checked_at<now()-interval '6 hours'`;
   return (
     await db.query<Attempt>(`WITH chosen AS (SELECT id FROM commerce_attempts WHERE ${due} ORDER BY checked_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
     UPDATE commerce_attempts a SET checked_at=now() FROM chosen,commerce_orders o WHERE a.id=chosen.id AND o.id=a.order_id RETURNING a.*,o.amount`)
