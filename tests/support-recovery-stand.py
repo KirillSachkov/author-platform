@@ -174,7 +174,7 @@ try:
     state_file = "/tmp/community-provider.json"
     channel,chat,independent="-1003800","-1003801","-1003802"
     def save_state(state):
-        output("docker","exec","-i",bot,"sh","-c","cat > "+state_file,data=json.dumps(state))
+        output("docker","exec","-i",bot,"sh","-c","cat > "+state_file+".tmp && mv "+state_file+".tmp "+state_file,data=json.dumps(state))
     def read_state():
         return json.loads(output("docker","exec",bot,"cat",state_file))
     if community_profile:
@@ -189,9 +189,14 @@ try:
         assert submit_join(invitation,user,next(updates),chat_id)
         wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
     if community_profile:
-        save_state({**read_state(),"loseApprovalReply":chat})
+        save_state({**read_state(),"loseApprovalReply":chat,"deferredApproval":channel})
         for target,chat_id in zip(targets,(channel,chat),strict=True):
-            join_managed(buyer,target,chat_id)
+            if chat_id==channel:
+                url=expect(200,"community/target-"+target+"/"+target,{},buyer)[1]["url"]
+                assert submit_join(url,user,next(updates),channel)
+                wait(lambda:["dispatch",channel,str(user)] in read_state()["events"])
+            else:
+                join_managed(buyer,target,chat_id)
         save_state({**read_state(),"offlineChats":[channel]})
 
     done = {"id": challenge["id"], "state": "done"}
@@ -213,8 +218,13 @@ try:
         wait(lambda: sql("SELECT completed_at IS NULL AND retry_after>now() FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
         wait(lambda:read_state()["members"].get(chat+":"+str(user))=="left")
         assert read_state()["members"][independent+":"+str(user)]=="member"
-        assert read_state()["members"][channel+":"+str(user)]=="member"
-        save_state({**read_state(),"offlineChats":[]})
+        assert channel+":"+str(user) not in read_state()["members"]
+        save_state({**read_state(),"offlineChats":[],"trackOutside":True})
+        sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
+        wait(lambda:["outside",channel,str(user)] in read_state()["events"])
+        assert sql("SELECT completed_at IS NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t"
+        save_state({**read_state(),"applyDeferred":True})
+        wait(lambda:read_state()["members"].get(channel+":"+str(user))=="member")
         sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
         wait(lambda: sql("SELECT completed_at IS NOT NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t")
         assert read_state()["members"][channel+":"+str(user)]=="left"
@@ -228,7 +238,16 @@ try:
         link,token=begin("link",recovered)
         start(user,token); decide(user,link)
         expect(200,prefix+"complete",link,recovered)
-        join_managed(recovered,targets[1],chat)
+        # An administrator accepts this exact paid personal invitation before the worker handles it.
+        target=targets[1]
+        url=expect(200,"community/target-"+target+"/"+target,{},recovered)[1]["url"]
+        worker=status["project"]+"-worker-1"
+        output("docker","stop",worker)
+        try:
+            assert submit_join(url,user,next(updates),chat)
+            state=read_state();state["members"][chat+":"+str(user)]="member";save_state(state)
+        finally:output("docker","start",worker)
+        wait(lambda:sql("SELECT count(*) FROM community_join_requests WHERE managed_by=:'a' AND managed_target=:'t' AND finished AND NOT released",a=original["accountId"],t=target)=="1")
         after="0"; observed=[]
         while True:
             page=expect(200,"events?limit=100&after="+after,session=author)[1]
@@ -263,6 +282,8 @@ try:
         recover_to(successor["order"],address())
         wait(lambda:read_state()["members"][chat+":"+str(user)]=="left")
         assert read_state()["members"][independent+":"+str(user)]=="member"
+    if community_profile:
+        wait(lambda:json.loads(output("./stand","status"))["health"]=="ready")
     print(json.dumps({"revision": revision, "provider": "controlled", "mail": "Mailpit",
                       "ownerOnly": True, "independentEvidence": True, "conflictsSafe": True,
                       "sameCabinetAndProgress": True, "oldSessionsRevoked": True,

@@ -52,7 +52,13 @@ try:
         FROM commerce_payments LIMIT 1;
         INSERT INTO commerce_receipt_documents
         SELECT connection,external_id,kind,d,NULL,now() FROM commerce_receipts CROSS JOIN (VALUES ('legacy-a'),('legacy-b')) AS doc(d)""")
-    apply("commerce", ["043-document-state.sql","044-receipt-observations.sql"])
+    query(scratch, "CREATE TABLE platform_migrations(name text PRIMARY KEY)")
+    migration=Path("apps/server/modules/commerce/migrations/043-document-state.sql").read_text()
+    query(scratch,"BEGIN;"+migration+"INSERT INTO platform_migrations VALUES ('commerce/migrations/043-document-state.sql'); COMMIT;")
+    query(scratch,"""INSERT INTO commerce_receipt_documents SELECT connection,external_id,kind,'live-043',NULL,now(),'issued'
+        FROM commerce_receipts LIMIT 1""")
+    apply("commerce", ["044-receipt-observations.sql"])
+    assert query(scratch,"SELECT status FROM commerce_support_receipts WHERE receipt_id='live-043'")=="issued"
     assert query(scratch,"SELECT string_agg(status,',' ORDER BY receipt_id) FROM commerce_support_receipts WHERE receipt_id LIKE 'legacy-%'")=="unknown,unknown"
     apply("identity", ["039-link-events.sql"])
     apply("learning", ["039-historical-visits.sql"])

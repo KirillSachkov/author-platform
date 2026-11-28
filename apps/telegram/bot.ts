@@ -14,6 +14,7 @@ import {
 import { serveTelegramOperations } from "./operations.js";
 import type { FunnelDelivery } from "../../packages/contracts/funnels.js";
 import {
+  approvalTimeoutMs,
   communitySettings,
   joinRequest,
 } from "../../packages/contracts/community.js";
@@ -48,7 +49,9 @@ async function run(file: string) {
         ...(typeof body === "string"
           ? { headers: { "Content-Type": "application/json" } }
           : {}),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(
+          method === "approveChatJoinRequest" ? approvalTimeoutMs : 35000,
+        ),
         redirect: "error",
       },
     );

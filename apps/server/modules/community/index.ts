@@ -2,6 +2,7 @@ import { reconcilePreviousTelegram } from "../identity/index.js";
 import { lockedCommunityExpiry } from "../access/index.js";
 import { z } from "zod";
 import {
+  approvalTimeoutMs,
   communityCommand,
   communityResult,
   communitySettings,
@@ -48,7 +49,9 @@ async function telegram(command: z.infer<typeof communityCommand>) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(command),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(
+      command.action === "approve" ? approvalTimeoutMs + 2000 : 12000,
+    ),
   });
   if (!response.ok) throw new Error("Community provider unavailable");
   return communityResult.parse(await response.json());
@@ -131,13 +134,15 @@ export async function processCommunityRequest() {
           Date.now() / 1000 + 5,
         );
         if (expires > Date.now() / 1000) {
-          if (observed.state !== "outside") return observed;
+          if (observed.state !== "outside" && observed.state !== "member")
+            return observed;
           await dispatchApproval(
             bot(),
             request.update_id,
             linked!,
             request.target,
           );
+          if (observed.state === "member") return observed;
           const result = await telegram({
             action: "approve",
             ...recipient,
@@ -145,7 +150,7 @@ export async function processCommunityRequest() {
           });
           if (result.state === "requested")
             await awaitMembership(query, bot(), request.update_id);
-          if (result.state === "outside")
+          if (result.state === "outside" && !request.unsettled)
             await clearDispatch(query, bot(), request.update_id);
           return result;
         }
@@ -280,12 +285,10 @@ export function processLostMemberships() {
               person,
               query,
             );
-            if (
-              !currentAdmissions.some(
-                (row) => row.target === target && row.chat === chat,
-              )
-            )
-              return { state: "retained" };
+            const basis = currentAdmissions.find(
+              (row) => row.target === target && row.chat === chat,
+            );
+            if (!basis) return { state: "retained" };
             const linked = await confirmedTelegramAccount(query, botId, person);
             if (linked) {
               for (const current of configured.filter((t) => t.chat === chat)) {
@@ -308,8 +311,19 @@ export function processLostMemberships() {
               }
             }
             const result = await telegram({ action: "remove", chat, person });
-            if (result.state === "outside" || result.state === "restricted")
+            if (result.state === "outside" || result.state === "restricted") {
+              if (basis.unsettled && !result.removed) {
+                // A timed-out approval can still take effect. Only an observed removal
+                // or a confirmed cancellation closes a dispatch with unknown outcome.
+                if (
+                  !basis.can_cancel ||
+                  !(await telegram({ action: "decline", chat, person }))
+                    .cancelled
+                )
+                  return { state: "unavailable" };
+              }
               await releaseAdmission(query, account, target, botId, person);
+            }
             return result;
           },
         );

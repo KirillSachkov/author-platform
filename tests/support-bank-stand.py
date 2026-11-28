@@ -86,8 +86,9 @@ def verify():
     assert notify(duplicate, state="receipt", receipt=dict(kind="payment",status="issued",id=None,url=late_url))==(200,"OK")
     assert notify(duplicate, state="receipt", receipt=dict(kind="payment", status="issued",
                   id=f"late-{document_id}", url=None)) == (200, "OK")
-    assert any(r["documentId"] == f"late-{document_id}" and r["status"] == "issued" and r["url"]==late_url
-               for r in detail(first["order"])["receipts"])
+    rows=detail(first["order"])["receipts"]
+    assert any(r["documentId"] == f"late-{document_id}" and r["url"] is None for r in rows)
+    assert any(r["documentId"] is None and r["url"]==late_url for r in rows)
 
     unknown_url="https://fiscal.example.test/document/separate-"+document_id
     assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=unknown_url))==(200,"OK")
@@ -98,6 +99,14 @@ def verify():
     assert any(r["documentId"] is None and r["url"]==unknown_url for r in receipts)
     assert any(r["documentId"]==numbered_id and r["url"]==numbered_url for r in receipts)
     assert all(r["url"]!=unknown_url for r in receipts if r["documentId"])
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=f"late-{document_id}",url=unknown_url))==(200,"OK")
+    rows=detail(first["order"])["receipts"]
+    assert any(r["documentId"]==f"late-{document_id}" and r["url"]==unknown_url for r in rows)
+    assert any(r["documentId"] is None and r["url"]==late_url for r in rows)
+    pending_url="https://fiscal.example.test/document/resolved-"+document_id
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="unavailable",id="resolved",url=pending_url))==(200,"OK")
+    assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=pending_url))==(200,"OK")
+    assert any(r["documentId"]=="resolved" and r["status"]=="issued" for r in detail(first["order"])["receipts"])
     independent = purchase(author, buyer, course_id, 37002)
     assert refund(first)["status"] == "confirmed"
     assert refund(first)["status"] == "confirmed"

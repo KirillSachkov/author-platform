@@ -387,7 +387,13 @@ export async function recordReceipt(
     if (!accepted.rowCount) return false;
     // The parent upsert serializes document matching for one payment and receipt kind.
     if (!receipt.id) {
-      if (receipt.url)
+      if (receipt.url) {
+        await client.query(
+          `UPDATE commerce_receipt_documents SET status=CASE WHEN status='issued' THEN status ELSE $5 END,updated_at=now()
+          WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4)
+          AND 1=(SELECT count(*) FROM commerce_receipt_documents WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$4))`,
+          [...key, receipt.url, receipt.status],
+        );
         await client.query(
           `INSERT INTO commerce_receipt_links(connection,external_id,kind,receipt_url,status)
         SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS(SELECT FROM commerce_receipt_documents
@@ -395,24 +401,15 @@ export async function recordReceipt(
         ON CONFLICT(connection,external_id,kind,receipt_url) DO UPDATE SET status=CASE WHEN commerce_receipt_links.status='issued' THEN 'issued' ELSE excluded.status END`,
           [...key, receipt.url, receipt.status],
         );
+      }
       return true;
-    }
-    let url = receipt.url;
-    if (!url) {
-      const candidate = await client.query<{ url: string }>(
-        `SELECT min(receipt_url) AS url FROM commerce_receipt_links
-        WHERE (connection,external_id,kind)=($1,$2,$3) AND NOT EXISTS(SELECT FROM commerce_receipt_documents
-        WHERE (connection,external_id,kind)=($1,$2,$3)) HAVING count(*)=1`,
-        key,
-      );
-      url = candidate.rows[0]?.url ?? null;
     }
     const saved = await client.query<{ receipt_url: string | null }>(
       `INSERT INTO commerce_receipt_documents(connection,external_id,kind,receipt_id,receipt_url,status)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(connection,external_id,kind,receipt_id) DO UPDATE SET
+      VALUES($1,$2,$3,$4,$5,CASE WHEN EXISTS(SELECT FROM commerce_receipt_links WHERE (connection,external_id,kind,receipt_url)=($1,$2,$3,$5) AND status='issued') THEN 'issued' ELSE $6 END) ON CONFLICT(connection,external_id,kind,receipt_id) DO UPDATE SET
       receipt_url=coalesce(excluded.receipt_url,commerce_receipt_documents.receipt_url),
       status=CASE WHEN commerce_receipt_documents.status='issued' THEN 'issued' ELSE excluded.status END,updated_at=now() RETURNING receipt_url`,
-      [...key, receipt.id, url, receipt.status],
+      [...key, receipt.id, receipt.url, receipt.status],
     );
     if (saved.rows[0]?.receipt_url)
       await client.query(

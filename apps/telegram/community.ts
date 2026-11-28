@@ -45,8 +45,14 @@ export async function communityOperation(
 ) {
   const { chat, person, action } = command;
   if (action === "decline") {
-    await call("declineChatJoinRequest", { chat_id: chat, user_id: person });
-    return { state: "outside" };
+    const cancelled = await call("declineChatJoinRequest", {
+      chat_id: chat,
+      user_id: person,
+    });
+    return {
+      state: "outside",
+      ...(cancelled === true ? { cancelled: true as const } : {}),
+    };
   }
   if (command.action === "approve") {
     if (command.expires <= Date.now() / 1000) return { state: "outside" };
@@ -63,7 +69,10 @@ export async function communityOperation(
       true
     )
       return { state: "unavailable" };
-    return { state: await observeCommunity(call, bot, chat, person) };
+    return {
+      state: await observeCommunity(call, bot, chat, person),
+      removed: true as const,
+    };
   }
   if (
     action === "observe" ||

@@ -33,9 +33,9 @@ export async function observeMembership<T extends { state: string }>(
     }
     if (result.state === "member") {
       await client.query(
-        `UPDATE community_join_requests r SET finished=true,approved=(r.approved OR r.managed_by=$3) IS TRUE FROM community_invitations i
+        `UPDATE community_join_requests r SET finished=true,settle_after=NULL,approved=(r.approved OR r.managed_by=$3) IS TRUE FROM community_invitations i
          WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
-           AND i.account_id=$3 AND i.target=$4 AND NOT r.finished`,
+           AND ((i.account_id=$3 AND i.target=$4 AND NOT r.finished AND (r.managed_by IS NOT NULL OR r.approved)) OR (r.managed_by=$3 AND r.managed_target=$4 AND NOT r.released AND r.settle_after IS NOT NULL))`,
         [bot, person, account, target],
       );
     }
@@ -43,7 +43,7 @@ export async function observeMembership<T extends { state: string }>(
       await client.query(
         `UPDATE community_join_requests r SET released=true FROM community_invitations i
         WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND r.managed_by=$3 AND r.managed_target=$4
-          AND r.finished AND NOT r.released`,
+          AND r.finished AND NOT r.released AND r.settle_after IS NULL`,
         [bot, person, account, target],
       );
     }
@@ -97,6 +97,7 @@ export async function nextRequest(bot: string) {
     chat: string;
     active: boolean;
     approved: boolean;
+    unsettled: boolean;
     target: string;
     expires: number;
   }>(
@@ -106,7 +107,7 @@ export async function nextRequest(bot: string) {
       WHERE (bot,update_id)=(SELECT bot,update_id FROM community_join_requests WHERE bot=$1 AND NOT finished AND retry_after<=now() ORDER BY update_id LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING *
     )
-    SELECT r.update_id,r.person,r.approved,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
+    SELECT r.update_id,r.person,r.approved,r.settle_after IS NOT NULL AS unsettled,i.person AS recipient,i.account_id,i.chat,i.expires>now() AS active,i.target,extract(epoch FROM i.expires)::float8 AS expires
     FROM claimed r JOIN community_invitations i USING(digest)`,
     [bot],
   );
@@ -152,10 +153,15 @@ export async function managedAdmissions(
     db.query(statement, parameters),
 ) {
   return (
-    await query<{ target: string; chat: string }>(
-      `SELECT DISTINCT r.managed_target AS target,i.chat FROM community_join_requests r JOIN community_invitations i USING(digest)
+    await query<{
+      target: string;
+      chat: string;
+      unsettled: boolean;
+      can_cancel: boolean;
+    }>(
+      `SELECT r.managed_target AS target,i.chat,bool_or(r.settle_after IS NOT NULL) AS unsettled,coalesce(max(r.settle_after)<=clock_timestamp(),false) AS can_cancel FROM community_join_requests r JOIN community_invitations i USING(digest)
       WHERE r.managed_by=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND NOT r.released
-      ORDER BY i.chat,target`,
+      GROUP BY i.chat,r.managed_target ORDER BY i.chat,target`,
       [account, bot, person],
     )
   ).rows;
@@ -183,7 +189,7 @@ export async function dispatchApproval(
 ) {
   // Persist before the provider call, independently of its response or the observation transaction.
   await db.query(
-    "UPDATE community_join_requests SET managed_by=$3,managed_target=$4 WHERE bot=$1 AND update_id=$2",
+    "UPDATE community_join_requests SET managed_by=$3,managed_target=$4,settle_after=clock_timestamp()+interval '45 seconds' WHERE bot=$1 AND update_id=$2",
     [bot, update, account, target],
   );
 }

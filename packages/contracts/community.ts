@@ -1,4 +1,5 @@
 import { z } from "zod";
+export const approvalTimeoutMs = 10000;
 const chat = z.string().regex(/^-\d{1,16}$/);
 const person = z.string().regex(/^[1-9]\d{0,15}$/);
 export const inviteUrl = z.string().regex(/^https:\/\/t\.me\/\+[\w-]+$/);
@@ -22,6 +23,8 @@ export const communityResult = z.object({
     "unavailable",
     "requested",
   ]),
+  removed: z.literal(true).optional(),
+  cancelled: z.literal(true).optional(),
   invite: inviteUrl.optional(),
 });
 export const joinRequest = z.object({

@@ -1,7 +1,8 @@
 ALTER TABLE commerce_receipt_documents DROP CONSTRAINT commerce_receipt_documents_status_check;
 ALTER TABLE commerce_receipt_documents ADD CHECK(status IN ('issued','unavailable','unknown'));
 -- The aggregate from 042 identifies no individual outcome. A fresh notice can resolve it.
-UPDATE commerce_receipt_documents SET status='unknown';
+UPDATE commerce_receipt_documents d SET status='unknown'
+ FROM platform_migrations m WHERE m.name='commerce/migrations/043-document-state.sql' AND d.xmin=m.xmin;
 
 CREATE TABLE commerce_receipt_links (
  connection text NOT NULL, external_id text NOT NULL, kind text NOT NULL, receipt_url text NOT NULL,
