@@ -149,13 +149,14 @@ export async function handleCommerce(
           method,
           r.external,
           r.amount,
-          method === "tbank" &&
-            (r.status === "refunded" || r.status === "failed"),
+          r.status,
         );
         if (!reference) return false;
         const observed =
           reference === "check" ? await verifiedNotice(r) : undefined;
         if (reference === "check" && !observed) return false;
+        // A refusal settles one PaymentId. CheckOrder may still discover a second open form.
+        if (method === "tbank" && r.status === "failed") return true;
         const rebill =
           "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined;
         return db.record(

@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from cabinet_fixture import sql
-from community_purchase import provider_state_file as state_file, save_provider_state as save, submit_join, submit_membership, wait
+from community_purchase import provider_state_file as state_file, start_provider_state, patch_provider_state as patch, submit_join, submit_membership, wait
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
 from support_bank_fixture import attempt, notify, order_row, setup
 
@@ -27,11 +27,7 @@ def member(chat_id, who=person):
 
 
 setup()
-save(dict(members={chat + ":" + stranger: "member"}, events=[]))
-fixture = Path(__file__).with_name("community-provider-fixture.mjs").read_text()
-output("docker", "exec", "-i", bot, "sh", "-c", "cat > /tmp/club-community.mjs", data=fixture)
-output("docker", "exec", "-d", "-w", "/app/dist/packages", bot, "sh", "-c",
-       "node --input-type=module < /tmp/club-community.mjs")
+start_provider_state(dict(members={chat + ":" + stranger: "member"}, events=[]))
 email, owner = account()
 _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
@@ -101,24 +97,33 @@ try:
     # A failed removal must reconsider purchases confirmed before its retry.
     final = payment(tariff)
     admit(club, chat)
-    save({**read(), "failRemoval": True})
+    patch(failRemoval=True)
     sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=final["order"])
     wait(lambda: ["removalUnavailable", chat, person] in read()["events"], timeout=90)
     assert member(chat) == "member"
     expect(403, "community/club/" + club, {}, buyer)
     restored = payment(independent_offer)
     retained_by_alias()
-    save({**read(), "failRemoval": False})
+    patch(failRemoval=False)
     sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'", id=restored["order"])
     wait(lambda: member(chat) == "left", timeout=90)
     refund(final)
     refunded = payment(tariff)
     admit(club, chat)
-    save({**read(), "events": [e for e in read()["events"] if e[0] != "removalUnavailable"], "failRemoval": True})
-    refund(refunded)
-    expect(403, "community/club/" + club, {}, buyer)
-    wait(lambda: ["removalUnavailable", chat, person] in read()["events"], timeout=90)
-    save({**read(), "failRemoval": False})
+    patch(clear_events="removalUnavailable",failRemoval=True)
+    hold="/tmp/community-refusal-hold-"+person
+    output("docker","exec",bot,"touch",hold)
+    try:
+        refund(refunded)
+        expect(403, "community/club/" + club, {}, buyer)
+        wait(lambda: output("docker","exec",bot,"sh","-c",'test ! -f "$1.started" || echo observed',"_",hold),timeout=90)
+        patch(failRemoval=False)
+    finally:
+        output("docker","exec",bot,"rm","-f",hold,hold+".started")
+    wait(lambda: ["removalUnavailable",chat,person] in read()["events"])
+    assert read()["failRemoval"] is False
+    patch(failRemoval=False)
+    assert ["removalUnavailable",chat,person] in read()["events"]
     wait(lambda: member(chat) == "left", timeout=90)
     assert member(chat, stranger) == "member" and member(course_chat) == "member"
     payment(tariff)
@@ -130,9 +135,7 @@ try:
     assert removals == [["unbanChatMember", chat, person]] * 3 + [["unbanChatMember", course_chat, person]]
     # Restore a historical invitation whose original physical chat has since been replaced.
     old_chat="-1003899"
-    state=read()
-    state["members"].update({old_chat+":"+person:"member",old_chat+":"+stranger:"member"})
-    save(state)
+    patch(members={old_chat+":"+person:"member",old_chat+":"+stranger:"member"})
     def old_command(action,who):
         return output("docker","exec",bot,"node","-e",
             """fetch('http://localhost:8081/community',{method:'POST',headers:{authorization:'Bearer '+process.env.TELEGRAM_INTERNAL_SECRET,'content-type':'application/json'},body:JSON.stringify(JSON.parse(process.argv[1]))}).then(r=>console.log(r.status))""",
@@ -147,9 +150,7 @@ try:
     # An independent invitation supersedes the platform admission before its due review.
     sql("""UPDATE community_join_requests r SET released=false,retry_after=now()+interval '5 minutes'
         FROM community_invitations i WHERE r.digest=i.digest AND i.chat=:'old' AND i.person=:'p'""",old=old_chat,p=person)
-    state=read()
-    state["members"][old_chat+":"+person]="member"
-    save(state)
+    patch(members={old_chat+":"+person:"member"})
     assert submit_membership(old_chat,user,next(updates),"https://t.me/+IndependentInvite")
     assert old_command("remove",person)=="403" and member(old_chat)=="member"
 finally:

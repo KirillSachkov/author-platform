@@ -454,24 +454,22 @@ export async function recordReconciliation(
         }
       }
     }
-    if (attempt.connection === "tbank") {
-      const prepared =
-        attempt.method === "card-renewal" &&
-        !paid &&
-        states.some(
-          (s) => s.external === current.external_id && s.status === "pending",
-        ) &&
-        states.every(
-          (s) =>
-            s.external === current.external_id ||
-            s.status === "failed" ||
-            s.status === "refunded",
-        );
-      await c.query(
-        "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 AND NOT $3 THEN 'unknown' ELSE status END WHERE id=$1",
-        [attempt.id, retry || (states.length > 1 && open && !prepared), stale],
+    const prepared =
+      attempt.method === "card-renewal" &&
+      !paid &&
+      states.some(
+        (s) => s.external === current.external_id && s.status === "pending",
+      ) &&
+      states.every(
+        (s) =>
+          s.external === current.external_id ||
+          s.status === "failed" ||
+          s.status === "refunded",
       );
-    }
+    await c.query(
+      "UPDATE commerce_attempts SET recheck_order=$2,status=CASE WHEN status NOT IN ('paid','refunded') AND $2 AND NOT $3 THEN 'unknown' ELSE status END WHERE id=$1",
+      [attempt.id, retry || (states.length > 1 && open && !prepared), stale],
+    );
   });
 }
 
@@ -531,12 +529,17 @@ export async function registerNotice(
   connection: Method,
   external: string,
   amount: number,
-  zeroAllowed: boolean,
+  status: PaymentState,
 ) {
   if (
     a.connection !== connection ||
     (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) ||
-    (a.amount !== amount && !(zeroAllowed && amount === 0))
+    (a.amount !== amount &&
+      !(
+        connection === "tbank" &&
+        (status === "failed" || status === "refunded") &&
+        amount === 0
+      ))
   )
     return;
   return transaction(async (c) => {
@@ -553,7 +556,10 @@ export async function registerNotice(
     if (supplemental && connection !== "tbank") return undefined;
     if (!(await availableReference(c, connection, external, a.id)))
       return undefined;
-    if (external !== current.external_id)
+    if (
+      external !== current.external_id ||
+      (connection === "tbank" && status === "failed")
+    )
       await c.query(
         "UPDATE commerce_attempts SET discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])),recheck_order=true,checked_at='epoch' WHERE id=$1",
         [a.id, external],
@@ -632,18 +638,6 @@ async function recordPayment(
       return false;
   }
   if (!(await availableReference(c, connection, external, aid))) return false;
-  if (
-    a.method === "card-parent" &&
-    !additionalConfirmed &&
-    status === "failed" &&
-    (a.recheck_order || !a.external_id)
-  ) {
-    await c.query(
-      "UPDATE commerce_attempts SET recheck_order=true,checked_at='epoch',discovered=ARRAY(SELECT DISTINCT unnest(discovered || ARRAY[$2::text])) WHERE id=$1",
-      [aid, external],
-    );
-    return true;
-  }
   const primary =
     adoptReference &&
     (a.external_id === external ||
@@ -667,18 +661,6 @@ async function recordPayment(
       "UPDATE commerce_club_consents SET rebill_id=coalesce(rebill_id,$2),parent_payment=coalesce(parent_payment,$3) WHERE parent_attempt=$1 AND (parent_payment IS NULL OR parent_payment=$3)",
       [aid, rebill, external],
     );
-  if (
-    status === "failed" &&
-    primary &&
-    !additionalConfirmed &&
-    a.status !== "paid" &&
-    a.method !== "card-renewal"
-  ) {
-    await c.query(
-      "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE state IN ('active','pending') AND parent_attempt=$1",
-      [aid],
-    );
-  }
   if (status === "paid") {
     const fact = await c.query(
       "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",

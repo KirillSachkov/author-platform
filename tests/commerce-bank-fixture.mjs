@@ -79,7 +79,7 @@ createServer(async (req, res) => {
       return;
     }
     if(amount===41020 && !existsSync("/tmp/accept-parent-init")){observe(id,{action:"init_rejected",amount});res.writeHead(503).end();return;}
-    const reference = existsSync("/tmp/collision-"+id) ? readFileSync("/tmp/collision-"+id,"utf8").trim() : String(++counters[method]);
+    const reference = amount===41053 && method==="test" ? "lost-"+id : existsSync("/tmp/collision-"+id) ? readFileSync("/tmp/collision-"+id,"utf8").trim() : String(++counters[method]);
     const url = "https://bank.example.test/form/" + id + "/" + reference;
     const fact = {
       TerminalKey: b.TerminalKey,
@@ -90,6 +90,7 @@ createServer(async (req, res) => {
       Amount: amount,
     };
     payments.set(id, fact);
+    if(amount===41053 && method==="test"){fact.Status="REJECTED";res.writeHead(503).end();return;}
     if(method==="tbank"){
       const type=b.DATA.OperationInitiatorType;
       initiators.set(reference,type);
@@ -149,6 +150,7 @@ createServer(async (req, res) => {
       payments.set(sibling.PaymentId,sibling);
       reply({OrderId:b.OrderId,TerminalKey:b.TerminalKey,Success:true,Payments:[sibling]});return;
     }
+    if(fact?.Amount===41008) fact.Status="REJECTED";
     if(fact?.Amount===41048) fact.Status="REFUNDED";
     if (fact?.Amount===41007 && initiators.get(fact.PaymentId)==="1"){res.writeHead(503).end();return;}
     if (fact?.Amount===41022 && !existsSync("/tmp/binding-"+fact.OrderId)) {
@@ -264,7 +266,7 @@ createServer(async (req, res) => {
             reference: p.PaymentId,
             amount: p.Amount,
             currency: "RUB",
-            state: p.Status === "REFUNDED" ? "refunded" : "pending",
+            state: p.Status === "REFUNDED" ? "refunded" : p.Status === "REJECTED" ? "failed" : "pending",
           }
         : { id: b.id, state: "missing" },
     );

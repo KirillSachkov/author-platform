@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 from identity_fixture import (
     account, begin, bot, db, decide, expect, output, revision, sql, start, status, update, updates, user, web,
 )
-from community_purchase import provider_state_file as STATE, save_provider_state, submit_join
+from community_purchase import provider_state_file as STATE, start_provider_state, patch_provider_state, submit_join
 from support_bank_fixture import attempt, checkout, container, notify, order_row, setup, wait
 
 TARGET = "00000000-0000-4000-8000-000000000039"
@@ -174,11 +174,7 @@ def tick(outcome="delivered"):
 
 
 def start_community():
-    fixture = Path("tests/community-provider-fixture.mjs").read_text()
-    output("docker", "exec", "-i", bot, "sh", "-c", "cat > /tmp/community-provider.mjs", data=fixture)
-    save_provider_state({"members": {}, "events": []})
-    output("docker", "exec", "-d", "-w", "/app/dist/packages", bot, "sh", "-c",
-           "node --input-type=module < /tmp/community-provider.mjs")
+    start_provider_state({"members": {}, "events": []})
 
 
 def join(url, person, update_id, *, date=None):
@@ -307,10 +303,7 @@ def replacement_code(email):
 def verify_membership_replacement(buyer, email, account_id, course, token, after):
     """Keep both membership observations when a paid account changes its Telegram contact."""
     previous, replacement = user + 2, user + 3
-    provider = json.loads(output("docker", "exec", bot, "cat", STATE))
-    for person in (previous, replacement):
-        provider["members"][f"{CHAT}:{person}"] = "member"
-    save_provider_state(provider)
+    patch_provider_state(members={f"{CHAT}:{person}":"member" for person in (previous,replacement)})
 
     def membership():
         rows = expect(200, f"community/{course}", session=buyer)[1]["rows"]

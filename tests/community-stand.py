@@ -5,15 +5,12 @@ import json
 from uuid import uuid4
 from cabinet_fixture import sql
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
-from community_purchase import provider_state_file as statefile, save_provider_state as save, purchase, wait, submit_join, submit_event
+from community_purchase import provider_state_file as statefile, start_provider_state, patch_provider_state as patch, purchase, wait, submit_join, submit_event
 
 targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,title in enumerate(("Новости курса","Практикум","Клубная группа"))]
-fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
-output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
 def read():return json.loads(output("docker","exec",bot,"cat",statefile))
 channel,group="-1003800","-1003801"
-save(dict(members={channel+":"+str(user):"member"},events=[]))
-output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+start_provider_state(dict(members={channel+":"+str(user):"member"},events=[]))
 email,buyer,cid,mid,order=purchase(targets)
 path="community/"+cid
 def rows(session=buyer):return [row["state"] for row in expect(200,path,session=session)[1]["rows"]]
@@ -45,9 +42,7 @@ uid=next(updates)
 assert submit(link,user,uid)
 locally_finished(uid)
 assert rows()==["member","outside"]
-data=read()
-data["failApproval"]=True
-save(data)
+patch(failApproval=True)
 fresh=invite()
 assert fresh!=link
 worker=status["project"]+"-worker-1"
@@ -78,16 +73,13 @@ try:
 finally:output("docker","start",worker)
 wait(lambda:any(e==["unavailable",group,str(user)] for e in read()["events"]))
 assert rows()==["member","requested"]
-data=read()
-data["failApproval"]=False
-save(data)
+patch(failApproval=False)
 sql("UPDATE community_join_requests SET retry_after=now() WHERE update_id=:'u'",u=uid)
 wait(lambda:rows()==["member","member"])
 assert sql("SELECT finished FROM community_join_requests WHERE update_id=:'u'",u=uid)=="t"
 data=read()
 assert data["events"].count(["approveChatJoinRequest",group,str(user)])==1
-data["members"][group+":"+str(user)]="left"
-save(data)
+patch(members={group+":"+str(user):"left"})
 assert rows()==["member","outside"]
 late=invite()
 assert late!=fresh
@@ -96,7 +88,7 @@ try:
     late_update=next(updates)
     assert submit(late,user,late_update)
     # Telegram already holds the replacement; its update has not reached the API.
-    state=read();state["pendingManual"]={group:str(user)};save(state)
+    patch(pendingManual={group:str(user)})
     sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
 finally:output("docker","start",worker)
 locally_finished(late_update)
@@ -104,16 +96,14 @@ assert read()["pendingManual"]=={group:str(user)}
 assert read()["events"].count(["approveChatJoinRequest",group,str(user)])==1
 assert rows()==["member"]
 sql("UPDATE access_purchase_rights SET expires_at=now()+interval '30 days' WHERE purchase_id=:'o' AND target_id=:'g'",o=order,g=targets[1]["id"])
-data=read()
-data["members"][group+":"+str(user)]="kicked"
-save(data)
+patch(members={group+":"+str(user):"kicked"})
 assert rows()==["member","restricted"]
 assert expect(200,invite_path,{},buyer)[1]==dict(state="restricted")
 for flag in ("noAdmin","offline"):
-    save({**data,flag:True})
+    patch(**{flag:True})
     assert rows()==["unavailable","unavailable"]
     expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
-save(data)
+    patch(**{flag:False})
 # Model a second existing grant and move the expiry clock for each source separately.
 sql("INSERT INTO access_purchase_rights SELECT :'other',account_id,kind,target_id,NULL FROM access_purchase_rights WHERE purchase_id=:'o' AND target_id=:'g'; UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND target_id=:'g'",other=str(uuid4()),o=order,g=targets[1]["id"])
 assert rows()==["member","restricted"]
@@ -155,11 +145,7 @@ try:
     full_refund({"reference": old["externalId"]})
     both = paid_bundle([course_part, channel_part, group_part], 37311)
     channel_only = paid_bundle([course_part, channel_part], 37312)
-    state = read()
-    state["members"][group + ":" + str(user)] = "left"
-    state["members"][channel + ":" + str(user)] = "left"
-    state["events"] = []
-    save(state)
+    patch(members={group+":"+str(user):"left",channel+":"+str(user):"left"},events=[])
     assert rows() == ["outside", "outside"]
     group_invite = invite()
     channel_path = path + "/" + targets[0]["id"]

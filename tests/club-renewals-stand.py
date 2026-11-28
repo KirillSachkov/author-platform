@@ -64,6 +64,7 @@ def parent(amount,buyer=None,settle=True):
         call("subscription/cancel",buyer,dict(id=a))
         expect(409,"commerce/attempts",body,buyer)
         notify(a,ref,amount,"REJECTED")
+        wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=a)=="t")
         return parent(41009,buyer)
     if amount==41007:
         output(*exec_api,"touch","/tmp/binding-"+a)
@@ -555,6 +556,36 @@ try:
     assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'",o=o)=="1"
     output("docker","start",status["project"]+"-worker-1")
     checks["final_parent_and_late_one_time_history"]=True
+
+    output("docker","stop","--time","1",status["project"]+"-worker-1")
+    buyer,a,ref,_=parent(41051,settle=False)
+    sibling("AUTHORIZED")
+    output(*exec_api,"touch","/tmp/reject-"+a)
+    notify(a,ref,41051,"REJECTED")
+    replacement=tariff(41052,1)
+    replacement_order=checkout(buyer,replacement)
+    date=call("offers/"+replacement,buyer)["offers"][0]["nextDate"]
+    replacement_body=dict(order=replacement_order,connection="tbank",consent=dict(mode="monthly-card",amount=41052,nextDate=date))
+    expect(409,"commerce/attempts",replacement_body,buyer)
+    poll()
+    expect(409,"commerce/attempts",replacement_body,buyer)
+    sibling("REJECTED")
+    poll()
+    assert call("subscription",buyer)["state"]=="declined"
+    expect(200,"commerce/attempts",replacement_body,buyer)
+    _,buyer=account()
+    o=checkout(buyer,tariff(41053,6))
+    expect(503,"commerce/attempts",dict(order=o,connection="test"),buyer)
+    a=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=o)
+    raw=json.dumps(dict(id=a,reference="lost-"+a,amount=41053,currency="RUB",state="failed")).encode()
+    signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),raw,"sha256").hexdigest()
+    with urlopen(Request(web+"/integrations/payments/test",data=raw,headers={"X-Payment-Signature":signature,"Content-Type":"application/json"})) as response: assert response.read()==b"OK"
+    poll()
+    assert sql("SELECT status='failed' AND NOT recheck_order AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=a.id) FROM commerce_attempts a WHERE id=:'a'",a=a)=="t"
+    assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o'",o=o)=="0"
+    expect(200,"commerce/attempts",dict(order=o,connection="tbank"),buyer)
+    output("docker","start",status["project"]+"-worker-1")
+    checks["definitive_failure_per_provider"]=True
 
     # A refund can be the first terminal observation of the dispatched renewal.
     buyer,original,_,_=parent(41030)

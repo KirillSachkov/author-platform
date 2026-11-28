@@ -110,7 +110,7 @@ def check_historical_starts(previous_043):
             assert len(json.loads(evidence))==1
             upgrade(lambda p:p.name.startswith("043-"))
         if previous_043:
-            upgrade(lambda p:not p.name.startswith(("050-","051-","052-")))
+            upgrade(lambda p:not p.name.startswith(("050-","051-","052-","053-")))
             # Legacy rows are identical except for the transaction that closed
             # one unsent Init while moving the term for another purchase.
             query("""INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
@@ -133,10 +133,12 @@ def check_historical_starts(previous_043):
             assert query("SELECT count(*) FROM commerce_club_renewals WHERE stage='deferred'")=="0"
             upgrade(lambda p:p.name.startswith("051-"))
             query("""UPDATE commerce_attempts SET status='refunded',recheck_order=false WHERE external_id='parent';
-              UPDATE commerce_club_consents SET state='pending';""")
+              UPDATE commerce_club_consents SET state='pending';
+              INSERT INTO commerce_attempts(order_id,connection,method,external_id,status)
+              SELECT id,'tbank','card-once','legacy-refusal','failed' FROM commerce_orders WHERE title='term';""")
         upgrade(lambda p:True)
         if previous_043:
-            assert query("SELECT recheck_order AND checked_at='epoch' FROM commerce_attempts WHERE external_id='parent'")=="t"
+            assert query("SELECT count(*) FROM commerce_attempts WHERE external_id IN ('parent','legacy-refusal') AND recheck_order AND checked_at='epoch'")=="2"
             assert query("""SELECT external_id||'='||stage FROM commerce_club_renewals r JOIN commerce_attempts a
               ON a.id=r.attempt_id ORDER BY external_id""").splitlines()==["ambiguous=closed","unsent=deferred"]
         expected=["direct","expired","later-purchase"]

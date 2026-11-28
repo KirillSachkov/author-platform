@@ -7,10 +7,25 @@ import hmac, json, os, time
 
 provider_state_file = "/tmp/community-provider.json"
 
-def save_provider_state(state):
-    temporary = provider_state_file + "." + uuid4().hex
-    output("docker", "exec", "-i", bot, "sh", "-ec", 'cat > "$1" && mv "$1" "$2"',
-           "_", temporary, provider_state_file, data=json.dumps(state))
+def provider_command(command):
+    script="""const response=await fetch('http://127.0.0.1:9867',{method:'POST',body:process.argv[1]});
+    if(!response.ok || await response.text()!=='OK') throw Error('fixture control failed');"""
+    output("docker","exec",bot,"node","--input-type=module","-e",script,json.dumps(command))
+
+def start_provider_state(state):
+    # All mutations, including setup, go through the fixture's single writer.
+    probe="fetch('http://127.0.0.1:9867').then(r=>r.text()).then(console.log).catch(()=>console.log('offline'))"
+    def ready():
+        return output("docker","exec",bot,"node","-e",probe)=="ready"
+    if not ready():
+        fixture=Path(__file__).with_name("community-provider-fixture.mjs").read_text()
+        output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
+        output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+        wait(ready)
+    provider_command({"reset":state})
+
+def patch_provider_state(*, members=None, clear_events=None, **settings):
+    provider_command({"settings":settings,"members":members or {},"clearEvents":clear_events})
 
 def wait(check,timeout=35):
     end=time.monotonic()+timeout
