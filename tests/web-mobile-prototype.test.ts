@@ -57,7 +57,9 @@ await test("each navigation variant can reach the same purchase and Telegram out
   };
   const follow = (html: string, label: RegExp, scope = "main") => {
     const links =
-      scope === "main" ? html.split("<main>")[1]?.split("</main>")[0] : html;
+      scope === "main"
+        ? html.split("<main>")[1]?.split("</main>")[0]
+        : html.split('<nav class="switcher"')[1]?.split("</nav>")[0];
     assert(links, "Missing navigation scope");
     const link = Array.from(
       links.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g),
