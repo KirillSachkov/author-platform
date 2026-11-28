@@ -59,7 +59,7 @@ jobs:
   commerce:
     strategy:
       matrix:
-        scenario: [purchase, history]
+        scenario: [purchase, history, club-community]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,14 +77,20 @@ jobs:
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+          if [ "$SCENARIO" = club-community ]; then
+            python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE" --club-alias
+          else
+            python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+          fi
           if [ "$SCENARIO" = history ]; then
             CRM_READER_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
             CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
+          elif [ "$SCENARIO" = club-community ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
           else
-            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:

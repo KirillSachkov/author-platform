@@ -3,12 +3,15 @@ import { Pool } from "pg";
 import { createHash } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 const digest = (url: string) => createHash("sha256").update(url).digest("hex");
+export interface Admission {
+  account: string;
+  target: string;
+  bot: string;
+  person: string;
+  chat: string;
+}
 export async function observeMembership<T extends { state: string }>(
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
-  chat: string,
+  { account, target, bot, person, chat }: Admission,
   observe: (query: TransactionQuery) => Promise<T>,
 ) {
   const client = await db.connect();
@@ -39,17 +42,17 @@ export async function observeMembership<T extends { state: string }>(
     if (result.state === "member") {
       await client.query(
         `UPDATE community_join_requests r SET finished=true,settle_after=CASE WHEN r.approved THEN NULL ELSE r.settle_after END FROM community_invitations i
-         WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person
+         WHERE r.digest=i.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.chat=$5
            AND ((i.account_id=$3 AND i.target=$4 AND NOT r.finished AND (r.managed_by IS NOT NULL OR r.approved)) OR (r.managed_by=$3 AND r.managed_target=$4 AND NOT r.released AND r.settle_after IS NOT NULL))`,
-        [bot, person, account, target],
+        [bot, person, account, target, chat],
       );
     }
     if (result.state === "outside" || result.state === "restricted") {
       await client.query(
         `UPDATE community_join_requests r SET released=true FROM community_invitations i
-        WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND r.managed_by=$3 AND r.managed_target=$4
+        WHERE i.digest=r.digest AND r.bot=$1 AND r.person=$2 AND i.person=r.person AND i.chat=$5 AND r.managed_by=$3 AND r.managed_target=$4
           AND r.approved AND r.finished AND NOT r.released AND r.settle_after IS NULL`,
-        [bot, person, account, target],
+        [bot, person, account, target, chat],
       );
     }
     await client.query("COMMIT");
@@ -263,6 +266,7 @@ export async function managedAdmissions(
   person: string,
   query: TransactionQuery = (statement, parameters) =>
     db.query(statement, parameters),
+  confirmedUpdate?: string,
 ) {
   return (
     await query<{
@@ -273,23 +277,60 @@ export async function managedAdmissions(
     }>(
       `SELECT r.managed_target AS target,i.chat,bool_or(r.settle_after IS NOT NULL) AS unsettled,bool_or(r.approved) AS confirmed FROM community_join_requests r JOIN community_invitations i USING(digest)
       WHERE r.managed_by=$1 AND r.bot=$2 AND r.person=$3 AND r.person=i.person AND NOT r.released
+        AND ($4::bigint IS NULL OR (r.update_id=$4 AND r.approved AND r.finished AND r.settle_after IS NULL))
       GROUP BY i.chat,r.managed_target ORDER BY i.chat,target`,
-      [account, bot, person],
+      [account, bot, person, confirmedUpdate],
     )
   ).rows;
 }
+export async function hasManagedAdmission(
+  bot: string,
+  chat: string,
+  person: string,
+) {
+  return (
+    (
+      await db.query(
+        `SELECT 1 FROM community_join_requests r JOIN community_invitations i USING(digest)
+    WHERE r.bot=$1 AND i.bot=r.bot AND i.chat=$2 AND i.person=$3 AND r.person=i.person
+    AND r.approved AND r.managed_by IS NOT NULL AND NOT r.released LIMIT 1`,
+        [bot, chat, person],
+      )
+    ).rowCount === 1
+  );
+}
+// Finished requests no longer use retry_after for approval. Lease them in due order
+// so an unavailable chat cannot block other recipients, including across restarts.
+export async function nextManagedAdmission(bot: string) {
+  const { rows } = await db.query<{
+    account: string;
+    update_id: string;
+    person: string;
+    target: string;
+    chat: string;
+  }>(
+    `WITH due AS (
+      SELECT r.update_id,i.chat FROM community_join_requests r
+      JOIN community_invitations i USING(digest)
+      WHERE r.bot=$1 AND r.person=i.person AND r.managed_by IS NOT NULL AND r.finished
+        AND r.approved AND r.settle_after IS NULL AND NOT r.released AND r.retry_after<=now()
+      ORDER BY r.retry_after,r.update_id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+    ) UPDATE community_join_requests r SET retry_after=now()+interval '10 seconds' FROM due
+      WHERE r.bot=$1 AND r.update_id=due.update_id
+      RETURNING r.update_id,r.managed_by AS account,r.managed_target AS target,r.person,due.chat`,
+    [bot],
+  );
+  return rows[0];
+}
 export async function releaseAdmission(
   query: TransactionQuery,
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
+  { account, target, bot, person, chat }: Admission,
 ) {
   await query(
     `UPDATE community_join_requests r SET released=true,finished=true FROM community_invitations i
-    WHERE i.digest=r.digest AND r.managed_by=$1 AND r.managed_target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person
+    WHERE i.digest=r.digest AND r.managed_by=$1 AND r.managed_target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person AND i.chat=$5
      AND NOT r.released`,
-    [account, target, bot, person],
+    [account, target, bot, person, chat],
   );
 }
 
@@ -307,15 +348,12 @@ export async function dispatchApproval(
 }
 export async function transferAdmission(
   query: TransactionQuery,
-  account: string,
-  target: string,
-  bot: string,
-  person: string,
+  { account, target, bot, person, chat }: Admission,
   next: string,
   nextTarget: string,
 ) {
   await query(
-    "UPDATE community_join_requests SET managed_by=$5,managed_target=$6 WHERE managed_by=$1 AND managed_target=$2 AND bot=$3 AND person=$4 AND NOT released",
-    [account, target, bot, person, next, nextTarget],
+    "UPDATE community_join_requests r SET managed_by=$5,managed_target=$6 FROM community_invitations i WHERE i.digest=r.digest AND i.chat=$7 AND r.managed_by=$1 AND r.managed_target=$2 AND r.bot=$3 AND r.person=$4 AND r.person=i.person AND NOT r.released",
+    [account, target, bot, person, next, nextTarget, chat],
   );
 }

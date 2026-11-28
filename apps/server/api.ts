@@ -39,7 +39,9 @@ const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
 createServer((req, res) => {
   if (
-    /^\/(?:internal\/community\/join$|api\/v1\/community\/)/.test(req.url ?? "")
+    /^\/(?:internal\/community\/(?:join|managed)$|api\/v1\/community\/)/.test(
+      req.url ?? "",
+    )
   ) {
     res.setHeader("Cache-Control", "no-store");
     communities(req, res).catch(() => res.writeHead(503).end());

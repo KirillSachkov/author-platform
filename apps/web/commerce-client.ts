@@ -30,7 +30,19 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         sessionStorage.setItem(key, order);
         await post("orders", { id: order, offer: id });
       }
+      const consent = form.querySelector<HTMLInputElement>(
+        'input[name="consent"]',
+      );
       const r = await post("attempts", {
+        ...(consent?.checked
+          ? {
+              consent: {
+                mode: "monthly-card",
+                amount: Number(consent.dataset.amount),
+                nextDate: consent.dataset.date,
+              },
+            }
+          : {}),
         order,
         connection: form.querySelector("select")?.value,
       });

@@ -12,7 +12,7 @@ from identity_fixture import (account, begin, cookie, decide, expect, output,
                               prefix, revision, sql, start, status, user, web)
 from support_bank_fixture import purchase, setup, wait
 from identity_fixture import bot, updates
-from community_purchase import submit_join, submit_membership
+from community_purchase import provider_state_file as state_file, start_provider_state, patch_provider_state as patch, submit_join, submit_membership
 
 
 def address():
@@ -171,17 +171,11 @@ try:
     assert confirm(400, {**proof, "code": wrong_code})["error"] == "invalid_code"
     assert identity(buyer) == identity(second_session) == original
 
-    state_file = "/tmp/community-provider.json"
     channel,chat,independent="-1003800","-1003801","-1003802"
-    def save_state(state):
-        output("docker","exec","-i",bot,"sh","-c","cat > "+state_file+".tmp && mv "+state_file+".tmp "+state_file,data=json.dumps(state))
     def read_state():
         return json.loads(output("docker","exec",bot,"cat",state_file))
     if community_profile:
-        fixture = Path(__file__).with_name("community-provider-fixture.mjs").read_text()
-        save_state({"members":{independent+":"+str(user):"member"},"events":[]})
-        output("docker","exec","-i",bot,"sh","-c","cat > /tmp/community-provider.mjs",data=fixture)
-        output("docker","exec","-d","-w","/app/dist/packages",bot,"sh","-c","node --input-type=module < /tmp/community-provider.mjs")
+        start_provider_state({"members":{independent+":"+str(user):"member"},"events":[]})
 
     def join_managed(session,target,chat_id):
         path="community/target-"+target
@@ -190,7 +184,7 @@ try:
         wait(lambda: expect(200,path,session=session)[1]["rows"][0]["state"]=="member")
         assert submit_membership(chat_id,user,next(updates),invitation)
     if community_profile:
-        save_state({**read_state(),"manualApprovalRace":chat,"deferredApproval":channel})
+        patch(manualApprovalRace=chat,deferredApproval=channel)
         for target,chat_id in zip(targets,(channel,chat),strict=True):
             if chat_id==channel:
                 url=expect(200,"community/target-"+target+"/"+target,{},buyer)[1]["url"]
@@ -199,7 +193,7 @@ try:
             else:
                 join_managed(buyer,target,chat_id)
                 assert ["missing",chat,str(user)] in read_state()["events"]
-        save_state({**read_state(),"offlineChats":[channel]})
+        patch(offlineChats=[channel])
 
     done = {"id": challenge["id"], "state": "done"}
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -221,11 +215,11 @@ try:
         wait(lambda:read_state()["members"].get(chat+":"+str(user))=="left")
         assert read_state()["members"][independent+":"+str(user)]=="member"
         assert channel+":"+str(user) not in read_state()["members"]
-        save_state({**read_state(),"offlineChats":[],"trackOutside":True})
+        patch(offlineChats=[],trackOutside=True)
         sql("UPDATE identity.membership_reconciliation SET retry_after=now() WHERE change_id=:'job'",job=job)
         wait(lambda:["outside",channel,str(user)] in read_state()["events"])
         assert sql("SELECT completed_at IS NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t"
-        save_state({**read_state(),"applyDeferred":True})
+        patch(applyDeferred=True)
         wait(lambda:read_state()["members"].get(channel+":"+str(user))=="member")
         assert not submit_membership(channel,user,next(updates))
         assert sql("SELECT completed_at IS NULL FROM identity.membership_reconciliation WHERE change_id=:'job'",job=job)=="t"
@@ -262,7 +256,7 @@ try:
             target=targets[1]
             url=expect(200,"community/target-"+target+"/"+target,{},recovered)[1]["url"]
             assert submit_join(url,user,next(updates),chat)
-            state=read_state();state["members"][chat+":"+str(user)]="member";save_state(state)
+            patch(members={chat+":"+str(user):"member"})
             # Recovery completes before any worker sees the administrator's approval.
             recover_to(order,address())
             assert submit_membership(chat,user,next(updates),url)
@@ -275,7 +269,7 @@ try:
             assert submit_join(another,user,next(updates),channel)
             foreign="https://t.me/+independent"
             assert not submit_join(foreign,user,next(updates),channel)
-            state=read_state();state["members"][channel+":"+str(user)]="member";save_state(state)
+            patch(members={channel+":"+str(user):"member"})
             assert submit_membership(channel,user,next(updates),foreign)
         finally:
             output("docker","start",worker)

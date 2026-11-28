@@ -1,4 +1,5 @@
 import { recordVisit } from "../activity/index.js";
+import { handleClub } from "./club.js";
 import { library } from "./library.js";
 import {
   completed,
@@ -43,6 +44,7 @@ const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export async function handleCourses(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === "/api/v1/courses/club") return handleClub(req);
   const parts = path
     .split("/")
     .slice(4)
@@ -247,14 +249,12 @@ async function editionAccess(
   const courses = await publishedCoursesFor(mid);
   if (course && !courses.includes(course)) return null;
   const access = await lessonAccess(account);
-  const allowed = access.allows(
-    "published",
-    info.open,
-    course ? [course] : courses,
-  );
+  const context = course ? [course] : courses;
+  const allowed = access.allows("published", info.open, context, mid);
   return {
     info,
     allowed,
+    clubCourses: context.filter((id) => access.clubCourses.has(id)),
     purchasedCourses: courses.filter((id) => access.grants.has(id)),
   };
 }
@@ -288,19 +288,23 @@ async function readLesson(
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
   if (!key && account)
-    await recordVisit("lesson.opened", {
-      account: account.accountId,
-      course,
-      lesson: mid,
-      ...(!course
-        ? {
-            targets: edition.purchasedCourses.map((id) => ({
-              kind: "course" as const,
-              id,
-            })),
-          }
-        : {}),
-    });
+    await recordVisit(
+      "lesson.opened",
+      {
+        account: account.accountId,
+        course,
+        lesson: mid,
+        ...(!course
+          ? {
+              targets: edition.purchasedCourses.map((id) => ({
+                kind: "course" as const,
+                id,
+              })),
+            }
+          : {}),
+      },
+      edition.clubCourses,
+    );
   return key
     ? publicationAsset(material, key)
     : Response.json({

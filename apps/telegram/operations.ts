@@ -65,8 +65,27 @@ export function serveTelegramOperations(
       }
       const command = communityCommand.parse(body);
       if (!chats.has(command.chat)) {
-        res.writeHead(403).end();
-        return;
+        const allowed =
+          command.action === "remove" &&
+          (
+            await fetch(
+              new URL("/internal/community/managed", process.env.API_URL),
+              {
+                method: "POST",
+                headers: {
+                  Authorization: "Bearer " + secret,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify(command),
+                signal: AbortSignal.timeout(3000),
+                redirect: "error",
+              },
+            )
+          ).status === 204;
+        if (!allowed) {
+          res.writeHead(403).end();
+          return;
+        }
       }
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(await communityOperation(call, bot, command)));

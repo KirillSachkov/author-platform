@@ -1,21 +1,26 @@
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
 import { supportRequest } from "./support.js";
-import { clubCommunityIds } from "../community/index.js";
+import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
+  subscriptionView,
   offerInput,
+  renewalConsent,
+  type Part,
   offerBodyBytes,
 } from "../../../../packages/contracts/commerce.js";
-import { grantPurchase } from "../access/index.js";
+import { grantPurchase, clubRights } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
+import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+import { enabledMethods } from "./adapters/methods.js";
 import {
-  enabledMethods,
+  chargeRenewal,
   cancelPayment,
-  verifiedCharge,
+  verifiedNotice,
   initialize,
   notice,
   reconcile,
@@ -58,13 +63,30 @@ function confirmRefund(payment: db.RefundPayment) {
 async function reconcileNext(queue: "active" | "history") {
   const a = await db.nextRecheck(queue);
   if (!a) return;
-  const result = await reconcile(a);
-  if (result === "missing") await db.recordMissing(a.id);
-  else if (result)
-    await db.recordReconciliation(a, result.states, result.retry);
+  await db.observeAttempt(a.id, async (a) => {
+    const result = await reconcile(a, db.rememberReferences);
+    if (result === "missing")
+      await db.recordMissing(a, async () => (await reconcile(a)) === "missing");
+    else if (result)
+      await db.recordReconciliation(
+        a,
+        result.states,
+        result.retry,
+        result.unavailable,
+      );
+  });
+}
+export async function processRenewal() {
+  const terminal = process.env.TBANK_TERMINAL;
+  if (!terminal || !process.env.TBANK_PASSWORD) return;
+  await subscriptions.reserveRenewal(terminal);
+  await subscriptions.prepareRenewal(terminal);
+  await subscriptions.dispatchCharge(terminal, chargeRenewal);
 }
 export async function processPurchases() {
   await Promise.allSettled([
+    processRenewal(),
+    subscriptions.mailClub(sendTransactionalMail),
     db.issueNext(grantPurchase),
     db.markUnavailableReceipts(),
     (async () => {
@@ -119,35 +141,82 @@ export async function handleCommerce(
         ? new Response("OK")
         : fail(400);
     }
-    if (!(await db.record(r.id, method, r.external, r.amount, r.status))) {
-      if (
-        method !== "tbank" ||
-        r.status !== "paid" ||
-        !(await verifiedCharge(r)) ||
-        !(await db.record(
+    const accepted = await db.observeAttempt(
+      r.id,
+      async (a) => {
+        const reference = await db.registerNotice(
+          a,
+          method,
+          r.external,
+          r.amount,
+          r.status,
+        );
+        if (!reference) return false;
+        const observed =
+          reference === "check" ? await verifiedNotice(r) : undefined;
+        if (reference === "check" && !observed) return false;
+        // A refusal settles one PaymentId. CheckOrder may still discover a second open form.
+        if (method === "tbank" && r.status === "failed") return true;
+        const rebill =
+          "rebill" in r && typeof r.rebill === "string" ? r.rebill : undefined;
+        return db.record(
           r.id,
           method,
           r.external,
           r.amount,
           r.status,
           undefined,
-          true,
-        ))
-      )
-        return fail(400);
-    }
-    return new Response("OK");
+          reference !== "original",
+          rebill,
+          observed?.status === "refunded",
+        );
+      },
+      true,
+    );
+    return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  const account = await resolveAccount(req.headers);
+  const checkoutTerms = async () => {
+    const rights = account ? await clubRights(account.accountId) : null;
+    const courses = new Set(
+      rights?.entries.filter((e) => e.kind === "course").map((e) => e.id),
+    );
+    return (parts: Part[]) => {
+      const included = parts.filter((p) => p.kind === "course");
+      const course = included.every((p) => courses.has(p.id))
+        ? included[0]
+        : undefined;
+      const club = parts.find((p) => p.kind === "club");
+      return {
+        methods: enabledMethods(parts),
+        ...(course ? { openCourse: course.id } : {}),
+        ...(club && rights
+          ? {
+              ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
+              clubExpiry: (club.months === 1
+                ? rights.month
+                : club.months === 6
+                  ? rights.halfYear
+                  : rights.year
+              ).toISOString(),
+            }
+          : {}),
+      };
+    };
+  };
+  const catalog = async () => {
+    const terms = await checkoutTerms();
+    return (await db.offers()).map((o) => ({ ...o, ...terms(o.parts) }));
+  };
   if (req.method === "GET" && route === "offers")
     return Response.json({
-      offers: await db.offers(),
+      offers: await catalog(),
       methods: enabledMethods(),
     });
-  const account = await resolveAccount(req.headers);
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7);
-    const offer = (await db.offers()).find((o) => o.id === offerId);
+    const offer = (await catalog()).find((o) => o.id === offerId);
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
@@ -159,15 +228,31 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
+  if (route === "subscription" && req.method === "GET") {
+    const sub = await subscriptions.subscription(account.accountId);
+    return Response.json(
+      subscriptionView.parse(
+        sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },
+      ),
+    );
+  }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
-    const orders = await db.orders(account.accountId);
+    const [orders, terms] = await Promise.all([
+      db.orders(account.accountId),
+      checkoutTerms(),
+    ]);
     return Response.json(
       orders.map((order) => ({
         ...order,
+        methods: enabledMethods(order.parts),
+        ...(!order.paid ? terms(order.parts) : {}),
         club:
           order.issued &&
-          order.parts.some((p) => p.kind === "community" && clubs.has(p.id)),
+          order.parts.some(
+            (p) =>
+              p.kind === "club" || (p.kind === "community" && clubs.has(p.id)),
+          ),
       })),
     );
   }
@@ -180,14 +265,31 @@ export async function handleCommerce(
     req,
     route === "offers" ? offerBodyBytes : 32768,
   );
+  if (route === "subscription/cancel") {
+    const parsed = z.strictObject({ id: z.uuid() }).safeParse(body);
+    return parsed.success &&
+      (await subscriptions.cancelSubscription(
+        account.accountId,
+        parsed.data.id,
+      ))
+      ? Response.json({ ok: true })
+      : fail(404);
+  }
   if (route === "offers") {
     if (account.role !== "author") return fail(403);
     const b = offerInput.safeParse(body);
-    return b.success ? Response.json(await db.publishOffer(b.data)) : fail(400);
+    if (!b.success) return fail(400);
+    const club = b.data.parts.find((p) => p.kind === "club");
+    if (club) b.data.parts = [club, ...clubCommunityParts()];
+    return offerInput.safeParse(b.data).success
+      ? Response.json(await db.publishOffer(b.data))
+      : fail(400);
   }
   if (route === "orders") {
     const b = z.strictObject({ id: z.uuid(), offer: z.uuid() }).safeParse(body);
     if (!b.success) return fail(400);
+    if ((await catalog()).find((o) => o.id === b.data.offer)?.openCourse)
+      return fail(409);
     const order = await db.reserve(
       b.data.id,
       account.accountId,
@@ -198,33 +300,32 @@ export async function handleCommerce(
   }
   if (route === "attempts") {
     const b = z
-      .strictObject({ order: z.uuid(), connection: methods })
+      .strictObject({
+        order: z.uuid(),
+        connection: methods,
+        consent: renewalConsent.optional(),
+      })
       .safeParse(body);
     if (!b.success || !enabledMethods().includes(b.data.connection))
       return fail(400);
+    const orderOffer = await db.orderOffer(b.data.order, account.accountId);
+    if ((await catalog()).find((o) => o.id === orderOffer)?.openCourse)
+      return fail(409);
     const start = await db.startAttempt(
       b.data.order,
       account.accountId,
       b.data.connection,
+      b.data.consent,
     );
     if (!start) return fail(409);
     if (!start.fresh)
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const r = await initialize(start.attempt);
-    if (
-      !(await db.record(
-        start.attempt.id,
-        b.data.connection,
-        r.external,
-        start.attempt.amount,
-        "pending",
-        r.url,
-      ))
-    )
-      return fail(409);
-    return Response.json({ url: r.url });
+    const url = await db.initializeCheckout(start.attempt, () =>
+      initialize(start.attempt, account.accountId),
+    );
+    return url ? Response.json({ url }) : fail(409);
   }
   return fail(404);
 }

@@ -147,9 +147,8 @@ async function run(file: string) {
             : undefined;
         if (
           communityEvent &&
-          chats.has(
-            String((communityEvent.event ?? communityEvent.membership).chat.id),
-          )
+          (communityEvent.membership ||
+            chats.has(String(communityEvent.event.chat.id)))
         ) {
           const response = await fetch(
             new URL("/internal/community/join", process.env.API_URL),

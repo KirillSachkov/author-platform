@@ -1,4 +1,6 @@
+import { lockClub, registerPeriod, schedulePeriods } from "./club.js";
 import { Pool, type PoolClient } from "pg";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const db = new Pool({ allowExitOnIdle: true });
 export async function activeCourses(account: string) {
   return (
@@ -14,10 +16,18 @@ export async function setPurchaseRevocation(
   purchase: string,
   revoked: boolean,
 ) {
+  const rights = (
+    await client.query<{ account_id: string; club: boolean }>(
+      "SELECT account_id,bool_or(kind='club') AS club FROM access_purchase_rights WHERE purchase_id=$1 AND kind IN ('club','community') GROUP BY account_id",
+      [purchase],
+    )
+  ).rows[0];
+  if (rights) await lockClub(client, rights.account_id);
   await client.query(
     "UPDATE access_purchase_rights SET revoked_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE purchase_id=$1",
     [purchase, revoked],
   );
+  if (rights?.club) await schedulePeriods(client, rights.account_id);
 }
 
 export async function grantPurchase(
@@ -27,6 +37,9 @@ export async function grantPurchase(
   parts: import("../../../../../packages/contracts/commerce.js").Part[],
   client: Pick<PoolClient, "query">,
 ) {
+  const club = parts.find((p) => p.kind === "club");
+  if (club || parts.some((part) => part.kind === "community"))
+    await lockClub(client, account);
   await client.query(
     `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
   SELECT $1,$2,kind,id, $3::timestamptz + days * interval '24 hours'
@@ -34,6 +47,8 @@ export async function grantPurchase(
   ON CONFLICT DO NOTHING`,
     [purchase, account, paidAt, JSON.stringify(parts)],
   );
+  if (club)
+    await registerPeriod(client, purchase, account, paidAt, club.months);
 }
 
 export async function communityRights(account: string) {
@@ -59,10 +74,11 @@ export async function purchasedCommunities(account: string, course: string) {
 }
 
 export async function lockedCommunityExpiry(
-  query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  query: TransactionQuery,
   account: string,
   target: string,
 ) {
+  await lockClub({ query }, account);
   const { rows } = await query<{ expires: number | null }>(
     `SELECT floor(extract(epoch FROM expires_at))::float8 AS expires FROM access_purchase_rights
      WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL

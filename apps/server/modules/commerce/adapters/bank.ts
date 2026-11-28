@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
+import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import type { Receipt } from "../receipt.js";
 
@@ -15,6 +16,11 @@ const bankNotice = z.object({
   Status: z.string(),
   TerminalKey: z.string(),
   ErrorCode: external.optional(),
+  RebillId: z
+    .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
+    .transform(String)
+    .optional()
+    .catch(undefined),
   Success: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((v) => v === true || v === "true"),
@@ -30,6 +36,7 @@ interface PaymentReference {
 }
 interface Result extends PaymentReference {
   status: Status;
+  rebill?: string;
 }
 type BankEvent =
   Result | (PaymentReference & { status: "receipt"; receipt: Receipt });
@@ -95,11 +102,22 @@ function bankEvent(value: unknown): BankEvent | undefined {
     ((b.Success && (!b.ErrorCode || b.ErrorCode === "0")) ||
       status === "failed")
   )
-    return { ...reference, status };
+    return {
+      ...reference,
+      status,
+      ...((status === "authorized" || status === "paid") && b.RebillId
+        ? { rebill: b.RebillId }
+        : {}),
+    };
   return undefined;
 }
 function result(value: unknown) {
   const event = bankEvent(value);
+  if (event && "rebill" in event) {
+    const fields = z.record(z.string(), z.unknown()).parse(value);
+    if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!)))
+      delete event.rebill;
+  }
   return event?.status === "receipt" ? undefined : event;
 }
 function token(fields: Record<string, unknown>, password: string) {
@@ -143,20 +161,6 @@ const testReceipt = z.strictObject({
 function secondary(value: unknown) {
   const b = testState.parse(value);
   return { id: b.id, external: b.reference, amount: b.amount, status: b.state };
-}
-function configuredMethods(): Method[] {
-  return [
-    ...(process.env.TBANK_TERMINAL && process.env.TBANK_PASSWORD
-      ? ["tbank" as const]
-      : []),
-    ...(process.env.TEST_BANK_URL && process.env.TEST_BANK_SECRET
-      ? ["test" as const]
-      : []),
-  ];
-}
-export function enabledMethods() {
-  const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
-  return configuredMethods().filter((m) => !disabled.includes(m));
 }
 function parseNotice(connection: Method, raw: string, headers: Headers) {
   if (!configuredMethods().includes(connection)) return;
@@ -265,7 +269,7 @@ function receiptPayload(sale: Sale) {
   };
 }
 
-export async function initialize(a: Attempt & Sale) {
+export async function initialize(a: Attempt & Sale, customer?: string) {
   if (a.connection === "test") {
     const r = z.object({ reference: external, url: paymentUrl }).parse(
       await testBank("create", {
@@ -291,7 +295,17 @@ export async function initialize(a: Attempt & Sale) {
         OrderId: a.id,
         Amount: a.amount,
         PayType: "O",
-        DATA: { OperationInitiatorType: "0" },
+        DATA: {
+          OperationInitiatorType:
+            a.method === "card-parent"
+              ? "1"
+              : a.method === "card-renewal"
+                ? "R"
+                : "0",
+        },
+        ...(a.method === "card-parent"
+          ? { Recurrent: "Y", CustomerKey: customer }
+          : {}),
         ...receiptPayload(a),
         ...(origin
           ? {
@@ -305,7 +319,28 @@ export async function initialize(a: Attempt & Sale) {
     );
   return { external: r.PaymentId, url: r.PaymentURL };
 }
-export async function reconcile(a: Attempt) {
+export async function chargeRenewal(payment: string, rebill: string) {
+  await bank("Charge", { PaymentId: payment, RebillId: rebill });
+}
+function absentOrder(value: unknown, order: string) {
+  return z
+    .object({
+      Success: z.union([z.literal(false), z.literal("false")]),
+      ErrorCode: z.union([z.literal("335"), z.literal(335)]),
+      OrderId: z.literal(order).optional(),
+      TerminalKey: z.literal(process.env.TBANK_TERMINAL!).optional(),
+    })
+    .safeParse(value).success;
+}
+export async function reconcile(
+  a: Attempt,
+  remember?: (id: string, refs: string[]) => Promise<void>,
+): Promise<
+  | "missing"
+  | { states: Result[]; retry: boolean; unavailable?: string[] }
+  | undefined
+> {
+  if (a.terminal && a.terminal !== process.env.TBANK_TERMINAL) return;
   if (!configuredMethods().includes(a.connection)) return;
   if (a.connection === "test") {
     const reply = await testBank("lookup", { id: a.id });
@@ -317,7 +352,10 @@ export async function reconcile(a: Attempt) {
       return "missing";
     return { states: [secondary(reply)], retry: false };
   }
-  const ids = new Set(a.external_id ? [a.external_id] : []);
+  const ids = new Set([
+    ...(a.external_id ? [a.external_id] : []),
+    ...(a.discovered ?? []),
+  ]);
   const reply = await bank("CheckOrder", { OrderId: a.id }).catch(
     () => undefined,
   );
@@ -333,26 +371,35 @@ export async function reconcile(a: Attempt) {
   if (found.success) {
     for (const payment of found.data.Payments) ids.add(payment.PaymentId);
     if (!ids.size) return "missing";
-  } else if (
-    !ids.size &&
-    z
-      .object({
-        Success: z.union([z.literal(false), z.literal("false")]),
-        ErrorCode: z.union([z.literal(335), z.literal("335")]),
-      })
-      .safeParse(reply).success
-  ) {
-    return "missing";
-  }
+    if (
+      remember &&
+      found.data.Payments.some(
+        (p) =>
+          p.PaymentId !== a.external_id && !a.discovered?.includes(p.PaymentId),
+      )
+    )
+      await remember(a.id, [...ids]);
+  } else if (!ids.size && absentOrder(reply, a.id)) return "missing";
   const states: Result[] = [];
+  const unavailable: string[] = [];
   for (const id of ids) {
-    const state = result(
-      await bank("GetState", { PaymentId: id }).catch(() => undefined),
+    const raw = await bank("GetState", { PaymentId: id }).catch(
+      () => undefined,
     );
-    if (state?.external === id && state.id === a.id) states.push(state);
-    else retry = true;
+    const state = result(raw);
+    if (
+      state?.external === id &&
+      state.id === a.id &&
+      (state.amount === a.amount ||
+        (state.amount === 0 && ["failed", "refunded"].includes(state.status)))
+    )
+      states.push(state);
+    else {
+      unavailable.push(id);
+      retry = true;
+    }
   }
-  return { states, retry };
+  return { states, retry, ...(unavailable.length ? { unavailable } : {}) };
 }
 
 export async function verifiedCharge(r: Result) {
@@ -365,8 +412,30 @@ export async function verifiedCharge(r: Result) {
   );
 }
 
+// A signed confirmation may be delivered after the bank has already refunded.
+export async function verifiedNotice(r: Result) {
+  const state = result(await bank("GetState", { PaymentId: r.external }));
+  if (
+    !!state &&
+    state.id === r.id &&
+    state.external === r.external &&
+    (state.amount === r.amount ||
+      (state.status === "refunded" && state.amount === 0)) &&
+    (state.status === r.status ||
+      (r.status === "paid" && state.status === "refunded"))
+  )
+    return state;
+  return undefined;
+}
+
 export async function cancelPayment(payment: RefundRequest) {
-  if (!configuredMethods().includes(payment.connection)) return "pending";
+  if (
+    (payment.connection === "tbank" &&
+      payment.terminal &&
+      payment.terminal !== process.env.TBANK_TERMINAL) ||
+    !configuredMethods().includes(payment.connection)
+  )
+    return "pending";
   const {
     attempt_id: id,
     external_id: reference,
@@ -393,6 +462,13 @@ export async function cancelPayment(payment: RefundRequest) {
       );
     return reply.status;
   }
+  // Legacy one-off attempts predate stored terminal keys. Resolve the original
+  // merchant order and amount at this terminal before any mutating request.
+  if (
+    !payment.terminal &&
+    !(await verifiedCharge({ id, external: reference, amount, status: "paid" }))
+  )
+    return "pending";
   const response = z
     .object({
       OrderId: z.literal(id),
@@ -428,7 +504,13 @@ export async function cancelPayment(payment: RefundRequest) {
 }
 
 export async function refundedState(payment: RefundPayment) {
-  if (!configuredMethods().includes(payment.connection)) return false;
+  if (
+    (payment.connection === "tbank" &&
+      payment.terminal &&
+      payment.terminal !== process.env.TBANK_TERMINAL) ||
+    !configuredMethods().includes(payment.connection)
+  )
+    return false;
   const state =
     payment.connection === "test"
       ? secondary(await testBank("lookup", { id: payment.attempt_id }))
