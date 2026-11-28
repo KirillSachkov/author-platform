@@ -28,6 +28,7 @@ jobs:
       - run: ./stand up
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
+      - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 -m venv "$RUNNER_TEMP/mcp-verifier" && "$RUNNER_TEMP/mcp-verifier/bin/pip" install mcp==1.26.0
