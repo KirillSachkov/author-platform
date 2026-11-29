@@ -37,7 +37,23 @@ const commerce = toNodeHandler((request: Request) =>
 );
 const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
-createServer((req, res) => {
+export const apiServer = createServer((req, res) => {
+  if (req.url?.startsWith("/internal/scenarios/")) {
+    if (process.env.PLATFORM_SCENARIOS !== "local") {
+      res.writeHead(404).end();
+      return;
+    }
+    import("./modules/stand/index.js")
+      .then(({ serveScenario }) => serveScenario(req, res))
+      .catch(() =>
+        res.headersSent
+          ? res.destroy()
+          : res
+              .writeHead(503)
+              .end("Не удалось подготовить прогон. Вернись в меню проверки."),
+      );
+    return;
+  }
   if (
     /^\/(?:internal\/community\/(?:join|managed)$|api\/v1\/community\/)/.test(
       req.url ?? "",
@@ -111,4 +127,5 @@ createServer((req, res) => {
         .end(JSON.stringify(sample)),
     () => res.writeHead(503).end(),
   );
-}).listen(8080);
+});
+if (!process.env.SCENARIO_CHILD) apiServer.listen(8080);

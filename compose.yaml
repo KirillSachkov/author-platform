@@ -60,9 +60,10 @@ services:
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
       CRM_READER_SHA256: ${CRM_READER_SHA256:-}
       RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
+      PLATFORM_SCENARIOS: local
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
-    volumes: ["material-objects:/var/lib/material-objects"]
+    volumes: ["material-objects:/var/lib/material-objects", "scenario-files:/var/lib/scenarios"]
     command: ["node", "dist/apps/server/api.js"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -109,3 +110,4 @@ services:
 volumes:
   data:
   material-objects:
+  scenario-files:

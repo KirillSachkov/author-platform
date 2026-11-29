@@ -13,6 +13,20 @@ export const verificationEnabled =
   process.env.PLATFORM_VERIFICATION === "local";
 export const verificationLink = `<a href="${verificationRoute}">Проверка платформы</a>`;
 
+import {
+  scenarioControl,
+  situations,
+} from "../../packages/contracts/scenarios.js";
+
+function launchMenu() {
+  const cards = Object.entries(situations).map(
+    ([key, row]) =>
+      `<article><h2>${row.title}</h2><p>${row.role} · ${row.initial}</p><p>${row.steps}</p>
+    <form method="post" action="${scenarioControl}/start/${key}"><button>Начать</button></form></article>`,
+  );
+  return `<section><h2>Готовые ситуации</h2><p><a href="${scenarioControl}">Открыть незаконченный прогон</a></p>${cards.join("")}</section>`;
+}
+
 const statuses = {
   planned: "Запланировано",
   "in-progress": "В работе",
@@ -140,6 +154,7 @@ export async function serveFeatureChecks(
         process.env.PLATFORM_VERIFICATION_EVIDENCE,
       );
       content = `<p>Ревизия стенда<br><code>${revision}</code></p>
+      ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
       ${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}`;
     } catch {
       status = 503;

@@ -1,3 +1,6 @@
+import { writeFile, rename } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createTransport } from "nodemailer";
 import { z } from "zod";
@@ -47,14 +50,34 @@ export async function deliverCode({
   email: string;
   otp: string;
 }) {
-  await mail.transport.sendMail({
-    from: { name: "Авторская платформа", address: mail.from },
-    to: email,
-    subject: "Код входа в кабинет",
-    text: `Код входа: ${otp}. Срок действия — ${codeLifetimeMinutes} мин.`,
-  });
+  await sendMail(
+    { name: "Авторская платформа", address: mail.from },
+    email,
+    "Код входа в кабинет",
+    `Код входа: ${otp}. Срок действия — ${codeLifetimeMinutes} мин.`,
+  );
 }
 
-export function sendContactMail(email: string, subject: string, text: string) {
-  return mail.transport.sendMail({ from: mail.from, to: email, subject, text });
+export async function sendContactMail(
+  email: string,
+  subject: string,
+  text: string,
+) {
+  return sendMail(mail.from, email, subject, text);
+}
+async function sendMail(
+  from: string | { name: string; address: string },
+  email: string,
+  subject: string,
+  text: string,
+) {
+  if (process.env.SCENARIO_CHILD && process.env.SCENARIO_INBOX) {
+    const file = join(process.env.SCENARIO_INBOX, randomUUID());
+    await writeFile(file, JSON.stringify({ email, subject, text }), {
+      mode: 0o600,
+    });
+    await rename(file, file + ".json");
+    return;
+  }
+  await mail.transport.sendMail({ from, to: email, subject, text });
 }

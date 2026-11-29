@@ -1,0 +1,150 @@
+"""Exercise owner controls on a disposable stand and check both sides of cleanup."""
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+from pathlib import Path
+import argparse
+import json
+import re
+import runpy
+import subprocess
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
+parser = argparse.ArgumentParser()
+parser.add_argument("--light", action="store_true")
+parser.add_argument("--existing-owner", help="Existing synthetic owner on the task's light stand")
+args = parser.parse_args()
+if args.light:
+    status = json.loads(subprocess.check_output(["./stand","status","--light"]))
+    assert status["owned"] and status["health"] == "ready" and status["mailMode"] == "local"
+    assert status["revision"] == subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+else:
+    status = helpers["prepare_stand"]()
+if args.existing_owner:
+    assert args.light and args.existing_owner.endswith("@example.test")
+assert status["telegramMode"] == "controlled"
+origin = status["url"]
+port = urlsplit(origin).port
+assert urlsplit(origin).hostname == "127.0.0.1"
+control = "/author/verification/runs"
+project = status["project"]
+email = args.existing_owner or f"owner-{uuid4().hex}@example.test"
+owner = helpers["sign_in"](status, email)
+
+def request(host, path, cookie="", method="GET", data=None):
+    client = HTTPConnection("127.0.0.1", port, timeout=45)
+    headers = {"Host": host, "Origin": "http://" + host, "Cookie": cookie}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    client.request(method, path, json.dumps(data) if data is not None else None, headers)
+    try:
+        reply = client.getresponse()
+        body = reply.read()
+        return reply.status, reply.headers, body
+    finally:
+        client.close()
+
+owner_host = urlsplit(origin).netloc
+def owner_request(path, method="GET", data=None):
+    return request(owner_host, path, owner, method, data)
+
+def start(key):
+    code, _, page = owner_request(control + "/start/" + key, "POST")
+    assert code == 200, (key, code)
+    return urlsplit(re.search(rb'href="(http://[^"]+)"', page)[1].decode())
+
+def enter(link):
+    code, headers, body = request(link.netloc, link.path)
+    assert code == 200 and b"refresh" in body, (link.hostname, code)
+    jar = SimpleCookie()
+    for value in headers.get_all("Set-Cookie"):
+        jar.load(value)
+    return "; ".join(k + "=" + v.value for k, v in jar.items())
+
+def material(host, cookie, action, **fields):
+    code, _, body = request(host, "/api/v1/materials", cookie, "POST", {"action":action, **fields})
+    assert code == 200, (action, code)
+    return json.loads(body)
+
+def sql(statement, database="platform"):
+    return subprocess.check_output(["docker","exec","-i",project+"-postgres-1","psql","-U","platform","-d",database,"-XAtq","-v","ON_ERROR_STOP=1"],input=statement,text=True).strip()
+
+def finish(link, cookie):
+    code, _, page = request(link.netloc,"/__scenario/finish",cookie,"POST")
+    assert code == 200 and (origin + "/author/verification").encode() in page
+    assert request(link.netloc, "/account", cookie)[0] == 410
+    run = UUID(link.hostname.split(".")[0].removeprefix("run-"))
+    assert sql(f"SELECT count(*) FROM pg_database WHERE datname='scenario_{run.hex}'") == "0"
+    subprocess.run(["docker","exec",project+"-api-1","test","!","-e","/var/lib/scenarios/"+str(run)],check=True)
+    assert owner_request("/api/v1/author")[0] == 200
+
+# Simulate storage failure at the two durable boundaries. Retry through the owner UI.
+def fail_transition(event):
+    sql(f"""CREATE FUNCTION stand.fixture_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'controlled interruption'; END $$;
+    CREATE TRIGGER fixture_failure BEFORE {event} ON stand.scenario_run
+    FOR EACH ROW EXECUTE FUNCTION stand.fixture_failure();""")
+
+def permit_transition():
+    sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
+
+if not args.existing_owner:
+    helpers["set_author"](status, "grant", email)
+try:
+    outside = material(owner_host,owner,"create",title="Контрольный черновик")
+    fail_transition("UPDATE")
+    try:
+        assert owner_request(control+"/start/author","POST")[0] == 503
+        assert "Работа автора" in owner_request(control)[2].decode()
+    finally:
+        permit_transition()
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(start, ["author","author"])
+    assert first.netloc == second.netloc
+    session = enter(first)
+    assert enter(second)
+    assert request(first.netloc, first.path)[0] == 403
+    assert request(first.netloc,"/api/v1/author",session)[0] == 200
+    assert request(first.netloc,"/api/v1/author")[0] == 403
+    assert material(first.netloc,session,"search",query="Контрольный черновик")["matches"] == []
+    local = material(first.netloc,session,"create",title="Черновик этого прогона")
+    asset = material(first.netloc,session,"upload",materialId=local["id"],mime="application/octet-stream",data="Y29udHJvbA==")
+    assert asset["assetId"]
+    fail_transition("DELETE")
+    try:
+        assert request(first.netloc,"/__scenario/finish",session,"POST")[0] == 503
+    finally:
+        permit_transition()
+    old_id = str(UUID(first.hostname.split(".")[0][4:]))
+    assert owner_request(control+"/finish/"+old_id,"POST")[0] == 303
+    assert request(first.netloc,"/account",session)[0] == 410
+    again = start("author")
+    cookie = enter(again)
+    assert again.netloc != first.netloc
+    assert material(again.netloc,cookie,"search",query="Черновик этого прогона")["matches"] == []
+    finish(again,cookie)
+    for role in ("visit","learner","telegram"):
+        link = start(role)
+        cookie = enter(link)
+        code, _, body = request(link.netloc,"/api/v1/account",cookie)
+        assert code == (200 if role == "learner" else 401)
+        database = "scenario_" + UUID(link.hostname.split(".")[0][4:]).hex
+        assert sql("SELECT count(*) FROM identity.author", database) == "0", "Product fixtures must release their preparation role"
+        assert sql(f"SELECT has_table_privilege('{database}', 'identity.session', 'SELECT')") == "f"
+        if role == "learner":
+            orders=json.loads(request(link.netloc,"/api/v1/commerce/orders",cookie)[2])
+            assert len(orders)==1 and orders[0]["paid"] and orders[0]["issued"]
+            library=json.loads(request(link.netloc,"/api/v1/courses/library",cookie)[2])
+            assert library["courses"][0]["continueRoute"]
+        if role == "telegram":
+            assert "Входящее сообщение: /start" in request(link.netloc,"/__scenario/message",cookie)[2].decode()
+        finish(link,cookie)
+    assert material(owner_host,owner,"read",materialId=outside["id"])["draft"]["title"]=="Контрольный черновик"
+    print(json.dumps({"revision":status["revision"], "situations":4,"duplicateStart":True,"interruptedCreation":True,
+        "interruptedCleanup":True,"ownerSessionPreserved":True,"outsideDraftPreserved":True,"cleanRestart":True,
+        "staleLinksRevoked":True,"removedRunDatabaseAndFiles":True}))
+finally:
+    if not args.existing_owner:
+        helpers["set_author"](status, "revoke", email)

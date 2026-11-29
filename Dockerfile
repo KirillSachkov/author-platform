@@ -7,13 +7,16 @@ COPY tsconfig.json ./
 COPY packages ./packages
 COPY apps ./apps
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+RUN mkdir -p /app/scenario-schema && cd apps/server/modules && cp --parents */migrations/*.sql /app/scenario-schema
 FROM runtime AS application
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY docs/design/feature-checks ./docs/design/feature-checks
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
-RUN install -d -m 700 -o node -g node /var/lib/material-objects
+COPY --from=build /app/scenario-schema ./scenario-schema
+COPY tools/scenarios ./tools/scenarios
+RUN install -d -m 700 -o node -g node /var/lib/material-objects /var/lib/scenarios
 USER node
 FROM application AS telegram
 CMD ["node", "dist/apps/telegram/bot.js"]

@@ -8,3 +8,5 @@ export async function getStandSample() {
     sample: await readTitle(),
   });
 }
+
+export { serveScenario } from "./scenarios.js";

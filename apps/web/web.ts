@@ -1,3 +1,8 @@
+import { serveRun } from "./scenario-gateway.js";
+import {
+  runHost,
+  scenarioControl,
+} from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
 import {
@@ -79,6 +84,17 @@ const scripts = new Map(
   ]),
 );
 const handleRequest: RequestListener = (req, res) => {
+  if (
+    runHost.test(req.headers.host ?? "") ||
+    req.url?.startsWith(scenarioControl)
+  ) {
+    if (!verificationEnabled || process.env.STAND_TLS === "1") {
+      res.writeHead(404).end();
+      return;
+    }
+    serveRun(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   if (
     [feedPath, "/author/events"].includes((req.url ?? "").split("?")[0] ?? "")
   ) {
@@ -261,7 +277,7 @@ const handleRequest: RequestListener = (req, res) => {
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };
 
-const server =
+export const webServer =
   process.env.STAND_TLS === "1"
     ? createTlsServer(
         {
@@ -272,9 +288,10 @@ const server =
       )
     : createServer(handleRequest);
 const port = Number(process.env.PORT ?? 8080);
-server.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {
-  const address = server.address();
-  if (address && typeof address === "object") {
-    console.log(`Web listening on ${address.port}`);
-  }
-});
+if (!process.env.SCENARIO_CHILD)
+  webServer.listen(port, port === 0 ? "127.0.0.1" : undefined, () => {
+    const address = webServer.address();
+    if (address && typeof address === "object") {
+      console.log(`Web listening on ${address.port}`);
+    }
+  });

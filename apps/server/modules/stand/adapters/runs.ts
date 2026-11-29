@@ -1,0 +1,64 @@
+import { Pool } from "pg";
+import { z } from "zod";
+import { createHmac, randomUUID } from "node:crypto";
+import {
+  isSituation,
+  type Situation,
+} from "../../../../../packages/contracts/scenarios.js";
+const pool = new Pool({ max: 2, connectionTimeoutMillis: 5000 });
+export type Run = {
+  id: string;
+  owner_id: string;
+  situation: Situation;
+  phase: "creating" | "active" | "cleaning";
+};
+export async function currentRun() {
+  const row = (
+    await pool.query<Run>(
+      "SELECT id,owner_id,situation,phase FROM stand.scenario_run",
+    )
+  ).rows[0];
+  if (
+    row &&
+    (!z.uuid().safeParse(row.id).success || !isSituation(row.situation))
+  )
+    throw Error("Invalid run record");
+  return row;
+}
+export async function reserveRun(owner: string, situation: Situation) {
+  await pool.query(
+    "INSERT INTO stand.scenario_run (id,owner_id,situation,phase) VALUES ($1,$2,$3,'creating') ON CONFLICT DO NOTHING",
+    [randomUUID(), owner, situation],
+  );
+  return (await currentRun())!;
+}
+export async function setPhase(id: string, phase: Run["phase"]) {
+  await pool.query("UPDATE stand.scenario_run SET phase=$2 WHERE id=$1", [
+    id,
+    phase,
+  ]);
+}
+export function databaseName(id: string) {
+  return "scenario_" + z.uuid().parse(id).replaceAll("-", "");
+}
+export function databasePassword(id: string) {
+  return createHmac("sha256", process.env.BETTER_AUTH_SECRET!)
+    .update("scenario-database:" + id)
+    .digest("hex");
+}
+export async function resetDatabase(id: string, create: boolean) {
+  const name = databaseName(id);
+  await pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  await pool.query(`DROP ROLE IF EXISTS ${name}`);
+  if (create) {
+    await pool.query(
+      `CREATE ROLE ${name} LOGIN PASSWORD '${databasePassword(id)}'`,
+    );
+    await pool.query(
+      `CREATE DATABASE ${name} OWNER ${name} TEMPLATE template0`,
+    );
+  }
+}
+export async function releaseRun(id: string) {
+  await pool.query("DELETE FROM stand.scenario_run WHERE id=$1", [id]);
+}
