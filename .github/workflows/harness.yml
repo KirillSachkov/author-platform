@@ -29,7 +29,7 @@ jobs:
       - run: ./stand up
       - name: Проверить обновление ранее опубликованных видео
         run: python3 tests/video-privacy-upgrade.py --stand
-      - run: python3 tests/stand-smoke.py --evidence .evidence/stand
+      - run: python3 tests/stand-smoke.py --evidence .evidence/stand --browser google-chrome
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
       - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
       - run: python3 tests/scenario-runs-stand.py > .evidence/stand/scenario-runs.json

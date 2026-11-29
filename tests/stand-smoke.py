@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
 def read(path):
@@ -24,10 +25,27 @@ print(json.dumps(sample, ensure_ascii=False))
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--evidence", type=Path)
-directory = parser.parse_args().evidence
+parser.add_argument("--browser", help="Headless Chrome executable for the full CI stand")
+options = parser.parse_args()
+directory = options.evidence
 if directory:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "home.html").write_text(page)
     (directory / "api.json").write_text(json.dumps(sample, ensure_ascii=False, indent=2))
     safe_status = {key: status[key] for key in ("revision", "owned", "health", "services")}
     (directory / "status.json").write_text(json.dumps(safe_status, indent=2))
+
+if options.browser:
+    assert directory, "Browser evidence requires an output directory"
+    repeated = json.loads(subprocess.check_output(["./stand", "up"]))
+    assert repeated["owned"] and repeated["health"] == "ready"
+    for field in ("revision", "project", "url", "worktree", "owner"):
+        assert repeated[field] == status[field], field
+    with TemporaryDirectory() as profile:
+        chrome = [options.browser, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+                  "--user-data-dir=" + profile, "--window-size=1280,800"]
+        document = subprocess.check_output([*chrome, "--dump-dom", url], text=True)
+        assert "<h1>Пробный урок</h1>" in document and revision in document
+        screenshot = directory.resolve() / "browser-home.png"
+        subprocess.run([*chrome, "--screenshot=" + str(screenshot), url], check=True)
+        assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
