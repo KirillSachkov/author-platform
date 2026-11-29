@@ -120,7 +120,7 @@ async function runtime(run: Run) {
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
     const options = { signal: controller.signal };
-    const [message] = await Promise.race([
+    const [message]: unknown[] = await Promise.race([
       once(child, "message", options),
       once(child, "exit", options).then(() => {
         throw Error("Scenario runtime exited");

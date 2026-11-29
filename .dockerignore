@@ -7,3 +7,6 @@
 !docs/design/
 !docs/design/feature-checks/
 !docs/design/feature-checks/*.json
+!tools/
+!tools/scenarios/
+!tools/scenarios/*.mjs
