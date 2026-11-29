@@ -32,6 +32,7 @@ jobs:
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
       - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
+      - run: python3 tests/scenario-runs-stand.py > .evidence/stand/scenario-runs.json
       - run: python3 tests/video-stand.py
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
