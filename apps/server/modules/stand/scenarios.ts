@@ -228,13 +228,10 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       tickets,
       browser: previous?.browser ?? token(),
     };
-    const port = req.headers["x-scenario-port"];
-    if (
-      typeof port !== "string" ||
-      !/^\d{1,5}$/.test(port) ||
-      +port > 65535 ||
-      +port < 1
-    ) {
+    const port = new URL(origin).hostname.endsWith(".localhost")
+      ? (await readFile("/tmp/scenario-web-port", "utf8")).trim()
+      : new URL(origin).port || "80";
+    if (!/^\d{1,5}$/.test(port) || +port > 65535 || +port < 1) {
       res.writeHead(400).end();
       return;
     }

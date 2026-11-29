@@ -625,9 +625,9 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             raise SystemExit("Стенд не готов")
         if not releasing:
             # Named loopback proxies accept only their own hostname. Run origins use the direct web port.
-            port_file = evidence / "scenario-port.json"
-            save(port_file, urlsplit(status["url"]).port)
-            port_file.chmod(0o644)
+            compose(state, "exec", "-T", "api", "node", "-e",
+                    "require('node:fs').writeFileSync('/tmp/scenario-web-port', process.argv[1])",
+                    str(urlsplit(status["url"]).port), lock=lock)
         return status
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
         if new_project or releasing:

@@ -1,7 +1,5 @@
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { readAuthorAccess } from "./auth-proxy.js";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   ownerHost,
   runHost,
@@ -21,25 +19,11 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(403).end();
     return;
   }
-  let port = new URL("http://" + host).port || "80";
   if (!run) {
     const access = await readAuthorAccess(req.headers.cookie);
     if (access !== 200) {
       res.writeHead(access).end();
       return;
-    }
-    if (host.split(":")[0]?.endsWith(".localhost")) {
-      port = (
-        await readFile(
-          join(
-            process.env.PLATFORM_VERIFICATION_EVIDENCE!,
-            "scenario-port.json",
-          ),
-          "utf8",
-        )
-      ).trim();
-      if (!/^\d{1,5}$/.test(port) || +port > 65535 || +port < 1)
-        throw Error("Invalid stand port");
     }
   }
   const upstream = request(
@@ -51,7 +35,6 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
       method: req.method,
       headers: {
         host,
-        "x-scenario-port": port,
         cookie: req.headers.cookie ?? "",
         origin: req.headers.origin ?? "",
         "content-type":
