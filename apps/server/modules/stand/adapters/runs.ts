@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { z } from "zod";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
   isSituation,
   type Situation,
@@ -41,10 +41,23 @@ export async function setPhase(id: string, phase: Run["phase"]) {
 export function databaseName(id: string) {
   return "scenario_" + z.uuid().parse(id).replaceAll("-", "");
 }
+export function databasePassword(id: string) {
+  return createHmac("sha256", process.env.BETTER_AUTH_SECRET!)
+    .update("scenario-database:" + id)
+    .digest("hex");
+}
 export async function resetDatabase(id: string, create: boolean) {
   const name = databaseName(id);
   await pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-  if (create) await pool.query(`CREATE DATABASE ${name} TEMPLATE template0`);
+  await pool.query(`DROP ROLE IF EXISTS ${name}`);
+  if (create) {
+    await pool.query(
+      `CREATE ROLE ${name} LOGIN PASSWORD '${databasePassword(id)}'`,
+    );
+    await pool.query(
+      `CREATE DATABASE ${name} OWNER ${name} TEMPLATE template0`,
+    );
+  }
 }
 export async function releaseRun(id: string) {
   await pool.query("DELETE FROM stand.scenario_run WHERE id=$1", [id]);

@@ -186,10 +186,13 @@ async function seed() {
   const offer = await (
     await operation("commerce/offers", { title, amount: 12000, parts }, author)
   ).json();
-  if (situation === "visit")
-    return { start: "/offers/" + offer.id, cookie: "" };
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
+  if (!(await configureAuthor("revoke", authorEmail)))
+    throw Error("Preparation role remained active");
+  await operation("auth/sign-out", {}, author);
+  if (situation === "visit")
+    return { start: "/offers/" + offer.id, cookie: "" };
   if (situation !== "learner") throw Error("Unknown scenario preparation");
   const cookie = await login(scenarioEmail);
   await preparePurchase(cookie, offer.id);

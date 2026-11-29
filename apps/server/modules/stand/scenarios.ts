@@ -17,6 +17,7 @@ import {
 import {
   currentRun,
   databaseName,
+  databasePassword,
   releaseRun,
   reserveRun,
   resetDatabase,
@@ -102,8 +103,8 @@ async function runtime(run: Run) {
     .digest("hex");
   const env = {
     PGHOST: process.env.PGHOST,
-    PGUSER: process.env.PGUSER,
-    PGPASSWORD: process.env.PGPASSWORD,
+    PGUSER: databaseName(run.id),
+    PGPASSWORD: databasePassword(run.id),
     PGDATABASE: databaseName(run.id),
     REVISION: process.env.REVISION,
     SCENARIO_CHILD: "1",

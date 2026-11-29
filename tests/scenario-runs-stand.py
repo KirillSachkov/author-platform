@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from pathlib import Path
+import argparse
 import json
 import re
 import runpy
@@ -11,14 +12,25 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
-status = helpers["prepare_stand"]()
+parser = argparse.ArgumentParser()
+parser.add_argument("--light", action="store_true")
+parser.add_argument("--existing-owner", help="Existing synthetic owner on the task's light stand")
+args = parser.parse_args()
+if args.light:
+    status = json.loads(subprocess.check_output(["./stand","status","--light"]))
+    assert status["owned"] and status["health"] == "ready" and status["mailMode"] == "local"
+    assert status["revision"] == subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+else:
+    status = helpers["prepare_stand"]()
+if args.existing_owner:
+    assert args.light and args.existing_owner.endswith("@example.test")
 assert status["telegramMode"] == "controlled"
 origin = status["url"]
 port = urlsplit(origin).port
 assert urlsplit(origin).hostname == "127.0.0.1"
 control = "/author/verification/runs"
 project = status["project"]
-email = f"owner-{uuid4().hex}@example.test"
+email = args.existing_owner or f"owner-{uuid4().hex}@example.test"
 owner = helpers["sign_in"](status, email)
 
 def request(host, path, cookie="", method="GET", data=None):
@@ -56,8 +68,8 @@ def material(host, cookie, action, **fields):
     assert code == 200, (action, code)
     return json.loads(body)
 
-def sql(statement):
-    return subprocess.check_output(["docker","exec","-i",project+"-postgres-1","psql","-U","platform","-XAtq","-v","ON_ERROR_STOP=1"],input=statement,text=True).strip()
+def sql(statement, database="platform"):
+    return subprocess.check_output(["docker","exec","-i",project+"-postgres-1","psql","-U","platform","-d",database,"-XAtq","-v","ON_ERROR_STOP=1"],input=statement,text=True).strip()
 
 def finish(link, cookie):
     code, _, page = request(link.netloc,"/__scenario/finish",cookie,"POST")
@@ -78,7 +90,8 @@ def fail_transition(event):
 def permit_transition():
     sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
 
-helpers["set_author"](status, "grant", email)
+if not args.existing_owner:
+    helpers["set_author"](status, "grant", email)
 try:
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
     fail_transition("UPDATE")
@@ -117,6 +130,9 @@ try:
         cookie = enter(link)
         code, _, body = request(link.netloc,"/api/v1/account",cookie)
         assert code == (200 if role == "learner" else 401)
+        database = "scenario_" + UUID(link.hostname.split(".")[0][4:]).hex
+        assert sql("SELECT count(*) FROM identity.author", database) == "0", "Product fixtures must release their preparation role"
+        assert sql(f"SELECT has_table_privilege('{database}', 'identity.session', 'SELECT')") == "f"
         if role == "learner":
             orders=json.loads(request(link.netloc,"/api/v1/commerce/orders",cookie)[2])
             assert len(orders)==1 and orders[0]["paid"] and orders[0]["issued"]
@@ -130,4 +146,5 @@ try:
         "interruptedCleanup":True,"ownerSessionPreserved":True,"outsideDraftPreserved":True,"cleanRestart":True,
         "staleLinksRevoked":True,"removedRunDatabaseAndFiles":True}))
 finally:
-    helpers["set_author"](status, "revoke", email)
+    if not args.existing_owner:
+        helpers["set_author"](status, "revoke", email)
