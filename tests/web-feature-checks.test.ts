@@ -234,3 +234,50 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(historical, new RegExp(revision));
   assert.doesNotMatch(historical, /data-status="passed"/);
 });
+
+await test("an owner can start each prepared situation from verification", async (t) => {
+  const web = await startWebFixture(
+    (_req, res) =>
+      json(res, 200, {
+        accountId: "fixture",
+        email: "owner@example.test",
+        role: "author",
+      }),
+    { PLATFORM_VERIFICATION: "local", REVISION: revision },
+  );
+  t.after(web.close);
+  const page = await (
+    await fetch(web.url + route, { headers: { Cookie: "session=owner" } })
+  ).text();
+  for (const name of [
+    "Первый визит",
+    "Возвращение ученика",
+    "Работа автора",
+    "Приглашение в Telegram",
+  ]) {
+    assert.ok(page.includes(name), name);
+  }
+  assert.equal(page.match(/>Начать<\/button>/g)?.length, 4);
+});
+
+await test("only the signed-in owner can manage local runs with same-origin forms", async (t) => {
+  const api: Parameters<typeof startWebFixture>[0] = (req, res) =>
+    json(res, req.headers.cookie === "role=learner" ? 403 : 401, {});
+  const local = await startWebFixture(api, { PLATFORM_VERIFICATION: "local" });
+  const publicWeb = await startWebFixture(api);
+  t.after(local.close);
+  t.after(publicWeb.close);
+  const path = route + "/runs/start/author";
+  for (const [web, cookie, origin, status] of [
+    [local, "", local.url, 401],
+    [local, "role=learner", local.url, 403],
+    [local, "role=owner", "https://example.test", 403],
+    [publicWeb, "role=owner", publicWeb.url, 404],
+  ] as const) {
+    const response = await fetch(web.url + path, {
+      method: "POST",
+      headers: { Origin: origin, Cookie: cookie },
+    });
+    assert.equal(response.status, status);
+  }
+});
