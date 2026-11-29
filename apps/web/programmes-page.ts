@@ -1,3 +1,4 @@
+import { courseNavigation } from "./course-navigation.js";
 import { onboarding } from "./community-page.js";
 import { libraryReply } from "../../packages/contracts/learning.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -158,7 +159,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const result = z
       .object({ course, materials: z.array(lessonInfo) })
       .parse(data);
-    res.end(page(result.course.title, edit(result.course, result.materials)));
+    res.end(
+      page(
+        result.course.title,
+        edit(result.course, result.materials) +
+          courseNavigation(result.course.id),
+      ),
+    );
     return;
   }
   if (url.pathname.includes("/lessons/")) {
@@ -170,7 +177,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       })
       .parse(data);
     if (url.searchParams.get("edit") === "1") {
-      return serveMaterials(req, res, "/author/materials/" + material.id);
+      return serveMaterials(
+        req,
+        res,
+        "/author/materials/" + material.id,
+        url.pathname.startsWith("/courses/")
+          ? courseNavigation(id, material.id)
+          : "",
+      );
     }
     const standalone = url.pathname.startsWith("/lessons/");
     const rendered = material.blocks.map((b) => {
@@ -190,7 +204,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.end(
       page(
         material.title,
-        `<a href="${standalone ? "/courses" : "/courses/" + id}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}<script type="module" src="/learning.js"></script>`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id + "?published=1"}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}${standalone ? "" : courseNavigation(id, material.id)}<script type="module" src="/learning.js"></script>`,
       ),
     );
     return;
@@ -223,7 +237,15 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
               ? `<section><h2>${h(e.title)}</h2>${e.lessons.map(renderLesson).join("")}</section>`
               : renderLesson(e),
           )
-          .join("") || "<p>В программе пока нет опубликованных уроков.</p>"),
+          .join("") || "<p>В программе пока нет опубликованных уроков.</p>") +
+        courseNavigation(
+          id,
+          entries
+            .flatMap((entry) => ("lessons" in entry ? entry.lessons : [entry]))
+            .find((entry) =>
+              result.materials.some((m) => m.id === entry.materialId),
+            )?.materialId,
+        ),
     ),
   );
 }

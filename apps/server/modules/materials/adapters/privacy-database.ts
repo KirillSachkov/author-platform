@@ -29,7 +29,7 @@ async function synchronize(external: string, signal: AbortSignal) {
         [external],
       );
       const pending = await client.query(
-        "SELECT id FROM materials_video_uploads WHERE external=$1 AND embed_privacy_state IN ('closing','opening') ORDER BY id FOR UPDATE",
+        "SELECT id FROM materials_pending_embed_privacy WHERE external=$1 ORDER BY id FOR UPDATE",
         [external],
       );
       if (!pending.rowCount) {
@@ -99,7 +99,7 @@ async function synchronize(external: string, signal: AbortSignal) {
 export async function synchronizeEmbeds(materials: string[]) {
   const signal = AbortSignal.timeout(15000);
   const rows = await database.query<{ external: string }>(
-    "SELECT DISTINCT external FROM materials_video_uploads WHERE (embed_privacy_request=ANY($1::uuid[]) OR material=ANY($1::uuid[])) AND embed_privacy_state IN ('closing','opening') ORDER BY external",
+    "SELECT DISTINCT external FROM materials_pending_embed_privacy WHERE embed_privacy_request=ANY($1::uuid[]) OR material=ANY($1::uuid[]) ORDER BY external",
     [materials],
   );
   let confirmed = true;

@@ -145,7 +145,7 @@ export async function reconcilePreviousTelegram(
     rows: [job],
   } = await database.query<{ change_id: string }>(
     `UPDATE identity.membership_reconciliation SET retry_after=clock_timestamp()+interval '15 seconds'
-     WHERE change_id=(SELECT change_id FROM identity.membership_reconciliation WHERE bot=$1 AND completed_at IS NULL
+     WHERE change_id=(SELECT change_id FROM identity.pending_membership_reconciliation WHERE bot=$1
        AND retry_after<=clock_timestamp() ORDER BY retry_after,created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
      RETURNING change_id`,
     [bot],

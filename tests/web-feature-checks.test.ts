@@ -5,9 +5,33 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
+import { renderScenario } from "../apps/web/feature-check-page.js";
+
 const route = "/author/verification";
 const revision = "a".repeat(40);
 const historicalRevision = "cfebc9cf05338be6ea83b7fcaec6a9c202b4fbc5";
+
+await test("a planned scenario shows the future route and awaits owner acceptance", () => {
+  const article = renderScenario(
+    {
+      issue: 1000,
+      title: "Запись на практикум",
+      status: "planned",
+      role: "Участник",
+      target: { kind: "route", value: "/workshop" },
+      steps: ["Открой запись на практикум."],
+      expected: "Открывается форма записи.",
+      evidence: [],
+      ownerAcceptance: [],
+    },
+    false,
+    revision,
+  );
+  assert.match(article, /data-status="planned">Запланировано</);
+  assert.match(article, /<code>\/workshop<\/code>/);
+  assert.doesNotMatch(article, /href="\/workshop"/);
+  assert.match(article, /Личная приёмка ожидается/);
+});
 
 await test("only a local author can open platform verification from home or directly", async (t) => {
   let authorRequests = 0;
@@ -107,7 +131,7 @@ await test("verification displays legacy records, current results, and separate 
   const initial = await read();
   assert.match(card(initial, 25), new RegExp(historicalRevision));
   assert.match(card(initial, 25), /Нужна повторная проверка/);
-  assert.match(card(initial, 22), /data-status="planned"/);
+  assert.match(card(initial, 22), /data-status="available"/);
   assert.doesNotMatch(card(initial, 25), /data-status="passed"/);
   assert.match(card(initial, 25), /Личная приёмка ожидается/);
 
@@ -154,6 +178,14 @@ await test("verification displays legacy records, current results, and separate 
           actual: "Права проверены",
           reference: "access.json",
         },
+        {
+          revision,
+          date: "2026-11-27",
+          result: "failed",
+          provider: "none",
+          actual: "Предыдущая проверка вернула ошибку",
+          reference: "earlier.json",
+        },
       ],
     }),
   );
@@ -170,6 +202,11 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(verification, new RegExp(revision));
   assert.match(verification, /Личная приёмка ожидается/);
   assert.doesNotMatch(verification, /Принято владельцем/);
+
+  await writeFile(join(evidence, "25.json"), "{");
+  const damaged = card(await read(), 25);
+  assert.match(damaged, /Не удалось прочитать локальное доказательство/);
+  assert.match(damaged, /data-status="available"/);
 
   const updated = await startWebFixture(
     (_req, res) =>

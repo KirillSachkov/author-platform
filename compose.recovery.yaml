@@ -1,0 +1,13 @@
+# Only the browser and the local test inbox need a host port.
+networks:
+  default:
+    internal: true
+  browser: {}
+services:
+  web:
+    networks: [default, browser]
+  mailpit:
+    networks: [default, browser]
+  worker: &observer
+    command: ["node", "--input-type=module", "-e", "import {serveReadiness} from './dist/packages/runtime/readiness.js'; serveReadiness()"]
+  telegram: *observer

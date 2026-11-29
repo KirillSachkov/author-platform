@@ -16,6 +16,11 @@ createServer(async (req, res) => {
     res.end("ready");
     return;
   }
+  if (req.url === "/v2/Init" || req.url === "/v2/Charge") {
+    appendFileSync("/tmp/bank-submissions.jsonl", JSON.stringify({
+      path: req.url, order: b.OrderId, payment: b.PaymentId, initiator: b.DATA?.OperationInitiatorType,
+    }) + "\n");
+  }
   const method = req.url.startsWith("/v2/") ? "tbank" : "test";
   if (method === "tbank") {
     const fields = { ...b, Password: process.env.TBANK_PASSWORD };

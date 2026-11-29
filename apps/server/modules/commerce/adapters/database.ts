@@ -181,7 +181,7 @@ export async function startAttempt(
     } else if (consent) return null;
     const attempts = (
       await c.query<Attempt>(
-        "SELECT * FROM commerce_attempts WHERE order_id=$1 AND (status IN ('unknown','pending','authorized') OR recheck_order) ORDER BY created_at DESC",
+        "SELECT * FROM commerce_attempts WHERE order_id=$1 AND commerce_needs_recheck(status,recheck_order) ORDER BY created_at DESC",
         [order],
       )
     ).rows;
@@ -899,7 +899,7 @@ export async function recordReceipt(
 
 export async function markUnavailableReceipts() {
   await db.query(
-    "UPDATE commerce_receipts SET status='unavailable',updated_at=now() WHERE status='pending' AND updated_at<now()-interval '1 hour'",
+    "UPDATE commerce_pending_receipts SET status='unavailable',updated_at=now() WHERE due_at<now()",
   );
 }
 
@@ -1000,8 +1000,8 @@ export async function nextRefundRecheck() {
 export async function nextRecheck(queue: "active" | "history") {
   const due =
     queue === "active"
-      ? "(recheck_order OR status IN ('unknown','authorized','pending')) AND checked_at<now()-interval '15 seconds'"
-      : `connection='tbank' AND NOT recheck_order AND status NOT IN ('unknown','authorized','pending')
+      ? "commerce_needs_recheck(status,recheck_order) AND checked_at<now()-interval '15 seconds'"
+      : `connection='tbank' AND NOT commerce_needs_recheck(status,recheck_order)
         AND (status IN ('paid','refunded') OR EXISTS(SELECT FROM commerce_payments WHERE attempt_id=commerce_attempts.id)
           OR EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=commerce_attempts.id AND status='confirmed'))
         AND checked_at<now()-interval '6 hours'`;

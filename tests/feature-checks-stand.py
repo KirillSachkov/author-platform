@@ -158,6 +158,12 @@ def publish_result(report, observed):
     save_json(registry, local)
 
 
+def check_registry(body):
+    scenarios = [json.loads(path.read_text()) for path in Path("docs/design/feature-checks").glob("[0-9]*.json")]
+    cards = dict(re.findall(r'<article id="check-(\d+)">(.*?)</article>', body, re.S))
+    assert set(cards) == {str(row["issue"]) for row in scenarios}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="JSON-отчёт внутри .evidence")
@@ -183,7 +189,7 @@ def main():
             card = body.split(f'<article id="check-{issue}">', 1)[1].split("</article>", 1)[0]
             details = card.split("<details>", 1)[1].split("</details>", 1)[0]
             assert f"<code>{prior_revision}</code>" in details, issue
-        assert "Запланировано" in body and "Личная приёмка ожидается" in body
+        check_registry(body)
         observed["public"] = json.loads(command(
             "docker", "exec", "-i", status["project"] + "-web-1",
             "node", "--input-type=module", "-e", PUBLIC_WEB, input=author))

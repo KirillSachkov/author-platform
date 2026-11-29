@@ -28,17 +28,17 @@ def wait(check):
     raise AssertionError("Timed out waiting for " + check.__name__)
 
 
-def setup():
+def setup(profile_path=None):
     """Start the shared synthetic bank once in this stand's API container."""
     profile.update(line.split("=", 1) for line in
-                   Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
+                   Path(profile_path or os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
     assert profile["TBANK_URL"] == "http://api:9866/v2"
     assert profile["TEST_BANK_URL"] == "http://api:9866/test"
     assert profile["TBANK_TERMINAL"] == "synthetic36"
     if subprocess.run(ready, capture_output=True).returncode:
         fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
         output("docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/bank-fixture.mjs", data=fixture)
-        output("docker", "exec", "-d", container, "node", "/tmp/bank-fixture.mjs")
+        output("docker", "exec", "-d", "--env-file", profile_path or os.environ["STAND_BANK_CONFIG_FILE"], container, "node", "/tmp/bank-fixture.mjs")
     wait(lambda: subprocess.run(ready, capture_output=True).returncode == 0)
 
 

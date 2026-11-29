@@ -35,7 +35,7 @@ export async function getDraft(id: string) {
 }
 export async function authorEdition(id: string) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_video_uploads u WHERE (u.material=d.id OR u.embed_privacy_request=d.id) AND u.embed_privacy_state IN ('closing','opening')) AS \"privacyPending\" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1",
+    'SELECT d.id,d.title,d.blocks,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open,EXISTS(SELECT 1 FROM materials_pending_embed_privacy u WHERE u.material=d.id OR u.embed_privacy_request=d.id) AS "privacyPending" FROM materials_drafts d LEFT JOIN materials_publications p ON p.id=d.id WHERE d.id=$1',
     [id],
   );
   if (!result.rowCount) return null;

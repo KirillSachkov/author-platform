@@ -46,8 +46,8 @@ def cookie(headers):
     assert jar and all(value["httponly"] for value in jar.values())
     return "; ".join(f"{key}={value.value}" for key, value in jar.items())
 
-def account():
-    email = f"reader-{uuid4().hex}@example.test"
+def account(email=None):
+    email = email or f"reader-{uuid4().hex}@example.test"
     expect(200, "auth/request-code", {"email": email})
     mailbox = status["mailboxUrl"] + "/api/v1/"
     for _ in range(50):
