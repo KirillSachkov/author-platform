@@ -163,6 +163,14 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
 def endpoint_service(state):
     return "ingress" if state.get("release") else "web"
 
+def publish_scenario_port(state, status, lock):
+    # A named loopback proxy accepts only its own host. Run hosts use the web port.
+    if not state.get("release"):
+        compose(state, "exec", "-T", "api", "node", "-e",
+                "const fs=require('node:fs'), p='/tmp/scenario-web-port';"
+                "fs.writeFileSync(p+'.tmp',process.argv[1]);fs.renameSync(p+'.tmp',p)",
+                str(urlsplit(status["url"]).port), lock=lock)
+
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
     status["telegramMode"] = "external" if state.get("telegram") else "controlled"
@@ -556,6 +564,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     if state and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
+            publish_scenario_port(state, status, lock)
             return status
     budget = machine_budget(True)
     required = budget["requiredMiB"][mode]
@@ -623,11 +632,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         status = describe(state)
         if status["health"] != "ready" or status["revision"] != revision:
             raise SystemExit("Стенд не готов")
-        if not releasing:
-            # Named loopback proxies accept only their own hostname. Run origins use the direct web port.
-            compose(state, "exec", "-T", "api", "node", "-e",
-                    "require('node:fs').writeFileSync('/tmp/scenario-web-port', process.argv[1])",
-                    str(urlsplit(status["url"]).port), lock=lock)
+        publish_scenario_port(state, status, lock)
         return status
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
         if new_project or releasing:

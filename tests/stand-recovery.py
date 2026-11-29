@@ -50,6 +50,7 @@ class StandRecovery(unittest.TestCase):
           *'config --services') echo 'api postgres telegram web worker migrate' | tr ' ' '\n'
             if grep -q mailpit compose.yaml; then echo mailpit; fi ;;
           *'port web 8080') echo '127.0.0.1:8080' ;;
+          *'exec -T api node -e '*'scenario-web-port'*' 8080') ;;
           'image inspect '*) exit 1 ;;
           'ps --filter '*|'ps -aq '*|'volume ls '*|'network ls '*|*'down --volumes'|*' down') ;;
           *) exit 99 ;;
@@ -88,8 +89,11 @@ class StandRecovery(unittest.TestCase):
             format=1, revision=self.revision, files=files, created="2026-01-01T00:00:00+00:00")))
         database = []
         objects = []
+        published_ports = []
         def compose(state, *args, **kwargs):
-            if "pg_restore" in args:
+            if "exec" in args and "api" in args and "node" in args:
+                published_ports.append(args[-1])
+            elif "pg_restore" in args:
                 if database and "--clean" not in args:
                     raise AssertionError("database already contains the restored schema")
                 database[:] = [kwargs["stdin"].read()]
@@ -116,8 +120,10 @@ class StandRecovery(unittest.TestCase):
             self.assertEqual(database, [b"database.dump"])
             self.assertEqual(objects, [b"objects.tar"])
             objects.append(b"post-restore")
+            published_ports.clear()  # The controller stopped before recording the public port.
             self.assertEqual(self.run_stand("restore", bundle=bundle)["health"], "ready")
             self.assertIn(b"post-restore", objects)
+            self.assertEqual(published_ports, ["8080"])
 
     def test_saved_release_options_must_be_boolean(self):
         for field in ("release", "transferred"):
