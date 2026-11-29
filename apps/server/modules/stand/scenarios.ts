@@ -285,9 +285,9 @@ async function view(
   if (
     req.method === "GET" &&
     ticket &&
-    Date.now() < (access.tickets.get(ticket) ?? 0)
+    Date.now() < (grant.tickets.get(ticket) ?? 0)
   ) {
-    access.tickets.delete(ticket);
+    grant.tickets.delete(ticket);
     const set = [
       "scenario_access=" +
         access.browser +

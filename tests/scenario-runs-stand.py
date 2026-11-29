@@ -92,6 +92,7 @@ try:
     assert first.netloc == second.netloc
     session = enter(first)
     assert enter(second)
+    assert request(first.netloc, first.path)[0] == 403
     assert request(first.netloc,"/api/v1/author",session)[0] == 200
     assert request(first.netloc,"/api/v1/author")[0] == 403
     assert material(first.netloc,session,"search",query="Контрольный черновик")["matches"] == []
