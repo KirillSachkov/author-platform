@@ -50,7 +50,8 @@ export async function deliverCode({
   email: string;
   otp: string;
 }) {
-  await sendContactMail(
+  await sendMail(
+    { name: "Авторская платформа", address: mail.from },
     email,
     "Код входа в кабинет",
     `Код входа: ${otp}. Срок действия — ${codeLifetimeMinutes} мин.`,
@@ -58,6 +59,14 @@ export async function deliverCode({
 }
 
 export async function sendContactMail(
+  email: string,
+  subject: string,
+  text: string,
+) {
+  return sendMail(mail.from, email, subject, text);
+}
+async function sendMail(
+  from: string | { name: string; address: string },
   email: string,
   subject: string,
   text: string,
@@ -70,5 +79,5 @@ export async function sendContactMail(
     await rename(file, file + ".json");
     return;
   }
-  await mail.transport.sendMail({ from: mail.from, to: email, subject, text });
+  await mail.transport.sendMail({ from, to: email, subject, text });
 }

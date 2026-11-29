@@ -36,8 +36,7 @@ let grant:
       id: string;
       ownerCookie: string;
       ownerOrigin: string;
-      ticket: string;
-      until: number;
+      tickets: Map<string, number>;
       browser: string;
     }
   | undefined;
@@ -120,13 +119,13 @@ async function runtime(run: Run) {
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
     const options = { signal: controller.signal };
-    const [message]: unknown[] = await Promise.race([
+    const messages: unknown[] = await Promise.race([
       once(child, "message", options),
       once(child, "exit", options).then(() => {
         throw Error("Scenario runtime exited");
       }),
     ]);
-    const result = ready.parse(message);
+    const result = ready.parse(messages[0]);
     if (fresh) await setPhase(run.id, "active");
     live = { ...result, child, id: run.id };
     return live;
@@ -205,18 +204,24 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
     await runtime(run);
     const short = run.id.replaceAll("-", "");
     const previous = grant?.id === run.id ? grant : undefined;
+    const ticket = token();
+    const tickets = new Map(
+      [...(previous?.tickets ?? [])]
+        .filter(([, until]) => until > Date.now())
+        .slice(-7),
+    );
+    tickets.set(ticket, Date.now() + 60000);
     grant = {
       id: run.id,
       ownerCookie,
       ownerOrigin: origin,
-      ticket: token(),
-      until: Date.now() + 60000,
+      tickets,
       browser: previous?.browser ?? token(),
     };
     const port = new URL(origin).port;
     redirect(
       res,
-      `http://run-${short}.localhost${port ? ":" + port : ""}/__scenario/enter/${grant.ticket}`,
+      `http://run-${short}.localhost${port ? ":" + port : ""}/__scenario/enter/${ticket}`,
     );
   });
 }
@@ -231,6 +236,7 @@ async function view(
   path: string,
 ) {
   const access = grant;
+  const target = live;
   const run = await currentRun();
   if (
     !run ||
@@ -238,7 +244,7 @@ async function view(
     run.phase !== "active" ||
     run.id.replaceAll("-", "") !== short ||
     access.id !== run.id ||
-    !live ||
+    target?.id !== run.id ||
     !new RegExp("^run-" + short + "\\.localhost(?::\\d+)?$").test(
       req.headers.host ?? "",
     )
@@ -251,21 +257,25 @@ async function view(
     res.writeHead(403).end();
     return;
   }
+  if (target !== live || grant?.browser !== access.browser) {
+    res.writeHead(410).end();
+    return;
+  }
+  const ticket = path.match(/^\/__scenario\/enter\/([a-f0-9]{64})$/)?.[1];
   const cookies = (req.headers.cookie ?? "").split(/;\s*/);
   if (
     req.method === "GET" &&
-    path === "/__scenario/enter/" + access.ticket &&
-    access.ticket &&
-    Date.now() < access.until
+    ticket &&
+    Date.now() < (access.tickets.get(ticket) ?? 0)
   ) {
-    access.ticket = "";
+    access.tickets.delete(ticket);
     const set = [
       "scenario_access=" +
         access.browser +
         "; HttpOnly; SameSite=Strict; Path=/",
     ];
     if (!cookies.some((c) => c.startsWith("scenario_seen="))) {
-      for (const c of live.cookie.split("; ").filter(Boolean))
+      for (const c of target.cookie.split("; ").filter(Boolean))
         set.push(c + "; HttpOnly; SameSite=Lax; Path=/");
       set.push("scenario_seen=1; HttpOnly; SameSite=Lax; Path=/");
     }
@@ -273,7 +283,7 @@ async function view(
     // A document at this origin establishes the Strict cookie after a cross-site navigation.
     page(
       res,
-      `<meta http-equiv="refresh" content="0;url=${escape(live.start)}"><a href="${escape(live.start)}">Открыть сценарий</a>`,
+      `<meta http-equiv="refresh" content="0;url=${escape(target.start)}"><a href="${escape(target.start)}">Открыть сценарий</a>`,
     );
     return;
   }
@@ -323,12 +333,16 @@ async function view(
     );
     return;
   }
-  if (req.method === "GET" && path === "/__scenario/message" && live.caption) {
+  if (
+    req.method === "GET" &&
+    path === "/__scenario/message" &&
+    target.caption
+  ) {
     page(
       res,
       toolbar(run) +
         "<h1>Локальная имитация Telegram</h1><p>Входящее сообщение: /start</p><p>" +
-        escape(live.caption) +
+        escape(target.caption) +
         '</p><a href="/account">Перейти в кабинет</a>',
     );
     return;
@@ -341,7 +355,7 @@ async function view(
     res.writeHead(404).end();
     return;
   }
-  const inner = new URL(live.origin);
+  const inner = new URL(target.origin);
   const upstream = request(
     inner,
     {
@@ -355,12 +369,14 @@ async function view(
       },
     },
     (reply) => {
+      const htmlPage = reply.headers["content-type"]?.startsWith("text/html");
+      if (htmlPage) delete reply.headers["content-length"];
       res.writeHead(reply.statusCode ?? 503, {
         ...reply.headers,
         "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
+        "referrer-policy": "same-origin",
       });
-      if (!reply.headers["content-type"]?.startsWith("text/html")) {
+      if (!htmlPage) {
         reply.pipe(res);
         return;
       }
@@ -383,7 +399,7 @@ async function view(
 }
 export async function serveScenario(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("cache-control", "no-store");
-  res.setHeader("referrer-policy", "no-referrer");
+  res.setHeader("referrer-policy", "same-origin");
   const path = (req.url ?? "").slice("/internal/scenarios/".length);
   if (path === "manage" || path.startsWith("manage/")) {
     await manage(req, res, path.slice(6));

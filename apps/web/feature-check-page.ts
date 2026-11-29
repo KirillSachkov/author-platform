@@ -154,7 +154,7 @@ export async function serveFeatureChecks(
         process.env.PLATFORM_VERIFICATION_EVIDENCE,
       );
       content = `<p>Ревизия стенда<br><code>${revision}</code></p>
-      ${launchMenu()}
+      ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
       ${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}`;
     } catch {
       status = 503;

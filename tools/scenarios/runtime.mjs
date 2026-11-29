@@ -1,8 +1,16 @@
 // A single disposable process runs the ordinary product handlers against this run's database.
 import { once } from "node:events";
-import { glob, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import {
+  glob,
+  mkdir,
+  readFile,
+  readdir,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { scenarioEmail } from "../../dist/packages/contracts/scenarios.js";
 
@@ -53,6 +61,7 @@ async function login(email) {
     if (letter.email !== email) continue;
     const code = letter.text.match(/\b\d{6}\b/)[0];
     const reply = await operation("auth/sign-in", { email, code });
+    await unlink(join(process.env.SCENARIO_INBOX, file));
     return reply.headers
       .getSetCookie()
       .map((value) => value.split(";")[0])
@@ -60,7 +69,78 @@ async function login(email) {
   }
   throw Error("Missing local letter");
 }
-async function seed(db) {
+async function preparePurchase(cookie, offer) {
+  const order = randomUUID();
+  let payment;
+  const bank = createServer(async (req, res) => {
+    if (
+      req.headers.authorization !==
+      "Bearer " + process.env.TEST_BANK_SECRET
+    ) {
+      res.writeHead(403).end();
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const input = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.url === "/create") {
+      payment = {
+        id: input.id,
+        reference: randomUUID(),
+        currency: "RUB",
+        amount: input.amount,
+        state: "paid",
+      };
+      res.end(
+        JSON.stringify({
+          reference: payment.reference,
+          url: "https://bank.example.test/form",
+        }),
+      );
+    } else if (req.url === "/lookup" && input.id === payment?.id)
+      res.end(JSON.stringify(payment));
+    else res.writeHead(404).end();
+  });
+  process.env.TEST_BANK_URL = await listen(bank);
+  process.env.TEST_BANK_SECRET = randomBytes(32).toString("hex");
+  process.env.COMMERCE_ORIGIN = "http://localhost";
+  try {
+    await operation("commerce/orders", { id: order, offer }, cookie);
+    await operation("commerce/attempts", { order, connection: "test" }, cookie);
+    const body = JSON.stringify(payment);
+    const notice = await fetch(
+      process.env.API_URL + "/integrations/payments/test",
+      {
+        method: "POST",
+        headers: {
+          "x-payment-signature": createHmac(
+            "sha256",
+            process.env.TEST_BANK_SECRET,
+          )
+            .update(body)
+            .digest("hex"),
+        },
+        body,
+      },
+    );
+    if (!notice.ok) throw Error("Controlled payment was rejected");
+    const { processPurchases } =
+      await import("../../dist/apps/server/modules/commerce/index.js");
+    await processPurchases();
+    await processPurchases();
+    const orders = await (
+      await operation("commerce/orders", undefined, cookie)
+    ).json();
+    if (!orders.some((row) => row.id === order && row.paid && row.issued))
+      throw Error("Purchase was not issued");
+  } finally {
+    delete process.env.TEST_BANK_URL;
+    delete process.env.TEST_BANK_SECRET;
+    bank.closeAllConnections();
+    await new Promise((resolve) => bank.close(resolve));
+  }
+}
+async function seed() {
   if (situation === "telegram") {
     const { processUpdate, delivery } =
       await import("../../dist/apps/telegram/delivery.js");
@@ -111,22 +191,7 @@ async function seed(db) {
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
   const cookie = await login(scenarioEmail);
-  const { accountId } = await (
-    await operation("account", undefined, cookie)
-  ).json();
-  const order = randomUUID();
-  await db.query(
-    "INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts) SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4",
-    [order, accountId, scenarioEmail, offer.id],
-  );
-  await db.query(
-    "INSERT INTO commerce_purchases(order_id,issued,mail_state) VALUES ($1,true,'sent')",
-    [order],
-  );
-  await db.query(
-    "INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id) VALUES ($1,$2,'course',$3)",
-    [order, accountId, id],
-  );
+  await preparePurchase(cookie, offer.id);
   await operation(
     "courses/" + id + "/lessons/" + materialId + "/progress",
     { visit: true },
@@ -147,7 +212,7 @@ const { webServer } = await import("../../dist/apps/web/web.js");
 const origin = await listen(webServer);
 const stateFile = join(root, "fixture.json");
 const fixture = fresh
-  ? await seed(db)
+  ? await seed()
   : JSON.parse(await readFile(stateFile, "utf8"));
 if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
 await db.end();
