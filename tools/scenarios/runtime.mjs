@@ -190,6 +190,7 @@ async function seed() {
     return { start: "/offers/" + offer.id, cookie: "" };
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
+  if (situation !== "learner") throw Error("Unknown scenario preparation");
   const cookie = await login(scenarioEmail);
   await preparePurchase(cookie, offer.id);
   await operation(

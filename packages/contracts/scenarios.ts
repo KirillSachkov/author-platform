@@ -1,3 +1,6 @@
+export const runHost = /^run-([a-f0-9]{32})\.localhost(?::\d+)?$/;
+export const ownerHost =
+  /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?localhost)(?::\d+)?$/;
 export const scenarioMenu = "/author/verification";
 export const scenarioControl = scenarioMenu + "/runs";
 export const scenarioEmail = "reader@example.test";
@@ -7,7 +10,8 @@ export const situations = {
     title: "Первый визит",
     role: "Гость",
     initial: "Открыто предложение курса. Учётной записи ещё нет.",
-    steps: "Перейди в кабинет, запроси письмо и введи код.",
+    steps:
+      "Перейди в кабинет, запроси код для reader@example.test и открой тестовую почту.",
   },
   learner: {
     title: "Возвращение ученика",
@@ -25,7 +29,8 @@ export const situations = {
     title: "Приглашение в Telegram",
     role: "Гость",
     initial: "Бот ответил на синтетическое сообщение /start.",
-    steps: "Перейди по ссылке из ответа бота и зарегистрируйся по почте.",
+    steps:
+      "Перейди по ссылке из ответа бота и зарегистрируйся с адресом reader@example.test.",
   },
 };
 export type Situation = keyof typeof situations;

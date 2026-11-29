@@ -1,5 +1,8 @@
-import { runHost, serveRun } from "./scenario-gateway.js";
-import { scenarioControl } from "../../packages/contracts/scenarios.js";
+import { serveRun } from "./scenario-gateway.js";
+import {
+  runHost,
+  scenarioControl,
+} from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
 import {

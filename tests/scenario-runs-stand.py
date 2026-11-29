@@ -39,9 +39,9 @@ def owner_request(path, method="GET", data=None):
     return request(owner_host, path, owner, method, data)
 
 def start(key):
-    code, headers, _ = owner_request(control + "/start/" + key, "POST")
-    assert code == 303, (key, code)
-    return urlsplit(headers["Location"])
+    code, _, page = owner_request(control + "/start/" + key, "POST")
+    assert code == 200, (key, code)
+    return urlsplit(re.search(rb'href="(http://[^"]+)"', page)[1].decode())
 
 def enter(link):
     code, headers, body = request(link.netloc, link.path)
@@ -60,8 +60,8 @@ def sql(statement):
     return subprocess.check_output(["docker","exec","-i",project+"-postgres-1","psql","-U","platform","-XAtq","-v","ON_ERROR_STOP=1"],input=statement,text=True).strip()
 
 def finish(link, cookie):
-    code, headers, _ = request(link.netloc,"/__scenario/finish",cookie,"POST")
-    assert code == 303 and headers["Location"] == origin + "/author/verification"
+    code, _, page = request(link.netloc,"/__scenario/finish",cookie,"POST")
+    assert code == 200 and (origin + "/author/verification").encode() in page
     assert request(link.netloc, "/account", cookie)[0] == 410
     run = UUID(link.hostname.split(".")[0].removeprefix("run-"))
     assert sql(f"SELECT count(*) FROM pg_database WHERE datname='scenario_{run.hex}'") == "0"

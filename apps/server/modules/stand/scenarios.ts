@@ -8,6 +8,8 @@ import { z } from "zod";
 import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
+  ownerHost,
+  runHost,
   scenarioControl,
   scenarioMenu,
   situations,
@@ -67,6 +69,13 @@ function page(res: ServerResponse, body: string) {
         body +
         "</main></html>",
     );
+}
+function navigate(res: ServerResponse, location: string, label: string) {
+  const href = escape(location);
+  page(
+    res,
+    `<meta http-equiv="refresh" content="0;url=${href}"><a href="${href}">${label}</a>`,
+  );
 }
 function redirect(res: ServerResponse, location: string) {
   res.writeHead(303, { location }).end();
@@ -150,7 +159,7 @@ function finishForm(action: string) {
 }
 async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
   const host = req.headers.host ?? "";
-  if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host)) {
+  if (!ownerHost.test(host) || runHost.test(host)) {
     res.writeHead(403).end();
     return;
   }
@@ -218,10 +227,20 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       tickets,
       browser: previous?.browser ?? token(),
     };
-    const port = new URL(origin).port;
-    redirect(
+    const port = req.headers["x-scenario-port"];
+    if (
+      typeof port !== "string" ||
+      !/^\d{1,5}$/.test(port) ||
+      +port > 65535 ||
+      +port < 1
+    ) {
+      res.writeHead(400).end();
+      return;
+    }
+    navigate(
       res,
       `http://run-${short}.localhost${port ? ":" + port : ""}/__scenario/enter/${ticket}`,
+      "Открыть сценарий",
     );
   });
 }
@@ -281,10 +300,7 @@ async function view(
     }
     res.setHeader("set-cookie", set);
     // A document at this origin establishes the Strict cookie after a cross-site navigation.
-    page(
-      res,
-      `<meta http-equiv="refresh" content="0;url=${escape(target.start)}"><a href="${escape(target.start)}">Открыть сценарий</a>`,
-    );
+    navigate(res, target.start, "Открыть сценарий");
     return;
   }
   if (!cookies.includes("scenario_access=" + access.browser)) {
@@ -302,7 +318,11 @@ async function view(
     await exclusive(async () => {
       if ((await currentRun())?.id === run.id) await clean(run);
     });
-    redirect(res, access.ownerOrigin + scenarioMenu);
+    navigate(
+      res,
+      access.ownerOrigin + scenarioMenu,
+      "Вернуться к выбору ситуаций",
+    );
     return;
   }
   if (req.method === "GET" && path === "/__scenario/mail") {

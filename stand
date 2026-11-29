@@ -623,6 +623,11 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         status = describe(state)
         if status["health"] != "ready" or status["revision"] != revision:
             raise SystemExit("Стенд не готов")
+        if not releasing:
+            # Named loopback proxies accept only their own hostname. Run origins use the direct web port.
+            port_file = evidence / "scenario-port.json"
+            save(port_file, urlsplit(status["url"]).port)
+            port_file.chmod(0o644)
         return status
     except (subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
         if new_project or releasing:
