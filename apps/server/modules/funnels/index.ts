@@ -154,3 +154,17 @@ export function notifyPublicationReaders(
 ) {
   return news.notifyMaterialReaders(...args);
 }
+
+import * as live from "./adapters/live.js";
+export function liveSessions(...args: Parameters<typeof live.sessions>) {
+  return live.sessions(...args);
+}
+export function editLiveSession(...args: Parameters<typeof live.edit>) {
+  return live.edit(...args);
+}
+export function selectReminder(...args: Parameters<typeof live.reminder>) {
+  return live.reminder(...args);
+}
+export function liveSetting(...args: Parameters<typeof live.preference>) {
+  return live.preference(...args);
+}

@@ -823,14 +823,21 @@ window.addEventListener("pageshow", (event) => {
 await loadPage(false);
 
 async function loadNewsPreference() {
-  const checkbox = document.querySelector<HTMLInputElement>("#news-preference");
-  const feedback = document.getElementById("news-feedback");
+  await Promise.all(["news", "announcements", "reminders"].map(loadPreference));
+}
+async function loadPreference(category: string) {
+  const checkbox = document.querySelector<HTMLInputElement>(
+    "#" + category + "-preference",
+  );
+  const feedback = document.getElementById(category + "-feedback");
   if (!checkbox || !feedback) return;
   const sync = async (save: boolean) => {
     checkbox.disabled = true;
     try {
       const r = await fetch(
-        "/api/v1/courses/news-preference",
+        category === "news"
+          ? "/api/v1/courses/news-preference"
+          : "/api/v1/courses/live/preferences/" + category,
         save
           ? {
               method: "POST",

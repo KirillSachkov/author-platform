@@ -109,3 +109,26 @@ export async function courseAndPurchaseRights(account: string) {
     )
   ).rows;
 }
+
+export async function sessionMaterials(courses: string[], club: boolean) {
+  return (
+    await db.query<{ material_id: string }>(
+      "SELECT DISTINCT material_id FROM access_session_materials WHERE course_id=ANY($1::uuid[]) OR (course_id IS NULL AND $2)",
+      [courses, club],
+    )
+  ).rows;
+}
+export async function saveSessionMaterials(
+  query: TransactionQuery,
+  event: string,
+  course: string | null,
+  materials: string[],
+) {
+  await query("DELETE FROM access_session_materials WHERE event_id=$1", [
+    event,
+  ]);
+  await query(
+    "INSERT INTO access_session_materials(event_id,course_id,material_id) SELECT $1,$2,unnest($3::uuid[])",
+    [event, course, materials],
+  );
+}

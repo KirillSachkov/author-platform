@@ -45,6 +45,7 @@ jobs:
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
+      - run: python3 tests/live-stand.py > .evidence/stand/live.json
       - run: python3 tests/club-guides-stand.py > .evidence/stand/club-guides.json
       - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
       - run: python3 tests/student-access-stand.py > .evidence/stand/student-access.json
@@ -144,6 +145,21 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean
         if: always()
+  backup-restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Восстановить PostgreSQL и медиа на отдельном стенде
+        run: ./stand heavy -- python3 tests/backup-stand.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/recovery.json
+          if-no-files-found: error
+          include-hidden-files: true
   release:
     runs-on: ubuntu-latest
     steps:
