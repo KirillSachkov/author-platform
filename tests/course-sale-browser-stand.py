@@ -71,9 +71,12 @@ def click(name):
     browser("find", "role", "button", "click", "--name", name)
 
 def capture(name):
-    for width, height in ((390, 844), (1280, 900), (1440, 900)):
-        browser("set", "viewport", str(width), str(height))
-        browser("screenshot", str((evidence / f"{name}-{width}.png").resolve()))
+    for theme in ("light", "dark"):
+        browser("set", "media", theme)
+        for width, height in ((390, 844), (1280, 900), (1440, 900)):
+            browser("set", "viewport", str(width), str(height))
+            browser("screenshot", str((evidence / f"{name}-{theme}-{width}.png").resolve()))
+    browser("set", "media", "light")
 
 def buyer_message(subject):
     mailbox = status["mailboxUrl"] + "/api/v1/"
@@ -112,10 +115,10 @@ try:
     browser("wait", "--text", "30 дн.")
     if terms_url := os.environ.get("BUYER_OFFER_TERMS_URL"):
         assert evaluate("Array.from(document.links).find(link => link.textContent === 'Условия оферты')?.href") == terms_url
-    capture("payment-light")
+    capture("payment")
     click("Перейти к оплате")
     browser("wait", "--text", "Получить код")
-    capture("auth-light")
+    capture("auth")
     browser("fill", "#email", buyer_email)
     click("Получить код")
     browser("wait", "--text", "Введи код из письма")
@@ -159,9 +162,7 @@ try:
     browser("wait", "--text", "Чек готов")
     records = current_orders()
     assert len(records) == 1 and records[0]["payments"] == 1 and records[0]["receipt"] == "issued"
-    capture("order-light")
-    browser("set", "media", "dark")
-    capture("order-dark")
+    capture("order")
     # The bot's actual offer link and the email order link are portable to a clean browser.
     desktop("set", "viewport", "1440", "900")
     desktop("open", offer_url)
