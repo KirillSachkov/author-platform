@@ -1005,7 +1005,7 @@ class Component extends DCLogic {
       countText: this.plural(mats.length, ['материал', 'материала', 'материалов']),
       orderText: s.mOrder === 'new' ? 'Сначала новые' : 'По программе',
       flipOrder: () => this.setState({ mOrder: this.state.mOrder === 'new' ? 'prog' : 'new' }),
-      mats: mats, matsEmpty: mats.length === 0, lives: lives, livesCount: '2 эфира' 
+      mats: mats, matsEmpty: mats.length === 0, lives: lives, livesCount: '2 эфира'
     };
   }
 
