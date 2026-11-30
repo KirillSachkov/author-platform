@@ -32,6 +32,18 @@ def live(action, **fields):
 def controlled(*args):
     return json.loads(output("docker", "exec", "-e", "API_URL=http://127.0.0.1:8080", api,
                             "node", "dist/apps/telegram/controlled.js", *args))
+def next_for_student(command):
+    # The full Harness reuses the controlled queue across scenarios.
+    for _ in range(200):
+        job = controlled(command)
+        if job is None or job.get("kind") == "idle":
+            return None
+        if job.get("chat") == chat:
+            return job
+        if command == "reserve":
+            controlled("dispatch", job["id"])
+    raise AssertionError("Не удалось обработать очередь до сообщения участника")
+
 def page(route, cookie):
     with urlopen(Request(web+route, headers={"Cookie": cookie}), timeout=10) as response:
         return response.read().decode()
@@ -64,7 +76,7 @@ try:
     expect(200,path+"/"+event+"/reminder",pref,student)
     setting("announcements",False)
     edit("announce",1,notify=True)
-    assert controlled("tick")["kind"]=="idle" and number("announce")==0
+    assert next_for_student("tick") is None and number("announce")==0
     assert title in page("/",student)
     # A revision read and change through the actual delegated MCP transport.
     with TemporaryDirectory() as directory:
@@ -83,19 +95,19 @@ try:
             changed=mcp({"action":"reschedule","id":event,"version":2,"title":title,"at":moment(30),"link":meeting})
             assert changed[0]["version"]==3
             # Reserve, then move it out of the one-hour window before transport.
-            reserved=controlled("reserve");assert reserved["chat"]==chat
+            reserved=next_for_student("reserve");assert reserved["chat"]==chat
             edit("reschedule",3,title=title,at=moment(180),link=meeting)
             assert controlled("dispatch",reserved["id"])=="stale"
-            assert controlled("tick")["kind"]=="idle"
+            assert next_for_student("tick") is None
             edit("reschedule",4,title=title,at=moment(45),link=meeting)
-            assert controlled("tick")["chat"]==chat and number("reminder")==1
-            assert controlled("tick")["kind"]=="idle"
+            assert next_for_student("tick")["chat"]==chat and number("reminder")==1
+            assert next_for_student("tick") is None
             expect(200,"courses/news-preference",{"enabled":False},student)
             setting("announcements",True)
             mcp({"action":"start","id":event,"version":5,"notify":True})
-            assert controlled("tick")["chat"]==chat and number("start")==1
+            assert next_for_student("tick")["chat"]==chat and number("start")==1
             expect(409,"courses",{"action":"live","command":{"action":"start","id":event,"version":5,"notify":True}},author)
-            assert controlled("tick")["kind"]=="idle"
+            assert next_for_student("tick") is None
             mid=expect(200,"materials",{"action":"create","title":"Запись разбора"},author)[1]["id"]
             cmd("publishLessons",lessons=[{"materialId":mid,"version":1}])
             expect(403,"lessons/"+mid,session=student)
@@ -107,13 +119,13 @@ try:
     assert any(c["id"]==mid for c in expect(200,"courses/knowledge",session=student)[1]["cards"])
     # The club notification is reserved with an active right, revoked before sending.
     live("announce",id=club_event,version=1,notify=True)
-    reserved=controlled("reserve");assert reserved["chat"]==chat
+    reserved=next_for_student("reserve");assert reserved["chat"]==chat
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club_purchase)
     assert controlled("dispatch",reserved["id"])=="suppressed"
     expect(404,path+"/"+club_event,session=student)
     expect(200,path+"/"+event,session=student)
     live("start",id=club_event,version=2,notify=False)
-    assert controlled("tick")["kind"]=="idle"
+    assert next_for_student("tick") is None
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
     expect(404,path+"/"+event,session=student)
     expect(403,"lessons/"+mid,session=student)
