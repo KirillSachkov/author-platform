@@ -230,3 +230,22 @@ await test("course onboarding offers Telegram connection and support in the appl
   assert.match(restricted, /Telegram подключён/);
   assert.match(restricted, /href="https:\/\/example\.test\/help"/);
 });
+
+await test("the payment status endpoint sends only the current authenticated order status", async (t) => {
+  const id = randomUUID();
+  const path = "/api/v1/commerce/orders/" + id + "/status";
+  const web = await startWebFixture((req, res) => {
+    assert.equal(req.url, path);
+    if (!req.headers.cookie) return json(res, 401, {});
+    if (req.headers.cookie !== "session=buyer") return json(res, 404, {});
+    return json(res, 200, { state: "paid" });
+  });
+  t.after(web.close);
+  const get = (cookie?: string) =>
+    fetch(web.url + path, cookie ? { headers: { cookie } } : {});
+  assert.equal((await get()).status, 401);
+  assert.equal((await get("session=other")).status, 404);
+  const result = await get("session=buyer");
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { state: "paid" });
+});

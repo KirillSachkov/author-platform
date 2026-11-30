@@ -16,6 +16,7 @@ path="community/"+cid
 def rows(session=buyer):return [row["state"] for row in expect(200,path,session=session)[1]["rows"]]
 assert rows()==["preparing","preparing"]
 _,stranger=account()
+expect(404, "commerce/orders/" + order + "/status", session=stranger)
 assert rows(stranger)==[]
 expect(403,path+"/"+targets[1]["id"],{},stranger)
 proof,token=begin("link",buyer)
