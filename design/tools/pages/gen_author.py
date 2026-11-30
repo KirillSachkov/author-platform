@@ -4,7 +4,7 @@ from common import *
 OUT = sys.argv[2]
 import json as _j
 BH = {k[:-8]: v['h'] for k, v in _j.load(open(OUT + '/canvas.json'))['boards'].items()}
-AUTH = ('Кирилл', 'автор · режим правки')
+AUTH = ('Константин', 'автор · режим правки')
 
 def abar(changes='3 изменения', btn='Опубликовать'):
     return f'''<div class="abar" style="border-radius: 0; padding: 8px 16px">{ic("edit", 16)}<span>Режим автора</span><span class="sp"></span><span class="seg" style="padding: 3px; flex: none"><span class="segb on" style="min-height: 30px; padding: 0 10px">Правка</span><span class="segb" style="min-height: 30px; padding: 0 10px">Как ученик</span></span></div>

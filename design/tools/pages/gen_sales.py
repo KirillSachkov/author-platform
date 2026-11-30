@@ -45,7 +45,7 @@ def course_page(kind):
 <div class="sh"><h2 class="h2">Кому подойдёт</h2></div>
 <div class="g3"><div class="card"><span class="rtt">Хочешь начать подкаст</span><p class="rts" style="margin-top: 6px">Идея есть, но непонятно, с чего начать и что купить.</p></div><div class="card"><span class="rtt">Уже записываешь</span><p class="rts" style="margin-top: 6px">Звук и монтаж отнимают слишком много времени.</p></div><div class="card"><span class="rtt">Ведёшь блог или канал</span><p class="rts" style="margin-top: 6px">Нужен второй формат для той же аудитории.</p></div></div>
 <div class="sh"><h2 class="h2">Автор</h2></div>
-<div class="card" style="display: flex; gap: 14px; align-items: center"><span class="av" style="width: 56px; height: 56px; background: var(--ink); color: var(--inkfg)">К</span><span class="rt"><span class="rtt">Кирилл Сачков</span><span class="rts">[Пара строк об опыте автора и его подкастах]</span></span></div>
+<div class="card" style="display: flex; gap: 14px; align-items: center"><span class="av" style="width: 56px; height: 56px; background: var(--ink); color: var(--inkfg)">К</span><span class="rt"><span class="rtt">Константин Орлов</span><span class="rts">[Пара строк об опыте автора и его подкастах]</span></span></div>
 <div class="sh"><h2 class="h2">Вопросы</h2></div>
 <div class="faqs"><div class="faq">{"Что если у меня нет микрофона?" if first else "Можно купить курс без клуба?"}{ic("down", 18)}</div><div class="faq">{"Сколько времени нужно в неделю?" if first else "Что будет, если выйти из клуба?"}{ic("down", 18)}</div><div class="faq">Как получить доступ после оплаты?{ic("down", 18)}</div></div>
 '''

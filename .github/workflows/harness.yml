@@ -21,6 +21,13 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+      - name: Проверить редактируемый дизайн
+        working-directory: design
+        run: |
+          python3 tools/gen_desktop.py canvas/project/App.dc.html "$RUNNER_TEMP/design-desktop.html"
+          cmp "$RUNNER_TEMP/design-desktop.html" canvas/project/AppDesktop.dc.html
+          node tools/qa/smoke.cjs canvas/project/App.dc.html
+          node tools/qa/smoke.cjs canvas/project/AppDesktop.dc.html
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js

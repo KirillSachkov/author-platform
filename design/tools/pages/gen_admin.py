@@ -4,7 +4,7 @@ from common import *
 OUT = sys.argv[2]
 import json as _j
 BH = {k[:-8]: v['h'] for k, v in _j.load(open(OUT + '/canvas.json'))['boards'].items()}
-AUTH = ('Кирилл', 'кабинет автора')
+AUTH = ('Константин', 'кабинет автора')
 
 def head(title, right=''):
     return f'<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap"><h1 class="h1" style="flex: 1">{title}</h1>{right}</div>'
@@ -76,11 +76,11 @@ def settings(dev):
         return f'<div class="sh"><h2 class="h2">{title}</h2></div><div class="rows">' + ''.join(f'<div class="row"><span class="pl {c}">{ic(i_, 18)}</span><span class="rt"><span class="rtt">{t}</span><span class="rts">{s}</span></span>{r}</div>' for i_, c, t, s, r in rows) + '</div>'
     ok = '<span class="badge ok">Подключено</span>'
     return f'''<div class="pg narrow">{head("Настройки")}
-{grp("Школа", [("home", "", "Название и логотип", "sachkov.dev", '<span class="link">Изменить</span>'), ("ext", "", "Домен", "sachkov.dev · сертификат активен", ok), ("text", "", "Оферта и политика", "Обновлены 1 ноября", '<span class="link">Открыть</span>')])}
+{grp("Школа", [("home", "", "Название и логотип", "sachkov.dev", '<span class="link">Изменить</span>'), ("ext", "", "Домен", "example.org · тестовый сертификат", ok), ("text", "", "Оферта и политика", "Обновлены 1 ноября", '<span class="link">Открыть</span>')])}
 {grp("Telegram", [("tg", "tg", "Бот платформы", "Вход, уведомления, напоминания об эфирах", ok), ("chat", "tg", "Клубный чат", "214 участников · доступ по подписке", ok), ("chat", "tg", "Группа «Первый выпуск»", "38 участников · доступ по покупке", ok)])}
 {grp("Оплата", [("card", "", "Платёжный сервис", "Карты и СБП · чеки по 54-ФЗ", ok), ("money", "", "Повторное списание", "Через 3 дня, затем письмо ученику", '<span class="sw on"></span>')])}
 {grp("Письма и уведомления", [("bell", "", "Письма о новых материалах", "Раз в неделю · дайджест", '<span class="sw on"></span>'), ("bell", "", "Напоминания об эфирах", "За час, в Telegram", '<span class="sw on"></span>')])}
-{grp("Команда", [("users", "", "Кирилл", "Владелец", ""), ("users", "", "Помощник", "Может публиковать материалы и эфиры", '<span class="link">Права</span>')])}
+{grp("Команда", [("users", "", "Константин", "Владелец", ""), ("users", "", "Помощник", "Может публиковать материалы и эфиры", '<span class="link">Права</span>')])}
 </div>'''
 
 pages = [

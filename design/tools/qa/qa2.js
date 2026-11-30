@@ -2,9 +2,9 @@ window.QB={
  async states(devs){const out={},L=QA.logic();let n=0;document.head.insertAdjacentHTML('beforeend','<style id="qaoff">.app *,.app *::before,.app *::after{animation:none!important;transition:none!important}</style>');
   const go=async(v,d,th,tab,e,x,tag)=>{L.setState(Object.assign(L.fresh(v,null),{device:d,theme:th,tab:tab,stacks:e?{[tab]:e}:{}},x||{}));await QA.wait(8);n++;QA.audit([tag,v,d,th].join('/'),out,'nobot')};
   for(const d of devs)for(const th of['light','dark']){
-   for(const id of['first','club'])for(const st of['form','opening','wait','check','slow','fail','exp','dup','code','ok'])for(const v of['guest'])await go(st==='ok'?(id==='club'?'joined':'bought'):v,d,th,'home',[{s:'pay',id:id}],{pay:{id:id,st:st,period:'m',email:'very.long.student.address@example-university.com',err:st==='form'?'Проверь почту':'',code:'48'}},'pay:'+id+':'+st);
-   await go('member',d,th,'home',[{s:'pay',id:'first'}],{net:'err',pay:{id:'first',st:'check',email:'a@b.ru'}},'pay:off');
-   for(const st of['wait','check','fail','ok'])await go('learner',d,th,'home',null,{pay:{id:'club',st:st,email:'a@b.ru'}},'strip:'+st);
+   for(const id of['first','club'])for(const st of['form','opening','wait','check','slow','fail','exp','dup','code','ok'])for(const v of['guest'])await go(st==='ok'?(id==='club'?'joined':'bought'):v,d,th,'home',[{s:'pay',id:id}],{pay:{id:id,st:st,period:'m',email:'very.long.student.address@university.example',err:st==='form'?'Проверь почту':'',code:'48'}},'pay:'+id+':'+st);
+   await go('member',d,th,'home',[{s:'pay',id:'first'}],{net:'err',pay:{id:'first',st:'check',email:'a@b.example'}},'pay:off');
+   for(const st of['wait','check','fail','ok'])await go('learner',d,th,'home',null,{pay:{id:'club',st:st,email:'a@b.example'}},'strip:'+st);
    await go('member',d,th,'courses',[{s:'course',id:'first'},{s:'lesson',id:'l5'}],{sheet:true},'sheet');
    await go('member',d,th,'courses',[{s:'course',id:'first'}],{accessFor:'first'},'access');
    await go('member',d,th,'materials',null,{fsheet:true},'filters');
@@ -12,7 +12,7 @@ window.QB={
    await go('member',d,th,'materials',null,{mTopic:'Звук',mType:'video',fSaved:true},'filtered');
    await go('member',d,th,'materials',null,{net:'err'},'err');await go('member',d,th,'courses',[{s:'course',id:'first'},{s:'lesson',id:'l5'}],{net:'err'},'lesson-err');
    await go('member',d,th,'home',null,{loading:true},'skeleton');await go('member',d,th,'home',null,{toast:'Сохранено · на Главной в «Мои материалы»'},'toast');
-   await go('member',d,th,'home',[{s:'code'}],{codeErr:'Код не подошёл',code:'000000',email:'very.long.student.address@example-university.com'},'code-err');
+   await go('member',d,th,'home',[{s:'code'}],{codeErr:'Код не подошёл',code:'000000',email:'very.long.student.address@university.example'},'code-err');
    await go('guest',d,th,'home',[{s:'signin'}],{emailErr:'Проверь адрес',email:'x'},'mail-err');
    await go('new',d,th,'courses',null,{cSeg:'mine'},'no-courses');await go('new',d,th,'home',[{s:'profile'}],{},'profile-new');
    await go('learner',d,th,'home',[{s:'lives'}],{},'lives-learner');await go('member',d,th,'home',[{s:'lives'}],{rem:{lv1:true,lv2:true}},'rem');

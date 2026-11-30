@@ -2399,8 +2399,8 @@ class Component extends DCLogic {
   tgVals(t) {
     if (t.id === 'login' || t.id === 'link') return { isBot: true, letter: 's', title: 'sachkov.dev · бот', sub: 'бот', msgs: [{ who: 'sachkov.dev', text: t.id === 'login' ? 'Подтвердить вход на сайт? Если это не ты — просто нажми «Это не я».' : 'Привязать этот Telegram к кабинету student@example.com?' }],
       confirm: () => { if (t.id === 'login') this.signedIn('tg'); else { this.setState({ tg: 'linked' }); this.back(); this.toast('Telegram подключён'); } } };
-    if (t.id === 'club') return { isBot: false, letter: 'К', title: 'Клуб · чат', sub: '214 участников', msgs: [{ who: 'Кирилл Сачков', text: 'Завтра в 19:00 разбираем ваши выпуски. Ссылки присылайте сюда.' }, { who: 'Марина', text: 'Записала первый выпуск по шаблону «План записи». Пришлю вечером.' }] };
-    return { isBot: false, letter: 'П', title: 'Первый выпуск · группа курса', sub: '38 участников', msgs: [{ who: 'Кирилл Сачков', text: 'Задание к уроку 8: опубликуйте выпуск и пришлите ссылку.' }, { who: 'Аня', text: 'Готово, выпуск на площадке. Ссылка ниже.' }] };
+    if (t.id === 'club') return { isBot: false, letter: 'К', title: 'Клуб · чат', sub: '214 участников', msgs: [{ who: 'Константин Орлов', text: 'Завтра в 19:00 разбираем ваши выпуски. Ссылки присылайте сюда.' }, { who: 'Марина', text: 'Записала первый выпуск по шаблону «План записи». Пришлю вечером.' }] };
+    return { isBot: false, letter: 'П', title: 'Первый выпуск · группа курса', sub: '38 участников', msgs: [{ who: 'Константин Орлов', text: 'Задание к уроку 8: опубликуйте выпуск и пришлите ссылку.' }, { who: 'Аня', text: 'Готово, выпуск на площадке. Ссылка ниже.' }] };
   }
 
   accessVals(cid) {
