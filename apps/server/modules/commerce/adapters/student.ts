@@ -125,17 +125,17 @@ interface Message {
   kind: string;
   target: string | null;
 }
-export async function claimMessage(id?: string) {
+async function claimMessage(id: string) {
   // An interrupted process leaves an uncertain receipt. Retrying an uncertain provider send could duplicate it.
   return (
     await db.query<Message>(
-      `WITH next AS(SELECT id FROM commerce_support_messages WHERE state='pending' AND ($1::uuid IS NULL OR id=$1) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      `WITH next AS(SELECT id FROM commerce_support_messages WHERE state='pending' AND id=$1 ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE commerce_support_messages m SET state='unknown' FROM next,commerce_orders o WHERE m.id=next.id AND o.id=m.order_id RETURNING m.id,o.id AS "order",o.title,o.account_id AS account,m.kind,m.target`,
-      [id ?? null],
+      [id],
     )
   ).rows[0];
 }
-export async function finishMessage(id: string, state: string) {
+async function finishMessage(id: string, state: string) {
   await db.query(
     `WITH receipt AS (
     UPDATE commerce_support_messages SET state=$2 WHERE id=$1 RETURNING id,order_id,kind,state
@@ -146,11 +146,34 @@ export async function finishMessage(id: string, state: string) {
   );
   return { state };
 }
-export async function messageState(id: string) {
+async function messageState(id: string) {
   return (
     await db.query<{ state: string }>(
       "SELECT state FROM commerce_support_messages WHERE id=$1",
       [id],
     )
   ).rows[0];
+}
+
+export async function dispatchMessage(
+  id: string | undefined,
+  send: (job: Message) => Promise<string>,
+) {
+  const key =
+    id ??
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM commerce_support_messages WHERE state='pending' ORDER BY created_at,id LIMIT 1",
+      )
+    ).rows[0]?.id;
+  if (!key) return;
+  // Serialize retries with the live sender. Its durable claim remains uncertain after a crash.
+  return transaction(async (client) => {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,68))",
+      [key],
+    );
+    const job = await claimMessage(key);
+    return job ? finishMessage(key, await send(job)) : messageState(key);
+  });
 }

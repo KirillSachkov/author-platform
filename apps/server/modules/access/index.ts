@@ -27,13 +27,9 @@ export async function lessonAccess(
   const { grants, club, clubCourses } = await programmeRights(
     subject?.accountId,
   );
-  const receipts = subject ? await materialDeliveries(subject.accountId) : [];
-  const received = subject
-    ? await publications.receivedPublications(
-        receipts.map((r) => r.delivery).filter((id) => id !== null),
-        subject.accountId,
-      )
-    : [];
+  const { receipts, received } = subject
+    ? await personalMaterials(subject.accountId)
+    : { receipts: [], received: [] };
   const materials = new Set(
     received.filter((g) => g.active).map((g) => g.material_id),
   );
@@ -137,9 +133,77 @@ export async function programmeRights(account?: string) {
   return { grants, clubCourses, club: membership };
 }
 
-import { accountBasisRights as readBasis } from "./adapters/database.js";
-export function accountBasisRights(account: string) {
-  return readBasis(account);
+import { courseAndPurchaseRights } from "./adapters/database.js";
+import { clubId } from "../../../../packages/contracts/club-id.js";
+
+async function personalMaterials(account: string) {
+  const receipts = await materialDeliveries(account);
+  const received = await publications.receivedPublications(
+    receipts.map((r) => r.delivery).filter((id) => id !== null),
+    account,
+  );
+  return { receipts, received };
+}
+
+export async function accountAccessBases(account: string) {
+  const [courseAndPurchases, { received }, membership] = await Promise.all([
+    courseAndPurchaseRights(account),
+    personalMaterials(account),
+    clubRights(account),
+  ]);
+  const rows = [
+    ...courseAndPurchases.map((row) => ({
+      ...row,
+      title: row.source === "direct" ? "Личная выдача курса" : "Покупка",
+    })),
+    ...received.map((row) => ({
+      id: row.basis,
+      source: row.direct ? ("direct" as const) : ("publication" as const),
+      title: row.direct ? "Личная выдача материала" : row.source,
+      kind: "material",
+      target: row.material_id,
+      expires: row.expires_at?.toISOString() ?? null,
+      active: row.active,
+      revoked: false,
+    })),
+    ...membership.entries.map((entry) => ({
+      id: clubId,
+      source: "membership" as const,
+      title: "Материалы и курсы клуба",
+      kind: entry.kind,
+      target: entry.id,
+      expires: membership.expires?.toISOString() ?? null,
+      active: true,
+      revoked: false,
+    })),
+  ];
+  type Row = (typeof rows)[number];
+  const bases = new Map<
+    string,
+    {
+      id: string;
+      source: Row["source"];
+      title: string;
+      revoked: boolean;
+      rights: Pick<Row, "kind" | "target" | "expires" | "active">[];
+    }
+  >();
+  for (const {
+    id,
+    source,
+    title,
+    revoked,
+    kind,
+    target,
+    expires,
+    active,
+  } of rows) {
+    const key = source === "direct" ? kind + "/" + id : source + "/" + id;
+    const basis = bases.get(key) ?? { id, source, title, revoked, rights: [] };
+    basis.rights.push({ kind, target, expires, active });
+    bases.set(key, basis);
+  }
+  return [...bases.values()];
 }
 
 export function changeSelections(

@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { methods } from "./commerce.js";
 
+// Read may observe Telegram membership for 12 seconds. A reminder then waits up to 38 seconds for delivery.
+export function supportTimeout(action: string | undefined) {
+  if (action === "read") return 20000;
+  if (action === "remind") return 55000;
+  if (action === "recover" || action === "refund") return 30000;
+  return 5000;
+}
 export const supportPath = "/api/v1/support";
 export const supportFilter = z.enum([
   "awaiting",
@@ -43,6 +50,7 @@ const student = z.strictObject({
     z.strictObject({
       id: z.uuid(),
       title: z.string(),
+      source: z.enum(["direct", "publication", "membership"]).optional(),
       manual: z.boolean(),
       revoked: z.boolean(),
       rights: z.array(

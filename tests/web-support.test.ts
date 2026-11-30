@@ -69,6 +69,36 @@ await test("an author can search orders and read the fiscal and delivery states"
           purchases: [{ id: orderId, title: order.title }],
           bases: [
             {
+              id: orderId,
+              title: "Личная выдача материала",
+              source: "direct",
+              manual: false,
+              revoked: false,
+              rights: [
+                {
+                  kind: "material",
+                  target: orderId,
+                  expires: null,
+                  active: true,
+                },
+              ],
+            },
+            {
+              id: attemptId,
+              title: "Памятка из урока",
+              source: "publication",
+              manual: false,
+              revoked: false,
+              rights: [
+                {
+                  kind: "material",
+                  target: orderId,
+                  expires: "2026-10-01",
+                  active: false,
+                },
+              ],
+            },
+            {
               id: attemptId,
               title: "Ручной доступ",
               manual: true,
@@ -162,6 +192,9 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Выдача ожидается/);
   assert.match(page, /Попытки оплаты/);
   assert.match(page, /Ручной доступ/);
+  assert.match(page, /Личная выдача материала/);
+  assert.match(page, /Выдача через бот/);
+  assert.match(page, /Срок истёк/);
   assert.match(page, /Напомнить по почте/);
   assert.match(page, /datetime="2026-11-28T10:05:00Z"/);
   assert.match(page, new RegExp(attemptId));

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  supportTimeout,
   supportCommand,
   supportPath,
   supportResults,
@@ -21,7 +22,7 @@ export async function sendSupportCommand(
     redirect: "error",
     ...(command.action === "list" || command.action === "read"
       ? {
-          signal: AbortSignal.timeout(command.action === "read" ? 20000 : 5000),
+          signal: AbortSignal.timeout(supportTimeout(command.action)),
         }
       : {}),
   });
