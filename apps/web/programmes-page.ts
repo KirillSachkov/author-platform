@@ -1,3 +1,6 @@
+import { livePage, liveRoute, homeLive } from "./live-page.js";
+import { liveFeed } from "../../packages/contracts/live.js";
+import { guideWorkspace } from "../../packages/contracts/club-guides.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import {
   authorPage,
@@ -117,6 +120,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/club" ||
         url.pathname === api + "/club/guides" ||
         url.pathname === api + "/news-preference" ||
+        url.pathname.startsWith(api + "/live/") ||
         url.pathname.endsWith("/progress") ||
         url.pathname.endsWith("/bookmark"))
     ) {
@@ -143,6 +147,48 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   );
   if (req.method !== "GET") {
     res.writeHead(405).end();
+    return;
+  }
+  if (url.pathname === liveRoute || url.pathname.startsWith(liveRoute + "/")) {
+    if (
+      url.pathname !== liveRoute &&
+      !z.uuid().safeParse(url.pathname.slice(liveRoute.length + 1)).success
+    ) {
+      res.writeHead(404).end(page("Эфир недоступен", "", "Главная"));
+      return;
+    }
+    const r = await request("/api/v1" + url.pathname);
+    if (!r.ok) {
+      if (r.status === 401) {
+        res
+          .writeHead(303, {
+            Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
+          })
+          .end();
+        return;
+      }
+      res.writeHead(r.status).end(page("Эфир недоступен", "", "Главная"));
+      return;
+    }
+    const items = liveFeed.parse(await r.json()).items;
+    const isAuthor = (await readAuthorAccess(req.headers.cookie)) === 200;
+    const workspace = isAuthor
+      ? guideWorkspace.parse(
+          await (
+            await request(
+              api + "/club/guides",
+              JSON.stringify({ action: "list" }),
+            )
+          ).json(),
+        )
+      : null;
+    res.end(
+      page(
+        "Эфиры",
+        livePage(items, url.pathname !== liveRoute, workspace?.targets),
+        "Главная",
+      ),
+    );
     return;
   }
   if (url.pathname === newsRoute + "/new") {
@@ -378,7 +424,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.end(
     programmePage(result, result.author, {
       guides: result.full
-        ? await publishedGuides(req.headers.cookie ?? "", result.id)
+        ? (await publishedGuides(req.headers.cookie ?? "", result.id)) +
+          (await homeLive(req.headers.cookie ?? "", result.id))
         : "",
     }),
   );

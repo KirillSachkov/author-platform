@@ -812,3 +812,13 @@ progress::-webkit-progress-value {
 .guide-picker [data-choices] button {display:grid;justify-items:start;background:var(--card);border:1px solid var(--line);color:var(--ink);text-align:left}
 .guide-picker small {color:var(--muted);font-weight:400}
 @media(min-width:64rem){.guide-layout{grid-template-columns:minmax(0,1.65fr) minmax(15rem,1fr)}}
+
+.live-layout { display: grid; gap: 1rem; }
+.live-card time { color: var(--muted); }
+.live-layout form { display: grid; gap: .75rem; margin-block: 1rem; max-width: 38rem; }
+.live-layout label { display: grid; gap: .3rem; }
+.live-layout label:has([type=checkbox]) { display: flex; align-items: center; }
+.live-layout input, .live-layout select { min-width: 0; width: 100%; }
+.live-layout input[type=checkbox] { width: auto; }
+.live-layout button { justify-self: start; }
+.live-manage form + form { border-top: 1px solid currentColor; padding-top: 1rem; }

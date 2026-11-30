@@ -1,3 +1,4 @@
+import { homeLive } from "./live-page.js";
 import { clubContent } from "./club-page.js";
 import { homeAnnouncements } from "./announcements-page.js";
 import {
@@ -73,6 +74,7 @@ const scripts = new Map(
     "/club.js": "./club-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
+    "/live.js": "./live-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -356,6 +358,9 @@ async function serveHome(
             () => '<p><a href="/club">Перейти в клуб</a></p>',
           )) +
             (await homeLearning(cookie)) +
+            (await homeLive(cookie).catch(
+              () => "<p>Расписание временно недоступно.</p>",
+            )) +
             (await homeAnnouncements(cookie).catch(
               () => "<p>Объявления временно недоступны.</p>",
             )) +

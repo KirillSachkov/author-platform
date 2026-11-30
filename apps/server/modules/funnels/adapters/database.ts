@@ -1,3 +1,4 @@
+import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
@@ -39,6 +40,8 @@ type Delivery = {
 };
 type ReservedDelivery = Delivery & {
   offer_source: string | null;
+  event_id: string | null;
+  event_notice: "announce" | "start" | "reminder" | null;
   announcement_id: string | null;
   recipient_account: string | null;
 };
@@ -630,6 +633,7 @@ export async function claimFunnelDelivery(
     }
   });
   return transaction(async (db) => {
+    if (guarded) await dueReminders(db, bot);
     const job = (
       await db.query<ReservedDelivery>(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
@@ -696,21 +700,30 @@ export async function dispatchFunnelDelivery(
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
     const body =
-      active && reserved.announcement_id
-        ? await newsAtDispatch(
+      active && reserved.event_id && reserved.event_notice
+        ? await liveAtDispatch(
             db,
             bot,
             reserved.contact_id,
             reserved.recipient_account,
-            reserved.announcement_id,
-            publicationCourses,
-            reserved.body,
+            reserved.event_id,
+            reserved.event_notice,
           )
-        : reserved.body;
-    if (body === "busy") {
+        : active && reserved.announcement_id
+          ? await newsAtDispatch(
+              db,
+              bot,
+              reserved.contact_id,
+              reserved.recipient_account,
+              reserved.announcement_id,
+              publicationCourses,
+              reserved.body,
+            )
+          : reserved.body;
+    if (body === "busy" || body instanceof Date) {
       await db.query(
-        "UPDATE funnels.delivery SET state='pending', dispatch_started=false, claimed_at=NULL, due_at=clock_timestamp()+interval '1 second' WHERE id=$1",
-        [id],
+        "UPDATE funnels.delivery SET state='pending', dispatch_started=false, claimed_at=NULL, due_at=COALESCE($2::timestamptz,clock_timestamp()+interval '1 second') WHERE id=$1",
+        [id, body instanceof Date ? body : null],
       );
       return null;
     }

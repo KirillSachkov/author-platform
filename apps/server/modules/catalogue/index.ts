@@ -1,3 +1,4 @@
+import { handleLive, authorLive } from "./live.js";
 import {
   announcementsFor,
   optionalNews,
@@ -65,6 +66,8 @@ export async function handleCourses(req: Request) {
     .split("/")
     .slice(4)
     .map((part) => part.toLowerCase());
+  if (parts[0] === "live" && path.startsWith("/api/v1/courses/"))
+    return handleLive(req, parts.slice(1));
   if (path === "/api/v1/courses/news-preference") {
     const account = await resolveAccount(req.headers);
     if (!account) return error(401, "sign_in_required");
@@ -166,6 +169,8 @@ export async function handleCourses(req: Request) {
     if (!parsed.success) return error(400, "invalid_command");
     const c = parsed.data;
     switch (c.action) {
+      case "live":
+        return authorLive(auth.accountId, c.command);
       case "announce":
         if (
           "courseId" in c.audience &&

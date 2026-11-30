@@ -1,0 +1,60 @@
+export {};
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-live]",
+)) {
+  const operationId = crypto.randomUUID();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (form.inert) return;
+    form.inert = true;
+    const data = new FormData(form),
+      action = form.dataset.live,
+      id = form.dataset.id ?? operationId;
+    const command: Record<string, unknown> = { action, id };
+    let path = "/api/v1/courses";
+    let payload: unknown = { action: "live", command };
+    try {
+      if (action === "reminder") {
+        path += "/live/" + id + "/reminder";
+        payload = { enabled: data.get("enabled") === "true" };
+      } else {
+        if (action === "schedule") {
+          const scope = data.get("scope");
+          command.audience =
+            scope === "club" ? { club: true } : { courseId: scope };
+        } else command.version = Number(form.dataset.version);
+        if (action === "schedule" || action === "reschedule") {
+          command.title = data.get("title");
+          const at = data.get("at");
+          if (typeof at !== "string") throw new Error("Укажи время встречи.");
+          command.at = new Date(at + ":00+03:00").toISOString();
+          command.link = data.get("link");
+        }
+        if (action === "announce" || action === "start")
+          command.notify = data.has("notify");
+        if (action === "record")
+          command.materials = [
+            ...new Set([data.get("recording"), ...data.getAll("extra")]),
+          ];
+      }
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok)
+        throw new Error(
+          response.status === 409
+            ? "Расписание изменилось. Обнови страницу и проверь время и версию эфира."
+            : "Действие недоступно. Проверь данные и доступ.",
+        );
+      location.assign("/courses/live/" + id);
+    } catch (error) {
+      const status = document.querySelector('[role="status"]');
+      if (status)
+        status.textContent =
+          error instanceof Error ? error.message : "Не удалось сохранить.";
+      form.inert = false;
+    }
+  };
+}
