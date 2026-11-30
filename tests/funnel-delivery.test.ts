@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { funnelMessage } from "../apps/telegram/delivery.js";
 
-test("an offer button opens the exact offer and keeps the video entry tag", (t) => {
+await test("an offer button opens the exact offer and keeps the video entry tag", (t) => {
   const previous = process.env.TELEGRAM_ACCOUNT_URL;
   process.env.TELEGRAM_ACCOUNT_URL = "https://courses.example.test/account";
   t.after(() => {
@@ -19,7 +19,10 @@ test("an offer button opens the exact offer and keeps the video entry tag", (t) 
   });
   assert.equal(message.method, "sendMessage");
   if (typeof message.body !== "string") assert.fail("Expected JSON message");
-  assert.deepEqual(JSON.parse(message.body).reply_markup.inline_keyboard, [
+  const payload = JSON.parse(message.body) as {
+    reply_markup: { inline_keyboard: unknown };
+  };
+  assert.deepEqual(payload.reply_markup.inline_keyboard, [
     [
       {
         text: "Открыть предложение",

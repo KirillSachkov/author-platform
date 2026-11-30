@@ -299,7 +299,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             ? singleOffer
               ? summary(o)
               : `<article>${availableCourseLink(o, "/offers")}</article>`
-            : `<article class="panel">${summary(o)}<form data-offer="${o.id}">${choice(o, signIn)}</form></article>`,
+            : `<article class="commerce-checkout"><section class="panel">${summary(o)}</section><section class="panel"><h2>Оплата</h2><form data-offer="${o.id}">${choice(o, signIn)}</form></section></article>`,
         )
         .join("") || "Доступных предложений пока нет.") +
         (singleOffer ? checkoutNavigation(items) : ""),

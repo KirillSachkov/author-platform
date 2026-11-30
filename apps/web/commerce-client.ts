@@ -93,6 +93,9 @@ if (check) {
       checking = false;
     }
   }
-  window.setInterval(() => void checkPayment(check), 3000);
-  document.addEventListener("visibilitychange", () => void checkPayment(check));
+  const refresh = () => {
+    checkPayment(check).catch(() => undefined);
+  };
+  window.setInterval(refresh, 3000);
+  document.addEventListener("visibilitychange", refresh);
 }

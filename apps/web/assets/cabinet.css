@@ -384,7 +384,7 @@ dd {
 .commerce main {
   width: min(100%, 46rem);
 }
-.commerce .panel + .panel {
+.commerce article + article {
   margin-top: 1rem;
 }
 .commerce .panel {
@@ -401,4 +401,19 @@ dd {
 .commerce label:has(select) {
   display: grid;
   gap: 0.25rem;
+}
+
+.commerce .commerce-checkout {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.commerce .primary {
+  background: var(--accent);
+  color: light-dark(white, #201713);
+}
+@media (min-width: 48rem) {
+  .commerce .commerce-checkout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
 }
