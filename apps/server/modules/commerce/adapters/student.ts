@@ -19,7 +19,7 @@ export async function studentRecords(account: string) {
       "SELECT id,title FROM commerce_offers ORDER BY title,id",
     ),
     db.query<{ kind: string; at: string; state: string }>(
-      `SELECT m.kind,m.created_at::text AS at,m.state FROM commerce_support_messages m JOIN commerce_orders o ON o.id=m.order_id WHERE o.account_id=$1
+      `SELECT m.kind,m.created_at::text AS at,m.state FROM commerce_support_messages m LEFT JOIN commerce_orders o ON o.id=m.order_id WHERE coalesce(m.account_id,o.account_id)=$1
  UNION ALL SELECT 'manual_grant',created_at::text,'delivered' FROM commerce_manual_bases WHERE account_id=$1
  UNION ALL SELECT 'manual_revoke',revoked_at::text,'delivered' FROM commerce_manual_bases WHERE account_id=$1 AND revoked_at IS NOT NULL ORDER BY at DESC LIMIT 100`,
       [account],
@@ -101,25 +101,27 @@ export async function preferences(update?: {
   return result.rows[0] as { sales: boolean; renewals: boolean };
 }
 export async function queueReminder(
-  order: string,
+  account: string,
+  order: string | undefined,
   key: string,
   group?: string,
 ) {
   const kind = group ? "group_reminder" : "link_email";
   await db.query(
-    "INSERT INTO commerce_support_messages(id,order_id,kind,target) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING",
-    [key, order, kind, group ?? null],
+    "INSERT INTO commerce_support_messages(id,order_id,kind,target,account_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING",
+    [key, order ?? null, kind, group ?? null, account],
   );
   return (
     await db.query<{ state: string }>(
-      "SELECT state FROM commerce_support_messages WHERE id=$1 AND order_id=$2 AND kind=$3 AND target IS NOT DISTINCT FROM $4::uuid",
-      [key, order, kind, group ?? null],
+      `SELECT m.state FROM commerce_support_messages m LEFT JOIN commerce_orders o ON o.id=m.order_id
+       WHERE m.id=$1 AND m.kind=$2 AND m.target IS NOT DISTINCT FROM $3::uuid AND coalesce(m.account_id,o.account_id)=$4`,
+      [key, kind, group ?? null, account],
     )
   ).rows[0];
 }
 interface Message {
   id: string;
-  order: string;
+  order: string | null;
   account: string;
   title: string;
   kind: string;
@@ -129,8 +131,8 @@ async function claimMessage(id: string) {
   // An interrupted process leaves an uncertain receipt. Retrying an uncertain provider send could duplicate it.
   return (
     await db.query<Message>(
-      `WITH next AS(SELECT id FROM commerce_support_messages WHERE state='pending' AND id=$1 ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
- UPDATE commerce_support_messages m SET state='unknown' FROM next,commerce_orders o WHERE m.id=next.id AND o.id=m.order_id RETURNING m.id,o.id AS "order",o.title,o.account_id AS account,m.kind,m.target`,
+      `WITH next AS(SELECT m.id,m.order_id,coalesce(m.account_id,o.account_id) AS account,coalesce(o.title,'Карточка ученика') AS title FROM commerce_support_messages m LEFT JOIN commerce_orders o ON o.id=m.order_id WHERE m.state='pending' AND m.id=$1 FOR UPDATE OF m SKIP LOCKED)
+ UPDATE commerce_support_messages m SET state='unknown' FROM next WHERE m.id=next.id RETURNING m.id,next.order_id AS "order",next.title,next.account,m.kind,m.target`,
       [id],
     )
   ).rows[0];
@@ -138,9 +140,9 @@ async function claimMessage(id: string) {
 async function finishMessage(id: string, state: string) {
   await db.query(
     `WITH receipt AS (
-    UPDATE commerce_support_messages SET state=$2 WHERE id=$1 RETURNING id,order_id,kind,state
-  ) INSERT INTO commerce_support_messages(order_id,kind,target)
-    SELECT order_id,'delivery_failure',id FROM receipt WHERE kind IN ('link_email','group_reminder') AND state IN ('rejected','unknown')
+    UPDATE commerce_support_messages SET state=$2 WHERE id=$1 RETURNING id,order_id,account_id,kind,state
+  ) INSERT INTO commerce_support_messages(order_id,account_id,kind,target)
+    SELECT order_id,account_id,'delivery_failure',id FROM receipt WHERE kind IN ('link_email','group_reminder') AND state IN ('rejected','unknown')
     ON CONFLICT DO NOTHING`,
     [id, state],
   );

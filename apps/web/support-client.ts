@@ -1,9 +1,10 @@
 import type {
   SupportCommand,
   SupportList,
+  StudentDirectory,
 } from "../../packages/contracts/support.js";
 
-type ListCommand = Extract<SupportCommand, { action: "list" }>;
+type ListCommand = Extract<SupportCommand, { action: "list" | "students" }>;
 
 function byId<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -95,7 +96,23 @@ function orderCard(order: SupportList["orders"][number]) {
   return article;
 }
 
+function studentLink(student: StudentDirectory["students"][number]) {
+  const article = document.createElement("article");
+  article.className = "panel";
+  const link = document.createElement("a");
+  link.className = "order-link";
+  link.href =
+    "/author/support/students/" + encodeURIComponent(student.accountId);
+  link.textContent = student.email ?? "Telegram " + student.telegram;
+  article.append(link);
+  const identity = document.createElement("p");
+  identity.textContent = student.accountId;
+  article.append(identity);
+  return article;
+}
 function startSearch(form: HTMLFormElement) {
+  const action = form.dataset.list === "students" ? "students" : "list";
+  const noun = action === "students" ? "учеников" : "заказов";
   const results = byId("support-orders");
   const feedback = byId("search-status");
   const nextButton = byId<HTMLButtonElement>("next-orders");
@@ -103,7 +120,7 @@ function startSearch(form: HTMLFormElement) {
   const searchButton = form.querySelector<HTMLButtonElement>(
     "button[type=submit]",
   );
-  let current: ListCommand = { action: "list" };
+  let current: ListCommand = { action };
   let history: ListCommand[] = [];
   let nextCursor: string | null = null;
 
@@ -111,7 +128,7 @@ function startSearch(form: HTMLFormElement) {
     if (searchButton?.disabled) return;
     if (searchButton) searchButton.disabled = true;
     previousButton.disabled = nextButton.disabled = true;
-    showStatus(feedback, "Загружаем заказы…");
+    showStatus(feedback, `Загружаем список ${noun}…`);
     try {
       const reply = await post("/api/v1/support", command);
       if (!reply.ok) {
@@ -121,28 +138,32 @@ function startSearch(form: HTMLFormElement) {
         }
         showStatus(
           feedback,
-          accessMessage(reply.status) || "Не удалось загрузить заказы.",
+          accessMessage(reply.status) || `Не удалось загрузить список ${noun}.`,
           true,
         );
         return;
       }
-      const result = (await reply.json()) as SupportList;
+      const result = (await reply.json()) as SupportList | StudentDirectory;
       current = command;
       history = previous;
       nextCursor = result.nextCursor;
-      results.replaceChildren(...result.orders.map(orderCard));
+      const cards =
+        "students" in result
+          ? result.students.map(studentLink)
+          : result.orders.map(orderCard);
+      results.replaceChildren(...cards);
       previousButton.hidden = history.length === 0;
       nextButton.hidden = nextCursor === null;
       showStatus(
         feedback,
-        result.orders.length
-          ? `Заказов на странице: ${result.orders.length}`
-          : "Заказы не найдены.",
+        cards.length
+          ? `На странице ${noun}: ${cards.length}`
+          : "Поиск не дал результатов.",
       );
     } catch {
       showStatus(
         feedback,
-        "Не удалось загрузить заказы. Попробуй ещё раз.",
+        `Не удалось загрузить список ${noun}. Попробуй ещё раз.`,
         true,
       );
     } finally {
@@ -153,7 +174,7 @@ function startSearch(form: HTMLFormElement) {
 
   function requestPage(command: ListCommand, previous: ListCommand[]) {
     load(command, previous).catch(() =>
-      showStatus(feedback, "Не удалось загрузить заказы.", true),
+      showStatus(feedback, `Не удалось загрузить список ${noun}.`, true),
     );
   }
 
@@ -161,10 +182,13 @@ function startSearch(form: HTMLFormElement) {
     event.preventDefault();
     const fields = new FormData(form);
     const query = readField(fields, "query").trim();
-    const status = readField(fields, "status") as ListCommand["status"];
+    const status = readField(fields, "status") as Extract<
+      ListCommand,
+      { action: "list" }
+    >["status"];
     requestPage(
       {
-        action: "list",
+        action,
         ...(query ? { query } : {}),
         ...(status ? { status } : {}),
       },
@@ -347,7 +371,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
       const action = form.dataset.studentAction;
       const reply = await post("/api/v1/support", {
         action,
-        id: form.dataset.order,
+        accountId: form.dataset.account,
         ...args,
         ...(action === "revoke" ? {} : { idempotencyKey }),
       });

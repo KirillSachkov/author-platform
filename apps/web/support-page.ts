@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
+  studentAccountId,
+  student,
   supportDetail,
   type SupportDetail,
 } from "../../packages/contracts/support.js";
@@ -77,27 +79,34 @@ function send(
     .end(layout(title, content, script));
 }
 
-const search = `<section class="panel" aria-label="Поиск заказов">
-<form class="search" id="support-search" method="post">
-<label>Поиск<input name="query" type="search" placeholder="Почта, номер заказа, платежа или чека" autocomplete="off" maxlength="256"></label>
-<label>Статус заказа<select name="status">
+function search(students: boolean) {
+  const noun = students ? "учеников" : "заказов";
+  return `<section class="panel" aria-label="Поиск ${noun}">
+<form class="search" id="support-search" data-list="${students ? "students" : "list"}" method="post">
+<label>Поиск<input name="query" type="search" placeholder="${students ? "Подтверждённая почта, ID Telegram или кабинета" : "Почта, номер заказа, платежа или чека"}" autocomplete="off" maxlength="256"></label>
+${
+  students
+    ? ""
+    : `<label>Статус заказа<select name="status">
   <option value="">Все заказы</option>
   <option value="awaiting">Ожидают оплаты</option>
   <option value="paid">Оплачены</option>
   <option value="issued">Выданы</option>
   <option value="refunded">С возвратом</option>
   <option value="receipt_missing">Чек ожидается или недоступен</option>
-</select></label>
+</select></label>`
+}
 <button type="submit">Найти</button>
 </form>
 </section>
 <p id="search-status" role="status"></p>
-<section id="support-orders" aria-label="Заказы"></section>
-<nav aria-label="Страницы заказов">
+<section id="support-orders" aria-label="${students ? "Ученики" : "Заказы"}"></section>
+<nav aria-label="Страницы ${noun}">
 <button id="previous-orders" class="secondary" type="button" hidden>Предыдущая страница</button>
 <button id="next-orders" class="secondary" type="button" hidden>Следующая страница</button>
 </nav>
-<noscript><p>Для поиска заказов включи JavaScript в браузере.</p></noscript>`;
+<noscript><p>Для поиска ${noun} включи JavaScript в браузере.</p></noscript>`;
+}
 
 const authorNav =
   '<nav aria-label="Навигация"><a href="/author">Раздел автора</a></nav>';
@@ -269,18 +278,53 @@ function detailPage(detail: SupportDetail) {
     <dt>Сумма заказа</dt><dd>${money(order.amount)}</dd>
     <dt>Оплата</dt><dd>${order.paid ? "Оплата подтверждена" : "Ожидается оплата"}</dd>
     <dt>Выдача по заказу</dt><dd>${order.refunded ? "Доступ по покупке отозван" : order.issued ? "Доступ выдан" : "Выдача ожидается"}</dd>
-  </dl></section>${studentPanel(detail)}${attemptsView}${paymentsView}${receiptsView}${recovery}`;
+  </dl></section>${studentPanel(detail.student, detail.order.accountId)}${attemptsView}${paymentsView}${receiptsView}${recovery}`;
 }
 
 export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
+  const directory = supportRoute + "/students";
+  const listing = req.url === directory;
+  const accountRoute = req.url?.startsWith(directory + "/");
   const rawId = req.url?.slice(supportRoute.length + 1);
   const id = z.uuid().safeParse(rawId);
-  if (rawId !== undefined && req.url !== supportRoute && !id.success) {
+  let account: string | undefined;
+  if (accountRoute) {
+    try {
+      const path = (req.url ?? "").slice(directory.length + 1);
+      if (!path.includes("/"))
+        account = studentAccountId.safeParse(decodeURIComponent(path)).data;
+    } catch {
+      account = undefined;
+    }
+  }
+  if (req.url !== supportRoute && !listing && !id.success && !account) {
     send(res, 404, "Заказ не найден", `${authorNav}<p>Заказ не найден.</p>`);
     return;
   }
   let access: number;
-  if (id.success) {
+  if (account) {
+    try {
+      const response = await sendSupportCommand(req, {
+        action: "student",
+        accountId: account,
+      });
+      if (response.ok) {
+        const card = student.parse(await response.json());
+        const identity = card.email ?? "Telegram " + card.telegram;
+        send(
+          res,
+          200,
+          escapeHtml(identity),
+          `<nav><a href="${directory}">К ученикам</a><a href="${supportRoute}">Заказы</a></nav><h1>${escapeHtml(identity)}</h1>${studentPanel(card, account)}`,
+          supportScript,
+        );
+        return;
+      }
+      access = response.status;
+    } catch {
+      access = 503;
+    }
+  } else if (id.success) {
     try {
       const detail = await sendSupportCommand(req, {
         action: "read",
@@ -304,7 +348,7 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
   } else {
     access = await readAuthorAccess(req.headers.cookie);
   }
-  const title = "Поддержка покупателей";
+  const title = listing || account ? "Ученики" : "Поддержка покупателей";
   const heading = `${authorNav}<h1>${escapeHtml(title)}</h1>`;
   switch (access) {
     case 200:
@@ -313,9 +357,11 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
         200,
         title,
         heading +
-          '<nav aria-label="Разделы поддержки"><a href="#notice-settings">Настройки уведомлений</a></nav>' +
-          search +
-          noticeSettings,
+          (listing
+            ? `<nav><a href="${supportRoute}">Заказы</a></nav>`
+            : `<nav aria-label="Разделы поддержки"><a href="${directory}">Ученики</a><a href="#notice-settings">Настройки уведомлений</a></nav>`) +
+          search(listing) +
+          (listing ? "" : noticeSettings),
         supportScript,
       );
       return;
@@ -331,7 +377,13 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
       send(res, 403, title, heading + "<p>Эта страница доступна автору.</p>");
       return;
     case 404:
-      send(res, 404, title, heading + "<p>Заказ не найден.</p>");
+      send(
+        res,
+        404,
+        title,
+        heading +
+          (account ? "<p>Ученик не найден.</p>" : "<p>Заказ не найден.</p>"),
+      );
       return;
     default:
       send(
