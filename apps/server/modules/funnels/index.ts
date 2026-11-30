@@ -163,3 +163,16 @@ import { renewableSources as readRenewableSources } from "./adapters/database.js
 export function renewableSources(tags: string[]) {
   return readRenewableSources(tags);
 }
+
+import * as news from "./adapters/announcements.js";
+export function publishAnnouncement(
+  ...args: Parameters<typeof news.saveAnnouncement>
+) {
+  return news.saveAnnouncement(...args);
+}
+export function announcementsFor(...args: Parameters<typeof news.newsFeed>) {
+  return news.newsFeed(...args);
+}
+export function optionalNews(...args: Parameters<typeof news.newsPreference>) {
+  return news.newsPreference(...args);
+}

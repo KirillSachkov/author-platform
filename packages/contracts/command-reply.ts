@@ -41,6 +41,7 @@ const materialResults = {
   move: edited,
 };
 const programmeResults = {
+  announce: z.strictObject({ id: z.uuid() }),
   create: course,
   save: course,
   publishProgramme: course,

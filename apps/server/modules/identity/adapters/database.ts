@@ -167,3 +167,12 @@ export async function reconcilePreviousTelegram(
     }
   });
 }
+
+export async function telegramRecipients(query: TransactionQuery, bot: string) {
+  return (
+    await query<{ account_id: string; telegram_id: string }>(
+      "SELECT account_id, telegram_id FROM identity.telegram_link WHERE bot=$1 ORDER BY account_id",
+      [bot],
+    )
+  ).rows;
+}

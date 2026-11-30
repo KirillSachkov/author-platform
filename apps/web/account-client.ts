@@ -454,6 +454,7 @@ async function loadPage(focus = true) {
       account.role === "author" ? "Автор" : "Покупатель";
     element("author-link").hidden = authorPage || account.role !== "author";
     show("account", focus);
+    if (!authorPage) loadNewsPreference().catch(showConnectionError);
     if (!authorPage) loadTelegramLink().catch(showConnectionError);
   } catch {
     show("unavailable", focus);
@@ -820,3 +821,40 @@ window.addEventListener("pageshow", (event) => {
   }
 });
 await loadPage(false);
+
+async function loadNewsPreference() {
+  const checkbox = document.querySelector<HTMLInputElement>("#news-preference");
+  const feedback = document.getElementById("news-feedback");
+  if (!checkbox || !feedback) return;
+  const sync = async (save: boolean) => {
+    checkbox.disabled = true;
+    try {
+      const r = await fetch(
+        "/api/v1/courses/news-preference",
+        save
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: checkbox.checked }),
+            }
+          : {},
+      );
+      if (!r.ok) throw new Error();
+      const result: unknown = await r.json();
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("enabled" in result) ||
+        typeof result.enabled !== "boolean"
+      )
+        throw new Error();
+      checkbox.checked = result.enabled;
+      feedback.textContent = save ? "Настройка сохранена." : "";
+      checkbox.disabled = false;
+    } catch {
+      feedback.textContent = "Не удалось проверить настройку. Обнови страницу.";
+    }
+  };
+  checkbox.onchange = () => sync(true).catch(showConnectionError);
+  await sync(false);
+}

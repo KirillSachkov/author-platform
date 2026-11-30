@@ -80,6 +80,17 @@ async function send(command: ProgrammeCommand) {
       );
       return;
     }
+    if (command.action === "announce" && typeof result.id === "string") {
+      if (command.publish)
+        location.assign("/courses/announcements/" + result.id);
+      else {
+        if (status) status.textContent = "Сообщение поставлено в очередь.";
+        document
+          .querySelector<HTMLFormElement>("#announcement")
+          ?.setAttribute("inert", "");
+      }
+      return;
+    }
     if (command.action === "create" && typeof result.id === "string")
       location.assign("/courses/" + encodeURIComponent(result.id));
     else location.reload();
@@ -307,3 +318,36 @@ document
       publish: event.submitter?.hasAttribute("data-publish") ?? false,
     });
   });
+
+const announcementForm =
+  document.querySelector<HTMLFormElement>("#announcement");
+let operationId = crypto.randomUUID();
+announcementForm?.addEventListener("input", () => {
+  operationId = crypto.randomUUID();
+});
+announcementForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const data = new FormData(announcementForm);
+  const field = (name: string) => {
+    const value = data.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const audience = field("audience");
+  const link = field("link").trim();
+  const publish = data.has("publish"),
+    notify = data.has("notify");
+  if (!publish && !notify) {
+    if (status) status.textContent = "Выбери публикацию или доставку.";
+    return;
+  }
+  submit({
+    action: "announce",
+    operationId,
+    audience: audience === "club" ? { club: true } : { courseId: audience },
+    title: field("title"),
+    text: field("text"),
+    publish,
+    notify,
+    ...(link ? { link } : {}),
+  });
+});

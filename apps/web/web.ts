@@ -1,3 +1,4 @@
+import { homeAnnouncements } from "./announcements-page.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -331,7 +332,11 @@ async function serveHome(
           account.role === "author" && verificationEnabled
             ? verificationLink
             : "",
-          (await homeLearning(cookie)) + recent,
+          (await homeLearning(cookie)) +
+            (await homeAnnouncements(cookie).catch(
+              () => "<p>Объявления временно недоступны.</p>",
+            )) +
+            recent,
         ),
       );
       return;

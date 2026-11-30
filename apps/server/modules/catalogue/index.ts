@@ -1,3 +1,8 @@
+import {
+  announcementsFor,
+  optionalNews,
+  publishAnnouncement,
+} from "../funnels/index.js";
 import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
@@ -57,6 +62,38 @@ export async function handleCourses(req: Request) {
     .split("/")
     .slice(4)
     .map((part) => part.toLowerCase());
+  if (path === "/api/v1/courses/news-preference") {
+    const account = await resolveAccount(req.headers);
+    if (!account) return error(401, "sign_in_required");
+    if (req.method === "GET")
+      return Response.json({ enabled: await optionalNews(account.accountId) });
+    if (req.method !== "POST") return error(405, "method");
+    const input = z
+      .strictObject({ enabled: z.boolean() })
+      .safeParse(await readJson(req, 4096));
+    if (!input.success) return error(400, "invalid_command");
+    return Response.json({
+      enabled: await optionalNews(account.accountId, input.data.enabled),
+    });
+  }
+  if (
+    req.method === "GET" &&
+    parts[0] === "announcements" &&
+    path.startsWith("/api/v1/courses/") &&
+    parts.length <= 2
+  ) {
+    const id = parts[1] ?? null;
+    if (id !== null && !z.uuid().safeParse(id).success)
+      return error(404, "not_found");
+    const items = await announcementsFor(
+      await resolveAccount(req.headers),
+      id,
+      new URL(req.url).searchParams.get("q")?.trim() ?? "",
+    );
+    return id && !items.length
+      ? error(404, "not_found")
+      : Response.json({ items });
+  }
   if (req.method === "GET" && path === "/api/v1/courses/continuation") {
     const account = await resolveAccount(req.headers);
     return account
@@ -126,6 +163,15 @@ export async function handleCourses(req: Request) {
     if (!parsed.success) return error(400, "invalid_command");
     const c = parsed.data;
     switch (c.action) {
+      case "announce":
+        if (
+          "courseId" in c.audience &&
+          !(await getCourse(c.audience.courseId))?.published
+        )
+          return error(404, "not_found");
+        return (await publishAnnouncement(c))
+          ? Response.json({ id: c.operationId })
+          : error(409, "programme_conflict");
       case "list":
         return Response.json({ courses: await courses(true) });
       case "addLesson": {

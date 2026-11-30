@@ -1,3 +1,4 @@
+import { canDeliverNews } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -36,7 +37,11 @@ type Delivery = {
   kind: "material" | "step" | "service" | "broadcast";
   body: Omit<FunnelDelivery, "id" | "chat">;
 };
-type ReservedDelivery = Delivery & { offer_source: string | null };
+type ReservedDelivery = Delivery & {
+  offer_source: string | null;
+  announcement_id: string | null;
+  recipient_account: string | null;
+};
 type Purchased = (
   query: TransactionQuery,
   telegramId: string,
@@ -689,7 +694,18 @@ export async function dispatchFunnelDelivery(
         : reserved.participation_id &&
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (!active) {
+    if (
+      !active ||
+      (reserved.announcement_id &&
+        (!reserved.recipient_account ||
+          !(await canDeliverNews(
+            db,
+            bot,
+            reserved.contact_id,
+            reserved.recipient_account,
+            reserved.announcement_id,
+          ))))
+    ) {
       await db.query(
         "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",
         [id],

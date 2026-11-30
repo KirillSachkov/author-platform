@@ -65,8 +65,9 @@ export function accountPage(authorPage: boolean, entry = false) {
             <dt>Telegram подключён</dt><dd id="account-telegram-id"></dd>
           </div>
         </dl>
-        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
+        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/courses/announcements/new">Создать объявление</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
         ${authorPage ? "" : '<nav aria-label="Моё обучение"><a href="/courses/library#courses">Мои курсы</a> · <a href="/courses/library#materials">Мои материалы</a> · <a href="/orders">Покупки</a> · <a href="/club">Клуб</a></nav>'}
+        ${authorPage ? "" : '<fieldset><legend>Уведомления в Telegram</legend><label><input id="news-preference" type="checkbox" disabled aria-describedby="news-help">Новости и новые материалы</label><p id="news-help">Бот присылает объявления автора и обновления содержания твоих курсов и клуба. Объявления на главной, коды входа и сообщения о покупках доступны при любом выборе.</p><p id="news-feedback" role="status"></p></fieldset>'}
         <label class="appearance" for="cabinet-theme">Оформление<select id="cabinet-theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
         <p><a href="/courses">Программы курсов</a></p>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>

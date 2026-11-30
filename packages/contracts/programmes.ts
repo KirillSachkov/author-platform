@@ -1,3 +1,5 @@
+import { announcementCommand } from "./announcements.js";
+
 import { z } from "zod";
 
 const id = z.uuid().toLowerCase();
@@ -36,6 +38,7 @@ export const edition = z.strictObject({
     .optional(),
 });
 export const programmeCommand = z.discriminatedUnion("action", [
+  announcementCommand,
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("syncVideoPrivacy"), materialId: id }),
   z.strictObject({
