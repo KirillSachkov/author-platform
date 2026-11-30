@@ -9,12 +9,80 @@ export const supportFilter = z.enum([
   "refunded",
   "receipt_missing",
 ]);
+const reference = z.strictObject({ id: z.uuid(), title: z.string() });
+const noticePreferences = z.strictObject({
+  sales: z.boolean(),
+  renewals: z.boolean(),
+});
+const outcome = z.enum([
+  "pending",
+  "delivered",
+  "rejected",
+  "unknown",
+  "skipped",
+]);
+const student = z.strictObject({
+  telegram: z
+    .string()
+    .regex(/^[1-9]\d{0,19}$/)
+    .nullable(),
+  email: z.email().nullable(),
+  groups: z.array(
+    z.strictObject({ id: z.uuid(), title: z.string(), state: z.string() }),
+  ),
+  history: z.array(
+    z.strictObject({
+      kind: z.string(),
+      at: z.string(),
+      state: z.string().optional(),
+    }),
+  ),
+  purchases: z.array(reference),
+  offers: z.array(reference),
+  bases: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      title: z.string(),
+      manual: z.boolean(),
+      revoked: z.boolean(),
+      rights: z.array(
+        z.strictObject({
+          kind: z.string(),
+          target: z.uuid(),
+          expires: z.string().nullable(),
+          active: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
 export const supportCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("list"),
     query: z.string().trim().max(256).optional(),
     status: supportFilter.optional(),
     cursor: z.uuid().optional(),
+  }),
+  z.strictObject({
+    action: z.literal("preferences"),
+    update: noticePreferences.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("grant"),
+    id: z.uuid(),
+    offer: z.uuid(),
+    idempotencyKey: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("revoke"),
+    id: z.uuid(),
+    basis: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("remind"),
+    id: z.uuid(),
+    idempotencyKey: z.uuid(),
+    group: z.uuid().optional(),
   }),
   z.strictObject({ action: z.literal("read"), id: z.uuid() }),
   z.strictObject({
@@ -46,6 +114,7 @@ export const supportList = z.strictObject({
   nextCursor: z.uuid().nullable(),
 });
 export const supportDetail = z.strictObject({
+  student: student.optional(),
   order: summary.extend({ accountId: z.string() }),
   attempts: z.array(
     z.strictObject({
@@ -81,6 +150,10 @@ export const supportDetail = z.strictObject({
 export type SupportList = z.infer<typeof supportList>;
 export type SupportDetail = z.infer<typeof supportDetail>;
 export const supportResults = {
+  preferences: noticePreferences,
+  grant: z.strictObject({ basis: z.uuid() }),
+  revoke: z.strictObject({ basis: z.uuid() }),
+  remind: z.strictObject({ state: outcome }),
   list: supportList,
   read: supportDetail,
   refund: z.strictObject({

@@ -331,3 +331,73 @@ if (confirmation) {
     feedback,
   );
 }
+
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-student-action]",
+)) {
+  const feedback = form.querySelector<HTMLElement>("[role=status]")!;
+  const keys = new Map<string, string>();
+  bindForm(
+    form,
+    async (fields) => {
+      const args = Object.fromEntries(fields.entries());
+      const fingerprint = JSON.stringify(args);
+      const idempotencyKey = keys.get(fingerprint) ?? crypto.randomUUID();
+      keys.set(fingerprint, idempotencyKey);
+      const action = form.dataset.studentAction;
+      const reply = await post("/api/v1/support", {
+        action,
+        id: form.dataset.order,
+        ...args,
+        ...(action === "revoke" ? {} : { idempotencyKey }),
+      });
+      if (!reply.ok) {
+        showStatus(
+          feedback,
+          accessMessage(reply.status) || "Не удалось выполнить действие.",
+          true,
+        );
+        return;
+      }
+      location.reload();
+    },
+    feedback,
+  );
+}
+const notices = document.querySelector<HTMLFormElement>("#owner-notices");
+if (notices) {
+  const form = notices;
+  const sales = form.elements.namedItem("sales") as HTMLInputElement;
+  const renewals = form.elements.namedItem("renewals") as HTMLInputElement;
+  const feedback = form.querySelector<HTMLElement>("[role=status]")!;
+  const button = form.querySelector<HTMLButtonElement>("button")!;
+  post("/api/v1/support", { action: "preferences" })
+    .then(async (response) => {
+      if (!response.ok) throw Error();
+      const settings = (await response.json()) as {
+        sales: boolean;
+        renewals: boolean;
+      };
+      sales.checked = settings.sales;
+      renewals.checked = settings.renewals;
+      sales.disabled = renewals.disabled = button.disabled = false;
+    })
+    .catch(() => showStatus(feedback, "Не удалось загрузить настройки.", true));
+  bindForm(
+    form,
+    async () => {
+      const response = await post("/api/v1/support", {
+        action: "preferences",
+        update: { sales: sales.checked, renewals: renewals.checked },
+      });
+      showStatus(
+        feedback,
+        response.ok
+          ? "Настройки сохранены."
+          : "Не удалось сохранить настройки.",
+        !response.ok,
+      );
+    },
+    feedback,
+  );
+}

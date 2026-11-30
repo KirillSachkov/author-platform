@@ -1,0 +1,177 @@
+"""Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
+from concurrent.futures import ThreadPoolExecutor
+from http.cookies import SimpleCookie
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+from uuid import uuid4
+import json
+import os
+
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from support_bank_fixture import attempt, notify, setup
+
+assert os.getenv("TEST_LIGHT_STAND") == "1"
+setup()
+api = status["project"] + "-api-1"
+owner_email, owner = account()
+buyer_email, buyer = account()
+role = ["docker", "exec", "-i", api, "node", "dist/apps/server/author.js"]
+group = str(uuid4())
+folder = Path(".evidence") / ("stand-" + revision) / "student-support"
+folder.mkdir(parents=True, exist_ok=True)
+session = output("agent-browser","session","id","--scope","worktree","--prefix","support68")
+def browser(*args):
+    return output("agent-browser","--namespace","kirill-agents","--session",session,*args)
+def support(action,**fields):
+    return expect(200,"support",dict(action=action,**fields),owner)[1]
+def offer(title,parts):
+    return expect(200,"commerce/offers",dict(title=title,amount=12345,parts=parts),owner)[1]["id"]
+def purchase(product):
+    order=str(uuid4())
+    expect(200,"commerce/orders",dict(id=order,offer=product),buyer)
+    payment=attempt(buyer,order,12345,"test")
+    assert notify(payment)==notify(payment)==(200,"OK")
+    return order
+def run_node(script, *args, env=()):
+    return output("docker","exec","-i",*env,api,"node","--input-type=module","-",*args,data=script)
+def link(email,person):
+    # Synthetic pre-existing confirmed link. Telegram authentication is covered by identity-stand.py.
+    sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
+        SELECT id,:'person','controlled' FROM identity."user" WHERE email=:'email';""",email=email,person=person)
+def capture(page,selector):
+    for width,height in [(390,844),(1280,900)]:
+        browser("set","viewport",str(width),str(height))
+        assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
+        browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
+        browser("screenshot",str((folder/f"{page}-{width}.png").resolve()))
+
+output(*role,"grant",data=owner_email)
+try:
+    support("preferences",update={"sales":True,"renewals":True})
+    course=expect(200,"courses",dict(action="create",title="Практика рисунка"),owner)[1]["id"]
+    product=offer("Практика рисунка",[dict(id=course,kind="course",title="Практика рисунка",days=None),
+                                    dict(id=group,kind="community",title="Группа рисунка",days=30)])
+    owner_tg=str(uuid4().int%1000000000+1)
+    buyer_tg=str(int(owner_tg)+1)
+    link(owner_email,owner_tg)
+    order=purchase(product)
+    read={"action":"read","id":order}
+    grant={"action":"grant","id":order,"offer":product,"idempotencyKey":str(uuid4())}
+    for cmd in [read,grant,{"action":"preferences"},{"action":"remind","id":order,"idempotencyKey":str(uuid4())}]:
+        expect(401,"support",cmd)
+        expect(403,"support",cmd,buyer)
+    # This light stand has no worker. Dispatch the real worker job with controlled Telegram HTTP responses.
+    telegram_script="""
+    const messages=[];
+    const original=globalThis.fetch;
+    globalThis.fetch=async (url,options)=>{
+      if(String(url)==='http://telegram:8081/funnel-delivery'){
+        messages.push(JSON.parse(options.body).delivery);
+        return new Response(JSON.stringify('delivered'),{headers:{'X-Telegram-Dispatch':'started'}});
+      }
+      return original(url,options);
+    };
+    const {processPurchases}=await import('./dist/apps/server/modules/commerce/index.js');
+    await processPurchases();
+    console.log(JSON.stringify(messages));"""
+    msg,=json.loads(run_node(telegram_script))
+    assert msg["chat"]==owner_tg and "Покупка курса" in msg["text"] and web+"/author/support/"+order in msg["text"]
+    assert json.loads(run_node(telegram_script))==[]
+    with ThreadPoolExecutor(2) as pool:
+        a,b=pool.map(lambda _:support(**grant),range(2))
+    assert a==b
+    revoke=dict(action="revoke",id=order,basis=a["basis"])
+    assert support(**revoke)==support(**revoke)==a
+    page=support(**read)
+    assert page["order"]["paid"] and len(page["payments"])==1
+    assert {b["manual"]: [r["active"] for r in b["rights"]] for b in page["student"]["bases"]}=={True:[False,False],False:[True,True]}
+    key=str(uuid4())
+    assert support("remind",id=order,idempotencyKey=key)==support("remind",id=order,idempotencyKey=key)=={"state":"delivered"}
+    mailbox=status["mailboxUrl"]+"/api/v1/"
+    mails=json.load(urlopen(mailbox+"messages"))["messages"]
+    matching=[m for m in mails if m["Subject"]=="Подключи Telegram в кабинете" and any(p["Address"]==buyer_email for p in m["To"])]
+    assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
+    for name,value in SimpleCookie(owner).items():
+        browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    browser("open",web+"/author/support/"+order)
+    browser("wait","--text","Напомнить по почте")
+    capture("AdminStudents","#student")
+    capture("AdminSales","#finance")
+    browser("click",'[data-student-action="grant"] button')
+    browser("wait",'[data-student-action="revoke"]')
+    active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
+    assert len(active_manual)==1
+    browser("check",'[data-student-action="revoke"] input[type=checkbox]')
+    browser("click",'[data-student-action="revoke"] button')
+    browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
+    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    browser("open",web+"/author/support")
+    browser("wait","--text","Личные сообщения о продажах")
+    capture("AdminOverview","#support-orders")
+    capture("AdminSettings","#notice-settings")
+    browser("uncheck",'#owner-notices [name=renewals]')
+    browser("click",'#owner-notices button')
+    browser("wait","--text","Настройки сохранены.")
+    assert support("preferences")=={"sales":True,"renewals":False}
+    support("preferences",update={"sales":True,"renewals":True})
+    with TemporaryDirectory() as directory:
+        import subprocess
+        env={**os.environ,"XDG_CONFIG_HOME":directory}
+        fingerprint=subprocess.check_output(["./author-mcp","setup",status["project"]],env=env,text=True).strip()
+        expect(200,"delegation/connect",{"fingerprint":fingerprint},owner)
+        replies=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
+          input="".join(json.dumps(c)+"\n" for c in [read,grant,revoke]),timeout=60)
+        card,replayed,revoked=[json.loads(line)["structuredContent"] for line in replies.splitlines()]
+        assert card==support(**read) and replayed==revoked==a
+        expect(200,"delegation/revoke",{},owner)
+    link(buyer_email,buyer_tg)
+    club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])
+    for number in range(3):
+        if number==2:support("preferences",update={"sales":True,"renewals":False})
+        purchase(club)
+        messages=json.loads(run_node(telegram_script))
+        if number==2:
+            assert messages==[]
+        else:
+            assert len(messages)==1 and messages[0]["student"]==buyer_tg
+            assert ("Покупка клуба" if number==0 else "Продление клуба") in messages[0]["text"]
+    config={"targets":[dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345")]}
+    group_result=run_node("""
+      const [session,id,group]=process.argv.slice(2);
+      const messages=[];
+      let membership='outside';
+      let outcome='delivered';
+      const original=globalThis.fetch;
+      globalThis.fetch=async(url,options)=>{
+        if(String(url)==='http://telegram:8081/community')return Response.json({state:membership});
+        if(String(url)==='http://telegram:8081/funnel-delivery'){
+          messages.push(JSON.parse(options.body).delivery);
+          return new Response(JSON.stringify(outcome),{headers:{'X-Telegram-Dispatch':'started'}});
+        }
+        return original(url,options);
+      };
+      const {handleSupport}=await import('./dist/apps/server/modules/commerce/index.js');
+      const call=async command=> (await handleSupport(new Request('http://api/api/v1/support',{
+        method:'POST',headers:{cookie:session,'content-type':'application/json'},body:JSON.stringify(command)
+      }))).json();
+      const request={action:'remind',id,group,idempotencyKey:crypto.randomUUID()};
+      const outside=(await call({action:'read',id})).student.groups;
+      const first=await call(request), replay=await call(request);
+      membership='member';
+      const skip=await call({...request,idempotencyKey:crypto.randomUUID()});
+      membership='outside'; outcome='rejected';
+      const rejected=await call({...request,idempotencyKey:crypto.randomUUID()});
+      console.log(JSON.stringify({outside,first,replay,skip,rejected,messages}));
+      """,owner,order,group,env=("-e","COMMUNITY_SETTINGS="+json.dumps(config)))
+    result=json.loads(group_result)
+    assert result["outside"]==[dict(id=group,title="Группа рисунка",state="outside")]
+    assert result["first"]==result["replay"]=={"state":"delivered"} and result["skip"]=={"state":"skipped"}
+    assert result["rejected"]=={"state":"rejected"} and len(result["messages"])==2 and result["messages"][0]["chat"]==buyer_tg and "/communities/"+group in result["messages"][0]["text"]
+    assert support("remind",id=order,idempotencyKey=str(uuid4()))=={"state":"skipped"}
+    incident,=json.loads(run_node(telegram_script))
+    assert incident["chat"]==owner_tg and "Не удалось доставить напоминание" in incident["text"]
+    print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
+finally:
+    browser("close")
+    output(*role,"revoke",data=owner_email)
