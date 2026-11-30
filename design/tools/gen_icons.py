@@ -217,7 +217,7 @@ H.append('</div></div>')
 
 H.append('''</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1700,"height":2600}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1700,"height":2760}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }
