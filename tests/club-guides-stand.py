@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,6 +45,7 @@ def browser_proof(coll,nav,manual):
             browser("cookies","set",name,value.value,"--url",web,"--http-only")
     try:
         login(author)
+        browser("set","media","light")
         for name,doc in (("AuthorCollection",coll),("AuthorNavigation",nav)):
             browser("open",web+"/club?edit="+doc["id"])
             browser("wait","[data-sections] fieldset")
@@ -81,7 +83,8 @@ def verify(directory):
         course("publishProgramme",courseId=cid,version=2)
         def standalone(title):
             record=expect(200,"materials",dict(action="create",title=title),author)[1]["draft"]
-            course("publishLessons",lessons=[{"materialId":record["id"],"version":record["version"]}])
+            edition=expect(200,"materials",dict(action="read",materialId=record["id"]),author)[1]["publication"]
+            course("publishLessons",lessons=[{"materialId":record["id"],"version":edition["version"]}])
             return record["id"]
         manual=standalone("Памятка перед записью")
         private=standalone("Закрытая консультация")
@@ -131,6 +134,13 @@ try:
     with TemporaryDirectory() as directory:
         checks=verify(directory)
     (proof/"report.json").write_text(json.dumps({"revision":revision,"checks":checks,"browser":browser_enabled},indent=2))
+    registry=Path(".evidence/feature-checks/72.json")
+    registry.parent.mkdir(parents=True,exist_ok=True)
+    data=json.loads(registry.read_text()) if registry.exists() else {"evidence":[]}
+    entry={"revision":revision,"date":date.today().isoformat(),"provider":"controlled","result":"passed","reference":str((proof/"report.json").relative_to(".evidence")),"actual":"PostgreSQL, Mailpit и MCP SDK. Проверены порядок, черновик, публикация, категории, закрытые цели, навигация курса и клуба, истёкшее членство."}
+    if browser_enabled:entry["actual"]+=" Браузер 390 и 1280 px, переход из материала обратно в подборку."
+    if entry not in data["evidence"]:data["evidence"].append(entry)
+    registry.write_text(json.dumps(data,ensure_ascii=False,indent=2))
     print(json.dumps({"revision":revision,"checks":checks,"browser":browser_enabled},ensure_ascii=False))
 finally:
     output(*role,"revoke",data=author_email)
