@@ -112,7 +112,7 @@ export async function processSupportMessage(id?: string) {
               ? await sendSupportTelegram(
                   job.id,
                   recipient,
-                  `${label}: ${job.title}\nКарточка ученика: ${new URL("/author/support/" + job.order, url).href}`,
+                  `${label}: ${job.title}\nКарточка ученика: ${new URL(job.order ? "/author/support/" + job.order : "/author/support/students/" + encodeURIComponent(job.account), url).href}`,
                   contacts.telegram ?? undefined,
                 )
               : "skipped",
@@ -125,9 +125,12 @@ export async function processSupportMessage(id?: string) {
     return state;
   });
 }
-export async function remind(c: Extract<SupportCommand, { action: "remind" }>) {
+export async function remind(
+  account: string,
+  c: Extract<SupportCommand, { action: "remind" }>,
+) {
   // Replays return the original receipt, including after the student's onboarding changes.
-  const row = await db.queueReminder(c.id, c.idempotencyKey, c.group);
+  const row = await db.queueReminder(account, c.id, c.idempotencyKey, c.group);
   if (!row) return null;
   if (row.state !== "pending" && row.state !== "unknown") return row;
   return processSupportMessage(c.idempotencyKey);

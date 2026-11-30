@@ -266,6 +266,7 @@ export function linkedRecipients(
 }
 
 import {
+  searchStudents as lookupStudents,
   supportContacts as readContacts,
   withSupportContacts as withContacts,
   withOwnerRecipient as withOwner,
@@ -283,4 +284,8 @@ export function withOwnerRecipient(
   run: (recipient: string | undefined) => Promise<string>,
 ) {
   return withOwner(run);
+}
+
+export function searchStudents(query: string, cursor?: string) {
+  return lookupStudents(query, cursor);
 }
