@@ -265,8 +265,11 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
-export function publishedLessonSummaries(ids: string[]) {
-  return readPublishedSummaries(ids);
+export function publishedLessonSummaries(
+  ids: string[],
+  query?: Parameters<typeof readPublishedSummaries>[1],
+) {
+  return readPublishedSummaries(ids, query);
 }
 export function materialFacts(ids?: string[]) {
   return facts(ids);

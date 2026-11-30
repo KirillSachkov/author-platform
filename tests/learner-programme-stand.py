@@ -1,8 +1,11 @@
 """First completion and later publications through the buyer's real course routes."""
 import json
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request, urlopen
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, db, expect, output, revision, sql, status, web
 from uuid import uuid4
 
 email, author = account()
@@ -72,6 +75,37 @@ try:
     proof.write_text(json.dumps({"before":progress["done"], "atCompletion":first["done"],
       "afterPublication":[after["done"],after["total"]], "newLessons":len(after["newLessons"]),
       "firstCompletedAt":first["completedAt"],"afterPublicationCompletedAt":after["completedAt"]}, indent=2))
+    # Pause the mark before its account lock, publish a different composition,
+    # then let the learner finish the old last lesson through the public operation.
+    _, late_buyer = account()
+    late_id = expect(200, "account", session=late_buyer)[1]["accountId"]
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')", u=late_id, c=cid)
+    publish([lessons[0]])
+    with subprocess.Popen(["docker","exec","-i",db,"psql","-XAtq","-v","ON_ERROR_STOP=1",
+                           "-v","uid="+late_id,"-U","platform"], stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as lock:
+        lock.stdin.write("BEGIN; SELECT pg_advisory_xact_lock(hashtextextended(:'uid',62));\n\\echo held\n")
+        lock.stdin.flush()
+        while True:
+            line = lock.stdout.readline()
+            assert line, "account lock unavailable"
+            if line.strip() == "held": break
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            incoming=pool.submit(expect,200,"lessons/"+lessons[0]["materialId"]+"/progress",{"completed":True},late_buyer)
+            try:
+                for _ in range(50):
+                    if sql("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted)")=="t": break
+                    time.sleep(.05)
+                else: raise AssertionError("mark did not reach account lock")
+                publish(lessons[:2])
+            finally:
+                lock.stdin.write("COMMIT;\n\\q\n")
+                lock.stdin.flush()
+            incoming.result(timeout=12)
+    result = expect(200, route, session=late_buyer)[1]["progress"]
+    assert (result["done"],result["total"],result["completedAt"]) == (1,2,None)
+    endpoint="courses/continuation"
+    expect(401,endpoint)
+    assert expect(200,endpoint,session=late_buyer)[1]["progress"]==result
     print("PASS: 7/8, skipped lesson, first completion, two new lessons and stable date")
 finally:
     output(*role, "revoke", data=email)

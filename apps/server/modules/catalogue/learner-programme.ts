@@ -65,7 +65,6 @@ export function learnerProgramme(
   const lessons = materials.map((id) => {
     const fact = facts.get(id)!;
     const mark = marks.get(id);
-    const block = mark?.last_block;
     const route = "/courses/" + course.id + "/lessons/" + id;
     return {
       id,
@@ -73,9 +72,7 @@ export function learnerProgramme(
       open: fact.open,
       completed: mark?.completed ?? false,
       video: fact.videoBlocks.length > 0,
-      route:
-        route +
-        (block && fact.videoBlocks.includes(block) ? "#video-" + block : ""),
+      route: route + videoAnchor(mark?.last_block, fact.videoBlocks),
     };
   });
   return {
@@ -96,4 +93,38 @@ export function learnerProgramme(
       missing: unfinished[0] ?? null,
     },
   };
+}
+
+export function videoAnchor(
+  lastBlock: string | null | undefined,
+  publishedBlocks: string[],
+) {
+  return lastBlock && publishedBlocks.includes(lastBlock)
+    ? "#video-" + lastBlock
+    : "";
+}
+export async function learnerCourses(
+  courses: PublishedCourse[],
+  history: History,
+) {
+  const summaries = await publishedLessonSummaries(
+    courses.flatMap((c) =>
+      placements(c.published ?? []).map((p) => p.materialId),
+    ),
+  );
+  return courses
+    .map((c) => {
+      const { progress } = learnerProgramme(c, summaries, history);
+      return {
+        id: c.id,
+        title: c.title,
+        progress,
+        continueRoute: progress.visitedAt
+          ? (progress.resume?.route ?? null)
+          : null,
+      };
+    })
+    .sort((a, b) =>
+      (b.progress.visitedAt ?? "").localeCompare(a.progress.visitedAt ?? ""),
+    );
 }

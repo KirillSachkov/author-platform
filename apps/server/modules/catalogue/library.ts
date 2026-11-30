@@ -2,14 +2,10 @@ import { deliveredMaterialIds } from "../activity/index.js";
 import { readDeliveredFiles } from "../funnels/index.js";
 import { sampleFile } from "../../../../packages/contracts/telegram.js";
 import { purchaseHistory } from "../commerce/index.js";
-import { learnerProgramme } from "./learner-programme.js";
+import { learnerCourses, videoAnchor } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
-import {
-  materialFacts,
-  publishedMaterial,
-  publishedLessonSummaries,
-} from "../materials/index.js";
+import { materialFacts, publishedMaterial } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
 export async function library(account: {
@@ -75,26 +71,7 @@ export async function library(account: {
     });
   }
   const accessible = programmes.filter((c) => owned.has(c.id));
-  const summaries = await publishedLessonSummaries(
-    accessible.flatMap((c) =>
-      placements(c.published ?? []).map((p) => p.materialId),
-    ),
-  );
-  const courses = accessible
-    .map((c) => {
-      const { progress } = learnerProgramme(c, summaries, history);
-      return {
-        id: c.id,
-        title: c.title,
-        progress,
-        continueRoute: progress.visitedAt
-          ? (progress.resume?.route ?? null)
-          : null,
-      };
-    })
-    .sort((a, b) =>
-      (b.progress.visitedAt ?? "").localeCompare(a.progress.visitedAt ?? ""),
-    );
+  const courses = await learnerCourses(accessible, history);
   const deliveries = await deliveredMaterialIds(account.accountId);
   const botFiles = await readDeliveredFiles(
     deliveries.filter((id) => id !== null),
@@ -109,13 +86,28 @@ export async function library(account: {
         title,
         courseId,
         completed,
-        route:
-          route +
-          (lastBlock && videoBlocks.includes(lastBlock)
-            ? "#video-" + lastBlock
-            : ""),
+        route: route + videoAnchor(lastBlock, videoBlocks),
       }),
     ),
     purchases: await purchaseHistory(account.accountId),
   };
+}
+
+export async function continuation(account: {
+  accountId: string;
+  role: "buyer" | "author";
+}) {
+  const access = await lessonAccess(account);
+  if (!access.grants.size) return null;
+  const courses = await publishedProgrammes([...access.grants]);
+  const history = await courseHistory(account.accountId, {
+    courses: courses.map((c) => c.id),
+    materials: courses.flatMap((c) =>
+      placements(c.published ?? []).map((p) => p.materialId),
+    ),
+  });
+  return (
+    (await learnerCourses(courses, history)).find((c) => c.progress.resume) ??
+    null
+  );
 }

@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import {
@@ -110,10 +111,24 @@ export async function publishedCoursesFor(materialId: string) {
     )
     .map((c) => c.id);
 }
-export async function publishedProgrammes() {
+export async function publishedProgrammes(ids: string[] | null = null) {
   return (
     await db.query(
-      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL ORDER BY title,id",
+      "SELECT * FROM catalogue_programmes WHERE published IS NOT NULL AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id",
+      [ids],
     )
   ).rows.map((r) => course.parse(r));
+}
+
+// Hold the authorized programme rows until the first-completion snapshot commits.
+// A publication of their structure then falls entirely before or after this mark.
+export async function lockedCourses(
+  query: TransactionQuery,
+  ids: string[] | null,
+) {
+  const result = await query(
+    "SELECT * FROM catalogue_programmes WHERE $1::uuid[] IS NULL OR id=ANY($1) ORDER BY id FOR SHARE",
+    [ids],
+  );
+  return result.rows.map((row) => course.parse(row));
 }

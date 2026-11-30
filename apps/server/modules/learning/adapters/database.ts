@@ -1,16 +1,21 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { PositionUpdate } from "../position.js";
 import { Pool } from "pg";
 const db = new Pool({ allowExitOnIdle: true });
-export async function activity(account: string) {
+export async function activity(
+  account: string,
+  query: TransactionQuery = db.query.bind(db),
+  ids: string[] | null = null,
+) {
   return (
-    await db.query<{
+    await query<{
       material: string;
       completed: boolean;
       last_block: string | null;
       last_course: string | null;
     }>(
-      "SELECT material,completed,last_block,last_course FROM learning_lessons WHERE account_id=$1 ORDER BY updated_at DESC, material",
-      [account],
+      "SELECT material,completed,last_block,last_course FROM learning_lessons WHERE account_id=$1 AND ($2::uuid[] IS NULL OR material=ANY($2)) ORDER BY updated_at DESC, material",
+      [account, ids],
     )
   ).rows;
 }
@@ -29,11 +34,15 @@ export interface CompletionCourse {
   materials: string[];
   required: string[];
 }
-export async function completions(account: string) {
+async function completions(
+  account: string,
+  query: TransactionQuery,
+  ids: string[] | null,
+) {
   return (
-    await db.query<{ course: string; completed_at: Date; materials: string[] }>(
-      "SELECT course,completed_at,materials FROM learning_course_completions WHERE account_id=$1",
-      [account],
+    await query<{ course: string; completed_at: Date; materials: string[] }>(
+      "SELECT course,completed_at,materials FROM learning_course_completions WHERE account_id=$1 AND ($2::uuid[] IS NULL OR course=ANY($2))",
+      [account, ids],
     )
   ).rows;
 }
@@ -41,7 +50,7 @@ export async function mark(
   account: string,
   material: string,
   value: boolean,
-  courses: CompletionCourse[],
+  readComposition: (query: TransactionQuery) => Promise<CompletionCourse[]>,
 ) {
   const client = await db.connect();
   try {
@@ -57,7 +66,7 @@ export async function mark(
       [account, material, value],
     );
     if (value && change.rowCount) {
-      for (const course of courses) {
+      for (const course of await readComposition(client.query.bind(client))) {
         await client.query(
           `INSERT INTO learning_course_completions(account_id,course,materials)
            SELECT $1,$2,$3::uuid[] WHERE NOT EXISTS (
@@ -86,11 +95,15 @@ export async function position(account: string, recording: string) {
     ).rows[0]?.seconds ?? 0
   );
 }
-export async function courseVisits(account: string) {
+async function courseVisits(
+  account: string,
+  query: TransactionQuery,
+  ids: string[] | null,
+) {
   return (
-    await db.query<{ course: string; material: string; visited_at: Date }>(
-      "SELECT course,material,visited_at FROM learning_course_visits WHERE account_id=$1 ORDER BY visited_at DESC,material",
-      [account],
+    await query<{ course: string; material: string; visited_at: Date }>(
+      "SELECT course,material,visited_at FROM learning_course_visits WHERE account_id=$1 AND ($2::uuid[] IS NULL OR course=ANY($2)) ORDER BY visited_at DESC,material",
+      [account, ids],
     )
   ).rows;
 }
@@ -126,4 +139,27 @@ export async function savePosition({
     [account, material, block, recording, seconds, visitId],
   );
   return result.rowCount === 1;
+}
+
+export async function courseHistory(
+  account: string,
+  scope?: { courses: string[]; materials: string[] },
+) {
+  const client = await db.connect();
+  try {
+    await client.query(
+      "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    );
+    const query: TransactionQuery = client.query.bind(client);
+    const lessons = await activity(account, query, scope?.materials ?? null);
+    const visits = await courseVisits(account, query, scope?.courses ?? null);
+    const dates = await completions(account, query, scope?.courses ?? null);
+    await client.query("COMMIT");
+    return { lessons, visits, completions: dates };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }

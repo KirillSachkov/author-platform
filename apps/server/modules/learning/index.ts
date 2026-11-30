@@ -12,9 +12,9 @@ export function mark(
   account: string,
   material: string,
   value: boolean,
-  courses: database.CompletionCourse[],
+  readComposition: Parameters<typeof database.mark>[3],
 ) {
-  return database.mark(account, material, value, courses);
+  return database.mark(account, material, value, readComposition);
 }
 export function position(account: string, recording: string) {
   return database.position(account, recording);
@@ -32,11 +32,4 @@ export function savePosition(update: PositionUpdate) {
   return database.savePosition(update);
 }
 
-export async function courseHistory(account: string) {
-  const [lessons, visits, completions] = await Promise.all([
-    database.activity(account),
-    database.courseVisits(account),
-    database.completions(account),
-  ]);
-  return { lessons, visits, completions };
-}
+export { courseHistory } from "./adapters/database.js";

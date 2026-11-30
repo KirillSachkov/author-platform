@@ -30,6 +30,9 @@ export const learnerProgrammeReply = z.object({
   progress: courseProgress.optional(),
 });
 export type LearnerProgramme = z.infer<typeof learnerProgrammeReply>;
+export const continuationReply = courseSummary
+  .extend({ progress: courseProgress })
+  .nullable();
 export const libraryReply = z.object({
   botFiles: z
     .array(z.object({ title: z.string(), content: z.string() }))

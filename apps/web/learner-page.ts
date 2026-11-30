@@ -1,7 +1,7 @@
 import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
 import { escapeHtml as h } from "./html.js";
 import {
-  libraryReply,
+  continuationReply,
   type LearnerProgramme,
 } from "../../packages/contracts/learning.js";
 import type { Outline } from "../../packages/contracts/programmes.js";
@@ -102,7 +102,7 @@ export function lessonPage(
 export async function homeLearning(cookie: string) {
   try {
     const result = await fetch(
-      new URL("/api/v1/courses/library", process.env.API_URL),
+      new URL("/api/v1/courses/continuation", process.env.API_URL),
       {
         headers: { Cookie: cookie },
         redirect: "error",
@@ -110,8 +110,7 @@ export async function homeLearning(cookie: string) {
       },
     );
     if (!result.ok) throw new Error("library_unavailable");
-    const library = libraryReply.parse(await result.json());
-    const course = library.courses.find((c) => c.progress?.resume);
+    const course = continuationReply.parse(await result.json());
     const progress = course?.progress;
     const resume = progress?.resume;
     if (!course || !progress || !resume) return "";

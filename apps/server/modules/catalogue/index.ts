@@ -2,7 +2,7 @@ import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
 import { handleClub } from "./club.js";
-import { library } from "./library.js";
+import { continuation, library } from "./library.js";
 import {
   completed,
   mark,
@@ -32,6 +32,7 @@ import { authorizeAuthor } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
+  lockedCourses,
   changeCourse,
   addLesson,
   publishedCoursesFor,
@@ -53,6 +54,12 @@ export async function handleCourses(req: Request) {
     .split("/")
     .slice(4)
     .map((part) => part.toLowerCase());
+  if (req.method === "GET" && path === "/api/v1/courses/continuation") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await continuation(account))
+      : error(401, "sign_in_required");
+  }
   if (req.method === "GET" && path === "/api/v1/courses/library") {
     const account = await resolveAccount(req.headers);
     return account
@@ -234,30 +241,24 @@ async function handleProgress(
       { headers: { "Cache-Control": "no-store" } },
     );
   if ("completed" in input.data) {
-    const courses = input.data.completed
-      ? (await publishedProgrammes()).filter(
-          (c) =>
-            edition.access.allowsCourse(c.id) &&
-            placements(c.published ?? []).some(
-              (p) => p.materialId === mid && !p.optional,
-            ),
-        )
-      : [];
-    const facts = courses.length
-      ? await publishedLessonSummaries(
-          courses.flatMap((c) =>
-            placements(c.published ?? []).map((p) => p.materialId),
-          ),
-        )
-      : [];
-    await mark(
-      account.accountId,
-      mid,
-      input.data.completed,
-      courses
+    await mark(account.accountId, mid, input.data.completed, async (query) => {
+      const allowed =
+        account.role === "author" ? null : [...edition.access.grants];
+      const courses = (await lockedCourses(query, allowed)).filter((c) =>
+        placements(c.published ?? []).some(
+          (p) => p.materialId === mid && !p.optional,
+        ),
+      );
+      const facts = await publishedLessonSummaries(
+        courses.flatMap((c) =>
+          placements(c.published ?? []).map((p) => p.materialId),
+        ),
+        query,
+      );
+      return courses
         .map((c) => publishedComposition(c, facts))
-        .filter((c) => c.required.includes(mid)),
-    );
+        .filter((c) => c.required.includes(mid));
+    });
   } else {
     const { block, recording } = input.data;
     if (
@@ -393,7 +394,11 @@ async function readLesson(
     programme,
     material,
     author: account?.role === "author",
-    completed: account ? await completed(account.accountId, mid) : null,
+    completed: programme
+      ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
+      : account
+        ? await completed(account.accountId, mid)
+        : null,
   });
 }
 export { authorizePlayback as providerAuthorization };

@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { playbackAvailable } from "../protection.js";
 import { z } from "zod";
 import {
@@ -105,8 +106,11 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
   }
 }
 
-export async function publishedLessonSummaries(ids: string[]) {
-  const result = await database.query(
+export async function publishedLessonSummaries(
+  ids: string[],
+  query: TransactionQuery = database.query.bind(database),
+) {
+  const result = await query(
     `SELECT id,title,open,ARRAY(SELECT b->>'id' FROM jsonb_array_elements(blocks) b WHERE b->'body'->>'kind'='video') AS "videoBlocks" FROM materials_publications WHERE id=ANY($1::uuid[]) ORDER BY title,id`,
     [ids],
   );
