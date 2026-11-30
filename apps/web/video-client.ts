@@ -12,6 +12,65 @@ const states: Record<string, string> = {
   uploading: "Загрузка начата. Выбери тот же файл для продолжения.",
 };
 type Result = Exclude<ReturnType<typeof parseVideoResponse>, { error: string }>;
+async function call(command: MaterialCommand) {
+  const reply = await fetch("/api/v1/materials", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  const result = parseVideoResponse(
+    reply.status,
+    await reply.json(),
+    command.action,
+  );
+  if ("error" in result)
+    throw new Error(
+      result.error === "viewer_session_unverified"
+        ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
+        : result.error === "protection_required"
+          ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
+          : result.error === "replacement_conflict" ||
+              result.error === "video_block_missing"
+            ? "Видеоблок изменился. Обнови страницу и проверь правки."
+            : result.error === "different_file"
+              ? "Для продолжения нужен исходный файл."
+              : reply.status === 503
+                ? "Проверь подключение Kinescope у автора."
+                : "Доступ к записи закрыт.",
+    );
+  return result;
+}
+
+async function showPreview(
+  section: HTMLElement,
+  materialId: string,
+  blockId: string,
+) {
+  const result = await call({ action: "video_preview", materialId, blockId });
+  if (!result.embed) throw new Error("Запись пока недоступна.");
+  section.querySelector("iframe")?.remove();
+  const frame = document.createElement("iframe");
+  frame.title = "Предпросмотр записи";
+  frame.src = result.embed;
+  frame.allow = "encrypted-media; fullscreen";
+  frame.style.width = "100%";
+  section.append(frame);
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-draft-player]",
+)) {
+  button.onclick = () => {
+    if (button.parentElement)
+      void showPreview(
+        button.parentElement,
+        button.dataset.lesson ?? "",
+        button.dataset.draftPlayer ?? "",
+      ).catch((error: unknown) => {
+        button.textContent =
+          error instanceof Error ? error.message : "Не удалось открыть запись";
+      });
+  };
+}
 for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
   const file = section.querySelector("input"),
     status = section.querySelector("p"),
@@ -29,34 +88,6 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     blockId: section.dataset.video ?? "",
   };
   let active: AbortController | undefined;
-  async function call(command: MaterialCommand) {
-    const reply = await fetch("/api/v1/materials", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(command),
-    });
-    const result = parseVideoResponse(
-      reply.status,
-      await reply.json(),
-      command.action,
-    );
-    if ("error" in result)
-      throw new Error(
-        result.error === "viewer_session_unverified"
-          ? "Предпросмотр недоступен. Kinescope не подтверждает сеанс зрителя при выдаче лицензии."
-          : result.error === "protection_required"
-            ? "Защищённый предпросмотр недоступен. Проверь DRM проекта."
-            : result.error === "replacement_conflict" ||
-                result.error === "video_block_missing"
-              ? "Видеоблок изменился. Обнови страницу и проверь правки."
-              : result.error === "different_file"
-                ? "Для продолжения нужен исходный файл."
-                : reply.status === 503
-                  ? "Проверь подключение Kinescope у автора."
-                  : "Доступ к записи закрыт.",
-      );
-    return result;
-  }
   function describe(result: Result) {
     const row = result.attempt;
     if (result.warning === "retry_start")
@@ -155,18 +186,7 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
         .catch(report);
   };
   preview.onclick = () => {
-    void call({ action: "video_preview", ...ids })
-      .then((result) => {
-        if (!result.embed) return;
-        section.querySelector("iframe")?.remove();
-        const frame = document.createElement("iframe");
-        frame.title = "Предпросмотр записи";
-        frame.src = result.embed;
-        frame.allow = "encrypted-media; fullscreen";
-        frame.style.width = "100%";
-        section.append(frame);
-      })
-      .catch(report);
+    void showPreview(section, ids.materialId, ids.blockId).catch(report);
   };
   pause.onclick = () => active?.abort();
   check.onclick = () => {

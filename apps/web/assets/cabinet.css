@@ -725,3 +725,30 @@ progress::-webkit-progress-value {
 .knowledge-account summary {cursor:pointer}
 .knowledge-card h3 a {color:var(--ink);text-decoration:none}
 .knowledge-card h3 a:hover {text-decoration:underline}
+
+.author-workspace main { max-width: 76rem; overflow-wrap: anywhere; }
+.author-links { font-size: .9rem; }
+.author-bar, .author-bar nav { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; margin:0; }
+.author-bar { justify-content:space-between; padding:.45rem .8rem; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:12px; margin-bottom:1.75rem; }
+.author-bar strong {color:var(--accent)}
+.author-bar a {padding:0 .75rem; text-decoration:none;}
+.author-bar [aria-current] {background:var(--primary);color:var(--on-primary);border-radius:8px;}
+.author-layout {display:grid;grid-template-columns: minmax(0, 1fr);gap:1.25rem;align-items:start}
+.author-workspace article, .author-workspace fieldset, .author-panel {min-width:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem;margin:0 0 .75rem;}
+.author-workspace fieldset legend {font-weight:750}
+.author-workspace details summary {cursor:pointer;padding:.6rem 0;color:var(--accent)}
+.author-workspace form { margin:.65rem 0; }
+.author-workspace button {border:1px solid var(--line);background:var(--bg);color:var(--ink);}
+.author-workspace button:hover {border-color:var(--accent);}
+.author-workspace button.primary {background:var(--primary);color:var(--on-primary)}
+.author-workspace textarea {width:100%; min-height:5rem; border:1px solid var(--line); background:var(--bg);color:inherit;border-radius:12px;font:inherit;padding:.65rem;}
+.author-workspace label {display:block;}
+.author-workspace input[type=checkbox] {width:1.2rem; min-height:1.2rem;vertical-align:middle}
+.author-workspace [data-list] {min-height:2rem;padding-bottom:.6rem;}
+.author-workspace img, .author-workspace iframe {max-width:100%; height:auto;}
+.author-workspace iframe {width:100%;aspect-ratio:16/9;}
+.author-workspace pre {white-space:pre-wrap;}
+.author-workspace [hidden] {display:none!important;}
+.author-workspace .author-summary {color:var(--muted);}
+.author-workspace .author-actions {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+@media(min-width:64rem){.author-layout{grid-template-columns:minmax(0,2fr) minmax(16rem,1fr);}}

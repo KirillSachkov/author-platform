@@ -76,7 +76,11 @@ async function send(command: ProgrammeCommand) {
       typeof result.materialId === "string"
     ) {
       location.assign(
-        "/author/materials/" + encodeURIComponent(result.materialId),
+        "/courses/" +
+          encodeURIComponent(courseId) +
+          "/lessons/" +
+          encodeURIComponent(result.materialId) +
+          "?edit=1",
       );
       return;
     }

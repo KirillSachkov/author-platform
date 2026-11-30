@@ -91,7 +91,10 @@ async function save(form: HTMLFormElement) {
       body = {
         kind: "text",
         text,
-        style: style === "heading" || style === "quote" ? style : "paragraph",
+        style:
+          style === "formatted" || style === "heading" || style === "quote"
+            ? style
+            : "paragraph",
       };
     }
   }
@@ -114,11 +117,16 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
 )) {
   const select = form.querySelector<HTMLSelectElement>('select[name="kind"]');
   function fields() {
+    const hint = form.querySelector<HTMLElement>("[data-format-help]");
+    if (hint)
+      hint.hidden =
+        form.querySelector<HTMLSelectElement>('select[name="style"]')?.value !==
+        "formatted";
     for (const label of form.querySelectorAll<HTMLElement>("[data-kind]"))
       label.hidden = label.dataset.kind !== select?.value;
   }
   fields();
-  select?.addEventListener("change", fields);
+  form.addEventListener("change", fields);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
