@@ -32,4 +32,9 @@ export function savePosition(update: PositionUpdate) {
   return database.savePosition(update);
 }
 
-export { courseHistory } from "./adapters/database.js";
+export function courseHistory(
+  account: string,
+  scope?: { courses: string[]; materials: string[] },
+) {
+  return database.courseHistory(account, scope);
+}
