@@ -3,6 +3,8 @@ import {
   knowledgeView,
   type KnowledgeCard,
 } from "../../packages/contracts/learning.js";
+export const knowledgeUnavailable =
+  '<p role="alert">Не удалось загрузить знания. <a href="">Попробовать снова</a></p>';
 export function bookmarkButton(id: string, saved: boolean) {
   return `<button type="button" data-bookmark="${id}" aria-pressed="${saved}">${saved ? "Убрать из сохранённых" : "Сохранить"}</button>`;
 }
@@ -25,8 +27,31 @@ export function recentKnowledge(data: unknown) {
     ? `<section class="panel"><h2>Недавние материалы</h2>${cards.map(card).join("")}</section><script type="module" src="/knowledge.js"></script>`
     : "";
 }
-export function knowledgeList(data: unknown, params: URLSearchParams) {
-  const { cards } = knowledgeView.parse(data);
+export function knowledgeList(
+  data: unknown,
+  params: URLSearchParams,
+  files: { title: string; content: string }[],
+  history: { id: string; route: NonNullable<KnowledgeCard["route"]> }[],
+) {
+  const view = knowledgeView.safeParse(data);
+  if (!view.success) return knowledgeUnavailable;
+  const { cards } = view.data;
+  const routes = new Map(history.map((item) => [item.id, item.route]));
+  const publications = cards.map((item) => {
+    const route = routes.get(item.id);
+    return card({
+      ...item,
+      route:
+        item.route && route?.startsWith(item.route + "#video-")
+          ? route
+          : item.route,
+    });
+  });
+  const legacy = files.map(
+    (f) =>
+      `<article class="knowledge-card"><details><summary>${h(f.title)}</summary><pre>${h(f.content)}</pre></details><p>Получено в боте</p><a download="material.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(f.content).toString("base64")}">Скачать файл «${h(f.title)}»</a></article>`,
+  );
+  const count = cards.length + files.length;
   const filter = params.get("filter") ?? "";
   const q = params.get("q") ?? "";
   const tabs = [
@@ -41,5 +66,5 @@ export function knowledgeList(data: unknown, params: URLSearchParams) {
       return `<a href="/courses/library?${h(url.toString())}#materials" ${value === filter ? 'aria-current="page"' : ""}>${label}</a>`;
     })
     .join(" ");
-  return `<section id="materials"><form action="/courses/library#materials" method="get" role="search"><label>Поиск по знаниям<input type="search" name="q" value="${h(q)}" placeholder="Найти в знаниях"></label><input type="hidden" name="filter" value="${h(filter)}"><button>Найти</button></form><nav class="knowledge-filters" aria-label="Фильтры знаний">${tabs}</nav><div class="knowledge-grid">${cards.map(card).join("") || (q ? "<p>Ничего не найдено. Попробуй другое название.</p>" : "<p>Здесь пока нет материалов.</p>")}</div><p role="status" data-bookmark-status></p></section><script type="module" src="/knowledge.js"></script>`;
+  return `<section id="materials"><form class="knowledge-search" action="/courses/library#materials" method="get" role="search"><input type="search" name="q" aria-label="Поиск по знаниям" value="${h(q)}" placeholder="Найти в знаниях"><input type="hidden" name="filter" value="${h(filter)}"><button aria-label="Найти"><svg aria-hidden="true" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg></button></form><nav class="knowledge-filters" aria-label="Фильтры знаний">${tabs}</nav><p class="knowledge-count">Материалов · ${count}</p><div class="knowledge-grid">${[...publications, ...legacy].join("") || (q ? "<p>Ничего не найдено. Попробуй другое название.</p>" : "<p>Здесь пока нет материалов.</p>")}</div><p role="status" data-bookmark-status></p></section><script type="module" src="/knowledge.js"></script>`;
 }

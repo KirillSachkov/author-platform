@@ -1,4 +1,8 @@
-import { bookmarkButton, knowledgeList } from "./knowledge-page.js";
+import {
+  bookmarkButton,
+  knowledgeList,
+  knowledgeUnavailable,
+} from "./knowledge-page.js";
 import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
 import { courseNavigation } from "./course-navigation.js";
 import { programmePage, lessonPage } from "./learner-page.js";
@@ -122,17 +126,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     (await readAuthorAccess(req.headers.cookie)) === 200;
   const r = editing
     ? await request(api, JSON.stringify({ action: "read", courseId: id }))
-    : await request("/api/v1" + url.pathname);
-  if (!r.ok && url.pathname === "/courses/library" && r.status >= 500) {
-    res
-      .writeHead(r.status)
-      .end(
-        page(
-          "Знания",
-          '<p role="alert">Не удалось загрузить знания. <a href="">Попробовать снова</a></p>',
-          "Знания",
-        ),
+    : await request("/api/v1" + url.pathname).catch(
+        () => new Response(null, { status: 503 }),
       );
+  if (!r.ok && url.pathname === "/courses/library" && r.status >= 500) {
+    res.writeHead(r.status).end(page("Знания", knowledgeUnavailable, "Знания"));
     return;
   }
   if (!r.ok) {
@@ -187,19 +185,27 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const response = await request(api + "/knowledge" + url.search).catch(
       () => null,
     );
+    const files = result.botFiles.filter(
+      (file) =>
+        url.searchParams.get("filter") !== "saved" &&
+        file.title
+          .toLocaleLowerCase("ru")
+          .includes(
+            (url.searchParams.get("q") ?? "").trim().toLocaleLowerCase("ru"),
+          ),
+    );
     const items = response?.ok
-      ? knowledgeList(await response.json(), url.searchParams)
-      : '<p role="alert">Не удалось загрузить знания. <a href="">Попробовать снова</a></p>';
-    const files = result.botFiles
-      .map(
-        (f) =>
-          `<article><details><summary>${h(f.title)}</summary><pre>${h(f.content)}</pre></details><a download="material.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(f.content).toString("base64")}">Скачать файл «${h(f.title)}»</a></article>`,
-      )
-      .join("");
+      ? knowledgeList(
+          await response.json().catch(() => null),
+          url.searchParams,
+          files,
+          result.materials,
+        )
+      : knowledgeUnavailable;
     res.end(
       page(
         "Знания",
-        `${items}${files}<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
+        `${items}<details class="knowledge-account" id="courses"><summary>Мои курсы и покупки</summary><section><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section></details>`,
         "Знания",
       ),
     );

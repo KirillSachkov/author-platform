@@ -48,7 +48,13 @@ export async function knowledge(
       (filter === "received" && !grants.length)
     )
       continue;
-    if (search && !title.toLocaleLowerCase("ru").includes(search)) continue;
+    if (
+      search &&
+      ![title, course?.title].some((text) =>
+        text?.toLocaleLowerCase("ru").includes(search),
+      )
+    )
+      continue;
     const latest = Math.max(
       savedAt?.valueOf() ?? 0,
       grants[0]?.received_at.valueOf() ?? 0,

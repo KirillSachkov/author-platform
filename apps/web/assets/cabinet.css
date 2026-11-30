@@ -716,3 +716,12 @@ progress::-webkit-progress-value {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
 }
+.knowledge-search {display:flex;align-items:center;gap:.45rem}
+.knowledge-search input {flex:1}
+.knowledge-search button,.knowledge-card button {border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.knowledge-search button {width:48px;flex-shrink:0}
+.knowledge-count,.knowledge-account {color:var(--muted);font-size:.875rem}
+.knowledge-account {margin:1.75rem 0}
+.knowledge-account summary {cursor:pointer}
+.knowledge-card h3 a {color:var(--ink);text-decoration:none}
+.knowledge-card h3 a:hover {text-decoration:underline}

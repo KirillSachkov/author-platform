@@ -22,3 +22,31 @@ await test("author can issue a publication indefinitely or for a repeatable term
     );
   }
 });
+
+import { startWebFixture, json } from "./web-auth.fixture.js";
+await test("knowledge reports an interrupted request and keeps prior bot files out of saved and unrelated search results", async (t) => {
+  let offline = true;
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/library") {
+      if (offline) {
+        res.destroy();
+        return;
+      }
+      return json(res, 200, {
+        courses: [],
+        materials: [],
+        purchases: [],
+        botFiles: [{ title: "Старый шаблон", content: "Файл из бота" }],
+      });
+    }
+    return json(res, 200, { cards: [] });
+  });
+  t.after(web.close);
+  const page = async (query: string) =>
+    (await fetch(web.url + "/courses/library" + query)).text();
+  assert.match(await page(""), /Попробовать снова/);
+  offline = false;
+  assert.doesNotMatch(await page("?filter=saved"), /Старый шаблон/);
+  assert.doesNotMatch(await page("?q=nonexistent"), /Старый шаблон/);
+  assert.match(await page("?filter=received"), /Старый шаблон/);
+});
