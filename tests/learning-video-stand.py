@@ -54,8 +54,13 @@ def verify():
     ]), author)
     cid=expect(200,"courses",dict(action="create",title="Повторение"),author)[1]["id"]
     placement = dict(id=str(uuid4()), materialId=mid)
-    expect(200,"courses",dict(action="save",courseId=cid,version=1,entries=[placement]),author)
+    module_a = dict(id=str(uuid4()), title="Наблюдения", lessons=[placement])
+    module_b = dict(id=str(uuid4()), title="Сравнения", lessons=[])
+    expect(200, "courses", dict(action="save", courseId=cid, version=1, entries=[module_a, module_b]), author)
     expect(200,"courses",dict(action="publishProgramme",courseId=cid,version=2),author)
+    account_id = expect(200, "account", session=buyer)[1]["accountId"]
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')", uid=account_id, cid=cid)
+    assert expect(200, f"courses/{cid}", session=buyer)[1]["entries"] == [module_a, module_b]
     route = f"courses/{cid}/lessons/{mid}"
     progress = route + "/progress"
     def visit(cookie):
@@ -64,18 +69,21 @@ def verify():
     for video, seconds in zip(videos, [7.25, 18.5]):
         expect(200, progress, dict(**video, visitId=first, seconds=seconds), buyer)
     expect(200,progress,{"completed":True},buyer)
-    module = dict(id=str(uuid4()), title="Наблюдения", lessons=[placement])
-    saved = expect(200, "courses", dict(action="save", courseId=cid, version=3, entries=[module]), author)[1]
+    moved = [dict(module_a, lessons=[]), dict(module_b, lessons=[placement])]
+    saved = expect(200, "courses", dict(action="save", courseId=cid, version=3, entries=moved), author)[1]
     expect(200, "courses", dict(action="publishProgramme", courseId=cid, version=saved["version"]), author)
     desktop = another_session(email_buyer)
     assert desktop != buyer
+    assert expect(200, f"courses/{cid}", session=desktop)[1]["entries"] == moved
     course = next(c for c in expect(200, "courses/library", session=desktop)[1]["courses"] if c["id"] == cid)
     continue_route = course["continueRoute"]
     assert continue_route == "/" + route + "#video-" + videos[1]["block"]
     resumed_lesson = continue_route.split("#")[0].lstrip("/")
+    resumed_seconds = []
     for video, seconds in zip(videos, [7.25, 18.5]):
         playback = expect(200, resumed_lesson + "/playback/" + video["block"], session=desktop)[1]
         assert playback["recording"] == video["recording"] and playback["seconds"] == seconds
+        resumed_seconds.append(playback["seconds"])
     second = visit(desktop)
     # A new viewer may deliberately rewind; a delayed write from the previous
     # page cannot rewind or advance that viewer, even on the sibling recording.
@@ -100,7 +108,7 @@ def verify():
     assert expect(200, "courses/library", session=other)[1]["materials"] == []
     proof = Path(".evidence", "stand-" + revision, "personal-progress.json")
     proof.parent.mkdir(parents=True, exist_ok=True)
-    proof.write_text(json.dumps({"databaseSeconds": values, "resumedAfterModuleMove": [7.25, 18.5], "completed": True, "guestWrite": 401,
+    proof.write_text(json.dumps({"databaseSeconds": values, "resumedAfterModuleMove": resumed_seconds, "completed": True, "guestWrite": 401,
                                  "foreignVisitWrite": 409, "staleWrite": 409, "wrongRecording": 409}, indent=2))
     print("PASS: two recording positions after module move in a new session, deliberate rewind, stale page, guest, another account")
 
