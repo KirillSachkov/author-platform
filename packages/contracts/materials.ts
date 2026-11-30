@@ -63,6 +63,12 @@ export const materialCommand = z.discriminatedUnion("action", [
     materialId: id,
     blockId: id,
   }),
+  z.strictObject({
+    action: z.literal("rename"),
+    materialId: id,
+    version: z.int().positive(),
+    title: text.max(200),
+  }),
   z.strictObject({ action: z.literal("create"), title: text.max(200) }),
   z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),
   z.strictObject({ action: z.literal("read"), materialId: id }),

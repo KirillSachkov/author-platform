@@ -36,6 +36,7 @@ const materialResults = {
     usages: z.array(usage),
   }),
   upload: z.strictObject({ assetId: z.uuid() }),
+  rename: edited,
   append: edited,
   edit: edited,
   move: edited,
@@ -43,6 +44,7 @@ const materialResults = {
 const programmeResults = {
   announce: z.strictObject({ id: z.uuid() }),
   create: course,
+  rename: course,
   save: course,
   publishProgramme: course,
   list: z.strictObject({ courses: z.array(courseSummary) }),

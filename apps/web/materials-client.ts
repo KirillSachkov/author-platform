@@ -9,6 +9,10 @@ async function call(command: MaterialCommand) {
     body: JSON.stringify(command),
   });
   if (reply.status === 409) {
+    if (command.action === "rename")
+      throw new Error(
+        "Черновик уже изменился. Обнови страницу и проверь название.",
+      );
     location.reload();
     throw new Error("Сохранён конфликт версий.");
   }
@@ -33,6 +37,16 @@ async function save(form: HTMLFormElement) {
     return;
   }
   const materialId = form.dataset.material ?? "";
+  if (form.hasAttribute("data-rename")) {
+    await call({
+      action: "rename",
+      materialId,
+      title: field("title"),
+      version: Number(form.dataset.version),
+    });
+    location.reload();
+    return;
+  }
   if (form.dataset.before !== undefined) {
     await call({
       action: "move",

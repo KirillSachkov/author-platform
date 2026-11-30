@@ -31,6 +31,7 @@ import {
   publishedLessonSummaries as readPublishedSummaries,
   authorEdition,
   createDraft,
+  renameDraft,
   getDraft,
   listDrafts,
   changeDraft,
@@ -56,6 +57,14 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (command.action === "create") {
     const row = await createDraft(command.title);
     return Response.json({ ...summary(row), draft: row });
+  }
+  if (command.action === "rename") {
+    const row = await renameDraft(
+      command.materialId,
+      command.version,
+      command.title,
+    );
+    return row ? Response.json({ draft: row }) : error(409, "edition_conflict");
   }
   if (command.action === "search") {
     const query = command.query.toLocaleLowerCase();

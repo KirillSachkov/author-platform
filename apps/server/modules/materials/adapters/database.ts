@@ -27,6 +27,13 @@ export async function createDraft(title: string) {
   );
   return row;
 }
+export async function renameDraft(id: string, version: number, title: string) {
+  const result = await database.query(
+    "UPDATE materials_drafts SET title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,title,blocks",
+    [id, version, title],
+  );
+  return result.rowCount ? draft.parse(result.rows[0]) : null;
+}
 export async function getDraft(id: string) {
   const result = await database.query(
     "SELECT id,title,blocks FROM materials_drafts WHERE id=$1",
@@ -123,7 +130,7 @@ export async function publishedLessonSummaries(
 
 export async function materialFacts(ids?: string[]) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
+    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open, EXISTS (SELECT 1 FROM jsonb_array_elements(d.blocks) b WHERE b->'body'->>'kind'='video') AS video FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
     [ids ?? null],
   );
   return result.rows.map((r) => lessonInfo.parse(r));

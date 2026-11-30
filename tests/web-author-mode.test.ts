@@ -9,6 +9,32 @@ const route = "/courses/" + course + "/lessons/" + lesson;
 
 await test("author edits and previews an unpublished lesson in its programme; the direct draft route requires author rights", async (t) => {
   const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses")
+      return json(res, 200, {
+        course: {
+          id: course,
+          title: "Практикум",
+          version: 2,
+          published: null,
+          entries: [{ id: block, materialId: lesson }],
+        },
+        materials: [
+          {
+            id: lesson,
+            title: "Свет в кадре",
+            version: 2,
+            released: null,
+            generation: 0,
+            open: false,
+          },
+        ],
+      });
+    if (req.url === "/api/v1/author")
+      return json(res, 200, {
+        accountId: course,
+        email: "author@example.test",
+        role: "author",
+      });
     if (req.url === "/api/v1/materials" && req.headers.cookie === "author=1")
       return json(res, 200, {
         draft: {
@@ -39,10 +65,25 @@ await test("author edits and previews an unpublished lesson in its programme; th
     assert.match(html, /Режим автора/);
     assert.match(html, /<blockquote>Свет сбоку<\/blockquote>/);
     assert.equal(html.includes("Сохранить блок"), mode === "edit");
+    if (mode === "preview") {
+      assert.match(html, /class="lp-read-grid"/);
+      assert.match(html, /class="lp-sidebar"/);
+      assert.ok(html.includes('href="/courses/' + course + '?preview=1"'));
+      assert.ok(html.includes('href="' + route + '?preview=1"'));
+      assert.ok(!html.includes('src="/learning.js"'));
+    }
     const denied = await fetch(path);
     assert.equal(denied.status, 403);
     assert.doesNotMatch(await denied.text(), /Свет сбоку/);
   }
+  const programme = await (
+    await fetch(web.url + "/courses/" + course + "?preview=1", {
+      headers: { cookie: "author=1" },
+    })
+  ).text();
+  assert.match(programme, /class="lp-programme"/);
+  assert.match(programme, /class="lp-outline"/);
+  assert.ok(programme.includes('href="' + route + '?preview=1"'));
   assert.equal((await fetch(web.url + route)).status, 404);
 });
 

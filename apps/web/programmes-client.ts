@@ -150,6 +150,9 @@ function form(id: string, apply: (data: FormData) => void) {
         apply(new FormData(e.currentTarget));
     });
 }
+form("rename-programme", (d) =>
+  submit({ action: "rename", courseId, version, title: field(d, "title") }),
+);
 form("create-course", (d) =>
   submit({ action: "create", title: field(d, "title") }),
 );
