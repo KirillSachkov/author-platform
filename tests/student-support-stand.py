@@ -39,10 +39,11 @@ def link(email,person):
     # Synthetic pre-existing confirmed link. Telegram authentication is covered by identity-stand.py.
     sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
         SELECT id,:'person','controlled' FROM identity."user" WHERE email=:'email';""",email=email,person=person)
-def capture(page):
+def capture(page,selector):
     for width,height in [(390,844),(1280,900)]:
         browser("set","viewport",str(width),str(height))
         assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
+        browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
         browser("screenshot",str((folder/f"{page}-{width}.png").resolve()))
 
 output(*role,"grant",data=owner_email)
@@ -95,10 +96,25 @@ try:
         browser("cookies","set",name,value.value,"--url",web,"--http-only")
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
-    capture("AdminStudents-AdminSales")
+    capture("AdminStudents","#student")
+    capture("AdminSales","#finance")
+    browser("click",'[data-student-action="grant"] button')
+    browser("wait",'[data-student-action="revoke"]')
+    active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
+    assert len(active_manual)==1
+    browser("check",'[data-student-action="revoke"] input[type=checkbox]')
+    browser("click",'[data-student-action="revoke"] button')
+    browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
+    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
     browser("open",web+"/author/support")
     browser("wait","--text","Личные сообщения о продажах")
-    capture("AdminOverview-AdminSettings")
+    capture("AdminOverview","#support-orders")
+    capture("AdminSettings","#notice-settings")
+    browser("uncheck",'#owner-notices [name=renewals]')
+    browser("click",'#owner-notices button')
+    browser("wait","--text","Настройки сохранены.")
+    assert support("preferences")=={"sales":True,"renewals":False}
+    support("preferences",update={"sales":True,"renewals":True})
     with TemporaryDirectory() as directory:
         import subprocess
         env={**os.environ,"XDG_CONFIG_HOME":directory}
