@@ -141,3 +141,10 @@ import { accountBasisRights as readBasis } from "./adapters/database.js";
 export function accountBasisRights(account: string) {
   return readBasis(account);
 }
+
+export function changeSelections(
+  items: { kind: "material" | "course"; id: string }[],
+  action: "include" | "archive",
+) {
+  return club.changeSelections(items, action);
+}

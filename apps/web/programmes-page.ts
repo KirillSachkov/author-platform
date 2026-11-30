@@ -5,6 +5,7 @@ import {
   previewBar,
   renameForm,
 } from "./author-page.js";
+import { publishedGuides } from "./club-guides-page.js";
 import {
   newsItems,
   newsRoute,
@@ -114,6 +115,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       req.method === "POST" &&
       (url.pathname === api ||
         url.pathname === api + "/club" ||
+        url.pathname === api + "/club/guides" ||
         url.pathname === api + "/news-preference" ||
         url.pathname.endsWith("/progress") ||
         url.pathname.endsWith("/bookmark"))
@@ -308,11 +310,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const result = programmeDraft.parse(data);
     res.end(
       url.searchParams.get("preview") === "1"
-        ? programmePage(
-            previewProgramme(result),
-            false,
-            previewBar(url.pathname),
-          )
+        ? programmePage(previewProgramme(result), false, {
+            previewBar: previewBar(url.pathname),
+          })
         : authorPage(
             result.course.title,
             edit(result.course, result.materials),
@@ -354,7 +354,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         material.id,
         standalone ? null : (id ?? null),
         programme,
-        rendered.join(""),
+        (z.uuid().safeParse(url.searchParams.get("fromGuide")).success
+          ? `<p><a href="${z.uuid().safeParse(url.searchParams.get("guideCourse")).success ? "/courses/" + h(url.searchParams.get("guideCourse")!) + "?published=1" : "/club"}#guide-${h(url.searchParams.get("fromGuide")!)}">Вернуться в подборку или навигатор</a></p>`
+          : "") + rendered.join(""),
         (needsTelegramLink
           ? '<p>Чтобы вернуться к материалу с другого устройства, подтверди почту и привяжи Telegram в <a href="/account">личном кабинете</a>.</p>'
           : "") +
@@ -373,5 +375,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const result = learnerProgrammeReply
     .extend({ author: z.boolean() })
     .parse(data);
-  res.end(programmePage(result, result.author));
+  res.end(
+    programmePage(result, result.author, {
+      guides: result.full
+        ? await publishedGuides(req.headers.cookie ?? "", result.id)
+        : "",
+    }),
+  );
 }

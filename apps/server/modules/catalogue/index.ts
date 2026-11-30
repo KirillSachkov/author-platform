@@ -7,6 +7,7 @@ import {
 import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
+import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
 import { knowledge } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
@@ -58,6 +59,7 @@ const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export async function handleCourses(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
   const parts = path
     .split("/")

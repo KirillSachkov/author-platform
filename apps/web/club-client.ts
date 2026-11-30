@@ -70,3 +70,46 @@ cancel?.addEventListener("click", () =>
     cancel,
   ),
 );
+const bulk = document.querySelector<HTMLButtonElement>(
+  "[data-include-selected]",
+);
+bulk?.addEventListener("click", () => {
+  const items = Array.from(
+    document.querySelectorAll<HTMLInputElement>("[data-include-kind]:checked"),
+    (el) => ({ kind: el.dataset.includeKind, id: el.value }),
+  );
+  if (items.length)
+    command("courses/club/guides", { action: "include", items }, bulk);
+  else {
+    const status = document.querySelector("[data-club-status]");
+    if (status) status.textContent = "Выбери курсы и материалы для добавления.";
+  }
+});
+
+const categoryForm = document.querySelector<HTMLFormElement>("[data-category]");
+categoryForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const ids = Array.from(
+    document.querySelectorAll<HTMLInputElement>(
+      '[data-include-kind="material"]:checked',
+    ),
+    (e) => e.value,
+  );
+  if (ids.length)
+    command(
+      "courses/club/guides",
+      {
+        action: "categorize",
+        ids,
+        category:
+          categoryForm
+            .querySelector<HTMLInputElement>('[name="category"]')!
+            .value.trim() || null,
+      },
+      categoryForm.querySelector("button")!,
+    );
+  else {
+    const status = document.querySelector("[data-club-status]");
+    if (status) status.textContent = "Выбери материалы для категории.";
+  }
+});

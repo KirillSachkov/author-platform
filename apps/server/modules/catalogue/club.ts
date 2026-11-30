@@ -5,7 +5,7 @@ import {
 } from "../access/index.js";
 import { resolveAccount } from "../identity/index.js";
 import { publishedMaterialTitles } from "../materials/index.js";
-import { courses } from "./adapters/database.js";
+import { courses, materialCategories } from "./adapters/database.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
   clubView,
@@ -46,12 +46,15 @@ export async function handleClub(req: Request) {
     return Response.json({ ok: true });
   }
   if (req.method !== "GET") return new Response(null, { status: 405 });
+  const categories = await materialCategories(materials.map((m) => m.id));
   const items = published.flatMap((p) => {
     const e = entries.find((e) => e.kind === p.kind && e.id === p.id);
     return e || author
       ? [
           {
             ...p,
+            category:
+              p.kind === "material" ? (categories.get(p.id) ?? null) : null,
             state: e ? (e.archived ? "archived" : "included") : "available",
           },
         ]
@@ -60,6 +63,7 @@ export async function handleClub(req: Request) {
   return Response.json(
     clubView.parse({
       author,
+      previous: rights.previous?.toISOString() ?? null,
       expires: rights.expires?.toISOString() ?? null,
       items,
     }),
