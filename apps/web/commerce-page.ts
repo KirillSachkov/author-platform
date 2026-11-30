@@ -69,6 +69,12 @@ function receiptStatus(o: z.infer<typeof orderView>) {
   }[o.receipt];
   return `<p class="muted">${status}</p>`;
 }
+const offerTermsUrl = z.url({ protocol: /^https$/ });
+function offerTermsLink() {
+  const url = offerTermsUrl.safeParse(process.env.BUYER_OFFER_TERMS_URL);
+  return url.success ? `<a href="${h(url.data)}">Условия оферты</a>` : "";
+}
+
 function choice(o: z.infer<typeof offer>, signIn: string, retry = false) {
   const club = o.parts.find((p) => p.kind === "club");
   const monthly = monthlyClub(o.parts);
@@ -257,7 +263,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       ? ""
                       : o.automatic
                         ? '<a href="/club">Выбрать тариф клуба</a>'
-                        : `<form data-order="${o.id}">${choice(o, signIn, o.state === "failed")}</form>`
+                        : `<form data-order="${o.id}">${choice(o, signIn, o.state === "failed")}</form>${offerTermsLink()}`
               }${paymentReturn && pendingPayment(o) ? `<a href="${h(path)}?return=payment" data-payment-order="${o.id}" data-payment-state="${o.state}">Проверить статус</a>` : ""}</article>`,
           )
           .join("") || "Покупок пока нет.") +
@@ -299,7 +305,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             ? singleOffer
               ? summary(o)
               : `<article>${availableCourseLink(o, "/offers")}</article>`
-            : `<article class="commerce-checkout"><section class="panel">${summary(o)}</section><section class="panel"><h2>Оплата</h2><form data-offer="${o.id}">${choice(o, signIn)}</form></section></article>`,
+            : `<article class="commerce-checkout"><section class="panel">${summary(o)}</section><section class="panel"><h2>Оплата</h2><form data-offer="${o.id}">${choice(o, signIn)}</form>${offerTermsLink()}</section></article>`,
         )
         .join("") || "Доступных предложений пока нет.") +
         (singleOffer ? checkoutNavigation(items) : ""),

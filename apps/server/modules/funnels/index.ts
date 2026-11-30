@@ -153,8 +153,8 @@ export async function handleFunnels(
 }
 
 import { readDeliveredFiles as readReadDeliveredFiles } from "./adapters/database.js";
-export function readDeliveredFiles(ids: string[]) {
-  return readReadDeliveredFiles(ids);
+export function readDeliveredFiles(ids: string[], includeContent: boolean) {
+  return readReadDeliveredFiles(ids, includeContent);
 }
 
 export function funnelEntryUrl(source: string) {

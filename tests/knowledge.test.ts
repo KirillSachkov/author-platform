@@ -50,3 +50,35 @@ await test("knowledge reports an interrupted request and keeps prior bot files o
   assert.doesNotMatch(await page("?q=nonexistent"), /Старый шаблон/);
   assert.match(await page("?filter=received"), /Старый шаблон/);
 });
+
+await test("Home links a delivered file to its private library entry and shows its source", async (t) => {
+  const id = "a".repeat(64);
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/account")
+      return json(res, 200, {
+        accountId: "reader",
+        email: "reader@example.test",
+        role: "buyer",
+      });
+    if (req.url?.startsWith("/api/v1/courses/knowledge?"))
+      return json(res, 200, {
+        cards: [
+          {
+            file: true,
+            id,
+            title: "Памятка",
+            source: "video_demo",
+            recent: "2026-01-03T00:00:00Z",
+          },
+        ],
+      });
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const html = await (
+    await fetch(web.url + "/", { headers: { Cookie: "session=reader" } })
+  ).text();
+  assert.match(html, /Недавние материалы<\/h2>/);
+  assert.ok(html.includes('href="/courses/library#file-' + id + '"'));
+  assert.match(html, /Получено в боте · video_demo/);
+});

@@ -1,6 +1,7 @@
 """Check the marked browser purchase on an owned light stand with a synthetic bank."""
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 from urllib.parse import urlparse
@@ -78,16 +79,18 @@ def code_for_buyer():
         with urlopen(mailbox + "message/" + message["ID"]) as response:
             return re.search(r"\b\d{6}\b", json.load(response)["Text"]).group()
 
-def current_order():
-    # The browser creates the order. The synthetic bank's reply supplies the attempt
-    # and reference, while the buyer's public history identifies that same order.
-    return json.loads(browser("eval", "fetch('/api/v1/commerce/orders').then(r=>r.json()).then(JSON.stringify)"))
+def evaluate(expression):
+    return json.loads(browser("eval", expression, "--json"))["data"]["result"]
 
-def payment_on_form(order):
+def current_orders():
+    # The browser creates the order. Read its identity through the buyer's history.
+    return evaluate("fetch('/api/v1/commerce/orders').then(r=>r.json())")
+
+def payment_on_form():
     url = urlparse(browser("get", "url"))
     assert url.hostname == "bank.example.test" and url.path.startswith("/form/")
     attempt, reference = url.path.split("/")[-2:]
-    return {"connection": "test", "attempt": attempt, "reference": reference, "amount": 38000, "order": order}
+    return {"connection": "test", "attempt": attempt, "reference": reference, "amount": 38000}
 
 try:
     browser("set", "media", "light")
@@ -95,6 +98,9 @@ try:
     browser("open", offer_url)
     browser("network", "route", "https://bank.example.test/**", "--body", '{"synthetic":true}')
     browser("wait", "--text", "бессрочно")
+    browser("wait", "--text", "30 дн.")
+    if terms_url := os.environ.get("BUYER_OFFER_TERMS_URL"):
+        assert evaluate("Array.from(document.links).find(link => link.textContent === 'Условия оферты')?.href") == terms_url
     capture("payment-light")
     click("Перейти к оплате")
     browser("wait", "--text", "Получить код")
@@ -105,20 +111,15 @@ try:
     browser("fill", "#code", wait(code_for_buyer))
     click("Войти")
     browser("wait", "--url", offer_url)
-    buyer_id = browser("eval", "fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
+    buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
     browser("select", "form[data-offer] select", "test")
     click("Перейти к оплате")
     browser("wait", "--url", "https://bank.example.test/form/**")
+    payment = payment_on_form()
     browser("open", web + "/orders")
-    orders = current_order()
+    orders = current_orders()
     assert len(orders) == 1 and orders[0]["state"] == "awaiting"
     order = orders[0]["id"]
-    # Reopen the same pending form to get the tracked payment reference.
-    browser("open", web + "/orders/" + order + "?return=payment")
-    browser("select", "form[data-order] select", "test")
-    click("Перейти к оплате")
-    browser("wait", "--url", "https://bank.example.test/form/**")
-    payment = payment_on_form(order)
     returning = web + "/orders/" + order + "?return=payment"
     browser("open", returning)
     browser("wait", "--text", "Ожидает оплаты")
@@ -127,7 +128,7 @@ try:
     browser("select", "form[data-order] select", "test")
     click("Попробовать ещё раз")
     browser("wait", "--url", "https://bank.example.test/form/**")
-    retry = payment_on_form(order)
+    retry = payment_on_form()
     assert retry["attempt"] != payment["attempt"]
     browser("open", returning)
     assert notify(retry) == notify(retry) == (200, "OK")
@@ -145,7 +146,7 @@ try:
     }) == (200, "OK")
     browser("reload")
     browser("wait", "--text", "Чек готов")
-    records = current_order()
+    records = current_orders()
     assert len(records) == 1 and records[0]["payments"] == 1 and records[0]["receipt"] == "issued"
     capture("order-light")
     browser("set", "media", "dark")
