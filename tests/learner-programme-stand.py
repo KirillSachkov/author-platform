@@ -1,5 +1,8 @@
 """First completion and later publications through the buyer's real course routes."""
-from cabinet_fixture import account, expect, output, sql, status
+import json
+from pathlib import Path
+from urllib.request import Request, urlopen
+from cabinet_fixture import account, expect, output, revision, sql, status, web
 from uuid import uuid4
 
 email, author = account()
@@ -34,12 +37,22 @@ try:
     publish(entries)
     def mark(index, value=True):
         expect(200, "lessons/" + lessons[index]["materialId"] + "/progress", {"completed":value}, buyer)
+    def html(path):
+        with urlopen(Request(web + path, headers={"Cookie":buyer}), timeout=8) as response:
+            return response.read().decode()
     assert read()["progress"]["total"] == 8
+    assert "Черновой план" not in html("/"+route+"?published=1")
+    assert "Начать обучение" in html("/")
+    eighth = route+"/lessons/"+lessons[7]["materialId"]
+    expect(200, eighth+"/progress", {"visit":True}, buyer)
     for i in [0,1,3,4,5,6,7]:
         mark(i)
     progress = read()["progress"]
     assert progress["done"] == 7 and progress["completedAt"] is None
     assert progress["resume"]["id"] == lessons[2]["materialId"]
+    last_page = html("/"+eighth)
+    assert "К пропущенному уроку · Урок 3" in last_page and "Изучено 7 из 8" in last_page
+    assert "Продолжить обучение" in html("/")
     mark(2)
     first = read()["progress"]
     assert first["done"] == 8 and first["completedAt"] and not first["newLessons"]
@@ -52,6 +65,13 @@ try:
     mark(0, False)
     mark(0)
     assert read()["progress"]["completedAt"] == first["completedAt"]
+    rendered = html("/"+route+"?published=1")
+    assert "Новые уроки" in rendered and "Курс пройден" in rendered
+    proof = Path(".evidence", "stand-" + revision, "learner-programme.json")
+    proof.parent.mkdir(parents=True, exist_ok=True)
+    proof.write_text(json.dumps({"before":progress["done"], "atCompletion":first["done"],
+      "afterPublication":[after["done"],after["total"]], "newLessons":len(after["newLessons"]),
+      "firstCompletedAt":first["completedAt"],"afterPublicationCompletedAt":after["completedAt"]}, indent=2))
     print("PASS: 7/8, skipped lesson, first completion, two new lessons and stable date")
 finally:
     output(*role, "revoke", data=email)
