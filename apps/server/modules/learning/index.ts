@@ -32,4 +32,10 @@ export function savePosition(update: PositionUpdate) {
   return database.savePosition(update);
 }
 
+export function bookmarks(account: string) {
+  return database.bookmarks(account);
+}
+export function setBookmark(account: string, material: string, saved: boolean) {
+  return database.setBookmark(account, material, saved);
+}
 export { courseHistory } from "./adapters/database.js";

@@ -43,6 +43,7 @@ import {
   verificationRoute,
 } from "./feature-check-page.js";
 import { accountView } from "../../packages/contracts/identity.js";
+import { recentKnowledge } from "./knowledge-page.js";
 import { homeLearning } from "./learner-page.js";
 import { homePage } from "./cabinet-shell.js";
 import {
@@ -67,6 +68,7 @@ const scripts = new Map(
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
+    "/knowledge.js": "./knowledge-client.js",
     "/learning.js": "./learning-client.js",
     "/entry-route.js": "./entry-route.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
@@ -317,12 +319,19 @@ async function serveHome(
     );
     if (result.ok) {
       const account = accountView.parse(await result.json());
+      const response = await fetch(
+        new URL("/api/v1/courses/knowledge?filter=recent", process.env.API_URL),
+        { headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000) },
+      ).catch(() => null);
+      const recent = recentKnowledge(
+        response?.ok ? await response.json().catch(() => null) : null,
+      );
       res.end(
         homePage(
           account.role === "author" && verificationEnabled
             ? verificationLink
             : "",
-          await homeLearning(cookie),
+          (await homeLearning(cookie)) + recent,
         ),
       );
       return;

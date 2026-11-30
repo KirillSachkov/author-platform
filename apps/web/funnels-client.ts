@@ -33,6 +33,7 @@ const attempts = new Map<string, string>();
 const errors: Record<string, string> = {
   stale_draft:
     "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
+  publication_required: "Выбери опубликованный материал.",
   invalid_graph:
     "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
   source_conflict: "Эта метка уже ведёт к другой версии.",
@@ -89,6 +90,13 @@ function option(label: string, value: string) {
 
 async function refresh() {
   const catalog = funnelCatalog.parse(await request({ action: "list" }));
+  const publications = required<HTMLSelectElement>("[name=publicationId]");
+  const selected = publications.value;
+  publications.replaceChildren(
+    option("Текстовый файл", ""),
+    ...catalog.publications.map((p) => option(p.title, p.id)),
+  );
+  publications.value = selected;
   draftSelect.replaceChildren(
     option("Новая цепочка", ""),
     ...catalog.drafts.map((draft) => option(draft.title, draft.slug)),
@@ -202,8 +210,16 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
   if (draft) {
     input(editor, "title").value = draft.title;
     input(editor, "first").value = draft.first;
-    input(editor, "materialTitle").value = draft.material.title;
-    input(editor, "materialContent").value = draft.material.content;
+    if ("publicationId" in draft.material) {
+      input(editor, "publicationId").value = draft.material.publicationId;
+      input(editor, "days").value = draft.material.days?.toString() ?? "";
+      required<HTMLInputElement>("[name=renewable]", editor).checked = Boolean(
+        draft.material.renewable,
+      );
+    } else {
+      input(editor, "materialTitle").value = draft.material.title;
+      input(editor, "materialContent").value = draft.material.content;
+    }
     for (const step of draft.steps) addStep(step);
   } else {
     addStep();
@@ -213,10 +229,19 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
 function editDraft(): FunnelDraft {
   return {
     title: input(editor, "title").value,
-    material: {
-      title: input(editor, "materialTitle").value,
-      content: input(editor, "materialContent").value,
-    },
+    material: input(editor, "publicationId").value
+      ? {
+          publicationId: input(editor, "publicationId").value.trim(),
+          ...(input(editor, "days").value
+            ? { days: Number(input(editor, "days").value) }
+            : {}),
+          renewable: required<HTMLInputElement>("[name=renewable]", editor)
+            .checked,
+        }
+      : {
+          title: input(editor, "materialTitle").value,
+          content: input(editor, "materialContent").value,
+        },
     first: input(editor, "first").value.trim(),
     steps: Array.from(steps.children, (fieldset) => {
       const value = (field: string) =>

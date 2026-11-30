@@ -7,6 +7,8 @@ import type {
   FunnelDelivery,
   FunnelOutcome,
 } from "../../../../../packages/contracts/funnels.js";
+import { preparePublication, confirmPublication } from "../../access/index.js";
+import { publishedLessonSummaries } from "../../materials/index.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
@@ -87,6 +89,7 @@ async function readDraft(db: Db, slug: string) {
 async function enqueue(
   db: Db,
   job: {
+    id?: string;
     bot: string;
     contact: string;
     kind: "material" | "step" | "service" | "broadcast";
@@ -105,7 +108,7 @@ async function enqueue(
      VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp() + $8::integer * interval '1 second',$9,$10,$11)
      ON CONFLICT (participation_id, step_id) DO NOTHING`,
     [
-      randomUUID(),
+      job.id ?? randomUUID(),
       job.contact,
       job.participation,
       job.operation,
@@ -152,10 +155,27 @@ async function registerContact(db: Db, bot: string, id: string) {
   );
 }
 
-function snapshotMaterial({ title, content }: FunnelDraft["material"]) {
-  return { text: title, document: content };
+function publicationLink(materialId: string, token?: string) {
+  const url = new URL(
+    "/lessons/" + materialId,
+    process.env.RECOVERY_PUBLIC_ORIGIN ||
+      process.env.BETTER_AUTH_URL ||
+      "http://localhost",
+  );
+  if (token) url.searchParams.set("delivery", token);
+  return { text: "Открыть материал на платформе\n" + url.href };
 }
-
+function snapshotMaterial(material: FunnelDraft["material"]) {
+  return "publicationId" in material
+    ? publicationLink(material.publicationId)
+    : { text: material.title, document: material.content };
+}
+async function validPublication(draft: FunnelDraft) {
+  return (
+    !("publicationId" in draft.material) ||
+    (await publishedLessonSummaries([draft.material.publicationId])).length > 0
+  );
+}
 async function receiveEntry(
   db: Db,
   bot: string,
@@ -190,12 +210,36 @@ async function receiveEntry(
       )
     ).rows[0]?.id;
   }
+  const id = randomUUID();
+  const material = version.content.material;
+  let body = snapshotMaterial(material);
+  if ("publicationId" in material) {
+    const token =
+      !version.stopped_at &&
+      (await preparePublication(
+        db,
+        id,
+        bot,
+        event.telegramId,
+        event.source,
+        material,
+      ));
+    if (!token)
+      return enqueue(db, {
+        bot,
+        contact: event.telegramId,
+        kind: "service",
+        body: { text: "Выдача этого материала завершена." },
+      });
+    body = publicationLink(material.publicationId, token);
+  }
   await enqueue(db, {
+    id,
     bot,
     contact: event.telegramId,
     kind: "material",
     entryUpdateId: event.updateId,
-    body: snapshotMaterial(version.content.material),
+    body,
     ...(participation ? { participation } : {}),
   });
 }
@@ -349,6 +393,8 @@ async function commandOperation(
     if (!draft) return error(404, "draft_not_found");
     if (draft.revision !== command.expectedRevision)
       return error(409, "stale_draft");
+    if (!(await validPublication(draft.content)))
+      return error(422, "publication_required");
     if (!validateGraph(draft.content)) return error(422, "invalid_graph");
     await db.query(
       "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
@@ -427,7 +473,12 @@ export function applyFunnelCommand(
             'SELECT tag AS source, version_id AS "versionId" FROM funnels.source ORDER BY tag',
           )
         ).rows;
-        return ok({ drafts, versions, sources });
+        return ok({
+          drafts,
+          versions,
+          sources,
+          publications: await publishedLessonSummaries(),
+        });
       }
       case "preview": {
         const draft = await readDraft(db, command.slug);
@@ -462,6 +513,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
+        if (!(await validPublication(draft.content)))
+          return error(422, "publication_required");
         if (!validateGraph(draft.content)) return error(422, "invalid_graph");
         const versionId = randomUUID();
         await db.query(
@@ -676,6 +729,8 @@ export function settleFunnelDelivery(
         [id, outcome, bot],
       )
     ).rows[0];
+    if (job?.state === "delivered" && job.kind === "material")
+      await confirmPublication(db, job.id);
     if (job && (job.state === "delivered" || job.state === "suppressed"))
       await enqueueFollowingStep(db, job);
   });
@@ -700,8 +755,16 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
 export async function readDeliveredFiles(ids: string[]) {
   const { rows } = await pool.query<{ title: string; content: string }>(
     `SELECT DISTINCT body->>'text' AS title,body->>'document' AS content FROM funnels.delivery
-     WHERE id=ANY($1::uuid[]) AND kind='material' AND state='delivered' ORDER BY title,content`,
+     WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered' ORDER BY title,content`,
     [ids],
   );
   return rows;
+}
+
+export async function renewableSources(tags: string[]) {
+  const result = await pool.query<{ tag: string }>(
+    `SELECT s.tag FROM funnels.source s JOIN funnels.version v ON v.id=s.version_id WHERE s.tag=ANY($1::text[]) AND v.stopped_at IS NULL`,
+    [tags],
+  );
+  return new Set(result.rows.map((row) => row.tag));
 }

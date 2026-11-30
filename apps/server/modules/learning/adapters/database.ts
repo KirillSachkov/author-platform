@@ -163,3 +163,24 @@ export async function courseHistory(
     client.release();
   }
 }
+
+export async function bookmarks(account: string) {
+  return (
+    await db.query<{ material_id: string; saved_at: Date }>(
+      "SELECT material_id,saved_at FROM learning_bookmarks WHERE account_id=$1 ORDER BY saved_at DESC,material_id",
+      [account],
+    )
+  ).rows;
+}
+export async function setBookmark(
+  account: string,
+  material: string,
+  saved: boolean,
+) {
+  await db.query(
+    saved
+      ? "INSERT INTO learning_bookmarks(account_id,material_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
+      : "DELETE FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2",
+    [account, material],
+  );
+}

@@ -84,8 +84,9 @@ ${
 <form id="draft">
 <label>Код цепочки<input name="slug" required pattern="[a-z0-9_\\-]{1,29}"></label>
 <label>Название<input name="title" required maxlength="100"></label>
-<label>Название бесплатного материала<input name="materialTitle" required maxlength="100"></label>
-<label>Текст бесплатного материала<textarea name="materialContent" required maxlength="20000"></textarea></label>
+<label>Опубликованный материал<select name="publicationId"><option value="">Текстовый файл</option></select></label><label>Доступ на сколько дней<small>Оставь пустым для бессрочной выдачи</small><input type="number" name="days" min="1" max="3650"></label><label><input type="checkbox" name="renewable">Разрешить повторную выдачу после окончания срока</label>
+<label>Название бесплатного материала<input name="materialTitle" maxlength="100"></label>
+<label>Текст бесплатного материала<textarea name="materialContent" maxlength="20000"></textarea></label>
 <label>Первый шаг<input name="first" required maxlength="32"></label>
 <div id="steps"></div>
 <button type="button" id="add-step">Добавить шаг</button>

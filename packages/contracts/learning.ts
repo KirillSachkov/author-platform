@@ -72,3 +72,27 @@ export const playbackReply = z.strictObject({
     .strictObject({ auth: z.strictObject({ token: z.string().min(1) }) })
     .optional(),
 });
+
+export const knowledgeView = z.object({
+  cards: z.array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      route: lessonRoute.nullable(),
+      saved: z.boolean(),
+      course: z.string().nullable(),
+      open: z.boolean(),
+      recent: z.string().nullable(),
+      received: z.array(
+        z.object({
+          source: z.string(),
+          expires: z.string().nullable(),
+          active: z.boolean(),
+          renewable: z.boolean(),
+        }),
+      ),
+      repeat: z.url().nullable(),
+    }),
+  ),
+});
+export type KnowledgeCard = z.infer<typeof knowledgeView>["cards"][number];

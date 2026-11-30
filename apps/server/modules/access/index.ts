@@ -15,19 +15,27 @@ export function changeSelection(
 
 import {
   activeCourses,
-  activeMaterials,
   grantPurchase as persistPurchase,
   setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
 
+import { deliveredMaterialIds } from "../activity/index.js";
+import * as publications from "./adapters/publications.js";
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
 ) {
   const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
   const club = subject ? await clubRights(subject.accountId) : null;
   const clubCourses = new Set<string>();
+  const receipts = subject ? await deliveredMaterialIds(subject.accountId) : [];
+  const received = subject
+    ? await publications.receivedPublications(
+        receipts.filter((id) => id !== null),
+        subject.accountId,
+      )
+    : [];
   const materials = new Set(
-    subject ? await activeMaterials(subject.accountId) : [],
+    received.filter((g) => g.active).map((g) => g.material_id),
   );
   for (const item of club?.entries ?? []) {
     if (item.kind === "course") {
@@ -38,6 +46,8 @@ export async function lessonAccess(
   const allowsCourse = (course: string) =>
     subject?.role === "author" || grants.has(course);
   return {
+    receipts,
+    received,
     allowsCourse,
     clubCourses,
     materials,
@@ -100,4 +110,18 @@ export function clubTerm(
   account: string,
 ) {
   return club.clubTerm(client, account);
+}
+
+export function preparePublication(
+  ...args: Parameters<typeof publications.preparePublication>
+) {
+  return publications.preparePublication(...args);
+}
+export function confirmPublication(
+  ...args: Parameters<typeof publications.confirmPublication>
+) {
+  return publications.confirmPublication(...args);
+}
+export function publicationFromToken(token: string) {
+  return publications.publicationFromToken(token);
 }

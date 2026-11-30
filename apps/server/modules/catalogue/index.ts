@@ -2,6 +2,9 @@ import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
 import { handleClub } from "./club.js";
+import { knowledge } from "./knowledge.js";
+import { bookmarks, setBookmark } from "../learning/index.js";
+import { publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
 import {
   completed,
@@ -59,6 +62,36 @@ export async function handleCourses(req: Request) {
     return account
       ? Response.json(await continuation(account))
       : error(401, "sign_in_required");
+  }
+  if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await knowledge(account, new URL(req.url).searchParams), {
+          headers: { "Cache-Control": "private, no-store" },
+        })
+      : error(401, "sign_in_required");
+  }
+  if (
+    req.method === "POST" &&
+    parts.length === 2 &&
+    parts[1] === "bookmark" &&
+    path.startsWith("/api/v1/lessons/")
+  ) {
+    const id = z.uuid().safeParse(parts[0]);
+    if (!id.success) return error(404, "not_found");
+    const account = await resolveAccount(req.headers);
+    if (!account) return error(401, "sign_in_required");
+    const input = z
+      .strictObject({ saved: z.boolean() })
+      .safeParse(await readJson(req, 4096));
+    if (!input.success) return error(400, "invalid_bookmark");
+    if (
+      input.data.saved &&
+      !(await editionAccess(id.data, null, account))?.allowed
+    )
+      return error(403, "course_required");
+    await setBookmark(account.accountId, id.data, input.data.saved);
+    return Response.json({ saved: input.data.saved });
   }
   if (req.method === "GET" && path === "/api/v1/courses/library") {
     const account = await resolveAccount(req.headers);
@@ -307,7 +340,18 @@ async function readLesson(
   const account = await resolveAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
-  if (!edition.allowed) return error(account ? 403 : 401, "course_required");
+  if (!edition.allowed) {
+    const token = headers
+      .get("cookie")
+      ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+    if (
+      course ||
+      !token ||
+      !z.uuid().safeParse(token).success ||
+      (await publicationFromToken(token)) !== mid
+    )
+      return error(account ? 403 : 401, "course_required");
+  }
   if (key && resource === "playback") {
     if (!edition.info.open) return error(409, "viewer_session_unverified");
     const playback = await issuePlayback(mid, key, edition.info.generation);
@@ -394,9 +438,16 @@ async function readLesson(
     programme,
     material,
     author: account?.role === "author",
+    needsTelegramLink: !edition.allowed,
+    saved:
+      account && edition.allowed
+        ? (await bookmarks(account.accountId)).some(
+            (row) => row.material_id === mid,
+          )
+        : null,
     completed: programme
       ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
-      : account
+      : account && edition.allowed
         ? await completed(account.accountId, mid)
         : null,
   });

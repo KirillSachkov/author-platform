@@ -1,0 +1,97 @@
+import { placements } from "../../../../packages/contracts/programmes.js";
+import type { KnowledgeCard } from "../../../../packages/contracts/learning.js";
+import { publishedLessonSummaries } from "../materials/index.js";
+import { renewableSources, funnelEntryUrl } from "../funnels/index.js";
+import { bookmarks } from "../learning/index.js";
+import { lessonAccess } from "../access/index.js";
+import { publishedProgrammes } from "./adapters/database.js";
+
+export async function knowledge(
+  account: { accountId: string; role: "author" | "buyer" },
+  params: URLSearchParams,
+) {
+  const [publications, programmes, access, savedRows] = await Promise.all([
+    publishedLessonSummaries(),
+    publishedProgrammes(),
+    lessonAccess(account),
+    bookmarks(account.accountId),
+  ]);
+  const savedById = new Map(
+    savedRows.map((row) => [row.material_id, row.saved_at]),
+  );
+  const courseByMaterial = new Map<string, { id: string; title: string }>();
+  for (const course of programmes) {
+    if (!access.allowsCourse(course.id)) continue;
+    for (const item of placements(course.published ?? []))
+      courseByMaterial.set(item.materialId, course);
+  }
+  const renewals = await renewableSources(
+    access.received.filter((g) => g.renewable).map((g) => g.source),
+  );
+  const search = (params.get("q") ?? "").trim().toLocaleLowerCase("ru");
+  const filter = params.get("filter");
+  const cards: KnowledgeCard[] = [];
+  for (const publication of publications) {
+    const { id, title, open } = publication;
+    const course = courseByMaterial.get(id);
+    const allowed = access.allows(
+      "published",
+      open,
+      course ? [course.id] : [],
+      id,
+    );
+    const grants = access.received.filter((row) => row.material_id === id);
+    const savedAt = savedById.get(id);
+    if (!allowed && !grants.length) continue;
+    if (
+      (filter === "saved" && !savedAt) ||
+      (filter === "received" && !grants.length)
+    )
+      continue;
+    if (
+      search &&
+      ![title, course?.title].some((text) =>
+        text?.toLocaleLowerCase("ru").includes(search),
+      )
+    )
+      continue;
+    const latest = Math.max(
+      savedAt?.valueOf() ?? 0,
+      grants[0]?.received_at.valueOf() ?? 0,
+    );
+    if (filter === "recent" && !latest) continue;
+    const received = grants
+      .filter(
+        (grant, i) => grants.findIndex((g) => g.source === grant.source) === i,
+      )
+      .map((grant) => ({
+        source: grant.source,
+        expires: grant.expires_at?.toISOString() ?? null,
+        active: grant.active,
+        renewable: grant.renewable && renewals.has(grant.source),
+      }));
+    const retry = received.find((g) => g.renewable);
+    cards.push({
+      id,
+      title,
+      open,
+      received,
+      saved: Boolean(savedAt),
+      course: course?.title ?? null,
+      route: allowed
+        ? course
+          ? `/courses/${course.id}/lessons/${id}`
+          : `/lessons/${id}`
+        : null,
+      repeat: !allowed && retry ? funnelEntryUrl(retry.source) : null,
+      recent: latest ? new Date(latest).toISOString() : null,
+    });
+  }
+  cards.sort(
+    (a, b) =>
+      (b.recent ?? "").localeCompare(a.recent ?? "") ||
+      a.title.localeCompare(b.title, "ru") ||
+      a.id.localeCompare(b.id),
+  );
+  return { cards: filter === "recent" ? cards.slice(0, 4) : cards };
+}

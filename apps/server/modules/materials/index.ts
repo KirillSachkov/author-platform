@@ -266,7 +266,7 @@ import {
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
 export function publishedLessonSummaries(
-  ids: string[],
+  ids?: string[],
   query?: Parameters<typeof readPublishedSummaries>[1],
 ) {
   return readPublishedSummaries(ids, query);

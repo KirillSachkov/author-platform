@@ -36,10 +36,17 @@ const step = z.strictObject({
 });
 export const funnelDraft = z.strictObject({
   title,
-  material: z.strictObject({
-    title,
-    content: z.string().trim().min(1).max(20000),
-  }),
+  material: z.union([
+    z.strictObject({
+      publicationId: z.uuid(),
+      days: z.int().min(1).max(3650).optional(),
+      renewable: z.boolean().optional(),
+    }),
+    z.strictObject({
+      title,
+      content: z.string().trim().min(1).max(20000),
+    }),
+  ]),
   first: stepId,
   steps: z.array(step).min(1).max(30),
 });
@@ -137,6 +144,9 @@ export const funnelReply = z.strictObject({
 });
 
 export const funnelCatalog = z.strictObject({
+  publications: z
+    .array(z.object({ id: z.uuid(), title: z.string() }))
+    .default([]),
   drafts: z.array(
     z.strictObject({
       slug: sourceTag,
