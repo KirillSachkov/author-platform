@@ -110,7 +110,7 @@ def check_historical_starts(previous_043):
             # This is the evidence a retained physical 042 snapshot can supply.
             evidence=query(repair,"-v","extract=true")
             assert len(json.loads(evidence))==1
-            upgrade(lambda p:p.name.startswith("043-"))
+            upgrade(lambda p:p.parents[1].name in {"access", "activity"} and p.name.startswith("043-"))
         if previous_043:
             upgrade(lambda p:int(p.name[:3])<50)
             # Legacy rows are identical except for the transaction that closed
