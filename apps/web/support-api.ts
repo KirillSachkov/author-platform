@@ -20,7 +20,7 @@ export async function sendSupportCommand(
     },
     body: JSON.stringify(command),
     redirect: "error",
-    ...(command.action === "list" || command.action === "read"
+    ...(["list", "students", "student", "read"].includes(command.action)
       ? {
           signal: AbortSignal.timeout(supportTimeout(command.action)),
         }

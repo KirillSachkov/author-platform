@@ -3,7 +3,7 @@ import { methods } from "./commerce.js";
 
 // Read may observe Telegram membership for 12 seconds. A reminder then waits up to 38 seconds for delivery.
 export function supportTimeout(action: string | undefined) {
-  if (action === "read") return 20000;
+  if (action === "read" || action === "student") return 20000;
   if (action === "remind") return 55000;
   if (action === "recover" || action === "refund") return 30000;
   return 5000;
@@ -28,7 +28,30 @@ const outcome = z.enum([
   "unknown",
   "skipped",
 ]);
-const student = z.strictObject({
+export const studentAccountId = z.string().min(1).max(256);
+const subject = {
+  id: z.uuid().optional(),
+  accountId: studentAccountId.optional(),
+};
+const oneSubject = (s: {
+  id?: string | undefined;
+  accountId?: string | undefined;
+}) => (s.id === undefined) !== (s.accountId === undefined);
+export const studentDirectory = z.strictObject({
+  students: z.array(
+    z.strictObject({
+      accountId: studentAccountId,
+      email: z.email().nullable(),
+      telegram: z
+        .string()
+        .regex(/^[1-9]\d{0,15}$/)
+        .nullable(),
+    }),
+  ),
+  nextCursor: studentAccountId.nullable(),
+});
+export type StudentDirectory = z.infer<typeof studentDirectory>;
+export const student = z.strictObject({
   telegram: z
     .string()
     .regex(/^[1-9]\d{0,19}$/)
@@ -72,26 +95,38 @@ export const supportCommand = z.discriminatedUnion("action", [
     cursor: z.uuid().optional(),
   }),
   z.strictObject({
+    action: z.literal("students"),
+    query: z.string().trim().max(256).optional(),
+    cursor: studentAccountId.optional(),
+  }),
+  z.strictObject({ action: z.literal("student"), accountId: studentAccountId }),
+  z.strictObject({
     action: z.literal("preferences"),
     update: noticePreferences.optional(),
   }),
-  z.strictObject({
-    action: z.literal("grant"),
-    id: z.uuid(),
-    offer: z.uuid(),
-    idempotencyKey: z.uuid(),
-  }),
-  z.strictObject({
-    action: z.literal("revoke"),
-    id: z.uuid(),
-    basis: z.uuid(),
-  }),
-  z.strictObject({
-    action: z.literal("remind"),
-    id: z.uuid(),
-    idempotencyKey: z.uuid(),
-    group: z.uuid().optional(),
-  }),
+  z
+    .strictObject({
+      action: z.literal("grant"),
+      ...subject,
+      offer: z.uuid(),
+      idempotencyKey: z.uuid(),
+    })
+    .refine(oneSubject),
+  z
+    .strictObject({
+      action: z.literal("revoke"),
+      ...subject,
+      basis: z.uuid(),
+    })
+    .refine(oneSubject),
+  z
+    .strictObject({
+      action: z.literal("remind"),
+      ...subject,
+      idempotencyKey: z.uuid(),
+      group: z.uuid().optional(),
+    })
+    .refine(oneSubject),
   z.strictObject({ action: z.literal("read"), id: z.uuid() }),
   z.strictObject({
     action: z.literal("refund"),
@@ -158,6 +193,8 @@ export const supportDetail = z.strictObject({
 export type SupportList = z.infer<typeof supportList>;
 export type SupportDetail = z.infer<typeof supportDetail>;
 export const supportResults = {
+  student,
+  students: studentDirectory,
   preferences: noticePreferences,
   grant: z.strictObject({ basis: z.uuid() }),
   revoke: z.strictObject({ basis: z.uuid() }),

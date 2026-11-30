@@ -220,3 +220,24 @@ export async function withOwnerRecipient(
     return run(rows[0]?.id);
   });
 }
+
+export async function searchStudents(query: string, cursor?: string) {
+  const { rows } = await database.query<{
+    accountId: string;
+    email: string | null;
+    telegram: string | null;
+  }>(
+    `
+ SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+ FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
+ WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL) AND ($3::text IS NULL OR u.id>$3)
+ AND ($2='' OR u.id=$2 OR l.telegram_id=$2 OR (u."emailVerified" AND strpos(lower(u.email),lower($2))>0))
+ ORDER BY u.id LIMIT 26`,
+    [process.env.TELEGRAM_BOT_ID ?? "controlled", query, cursor ?? null],
+  );
+  const students = rows.slice(0, 25);
+  return {
+    students,
+    nextCursor: rows.length > 25 ? students.at(-1)!.accountId : null,
+  };
+}
