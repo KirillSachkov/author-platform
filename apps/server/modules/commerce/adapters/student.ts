@@ -1,0 +1,152 @@
+import { Pool } from "pg";
+import { transaction, refreshSupportClubPeriod } from "./database.js";
+import type { Part } from "../../../../../packages/contracts/commerce.js";
+import type { SupportCommand } from "../../../../../packages/contracts/support.js";
+import { grantPurchase, setPurchaseRevocation } from "../../access/index.js";
+
+const db = new Pool({ allowExitOnIdle: true });
+export async function studentRecords(account: string) {
+  const [purchases, manual, offers, history] = await Promise.all([
+    db.query<{ id: string; title: string; revoked: boolean }>(
+      `SELECT o.id,o.title,p.revoked_at IS NOT NULL AS revoked FROM commerce_orders o JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 ORDER BY p.paid_at DESC,o.id`,
+      [account],
+    ),
+    db.query<{ id: string; title: string; revoked: boolean }>(
+      `SELECT id,title,revoked_at IS NOT NULL AS revoked FROM commerce_manual_bases WHERE account_id=$1 ORDER BY created_at DESC,id`,
+      [account],
+    ),
+    db.query<{ id: string; title: string }>(
+      "SELECT id,title FROM commerce_offers ORDER BY title,id",
+    ),
+    db.query<{ kind: string; at: string; state: string }>(
+      `SELECT m.kind,m.created_at::text AS at,m.state FROM commerce_support_messages m JOIN commerce_orders o ON o.id=m.order_id WHERE o.account_id=$1
+ UNION ALL SELECT 'manual_grant',created_at::text,'delivered' FROM commerce_manual_bases WHERE account_id=$1
+ UNION ALL SELECT 'manual_revoke',revoked_at::text,'delivered' FROM commerce_manual_bases WHERE account_id=$1 AND revoked_at IS NOT NULL ORDER BY at DESC LIMIT 100`,
+      [account],
+    ),
+  ]);
+  return {
+    purchases: purchases.rows,
+    manual: manual.rows,
+    offers: offers.rows,
+    history: history.rows,
+  };
+}
+export function changeBasis(
+  account: string,
+  c: Extract<SupportCommand, { action: "grant" | "revoke" }>,
+) {
+  return transaction(async (client) => {
+    if (c.action === "grant") {
+      const offer = (
+        await client.query<{ parts: Part[]; title: string }>(
+          "SELECT parts,title FROM commerce_offers WHERE id=$1",
+          [c.offer],
+        )
+      ).rows[0];
+      if (!offer) return null;
+      const inserted = await client.query<{ id: string; created: string }>(
+        `INSERT INTO commerce_manual_bases(request_key,account_id,offer_id,title) VALUES($1,$2,$3,$4)
+    ON CONFLICT(request_key) DO NOTHING RETURNING id,created_at::text AS created`,
+        [c.idempotencyKey, account, c.offer, offer.title],
+      );
+      const basis = inserted.rows[0];
+      if (basis) {
+        await grantPurchase(
+          basis.id,
+          account,
+          basis.created,
+          offer.parts,
+          client,
+        );
+        if (offer.parts.some((p) => p.kind === "club"))
+          await refreshSupportClubPeriod(client, account);
+        return { basis: basis.id };
+      }
+      const previous = await client.query<{ basis: string }>(
+        "SELECT id AS basis FROM commerce_manual_bases WHERE request_key=$1 AND account_id=$2 AND offer_id=$3",
+        [c.idempotencyKey, account, c.offer],
+      );
+      return previous.rows[0] ?? null;
+    }
+    const manual = await client.query<{
+      revoked_at: Date | null;
+      club: boolean;
+    }>(
+      `SELECT m.revoked_at,o.parts @> '[{"kind":"club"}]' AS club FROM commerce_manual_bases m JOIN commerce_offers o ON o.id=m.offer_id WHERE m.account_id=$1 AND m.id=$2 FOR UPDATE OF m`,
+      [account, c.basis],
+    );
+    if (!manual.rows[0]) return null;
+    if (!manual.rows[0].revoked_at) {
+      await setPurchaseRevocation(client, c.basis, true);
+      if (manual.rows[0].club) await refreshSupportClubPeriod(client, account);
+      await client.query(
+        "UPDATE commerce_manual_bases SET revoked_at=now() WHERE id=$1",
+        [c.basis],
+      );
+    }
+    return { basis: c.basis };
+  });
+}
+export async function preferences(update?: {
+  sales: boolean;
+  renewals: boolean;
+}) {
+  const result = update
+    ? await db.query(
+        "UPDATE commerce_owner_preferences SET sales=$1,renewals=$2 RETURNING sales,renewals",
+        [update.sales, update.renewals],
+      )
+    : await db.query("SELECT sales,renewals FROM commerce_owner_preferences");
+  return result.rows[0] as { sales: boolean; renewals: boolean };
+}
+export async function queueReminder(
+  order: string,
+  key: string,
+  group?: string,
+) {
+  const kind = group ? "group_reminder" : "link_email";
+  await db.query(
+    "INSERT INTO commerce_support_messages(id,order_id,kind,target) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING",
+    [key, order, kind, group ?? null],
+  );
+  return (
+    await db.query<{ state: string }>(
+      "SELECT state FROM commerce_support_messages WHERE id=$1 AND order_id=$2 AND kind=$3 AND target IS NOT DISTINCT FROM $4::uuid",
+      [key, order, kind, group ?? null],
+    )
+  ).rows[0];
+}
+interface Message {
+  id: string;
+  order: string;
+  account: string;
+  title: string;
+  kind: string;
+  target: string | null;
+}
+export async function claimMessage(id?: string) {
+  // An interrupted process leaves an uncertain receipt. Retrying an uncertain provider send could duplicate it.
+  return (
+    await db.query<Message>(
+      `WITH next AS(SELECT id FROM commerce_support_messages WHERE state='pending' AND ($1::uuid IS NULL OR id=$1) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+ UPDATE commerce_support_messages m SET state='unknown' FROM next,commerce_orders o WHERE m.id=next.id AND o.id=m.order_id RETURNING m.id,o.id AS "order",o.title,o.account_id AS account,m.kind,m.target`,
+      [id ?? null],
+    )
+  ).rows[0];
+}
+export async function finishMessage(id: string, state: string) {
+  await db.query("UPDATE commerce_support_messages SET state=$2 WHERE id=$1", [
+    id,
+    state,
+  ]);
+  return { state };
+}
+export async function messageState(id: string) {
+  return (
+    await db.query<{ state: string }>(
+      "SELECT state FROM commerce_support_messages WHERE id=$1",
+      [id],
+    )
+  ).rows[0];
+}

@@ -805,6 +805,16 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
   }
 }
 
+export async function refreshSupportClubPeriod(
+  client: PoolClient,
+  account: string,
+) {
+  const { expires } = await clubTerm(client, account);
+  if (expires) {
+    await refreshReminder(client, account, expires);
+    await rescheduleActive(client, account, expires);
+  }
+}
 async function rescheduleActive(
   client: PoolClient,
   account: string,

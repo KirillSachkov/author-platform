@@ -264,3 +264,23 @@ export function linkedRecipients(
 ) {
   return telegramRecipients(...args);
 }
+
+import {
+  supportContacts as readContacts,
+  withSupportContacts as withContacts,
+  withOwnerRecipient as withOwner,
+} from "./adapters/database.js";
+export function supportContacts(account: string) {
+  return readContacts(account);
+}
+export function withSupportContacts<T>(
+  account: string,
+  run: (contacts: Awaited<ReturnType<typeof readContacts>>) => Promise<T>,
+) {
+  return withContacts(account, run);
+}
+export function withOwnerRecipient(
+  run: (recipient: string | undefined) => Promise<string>,
+) {
+  return withOwner(run);
+}

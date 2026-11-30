@@ -434,3 +434,31 @@ export function processLostMemberships() {
     return complete;
   });
 }
+
+export async function supportGroups(account: string, person: string | null) {
+  const rights = await communityRights(account);
+  return Promise.all(
+    Array.from(rights.keys(), async (id) => {
+      const target = settings().targets.find((t) => t.id === id);
+      let state = "preparing";
+      if (!target) state = "unavailable";
+      else if (person) {
+        try {
+          const result = await checkMembership(account, id, {
+            action: "observe",
+            chat: target.chat,
+            person,
+          });
+          state =
+            result.state === "outside" &&
+            (await pending(bot(), target.chat, person, account))
+              ? "requested"
+              : result.state;
+        } catch {
+          state = "unavailable";
+        }
+      }
+      return { id, title: target?.title ?? id, state };
+    }),
+  );
+}

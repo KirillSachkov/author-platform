@@ -176,3 +176,47 @@ export async function telegramRecipients(query: TransactionQuery, bot: string) {
     )
   ).rows;
 }
+
+export async function supportContacts(
+  account: string,
+  client: Pick<PoolClient, "query"> = database,
+) {
+  const { rows } = await client.query<{
+    email: string | null;
+    telegram: string | null;
+  }>(
+    `SELECT CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=$1`,
+    [account, process.env.TELEGRAM_BOT_ID ?? "controlled"],
+  );
+  return rows[0] ?? { email: null, telegram: null };
+}
+
+export async function withSupportContacts<T>(
+  account: string,
+  run: (contacts: Awaited<ReturnType<typeof supportContacts>>) => Promise<T>,
+) {
+  return identityTransaction(async (client) => {
+    await client.query(
+      'SELECT id FROM identity."user" WHERE id=$1 FOR UPDATE',
+      [account],
+    );
+    const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+    await client.query(
+      "SELECT telegram_id FROM identity.telegram_link WHERE account_id=$1 AND bot=$2 FOR SHARE",
+      [account, bot],
+    );
+    return run(await supportContacts(account, client));
+  });
+}
+export async function withOwnerRecipient(
+  run: (recipient: string | undefined) => Promise<string>,
+) {
+  return identityTransaction(async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT l.telegram_id AS id FROM identity.author a JOIN identity.telegram_link l ON l.account_id=a.user_id AND l.bot=$1 FOR SHARE OF a,l`,
+      [process.env.TELEGRAM_BOT_ID ?? "controlled"],
+    );
+    return run(rows[0]?.id);
+  });
+}

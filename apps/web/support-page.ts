@@ -6,6 +6,7 @@ import {
 } from "../../packages/contracts/support.js";
 import { sendSupportCommand } from "./support-api.js";
 import { readAuthorAccess } from "./auth-proxy.js";
+import { studentPanel, noticeSettings } from "./student-panel.js";
 import { escapeHtml } from "./html.js";
 
 export const supportRoute = "/author/support";
@@ -267,7 +268,7 @@ function detailPage(detail: SupportDetail) {
     <dt>Сумма заказа</dt><dd>${money(order.amount)}</dd>
     <dt>Оплата</dt><dd>${order.paid ? "Оплата подтверждена" : "Ожидается оплата"}</dd>
     <dt>Выдача по заказу</dt><dd>${order.refunded ? "Доступ по покупке отозван" : order.issued ? "Доступ выдан" : "Выдача ожидается"}</dd>
-  </dl></section>${attemptsView}${paymentsView}${receiptsView}${recovery}`;
+  </dl></section>${studentPanel(detail)}${attemptsView}${paymentsView}${receiptsView}${recovery}`;
 }
 
 export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
@@ -306,7 +307,7 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
   const heading = `${authorNav}<h1>${escapeHtml(title)}</h1>`;
   switch (access) {
     case 200:
-      send(res, 200, title, heading + search, supportScript);
+      send(res, 200, title, heading + search + noticeSettings, supportScript);
       return;
     case 401:
       send(
