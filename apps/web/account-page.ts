@@ -1,3 +1,4 @@
+import { buyerSupportLink } from "./buyer-support.js";
 import { cabinetHead } from "./cabinet-shell.js";
 export function accountPage(authorPage: boolean, entry = false) {
   const title = authorPage
@@ -121,6 +122,7 @@ export function accountPage(authorPage: boolean, entry = false) {
         </div>
       </section>
       <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+      ${authorPage ? "" : buyerSupportLink()}
       <noscript><p>Для входа включи JavaScript в браузере.</p></noscript>
     </div>
   </main>

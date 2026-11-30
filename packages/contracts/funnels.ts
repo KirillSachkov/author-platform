@@ -106,6 +106,7 @@ export const funnelDelivery = z.strictObject({
   chat: contactId,
   text: z.string(),
   document: z.string().optional(),
+  offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
   choices: z.array(z.string()).max(5).optional(),
 });
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;

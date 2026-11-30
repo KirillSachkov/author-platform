@@ -671,3 +671,40 @@ progress::-webkit-progress-value {
     display: none;
   }
 }
+
+.commerce main {
+  width: min(100%, 46rem);
+}
+.commerce article + article {
+  margin-top: 1rem;
+}
+.commerce .panel {
+  overflow-wrap: anywhere;
+}
+.commerce .commerce-status {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+.commerce input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+}
+.commerce label:has(select) {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.commerce .commerce-checkout {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.commerce .primary {
+  background: var(--accent);
+  color: light-dark(white, #201713);
+}
+@media (min-width: 48rem) {
+  .commerce .commerce-checkout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}

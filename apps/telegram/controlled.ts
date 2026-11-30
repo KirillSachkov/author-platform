@@ -5,6 +5,7 @@ import {
   claimFunnel,
   dispatchFunnel,
   funnelMessage,
+  funnelOfferUrl,
 } from "./delivery.js";
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID)
   throw new Error("Controlled mode required");
@@ -37,7 +38,12 @@ if (command === "reserve") {
     if (dispatch === "stale" || dispatch === "suppressed") continue;
     if (dispatch === "send") await acknowledgeFunnel(job.id, outcome);
     console.log(
-      JSON.stringify({ ...job, outcome, method: funnelMessage(job).method }),
+      JSON.stringify({
+        ...job,
+        outcome,
+        method: funnelMessage(job).method,
+        offerUrl: funnelOfferUrl(job.offer),
+      }),
     );
     break;
   }

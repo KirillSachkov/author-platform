@@ -73,6 +73,7 @@ services:
     <<: *app
     environment:
       <<: *environment
+      BUYER_SUPPORT_URL: ${BUYER_SUPPORT_URL:-}
       PLATFORM_VERIFICATION: local
       PLATFORM_VERIFICATION_EVIDENCE: /feature-check-evidence
     volumes:
