@@ -125,11 +125,11 @@ try:
     assert again.netloc != first.netloc
     assert material(again.netloc,cookie,"search",query="Черновик этого прогона")["matches"] == []
     finish(again,cookie)
-    for role in ("visit","learner","telegram"):
+    for role in ("visit","learner","telegram","migration"):
         link = start(role)
         cookie = enter(link)
         code, _, body = request(link.netloc,"/api/v1/account",cookie)
-        assert code == (200 if role == "learner" else 401)
+        assert code == (200 if role in ("learner","migration") else 401)
         database = "scenario_" + UUID(link.hostname.split(".")[0][4:]).hex
         assert sql("SELECT count(*) FROM identity.author", database) == "0", "Product fixtures must release their preparation role"
         assert sql(f"SELECT has_table_privilege('{database}', 'identity.session', 'SELECT')") == "f"
@@ -140,9 +140,19 @@ try:
             assert library["courses"][0]["continueRoute"]
         if role == "telegram":
             assert "Входящее сообщение: /start" in request(link.netloc,"/__scenario/message",cookie)[2].decode()
+        if role == "migration":
+            fixture_path = "/var/lib/scenarios/" + str(UUID(link.hostname.split(".")[0][4:])) + "/fixture.json"
+            fixture = json.loads(subprocess.check_output(["docker","exec",project+"-api-1","cat",fixture_path]))
+            proof = fixture["proof"]
+            assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
+            code, headers, _ = request(link.netloc,"/materials/morning-light",cookie)
+            assert code == 302 and headers["location"] == fixture["aliases"]["/materials/morning-light"]
+            code, _, page = request(link.netloc,headers["location"],cookie)
+            assert code == 200 and "Утренний свет" in page.decode()
+            assert request(link.netloc,"/materials/unknown",cookie)[0] == 404
         finish(link,cookie)
     assert material(owner_host,owner,"read",materialId=outside["id"])["draft"]["title"]=="Контрольный черновик"
-    print(json.dumps({"revision":status["revision"], "situations":4,"duplicateStart":True,"interruptedCreation":True,
+    print(json.dumps({"revision":status["revision"], "situations":5, "migration":proof,"duplicateStart":True,"interruptedCreation":True,
         "interruptedCleanup":True,"ownerSessionPreserved":True,"outsideDraftPreserved":True,"cleanRestart":True,
         "staleLinksRevoked":True,"removedRunDatabaseAndFiles":True}))
 finally:

@@ -195,6 +195,21 @@ async function seed() {
   ).json();
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
+  if (situation === "migration") {
+    const { rehearse } = await import("./rehearse-course.mjs");
+    const result = await rehearse({
+      db,
+      login,
+      operation,
+      preparePurchase,
+      courseId: id,
+      materialId,
+      offer,
+    });
+    await configureAuthor("revoke", authorEmail);
+    await operation("auth/sign-out", {}, author);
+    return result;
+  }
   if (situation === "profiles") {
     const { clubId } = await import("../../dist/packages/contracts/club-id.js");
     const standalone = await course("addLesson", {
@@ -284,6 +299,8 @@ const stateFile = join(root, "fixture.json");
 const fixture = fresh
   ? await seed()
   : JSON.parse(await readFile(stateFile, "utf8"));
+if (situation === "migration")
+  process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets: fixture.targets });
 if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
 if (situation === "profiles") {
   // The host chooses only a role key. Prepared account IDs never come from the browser.

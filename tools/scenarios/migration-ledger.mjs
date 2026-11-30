@@ -1,0 +1,123 @@
+import { createHash, randomUUID } from "node:crypto";
+
+// Only the supervisor-created disposable database and its own restricted login can run a rehearsal.
+export async function syncSnapshot(db, revision, snapshot, plan) {
+  const identity = (
+    await db.query("SELECT current_database() AS name, current_user AS login")
+  ).rows[0];
+  if (
+    !/^scenario_[a-f0-9]{32}$/.test(identity.name) ||
+    identity.name !== identity.login ||
+    process.env.SCENARIO_SITUATION !== "migration"
+  )
+    throw Error("Isolated migration rehearsal required");
+  const rollback = plan === null;
+  const digest = createHash("sha256")
+    .update(JSON.stringify(snapshot))
+    .digest("hex");
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT pg_advisory_xact_lock(71)");
+    await db.query(`CREATE TABLE IF NOT EXISTS rehearsal_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), revision integer, digest text);
+      CREATE TABLE IF NOT EXISTS rehearsal_rows (key text PRIMARY KEY, payload jsonb NOT NULL, basis uuid NOT NULL, stamp text)`);
+    const prior = (await db.query("SELECT * FROM rehearsal_state")).rows[0];
+    if (
+      prior &&
+      (revision < prior.revision ||
+        (revision === prior.revision && digest !== prior.digest))
+    )
+      throw Error("Stale or inconsistent snapshot");
+    const rows = new Map(
+      (await db.query("SELECT * FROM rehearsal_rows ORDER BY key")).rows.map(
+        (r) => [r.key, r],
+      ),
+    );
+    const desired = new Map();
+    for (const r of plan?.rights ?? [])
+      desired.set(JSON.stringify(["grant", r.source, r.kind]), r);
+    for (const r of plan?.reads ?? [])
+      desired.set(JSON.stringify(["read", r.account, r.id]), r);
+    const tally = { inserted: 0, removed: 0, preserved: [], unchanged: 0 };
+    for (const [key, old] of rows) {
+      const want = desired.get(key);
+      const r = old.payload;
+      const isRight = "kind" in r;
+      const table = isRight ? "access_purchase_rights" : "learning_lessons";
+      const condition = isRight
+        ? "purchase_id=$1 AND kind=$2 AND target_id=$3"
+        : "account_id=$1 AND material=$2";
+      const args = isRight ? [old.basis, r.kind, r.id] : [r.account, r.id];
+      const actual = (
+        await db.query(
+          "SELECT xmin::text AS stamp FROM " +
+            table +
+            " WHERE " +
+            condition +
+            " FOR UPDATE",
+          args,
+        )
+      ).rows[0];
+      if (!old.stamp || actual?.stamp !== old.stamp) {
+        tally.preserved.push(key);
+        desired.delete(key);
+        continue;
+      }
+      if (
+        want &&
+        (await db.query("SELECT $1::jsonb=$2::jsonb AS same", [want, r]))
+          .rows[0].same
+      ) {
+        desired.delete(key);
+        tally.unchanged++;
+        continue;
+      }
+      await db.query("DELETE FROM " + table + " WHERE " + condition, args);
+      await db.query("DELETE FROM rehearsal_rows WHERE key=$1", [key]);
+      tally.removed++;
+    }
+    for (const [key, r] of desired) {
+      // Components of one grant share a basis. Other grants and payments have their own IDs.
+      const basis =
+        "kind" in r
+          ? ((
+              await db.query(
+                "SELECT basis FROM rehearsal_rows WHERE payload->>'source'=$1 LIMIT 1",
+                [r.source],
+              )
+            ).rows[0]?.basis ?? randomUUID())
+          : randomUUID();
+      const inserted =
+        "kind" in r
+          ? await db.query(
+              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+          VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              [basis, r.account, r.kind, r.id, r.expires],
+            )
+          : await db.query(
+              `INSERT INTO learning_lessons(account_id,material,completed,updated_at)
+          VALUES($1,$2,true,$3) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              [r.account, r.id, r.readAt],
+            );
+      const stamp = inserted.rows[0]?.stamp ?? null;
+      await db.query("INSERT INTO rehearsal_rows VALUES($1,$2,$3,$4)", [
+        key,
+        r,
+        basis,
+        stamp,
+      ]);
+      if (stamp) tally.inserted++;
+      else tally.preserved.push(key);
+    }
+    if (!rollback)
+      await db.query(
+        `INSERT INTO rehearsal_state VALUES(true,$1,$2)
+      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest`,
+        [revision, digest],
+      );
+    await db.query("COMMIT");
+    return tally;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
