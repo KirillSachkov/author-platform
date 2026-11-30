@@ -1,5 +1,12 @@
+import { lessonPage } from "./learner-page.js";
+import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import { composeLink } from "./announcements-page.js";
-import { authorPage, authorModes } from "./author-page.js";
+import {
+  authorPage,
+  authorModes,
+  previewBar,
+  renameForm,
+} from "./author-page.js";
 import {
   courseSummary,
   lessonInfo,
@@ -75,6 +82,7 @@ export function view(
   material: string,
   assetBase = materialPath,
   lessonBase = home,
+  referenceQuery = "",
 ) {
   const text = h(body.text);
   switch (body.kind) {
@@ -97,7 +105,7 @@ ${text}</pre>`;
     case "interactive":
       return `<details><summary>${text}</summary><p>${h(body.answer)}</p></details>`;
     case "reference":
-      return `<a href="${lessonBase}/${body.target}">${text}</a>`;
+      return `<a href="${lessonBase}/${body.target}${referenceQuery}">${text}</a>`;
   }
 }
 const kinds = {
@@ -291,18 +299,38 @@ export async function serveMaterials(
   const preview = origin.searchParams.get("preview") === "1";
   const controls = authorModes(origin.pathname, preview);
   if (preview) {
+    let programme = null;
+    if (courseId) {
+      const response = await fetch(
+        new URL("/api/v1/courses", process.env.API_URL),
+        {
+          headers,
+          method: "POST",
+          body: JSON.stringify({ action: "read", courseId }),
+        },
+      );
+      if (!response.ok) {
+        res.writeHead(response.status).end("Не удалось открыть программу");
+        return;
+      }
+      programme = previewProgramme(programmeDraft.parse(await response.json()));
+    }
+    const content = row.blocks
+      .map(
+        (b) =>
+          `<section id="${b.id}">${view(b.body, id, materialPath, "/lessons", "?preview=1")}${b.body.kind === "video" ? `<button data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : ""}</section>`,
+      )
+      .join("");
     res.end(
-      authorPage(
+      lessonPage(
         row.title,
-        backlink +
-          '<p class="author-summary">Предпросмотр черновика</p>' +
-          row.blocks
-            .map(
-              (b) =>
-                `<section id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? `<button data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : ""}</section>`,
-            )
-            .join(""),
-        controls,
+        id,
+        courseId ?? null,
+        programme,
+        content,
+        "<button disabled>Сохранить</button><button disabled>Отметить урок выполненным</button>",
+        false,
+        previewBar(origin.pathname),
       ),
     );
     return;
@@ -310,7 +338,7 @@ export async function serveMaterials(
   res.end(
     authorPage(
       row.title,
-      `${backlink}<div class="author-layout"><section><p class="author-summary">Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id, b.version) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}<div class="author-actions">${moveControls(row, index, b.id)}</div></article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}</section><aside class="author-panel">${publication ? `<section><h2>Публикация урока</h2>${publication.privacyPending ? `<form id="sync-video-privacy" data-material-id="${id}"><p>Настройки внешнего плеера ещё не подтверждены.</p><button>Повторить сверку с Kinescope</button></form>` : ""}<p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>${composeLink(courses.length === 1 ? (courses[0]?.route.split("/")[2] ?? "") : "", row.title, "/lessons/" + id)}`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}">${publication.open ? "<p>Урок открыт гостям.</p>" : '<label><input type="checkbox" name="open">Открыть урок гостям во всех программах</label>'}<label><input type="checkbox" name="notifyReaders">Оповестить через Telegram тех, кому доступен материал</label><button class="primary">Опубликовать эту редакцию</button></form>${publication.open ? `<form id="close-lesson" data-material-id="${id}" data-version="${publication.released}" data-generation="${publication.generation}"><button>Закрыть опубликованный урок для гостей</button></form>` : ""}</section>` : ""}${variants.length ? `<section><h2>Конфликт замены видео</h2><p>Выбери запись для черновика. Публикация ждёт решения.</p>${variants.map((v) => `<button data-choice="${v.id}" data-material="${id}" data-block="${v.block}" data-version="${publication?.version ?? 0}">Выбрать ${h(v.filename)} (${v.id.slice(0, 8)})</button>`).join("")}</section>` : ""}${detached.map((r) => `<p>${h(r.filename)} <button data-material="${id}" data-delete-video="${r.id}">Удалить запись из Kinescope</button></p>`).join("")}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}</aside></div>`,
+      `${backlink}<div class="author-layout"><section>${publication ? renameForm(row.title, { id, version: publication.version }) : ""}<p class="author-summary">Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id, b.version) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}<div class="author-actions">${moveControls(row, index, b.id)}</div></article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}</section><aside class="author-panel">${publication ? `<section><h2>Публикация урока</h2>${publication.privacyPending ? `<form id="sync-video-privacy" data-material-id="${id}"><p>Настройки внешнего плеера ещё не подтверждены.</p><button>Повторить сверку с Kinescope</button></form>` : ""}<p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>${composeLink(courses.length === 1 ? (courses[0]?.route.split("/")[2] ?? "") : "", row.title, "/lessons/" + id)}`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}">${publication.open ? "<p>Урок открыт гостям.</p>" : '<label><input type="checkbox" name="open">Открыть урок гостям во всех программах</label>'}<label><input type="checkbox" name="notifyReaders">Оповестить через Telegram тех, кому доступен материал</label><button class="primary">Опубликовать эту редакцию</button></form>${publication.open ? `<form id="close-lesson" data-material-id="${id}" data-version="${publication.released}" data-generation="${publication.generation}"><button>Закрыть опубликованный урок для гостей</button></form>` : ""}</section>` : ""}${variants.length ? `<section><h2>Конфликт замены видео</h2><p>Выбери запись для черновика. Публикация ждёт решения.</p>${variants.map((v) => `<button data-choice="${v.id}" data-material="${id}" data-block="${v.block}" data-version="${publication?.version ?? 0}">Выбрать ${h(v.filename)} (${v.id.slice(0, 8)})</button>`).join("")}</section>` : ""}${detached.map((r) => `<p>${h(r.filename)} <button data-material="${id}" data-delete-video="${r.id}">Удалить запись из Kinescope</button></p>`).join("")}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}</aside></div>`,
       controls,
     ),
   );

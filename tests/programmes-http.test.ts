@@ -92,3 +92,16 @@ await test("only a single publication can opt into notifying material readers", 
     false,
   );
 });
+
+await test("browser and MCP title edits require the draft version", async () => {
+  const { materialCommand } =
+    await import("../packages/contracts/materials.js");
+  for (const [command, ids] of [
+    [programmeCommand, { courseId: crypto.randomUUID() }],
+    [materialCommand, { materialId: crypto.randomUUID() }],
+  ] as const) {
+    const intent = { action: "rename", title: "Второе название", ...ids };
+    assert.equal(command.safeParse(intent).success, false);
+    assert.ok(command.safeParse({ ...intent, version: 1 }).success);
+  }
+});

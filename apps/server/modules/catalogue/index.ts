@@ -186,7 +186,7 @@ export async function handleCourses(req: Request) {
       case "create":
         return Response.json(await createCourse(c.title));
       case "read": {
-        const row = await getCourse(c.courseId);
+        const row = await getCourse(c.courseId, true);
         return row
           ? Response.json({ course: row, materials: await materialFacts() })
           : error(404, "not_found");

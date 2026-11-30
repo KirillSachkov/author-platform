@@ -26,7 +26,10 @@ export function resumeAction(progress: Progress) {
       : "Продолжить обучение"
     : "Начать обучение";
 }
-function rows(course: LearnerProgramme, current?: string) {
+function previewLink(route: string, preview: boolean) {
+  return h(route + (preview ? "?preview=1" : ""));
+}
+function rows(course: LearnerProgramme, current?: string, preview = false) {
   const facts = new Map(course.materials.map((m) => [m.id, m]));
   function lesson(p: { materialId: string; optional?: boolean | undefined }) {
     const m = facts.get(p.materialId);
@@ -40,7 +43,7 @@ function rows(course: LearnerProgramme, current?: string) {
         : p.optional
           ? "extra"
           : "";
-    return `<a class="lp-row" href="${h(m.route ?? "/courses/" + course.id + "/lessons/" + m.id)}" ${current === m.id ? 'aria-current="page"' : ""}><span aria-hidden="true" class="lp-dot ${state}">${m.completed ? "✓" : ""}</span><span>${h(m.title)}${p.optional ? "<small>Дополнительный материал</small>" : ""}</span><small>${m.completed ? "Изучено" : m.video ? "Видео" : ""}</small></a>`;
+    return `<a class="lp-row" href="${previewLink(m.route ?? "/courses/" + course.id + "/lessons/" + m.id, preview)}" ${current === m.id ? 'aria-current="page"' : ""}><span aria-hidden="true" class="lp-dot ${state}">${m.completed ? "✓" : ""}</span><span>${h(m.title)}${p.optional ? "<small>Дополнительный материал</small>" : ""}</span><small>${m.completed ? "Изучено" : m.video ? "Видео" : ""}</small></a>`;
   }
   let moduleNumber = 0;
   return (
@@ -58,7 +61,11 @@ function documentPage(title: string, body: string, classes: string) {
 }
 const cover =
   '<div class="lp-cover" aria-hidden="true"><i></i><i></i><i></i></div>';
-export function programmePage(course: LearnerProgramme, author: boolean) {
+export function programmePage(
+  course: LearnerProgramme,
+  author: boolean,
+  previewBar = "",
+) {
   const p = course.progress;
   const resume = p?.resume;
   const newLessons =
@@ -68,7 +75,7 @@ export function programmePage(course: LearnerProgramme, author: boolean) {
   return documentPage(
     course.title,
     cabinetNavigation("Курсы") +
-      `<main class="lp-programme"><a class="lp-back" href="/courses">‹ Курсы</a><div class="lp-grid"><section class="lp-title">${course.full ? cover : ""}<h1>${h(course.title)}</h1></section><section class="lp-intro">${p ? progressMeter(p) : ""}${resume && p ? `<a class="lp-cta" href="${h(resume.route)}">${resumeAction(p)} →</a><p class="lp-caption">${h(resume.title)}</p>` : ""}${course.full ? onboarding(course.id) : ""}${author ? `<a href="/courses/${course.id}">Редактировать программу</a>` : ""}</section><section class="lp-outline"><h2>Программа</h2>${rows(course)}${newLessons.length ? `<h2>Новые уроки</h2>${newLessons.map((m) => `<a class="lp-row" href="${h(m.route ?? "/lessons/" + m.id)}">${h(m.title)}</a>`).join("")}` : ""}</section></div></main>`,
+      `<main class="lp-programme">${previewBar}<a class="lp-back" href="/courses">‹ Курсы</a><div class="lp-grid"><section class="lp-title">${course.full ? cover : ""}<h1>${h(course.title)}</h1></section><section class="lp-intro">${p ? progressMeter(p) : ""}${resume && p ? `<a class="lp-cta" href="${previewLink(resume.route, Boolean(previewBar))}">${resumeAction(p)} →</a><p class="lp-caption">${h(resume.title)}</p>` : ""}${course.full && !previewBar ? onboarding(course.id) : ""}${author ? `<a href="/courses/${course.id}">Редактировать программу</a>` : ""}</section><section class="lp-outline"><h2>Программа</h2>${rows(course, undefined, Boolean(previewBar))}${newLessons.length ? `<h2>Новые уроки</h2>${newLessons.map((m) => `<a class="lp-row" href="${h(m.route ?? "/lessons/" + m.id)}">${h(m.title)}</a>`).join("")}` : ""}</section></div></main>`,
     "cabinet-home",
   );
 }
@@ -80,9 +87,10 @@ export function lessonPage(
   content: string,
   mark: string,
   author: boolean,
+  previewBar = "",
 ) {
   const back = routeCourse
-    ? "/courses/" + routeCourse + "?published=1"
+    ? "/courses/" + routeCourse + (previewBar ? "?preview=1" : "?published=1")
     : "/courses";
   const ordered = programme?.materials ?? [];
   const index = ordered.findIndex((m) => m.id === id);
@@ -90,11 +98,11 @@ export function lessonPage(
   const p = programme?.progress;
   const skipped = ordered.find((m) => m.id === p?.missing && m.id !== id);
   const nextLink = next?.route
-    ? `<a class="lp-cta" href="${h(next.route)}">Дальше →</a>`
+    ? `<a class="lp-cta" href="${previewLink(next.route, Boolean(previewBar))}">Дальше →</a>`
     : "";
   return documentPage(
     title,
-    `<header class="lp-lesson-head"><a class="lp-back" href="${back}">‹ ${programme ? h(programme.title) : routeCourse ? "К программе" : "К каталогу"}</a><button type="button" data-share="/lessons/${id}">Поделиться</button></header><div class="lp-read-grid">${programme ? `<aside class="lp-sidebar"><h2>Программа</h2>${rows(programme, id)}</aside>` : ""}<main class="lp-reading"><p class="lp-caption">${index >= 0 ? "Урок " + (index + 1) + " из " + ordered.length : "Материал"}</p><h1>${h(title)}</h1>${author ? '<a href="?edit=1">Редактировать урок</a>' : ""}<p data-share-status role="status"></p>${content}<section class="lp-finish">${mark}${nextLink}${p ? progressMeter(p) : ""}${skipped?.route && p?.resume?.id === skipped.id ? `<a href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}</a>` : ""}</section></main></div><nav class="lp-dock" aria-label="Нижняя навигация курса"><a href="${back}">${routeCourse ? "Вся программа" : "Курсы"}</a>${nextLink || '<a href="/">Главная</a>'}</nav><script type="module" src="/learning.js"></script>`,
+    `${previewBar}<header class="lp-lesson-head"><a class="lp-back" href="${back}">‹ ${programme ? h(programme.title) : routeCourse ? "К программе" : "К каталогу"}</a>${previewBar ? "" : `<button type="button" data-share="/lessons/${id}">Поделиться</button>`}</header><div class="lp-read-grid">${programme ? `<aside class="lp-sidebar"><h2>Программа</h2>${rows(programme, id, Boolean(previewBar))}</aside>` : ""}<main class="lp-reading"><p class="lp-caption">${index >= 0 ? "Урок " + (index + 1) + " из " + ordered.length : "Материал"}</p><h1>${h(title)}</h1>${author ? '<a href="?edit=1">Редактировать урок</a>' : ""}<p data-share-status role="status"></p>${content}<section class="lp-finish">${mark}${nextLink}${p ? progressMeter(p) : ""}${skipped?.route && p?.resume?.id === skipped.id ? `<a href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}</a>` : ""}</section></main></div><nav class="lp-dock" aria-label="Нижняя навигация курса"><a href="${back}">${routeCourse ? "Вся программа" : "Курсы"}</a>${nextLink || '<a href="/">Главная</a>'}</nav><script type="module" src="${previewBar ? "/video-client.js" : "/learning.js"}"></script>`,
     "lp-reader",
   );
 }

@@ -12,15 +12,16 @@ const db = new Pool({ allowExitOnIdle: true });
 export async function courses(author: boolean) {
   return (
     await db.query(
-      "SELECT id,title FROM catalogue_programmes WHERE $1 OR published IS NOT NULL ORDER BY title,id",
+      "SELECT id,CASE WHEN $1 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE $1 OR published IS NOT NULL ORDER BY title,id",
       [author],
     )
   ).rows.map((r) => courseSummary.parse(r));
 }
-export async function getCourse(id: string) {
-  const r = await db.query("SELECT * FROM catalogue_programmes WHERE id=$1", [
-    id,
-  ]);
+export async function getCourse(id: string, authorDraft = false) {
+  const r = await db.query(
+    "SELECT id, entries, published, version, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
+    [id, authorDraft],
+  );
   return r.rowCount ? course.parse(r.rows[0]) : null;
 }
 export async function createCourse(title: string) {
@@ -34,23 +35,35 @@ export async function createCourse(title: string) {
   );
 }
 export async function changeCourse(
-  c: Extract<ProgrammeCommand, { action: "save" | "publishProgramme" }>,
+  c: Extract<
+    ProgrammeCommand,
+    { action: "save" | "publishProgramme" | "rename" }
+  >,
 ) {
+  if (c.action === "rename") {
+    const result = await db.query(
+      "UPDATE catalogue_programmes SET draft_title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,draft_title AS title",
+      [c.courseId, c.version, c.title],
+    );
+    return result.rowCount ? course.parse(result.rows[0]) : null;
+  }
   const r =
     c.action === "save"
       ? await db.query(
-          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,coalesce(draft_title,title) AS title",
           [c.courseId, c.version, JSON.stringify(c.entries)],
         )
       : await db.query(
-          "UPDATE catalogue_programmes SET published=entries,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          "UPDATE catalogue_programmes SET published=entries,title=coalesce(draft_title,title),draft_title=NULL,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
           [c.courseId, c.version],
         );
   return r.rowCount ? course.parse(r.rows[0]) : null;
 }
 export async function courseUsages(materialId: string) {
   return (
-    await db.query("SELECT * FROM catalogue_programmes ORDER BY title,id")
+    await db.query(
+      "SELECT id,entries,published,version,coalesce(draft_title,title) AS title FROM catalogue_programmes ORDER BY title,id",
+    )
   ).rows
     .map((r) => course.parse(r))
     .filter((c) =>

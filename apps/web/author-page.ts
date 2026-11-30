@@ -8,3 +8,17 @@ export function authorPage(title: string, content: string, controls = "") {
 export function authorModes(route: string, preview: boolean) {
   return `<nav aria-label="Отображение черновика"><a href="${h(route)}?edit=1" ${preview ? "" : 'aria-current="page"'}>Правка</a><a href="${h(route)}?preview=1" ${preview ? 'aria-current="page"' : ""}>Как ученик</a></nav>`;
 }
+
+export function renameForm(
+  title: string,
+  material?: { id: string; version: number },
+) {
+  const attributes = material
+    ? `data-rename data-material="${material.id}" data-version="${material.version}"`
+    : 'id="rename-programme"';
+  return `<details><summary>Изменить название</summary><form ${attributes}><label>Название <input required maxlength="200" name="title" value="${h(title)}"></label><button>Сохранить название</button></form></details>`;
+}
+
+export function previewBar(route: string) {
+  return `<header class="author-bar"><strong>Режим автора</strong><span>Предпросмотр черновика</span>${authorModes(route, true)}</header>`;
+}

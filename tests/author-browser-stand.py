@@ -86,9 +86,18 @@ try:
     browser("record","start",str((folder/"author-journey.webm").resolve()))
     browser("open",web+root)
     browser("wait","--text","Черновик программы")
+    browser("find","text","Изменить название","click","--exact")
+    browser("fill","#rename-programme input","Первый выпуск · практика")
+    browser("click","#rename-programme button")
+    browser("wait","--fn","document.querySelector('h1')?.textContent === 'Первый выпуск · практика'")
+    assert "Первый выпуск · практика" not in path_as(root,buyer,200)
     capture("AuthorCourse")
     browser("click",f'a[href="{path}?edit=1"]')
     browser("wait","--text","Проверь уровень записи.")
+    browser("find","text","Изменить название","click","--exact")
+    browser("fill","form[data-rename] input","Запись голоса в студии")
+    browser("click","form[data-rename] button")
+    browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
     capture("AuthorLesson")
     browser("find","text","Добавить блок","click","--exact")
     form='form[data-block=""][data-material]'
@@ -99,6 +108,9 @@ try:
     browser("wait","--fn","Array.from(document.querySelectorAll('article > details > summary')).some(el => el.textContent === 'Что влияет на громкость?')")
     browser("click",'a[href$="?preview=1"]')
     browser("wait","--text","Предпросмотр черновика")
+    browser("wait","main.lp-reading")
+    assert browser("get","count","aside.lp-sidebar")=="1"
+    assert browser("get","attr","nav.lp-dock a:first-child","href")==root+"?preview=1"
     browser("click", "main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."

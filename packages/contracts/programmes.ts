@@ -49,6 +49,12 @@ export const programmeCommand = z.discriminatedUnion("action", [
     text: z.string().trim().max(16000),
     publish: z.boolean(),
   }),
+  z.strictObject({
+    action: z.literal("rename"),
+    courseId: id,
+    version: z.int().positive(),
+    title: title,
+  }),
   z.strictObject({ action: z.literal("create"), title }),
   z.strictObject({ action: z.literal("read"), courseId: id }),
   z.strictObject({
@@ -94,5 +100,6 @@ export const lessonInfo = z.object({
   generation: z.int().nonnegative(),
   open: z.boolean(),
   privacyPending: z.boolean().optional(),
+  video: z.boolean().optional(),
 });
 export const courseSummary = z.object({ id, title });
