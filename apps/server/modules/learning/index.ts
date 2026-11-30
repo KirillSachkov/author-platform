@@ -38,4 +38,9 @@ export function bookmarks(account: string) {
 export function setBookmark(account: string, material: string, saved: boolean) {
   return database.setBookmark(account, material, saved);
 }
-export { courseHistory } from "./adapters/database.js";
+export function courseHistory(
+  account: string,
+  scope?: Parameters<typeof database.courseHistory>[1],
+) {
+  return database.courseHistory(account, scope);
+}
