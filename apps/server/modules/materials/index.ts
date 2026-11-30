@@ -28,6 +28,7 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import {
   materialFacts as facts,
+  publishedLessonSummaries as readPublishedSummaries,
   authorEdition,
   createDraft,
   getDraft,
@@ -264,7 +265,9 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
-export { publishedLessonSummaries } from "./adapters/database.js";
+export function publishedLessonSummaries(ids: string[]) {
+  return readPublishedSummaries(ids);
+}
 export function materialFacts(ids?: string[]) {
   return facts(ids);
 }
