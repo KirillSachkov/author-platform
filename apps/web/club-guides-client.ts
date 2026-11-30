@@ -102,8 +102,50 @@ function edit(form: HTMLFormElement) {
     );
     return box;
   }
+  const destination =
+    form.querySelector<HTMLSelectElement>("[data-destination]")!;
+  const search = form.querySelector<HTMLInputElement>("[data-search]")!;
+  const choices = form.querySelector<HTMLElement>("[data-choices]")!;
+  const names = {
+    course: "Курс",
+    material: "Материал",
+    collection: "Подборка",
+    community: "Сообщество",
+  };
+  function renderChoices() {
+    const query = search.value.trim().toLocaleLowerCase("ru");
+    choices.replaceChildren();
+    for (const target of targets.filter((t) =>
+      t.title.toLocaleLowerCase("ru").includes(query),
+    )) {
+      const choice = button(
+        target.title,
+        () => {
+          const section = sections[destination.selectedIndex];
+          if (!section) return;
+          section.steps.push({ kind: target.kind, id: target.id });
+          render();
+        },
+        !sections.length,
+      );
+      const kind = document.createElement("small");
+      kind.textContent = names[target.kind];
+      choice.append(kind);
+      choices.append(choice);
+    }
+    if (!choices.childElementCount)
+      choices.textContent = "Публикации не найдены.";
+  }
+  search.oninput = renderChoices;
   function render() {
     list.replaceChildren();
+    const previous = destination.selectedIndex;
+    destination.replaceChildren(
+      ...sections.map((section) => new Option(section.title)),
+    );
+    if (previous >= 0 && sections[previous])
+      destination.selectedIndex = previous;
+    renderChoices();
     sections.forEach((s, i) => {
       const card = document.createElement("fieldset");
       card.className = "panel";
@@ -116,6 +158,7 @@ function edit(form: HTMLFormElement) {
       name.required = true;
       name.oninput = () => {
         s.title = name.value;
+        destination.options[i]!.textContent = name.value;
       };
       card.append(legend, name, controls(sections, i));
       s.steps.forEach((step, j) => {
@@ -128,35 +171,6 @@ function edit(form: HTMLFormElement) {
         );
         card.append(row);
       });
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", "Цель шага");
-      targets.forEach((t, index) =>
-        select.add(
-          new Option(
-            t.title +
-              " · " +
-              {
-                material: "Материал",
-                course: "Курс",
-                collection: "Подборка",
-                community: "Сообщество",
-              }[t.kind],
-            String(index),
-          ),
-        ),
-      );
-      card.append(
-        select,
-        button(
-          "Добавить шаг",
-          () => {
-            const target = targets[Number(select.value)]!;
-            s.steps.push({ id: target.id, kind: target.kind });
-            render();
-          },
-          !targets.length,
-        ),
-      );
       list.append(card);
     });
   }

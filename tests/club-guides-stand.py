@@ -131,6 +131,6 @@ try:
     with TemporaryDirectory() as directory:
         checks=verify(directory)
     (proof/"report.json").write_text(json.dumps({"revision":revision,"checks":checks,"browser":browser_enabled},indent=2))
-    print("PASS",revision,checks)
+    print(json.dumps({"revision":revision,"checks":checks,"browser":browser_enabled},ensure_ascii=False))
 finally:
     output(*role,"revoke",data=author_email)

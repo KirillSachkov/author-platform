@@ -806,3 +806,9 @@ progress::-webkit-progress-value {
 .club-space .guide-head button[name=publish] {background:var(--primary);color:var(--on-primary)}
 .club-space .guide-controls button {background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .club-space [hidden] {display:none}
+.guide-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem}
+.guide-picker {align-self:start;display:grid;gap:.8rem}
+.guide-picker [data-choices] {display:grid;gap:.35rem;max-height:24rem;overflow:auto}
+.guide-picker [data-choices] button {display:grid;justify-items:start;background:var(--card);border:1px solid var(--line);color:var(--ink);text-align:left}
+.guide-picker small {color:var(--muted);font-weight:400}
+@media(min-width:64rem){.guide-layout{grid-template-columns:minmax(0,1.65fr) minmax(15rem,1fr)}}
