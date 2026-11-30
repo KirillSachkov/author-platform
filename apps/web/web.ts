@@ -1,3 +1,9 @@
+import {
+  profileLink,
+  profileSelection,
+  serveProfile,
+} from "./profile-gateway.js";
+import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -106,6 +112,18 @@ const handleRequest: RequestListener = (req, res) => {
   const asset = req.method === "GET" && assets.get(req.url ?? "");
   if (asset) {
     res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    return;
+  }
+  if (
+    !process.env.SCENARIO_CHILD &&
+    !runHost.test(req.headers.host ?? "") &&
+    (req.url === profileMenu ||
+      req.url?.startsWith(profileMenu + "/") ||
+      profileSelection(req) !== undefined)
+  ) {
+    serveProfile(req, res).catch(() =>
+      res.headersSent ? res.destroy() : res.writeHead(503).end(),
+    );
     return;
   }
   if (
@@ -328,8 +346,8 @@ async function serveHome(
       );
       res.end(
         homePage(
-          account.role === "author" && verificationEnabled
-            ? verificationLink
+          account.role === "author"
+            ? profileLink + (verificationEnabled ? " " + verificationLink : "")
             : "",
           (await homeLearning(cookie)) + recent,
         ),
