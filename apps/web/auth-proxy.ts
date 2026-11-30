@@ -74,7 +74,7 @@ function sendError(response: ServerResponse, status: number, error: string) {
     .end(JSON.stringify({ error }));
 }
 
-function hasSameOrigin(request: IncomingMessage) {
+export function hasSameOrigin(request: IncomingMessage) {
   const { host, origin } = request.headers;
   if (
     !host ||

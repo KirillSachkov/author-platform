@@ -62,3 +62,33 @@ export async function resetDatabase(id: string, create: boolean) {
 export async function releaseRun(id: string) {
   await pool.query("DELETE FROM stand.scenario_run WHERE id=$1", [id]);
 }
+
+const profileLocks = new Pool({ max: 1, allowExitOnIdle: true });
+export async function withProfileSpace<T>(
+  prepare: boolean,
+  start: (id: string, fresh: boolean) => Promise<T>,
+) {
+  const client = await profileLocks.connect();
+  try {
+    await client.query("BEGIN");
+    const {
+      rows: [row],
+    } = await client.query<{ id: string; prepared: boolean }>(
+      "SELECT id,prepared FROM stand.profile_space FOR UPDATE",
+    );
+    if (!row || (!row.prepared && !prepare))
+      throw Error("Verification profiles need preparation");
+    if (!row.prepared) await resetDatabase(row.id, true);
+    const result = await start(row.id, !row.prepared);
+    await client.query(
+      "UPDATE stand.profile_space SET prepared=true WHERE singleton",
+    );
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

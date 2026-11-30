@@ -41,6 +41,19 @@ const commerce = toNodeHandler((request: Request) =>
 const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
 export const apiServer = createServer((req, res) => {
+  if (
+    !process.env.SCENARIO_CHILD &&
+    req.url?.startsWith("/internal/profiles/")
+  ) {
+    import("./modules/stand/index.js")
+      .then(({ serveProfileView }) => serveProfileView(req, res))
+      .catch(() =>
+        res.headersSent
+          ? res.destroy()
+          : res.writeHead(503).end("Проверочные профили временно недоступны."),
+      );
+    return;
+  }
   if (req.url?.startsWith("/internal/scenarios/")) {
     if (process.env.PLATFORM_SCENARIOS !== "local") {
       res.writeHead(404).end();
