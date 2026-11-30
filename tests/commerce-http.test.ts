@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
@@ -248,4 +252,38 @@ await test("the payment status endpoint sends only the current authenticated ord
   const result = await get("session=buyer");
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { state: "paid" });
+});
+
+await test("checkout links to offer terms only at the configured public HTTPS address", async (t) => {
+  const id = randomUUID();
+  const api = (_req: IncomingMessage, res: ServerResponse) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Курс",
+          amount: 100,
+          currency: "RUB",
+          parts: [
+            { kind: "course", id: randomUUID(), title: "Курс", days: null },
+          ],
+          methods: ["test"],
+        },
+      ],
+      methods: ["test"],
+    });
+  for (const [configured, expected] of [
+    ["https://example.test/terms", true],
+    ["", false],
+    ["javascript:alert(1)", false],
+  ] as const) {
+    const web = await startWebFixture(api, {
+      BUYER_OFFER_TERMS_URL: configured,
+    });
+    t.after(web.close);
+    const html = await (await fetch(web.url + "/offers/" + id)).text();
+    assert.match(html, /бессрочно/);
+    assert.equal(html.includes('href="https://example.test/terms"'), expected);
+    assert.equal(html.includes("Условия оферты"), expected);
+  }
 });
