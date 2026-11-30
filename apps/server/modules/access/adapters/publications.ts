@@ -81,3 +81,20 @@ export async function receivedPublications(
     )
   ).rows;
 }
+
+export async function activePublicationContacts(
+  query: import("../../../../../packages/runtime/transaction-query.js").TransactionQuery,
+  bot: string,
+  materialId: string,
+  chat: string | null = null,
+) {
+  return (
+    await query<{ recipient: string; token: string }>(
+      `SELECT DISTINCT ON (recipient) recipient,token FROM access_publication_deliveries
+     WHERE bot=$1 AND material_id=$2 AND ($3::text IS NULL OR recipient=$3)
+       AND grant_id=id AND received_at IS NOT NULL AND (expires_at IS NULL OR expires_at>statement_timestamp())
+     ORDER BY recipient,expires_at DESC NULLS FIRST,received_at DESC,id`,
+      [bot, materialId, chat],
+    )
+  ).rows;
+}

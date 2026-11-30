@@ -1,4 +1,4 @@
-import { canDeliverNews, type PublicationCourses } from "./announcements.js";
+import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -695,19 +695,26 @@ export async function dispatchFunnelDelivery(
         : reserved.participation_id &&
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (
-      !active ||
-      (reserved.announcement_id &&
-        (!reserved.recipient_account ||
-          !(await canDeliverNews(
+    const body =
+      active && reserved.announcement_id
+        ? await newsAtDispatch(
             db,
             bot,
             reserved.contact_id,
             reserved.recipient_account,
             reserved.announcement_id,
             publicationCourses,
-          ))))
-    ) {
+            reserved.body,
+          )
+        : reserved.body;
+    if (body === "busy") {
+      await db.query(
+        "UPDATE funnels.delivery SET state='pending', dispatch_started=false, claimed_at=NULL, due_at=clock_timestamp()+interval '1 second' WHERE id=$1",
+        [id],
+      );
+      return null;
+    }
+    if (!active || !body) {
       await db.query(
         "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",
         [id],
@@ -719,7 +726,7 @@ export async function dispatchFunnelDelivery(
       "UPDATE funnels.delivery SET claimed_at = clock_timestamp() WHERE id = $1",
       [id],
     );
-    return send(deliveryPayload(reserved));
+    return send(deliveryPayload({ ...reserved, body }));
   }, false);
   if (!dispatch) return "stale";
   const outcome = await dispatch.outcome;

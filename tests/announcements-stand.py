@@ -2,13 +2,15 @@
 import json
 import os
 import subprocess
+import time
+from http.cookiejar import CookieJar
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, db, expect, output, revision, sql, status, web
 
 author_email, author = account()
 _, student = account()
@@ -36,11 +38,33 @@ def page(path, session=None, expected=200):
         return response.read().decode()
 
 def tick():
-    return json.loads(output("docker", "exec", "-e", "API_URL=http://127.0.0.1:8080", api,
+    for _ in range(100):
+        job=json.loads(output("docker", "exec", "-e", "API_URL=http://127.0.0.1:8080", api,
                         "node", "dist/apps/telegram/controlled.js", "tick"))
+        if job.get("kind")=="idle" or job.get("chat") in contacts:
+            return job
+    raise AssertionError("Не удалось дождаться обработки очереди тестовых контактов")
 
 def state(operation):
     return sql("SELECT state FROM funnels.delivery WHERE announcement_id=:'id'", id=operation)
+
+def assert_change_precedes_dispatch(operation, statement, **variables):
+    # Hold a real writer transaction open while the reserved job attempts admission.
+    args=[item for key,value in variables.items() for item in ("-v",f"{key}={value}")]
+    with subprocess.Popen(["docker","exec","-i",db,"psql","-XAtq","-U","platform","-v","ON_ERROR_STOP=1",*args],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as writer:
+        writer.stdin.write("BEGIN;\n"+statement+";\nSELECT 'ready';\n")
+        writer.stdin.flush()
+        try:
+            assert writer.stdout.readline().strip()=="ready"
+            assert tick()["kind"]=="idle" and state(operation)=="pending"
+        finally:
+            writer.communicate("COMMIT;\n", timeout=10)
+        assert writer.returncode==0
+    deadline=time.monotonic()+10
+    while state(operation)=="pending" and time.monotonic()<deadline:
+        assert tick()["kind"]=="idle"
+    assert state(operation)=="suppressed"
 
 try:
     course = command("create", title="Синтетический курс")["id"]
@@ -66,17 +90,43 @@ try:
     sql("INSERT INTO identity.telegram_link(bot,account_id,telegram_id) VALUES('controlled',:'a',:'c')",a=recipient_id,c=reader_chat)
     # The same recipient can have the publication both personally and via the course.
     sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=student_id,m=file_lesson)
+    unregistered,stopped = str(int(chat)+2),str(int(chat)+3)
+    contacts={chat,reader_chat,unregistered,stopped}
+    source="news_"+uuid4().hex[:12]
+    def funnel(action,**fields):
+        return expect(200,"funnels",{"action":action,**fields},author)[1]
+    draft={"title":"Личная памятка","material":{"publicationId":file_lesson,"days":2,"renewable":True},
+           "first":"end","steps":[{"id":"end","text":"Готово","delaySeconds":0}]}
+    saved=funnel("save",slug=source,expectedRevision=0,draft=draft)
+    version=funnel("publish",slug=source,expectedRevision=saved["revision"])
+    funnel("entry",source=source,versionId=version["versionId"])
+    def message(chat_id,text):
+        event={"update_id":uuid4().int % 2**40,"message":{"chat":{"type":"private","id":int(chat_id)},"from":{"id":int(chat_id),"is_bot":False},"text":text}}
+        return json.loads(output("docker","exec","-i","-e","API_URL=http://127.0.0.1:8080",api,"node","dist/apps/telegram/controlled.js",data=json.dumps(event)))
+    for contact in (chat,unregistered,stopped):
+        assert message(contact,"/start f_"+source)["kind"]=="queued"
+        assert tick()["chat"]==contact and tick()["text"]=="Готово"
     def notify_readers(version):
         command("publishLessons",lessons=[{"materialId":file_lesson,"version":version}],notifyReaders=True)
     notify_readers(1)
     notify_readers(1)
-    assert {tick()["chat"],tick()["chat"]} == {chat,reader_chat}
+    jobs=[tick() for _ in range(4)]
+    assert {job.get("chat") for job in jobs}=={chat,reader_chat,unregistered,stopped}
+    for contact in (unregistered,stopped):
+        url=next(job["text"].splitlines()[-1] for job in jobs if job["chat"]==contact)
+        assert url.startswith(web+"/lessons/"+file_lesson+"?delivery=")
+        with build_opener(HTTPCookieProcessor(CookieJar())).open(url) as lesson_page:
+            assert "Личная выдача" in lesson_page.read().decode()
+    assert sql("SELECT count(*) FROM identity.telegram_link WHERE telegram_id IN (:'u',:'s')",u=unregistered,s=stopped)=="0"
     assert tick()["kind"]=="idle" and expect(200,news,session=student)[1]=={"items":[]}
     expect(200,"materials",{"action":"append","materialId":file_lesson,"body":{"kind":"text","text":"Новая редакция","style":"paragraph"}},author)
     new_version=expect(200,"materials",{"action":"read","materialId":file_lesson},author)[1]["publication"]["version"]
     notify_readers(new_version)
+    sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE recipient=:'chat' AND material_id=:'m' AND received_at IS NOT NULL",chat=unregistered,m=file_lesson)
+    message(stopped,"/stop")
     sql("DELETE FROM access_material_grants WHERE account_id=:'a' AND material_id=:'m'",a=recipient_id,m=file_lesson)
-    assert tick()["chat"]==chat and tick()["kind"]=="idle"
+    returned=[tick(),tick()]
+    assert {job["chat"] for job in returned}=={chat,stopped} and next(job for job in returned if job["chat"]==stopped)["text"]=="Рассылка отключена." and tick()["kind"]=="idle"
     sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=recipient_id,m=file_lesson)
     base={"audience":{"courseId":course},"title":title,"text":"Встреча в четверг"}
     first=str(uuid4())
@@ -114,9 +164,9 @@ try:
         command("announce",operationId=identifier,notify=True,**base,**values)
         return identifier
     pending=notify(publish=False)
-    expect(200,pref,{"enabled":False},student)
-    tick()
-    assert state(pending)=="suppressed"
+    assert_change_precedes_dispatch(pending,
+        "INSERT INTO funnels.news_preference VALUES(:'a',false) ON CONFLICT(account_id) DO UPDATE SET enabled=false",a=student_id)
+    assert expect(200,pref,session=student)[1]=={"enabled":False}
     assert not state(notify())
     expect(404,news+"/"+pending,session=student)
     assert title in page("/",student)
@@ -124,9 +174,8 @@ try:
     pending=notify()
     sql("DELETE FROM access_course_grants WHERE account_id=:'a' AND course_id=:'c'",a=student_id,c=course)
     assert title in page(route,student)
-    sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
-    tick()
-    assert state(pending)=="suppressed"
+    assert_change_precedes_dispatch(pending,
+        "UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
     page(route,student,404)
     assert title not in page("/",student)
     page(attachment,student,403)
@@ -146,6 +195,6 @@ try:
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)
     print(json.dumps({"revision":revision,"provider":"controlled","MCP":True,"homeFeedSearchAndDirect":True,
-                      "materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
+                      "unregisteredAccessAndRevocation":True,"materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"concurrentWriterBeforeAdmission":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
 finally:
     output(*role, "revoke", data=author_email)

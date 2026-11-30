@@ -148,3 +148,9 @@ export function changeSelections(
 ) {
   return club.changeSelections(items, action);
 }
+
+export function publicationContacts(
+  ...args: Parameters<typeof publications.activePublicationContacts>
+) {
+  return publications.activePublicationContacts(...args);
+}
