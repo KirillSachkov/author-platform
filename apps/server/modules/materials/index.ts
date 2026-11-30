@@ -28,8 +28,10 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import {
   materialFacts as facts,
+  publishedLessonSummaries as readPublishedSummaries,
   authorEdition,
   createDraft,
+  renameDraft,
   getDraft,
   listDrafts,
   changeDraft,
@@ -55,6 +57,14 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (command.action === "create") {
     const row = await createDraft(command.title);
     return Response.json({ ...summary(row), draft: row });
+  }
+  if (command.action === "rename") {
+    const row = await renameDraft(
+      command.materialId,
+      command.version,
+      command.title,
+    );
+    return row ? Response.json({ draft: row }) : error(409, "edition_conflict");
   }
   if (command.action === "search") {
     const query = command.query.toLocaleLowerCase();
@@ -264,6 +274,12 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
+export function publishedLessonSummaries(
+  ids?: string[],
+  query?: Parameters<typeof readPublishedSummaries>[1],
+) {
+  return readPublishedSummaries(ids, query);
+}
 export function materialFacts(ids?: string[]) {
   return facts(ids);
 }
@@ -273,8 +289,9 @@ export function syncVideoPrivacy(ids: string[]) {
 }
 export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
+  notify?: Parameters<typeof publishSelected>[1],
 ) {
-  const result = await publishSelected(lessons);
+  const result = await publishSelected(lessons, notify);
   if (result !== true) return result;
   return (
     (await synchronizeEmbeds(lessons.map((l) => l.materialId))) ||

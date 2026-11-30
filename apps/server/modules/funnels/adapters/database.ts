@@ -1,3 +1,5 @@
+import { liveAtDispatch, dueReminders } from "./live.js";
+import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -7,6 +9,8 @@ import type {
   FunnelDelivery,
   FunnelOutcome,
 } from "../../../../../packages/contracts/funnels.js";
+import { preparePublication, confirmPublication } from "../../access/index.js";
+import { publishedLessonSummaries } from "../../materials/index.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
@@ -33,6 +37,13 @@ type Delivery = {
   state: string;
   kind: "material" | "step" | "service" | "broadcast";
   body: Omit<FunnelDelivery, "id" | "chat">;
+};
+type ReservedDelivery = Delivery & {
+  offer_source: string | null;
+  event_id: string | null;
+  event_notice: "announce" | "start" | "reminder" | null;
+  announcement_id: string | null;
+  recipient_account: string | null;
 };
 type Purchased = (
   query: TransactionQuery,
@@ -86,6 +97,7 @@ async function readDraft(db: Db, slug: string) {
 async function enqueue(
   db: Db,
   job: {
+    id?: string;
     bot: string;
     contact: string;
     kind: "material" | "step" | "service" | "broadcast";
@@ -104,7 +116,7 @@ async function enqueue(
      VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp() + $8::integer * interval '1 second',$9,$10,$11)
      ON CONFLICT (participation_id, step_id) DO NOTHING`,
     [
-      randomUUID(),
+      job.id ?? randomUUID(),
       job.contact,
       job.participation,
       job.operation,
@@ -151,10 +163,27 @@ async function registerContact(db: Db, bot: string, id: string) {
   );
 }
 
-function snapshotMaterial({ title, content }: FunnelDraft["material"]) {
-  return { text: title, document: content };
+function publicationLink(materialId: string, token?: string) {
+  const url = new URL(
+    "/lessons/" + materialId,
+    process.env.RECOVERY_PUBLIC_ORIGIN ||
+      process.env.BETTER_AUTH_URL ||
+      "http://localhost",
+  );
+  if (token) url.searchParams.set("delivery", token);
+  return { text: "Открыть материал на платформе\n" + url.href };
 }
-
+function snapshotMaterial(material: FunnelDraft["material"]) {
+  return "publicationId" in material
+    ? publicationLink(material.publicationId)
+    : { text: material.title, document: material.content };
+}
+async function validPublication(draft: FunnelDraft) {
+  return (
+    !("publicationId" in draft.material) ||
+    (await publishedLessonSummaries([draft.material.publicationId])).length > 0
+  );
+}
 async function receiveEntry(
   db: Db,
   bot: string,
@@ -189,12 +218,36 @@ async function receiveEntry(
       )
     ).rows[0]?.id;
   }
+  const id = randomUUID();
+  const material = version.content.material;
+  let body = snapshotMaterial(material);
+  if ("publicationId" in material) {
+    const token =
+      !version.stopped_at &&
+      (await preparePublication(
+        db,
+        id,
+        bot,
+        event.telegramId,
+        event.source,
+        material,
+      ));
+    if (!token)
+      return enqueue(db, {
+        bot,
+        contact: event.telegramId,
+        kind: "service",
+        body: { text: "Выдача этого материала завершена." },
+      });
+    body = publicationLink(material.publicationId, token);
+  }
   await enqueue(db, {
+    id,
     bot,
     contact: event.telegramId,
     kind: "material",
     entryUpdateId: event.updateId,
-    body: snapshotMaterial(version.content.material),
+    body,
     ...(participation ? { participation } : {}),
   });
 }
@@ -348,6 +401,8 @@ async function commandOperation(
     if (!draft) return error(404, "draft_not_found");
     if (draft.revision !== command.expectedRevision)
       return error(409, "stale_draft");
+    if (!(await validPublication(draft.content)))
+      return error(422, "publication_required");
     if (!validateGraph(draft.content)) return error(422, "invalid_graph");
     await db.query(
       "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
@@ -426,7 +481,12 @@ export function applyFunnelCommand(
             'SELECT tag AS source, version_id AS "versionId" FROM funnels.source ORDER BY tag',
           )
         ).rows;
-        return ok({ drafts, versions, sources });
+        return ok({
+          drafts,
+          versions,
+          sources,
+          publications: await publishedLessonSummaries(),
+        });
       }
       case "preview": {
         const draft = await readDraft(db, command.slug);
@@ -461,6 +521,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
+        if (!(await validPublication(draft.content)))
+          return error(422, "publication_required");
         if (!validateGraph(draft.content)) return error(422, "invalid_graph");
         const versionId = randomUUID();
         await db.query(
@@ -538,10 +600,13 @@ export function applyFunnelCommand(
   });
 }
 
-const deliveryPayload = (job: Delivery): FunnelDelivery => ({
+const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
   chat: job.contact_id,
   ...job.body,
+  ...(job.offer_id && job.offer_source
+    ? { offer: { id: job.offer_id, source: job.offer_source } }
+    : {}),
 });
 
 export async function claimFunnelDelivery(
@@ -568,14 +633,15 @@ export async function claimFunnelDelivery(
     }
   });
   return transaction(async (db) => {
+    if (guarded) await dueReminders(db, bot);
     const job = (
-      await db.query<Delivery>(
+      await db.query<ReservedDelivery>(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind IN ('material','service'))
            ORDER BY due_at, id LIMIT 1)
-         RETURNING *`,
+         RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
         [bot, guarded],
       )
     ).rows[0];
@@ -587,11 +653,14 @@ export async function dispatchFunnelDelivery(
   bot: string,
   id: string,
   purchased: Purchased,
+  publicationCourses: PublicationCourses,
   send: (job: FunnelDelivery) => Promise<{ outcome: Promise<FunnelOutcome> }>,
 ) {
   const reserved = (
-    await pool.query<Delivery>(
-      "SELECT * FROM funnels.delivery WHERE bot = $1 AND id = $2 AND state = 'sending'",
+    await pool.query<ReservedDelivery>(
+      `SELECT d.*, p.source_tag AS offer_source FROM funnels.delivery d
+       LEFT JOIN funnels.participation p ON p.id=d.participation_id
+       WHERE d.bot = $1 AND d.id = $2 AND d.state = 'sending'`,
       [bot, id],
     )
   ).rows[0];
@@ -630,7 +699,35 @@ export async function dispatchFunnelDelivery(
         : reserved.participation_id &&
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (!active) {
+    const body =
+      active && reserved.event_id && reserved.event_notice
+        ? await liveAtDispatch(
+            db,
+            bot,
+            reserved.contact_id,
+            reserved.recipient_account,
+            reserved.event_id,
+            reserved.event_notice,
+          )
+        : active && reserved.announcement_id
+          ? await newsAtDispatch(
+              db,
+              bot,
+              reserved.contact_id,
+              reserved.recipient_account,
+              reserved.announcement_id,
+              publicationCourses,
+              reserved.body,
+            )
+          : reserved.body;
+    if (body === "busy" || body instanceof Date) {
+      await db.query(
+        "UPDATE funnels.delivery SET state='pending', dispatch_started=false, claimed_at=NULL, due_at=COALESCE($2::timestamptz,clock_timestamp()+interval '1 second') WHERE id=$1",
+        [id, body instanceof Date ? body : null],
+      );
+      return null;
+    }
+    if (!active || !body) {
       await db.query(
         "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",
         [id],
@@ -642,7 +739,7 @@ export async function dispatchFunnelDelivery(
       "UPDATE funnels.delivery SET claimed_at = clock_timestamp() WHERE id = $1",
       [id],
     );
-    return send(deliveryPayload(reserved));
+    return send(deliveryPayload({ ...reserved, body }));
   }, false);
   if (!dispatch) return "stale";
   const outcome = await dispatch.outcome;
@@ -670,6 +767,8 @@ export function settleFunnelDelivery(
         [id, outcome, bot],
       )
     ).rows[0];
+    if (job?.state === "delivered" && job.kind === "material")
+      await confirmPublication(db, job.id);
     if (job && (job.state === "delivered" || job.state === "suppressed"))
       await enqueueFollowingStep(db, job);
   });
@@ -691,11 +790,29 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
     await enqueueStep(db, participant, step.next, job.entry_update_id);
 }
 
-export async function readDeliveredFiles(ids: string[]) {
-  const { rows } = await pool.query<{ title: string; content: string }>(
-    `SELECT DISTINCT body->>'text' AS title,body->>'document' AS content FROM funnels.delivery
-     WHERE id=ANY($1::uuid[]) AND kind='material' AND state='delivered' ORDER BY title,content`,
-    [ids],
+export async function readDeliveredFiles(
+  ids: string[],
+  includeContent: boolean,
+) {
+  const result = await pool.query<{
+    delivery: string;
+    id: string;
+    title: string;
+    content: string | null;
+  }>(
+    `SELECT id AS delivery,body->>'text' AS title,
+    encode(sha256(convert_to(body->>'text','UTF8') || decode('00','hex') || convert_to(body->>'document','UTF8')),'hex') AS id,
+    CASE WHEN $2 THEN body->>'document' END AS content
+    FROM funnels.delivery WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered'`,
+    [ids, includeContent],
   );
-  return rows;
+  return result.rows;
+}
+
+export async function renewableSources(tags: string[]) {
+  const result = await pool.query<{ tag: string }>(
+    `SELECT s.tag FROM funnels.source s JOIN funnels.version v ON v.id=s.version_id WHERE s.tag=ANY($1::text[]) AND v.stopped_at IS NULL`,
+    [tags],
+  );
+  return new Set(result.rows.map((row) => row.tag));
 }

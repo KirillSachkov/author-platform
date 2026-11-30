@@ -1,6 +1,19 @@
+import { handleLive, authorLive } from "./live.js";
+import {
+  announcementsFor,
+  optionalNews,
+  publishAnnouncement,
+  notifyPublicationReaders,
+} from "../funnels/index.js";
+import { learnerProgramme, publishedComposition } from "./learner-programme.js";
+import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
+import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
-import { library } from "./library.js";
+import { knowledge } from "./knowledge.js";
+import { bookmarks, setBookmark } from "../learning/index.js";
+import { publicationFromToken } from "../access/index.js";
+import { continuation, library } from "./library.js";
 import {
   completed,
   mark,
@@ -19,6 +32,7 @@ import {
   issuePlayback,
   authorizePlayback,
   materialFacts,
+  publishedLessonSummaries,
   createCourseLesson,
   publishedMaterial,
   publishLessons,
@@ -29,9 +43,11 @@ import { authorizeAuthor } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
+  lockedCourses,
   changeCourse,
   addLesson,
   publishedCoursesFor,
+  publishedProgrammes,
   courses,
   createCourse,
   getCourse,
@@ -44,11 +60,82 @@ const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export async function handleCourses(req: Request) {
   const path = new URL(req.url).pathname;
+  if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
   const parts = path
     .split("/")
     .slice(4)
     .map((part) => part.toLowerCase());
+  if (parts[0] === "live" && path.startsWith("/api/v1/courses/"))
+    return handleLive(req, parts.slice(1));
+  if (path === "/api/v1/courses/news-preference") {
+    const account = await resolveAccount(req.headers);
+    if (!account) return error(401, "sign_in_required");
+    if (req.method === "GET")
+      return Response.json({ enabled: await optionalNews(account.accountId) });
+    if (req.method !== "POST") return error(405, "method");
+    const input = z
+      .strictObject({ enabled: z.boolean() })
+      .safeParse(await readJson(req, 4096));
+    if (!input.success) return error(400, "invalid_command");
+    return Response.json({
+      enabled: await optionalNews(account.accountId, input.data.enabled),
+    });
+  }
+  if (
+    req.method === "GET" &&
+    parts[0] === "announcements" &&
+    path.startsWith("/api/v1/courses/") &&
+    parts.length <= 2
+  ) {
+    const id = parts[1] ?? null;
+    if (id !== null && !z.uuid().safeParse(id).success)
+      return error(404, "not_found");
+    const items = await announcementsFor(
+      await resolveAccount(req.headers),
+      id,
+      new URL(req.url).searchParams.get("q")?.trim() ?? "",
+    );
+    return id && !items.length
+      ? error(404, "not_found")
+      : Response.json({ items });
+  }
+  if (req.method === "GET" && path === "/api/v1/courses/continuation") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await continuation(account))
+      : error(401, "sign_in_required");
+  }
+  if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await knowledge(account, new URL(req.url).searchParams), {
+          headers: { "Cache-Control": "private, no-store" },
+        })
+      : error(401, "sign_in_required");
+  }
+  if (
+    req.method === "POST" &&
+    parts.length === 2 &&
+    parts[1] === "bookmark" &&
+    path.startsWith("/api/v1/lessons/")
+  ) {
+    const id = z.uuid().safeParse(parts[0]);
+    if (!id.success) return error(404, "not_found");
+    const account = await resolveAccount(req.headers);
+    if (!account) return error(401, "sign_in_required");
+    const input = z
+      .strictObject({ saved: z.boolean() })
+      .safeParse(await readJson(req, 4096));
+    if (!input.success) return error(400, "invalid_bookmark");
+    if (
+      input.data.saved &&
+      !(await editionAccess(id.data, null, account))?.allowed
+    )
+      return error(403, "course_required");
+    await setBookmark(account.accountId, id.data, input.data.saved);
+    return Response.json({ saved: input.data.saved });
+  }
   if (req.method === "GET" && path === "/api/v1/courses/library") {
     const account = await resolveAccount(req.headers);
     return account
@@ -82,6 +169,17 @@ export async function handleCourses(req: Request) {
     if (!parsed.success) return error(400, "invalid_command");
     const c = parsed.data;
     switch (c.action) {
+      case "live":
+        return authorLive(auth.accountId, c.command);
+      case "announce":
+        if (
+          "courseId" in c.audience &&
+          !(await getCourse(c.audience.courseId))?.published
+        )
+          return error(404, "not_found");
+        return (await publishAnnouncement(c))
+          ? Response.json({ id: c.operationId })
+          : error(409, "programme_conflict");
       case "list":
         return Response.json({ courses: await courses(true) });
       case "addLesson": {
@@ -95,7 +193,7 @@ export async function handleCourses(req: Request) {
       case "create":
         return Response.json(await createCourse(c.title));
       case "read": {
-        const row = await getCourse(c.courseId);
+        const row = await getCourse(c.courseId, true);
         return row
           ? Response.json({ course: row, materials: await materialFacts() })
           : error(404, "not_found");
@@ -105,7 +203,17 @@ export async function handleCourses(req: Request) {
           ? Response.json({ ok: true })
           : error(503, "embed_privacy_unconfirmed");
       case "publishLessons": {
-        const outcome = await publishLessons(c.lessons);
+        const outcome = await publishLessons(
+          c.lessons,
+          c.notifyReaders
+            ? (query, publication) =>
+                notifyPublicationReaders(
+                  query,
+                  publication,
+                  publishedCoursesFor,
+                )
+            : undefined,
+        );
         return outcome === true
           ? Response.json({ ok: true })
           : error(
@@ -127,38 +235,50 @@ export async function handleCourses(req: Request) {
   if (req.method !== "GET") return error(405, "method");
   const account = await resolveAccount(req.headers);
   const author = account?.role === "author";
-  if (!parts.length)
-    return Response.json({ author, courses: await courses(author) });
+  if (!parts.length) {
+    const list = await courses(
+      author && !new URL(req.url).searchParams.has("published"),
+    );
+    const access = await lessonAccess(account);
+    return Response.json({
+      author,
+      courses: list.filter((c) => access.allowsCourse(c.id)),
+    });
+  }
   const [id, lessons, mid, assets, key] = parts;
   if (!id || !z.uuid().safeParse(id).success) return error(404, "not_found");
   const row = await getCourse(id);
   if (!row || !row.published) return error(404, "not_found");
   const refs = placements(row.published);
   if (parts.length === 1) {
-    const facts = (await materialFacts(refs.map((p) => p.materialId)))
-      .filter((m) => m.released !== null)
-      .map(({ id, title, open }) => ({ id, title, open }));
+    const access = await lessonAccess(account);
+    const full = access.allowsCourse(id);
+    const facts = (
+      await publishedLessonSummaries(refs.map((p) => p.materialId))
+    ).filter((m) => access.allows("published", m.open, [id], m.id));
     const released = new Set(facts.map((m) => m.id));
-    const entries = row.published.flatMap((e): typeof row.entries =>
-      "lessons" in e
-        ? [
-            {
-              ...e,
-              lessons: e.lessons.filter((p) => released.has(p.materialId)),
-            },
-          ]
-        : released.has(e.materialId)
-          ? [e]
-          : [],
-    );
+    if (!full && !released.size)
+      return error(account ? 403 : 401, "course_required");
+    const entries = row.published.flatMap((entry): typeof row.entries => {
+      if (!("lessons" in entry))
+        return released.has(entry.materialId) ? [entry] : [];
+      const lessons = entry.lessons.filter((p) => released.has(p.materialId));
+      return full ? [{ ...entry, lessons }] : lessons;
+    });
     if (account)
       await recordVisit("programme.opened", {
         account: account.accountId,
         course: id,
       });
+    if (full && account)
+      return Response.json({
+        ...learnerProgramme(row, facts, await courseHistory(account.accountId)),
+        author,
+      });
     return Response.json({
       id,
-      title: row.title,
+      title: full ? row.title : "Доступные материалы",
+      full,
       entries,
       materials: facts,
       author,
@@ -219,9 +339,26 @@ async function handleProgress(
       { visitId: await visit(account.accountId, mid, course ?? null) },
       { headers: { "Cache-Control": "no-store" } },
     );
-  if ("completed" in input.data)
-    await mark(account.accountId, mid, input.data.completed);
-  else {
+  if ("completed" in input.data) {
+    await mark(account.accountId, mid, input.data.completed, async (query) => {
+      const allowed =
+        account.role === "author" ? null : [...edition.access.grants];
+      const courses = (await lockedCourses(query, allowed)).filter((c) =>
+        placements(c.published ?? []).some(
+          (p) => p.materialId === mid && !p.optional,
+        ),
+      );
+      const facts = await publishedLessonSummaries(
+        courses.flatMap((c) =>
+          placements(c.published ?? []).map((p) => p.materialId),
+        ),
+        query,
+      );
+      return courses
+        .map((c) => publishedComposition(c, facts))
+        .filter((c) => c.required.includes(mid));
+    });
+  } else {
     const { block, recording } = input.data;
     if (
       (await publishedRecordingId(mid, block, edition.info.generation)) !==
@@ -253,6 +390,7 @@ async function editionAccess(
   const allowed = access.allows("published", info.open, context, mid);
   return {
     info,
+    access,
     allowed,
     clubCourses: context.filter((id) => access.clubCourses.has(id)),
     purchasedCourses: courses.filter((id) => access.grants.has(id)),
@@ -268,7 +406,18 @@ async function readLesson(
   const account = await resolveAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
-  if (!edition.allowed) return error(account ? 403 : 401, "course_required");
+  if (!edition.allowed) {
+    const token = headers
+      .get("cookie")
+      ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+    if (
+      course ||
+      !token ||
+      !z.uuid().safeParse(token).success ||
+      (await publicationFromToken(token)) !== mid
+    )
+      return error(account ? 403 : 401, "course_required");
+  }
   if (key && resource === "playback") {
     if (!edition.info.open) return error(409, "viewer_session_unverified");
     const playback = await issuePlayback(mid, key, edition.info.generation);
@@ -287,7 +436,41 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
-  if (!key && account)
+  if (key) return publicationAsset(material, key);
+  const targets = material.blocks.flatMap(({ body }) =>
+    body.kind === "reference" ? [body.target] : [],
+  );
+  if (targets.length) {
+    const targetFacts = await materialFacts(targets);
+    const containingCourse = new Map<string, string>();
+    if (edition.access.grants.size) {
+      for (const programme of await publishedProgrammes()) {
+        if (!edition.access.grants.has(programme.id)) continue;
+        for (const placement of placements(programme.published ?? []))
+          containingCourse.set(placement.materialId, programme.id);
+      }
+    }
+    const visible = new Set(
+      targetFacts
+        .filter((target) => {
+          const course = containingCourse.get(target.id);
+          return (
+            target.released !== null &&
+            edition.access.allows(
+              "published",
+              target.open,
+              course ? [course] : [],
+              target.id,
+            )
+          );
+        })
+        .map((target) => target.id),
+    );
+    material.blocks = material.blocks.filter(
+      ({ body }) => body.kind !== "reference" || visible.has(body.target),
+    );
+  }
+  if (account)
     await recordVisit(
       "lesson.opened",
       {
@@ -305,12 +488,38 @@ async function readLesson(
       },
       edition.clubCourses,
     );
-  return key
-    ? publicationAsset(material, key)
-    : Response.json({
-        material,
-        author: account?.role === "author",
-        completed: account ? await completed(account.accountId, mid) : null,
-      });
+  let programme = null;
+  if (account && course && edition.access.allowsCourse(course)) {
+    const row = await getCourse(course);
+    if (row?.published)
+      programme = learnerProgramme(
+        row,
+        await publishedLessonSummaries(
+          placements(row.published).map((p) => p.materialId),
+        ),
+        await courseHistory(account.accountId),
+      );
+  }
+  return Response.json({
+    programme,
+    material,
+    author: account?.role === "author",
+    needsTelegramLink: !edition.allowed,
+    saved:
+      account && edition.allowed
+        ? (await bookmarks(account.accountId)).some(
+            (row) => row.material_id === mid,
+          )
+        : null,
+    completed: programme
+      ? (programme.materials.find((m) => m.id === mid)?.completed ?? false)
+      : account && edition.allowed
+        ? await completed(account.accountId, mid)
+        : null,
+  });
 }
 export { authorizePlayback as providerAuthorization };
+
+export function publicationCourses(materialId: string) {
+  return publishedCoursesFor(materialId);
+}

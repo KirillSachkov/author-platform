@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { playbackAvailable } from "../protection.js";
 import { z } from "zod";
 import {
@@ -25,6 +26,13 @@ export async function createDraft(title: string) {
     ).rows[0],
   );
   return row;
+}
+export async function renameDraft(id: string, version: number, title: string) {
+  const result = await database.query(
+    "UPDATE materials_drafts SET title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,title,blocks",
+    [id, version, title],
+  );
+  return result.rowCount ? draft.parse(result.rows[0]) : null;
 }
 export async function getDraft(id: string) {
   const result = await database.query(
@@ -105,9 +113,24 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
   }
 }
 
+export async function publishedLessonSummaries(
+  ids?: string[],
+  query: TransactionQuery = database.query.bind(database),
+) {
+  const result = await query(
+    `SELECT id,title,open,ARRAY(SELECT b->>'id' FROM jsonb_array_elements(blocks) b WHERE b->'body'->>'kind'='video') AS "videoBlocks" FROM materials_publications WHERE ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id`,
+    [ids ?? null],
+  );
+  return lessonInfo
+    .pick({ id: true, title: true, open: true })
+    .extend({ videoBlocks: z.array(z.uuid()) })
+    .array()
+    .parse(result.rows);
+}
+
 export async function materialFacts(ids?: string[]) {
   const result = await database.query(
-    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
+    "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open, EXISTS (SELECT 1 FROM jsonb_array_elements(d.blocks) b WHERE b->'body'->>'kind'='video') AS video FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",
     [ids ?? null],
   );
   return result.rows.map((r) => lessonInfo.parse(r));
@@ -134,6 +157,10 @@ async function retireEmbeds(
 }
 export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
+  notify?: (
+    query: TransactionQuery,
+    publication: { id: string; title: string; version: number; open: boolean },
+  ) => Promise<void>,
 ) {
   const client = await database.connect();
   try {
@@ -249,6 +276,13 @@ export async function publishLessons(
           "INSERT INTO materials_published_videos(material,block,recording) VALUES($1,$2,$3)",
           [lesson.materialId, recording.block, recording.id],
         );
+      if (notify)
+        await notify((sql, args) => client.query(sql, args), {
+          id: lesson.materialId,
+          title: row.data.title,
+          version: lesson.version,
+          open,
+        });
     }
     await client.query("COMMIT");
     return true;

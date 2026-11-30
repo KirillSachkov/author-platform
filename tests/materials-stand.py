@@ -38,6 +38,37 @@ async def check(directory, author, buyer):
                 assert not result.isError, (action, result.content)
                 return result.structuredContent
 
+            async def programme(action, **args):
+                result = await client.call_tool("programme", {"command": {"action": action, **args}})
+                assert not result.isError, (action,result.content)
+                return result.structuredContent
+
+            named = await programme("create",title="Первое название курса")
+            cid = named["id"]
+            added = await programme("addLesson",courseId=cid,version=named["version"],title="Первое название урока",text="Материал",publish=True)
+            mid = added["materialId"]
+            released = await programme("publishProgramme",courseId=cid,version=2)
+            uid = expect(200,"account",session=buyer)[1]["accountId"]
+            sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=cid)
+            course_name = dict(action="rename",courseId=cid,version=released["version"],title="Новое название курса")
+            draft_course = expect(200,"courses",course_name,author)[1]
+            assert draft_course["title"]=="Новое название курса"
+            stale = await client.call_tool("programme",{"command":{**course_name,"title":"Старая вкладка"}})
+            assert stale.isError and stale.structuredContent=={"error":"programme_conflict"}
+            assert (await programme("read",courseId=cid))["course"]["title"]=="Новое название курса"
+            lesson_version=(await tool("read",materialId=mid))["publication"]["version"]
+            await tool("rename",materialId=mid,version=lesson_version,title="Новое название урока")
+            expect(409,"materials",dict(action="rename",materialId=mid,version=lesson_version,title="Старая вкладка"),author)
+            assert expect(200,"materials",dict(action="read",materialId=mid),author)[1]["draft"]["title"]=="Новое название урока"
+            def published_names():
+                outline=expect(200,"courses/"+cid,session=buyer)[1]
+                return (outline["title"],outline["materials"][0]["title"],expect(200,"lessons/"+mid,session=buyer)[1]["material"]["title"])
+            assert published_names()==("Первое название курса","Первое название урока","Первое название урока")
+            await programme("publishProgramme",courseId=cid,version=draft_course["version"])
+            assert published_names()==("Новое название курса","Первое название урока","Первое название урока")
+            await programme("publishLessons",lessons=[dict(materialId=mid,version=lesson_version+1)])
+            assert published_names()==("Новое название курса","Новое название урока","Новое название урока")
+
             protected = await tool("create", title="Закрытый видеоурок")
             async def publish(edition, **intent):
                 return await client.call_tool("programme", {"command":{"action":"publishLessons","lessons":[

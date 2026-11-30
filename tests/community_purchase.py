@@ -2,8 +2,9 @@
 from cabinet_fixture import bot, account, expect, output, status, web
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
-import hmac, json, os, time
+import json, time
 
 provider_state_file = "/tmp/community-provider.json"
 
@@ -35,13 +36,58 @@ def wait(check,timeout=35):
         time.sleep(.25)
     raise AssertionError("Timed out: "+check.__name__)
 
-def purchase(targets, *, standalone=False):
-    profile=dict(line.split("=",1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
-    assert profile["TEST_BANK_URL"]=="http://api:9866/test"
+def marked_offer(author, person, offer, buyer):
+    from identity_fixture import update
+
+    source = "video_" + uuid4().hex[:10]
+    draft = {"title": "Основы композиции", "material": {"title": "Памятка", "content": "Упражнение для ролика"},
+             "first": "offer", "steps": [{"id": "offer", "text": "Продолжи с практикумом",
+                                           "delaySeconds": 0, "offerId": offer}]}
+    def command(action, **fields):
+        return expect(200, "funnels", dict(action=action, **fields), author)[1]
+    saved = command("save", slug=source, expectedRevision=0, draft=draft)
+    published = command("publish", slug=source, expectedRevision=saved["revision"])
+    entry = command("entry", source=source, versionId=published["versionId"])
+    assert parse_qs(urlparse(entry["botUrl"]).query)["start"] == ["f_" + source]
+    assert update(person, "/start f_" + source)["kind"] == "queued"
+    def tick():
+        return json.loads(output("docker", "exec", bot, "node", "dist/apps/telegram/controlled.js", "tick"))
+    material = tick()
+    assert (material["method"], material["chat"], material["document"]) == ("sendDocument", str(person), "Упражнение для ролика")
+    message = tick()
+    assert (message["method"], message["chat"]) == ("sendMessage", str(person))
+    destination = urlparse(message["offerUrl"])
+    assert (destination.path, parse_qs(destination.query)) == ("/offers/" + offer, {"source": [source]})
+    path = destination.path + "?" + destination.query
+    with urlopen(Request(web + path, headers={"Cookie": buyer})) as response:
+        page = response.read().decode()
+    assert "Курс и сообщества" in page and "бессрочно" in page and "30 дн." in page
+    command("stop", versionId=published["versionId"])
+    return source
+
+
+def confirmed_marked_order(author, account_id, source, offer, order):
+    cursor = "0"
+    facts = []
+    while True:
+        page = expect(200, "events?after=" + cursor + "&limit=100", session=author)[1]
+        facts.extend(event for event in page["events"]
+                     if event["objects"].get("account") == account_id and event["objects"].get("offer") == offer)
+        if not page["events"]:
+            break
+        cursor = page["nextCursor"]
+    visit = next(event for event in facts if event["type"] == "offer.opened"
+                 and event["objects"].get("linkSource") == source)
+    checkout, payment, purchase = (
+        [event for event in facts if event["type"] == kind and event["objects"].get("order") == order]
+        for kind in ("checkout.started", "payment.confirmed", "purchase.confirmed")
+    )
+    assert len(checkout) == len(payment) == len(purchase) == 1
+    assert facts.index(visit) < facts.index(checkout[0]) < facts.index(purchase[0])
+
+
+def purchase(targets, *, standalone=False, entry_contact=None):
     api=status["project"]+"-api-1"
-    fixture=Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-    output("docker","exec","-i",api,"sh","-c","cat > /tmp/bank38.mjs",data=fixture)
-    output("docker","exec","-d",api,"node","/tmp/bank38.mjs")
     email,author=account()
     buyer_email,buyer=account()
     output("docker","exec","-i",api,"node","dist/apps/server/author.js","grant",data=email)
@@ -52,14 +98,44 @@ def purchase(targets, *, standalone=False):
     parts=[dict(kind="course",title="Основы композиции",id=cid,days=None)]+[dict(kind="community",title=t["title"],id=t["id"],days=30) for t in targets]
     if standalone: parts = parts[1:]
     offer=expect(200,"commerce/offers",dict(title="Курс и сообщества",amount=38000,parts=parts),author)[1]["id"]
+    source = marked_offer(author, entry_contact, offer, buyer) if entry_contact is not None else None
     order=str(uuid4())
     expect(200,"commerce/orders",dict(id=order,offer=offer),buyer)
-    url=expect(200,"commerce/attempts",dict(order=order,connection="test"),buyer)[1]["url"]
-    attempt,ref=url.split("/")[-2:]
-    data=json.dumps(dict(id=attempt,reference=ref,amount=38000,currency="RUB",state="paid")).encode()
-    signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),data,"sha256").hexdigest()
-    with urlopen(Request(web+"/integrations/payments/test",data=data,headers={"Content-Type":"application/json","X-Payment-Signature":signature})) as response:assert response.status==200
-    wait(lambda: any(o["id"]==order and o["issued"] for o in expect(200,"commerce/orders",session=buyer)[1]))
+    from support_bank_fixture import attempt, notify, order_row, setup
+    setup()
+    payment = attempt(buyer, order, 38000, "test")
+    returning = web + "/orders/" + order + "?return=payment"
+
+    def order_page():
+        return urlopen(Request(returning, headers={"Cookie": buyer}))
+    if entry_contact is not None:
+        status_path = "commerce/orders/" + order + "/status"
+        expect(401, status_path)
+        assert expect(200, status_path, session=buyer)[1] == {"state": "awaiting"}
+        with order_page() as response:
+            assert "Ожидает оплаты" in response.read().decode()
+        assert notify(payment, state="failed") == (200, "OK")
+        assert expect(200, status_path, session=buyer)[1] == {"state": "failed"}
+        with order_page() as response:
+            assert "Попробовать ещё раз" in response.read().decode()
+        payment = attempt(buyer, order, 38000, "test")
+    assert notify(payment) == (200, "OK")
+    if entry_contact is not None:
+        assert notify(payment) == (200, "OK")
+    wait(lambda: order_row(buyer, order)["issued"])
+    if entry_contact is not None:
+        assert expect(200, status_path, session=buyer)[1] == {"state": "issued"}
+        assert order_row(buyer, order)["payments"] == 1
+        confirmed_marked_order(author, expect(200, "account", session=buyer)[1]["accountId"], source, offer, order)
+        assert order_row(buyer, order)["receipt"] == "pending"
+        with order_page() as response:
+            assert response.geturl() == web + "/courses/" + cid + "?published=1"
+            assert "Ритм" in response.read().decode()
+        assert notify(payment, state="receipt", receipt={
+            "kind": "payment", "status": "issued", "id": "synthetic-67", "url": None,
+        }) == (200, "OK")
+        with urlopen(Request(web + "/orders/" + order, headers={"Cookie": buyer})) as response:
+            assert "Чек готов" in response.read().decode()
     expect(403 if standalone else 200,f"courses/{cid}/lessons/{mid}",session=buyer)
     output("docker","exec","-i",api,"node","dist/apps/server/author.js","revoke",data=email)
     return buyer_email,buyer,cid,mid,order

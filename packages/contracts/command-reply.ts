@@ -1,4 +1,9 @@
-import { supportResults, type SupportCommand } from "./support.js";
+import { liveFeed } from "./live.js";
+import {
+  supportTimeout,
+  supportResults,
+  type SupportCommand,
+} from "./support.js";
 import { z } from "zod";
 import { draft, type MaterialCommand } from "./materials.js";
 import {
@@ -36,12 +41,16 @@ const materialResults = {
     usages: z.array(usage),
   }),
   upload: z.strictObject({ assetId: z.uuid() }),
+  rename: edited,
   append: edited,
   edit: edited,
   move: edited,
 };
 const programmeResults = {
+  live: liveFeed,
+  announce: z.strictObject({ id: z.uuid() }),
   create: course,
+  rename: course,
   save: course,
   publishProgramme: course,
   list: z.strictObject({ courses: z.array(courseSummary) }),
@@ -74,8 +83,8 @@ const failureUnverified = z.strictObject({
 });
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
-export function delegatedRequestTimeout(action?: string) {
-  if (action === "recover" || action === "refund") return 30000;
+export function delegatedRequestTimeout(action?: string, operation?: string) {
+  if (operation === "support") return supportTimeout(action);
   if (action === "publishLessons" || action === "syncVideoPrivacy")
     return 35000;
   return action?.startsWith("video_") ? 20000 : 5000;

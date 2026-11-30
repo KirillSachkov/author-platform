@@ -1,6 +1,7 @@
 """Synthetic sessions on a task-owned stand with local email."""
 from http.cookies import SimpleCookie
 from itertools import count
+import os
 import json
 import re
 import secrets
@@ -14,7 +15,7 @@ from uuid import uuid4
 def output(*args, data=None):
     return subprocess.check_output(args, input=data, text=True).strip()
 
-status = json.loads(output("./stand", "status"))
+status = json.loads(output("./stand", "status", *(["--light"] if os.getenv("TEST_LIGHT_STAND") == "1" else [])))
 revision = output("git", "rev-parse", "HEAD")
 assert status["owned"] and status["revision"] == revision and status["health"] == "ready"
 assert status["mailMode"] == "local"

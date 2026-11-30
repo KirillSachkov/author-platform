@@ -9,6 +9,10 @@ async function call(command: MaterialCommand) {
     body: JSON.stringify(command),
   });
   if (reply.status === 409) {
+    if (command.action === "rename")
+      throw new Error(
+        "Черновик уже изменился. Обнови страницу и проверь название.",
+      );
     location.reload();
     throw new Error("Сохранён конфликт версий.");
   }
@@ -33,6 +37,16 @@ async function save(form: HTMLFormElement) {
     return;
   }
   const materialId = form.dataset.material ?? "";
+  if (form.hasAttribute("data-rename")) {
+    await call({
+      action: "rename",
+      materialId,
+      title: field("title"),
+      version: Number(form.dataset.version),
+    });
+    location.reload();
+    return;
+  }
   if (form.dataset.before !== undefined) {
     await call({
       action: "move",
@@ -91,7 +105,10 @@ async function save(form: HTMLFormElement) {
       body = {
         kind: "text",
         text,
-        style: style === "heading" || style === "quote" ? style : "paragraph",
+        style:
+          style === "formatted" || style === "heading" || style === "quote"
+            ? style
+            : "paragraph",
       };
     }
   }
@@ -114,11 +131,16 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
 )) {
   const select = form.querySelector<HTMLSelectElement>('select[name="kind"]');
   function fields() {
+    const hint = form.querySelector<HTMLElement>("[data-format-help]");
+    if (hint)
+      hint.hidden =
+        form.querySelector<HTMLSelectElement>('select[name="style"]')?.value !==
+        "formatted";
     for (const label of form.querySelectorAll<HTMLElement>("[data-kind]"))
       label.hidden = label.dataset.kind !== select?.value;
   }
   fields();
-  select?.addEventListener("change", fields);
+  form.addEventListener("change", fields);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const button = form.querySelector("button");

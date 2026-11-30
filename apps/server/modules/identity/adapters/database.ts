@@ -167,3 +167,77 @@ export async function reconcilePreviousTelegram(
     }
   });
 }
+
+export async function telegramRecipients(query: TransactionQuery, bot: string) {
+  return (
+    await query<{ account_id: string; telegram_id: string }>(
+      "SELECT account_id, telegram_id FROM identity.telegram_link WHERE bot=$1 ORDER BY account_id",
+      [bot],
+    )
+  ).rows;
+}
+
+export async function supportContacts(
+  account: string,
+  client: Pick<PoolClient, "query"> = database,
+) {
+  const { rows } = await client.query<{
+    email: string | null;
+    telegram: string | null;
+  }>(
+    `SELECT CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+      FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2 WHERE u.id=$1`,
+    [account, process.env.TELEGRAM_BOT_ID ?? "controlled"],
+  );
+  return rows[0] ?? { email: null, telegram: null };
+}
+
+export async function withSupportContacts<T>(
+  account: string,
+  run: (contacts: Awaited<ReturnType<typeof supportContacts>>) => Promise<T>,
+) {
+  return identityTransaction(async (client) => {
+    await client.query(
+      'SELECT id FROM identity."user" WHERE id=$1 FOR UPDATE',
+      [account],
+    );
+    const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+    await client.query(
+      "SELECT telegram_id FROM identity.telegram_link WHERE account_id=$1 AND bot=$2 FOR SHARE",
+      [account, bot],
+    );
+    return run(await supportContacts(account, client));
+  });
+}
+export async function withOwnerRecipient(
+  run: (recipient: string | undefined) => Promise<string>,
+) {
+  return identityTransaction(async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT l.telegram_id AS id FROM identity.author a JOIN identity.telegram_link l ON l.account_id=a.user_id AND l.bot=$1 FOR SHARE OF a,l`,
+      [process.env.TELEGRAM_BOT_ID ?? "controlled"],
+    );
+    return run(rows[0]?.id);
+  });
+}
+
+export async function searchStudents(query: string, cursor?: string) {
+  const { rows } = await database.query<{
+    accountId: string;
+    email: string | null;
+    telegram: string | null;
+  }>(
+    `
+ SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
+ FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
+ WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL) AND ($3::text IS NULL OR u.id>$3)
+ AND ($2='' OR u.id=$2 OR l.telegram_id=$2 OR (u."emailVerified" AND strpos(lower(u.email),lower($2))>0))
+ ORDER BY u.id LIMIT 26`,
+    [process.env.TELEGRAM_BOT_ID ?? "controlled", query, cursor ?? null],
+  );
+  const students = rows.slice(0, 25);
+  return {
+    students,
+    nextCursor: rows.length > 25 ? students.at(-1)!.accountId : null,
+  };
+}

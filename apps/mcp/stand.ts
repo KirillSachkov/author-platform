@@ -1,3 +1,7 @@
+import {
+  guideReply,
+  type GuideCommand,
+} from "../../packages/contracts/club-guides.js";
 import type { SupportCommand } from "../../packages/contracts/support.js";
 import {
   funnelReply,
@@ -33,7 +37,7 @@ const response = z.discriminatedUnion("status", [
 async function exchange(
   project: string,
   input: string,
-  operation?: "programme" | "material" | "support" | "funnel",
+  operation?: "programme" | "material" | "support" | "funnel" | "club",
   action?: string,
 ) {
   const mode = project.startsWith("lp-") ? ["--light"] : [];
@@ -72,7 +76,7 @@ async function exchange(
     {
       timeout: Math.max(
         operation === "material" ? 25000 : 8000,
-        delegatedRequestTimeout(action) + 3000,
+        delegatedRequestTimeout(action, operation) + 3000,
       ),
       maxBuffer: 32 * 1024 * 1024,
     },
@@ -112,5 +116,15 @@ export async function funnelFromStand(
 ) {
   return funnelReply.parse(
     await exchange(project, JSON.stringify({ token, command }), "funnel"),
+  );
+}
+
+export async function clubFromStand(
+  project: string,
+  token: string,
+  command: GuideCommand,
+) {
+  return guideReply.parse(
+    await exchange(project, JSON.stringify({ token, command }), "club"),
   );
 }

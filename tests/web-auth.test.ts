@@ -525,3 +525,58 @@ await test("the browser can load the shared contact contract and the proxy valid
   assert.equal(malformedError.status, 502);
   assert.deepEqual(await malformedError.json(), { error: "unavailable" });
 });
+
+await test("root offers both sign-in methods to a guest and opens Home for an account", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url !== "/api/v1/account") return json(res, 404, {});
+    return json(res, 200, {
+      accountId: "reader",
+      email: "reader@example.test",
+      role: "buyer",
+    });
+  });
+  t.after(web.close);
+  const guest = await fetch(web.url);
+  assert.equal(guest.status, 200);
+  const form = await guest.text();
+  assert.match(form, /Получить код/);
+  assert.match(form, /Войти через Telegram/);
+  const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
+  assert.match(await home.text(), /<h1>Главная<\/h1>/);
+});
+
+await test("a restricted lesson keeps its return address on the sign-in link", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 401, { error: "course_required" }),
+  );
+  t.after(web.close);
+  const path = "/lessons/11111111-1111-4111-8111-111111111111";
+  const page = await fetch(web.url + path);
+  assert.equal(page.status, 401);
+  assert.ok(
+    (await page.text()).includes(
+      'href="/account?returnTo=' + encodeURIComponent(path) + '"',
+    ),
+  );
+  const entry = await fetch(
+    web.url + "/account?returnTo=" + encodeURIComponent(path),
+  );
+  assert.equal(entry.status, 200);
+});
+
+await test("Home exposes the three cabinet sections and profile appearance settings", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      accountId: "reader",
+      role: "buyer",
+      email: "reader@example.test",
+    }),
+  );
+  t.after(web.close);
+  const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
+  const page = await home.text();
+  for (const tab of ["Главная", "Курсы", "Знания"])
+    assert.ok(page.includes(">" + tab + "</a>"));
+  const profile = await fetch(web.url + "/account");
+  assert.match(await profile.text(), /Как в системе/);
+});

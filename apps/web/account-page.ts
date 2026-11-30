@@ -1,55 +1,25 @@
-export function accountPage(authorPage: boolean) {
-  const title = authorPage ? "Раздел автора" : "Личный кабинет";
+import { buyerSupportLink } from "./buyer-support.js";
+import { cabinetHead } from "./cabinet-shell.js";
+export function accountPage(authorPage: boolean, entry = false) {
+  const title = authorPage
+    ? "Раздел автора"
+    : entry
+      ? "Вход"
+      : "Личный кабинет";
   return `<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · Авторская платформа</title>
-  <style>
-    :root {
-      color-scheme: light;
-      font: 16px/1.5 system-ui, sans-serif;
-      color: #202c28;
-      background: #f7f8f4;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { width: min(100%, 32rem); margin-inline: auto; padding: 1.25rem 1rem 3rem; }
-    nav { margin-block-end: clamp(1.5rem, 8vw, 3rem); }
-    a { color: #23583f; text-underline-offset: .2em; }
-    a, button { min-height: 44px; display: inline-flex; align-items: center; }
-    h1 { font: normal clamp(2rem, 8vw, 2.75rem)/1.1 Georgia, serif; margin: 0 0 1.25rem; }
-    .panel { background: #fff; border: 1px solid #d9dfd5; border-radius: 1rem; padding: clamp(1rem, 6vw, 2rem); }
-    .panel > :first-child { margin-block-start: 0; }
-    .panel > :last-child { margin-block-end: 0; }
-    h2 { font-size: 1.25rem; margin: 0 0 .75rem; }
-    p { margin: 0 0 1rem; overflow-wrap: anywhere; }
-    .muted, dt { color: #4c5d53; }
-    form { display: grid; gap: .75rem; }
-    input, select, button { font: inherit; }
-    input, select {
-      width: 100%; min-width: 0; min-height: 48px; padding: .6rem .75rem; color: inherit;
-      border: 1px solid #6b7c72; border-radius: .5rem; background: #fff;
-    }
-    button, .actions a, #contact-bot { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
-    .primary { background: #23583f; border: 1px solid #23583f; color: #fff; font-weight: 600; }
-    button.secondary { border: 1px solid #a2b3a7; color: #23583f; background: #fff; }
-    .actions { display: grid; gap: .5rem; margin-block-start: .75rem; }
-    button:disabled { cursor: wait; opacity: .65; }
-    :focus-visible { outline: 3px solid #286747; outline-offset: 3px; }
-    dl { margin: 0 0 1rem; }
-    dd { margin: 0 0 .75rem; overflow-wrap: anywhere; }
-    #feedback { margin-block: 1rem 0; min-height: 0; }
-    #feedback:empty { margin: 0; }
-    #feedback[data-error] { color: #943028; }
-    [hidden] { display: none !important; }
-  </style>
+  ${cabinetHead}
   <script type="module" src="/account.js"></script>
 </head>
-<body>
+<body class="${entry ? "entry" : "account"}">
+  ${entry ? '<header class="brand">sachkov<span>.dev</span></header>' : ""}
   <main>
-    <nav aria-label="Навигация"><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
+    <nav aria-label="Навигация" ${entry ? "hidden" : ""}><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
+    ${entry ? '<span class="auth-mark" aria-hidden="true">s.</span>' : ""}
     <h1>${title}</h1>
     <div class="panel">
       <section id="loading"><p role="status">Загружаем…</p></section>
@@ -62,13 +32,15 @@ export function accountPage(authorPage: boolean) {
         <p id="denied-detail"></p>
       </section>
       <section id="email-step" hidden>
-        <h2 tabindex="-1">Вход по почте</h2>
-        <p class="muted">Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
+        <h2 tabindex="-1" ${entry ? "hidden" : ""}>Вход по почте</h2>
+        <p class="muted email-intro" ${entry ? "hidden" : ""}>Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
         <form id="email-form" method="post">
           <label for="email">Адрес почты</label>
-          <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+          <input id="email" name="email" placeholder="name@example.com" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
           <button class="primary" type="submit">Получить код</button>
-          <button id="telegram-login" class="secondary" type="submit">Войти через Telegram</button>
+          ${entry ? '<span class="separator">или</span>' : ""}
+          <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2L2.9 11.4c-1.3.5-1.3 1.2-.2 1.6l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.7-.8 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.6z"/></svg>Войти через Telegram</button>
+          ${entry ? '<small class="muted">Для входа через бота укажи почту связанного кабинета.</small>' : ""}
         </form>
       </section>
       <section id="code-step" hidden>
@@ -93,8 +65,10 @@ export function accountPage(authorPage: boolean) {
             <dt>Telegram подключён</dt><dd id="account-telegram-id"></dd>
           </div>
         </dl>
-        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
+        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/courses/live">Расписание эфиров</a></p><p><a href="/courses/announcements/new">Создать объявление</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
         ${authorPage ? "" : '<nav aria-label="Моё обучение"><a href="/courses/library#courses">Мои курсы</a> · <a href="/courses/library#materials">Мои материалы</a> · <a href="/orders">Покупки</a> · <a href="/club">Клуб</a></nav>'}
+        ${authorPage ? "" : '<fieldset><legend>Уведомления в Telegram</legend><label><input id="news-preference" type="checkbox" disabled aria-describedby="news-help">Новости и новые материалы</label><p id="news-help">Бот присылает объявления автора и обновления содержания твоих курсов и клуба. Объявления на главной, коды входа и сообщения о покупках доступны при любом выборе.</p><p id="news-feedback" role="status"></p><label><input id="announcements-preference" type="checkbox" disabled aria-describedby="announcements-help">Анонсы и начало эфиров</label><p id="announcements-help">Бот пришлёт анонс или сообщение о фактическом начале, когда автор выберет отправку для доступного тебе эфира.</p><p id="announcements-feedback" role="status"></p><label><input id="reminders-preference" type="checkbox" disabled aria-describedby="reminders-help">Напоминания о выбранных эфирах</label><p id="reminders-help">За час до эфира бот напомнит только о встречах, где ты нажал «Напомнить». Общие анонсы можно выключить отдельно.</p><p id="reminders-feedback" role="status"></p></fieldset>'}
+        <label class="appearance" for="cabinet-theme">Оформление<select id="cabinet-theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
         <p><a href="/courses">Программы курсов</a></p>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
@@ -149,7 +123,8 @@ export function accountPage(authorPage: boolean) {
         </div>
       </section>
       <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      <noscript><style>#loading { display: none; }</style><p>Для входа включи JavaScript в браузере.</p></noscript>
+      ${authorPage ? "" : buyerSupportLink()}
+      <noscript><p>Для входа включи JavaScript в браузере.</p></noscript>
     </div>
   </main>
 </body>

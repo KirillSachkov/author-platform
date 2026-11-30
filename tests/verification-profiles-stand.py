@@ -1,0 +1,118 @@
+"""Check the real HTTPS release or the task's owned local stand with isolated profiles."""
+from http.client import HTTPConnection, HTTPSConnection
+from http.cookies import SimpleCookie
+from urllib.parse import urlsplit
+from uuid import uuid4
+import argparse
+import json
+import re
+import ssl
+import subprocess
+
+def inspect_profiles(status):
+    origin = status["url"]
+    url = urlsplit(origin)
+    assert url.hostname == "127.0.0.1" and status["owned"] and status["mailMode"] == "local"
+    project = status["project"]
+    container = project+"-api-1"
+    def command(*args, data=None):
+        return subprocess.check_output(args, input=data, text=True).strip()
+    def sql(statement):
+        return command("docker","exec","-i",project+"-postgres-1","psql","-d","platform","-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=statement)
+    def request(path, cookie="", data=None, method=None):
+        conn = (HTTPSConnection(url.hostname,url.port,context=ssl.create_default_context(cafile=status["certificate"]),timeout=70)
+                if url.scheme=="https" else HTTPConnection(url.hostname,url.port,timeout=70))
+        try:
+            headers = {"Cookie":cookie,"Origin":origin,"Content-Type":"application/json"}
+            conn.request(method or ("GET" if data is None else "POST"),path,json.dumps(data) if data is not None else None,headers)
+            res = conn.getresponse()
+            jar = SimpleCookie()
+            for name,value in res.getheaders():
+                if name.lower()=="set-cookie": jar.load(value)
+            return res.status,res.read().decode(),"; ".join(k+"="+v.value for k,v in jar.items())
+        finally:
+            conn.close()
+    def login(email):
+        assert request("/api/v1/auth/request-code",data={"email":email})[0]==200
+        code = command("docker","exec","-i",container,"node","--input-type=module","-",email,data="""
+const email=process.argv[2]; const url='http://mailpit:8025/api/v1/';
+for(let n=0;n<40;n++){
+ const box=await(await fetch(url+'messages')).json(), mail=box.messages.find(m=>m.To.some(to=>to.Address===email));
+ if(mail){const {Text}=await(await fetch(url+'message/'+mail.ID)).json();console.log(Text.match(/\\b\\d{6}\\b/)[0]);break;}
+ await new Promise(resolve=>setTimeout(resolve,150));
+}""")
+        result,_,cookie=request("/api/v1/auth/sign-in",data={"email":email,"code":code})
+        assert result==200 and cookie
+        return cookie
+    email="profile-owner-"+uuid4().hex+"@example.test"
+    owner=login(email)
+    learner=login("profile-learner-"+uuid4().hex+"@example.test")
+    role=["docker","exec","-i",container,"node","dist/apps/server/author.js"]
+    command(*role,"grant",data=email)
+    menu="/author/profiles"
+    def array(path,jar):
+        code,body,_=request(path,jar)
+        assert code==200,(path,code,body[:150])
+        return json.loads(body)
+    def enter(key):
+        code,body,choice=request(menu+"/"+key,owner,method="POST")
+        assert code==303 and choice=="platform_profile="+key,(key,code,body[:150])
+        return owner+"; "+choice
+    try:
+        assert request(menu,learner)[0]==403 and request(menu)[0]==401
+        assert request(menu+"/buyer",learner,method="POST")[0]==403
+        assert request(menu+"/"+array("/api/v1/account",learner)["accountId"],owner,method="POST")[0]==404
+        assert request("/",learner+"; platform_profile=buyer")[0]==403
+        assert "Проверочные профили" in request("/",owner)[1]
+        already_prepared = sql("SELECT prepared FROM stand.profile_space")=="t"
+        if url.scheme=="https" and not already_prepared:
+            code,_,cookie=request(menu+"/buyer",owner,method="POST")
+            assert code==503 and not cookie
+        command("docker","exec",container,"node","tools/scenarios/prepare-profiles.mjs")
+        baseline = sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
+            (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
+        guest=enter("guest")
+        assert request("/api/v1/account",guest)[0]==401
+        home=request("/",guest)[1]
+        assert "Вернуться в кабинет владельца" in home
+        public_link=re.search(r'href="(/lessons/[0-9a-f-]{36})">Открытый урок',home)[1]
+        assert "Утренний свет" in request(public_link,guest)[1]
+        recipient=enter("recipient")
+        received=array("/api/v1/courses/knowledge?filter=received",recipient)["cards"]
+        assert [x["title"] for x in received]==["Лист наблюдений"]
+        assert request(received[0]["route"],recipient)[0]==200
+        buyer=enter("buyer")
+        orders=array("/api/v1/commerce/orders",buyer)
+        assert len(orders)==1 and orders[0]["paid"] and orders[0]["issued"]
+        library=array("/api/v1/courses/library",buyer)
+        course=library["courses"][0]["id"]
+        programme=array("/api/v1/courses/"+course+"?published=1",buyer)
+        private=next(m for m in programme["materials"] if m["title"]=="Вечерний свет")
+        route="/courses/"+course+"/lessons/"+private["id"]
+        assert request(route,buyer)[0]==200
+        for jar in [guest,recipient]:
+            assert request("/api/v1"+route,jar)[0] in (401,403,404)
+        assert request("/api/v1"+route+"/progress",buyer,{"completed":True})[0]==200
+        for path in ["/api/v1/auth/request-code","/api/v1/commerce/orders","/api/v1/commerce/attempts","/api/v1/community/club","/api/v1/auth/telegram/begin"]:
+            assert request(path,buyer,{})[0]==403
+        member=enter("member")
+        assert array("/api/v1/courses/club",member)["expires"]
+        assert "Наблюдение за светом" in request("/club",member)[1]
+        again=enter("buyer")
+        assert 'data-completed="true"' in request(route,again)[1]
+        assert request(menu+"/exit",again,method="POST")[2]=="platform_profile="
+        assert array("/api/v1/account",owner)["email"]==email
+        assert request("/api/v1/author",owner)[0]==200
+        assert baseline==sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
+            (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
+        return {"revision":status["revision"],"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
+    finally:
+        command(*role,"revoke",data=email)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("--light",action="store_true")
+    args=p.parse_args()
+    status=json.loads(subprocess.check_output(["./stand","status"]+(["--light"] if args.light else [])))
+    assert status["revision"]==subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    print(json.dumps(inspect_profiles(status)))

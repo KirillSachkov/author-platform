@@ -1,8 +1,24 @@
+import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Outline,
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
+const signInLink = document.querySelector<HTMLAnchorElement>(
+  "[data-learning-sign-in]",
+);
+if (signInLink) {
+  const accountUrl = new URL(signInLink.href);
+  const route = accountUrl.searchParams.get("returnTo");
+  const updateReturn = () => {
+    const destination = learningDestination((route ?? "") + location.hash);
+    if (route) accountUrl.searchParams.set("returnTo", destination ?? route);
+    signInLink.href = accountUrl.href;
+  };
+  updateReturn();
+  window.addEventListener("hashchange", updateReturn);
+}
+
 const editor = document.querySelector<HTMLElement>("#editor");
 const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
 const confirmed = root?.cloneNode(true);
@@ -60,8 +76,23 @@ async function send(command: ProgrammeCommand) {
       typeof result.materialId === "string"
     ) {
       location.assign(
-        "/author/materials/" + encodeURIComponent(result.materialId),
+        "/courses/" +
+          encodeURIComponent(courseId) +
+          "/lessons/" +
+          encodeURIComponent(result.materialId) +
+          "?edit=1",
       );
+      return;
+    }
+    if (command.action === "announce" && typeof result.id === "string") {
+      if (command.publish)
+        location.assign("/courses/announcements/" + result.id);
+      else {
+        if (status) status.textContent = "Сообщение поставлено в очередь.";
+        document
+          .querySelector<HTMLFormElement>("#announcement")
+          ?.setAttribute("inert", "");
+      }
       return;
     }
     if (command.action === "create" && typeof result.id === "string")
@@ -86,7 +117,11 @@ function items(list: Element) {
   return Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-id]"));
 }
 function placement(el: HTMLElement) {
-  return { id: el.dataset.id ?? "", materialId: el.dataset.material ?? "" };
+  return {
+    id: el.dataset.id ?? "",
+    materialId: el.dataset.material ?? "",
+    ...(el.querySelector("[data-optional]:checked") ? { optional: true } : {}),
+  };
 }
 function entries(): Outline {
   return root
@@ -115,6 +150,9 @@ function form(id: string, apply: (data: FormData) => void) {
         apply(new FormData(e.currentTarget));
     });
 }
+form("rename-programme", (d) =>
+  submit({ action: "rename", courseId, version, title: field(d, "title") }),
+);
 form("create-course", (d) =>
   submit({ action: "create", title: field(d, "title") }),
 );
@@ -135,6 +173,12 @@ document
   ?.addEventListener("click", () =>
     submit({ action: "publishProgramme", courseId, version }),
   );
+document.querySelector("#select-drafts")?.addEventListener("click", () => {
+  for (const lesson of document.querySelectorAll<HTMLInputElement>(
+    "[data-release][data-changed]",
+  ))
+    lesson.checked = true;
+});
 document.querySelector("#publish-lessons")?.addEventListener("click", () => {
   const selected = new Map<string, number>();
   for (const el of document.querySelectorAll<HTMLElement>(
@@ -167,6 +211,12 @@ root?.addEventListener("click", (e) => {
   save();
 });
 root?.addEventListener("change", (e) => {
+  if (
+    !busy &&
+    e.target instanceof HTMLInputElement &&
+    e.target.hasAttribute("data-optional")
+  )
+    return save();
   if (busy || !(e.target instanceof HTMLSelectElement)) return;
   const item = e.target.closest<HTMLElement>("[data-material]");
   const destination = e.target.value;
@@ -216,6 +266,7 @@ const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
 if (releaseForm)
   form("release-lesson", (data) =>
     submit({
+      ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
       action: "publishLessons",
       lessons: [
         {
@@ -281,3 +332,32 @@ document
       publish: event.submitter?.hasAttribute("data-publish") ?? false,
     });
   });
+
+const announcementForm =
+  document.querySelector<HTMLFormElement>("#announcement");
+let operationId = crypto.randomUUID();
+announcementForm?.addEventListener("input", () => {
+  operationId = crypto.randomUUID();
+});
+announcementForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const data = new FormData(announcementForm);
+  const audience = field(data, "audience");
+  const link = field(data, "link").trim();
+  const publish = data.has("publish"),
+    notify = data.has("notify");
+  if (!publish && !notify) {
+    if (status) status.textContent = "Выбери публикацию или доставку.";
+    return;
+  }
+  submit({
+    action: "announce",
+    operationId,
+    audience: audience === "club" ? { club: true } : { courseId: audience },
+    title: field(data, "title"),
+    text: field(data, "text"),
+    publish,
+    notify,
+    ...(link ? { link } : {}),
+  });
+});

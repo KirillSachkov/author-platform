@@ -73,6 +73,8 @@ services:
     <<: *app
     environment:
       <<: *environment
+      BUYER_OFFER_TERMS_URL: ${BUYER_OFFER_TERMS_URL:-}
+      BUYER_SUPPORT_URL: ${BUYER_SUPPORT_URL:-}
       PLATFORM_VERIFICATION: local
       PLATFORM_VERIFICATION_EVIDENCE: /feature-check-evidence
     volumes:
@@ -91,6 +93,7 @@ services:
     environment:
       <<: [*environment, *database]
       TELEGRAM_INTERNAL_SECRET: ${TELEGRAM_INTERNAL_SECRET:?}
+      RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
     command: ["node", "dist/apps/server/worker.js"]
     depends_on:
       api: {condition: service_healthy}

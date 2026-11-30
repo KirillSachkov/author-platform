@@ -88,3 +88,47 @@ export async function lockedCommunityExpiry(
   if (!rows.length) return undefined;
   return Math.max(...rows.map((row) => row.expires ?? Infinity));
 }
+
+export async function courseAndPurchaseRights(account: string) {
+  return (
+    await db.query<{
+      id: string;
+      source: "direct" | "purchase";
+      revoked: boolean;
+      kind: string;
+      target: string;
+      expires: string | null;
+      active: boolean;
+    }>(
+      `SELECT purchase_id AS id,'purchase' AS source, revoked_at IS NOT NULL AS revoked,kind,target_id AS target,expires_at::text AS expires,
+      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
+      FROM access_purchase_rights WHERE account_id=$1
+      UNION ALL SELECT course_id,'direct',false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>now())
+      FROM access_course_grants WHERE account_id=$1 ORDER BY id,source,kind,target`,
+      [account],
+    )
+  ).rows;
+}
+
+export async function sessionMaterials(courses: string[], club: boolean) {
+  return (
+    await db.query<{ material_id: string }>(
+      "SELECT DISTINCT material_id FROM access_session_materials WHERE course_id=ANY($1::uuid[]) OR (course_id IS NULL AND $2)",
+      [courses, club],
+    )
+  ).rows;
+}
+export async function saveSessionMaterials(
+  query: TransactionQuery,
+  event: string,
+  course: string | null,
+  materials: string[],
+) {
+  await query("DELETE FROM access_session_materials WHERE event_id=$1", [
+    event,
+  ]);
+  await query(
+    "INSERT INTO access_session_materials(event_id,course_id,material_id) SELECT $1,$2,unnest($3::uuid[])",
+    [event, course, materials],
+  );
+}

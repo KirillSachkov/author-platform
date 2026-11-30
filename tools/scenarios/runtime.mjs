@@ -30,12 +30,19 @@ async function listen(server) {
   return "http://127.0.0.1:" + server.address().port;
 }
 async function migrate(db) {
-  await db.query("CREATE TABLE platform_migrations (name text PRIMARY KEY)");
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS platform_migrations (name text PRIMARY KEY)",
+  );
   const files = await Array.fromAsync(
     glob("*/migrations/*.sql", { cwd: "scenario-schema" }),
   );
   if (!files.length) throw Error("Missing scenario schema");
   for (const file of files.sort()) {
+    if (
+      (await db.query("SELECT FROM platform_migrations WHERE name=$1", [file]))
+        .rowCount
+    )
+      continue;
     await db.query("BEGIN");
     await db.query(await readFile(join("scenario-schema", file), "utf8"));
     await db.query("INSERT INTO platform_migrations VALUES ($1)", [file]);
@@ -179,7 +186,7 @@ async function seed() {
     version: 2,
     title: "Вечерний свет",
     text: "Сравни направление света.",
-    publish: false,
+    publish: situation === "profiles" || situation === "migration",
   });
   await course("publishProgramme", { courseId: id, version: 3 });
   const parts = [{ kind: "course", id, title, days: null }];
@@ -188,6 +195,81 @@ async function seed() {
   ).json();
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
+  if (situation === "migration") {
+    const { rehearse } = await import("./rehearse-course.mjs");
+    const result = await rehearse({
+      db,
+      login,
+      operation,
+      preparePurchase,
+      editCourse: course,
+      courseId: id,
+      materialId,
+      offer,
+    });
+    await configureAuthor("revoke", authorEmail);
+    await operation("auth/sign-out", {}, author);
+    return result;
+  }
+  if (situation === "profiles") {
+    const { clubId } = await import("../../dist/packages/contracts/club-id.js");
+    const standalone = await course("addLesson", {
+      courseId: id,
+      version: 4,
+      title: "Лист наблюдений",
+      text: "Запиши цвет и время наблюдения.",
+      publish: true,
+    });
+    await course("publishProgramme", { courseId: id, version: 5 });
+    await course("publishLessons", {
+      lessons: [
+        {
+          materialId,
+          version: 1,
+          visibility: { open: true, expectedGeneration: 1 },
+        },
+      ],
+    });
+    await operation(
+      "courses/club",
+      { action: "include", kind: "course", id },
+      author,
+    );
+    const clubOffer = await (
+      await operation(
+        "commerce/offers",
+        {
+          title: "Клуб наблюдателей",
+          amount: 6000,
+          parts: [
+            { kind: "club", id: clubId, title: "Клуб", days: null, months: 12 },
+          ],
+        },
+        author,
+      )
+    ).json();
+    const accounts = {};
+    for (const role of ["recipient", "buyer", "member"]) {
+      const session = await login(role + "@example.test");
+      accounts[role] = (
+        await (await operation("account", undefined, session)).json()
+      ).accountId;
+      if (role !== "recipient")
+        await preparePurchase(
+          session,
+          role === "buyer" ? offer.id : clubOffer.id,
+        );
+    }
+    await configureAuthor("revoke", authorEmail);
+    await operation("auth/sign-out", {}, author);
+    return {
+      accounts,
+      publicLesson: materialId,
+      recipientLesson: standalone.materialId,
+      clubOffer: clubOffer.id,
+      course: id,
+    };
+  }
   if (!(await configureAuthor("revoke", authorEmail)))
     throw Error("Preparation role remained active");
   await operation("auth/sign-out", {}, author);
@@ -209,7 +291,7 @@ await mkdir(process.env.MATERIAL_OBJECT_ROOT, { recursive: true });
 const fresh = process.argv[2] === "create";
 const db = new Client();
 await db.connect();
-if (fresh) await migrate(db);
+if (fresh || situation === "profiles") await migrate(db);
 const { apiServer } = await import("../../dist/apps/server/api.js");
 process.env.API_URL = await listen(apiServer);
 const { webServer } = await import("../../dist/apps/web/web.js");
@@ -218,6 +300,62 @@ const stateFile = join(root, "fixture.json");
 const fixture = fresh
   ? await seed()
   : JSON.parse(await readFile(stateFile, "utf8"));
+if (situation === "migration")
+  process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets: fixture.targets });
 if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
+if (situation === "profiles") {
+  // The host chooses only a role key. Prepared account IDs never come from the browser.
+  const { identityConnection } =
+    await import("../../dist/apps/server/modules/identity/adapters/database.js");
+  const { issueTelegramSession } =
+    await import("../../dist/apps/server/modules/identity/adapters/better-auth.js");
+  const cookies = { guest: "" };
+  for (const role of ["recipient", "buyer", "member"]) {
+    const id = fixture.accounts[role];
+    const valid = await db.query(
+      'SELECT FROM identity."user" u WHERE id=$1 AND email=$2 AND NOT EXISTS(SELECT FROM identity.author a WHERE a.user_id=u.id)',
+      [id, role + "@example.test"],
+    );
+    if (valid.rowCount !== 1)
+      throw Error("Verification profile is no longer prepared");
+    const reply = await identityConnection
+      .transaction()
+      .execute((tx) => issueTelegramSession(id, tx));
+    if (!reply.ok) throw Error("Verification session unavailable");
+    cookies[role] = reply.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+  }
+  // Updates ship with the image and apply once, transactionally, in the synthetic database only.
+  const updates = await Array.fromAsync(
+    glob("*/migrations/profile-updates/*.sql", { cwd: "scenario-schema" }),
+  );
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS verification_updates (name text PRIMARY KEY)",
+  );
+  for (const name of updates.sort()) {
+    await db.query("BEGIN");
+    if (
+      !(
+        await db.query("SELECT FROM verification_updates WHERE name=$1", [name])
+      ).rowCount
+    ) {
+      await db.query("SELECT set_config('profile.catalogue',$1,true)", [
+        JSON.stringify(fixture),
+      ]);
+      await db.query(await readFile(join("scenario-schema", name), "utf8"));
+      await db.query("INSERT INTO verification_updates VALUES($1)", [name]);
+    }
+    await db.query("COMMIT");
+  }
+  if (
+    !(await (await operation("courses/club", undefined, cookies.member)).json())
+      .expires
+  )
+    await preparePurchase(cookies.member, fixture.clubOffer);
+  process.send({ origin, cookies, publicLesson: fixture.publicLesson });
+  // Renew the internal seven-day sessions on the next visit.
+  setTimeout(() => process.exit(0), 6 * 24 * 60 * 60 * 1000).unref();
+} else process.send({ origin, ...fixture });
 await db.end();
-process.send({ origin, ...fixture });

@@ -54,13 +54,14 @@ const membership = `WITH membership AS (
 export async function clubRights(account: string) {
   const { rows } = await db.query<{
     expires: Date | null;
+    previous: Date | null;
     month: Date;
     next_date: string;
     halfYear: Date;
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `${membership} SELECT CASE WHEN expires>statement_timestamp() THEN expires END AS expires,
+    `${membership} SELECT CASE WHEN expires>statement_timestamp() THEN expires END AS expires,expires AS previous,
     month,next_date,base+interval '6 months' AS "halfYear",base+interval '12 months' AS year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
     FROM access_club_selection WHERE expires>statement_timestamp() AND (archived_at IS NULL OR
@@ -85,16 +86,7 @@ export async function changeSelection(
   id: string,
   action: "include" | "archive",
 ) {
-  if (action === "include")
-    await db.query(
-      "INSERT INTO access_club_selection(kind,target_id) VALUES($1,$2) ON CONFLICT(kind,target_id) DO UPDATE SET archived_at=NULL",
-      [kind, id],
-    );
-  else
-    await db.query(
-      "UPDATE access_club_selection SET archived_at=coalesce(archived_at,clock_timestamp()) WHERE kind=$1 AND target_id=$2",
-      [kind, id],
-    );
+  return changeSelections([{ kind, id }], action);
 }
 
 export async function clubTerm(client: Transaction, account: string) {
@@ -104,4 +96,24 @@ export async function clubTerm(client: Transaction, account: string) {
     next_date: string;
   }>(`${membership} SELECT expires::text,next_date FROM quote`, [account]);
   return rows[0]!;
+}
+
+export async function changeSelections(
+  items: { kind: "material" | "course"; id: string }[],
+  action: "include" | "archive",
+) {
+  const rows = JSON.stringify(items);
+  if (action === "include")
+    await db.query(
+      `INSERT INTO access_club_selection(kind,target_id)
+ SELECT DISTINCT kind,id FROM jsonb_to_recordset($1) AS entries(kind text,id uuid) ORDER BY kind,id
+ ON CONFLICT(kind,target_id) DO UPDATE SET archived_at=NULL`,
+      [rows],
+    );
+  else
+    await db.query(
+      `UPDATE access_club_selection s SET archived_at=coalesce(archived_at,clock_timestamp())
+ FROM jsonb_to_recordset($1) AS entries(kind text,id uuid) WHERE s.kind=entries.kind AND s.target_id=entries.id`,
+      [rows],
+    );
 }

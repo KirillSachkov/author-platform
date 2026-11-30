@@ -1,3 +1,4 @@
+import { commerceDestination, learningDestination } from "./entry-route.js";
 import {
   contactPaths,
   parseContactResponse,
@@ -72,7 +73,10 @@ function show(screen: keyof typeof screens, focus = true) {
   for (const section of Object.values(screens)) {
     section.hidden = section !== screens[screen];
   }
-  if (focus) screens[screen].querySelector("h2")?.focus();
+  if (focus)
+    screens[screen]
+      .querySelector<HTMLElement>("h2:not([hidden]),input")
+      ?.focus();
 }
 
 type ContactKind = "email" | "telegram" | "unlink";
@@ -426,16 +430,23 @@ async function loadPage(focus = true) {
       showDenied(false, focus);
       return;
     }
+    const query = new URLSearchParams(location.search);
+    if (!authorPage && query.has("returnTo")) {
+      const returnTo = query.get("returnTo");
+      const destination =
+        learningDestination(returnTo) ?? commerceDestination(returnTo);
+      location.replace(destination ?? "/");
+      return;
+    }
     const returnTo = sessionStorage.getItem("commerce-return");
-    if (
-      !authorPage &&
-      returnTo &&
-      /^\/(?:checkout|offers(?:\/[a-f0-9-]{36})?|orders(?:\/[a-f0-9-]{36})?)$/.test(
-        returnTo,
-      )
-    ) {
+    const checkout = commerceDestination(returnTo);
+    if (!authorPage && checkout) {
       sessionStorage.removeItem("commerce-return");
-      location.replace(returnTo);
+      location.replace(checkout);
+      return;
+    }
+    if (location.pathname === "/") {
+      location.replace("/");
       return;
     }
     accountEmail.textContent = account.email;
@@ -443,6 +454,7 @@ async function loadPage(focus = true) {
       account.role === "author" ? "Автор" : "Покупатель";
     element("author-link").hidden = authorPage || account.role !== "author";
     show("account", focus);
+    if (!authorPage) loadNewsPreference().catch(showConnectionError);
     if (!authorPage) loadTelegramLink().catch(showConnectionError);
   } catch {
     show("unavailable", focus);
@@ -809,3 +821,47 @@ window.addEventListener("pageshow", (event) => {
   }
 });
 await loadPage(false);
+
+async function loadNewsPreference() {
+  await Promise.all(["news", "announcements", "reminders"].map(loadPreference));
+}
+async function loadPreference(category: string) {
+  const checkbox = document.querySelector<HTMLInputElement>(
+    "#" + category + "-preference",
+  );
+  const feedback = document.getElementById(category + "-feedback");
+  if (!checkbox || !feedback) return;
+  const sync = async (save: boolean) => {
+    checkbox.disabled = true;
+    try {
+      const r = await fetch(
+        category === "news"
+          ? "/api/v1/courses/news-preference"
+          : "/api/v1/courses/live/preferences/" + category,
+        save
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: checkbox.checked }),
+            }
+          : {},
+      );
+      if (!r.ok) throw new Error();
+      const result: unknown = await r.json();
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("enabled" in result) ||
+        typeof result.enabled !== "boolean"
+      )
+        throw new Error();
+      checkbox.checked = result.enabled;
+      feedback.textContent = save ? "Настройка сохранена." : "";
+      checkbox.disabled = false;
+    } catch {
+      feedback.textContent = "Не удалось проверить настройку. Обнови страницу.";
+    }
+  };
+  checkbox.onchange = () => sync(true).catch(showConnectionError);
+  await sync(false);
+}

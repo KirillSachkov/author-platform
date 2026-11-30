@@ -29,11 +29,22 @@ jobs:
           node tools/qa/smoke.cjs canvas/project/App.dc.html
           node tools/qa/smoke.cjs canvas/project/AppDesktop.dc.html
       - run: npm ci --no-audit --no-fund
+      - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
+      - name: Проверить перенос действующего курса в отдельной базе
+        run: |
+          mkdir -p .evidence/stand
+          python3 tests/scenario-runs-stand.py --migration-only > .evidence/stand/course-migration.json
+          cat .evidence/stand/course-migration.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: course-migration-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand/course-migration.json
+          include-hidden-files: true
       - name: Проверить обновление ранее опубликованных видео
         run: python3 tests/video-privacy-upgrade.py --stand
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand --browser google-chrome
@@ -44,6 +55,11 @@ jobs:
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
+      - run: python3 tests/live-stand.py > .evidence/stand/live.json
+      - run: python3 tests/club-guides-stand.py > .evidence/stand/club-guides.json
+      - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
+      - run: python3 tests/student-access-stand.py > .evidence/stand/student-access.json
+      - run: python3 tests/announcements-stand.py > .evidence/stand/announcements.json
       - uses: actions/checkout@v4
         with:
           ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a
@@ -56,6 +72,7 @@ jobs:
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/delegation-stand.py > .evidence/stand/delegation.json'
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
       - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
+      - run: python3 tests/community-introduction-stand.py
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}
@@ -67,8 +84,8 @@ jobs:
   commerce:
     strategy:
       matrix:
-        scenario: [purchase, history, club-community]
-    runs-on: ubuntu-latest
+        scenario: [purchase, history, club-community, club-acceptance]
+    runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +96,13 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для приёмки клуба
+        if: matrix.scenario == 'club-acceptance'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/club-browser"
+          "$RUNNER_TEMP/club-browser/bin/pip" install playwright==1.56.0 Pillow==11.3.0
+          "$RUNNER_TEMP/club-browser/bin/playwright" install ffmpeg
+          echo "$RUNNER_TEMP/club-browser/bin" >> "$GITHUB_PATH"
       - name: Проверить сценарий продажи на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -95,6 +119,8 @@ jobs:
             CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
+          elif [ "$SCENARIO" = club-acceptance ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
           else
@@ -129,7 +155,7 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
           else
             echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -138,6 +164,21 @@ jobs:
           include-hidden-files: true
       - run: ./stand clean
         if: always()
+  backup-restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Восстановить PostgreSQL и медиа на отдельном стенде
+        run: ./stand heavy -- python3 tests/backup-stand.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/recovery.json
+          if-no-files-found: error
+          include-hidden-files: true
   release:
     runs-on: ubuntu-latest
     steps:

@@ -47,6 +47,16 @@ def check():
     side=command("create",title="Отдельная программа")["id"]
     new=command("addLesson",courseId=side,version=1,title="Новый урок",text="Старт",publish=False)
     assert "Старт" in page(new["route"],author)
+    draft_route=f"/courses/{side}/lessons/{new['materialId']}"
+    for mode in ("edit", "preview"):
+        preview=page(draft_route+"?"+mode+"=1",author)
+        assert "Старт" in preview and "Режим автора" in preview
+        assert ("Сохранить блок" in preview)==(mode=="edit")
+        page(draft_route+"?"+mode+"=1",buyer,403)
+    assert draft_route+"?edit=1" in page("/courses/"+side,author)
+    assert draft_route+"?preview=1" in page("/courses/"+side+"?preview=1",author)
+    page(draft_route,buyer,404)
+
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
     assert not material("search",query="Лишний")["matches"]
     target=command("addLesson",courseId=side,version=2,title="Выпущен сразу",text="Самостоятельный текст",publish=True)["materialId"]
@@ -56,6 +66,7 @@ def check():
     command("publishLessons",lessons=[{"materialId":target,"version":1,"visibility":{"open":True,"expectedGeneration":1}}])
     assert "Самостоятельный текст" in page(reference)
     material("append",materialId=common,body={"kind":"reference","text":"К другому курсу","target":target})
+    material("append",materialId=common,body={"kind":"reference","text":"Закрытая ссылка","target":other})
     positions = [{"id":str(uuid4()),"materialId":mid} for mid in (common,other,hidden)]
     positions[0]["materialId"]=common.upper()
     module = {"id":str(uuid4()),"title":"Модуль","lessons":positions[1:]}
@@ -64,26 +75,38 @@ def check():
         page("/courses/"+cid,code=404)
         command("publishProgramme",courseId=cid,version=row["version"])
         assert "Скрытый черновик" in page("/courses/"+cid,author)
-        assert "Общий урок" not in page("/courses/"+cid)
+        assert "Общий урок" not in page("/courses/"+cid,code=401)
     command("save",409,courseId=a,version=1,entries=[])
     facts=material("read",materialId=common)
     assert {u["route"] for u in facts["courses"]}=={"/courses/"+a,"/courses/"+b}
     version=facts["publication"]["version"]
     selected=[{"materialId":common,"version":version},{"materialId":other,"version":1}]
     command("publishLessons",409,lessons=[selected[0],{**selected[1],"version":100}])
-    assert "Общий урок" not in page("/courses/"+a)
+    assert "Общий урок" not in page("/courses/"+a,code=401)
     command("publishLessons",lessons=selected)
     route="/courses/"+a+"/lessons/"+common
     file="/api/v1"+route+"/assets/"+asset
     for cid in (a,b):
-        public=page("/courses/"+cid,buyer)
-        assert "Общий урок" in public and "Независимый урок" in public and "Скрытый черновик" not in public
+        public=page("/courses/"+cid,buyer,403)
+        assert all(title not in public for title in ("Общий урок", "Независимый урок", "Скрытый черновик", "Модуль"))
     page(route,code=401)
     page(route,buyer,403)
     page(file,buyer,403)
     expect(403,"courses",{"action":"publishLessons","lessons":selected},buyer)
     uid=expect(200,"account",session=buyer)[1]["accountId"]
+    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES (:'uid',:'mid')",uid=uid,mid=common)
+    personal=expect(200,"courses/"+a,session=buyer)[1]
+    assert [row["id"] for row in personal["materials"]]==[common]
+    assert other not in json.dumps(personal) and "Модуль" not in json.dumps(personal, ensure_ascii=False)
+    assert other not in json.dumps(expect(200,"lessons/"+common,session=buyer)[1])
+    assert "Закрытая ссылка" not in page(route,buyer)
+    assert page(file,buyer)=="abc"
+    assert a not in json.dumps(expect(200,"courses",session=buyer)[1])
+    sql("UPDATE access_material_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
+    page(file,buyer,403)
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",uid=uid,cid=a)
+    assert "Закрытая ссылка" in page(route,buyer)
+    assert "Независимый урок" in page("/courses/"+a,buyer)
     assert "Первая редакция" in page(route,buyer)
     assert f'href="{reference}"' in page(route,buyer)
     assert page(file,buyer)=="abc"
@@ -110,6 +133,10 @@ def check():
     visibility(4,True)
     for cid in (a,b):
         assert "Вторая редакция" in page(route.replace(a,cid))
+    sql("UPDATE materials_drafts SET title='Новый заголовок черновика' WHERE id=:'mid'",mid=common)
+    guest_outline=expect(200,"courses/"+a)[1]
+    assert [item["title"] for item in guest_outline["materials"]]==["Общий урок"]
+    assert "Новый заголовок черновика" not in page("/courses/"+a)
     assert page(file)=="abc"
     page(route+"?edit=1",code=401)
     expect(409,"materials",{"action":"edit","materialId":common,"blockId":block["id"],"version":1,"body":{"kind":"text","style":"heading","text":"Конфликт"}},author)

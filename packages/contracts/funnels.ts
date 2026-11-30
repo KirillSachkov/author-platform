@@ -36,10 +36,17 @@ const step = z.strictObject({
 });
 export const funnelDraft = z.strictObject({
   title,
-  material: z.strictObject({
-    title,
-    content: z.string().trim().min(1).max(20000),
-  }),
+  material: z.union([
+    z.strictObject({
+      publicationId: z.uuid(),
+      days: z.int().min(1).max(3650).optional(),
+      renewable: z.boolean().optional(),
+    }),
+    z.strictObject({
+      title,
+      content: z.string().trim().min(1).max(20000),
+    }),
+  ]),
   first: stepId,
   steps: z.array(step).min(1).max(30),
 });
@@ -102,10 +109,12 @@ export const funnelEvent = z.discriminatedUnion("action", [
 export type FunnelEvent = z.infer<typeof funnelEvent>;
 
 export const funnelDelivery = z.strictObject({
+  student: contactId.optional(),
   id: z.uuid(),
   chat: contactId,
   text: z.string(),
   document: z.string().optional(),
+  offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
   choices: z.array(z.string()).max(5).optional(),
 });
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
@@ -136,6 +145,9 @@ export const funnelReply = z.strictObject({
 });
 
 export const funnelCatalog = z.strictObject({
+  publications: z
+    .array(z.object({ id: z.uuid(), title: z.string() }))
+    .default([]),
   drafts: z.array(
     z.strictObject({
       slug: sourceTag,

@@ -1,3 +1,4 @@
+import { guideCommand } from "../../packages/contracts/club-guides.js";
 import {
   supportCommand,
   type SupportCommand,
@@ -9,7 +10,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand, draftFromStand, funnelFromStand } from "./stand.js";
+import {
+  readFromStand,
+  draftFromStand,
+  funnelFromStand,
+  clubFromStand,
+} from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -86,7 +92,7 @@ try {
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId.",
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной, notify включает доставку через бот. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId. live управляет эфирами курса и клуба: list, schedule, reschedule, announce, start и record. Перед изменением прочитай версию. Для announce и start укажи решение об отправке через бот.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),
@@ -95,7 +101,7 @@ try {
       "support",
       {
         description:
-          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать историю, запросить полный возврат или восстановление после личной проверки покупателя.",
+          "students ищет ученика по подтверждённой почте или ID, student открывает его карточку по accountId даже без заказа. grant, revoke и remind принимают accountId ученика или id заказа. Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать карточку ученика, основания, группы и историю. grant выдаёт отдельное основание по предложению, revoke отзывает ручное основание, remind направляет письмо о подключении Telegram или напоминание по конкретной группе. Повторяй grant и remind с прежним idempotencyKey. preferences управляет личными уведомлениями о продажах и продлениях. Возврат и восстановление доступны поддержке.",
         inputSchema: z.strictObject({ command: supportCommand }),
       },
       ({ command }) => runCommand(command, "support"),
@@ -115,6 +121,27 @@ try {
             token,
             command,
           );
+          return {
+            isError: status !== 200,
+            content: [{ type: "text" as const, text: JSON.stringify(view) }],
+            structuredContent: view,
+          };
+        } catch {
+          return failure("Проверь подключение и доступность стенда.");
+        }
+      },
+    );
+    server.registerTool(
+      "club",
+      {
+        description:
+          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+        inputSchema: z.strictObject({ command: guideCommand }),
+      },
+      async ({ command }) => {
+        try {
+          const { project, token } = readConnection();
+          const { status, view } = await clubFromStand(project, token, command);
           return {
             isError: status !== 200,
             content: [{ type: "text" as const, text: JSON.stringify(view) }],

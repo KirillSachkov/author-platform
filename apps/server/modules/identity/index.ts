@@ -257,3 +257,35 @@ export function reconcilePreviousTelegram(
 ) {
   return runReconciliation(bot, reconcile);
 }
+
+import { telegramRecipients } from "./adapters/database.js";
+export function linkedRecipients(
+  ...args: Parameters<typeof telegramRecipients>
+) {
+  return telegramRecipients(...args);
+}
+
+import {
+  searchStudents as lookupStudents,
+  supportContacts as readContacts,
+  withSupportContacts as withContacts,
+  withOwnerRecipient as withOwner,
+} from "./adapters/database.js";
+export function supportContacts(account: string) {
+  return readContacts(account);
+}
+export function withSupportContacts<T>(
+  account: string,
+  run: (contacts: Awaited<ReturnType<typeof readContacts>>) => Promise<T>,
+) {
+  return withContacts(account, run);
+}
+export function withOwnerRecipient(
+  run: (recipient: string | undefined) => Promise<string>,
+) {
+  return withOwner(run);
+}
+
+export function searchStudents(query: string, cursor?: string) {
+  return lookupStudents(query, cursor);
+}

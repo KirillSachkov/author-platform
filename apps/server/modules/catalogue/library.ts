@@ -1,8 +1,7 @@
-import { deliveredMaterialIds } from "../activity/index.js";
-import { readDeliveredFiles } from "../funnels/index.js";
-import { sampleFile } from "../../../../packages/contracts/telegram.js";
+import { deliveredFiles } from "./delivered-files.js";
 import { purchaseHistory } from "../commerce/index.js";
-import { activity, continuations } from "../learning/index.js";
+import { learnerCourses, videoAnchor } from "./learner-programme.js";
+import { courseHistory } from "../learning/index.js";
 import { lessonAccess } from "../access/index.js";
 import { materialFacts, publishedMaterial } from "../materials/index.js";
 import { publishedProgrammes } from "./adapters/database.js";
@@ -12,13 +11,16 @@ export async function library(account: {
   role: "author" | "buyer";
 }) {
   const [history, access, programmes] = await Promise.all([
-    activity(account.accountId),
+    courseHistory(account.accountId),
     lessonAccess(account),
     publishedProgrammes(),
   ]);
   const owned = access.grants;
   const facts = new Map(
-    (await materialFacts(history.map((h) => h.material))).map((m) => [m.id, m]),
+    (await materialFacts(history.lessons.map((h) => h.material))).map((m) => [
+      m.id,
+      m,
+    ]),
   );
   const materials: {
     id: string;
@@ -29,7 +31,7 @@ export async function library(account: {
     videoBlocks: string[];
     lastBlock: string | null;
   }[] = [];
-  for (const item of history) {
+  for (const item of history.lessons) {
     const info = facts.get(item.material);
     if (!info?.released) continue;
     const containing = programmes.filter((c) =>
@@ -66,43 +68,46 @@ export async function library(account: {
       lastBlock: item.last_block,
     });
   }
-  const accessible = programmes.map((c) => ({
-    id: c.id,
-    title: c.title,
-    materials: placements(c.published ?? [])
-      .filter((p) =>
-        access.allows(
-          "published",
-          facts.get(p.materialId)?.open ?? false,
-          [c.id],
-          p.materialId,
-        ),
-      )
-      .map((p) => p.materialId),
+  const accessible = programmes.filter((c) => owned.has(c.id));
+  const courses = await learnerCourses(accessible, history);
+  const files = await deliveredFiles(access.receipts, true);
+  const botFiles = files.map(({ id, title, source, content }) => ({
+    id,
+    title,
+    source,
+    content,
   }));
-  const resume = await continuations(account.accountId, accessible, materials);
-  const courses = accessible
-    .filter((c) => owned.has(c.id) || resume.courses.has(c.id))
-    .map((c) => ({
-      id: c.id,
-      title: c.title,
-      continueRoute: resume.courses.get(c.id) ?? null,
-    }));
-  const deliveries = await deliveredMaterialIds(account.accountId);
-  const botFiles = await readDeliveredFiles(
-    deliveries.filter((id) => id !== null),
-  );
-  if (deliveries.includes(null)) botFiles.push(sampleFile);
   return {
     botFiles,
     courses,
-    materials: materials.map(({ id, title, courseId, completed, route }) => ({
-      id,
-      title,
-      courseId,
-      completed,
-      route: route + (resume.anchors.get(id) ?? ""),
-    })),
+    materials: materials.map(
+      ({ id, title, courseId, completed, route, lastBlock, videoBlocks }) => ({
+        id,
+        title,
+        courseId,
+        completed,
+        route: route + videoAnchor(lastBlock, videoBlocks),
+      }),
+    ),
     purchases: await purchaseHistory(account.accountId),
   };
+}
+
+export async function continuation(account: {
+  accountId: string;
+  role: "buyer" | "author";
+}) {
+  const access = await lessonAccess(account);
+  if (!access.grants.size) return null;
+  const courses = await publishedProgrammes([...access.grants]);
+  const history = await courseHistory(account.accountId, {
+    courses: courses.map((c) => c.id),
+    materials: courses.flatMap((c) =>
+      placements(c.published ?? []).map((p) => p.materialId),
+    ),
+  });
+  return (
+    (await learnerCourses(courses, history)).find((c) => c.progress.resume) ??
+    null
+  );
 }

@@ -47,22 +47,36 @@ export async function readEvents(after: string, limit: number) {
   };
 }
 
-export async function deliveredMaterialIds(account: string) {
+export async function materialDeliveries(account: string) {
   // A file belongs to the linked cabinet at delivery, or to the first cabinet
   // that subsequently confirms the previously unbound recipient.
-  const { rows } = await db.query<{ delivery: string | null }>(
+  const { rows } = await db.query<{
+    delivery: string | null;
+    source: string | null;
+    received: Date;
+  }>(
     `WITH links AS (
        SELECT cursor,kind,objects->>'contact' AS contact,objects->>'account' AS account
        FROM activity.event WHERE kind IN ('account.linked','account.link_observed','account.unlinked')
-     ) SELECT DISTINCT e.objects->>'delivery' AS delivery FROM activity.event e
+     ) SELECT e.objects->>'delivery' AS delivery,e.objects->>'source' AS source,e.occurred_at AS received FROM activity.event e
      LEFT JOIN LATERAL (SELECT kind,account FROM links WHERE contact=e.objects->>'contact'
         AND cursor<=e.cursor ORDER BY cursor DESC LIMIT 1) previous ON true
      LEFT JOIN LATERAL (SELECT account FROM links WHERE contact=e.objects->>'contact'
         AND cursor>e.cursor AND kind<>'account.unlinked' ORDER BY cursor LIMIT 1) following ON true
      WHERE e.kind='delivery.delivered' AND e.objects->>'kind'='material' AND e.objects ? 'entryUpdate'
        AND e.objects->>'contact' IN (SELECT contact FROM links WHERE account=$1)
-       AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=$1`,
+       AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=$1 ORDER BY e.occurred_at DESC,e.cursor DESC`,
     [account],
   );
-  return rows.map((r) => r.delivery);
+  return rows;
+}
+
+export async function accountHistory(account: string) {
+  return (
+    await db.query<{ kind: string; at: string }>(
+      `SELECT kind, occurred_at::text AS at
+    FROM activity.event WHERE objects->>'account'=$1 ORDER BY cursor DESC LIMIT 100`,
+      [account],
+    )
+  ).rows;
 }

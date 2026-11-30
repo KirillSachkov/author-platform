@@ -2,8 +2,10 @@
 from pathlib import Path
 import time
 import json
+import re
+from urllib.request import Request, urlopen
 from uuid import uuid4
-from cabinet_fixture import sql
+from cabinet_fixture import cookie, sql, web
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
 from community_purchase import provider_state_file as statefile, start_provider_state, patch_provider_state as patch, purchase, wait, submit_join, submit_event
 
@@ -11,11 +13,12 @@ targets=[dict(id=f"00000000-0000-4000-8000-0000000000{38+i}",title=title) for i,
 def read():return json.loads(output("docker","exec",bot,"cat",statefile))
 channel,group="-1003800","-1003801"
 start_provider_state(dict(members={channel+":"+str(user):"member"},events=[]))
-email,buyer,cid,mid,order=purchase(targets)
+email,buyer,cid,mid,order=purchase(targets, entry_contact=user)
 path="community/"+cid
 def rows(session=buyer):return [row["state"] for row in expect(200,path,session=session)[1]["rows"]]
 assert rows()==["preparing","preparing"]
 _,stranger=account()
+expect(404, "commerce/orders/" + order + "/status", session=stranger)
 assert rows(stranger)==[]
 expect(403,path+"/"+targets[1]["id"],{},stranger)
 proof,token=begin("link",buyer)
@@ -23,6 +26,36 @@ start(user,token)
 decide(user,proof)
 expect(200,prefix+"complete",proof,buyer)
 assert rows()==["member","outside"]
+proof, token = begin("login", email=email)
+start(user, token)
+decide(user, proof)
+second_session = cookie(expect(200, prefix + "complete", proof)[0])
+assert second_session != buyer and rows(second_session) == ["member", "outside"]
+assert expect(200, path, session=second_session)[1]["linked"]
+# Follow the transaction email on the device signed in through the linked bot.
+mailbox = status["mailboxUrl"] + "/api/v1/"
+def purchase_letter():
+    with urlopen(mailbox + "messages", timeout=5) as response:
+        return next((message["ID"] for message in json.load(response)["messages"]
+                     if message["Subject"] == "Покупка доступна"
+                     and any(to["Address"] == email for to in message["To"])), None)
+with urlopen(mailbox + "message/" + wait(purchase_letter), timeout=5) as response:
+    order_link = re.search(r"https?://[^\s]+", json.load(response)["Text"]).group()
+assert order_link == web + "/orders/" + order
+with urlopen(Request(order_link, headers={"Cookie": second_session}), timeout=5) as response:
+    assert 'href="/courses/' + cid + '?published=1"' in response.read().decode()
+lesson_path = "courses/" + cid + "/lessons/" + mid
+expect(200, lesson_path + "/progress", {"completed": True}, buyer)
+assert expect(200, lesson_path, session=second_session)[1]["completed"]
+proof_dir = Path(".evidence") / ("stand-" + revision)
+proof_dir.mkdir(parents=True, exist_ok=True)
+(proof_dir / "cross-device.json").write_text(json.dumps({
+    "revision": revision, "provider": "controlled", "mail": "Mailpit",
+    "markedBotOffer": True, "separateEmailAndTelegramSessions": True,
+    "mailOrderOpenedInTelegramSession": True, "sharedLessonCompletion": True,
+    "communitiesInSecondSession": rows(second_session)
+}, indent=2))
+
 assert len(expect(200,"community/club",session=buyer)[1]["rows"])==1
 expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 invite_path=path+"/"+targets[1]["id"]
@@ -170,9 +203,22 @@ print("PASS", revision, "support refund: revoked group admission declined; indep
 
 _,member,_,_,standalone_order=purchase([targets[1]],standalone=True)
 target=targets[1]["id"]
-from urllib.request import Request,urlopen
-from cabinet_fixture import web
 with urlopen(Request(web+"/orders/"+standalone_order,headers={"Cookie":member})) as response:
     assert f'href="/communities/{target}"' in response.read().decode()
 assert [r["id"] for r in expect(200,"community/target-"+target,session=member)[1]["rows"]] == [target]
 assert expect(200,"community/target-"+target,session=stranger)[1]["rows"] == []
+
+proof_dir = Path(".evidence")
+reference = f"stand-{revision}/course-sale-67.json"
+report = proof_dir / reference
+report.parent.mkdir(parents=True, exist_ok=True)
+observed = {
+    "revision": revision, "provider": "controlled", "database": "PostgreSQL",
+    "markedOfferAndFreeFile": True, "failedPaymentRetried": True,
+    "duplicateConfirmationOneSale": True, "issuedOrderOpensProgramme": True,
+    "receiptUpdatesInHistory": True, "linkedTelegramOnSecondDevice": True,
+    "membershipObserved": True, "expiredInvitationAndRejoin": True,
+    "independentRightPreserved": True,
+}
+report.write_text(json.dumps(observed, ensure_ascii=False, indent=2) + "\n")
+print(json.dumps(observed, ensure_ascii=False))

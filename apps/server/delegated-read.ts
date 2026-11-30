@@ -1,4 +1,8 @@
 import {
+  guideCommand,
+  guideReply,
+} from "../../packages/contracts/club-guides.js";
+import {
   funnelCommand,
   funnelPath,
   funnelReply,
@@ -25,24 +29,34 @@ import {
 
 try {
   const input = readFileSync(0, "utf8");
-  if (process.argv[2] === "funnel") {
+  if (process.argv[2] === "funnel" || process.argv[2] === "club") {
+    const club = process.argv[2] === "club";
     const message = z
-      .strictObject({ token: z.string(), command: funnelCommand })
+      .strictObject({
+        token: z.string(),
+        command: club ? guideCommand : funnelCommand,
+      })
       .parse(JSON.parse(input));
-    const response = await fetch(new URL(funnelPath, "http://127.0.0.1:8080"), {
-      method: "POST",
-      body: JSON.stringify(message.command),
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + message.token,
+    const response = await fetch(
+      new URL(
+        club ? "/api/v1/courses/club/guides" : funnelPath,
+        "http://127.0.0.1:8080",
+      ),
+      {
+        method: "POST",
+        body: JSON.stringify(message.command),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + message.token,
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
       },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    });
+    );
     const view: unknown = await response.json();
     console.log(
       JSON.stringify(
-        funnelReply.parse({
+        (club ? guideReply : funnelReply).parse({
           status: response.status,
           view,
         }),
@@ -86,7 +100,7 @@ try {
         },
         redirect: "error",
         signal: AbortSignal.timeout(
-          delegatedRequestTimeout(message?.command.action),
+          delegatedRequestTimeout(message?.command.action, process.argv[2]),
         ),
       },
     );

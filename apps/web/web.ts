@@ -1,3 +1,12 @@
+import { homeLive } from "./live-page.js";
+import { clubContent } from "./club-page.js";
+import { homeAnnouncements } from "./announcements-page.js";
+import {
+  profileLink,
+  profileSelection,
+  serveProfile,
+} from "./profile-gateway.js";
+import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -34,11 +43,7 @@ import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { accountPage } from "./account-page.js";
-import {
-  isAccountApiRoute,
-  proxyAccountApi,
-  readAuthorAccess,
-} from "./auth-proxy.js";
+import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
   serveFeatureChecks,
@@ -46,7 +51,10 @@ import {
   verificationLink,
   verificationRoute,
 } from "./feature-check-page.js";
-import { escapeHtml } from "./html.js";
+import { accountView } from "../../packages/contracts/identity.js";
+import { recentKnowledge } from "./knowledge-page.js";
+import { homeLearning } from "./learner-page.js";
+import { homePage } from "./cabinet-shell.js";
 import {
   mobilePrototypeRoute,
   mobilePrototypeScript,
@@ -62,14 +70,20 @@ const scripts = new Map(
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
+    "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
+    "/club-guides.js": "./club-guides-client.js",
     "/club.js": "./club-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
+    "/live.js": "./live-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
+    "/knowledge.js": "./knowledge-client.js",
     "/learning.js": "./learning-client.js",
+    "/entry-route.js": "./entry-route.js",
+    "/cabinet-theme.js": "./cabinet-theme.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/learning.js": "../../browser/learning.js",
@@ -83,7 +97,41 @@ const scripts = new Map(
     readFileSync(new URL(file, import.meta.url)),
   ]),
 );
+const assets = new Map([
+  [
+    "/fonts/manrope.ttf",
+    {
+      type: "font/ttf",
+      bytes: readFileSync(new URL("./assets/manrope.ttf", import.meta.url)),
+    },
+  ],
+  [
+    "/cabinet.css",
+    {
+      type: "text/css; charset=utf-8",
+      bytes: readFileSync(new URL("./assets/cabinet.css", import.meta.url)),
+    },
+  ],
+]);
+
 const handleRequest: RequestListener = (req, res) => {
+  const asset = req.method === "GET" && assets.get(req.url ?? "");
+  if (asset) {
+    res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    return;
+  }
+  if (
+    !process.env.SCENARIO_CHILD &&
+    !runHost.test(req.headers.host ?? "") &&
+    (req.url === profileMenu ||
+      req.url?.startsWith(profileMenu + "/") ||
+      profileSelection(req) !== undefined)
+  ) {
+    serveProfile(req, res).catch(() =>
+      res.headersSent ? res.destroy() : res.writeHead(503).end(),
+    );
+    return;
+  }
   if (
     runHost.test(req.headers.host ?? "") ||
     req.url?.startsWith(scenarioControl)
@@ -122,7 +170,7 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     req.url?.startsWith("/communities/") ||
-    req.url === "/club" ||
+    req.url?.split("?")[0] === "/club" ||
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
@@ -140,7 +188,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:subscription\/cancel|offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/status|subscription\/cancel|offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {
@@ -207,19 +255,26 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     req.method === "GET" &&
-    ["/account", "/author", "/author/clients"].includes(req.url ?? "")
+    (req.url?.split("?")[0] === "/account" ||
+      req.url === "/author" ||
+      req.url === "/author/clients")
   ) {
     res
       .writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+          req.url === "/author/clients"
+            ? "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            : "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       })
       .end(
         req.url === "/author/clients"
           ? delegationPage
-          : accountPage(req.url === "/author"),
+          : accountPage(
+              req.url === "/author",
+              req.url?.startsWith("/account?returnTo="),
+            ),
       );
     return;
   }
@@ -237,15 +292,21 @@ const handleRequest: RequestListener = (req, res) => {
     proxyAccountApi(req, res).catch(() => res.destroy());
     return;
   }
+  if (req.method === "GET" && req.url?.split("?")[0] === "/") {
+    serveHome(req.headers.cookie, res).catch(() =>
+      res.writeHead(503).end("Кабинет временно недоступен"),
+    );
+    return;
+  }
   if (
     req.method !== "GET" ||
-    !["/", "/health", "/api/v1/stand"].includes(req.url ?? "")
+    !["/health", "/api/v1/stand"].includes(req.url ?? "")
   ) {
     res.writeHead(404).end();
     return;
   }
   fetchSample()
-    .then(async (sample) => {
+    .then((sample) => {
       if (sample.revision !== process.env.REVISION) {
         res.writeHead(503).end();
         return;
@@ -256,26 +317,63 @@ const handleRequest: RequestListener = (req, res) => {
           .end(JSON.stringify(sample));
         return;
       }
-      if (req.url === "/health") {
-        res.writeHead(200).end();
-        return;
-      }
-      const link =
-        verificationEnabled &&
-        (await readAuthorAccess(req.headers.cookie)) === 200
-          ? verificationLink
-          : "";
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        ...(verificationEnabled ? { "Cache-Control": "no-store" } : {}),
-      }).end(`<!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Авторская платформа</title>
-<style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/offers">Предложения</a> · <a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+      res.writeHead(200).end();
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };
+
+async function serveHome(
+  cookie: string | undefined,
+  res: import("node:http").ServerResponse,
+) {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  );
+  if (cookie) {
+    const result = await fetch(
+      new URL("/api/v1/account", process.env.API_URL),
+      {
+        headers: { Cookie: cookie },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (result.ok) {
+      const account = accountView.parse(await result.json());
+      const response = await fetch(
+        new URL("/api/v1/courses/knowledge?filter=recent", process.env.API_URL),
+        { headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000) },
+      ).catch(() => null);
+      const recent = recentKnowledge(
+        response?.ok ? await response.json().catch(() => null) : null,
+      );
+      res.end(
+        homePage(
+          account.role === "author"
+            ? profileLink + (verificationEnabled ? " " + verificationLink : "")
+            : "",
+          (await clubContent(cookie, true).catch(
+            () => '<p><a href="/club">Перейти в клуб</a></p>',
+          )) +
+            (await homeLearning(cookie)) +
+            (await homeLive(cookie).catch(
+              () => "<p>Расписание временно недоступно.</p>",
+            )) +
+            (await homeAnnouncements(cookie).catch(
+              () => "<p>Объявления временно недоступны.</p>",
+            )) +
+            recent,
+        ),
+      );
+      return;
+    }
+    if (result.status !== 401) throw new Error("Account unavailable");
+  }
+  res.end(accountPage(false, true));
+}
 
 export const webServer =
   process.env.STAND_TLS === "1"

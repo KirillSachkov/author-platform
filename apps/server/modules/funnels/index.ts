@@ -4,11 +4,7 @@ import {
   funnelCommand,
   funnelDispatchRequest,
   funnelEvent,
-  funnelOutcome,
   funnelPath,
-  funnelRelayStarted,
-  type FunnelDelivery,
-  type FunnelOutcome,
 } from "../../../../packages/contracts/funnels.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -33,40 +29,11 @@ export function knownSource(tag: string) {
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 
-async function relayDelivery(
-  delivery: FunnelDelivery,
-  secret: string,
-): Promise<{ outcome: Promise<FunnelOutcome> }> {
-  const admission = new AbortController();
-  const timeout = setTimeout(() => admission.abort(), 3000).unref();
-  try {
-    const response = await fetch("http://telegram:8081/funnel-delivery", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + secret,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ delivery, startBefore: Date.now() + 2000 }),
-      signal: AbortSignal.any([admission.signal, AbortSignal.timeout(38000)]),
-      redirect: "error",
-    });
-    if (response.ok && response.headers.get(funnelRelayStarted) === "started")
-      return {
-        outcome: response
-          .json()
-          .then((value: unknown) => funnelOutcome.parse(value))
-          .catch(() => "unknown"),
-      };
-    await response.body?.cancel();
-  } catch {
-    // Telegram may already have received the message.
-  } finally {
-    clearTimeout(timeout);
-  }
-  return { outcome: Promise.resolve("unknown") };
-}
-
-export async function handleFunnels(request: Request) {
+import { relayDelivery } from "../../../../packages/runtime/telegram-relay.js";
+export async function handleFunnels(
+  request: Request,
+  publicationCourses: news.PublicationCourses,
+) {
   const path = new URL(request.url).pathname;
   const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
   if (request.method !== "POST") return error(404, "not_found");
@@ -87,14 +54,7 @@ export async function handleFunnels(request: Request) {
         : undefined;
     const { status, view } = await applyFunnelCommand(bot, command.data, owner);
     if (status === 200 && command.data.action === "entry") {
-      const name = process.env.TELEGRAM_BOT_USERNAME;
-      const url = new URL(
-        name
-          ? "https://t.me/" + encodeURIComponent(name)
-          : "https://telegram.invalid/author_platform_bot",
-      );
-      url.searchParams.set("start", "f_" + command.data.source);
-      view.botUrl = url.href;
+      view.botUrl = funnelEntryUrl(command.data.source);
     }
     return Response.json(view, { status });
   }
@@ -133,10 +93,15 @@ export async function handleFunnels(request: Request) {
         return error(400, "invalid_dispatch");
       const { id, controlledOutcome } = dispatch.data;
       return Response.json(
-        await dispatchFunnelDelivery(bot, id, purchased, (delivery) =>
-          controlledOutcome
-            ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
-            : relayDelivery(delivery, secret),
+        await dispatchFunnelDelivery(
+          bot,
+          id,
+          purchased,
+          publicationCourses,
+          (delivery) =>
+            controlledOutcome
+              ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
+              : relayDelivery(delivery, secret),
         ),
       );
     }
@@ -152,6 +117,54 @@ export async function handleFunnels(request: Request) {
 }
 
 import { readDeliveredFiles as readReadDeliveredFiles } from "./adapters/database.js";
-export function readDeliveredFiles(ids: string[]) {
-  return readReadDeliveredFiles(ids);
+export function readDeliveredFiles(ids: string[], includeContent: boolean) {
+  return readReadDeliveredFiles(ids, includeContent);
+}
+
+export function funnelEntryUrl(source: string) {
+  const name = process.env.TELEGRAM_BOT_USERNAME;
+  const url = new URL(
+    name
+      ? "https://t.me/" + encodeURIComponent(name)
+      : "https://telegram.invalid/author_platform_bot",
+  );
+  url.searchParams.set("start", "f_" + source);
+  return url.href;
+}
+import { renewableSources as readRenewableSources } from "./adapters/database.js";
+export function renewableSources(tags: string[]) {
+  return readRenewableSources(tags);
+}
+
+import * as news from "./adapters/announcements.js";
+export function publishAnnouncement(
+  ...args: Parameters<typeof news.saveAnnouncement>
+) {
+  return news.saveAnnouncement(...args);
+}
+export function announcementsFor(...args: Parameters<typeof news.newsFeed>) {
+  return news.newsFeed(...args);
+}
+export function optionalNews(...args: Parameters<typeof news.newsPreference>) {
+  return news.newsPreference(...args);
+}
+
+export function notifyPublicationReaders(
+  ...args: Parameters<typeof news.notifyMaterialReaders>
+) {
+  return news.notifyMaterialReaders(...args);
+}
+
+import * as live from "./adapters/live.js";
+export function liveSessions(...args: Parameters<typeof live.sessions>) {
+  return live.sessions(...args);
+}
+export function editLiveSession(...args: Parameters<typeof live.edit>) {
+  return live.edit(...args);
+}
+export function selectReminder(...args: Parameters<typeof live.reminder>) {
+  return live.reminder(...args);
+}
+export function liveSetting(...args: Parameters<typeof live.preference>) {
+  return live.preference(...args);
 }

@@ -1,8 +1,15 @@
+import { liveCommand } from "./live.js";
+import { announcementCommand } from "./announcements.js";
+
 import { z } from "zod";
 
 const id = z.uuid().toLowerCase();
 const title = z.string().trim().min(1).max(200);
-export const placement = z.strictObject({ id, materialId: id });
+export const placement = z.strictObject({
+  id,
+  materialId: id,
+  optional: z.boolean().optional(),
+});
 export const moduleEntry = z.strictObject({
   id,
   title,
@@ -32,6 +39,8 @@ export const edition = z.strictObject({
     .optional(),
 });
 export const programmeCommand = z.discriminatedUnion("action", [
+  announcementCommand,
+  z.strictObject({ action: z.literal("live"), command: liveCommand }),
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("syncVideoPrivacy"), materialId: id }),
   z.strictObject({
@@ -41,6 +50,12 @@ export const programmeCommand = z.discriminatedUnion("action", [
     title,
     text: z.string().trim().max(16000),
     publish: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal("rename"),
+    courseId: id,
+    version: z.int().positive(),
+    title: title,
   }),
   z.strictObject({ action: z.literal("create"), title }),
   z.strictObject({ action: z.literal("read"), courseId: id }),
@@ -55,14 +70,21 @@ export const programmeCommand = z.discriminatedUnion("action", [
     courseId: id,
     version: z.int().positive(),
   }),
-  z.strictObject({
-    action: z.literal("publishLessons"),
-    lessons: z
-      .array(edition)
-      .min(1)
-      .max(500)
-      .refine((a) => new Set(a.map((l) => l.materialId)).size === a.length),
-  }),
+  z
+    .strictObject({
+      action: z.literal("publishLessons"),
+      notifyReaders: z.literal(true).optional(),
+      lessons: z
+        .array(edition)
+        .min(1)
+        .max(500)
+        .refine((a) => new Set(a.map((l) => l.materialId)).size === a.length),
+    })
+    .refine(
+      (c) =>
+        !c.notifyReaders ||
+        (c.lessons.length === 1 && c.lessons[0]?.visibility?.open !== false),
+    ),
 ]);
 export type ProgrammeCommand = z.infer<typeof programmeCommand>;
 export const course = z.object({
@@ -80,5 +102,6 @@ export const lessonInfo = z.object({
   generation: z.int().nonnegative(),
   open: z.boolean(),
   privacyPending: z.boolean().optional(),
+  video: z.boolean().optional(),
 });
 export const courseSummary = z.object({ id, title });

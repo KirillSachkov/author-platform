@@ -1,10 +1,12 @@
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
+import { processSupportMessage } from "./student.js";
 import { supportRequest } from "./support.js";
 import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
+  paymentStatus,
   subscriptionView,
   offerInput,
   renewalConsent,
@@ -85,6 +87,7 @@ export async function processRenewal() {
 }
 export async function processPurchases() {
   await Promise.allSettled([
+    processSupportMessage(),
     processRenewal(),
     subscriptions.mailClub(sendTransactionalMail),
     db.issueNext(grantPurchase),
@@ -235,6 +238,15 @@ export async function handleCommerce(
         sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },
       ),
     );
+  }
+  const statusOrder = /^orders\/([^/]+)\/status$/.exec(route)?.[1];
+  if (statusOrder && req.method === "GET") {
+    const id = z.uuid().safeParse(statusOrder);
+    if (!id.success) return fail(404);
+    const [order] = await db.orders(account.accountId, id.data);
+    return order
+      ? Response.json(paymentStatus.parse({ state: order.state }))
+      : fail(404);
   }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();

@@ -1,0 +1,139 @@
+"""A private delivery before signup, linked desktop library, repeat and independent rights."""
+import json
+import os
+import subprocess
+from http.cookiejar import CookieJar
+from tempfile import TemporaryDirectory
+from urllib.parse import urlencode, urlparse
+from urllib.request import build_opener, HTTPCookieProcessor, Request, urlopen
+from urllib.error import HTTPError
+from uuid import uuid4
+from identity_fixture import account, begin, bot, decide, expect, output, revision, sql, start, status, update, user, web
+
+email, author = account()
+buyer_email, buyer = account()
+_, other = account()
+role = ["docker","exec","-i",status["project"]+"-api-1","node","dist/apps/server/author.js"]
+output(*role, "grant", data=email)
+def author_command(path, action, **fields):
+    return expect(200,path,dict(action=action,**fields),author)[1]
+
+def cards(session, **filters):
+    return expect(200,"courses/knowledge?"+urlencode(filters),session=session)[1]["cards"]
+
+def tick():
+    return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","tick"))
+
+def issue(source, update_id=None):
+    update(user, "/start f_"+source, update_id=update_id)
+    for _ in range(30):
+        job=tick()
+        if job.get("chat")==str(user) and job["text"]!="Продолжение":
+            return job["text"]
+    raise AssertionError("Publication not delivered")
+
+def file(path, session, expected):
+    try:
+        response=urlopen(Request(web+path,headers={"Cookie":session}),timeout=10)
+    except HTTPError as error:
+        response=error
+    with response:
+        assert response.status==expected,(response.status,expected)
+        if expected==200:
+            assert response.read()==b"abc"
+
+def prepare_mcp(env, command):
+    raw=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],input="funnel "+json.dumps(command)+"\n",text=True,env=env)
+    result=json.loads(raw)
+    assert not result.get("isError"),result
+    return result["structuredContent"]
+
+try:
+    mid=author_command("materials","create",title="Шаблон наблюдения")["id"]
+    asset=author_command("materials","upload",materialId=mid,mime="application/octet-stream",data="YWJj")["assetId"]
+    author_command("materials","append",materialId=mid,body={"kind":"file","text":"Рабочий шаблон","assetId":asset})
+    version=author_command("materials","read",materialId=mid)["publication"]["version"]
+    author_command("courses","publishLessons",lessons=[{"materialId":mid,"version":version}])
+    hidden_course=author_command("courses","create",title="Программа наблюдений")["id"]
+    hidden=author_command("courses","addLesson",courseId=hidden_course,version=1,title="Второе наблюдение",text="Закрытая страница",publish=True)["materialId"]
+    author_command("courses","publishProgramme",courseId=hidden_course,version=2)
+    route="lessons/"+mid
+    attachment="/api/v1/"+route+"/assets/"+asset
+    ref="knowledge_"+uuid4().hex[:10]
+    draft={"title":"После выдачи","first":"end","steps":[{"id":"end","text":"Продолжение","delaySeconds":0}],
+           "material":{"publicationId":mid,"days":2,"renewable":True}}
+    assert hidden not in json.dumps(cards(buyer)) and mid not in json.dumps(cards(buyer))
+    assert cards(buyer,q="Невозможная строка поиска")==[]
+    with TemporaryDirectory() as directory:
+        env={**os.environ,"XDG_CONFIG_HOME":directory}
+        fingerprint=subprocess.check_output(["./author-mcp","setup",status["project"]],text=True,env=env).strip()
+        expect(200,"delegation/connect",{"fingerprint":fingerprint},author)
+        try:
+            saved=prepare_mcp(env,dict(action="save",slug=ref,expectedRevision=0,draft=draft))
+            published=prepare_mcp(env,dict(action="publish",slug=ref,expectedRevision=saved["revision"]))
+            prepare_mcp(env,dict(action="entry",source=ref,versionId=published["versionId"]))
+        finally:
+            expect(200,"delegation/revoke",{},author)
+    assert author_command("funnels","preview",slug=ref)["draft"]["material"]==draft["material"]
+    ident=int(uuid4().hex[:12],16)
+    link=issue(ref,ident).splitlines()[-1]
+    assert urlparse(link).netloc==urlparse(web).netloc and urlparse(link).path=="/"+route
+    guest=build_opener(HTTPCookieProcessor(CookieJar()))
+    assert "Рабочий шаблон" in guest.open(link).read().decode()
+    assert guest.open(web+attachment).read()==b"abc"
+    expect(401,route)
+    file(attachment,other,403)
+    proof,token=begin("link",buyer)
+    start(user,token);decide(user,proof);expect(200,"auth/telegram/complete",proof,buyer)
+    _,desktop=account(buyer_email)
+    received=[c for c in cards(desktop,filter="received") if c["id"]==mid]
+    assert len(received)==1 and received[0]["received"][0]["source"]==ref
+    original=received[0]["received"][0]["expires"]
+    assert received[0]["route"]=="/"+route and not received[0]["saved"] and hidden not in json.dumps(received)
+    expect(200,route,session=desktop)
+    assert all(c["id"]!=mid for c in cards(desktop,filter="saved"))
+    expect(200,route+"/bookmark",{"saved":True},desktop)
+    assert sum(c["id"]==mid for c in cards(buyer,filter="saved"))==1
+    expect(200,route+"/bookmark",{"saved":False},buyer)
+    update(user,"/start f_"+ref,update_id=ident)
+    issue(ref)
+    received=[c for c in cards(desktop,filter="received") if c["id"]==mid]
+    assert len(received)==1 and not received[0]["saved"] and received[0]["received"][0]["expires"]==original
+    assert mid not in json.dumps(cards(other)) and hidden not in json.dumps(cards(desktop,q="наблюдение"))
+    uid=expect(200,"account",session=desktop)[1]["accountId"]
+    sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE source=:'source' AND received_at IS NOT NULL",source=ref)
+    expired=next(c for c in cards(desktop,filter="received") if c["id"]==mid)
+    assert expired["route"] is None and expired["repeat"].endswith("f_"+ref)
+    file(attachment,desktop,403)
+    try:
+        guest.open(web+attachment)
+        raise AssertionError("Expired guest delivery opened attachment")
+    except HTTPError as error:
+        assert error.code==401
+    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES (:'u',:'m')",u=uid,m=mid)
+    file(attachment,desktop,200)
+    assert next(c for c in cards(desktop,filter="received") if c["id"]==mid)["repeat"] is None
+    sql("DELETE FROM access_material_grants WHERE account_id=:'u' AND material_id=:'m'",u=uid,m=mid)
+    issue(ref);file(attachment,desktop,200)
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=hidden_course)
+    assert [c["id"] for c in cards(desktop,q="Второе наблюдение")]==[hidden]
+    assert [c for c in cards(other,q="Второе наблюдение")]==[]
+    titles=["Композиция и цвет","Практика композиции","Программа за кадром"]
+    contexts=[]
+    for title in titles:
+        course=author_command("courses","create",title=title)["id"]
+        entries=[{"id":str(uuid4()),"materialId":mid} for _ in range(2)]
+        author_command("courses","save",courseId=course,version=1,entries=entries)
+        author_command("courses","publishProgramme",courseId=course,version=2)
+        contexts.append({"id":course,"title":title})
+    for context in contexts[:2]:
+        sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=context["id"])
+    for title in titles[:2]:
+        shared=[c for c in cards(desktop,q=title) if c["id"]==mid]
+        assert len(shared)==1 and sorted(shared[0]["courses"],key=lambda c:c["title"])==contexts[:2],shared
+        assert contexts[2]["id"] not in json.dumps(shared)
+    assert cards(desktop,q=titles[2])==[]
+    print(json.dumps({"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
+                      "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
+finally:
+    output(*role,"revoke",data=email)

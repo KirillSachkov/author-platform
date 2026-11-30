@@ -10,6 +10,7 @@ import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
+  publicationCourses,
   providerAuthorization,
 } from "./modules/catalogue/index.js";
 import {
@@ -24,7 +25,9 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
-const funnels = toNodeHandler(handleFunnels);
+const funnels = toNodeHandler((request: Request) =>
+  handleFunnels(request, publicationCourses),
+);
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>
@@ -38,6 +41,19 @@ const commerce = toNodeHandler((request: Request) =>
 const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
 export const apiServer = createServer((req, res) => {
+  if (
+    !process.env.SCENARIO_CHILD &&
+    req.url?.startsWith("/internal/profiles/")
+  ) {
+    import("./modules/stand/index.js")
+      .then(({ serveProfileView }) => serveProfileView(req, res))
+      .catch(() =>
+        res.headersSent
+          ? res.destroy()
+          : res.writeHead(503).end("Проверочные профили временно недоступны."),
+      );
+    return;
+  }
   if (req.url?.startsWith("/internal/scenarios/")) {
     if (process.env.PLATFORM_SCENARIOS !== "local") {
       res.writeHead(404).end();
@@ -75,7 +91,9 @@ export const apiServer = createServer((req, res) => {
     );
   const delegated = req.url?.startsWith("/api/v1/delegation/");
   const material = /^\/api\/v1\/materials(?:$|\/)/u.test(req.url ?? "");
-  const course = /^\/api\/v1\/(?:courses|lessons)(?:$|\/)/u.test(req.url ?? "");
+  const course = /^\/api\/v1\/(?:courses|lessons)(?:$|[/?])/u.test(
+    req.url ?? "",
+  );
   if (
     req.url === supportPath ||
     funnel ||

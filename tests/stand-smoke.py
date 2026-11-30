@@ -18,7 +18,7 @@ url = status["url"]
 page = read("/")
 sample = json.loads(read("/api/v1/stand"))
 assert sample == {"version": 1, "revision": revision, "sample": "Пробный урок"}
-assert revision in page and sample["sample"] in page
+assert "Получить код" in page and "Войти через Telegram" in page
 assert set(status["services"]) == {"postgres", "api", "web", "telegram", "worker", "mailpit"}
 assert all(item == "healthy" for item in status["services"].values())
 print(json.dumps(sample, ensure_ascii=False))
@@ -45,7 +45,7 @@ if options.browser:
         chrome = [options.browser, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
                   "--user-data-dir=" + profile, "--window-size=1280,800"]
         document = subprocess.check_output([*chrome, "--dump-dom", url], text=True)
-        assert "<h1>Пробный урок</h1>" in document and revision in document
+        assert "<h1>Вход</h1>" in document and "Получить код" in document
         screenshot = directory.resolve() / "browser-home.png"
         subprocess.run([*chrome, "--screenshot=" + str(screenshot), url], check=True)
         assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")

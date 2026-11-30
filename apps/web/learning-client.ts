@@ -49,6 +49,7 @@ completion?.addEventListener("click", () => {
       completion.textContent = next
         ? "Урок выполнен · Снять отметку"
         : "Отметить урок выполненным";
+      if (document.querySelector(".lp-sidebar")) location.reload();
     })
     .catch(() => {
       const status = document.querySelector("[data-completion-status]");
@@ -199,3 +200,34 @@ startLesson().catch(() => {
   const message = document.querySelector("[data-completion-status]");
   if (message) message.textContent = "Не удалось загрузить урок.";
 });
+
+const share = document.querySelector<HTMLButtonElement>("[data-share]");
+share?.addEventListener("click", () => {
+  if (share)
+    shareLesson(share).catch(() => {
+      const status = document.querySelector("[data-share-status]");
+      if (status) status.textContent = "Не удалось подготовить ссылку.";
+    });
+});
+async function shareLesson(share: HTMLButtonElement) {
+  const message = document.querySelector<HTMLElement>("[data-share-status]");
+  const url = new URL(share.dataset.share ?? location.pathname, location.origin)
+    .href;
+  try {
+    if (navigator.share) await navigator.share({ title: document.title, url });
+    else {
+      await navigator.clipboard.writeText(url);
+      if (message) message.textContent = "Ссылка скопирована";
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (message) {
+      const field = document.createElement("input");
+      field.value = url;
+      field.readOnly = true;
+      field.setAttribute("aria-label", "Ссылка на материал");
+      message.replaceChildren("Скопируй ссылку ", field);
+      field.select();
+    }
+  }
+}

@@ -9,7 +9,7 @@
     "lint": "eslint \"{apps,packages,tests}/**/*.{ts,tsx,mts,cts}\"",
     "boundaries": "node tools/checks/boundaries.mjs && node --test tools/checks/boundaries.test.mjs",
     "check": "npm run typecheck && npm run lint && npm run format && npm run boundaries",
-    "build": "tsc && esbuild packages/contracts/command-reply.ts packages/contracts/learning.ts packages/contracts/funnels.ts --bundle --format=esm --platform=browser --minify --outdir=dist/browser"
+    "build": "tsc && cp -R apps/web/assets/. dist/apps/web/assets/ && esbuild packages/contracts/club-guides.ts packages/contracts/command-reply.ts packages/contracts/learning.ts packages/contracts/funnels.ts --bundle --format=esm --platform=browser --minify --outdir=dist/browser"
   },
   "dependencies": {
     "@better-auth/core": "1.7.28",

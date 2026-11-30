@@ -8,7 +8,7 @@ export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("text"),
     text,
-    style: z.enum(["paragraph", "heading", "quote"]),
+    style: z.enum(["paragraph", "heading", "quote", "formatted"]),
   }),
   z.strictObject({
     kind: z.literal("diagram"),
@@ -62,6 +62,12 @@ export const materialCommand = z.discriminatedUnion("action", [
     action: z.literal("video_status"),
     materialId: id,
     blockId: id,
+  }),
+  z.strictObject({
+    action: z.literal("rename"),
+    materialId: id,
+    version: z.int().positive(),
+    title: text.max(200),
   }),
   z.strictObject({ action: z.literal("create"), title: text.max(200) }),
   z.strictObject({ action: z.literal("search"), query: z.string().max(200) }),

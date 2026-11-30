@@ -1,0 +1,119 @@
+import { z } from "zod";
+const id = z.uuid().toLowerCase();
+const title = z.string().trim().min(1).max(200);
+export const guideTarget = z.strictObject({
+  kind: z.enum(["material", "course", "collection", "community"]),
+  id,
+});
+export const guideSections = z
+  .array(z.strictObject({ title, steps: z.array(guideTarget).max(200) }))
+  .max(100)
+  .refine(
+    (sections) => sections.reduce((n, s) => n + s.steps.length, 0) <= 500,
+  );
+const edition = z.strictObject({ title, sections: guideSections });
+export const guide = z.strictObject({
+  id,
+  kind: z.enum(["collection", "navigation"]),
+  scope: id.nullable(),
+  version: z.int().positive(),
+  draft: edition,
+  published: edition.nullable(),
+});
+export const targetCard = guideTarget.extend({
+  title,
+  route: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/?=#_-]+$/),
+});
+export const clubSelection = z.strictObject({
+  kind: z.enum(["course", "material"]),
+  id,
+  archived: z.boolean(),
+  category: title.nullable(),
+});
+export const guideCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("categorize"),
+    ids: z.array(id).min(1).max(500),
+    category: title.nullable(),
+  }),
+  z.strictObject({
+    action: z.literal("create"),
+    kind: guide.shape.kind,
+    scope: id.nullable().optional(),
+    title,
+  }),
+  z.strictObject({
+    action: z.literal("save"),
+    id,
+    version: z.int().positive(),
+    draft: edition,
+  }),
+  z.strictObject({
+    action: z.literal("publish"),
+    id,
+    version: z.int().positive(),
+  }),
+  z.strictObject({
+    action: z.literal("include"),
+    items: z
+      .array(guideTarget.extend({ kind: z.enum(["course", "material"]) }))
+      .min(1)
+      .max(500),
+  }),
+  z.strictObject({
+    action: z.literal("archive"),
+    items: z
+      .array(guideTarget.extend({ kind: z.enum(["course", "material"]) }))
+      .min(1)
+      .max(500),
+  }),
+]);
+export type GuideCommand = z.infer<typeof guideCommand>;
+export type Guide = z.infer<typeof guide>;
+export type TargetCard = z.infer<typeof targetCard>;
+export const guideWorkspace = z.strictObject({
+  guides: z.array(guide),
+  selections: z.array(clubSelection),
+  targets: z.array(targetCard),
+});
+export const guideReply = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal(200),
+    view: z.union([
+      guide,
+      guideWorkspace,
+      z.strictObject({ ok: z.literal(true) }),
+    ]),
+  }),
+  z.strictObject({
+    status: z.union([
+      z.literal(400),
+      z.literal(401),
+      z.literal(403),
+      z.literal(404),
+      z.literal(409),
+      z.literal(415),
+    ]),
+    view: z.strictObject({ error: z.string() }),
+  }),
+]);
+export function visibleSections(
+  sections: z.infer<typeof guideSections>,
+  targets: TargetCard[],
+) {
+  const lookup = new Map(targets.map((t) => [t.kind + t.id, t]));
+  return sections.flatMap((section) => {
+    const steps = section.steps.flatMap(
+      (step) => lookup.get(step.kind + step.id) ?? [],
+    );
+    return steps.length ? [{ title: section.title, steps }] : [];
+  });
+}
+export const readerGuide = z.strictObject({
+  id,
+  kind: guide.shape.kind,
+  title,
+  sections: z.array(z.strictObject({ title, steps: z.array(targetCard) })),
+});
+export type ReaderGuide = z.infer<typeof readerGuide>;

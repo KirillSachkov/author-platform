@@ -14,13 +14,21 @@ try {
   );
   const commands = createInterface({ input: process.stdin });
   for await (const command of commands) {
-    if (command.startsWith("{")) {
+    if (
+      command.startsWith("{") ||
+      command.startsWith("funnel {") ||
+      command.startsWith("club {") ||
+      command.startsWith("programme {")
+    ) {
+      const tool = command.startsWith("{") ? "support" : command.split(" ")[0]!;
       console.log(
         JSON.stringify(
           await client.callTool({
-            name: "support",
+            name: tool,
             arguments: {
-              command: JSON.parse(command) as Record<string, unknown>,
+              command: JSON.parse(
+                command.slice(command.indexOf("{")),
+              ) as Record<string, unknown>,
             },
           }),
         ),

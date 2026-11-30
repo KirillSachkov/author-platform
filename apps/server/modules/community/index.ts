@@ -1,5 +1,9 @@
 import { reconcilePreviousTelegram } from "../identity/index.js";
-import { lockedCommunityExpiry } from "../access/index.js";
+import {
+  clubRights,
+  lessonAccess,
+  lockedCommunityExpiry,
+} from "../access/index.js";
 import { z } from "zod";
 import {
   approvalTimeoutMs,
@@ -54,6 +58,11 @@ const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
 async function telegram(command: z.infer<typeof communityCommand>) {
+  if (
+    process.env.SCENARIO_CHILD === "1" &&
+    process.env.SCENARIO_SITUATION === "migration"
+  )
+    return communityResult.parse({ state: "unavailable" });
   const response = await fetch("http://telegram:8081/community", {
     method: "POST",
     headers: {
@@ -336,8 +345,17 @@ export async function handleCommunity(request: Request) {
       }
     }),
   );
+  let introduction = config.introductions[scope] ?? null;
+  if (introduction && account.role !== "author") {
+    const allowed = targetId
+      ? rights.has(targetId)
+      : scope === "club"
+        ? !!(await clubRights(account.accountId)).expires
+        : (await lessonAccess(account)).allowsCourse(scope);
+    if (!allowed) introduction = null;
+  }
   return Response.json({
-    introduction: config.introductions[scope] ?? null,
+    introduction,
     linked: !!person,
     rows,
   });
@@ -420,4 +438,40 @@ export function processLostMemberships() {
     }
     return complete;
   });
+}
+
+export async function supportGroups(
+  account: string,
+  person: string | null,
+  targetId?: string,
+) {
+  const rights = await communityRights(account);
+  const config = settings().targets;
+  const ids = Array.from(rights.keys()).filter(
+    (id) => targetId === undefined || id === targetId,
+  );
+  return Promise.all(
+    ids.map(async (id) => {
+      const target = config.find((t) => t.id === id);
+      let state = "preparing";
+      if (!target) state = "unavailable";
+      else if (person) {
+        try {
+          const result = await checkMembership(account, id, {
+            action: "observe",
+            chat: target.chat,
+            person,
+          });
+          state =
+            result.state === "outside" &&
+            (await pending(bot(), target.chat, person, account))
+              ? "requested"
+              : result.state;
+        } catch {
+          state = "unavailable";
+        }
+      }
+      return { id, title: target?.title ?? id, state };
+    }),
+  );
 }

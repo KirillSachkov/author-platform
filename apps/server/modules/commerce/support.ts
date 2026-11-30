@@ -4,8 +4,14 @@ import {
 } from "../../../../packages/contracts/support.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { beginRecovery } from "../identity/index.js";
+import {
+  searchStudents,
+  supportContacts,
+  beginRecovery,
+} from "../identity/index.js";
 import { listSupport, readSupport } from "./adapters/support.js";
+import { preferences, changeBasis } from "./adapters/student.js";
+import { studentCard, remind } from "./student.js";
 export async function supportRequest(
   request: Request,
   refundPayment: (
@@ -22,6 +28,8 @@ export async function supportRequest(
   if (!parsed.success)
     return Response.json({ error: "invalid_command" }, { status: 400 });
   const c = parsed.data;
+  if (c.action === "preferences")
+    return Response.json(await preferences(c.update));
   if (c.action === "list") return Response.json(await listSupport(c));
   const missing = () => Response.json({ error: "not_found" }, { status: 404 });
   if (c.action === "refund") {
@@ -31,9 +39,38 @@ export async function supportRequest(
     });
     return result ? Response.json(result) : missing();
   }
+  if (c.action === "students")
+    return Response.json(await searchStudents(c.query ?? "", c.cursor));
+  if (
+    c.action === "student" ||
+    c.action === "grant" ||
+    c.action === "revoke" ||
+    c.action === "remind"
+  ) {
+    const account =
+      c.accountId ??
+      ("id" in c && c.id
+        ? (await readSupport(c.id))?.order.accountId
+        : undefined);
+    if (!account) return missing();
+    const contacts = await supportContacts(account);
+    if (!contacts.email && !contacts.telegram) return missing();
+    if (c.action === "student")
+      return Response.json(await studentCard(account));
+    if (c.action === "remind") {
+      const receipt = await remind(account, c);
+      return receipt ? Response.json(receipt) : missing();
+    }
+    const basis = await changeBasis(account, c);
+    return basis ? Response.json(basis) : missing();
+  }
   const result = await readSupport(c.id);
   if (!result) return missing();
-  if (c.action === "read") return Response.json(result);
+  if (c.action === "read")
+    return Response.json({
+      ...result,
+      student: await studentCard(result.order.accountId),
+    });
   if (!result.order.paid)
     return Response.json({ error: "purchase_required" }, { status: 409 });
   return beginRecovery(author.accountId, result.order.accountId, {

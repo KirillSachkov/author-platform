@@ -119,21 +119,27 @@ export async function reserve(
   ).rows[0];
 }
 const blockingStates = ["unknown", "authorized"];
-export async function orders(account: string) {
+export async function orders(account: string, order?: string) {
   return (
     await db.query<
       Order & {
         issued: boolean;
         paid: boolean;
         payments: number;
+        receipt: "pending" | "issued" | "unavailable" | null;
         state: string;
       }
     >(
       `SELECT o.id,o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
+ (SELECT CASE WHEN bool_or(r.status='issued') THEN 'issued'
+ WHEN bool_or(r.status IN ('unknown','pending')) THEN 'pending'
+ WHEN count(*)>0 THEN 'unavailable' END
+ FROM commerce_support_receipts r JOIN commerce_attempts a ON a.id=r.attempt_id
+ WHERE a.order_id=o.id AND r.kind=CASE WHEN p.revoked_at IS NULL THEN 'payment' ELSE 'refund' END) AS receipt,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
  CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (recheck_order OR status=ANY($2::text[]))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
- FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 ORDER BY o.created_at DESC`,
-      [account, blockingStates],
+ FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
+      [account, blockingStates, order ?? null],
     )
   ).rows;
 }
@@ -799,6 +805,16 @@ async function updatePurchaseRevocation(client: PoolClient, order: string) {
   }
 }
 
+export async function refreshSupportClubPeriod(
+  client: PoolClient,
+  account: string,
+) {
+  const { expires } = await clubTerm(client, account);
+  if (expires) {
+    await refreshReminder(client, account, expires);
+    await rescheduleActive(client, account, expires);
+  }
+}
 async function rescheduleActive(
   client: PoolClient,
   account: string,

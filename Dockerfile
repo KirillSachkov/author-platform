@@ -7,7 +7,7 @@ COPY tsconfig.json ./
 COPY packages ./packages
 COPY apps ./apps
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
-RUN mkdir -p /app/scenario-schema && cd apps/server/modules && cp --parents */migrations/*.sql /app/scenario-schema
+RUN mkdir -p /app/scenario-schema && cd apps/server/modules && cp --parents */migrations/*.sql */migrations/profile-updates/*.sql /app/scenario-schema
 FROM runtime AS application
 WORKDIR /app
 COPY --from=build /app/dist ./dist

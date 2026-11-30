@@ -84,8 +84,9 @@ ${
 <form id="draft">
 <label>Код цепочки<input name="slug" required pattern="[a-z0-9_\\-]{1,29}"></label>
 <label>Название<input name="title" required maxlength="100"></label>
-<label>Название бесплатного материала<input name="materialTitle" required maxlength="100"></label>
-<label>Текст бесплатного материала<textarea name="materialContent" required maxlength="20000"></textarea></label>
+<label>Опубликованный материал<select name="publicationId"><option value="">Текстовый файл</option></select></label><label>Доступ на сколько дней<small>Оставь пустым для бессрочной выдачи</small><input type="number" name="days" min="1" max="3650"></label><label><input type="checkbox" name="renewable">Разрешить повторную выдачу после окончания срока</label>
+<label>Название бесплатного материала<input name="materialTitle" maxlength="100"></label>
+<label>Текст бесплатного материала<textarea name="materialContent" maxlength="20000"></textarea></label>
 <label>Первый шаг<input name="first" required maxlength="32"></label>
 <div id="steps"></div>
 <button type="button" id="add-step">Добавить шаг</button>
@@ -106,7 +107,7 @@ ${
 <label>Код шага<input data-field="id" required maxlength="32"></label>
 <label>Сообщение<textarea data-field="text" required maxlength="3500"></textarea></label>
 <label>Задержка, секунд<input data-field="delaySeconds" type="number" min="0" max="2592000" value="0" required></label>
-<label>Код предложения<small>Если сообщение напоминает о покупке, укажи UUID предложения.</small><input data-field="offerId" maxlength="36"></label>
+<label>Код предложения<small>Укажи UUID, чтобы добавить кнопку к предложению. Купившие его не получат это сообщение.</small><input data-field="offerId" maxlength="36"></label>
 <label>Следующий шаг<input data-field="next" maxlength="32"></label>
 <div data-choices></div>
 <div class="actions"><button type="button" data-add-choice>Добавить ветвь</button><button type="button" data-remove>Удалить шаг</button></div>

@@ -1,4 +1,6 @@
-const feedback = document.querySelector<HTMLElement>('[role="status"]');
+import { commerceDestination } from "./entry-route.js";
+
+const feedback = document.querySelector<HTMLElement>("#commerce-feedback");
 async function post(route: string, body: unknown) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
@@ -6,8 +8,10 @@ async function post(route: string, body: unknown) {
     body: JSON.stringify(body),
   });
   if (r.status === 401) {
-    sessionStorage.setItem("commerce-return", location.pathname);
-    location.assign("/account");
+    const destination =
+      commerceDestination(location.pathname + location.search) ??
+      location.pathname;
+    location.assign("/account?returnTo=" + encodeURIComponent(destination));
     throw Error("Войди в кабинет.");
   }
   if (!r.ok) throw Error("Проверь состояние заказа в разделе «Мои покупки».");
@@ -59,7 +63,70 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   });
 }
 
-const login = document.querySelector<HTMLAnchorElement>("a[data-return]");
-login?.addEventListener("click", () =>
-  sessionStorage.setItem("commerce-return", location.pathname),
-);
+const check = document.querySelector<HTMLAnchorElement>("[data-payment-order]");
+if (check) {
+  const started = Date.now();
+  const maxDuration = 120000;
+  let checking = false;
+  const timer = window.setInterval(refresh, 3000);
+  document.addEventListener("visibilitychange", refresh);
+
+  function stop() {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  }
+
+  function refresh() {
+    if (Date.now() - started >= maxDuration) {
+      stop();
+      return;
+    }
+    if (!checking && !document.hidden && check) {
+      checkPayment(check).catch(() => undefined);
+    }
+  }
+
+  async function checkPayment(link: HTMLAnchorElement) {
+    checking = true;
+    try {
+      const response = await fetch(
+        "/api/v1/commerce/orders/" + link.dataset.paymentOrder + "/status",
+        { cache: "no-store", signal: AbortSignal.timeout(8000) },
+      );
+      if (response.status === 401 || response.status === 404) {
+        stop();
+        location.replace(link.href);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const status: unknown = await response.json();
+      if (
+        !status ||
+        typeof status !== "object" ||
+        !("state" in status) ||
+        typeof status.state !== "string" ||
+        ![
+          "awaiting",
+          "unknown",
+          "failed",
+          "paid",
+          "issued",
+          "refunded",
+        ].includes(status.state)
+      )
+        throw new Error();
+      if (status.state !== link.dataset.paymentState) {
+        stop();
+        location.replace(link.href);
+      } else if (feedback) {
+        feedback.textContent = "";
+      }
+    } catch {
+      if (feedback)
+        feedback.textContent =
+          "Не удалось проверить статус. Попробуй проверить вручную.";
+    } finally {
+      checking = false;
+    }
+  }
+}

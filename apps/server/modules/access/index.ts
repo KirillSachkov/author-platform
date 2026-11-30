@@ -19,21 +19,37 @@ import {
   setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
 
+import { materialDeliveries } from "../activity/index.js";
+import * as publications from "./adapters/publications.js";
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
 ) {
-  const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
-  const club = subject ? await clubRights(subject.accountId) : null;
-  const clubCourses = new Set<string>();
-  const materials = new Set<string>();
+  const { grants, club, clubCourses } = await programmeRights(
+    subject?.accountId,
+  );
+  const { receipts, received } = subject
+    ? await personalMaterials(subject.accountId)
+    : { receipts: [], received: [] };
+  const materials = new Set(
+    received.filter((g) => g.active).map((g) => g.material_id),
+  );
   for (const item of club?.entries ?? []) {
-    if (item.kind === "course") {
-      grants.add(item.id);
-      if (!item.archived) clubCourses.add(item.id);
-    } else materials.add(item.id);
+    if (item.kind === "material") materials.add(item.id);
   }
+  if (grants.size || club?.expires)
+    for (const row of await sessionMaterials(
+      [...grants],
+      Boolean(club?.expires),
+    ))
+      materials.add(row.material_id);
+  const allowsCourse = (course: string) =>
+    subject?.role === "author" || grants.has(course);
   return {
+    receipts,
+    received,
+    allowsCourse,
     clubCourses,
+    materials,
     grants,
     allows(
       edition: "preview" | "published",
@@ -93,4 +109,124 @@ export function clubTerm(
   account: string,
 ) {
   return club.clubTerm(client, account);
+}
+
+export function preparePublication(
+  ...args: Parameters<typeof publications.preparePublication>
+) {
+  return publications.preparePublication(...args);
+}
+export function confirmPublication(
+  ...args: Parameters<typeof publications.confirmPublication>
+) {
+  return publications.confirmPublication(...args);
+}
+export function publicationFromToken(token: string) {
+  return publications.publicationFromToken(token);
+}
+
+export async function programmeRights(account?: string) {
+  const [direct, membership] = account
+    ? await Promise.all([activeCourses(account), clubRights(account)])
+    : ([[], null] as const);
+  const grants = new Set<string>(direct);
+  const clubCourses = new Set<string>();
+  for (const item of membership?.entries ?? []) {
+    if (item.kind !== "course") continue;
+    grants.add(item.id);
+    if (!item.archived) clubCourses.add(item.id);
+  }
+  return { grants, clubCourses, club: membership };
+}
+
+import { courseAndPurchaseRights } from "./adapters/database.js";
+import { clubId } from "../../../../packages/contracts/club-id.js";
+
+async function personalMaterials(account: string) {
+  const receipts = await materialDeliveries(account);
+  const received = await publications.receivedPublications(
+    receipts.map((r) => r.delivery).filter((id) => id !== null),
+    account,
+  );
+  return { receipts, received };
+}
+
+export async function accountAccessBases(account: string) {
+  const [courseAndPurchases, { received }, membership] = await Promise.all([
+    courseAndPurchaseRights(account),
+    personalMaterials(account),
+    clubRights(account),
+  ]);
+  const rows = [
+    ...courseAndPurchases.map((row) => ({
+      ...row,
+      title: row.source === "direct" ? "Личная выдача курса" : "Покупка",
+    })),
+    ...received.map((row) => ({
+      id: row.basis,
+      source: row.direct ? ("direct" as const) : ("publication" as const),
+      title: row.direct ? "Личная выдача материала" : row.source,
+      kind: "material",
+      target: row.material_id,
+      expires: row.expires_at?.toISOString() ?? null,
+      active: row.active,
+      revoked: false,
+    })),
+    ...membership.entries.map((entry) => ({
+      id: clubId,
+      source: "membership" as const,
+      title: "Материалы и курсы клуба",
+      kind: entry.kind,
+      target: entry.id,
+      expires: membership.expires?.toISOString() ?? null,
+      active: true,
+      revoked: false,
+    })),
+  ];
+  type Row = (typeof rows)[number];
+  const bases = new Map<
+    string,
+    {
+      id: string;
+      source: Row["source"];
+      title: string;
+      revoked: boolean;
+      rights: Pick<Row, "kind" | "target" | "expires" | "active">[];
+    }
+  >();
+  for (const {
+    id,
+    source,
+    title,
+    revoked,
+    kind,
+    target,
+    expires,
+    active,
+  } of rows) {
+    const key = source === "direct" ? kind + "/" + id : source + "/" + id;
+    const basis = bases.get(key) ?? { id, source, title, revoked, rights: [] };
+    basis.rights.push({ kind, target, expires, active });
+    bases.set(key, basis);
+  }
+  return [...bases.values()];
+}
+
+export function changeSelections(
+  items: { kind: "material" | "course"; id: string }[],
+  action: "include" | "archive",
+) {
+  return club.changeSelections(items, action);
+}
+
+export function publicationContacts(
+  ...args: Parameters<typeof publications.activePublicationContacts>
+) {
+  return publications.activePublicationContacts(...args);
+}
+import { sessionMaterials, saveSessionMaterials } from "./adapters/database.js";
+export function grantSessionMaterials(
+  ...args: Parameters<typeof saveSessionMaterials>
+) {
+  return saveSessionMaterials(...args);
 }

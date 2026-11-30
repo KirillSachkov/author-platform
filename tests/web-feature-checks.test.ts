@@ -39,8 +39,8 @@ await test("only a local author can open platform verification from home or dire
     if (req.url === "/api/v1/stand") {
       return json(res, 200, { version: 1, revision, sample: "Пробный урок" });
     }
-    assert.equal(req.url, "/api/v1/author");
-    authorRequests++;
+    assert.ok(["/api/v1/author", "/api/v1/account"].includes(req.url ?? ""));
+    if (req.url === "/api/v1/author") authorRequests++;
     switch (req.headers.cookie) {
       case "session=author":
         return json(res, 200, {
@@ -254,10 +254,11 @@ await test("an owner can start each prepared situation from verification", async
     "Возвращение ученика",
     "Работа автора",
     "Приглашение в Telegram",
+    "Репетиция переноса курса",
   ]) {
     assert.ok(page.includes(name), name);
   }
-  assert.equal(page.match(/>Начать<\/button>/g)?.length, 4);
+  assert.equal(page.match(/>Начать<\/button>/g)?.length, 5);
 });
 
 await test("only the signed-in owner can manage local runs with same-origin forms", async (t) => {

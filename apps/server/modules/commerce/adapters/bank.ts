@@ -309,8 +309,14 @@ export async function initialize(a: Attempt & Sale, customer?: string) {
         ...receiptPayload(a),
         ...(origin
           ? {
-              SuccessURL: new URL("/orders/" + a.order_id, origin).href,
-              FailURL: new URL("/orders/" + a.order_id, origin).href,
+              SuccessURL: new URL(
+                "/orders/" + a.order_id + "?return=payment",
+                origin,
+              ).href,
+              FailURL: new URL(
+                "/orders/" + a.order_id + "?return=payment",
+                origin,
+              ).href,
               NotificationURL: new URL("/billing/tbank/notification", origin)
                 .href,
             }

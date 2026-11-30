@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
@@ -121,4 +125,165 @@ await test("the club explains a renewal under reconciliation", async (t) => {
   const html = await (await fetch(web.url + "/club")).text();
   assert.match(html, /Уточняем результат списания в банке/);
   assert.doesNotMatch(html, /Следующее списание/);
+});
+
+await test("payment return opens one issued course and keeps its order in purchase history", async (t) => {
+  const id = randomUUID();
+  const course = randomUUID();
+  const group = randomUUID();
+  const parts = [
+    { kind: "course", id: course, title: "Свет", days: null },
+    { kind: "community", id: group, title: "Практика", days: null },
+  ];
+  let state = "unknown";
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/orders")
+      return json(res, 200, [
+        {
+          id,
+          title: "Практикум",
+          amount: 120000,
+          currency: "RUB",
+          parts,
+          methods: ["test"],
+          paid: ["paid", "issued", "refunded"].includes(state),
+          issued: state === "issued",
+          payments: state === "issued" ? 1 : 0,
+          state,
+        },
+      ]);
+    return json(res, 200, { offers: [], methods: ["test"] });
+  });
+  t.after(web.close);
+  const history = web.url + "/orders/" + id;
+  const returned = history + "?return=payment";
+  const programme = "/courses/" + course + "?published=1";
+  const load = () => fetch(returned, { redirect: "manual" });
+  const unknown = await load();
+  assert.equal(unknown.status, 200);
+  const checking = await unknown.text();
+  assert.match(checking, /Банк уточняет результат/);
+  assert.match(checking, /Проверить статус/);
+  assert.doesNotMatch(checking, /data-order=/);
+  state = "failed";
+  const failed = await load();
+  assert.equal(failed.status, 200);
+  assert.match(await failed.text(), /Попробовать ещё раз/);
+  state = "paid";
+  const preparing = await load();
+  assert.equal(preparing.status, 200);
+  assert.match(await preparing.text(), /Оплачен, выдача в очереди/);
+  state = "issued";
+  const issued = await load();
+  assert.equal(issued.status, 303);
+  assert.equal(issued.headers.get("location"), programme);
+  const details = await fetch(history, { redirect: "manual" });
+  assert.equal(details.status, 200);
+  const html = await details.text();
+  assert.ok(html.includes(programme));
+  assert.ok(html.includes("/communities/" + group));
+  parts.push({ kind: "course", id: randomUUID(), title: "Цвет", days: null });
+  const bundle = await load();
+  assert.equal(bundle.status, 200);
+  assert.match(await bundle.text(), /Выбери программу/);
+  state = "refunded";
+  assert.equal((await load()).status, 200);
+});
+
+await test("a bank return without a session offers sign-in for the same order", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) => json(res, 401, {}));
+  t.after(web.close);
+  const path = "/orders/" + id + "?return=payment";
+  const response = await fetch(web.url + path);
+  assert.equal(response.status, 401);
+  assert.ok(
+    (await response.text()).includes(
+      "/account?returnTo=" + encodeURIComponent(path),
+    ),
+  );
+});
+
+await test("course onboarding offers Telegram connection and support in the applicable states", async (t) => {
+  const course = randomUUID();
+  const target = randomUUID();
+  let linked = false;
+  const web = await startWebFixture(
+    (_req, res) =>
+      json(res, 200, {
+        linked,
+        introduction: null,
+        rows: [
+          {
+            id: target,
+            title: "Практикум",
+            kind: "group",
+            state: linked ? "restricted" : "preparing",
+          },
+        ],
+      }),
+    { BUYER_SUPPORT_URL: "https://example.test/help" },
+  );
+  t.after(web.close);
+  const steps = web.url + "/api/v1/community/" + course + "/steps";
+  const unlinked = await (await fetch(steps)).text();
+  assert.match(unlinked, /Подключить Telegram/);
+  assert.doesNotMatch(unlinked, /data-invite/);
+  linked = true;
+  const restricted = await (await fetch(steps)).text();
+  assert.match(restricted, /Telegram подключён/);
+  assert.match(restricted, /href="https:\/\/example\.test\/help"/);
+});
+
+await test("the payment status endpoint sends only the current authenticated order status", async (t) => {
+  const id = randomUUID();
+  const path = "/api/v1/commerce/orders/" + id + "/status";
+  const web = await startWebFixture((req, res) => {
+    assert.equal(req.url, path);
+    if (!req.headers.cookie) return json(res, 401, {});
+    if (req.headers.cookie !== "session=buyer") return json(res, 404, {});
+    return json(res, 200, { state: "paid" });
+  });
+  t.after(web.close);
+  const get = (cookie?: string) =>
+    fetch(web.url + path, cookie ? { headers: { cookie } } : {});
+  assert.equal((await get()).status, 401);
+  assert.equal((await get("session=other")).status, 404);
+  const result = await get("session=buyer");
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { state: "paid" });
+});
+
+await test("checkout links to offer terms only at the configured public HTTPS address", async (t) => {
+  const id = randomUUID();
+  const api = (_req: IncomingMessage, res: ServerResponse) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Курс",
+          amount: 100,
+          currency: "RUB",
+          parts: [
+            { kind: "course", id: randomUUID(), title: "Курс", days: null },
+          ],
+          methods: ["test"],
+        },
+      ],
+      methods: ["test"],
+    });
+  for (const [configured, expected] of [
+    ["https://example.test/terms", true],
+    ["", false],
+    ["javascript:alert(1)", false],
+  ] as const) {
+    const web = await startWebFixture(api, {
+      BUYER_OFFER_TERMS_URL: configured,
+    });
+    t.after(web.close);
+    const html = await (await fetch(web.url + "/offers/" + id)).text();
+    assert.match(html, /бессрочно/);
+    assert.equal(html.includes('href="https://example.test/terms"'), expected);
+    assert.equal(html.includes("Условия оферты"), expected);
+  }
 });

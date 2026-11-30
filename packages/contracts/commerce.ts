@@ -47,12 +47,7 @@ export const offer = offerInput.extend({
   nextDate: z.iso.date().optional(),
   clubExpiry: z.string().optional(),
 });
-export const orderView = offer.extend({
-  club: z.boolean().optional(),
-  automatic: z.boolean().optional(),
-  paid: z.boolean(),
-  issued: z.boolean(),
-  payments: z.int(),
+export const paymentStatus = z.strictObject({
   state: z.enum([
     "awaiting",
     "unknown",
@@ -61,6 +56,15 @@ export const orderView = offer.extend({
     "issued",
     "refunded",
   ]),
+});
+export const orderView = offer.extend({
+  club: z.boolean().optional(),
+  automatic: z.boolean().optional(),
+  paid: z.boolean(),
+  issued: z.boolean(),
+  payments: z.int(),
+  receipt: z.enum(["pending", "issued", "unavailable"]).nullish(),
+  state: paymentStatus.shape.state,
 });
 
 export const renewalConsent = z.strictObject({

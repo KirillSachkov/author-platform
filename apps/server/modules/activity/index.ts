@@ -40,7 +40,12 @@ export async function handleEvents(request: Request) {
     : Response.json({ error: "invalid_page" }, { status: 400 });
 }
 
-import { deliveredMaterialIds as readDeliveredMaterialIds } from "./adapters/database.js";
-export function deliveredMaterialIds(account: string) {
-  return readDeliveredMaterialIds(account);
+import { materialDeliveries as readMaterialDeliveries } from "./adapters/database.js";
+export function materialDeliveries(account: string) {
+  return readMaterialDeliveries(account);
+}
+
+import { accountHistory as readBasis } from "./adapters/database.js";
+export function accountHistory(account: string) {
+  return readBasis(account);
 }

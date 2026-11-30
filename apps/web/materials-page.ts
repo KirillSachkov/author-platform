@@ -1,4 +1,16 @@
-import { lessonInfo } from "../../packages/contracts/programmes.js";
+import { lessonPage } from "./learner-page.js";
+import { previewProgramme, programmeDraft } from "./draft-programme.js";
+import { composeLink } from "./announcements-page.js";
+import {
+  authorPage,
+  authorModes,
+  previewBar,
+  renameForm,
+} from "./author-page.js";
+import {
+  courseSummary,
+  lessonInfo,
+} from "../../packages/contracts/programmes.js";
 import { videoForm } from "./video-form.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -36,18 +48,46 @@ export function isMaterialRoute(req: IncomingMessage) {
     req.url ?? "",
   );
 }
-function page(title: string, body: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}[hidden]{display:none!important}body{font:17px/1.5 system-ui;color:#263331;background:#fafaf7;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}article,form,section{margin:1.25rem 0}article{border-top:1px solid #bbc7be;padding-top:1rem}label{display:block;margin:.65rem 0}input,textarea,select,button{font:inherit;max-width:100%;padding:.5rem}textarea,input[type=text]{width:100%}img{max-width:100%;height:auto}pre{white-space:pre-wrap}button{cursor:pointer}a{color:#145f51}</style><main><nav><a href="/author">Раздел автора</a> · <a href="${home}">Материалы</a> · <a href="/courses">Программы</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/materials.js"></script><script type="module" src="/programmes.js"></script><script type="module" src="/video-client.js"></script></html>`;
+function formattedText(source: string) {
+  const groups: { list: boolean; lines: string[] }[] = [];
+  let group: (typeof groups)[number] | undefined;
+  for (const raw of source.split(/\r?\n/)) {
+    if (!raw.trim()) {
+      group = undefined;
+      continue;
+    }
+    const list = raw.startsWith("- ");
+    if (group?.list !== list) {
+      group = { list, lines: [] };
+      groups.push(group);
+    }
+    const line = h(list ? raw.slice(2) : raw).replace(
+      /(\*\*|\*)([^*]+?)\1/g,
+      (_, mark: string, value: string) =>
+        mark === "**" ? `<strong>${value}</strong>` : `<em>${value}</em>`,
+    );
+    group.lines.push(line);
+  }
+  return groups
+    .map(({ list, lines }) =>
+      list
+        ? `<ul><li>${lines.join("</li><li>")}</li></ul>`
+        : `<p>${lines.join("<br>")}</p>`,
+    )
+    .join("");
 }
+
 export function view(
   body: BlockBody,
   material: string,
   assetBase = materialPath,
   lessonBase = home,
+  referenceQuery = "",
 ) {
   const text = h(body.text);
   switch (body.kind) {
     case "text":
+      if (body.style === "formatted") return formattedText(body.text);
       return body.style === "heading"
         ? `<h2>${text}</h2>`
         : body.style === "quote"
@@ -65,7 +105,7 @@ ${text}</pre>`;
     case "interactive":
       return `<details><summary>${text}</summary><p>${h(body.answer)}</p></details>`;
     case "reference":
-      return `<a href="${lessonBase}/${body.target}">${text}</a>`;
+      return `<a href="${lessonBase}/${body.target}${referenceQuery}">${text}</a>`;
   }
 }
 const kinds = {
@@ -87,7 +127,7 @@ function editor(material: string, b?: Draft["blocks"][number]) {
       )
       .join("");
   return `<details><summary>${b ? "Редактировать блок" : "Добавить блок"}</summary><form data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}"><label>Тип блока <select name="kind">${options(kinds, body?.kind ?? "text")}</select></label><label>Текст или подпись<textarea name="text" required maxlength="16000">
-${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата" }, body?.kind === "text" ? body.style : "paragraph")}</select></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="file">Вложение до 2 МБ <input type="file" name="attachment"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
+${h(body?.text ?? "")}</textarea></label><label data-kind="text">Начертание <select name="style">${options({ paragraph: "Абзац", heading: "Заголовок", quote: "Цитата", formatted: "Форматированный текст" }, body?.kind === "text" ? body.style : "paragraph")}</select><small data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small></label><label data-kind="image">Файл PNG, JPEG или WebP до 2 МБ <input type="file" name="file" accept="image/png,image/jpeg,image/webp"></label><label data-kind="file">Вложение до 2 МБ <input type="file" name="attachment"></label><label data-kind="interactive">Ответ<textarea name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea></label><label data-kind="reference">ID материала <input name="target" value="${body?.kind === "reference" ? body.target : ""}"></label><button>Сохранить блок</button></form></details>`;
 }
 function moveControls(material: Draft, index: number, blockId: string) {
   const blocks = material.blocks;
@@ -105,7 +145,7 @@ export async function serveMaterials(
   req: IncomingMessage,
   res: ServerResponse,
   route = req.url ?? home,
-  navigation = "",
+  courseId?: string,
 ) {
   const url = new URL(route, "http://localhost");
   const headers = new Headers({ Cookie: req.headers.cookie ?? "" });
@@ -170,7 +210,7 @@ export async function serveMaterials(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
   );
   if (!reply.ok) {
     const title =
@@ -181,15 +221,26 @@ export async function serveMaterials(
           : reply.status === 404
             ? "Материал не найден"
             : "Не удалось открыть материалы";
-    res.end(page(title, '<a href="/account">Личный кабинет</a>'));
+    res.end(
+      `<!doctype html><html lang="ru"><meta charset="utf-8"><title>${title}</title><h1>${title}</h1><a href="/account">Личный кабинет</a></html>`,
+    );
     return;
   }
   if (!id) {
+    const listing = await fetch(
+      new URL("/api/v1/courses", process.env.API_URL),
+      { headers, method: "POST", body: JSON.stringify({ action: "list" }) },
+    ).catch(() => null);
+    const programmes = listing?.ok
+      ? z
+          .object({ courses: z.array(courseSummary) })
+          .parse(await listing.json()).courses
+      : null;
     const rows = matches.parse(await reply.json()).matches;
     res.end(
-      page(
-        "Материалы",
-        `<form method="get"><label>Поиск по материалам <input type="text" name="q" maxlength="200" value="${h(query)}"></label><button>Найти</button></form>${
+      authorPage(
+        "Контент",
+        `<div class="author-layout"><section><h2>Курсы</h2><div class="author-panel">${programmes?.map((c) => `<p><a href="/courses/${c.id}">${h(c.title)}</a></p>`).join("") || (programmes ? "Курсов пока нет." : "Не удалось загрузить программы.")}<form id="create-course"><label>Название курса <input name="title" required maxlength="200"></label><button>Создать программу</button></form></div><h2>Материалы</h2><form method="get"><label>Поиск по материалам <input type="text" name="q" maxlength="200" value="${h(query)}"></label><button>Найти</button></form>${
           rows
             .map(
               (r) =>
@@ -208,7 +259,7 @@ export async function serveMaterials(
                   .join("")}</article>`,
             )
             .join("") || "<p>Материалов не найдено.</p>"
-        }<form data-create><label>Название нового материала <input type="text" required maxlength="200" name="title"></label><button>Создать черновик</button></form>`,
+        }</section><aside class="author-panel"><h2>Новый материал</h2><form data-create><label>Название нового материала <input type="text" required maxlength="200" name="title"></label><button>Создать черновик</button></form></aside></div>`,
       ),
     );
     return;
@@ -236,10 +287,59 @@ export async function serveMaterials(
       courses: z.array(usage).default([]),
     })
     .parse(await reply.json());
+  const origin = new URL(req.url ?? home, "http://localhost");
+  const inCourse = courses.find((c) => c.route === "/courses/" + courseId);
+  if (courseId && !inCourse) {
+    res.writeHead(404).end("Материал не найден в программе");
+    return;
+  }
+  const backlink = inCourse
+    ? `<p><a href="${h(inCourse.route)}">‹ ${h(inCourse.title)}</a></p>`
+    : "";
+  const preview = origin.searchParams.get("preview") === "1";
+  const controls = authorModes(origin.pathname, preview);
+  if (preview) {
+    let programme = null;
+    if (courseId) {
+      const response = await fetch(
+        new URL("/api/v1/courses", process.env.API_URL),
+        {
+          headers,
+          method: "POST",
+          body: JSON.stringify({ action: "read", courseId }),
+        },
+      );
+      if (!response.ok) {
+        res.writeHead(response.status).end("Не удалось открыть программу");
+        return;
+      }
+      programme = previewProgramme(programmeDraft.parse(await response.json()));
+    }
+    const content = row.blocks
+      .map(
+        (b) =>
+          `<section id="${b.id}">${view(b.body, id, materialPath, "/lessons", "?preview=1")}${b.body.kind === "video" ? `<button data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : ""}</section>`,
+      )
+      .join("");
+    res.end(
+      lessonPage(
+        row.title,
+        id,
+        courseId ?? null,
+        programme,
+        content,
+        "<button disabled>Сохранить</button><button disabled>Отметить урок выполненным</button>",
+        false,
+        previewBar(origin.pathname),
+      ),
+    );
+    return;
+  }
   res.end(
-    page(
+    authorPage(
       row.title,
-      `<p>Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id, b.version) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}${moveControls(row, index, b.id)}</article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}${publication ? `<section><h2>Публикация урока</h2>${publication.privacyPending ? `<form id="sync-video-privacy" data-material-id="${id}"><p>Настройки внешнего плеера ещё не подтверждены.</p><button>Повторить сверку с Kinescope</button></form>` : ""}<p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}">${publication.open ? "<p>Урок открыт гостям.</p>" : '<label><input type="checkbox" name="open">Открыть урок гостям во всех программах</label>'}<button>Опубликовать эту редакцию</button></form>${publication.open ? `<form id="close-lesson" data-material-id="${id}" data-version="${publication.released}" data-generation="${publication.generation}"><button>Закрыть опубликованный урок для гостей</button></form>` : ""}</section>` : ""}${variants.length ? `<section><h2>Конфликт замены видео</h2><p>Выбери запись для черновика. Публикация ждёт решения.</p>${variants.map((v) => `<button data-choice="${v.id}" data-material="${id}" data-block="${v.block}" data-version="${publication?.version ?? 0}">Выбрать ${h(v.filename)} (${v.id.slice(0, 8)})</button>`).join("")}</section>` : ""}${detached.map((r) => `<p>${h(r.filename)} <button data-material="${id}" data-delete-video="${r.id}">Удалить запись из Kinescope</button></p>`).join("")}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}${navigation}`,
+      `${backlink}<div class="author-layout"><section>${publication ? renameForm(row.title, { id, version: publication.version }) : ""}<p class="author-summary">Черновик · <small>ID ${row.id}</small></p>${row.blocks.map((b, index) => `<article id="${b.id}">${view(b.body, id)}${b.body.kind === "video" ? videoForm(id, b.id, b.version) : ""}${b.alternatives.length ? `<section><h3>Конфликт версий</h3><p>Сохранённые варианты. Внеси выбранный вариант в редактор блока.</p>${b.alternatives.map((alt) => view(alt, id) + editor(id, { ...b, body: alt })).join("")}</section>` : ""}${editor(id, b)}<div class="author-actions">${moveControls(row, index, b.id)}</div></article>`).join("") || "<p>В черновике пока нет блоков.</p>"}${editor(id)}</section><aside class="author-panel">${publication ? `<section><h2>Публикация урока</h2>${publication.privacyPending ? `<form id="sync-video-privacy" data-material-id="${id}"><p>Настройки внешнего плеера ещё не подтверждены.</p><button>Повторить сверку с Kinescope</button></form>` : ""}<p>${publication.released === null ? "Ещё не опубликован" : "Опубликована версия " + publication.released} · черновик ${publication.version}</p>${publication.released === null ? "" : `<p><a href="/lessons/${id}">Открыть опубликованную редакцию</a></p>${composeLink(courses.length === 1 ? (courses[0]?.route.split("/")[2] ?? "") : "", row.title, "/lessons/" + id)}`}<p>Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}</p><form id="release-lesson" data-generation="${publication.generation}" data-material-id="${id}" data-version="${publication.version}">${publication.open ? "<p>Урок открыт гостям.</p>" : '<label><input type="checkbox" name="open">Открыть урок гостям во всех программах</label>'}<label><input type="checkbox" name="notifyReaders">Оповестить через Telegram тех, кому доступен материал</label><button class="primary">Опубликовать эту редакцию</button></form>${publication.open ? `<form id="close-lesson" data-material-id="${id}" data-version="${publication.released}" data-generation="${publication.generation}"><button>Закрыть опубликованный урок для гостей</button></form>` : ""}</section>` : ""}${variants.length ? `<section><h2>Конфликт замены видео</h2><p>Выбери запись для черновика. Публикация ждёт решения.</p>${variants.map((v) => `<button data-choice="${v.id}" data-material="${id}" data-block="${v.block}" data-version="${publication?.version ?? 0}">Выбрать ${h(v.filename)} (${v.id.slice(0, 8)})</button>`).join("")}</section>` : ""}${detached.map((r) => `<p>${h(r.filename)} <button data-material="${id}" data-delete-video="${r.id}">Удалить запись из Kinescope</button></p>`).join("")}<h2>Места использования</h2>${usages.map((u) => `<p><a href="${h(u.route)}">${h(u.title)}</a></p>`).join("") || "<p>Материал пока нигде не используется.</p>"}</aside></div>`,
+      controls,
     ),
   );
 }
