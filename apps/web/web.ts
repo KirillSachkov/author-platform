@@ -34,11 +34,7 @@ import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { accountPage } from "./account-page.js";
-import {
-  isAccountApiRoute,
-  proxyAccountApi,
-  readAuthorAccess,
-} from "./auth-proxy.js";
+import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
   serveFeatureChecks,
@@ -46,7 +42,8 @@ import {
   verificationLink,
   verificationRoute,
 } from "./feature-check-page.js";
-import { escapeHtml } from "./html.js";
+import { accountView } from "../../packages/contracts/identity.js";
+import { homePage } from "./cabinet-shell.js";
 import {
   mobilePrototypeRoute,
   mobilePrototypeScript,
@@ -70,6 +67,7 @@ const scripts = new Map(
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
     "/learning.js": "./learning-client.js",
+    "/entry-route.js": "./entry-route.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/learning.js": "../../browser/learning.js",
@@ -83,7 +81,29 @@ const scripts = new Map(
     readFileSync(new URL(file, import.meta.url)),
   ]),
 );
+const assets = new Map([
+  [
+    "/fonts/manrope.ttf",
+    {
+      type: "font/ttf",
+      bytes: readFileSync(new URL("./assets/manrope.ttf", import.meta.url)),
+    },
+  ],
+  [
+    "/cabinet.css",
+    {
+      type: "text/css; charset=utf-8",
+      bytes: readFileSync(new URL("./assets/cabinet.css", import.meta.url)),
+    },
+  ],
+]);
+
 const handleRequest: RequestListener = (req, res) => {
+  const asset = req.method === "GET" && assets.get(req.url ?? "");
+  if (asset) {
+    res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    return;
+  }
   if (
     runHost.test(req.headers.host ?? "") ||
     req.url?.startsWith(scenarioControl)
@@ -207,19 +227,24 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     req.method === "GET" &&
-    ["/account", "/author", "/author/clients"].includes(req.url ?? "")
+    (req.url?.split("?")[0] === "/account" ||
+      req.url === "/author" ||
+      req.url === "/author/clients")
   ) {
     res
       .writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+          "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       })
       .end(
         req.url === "/author/clients"
           ? delegationPage
-          : accountPage(req.url === "/author"),
+          : accountPage(
+              req.url === "/author",
+              req.url?.startsWith("/account?returnTo="),
+            ),
       );
     return;
   }
@@ -237,9 +262,15 @@ const handleRequest: RequestListener = (req, res) => {
     proxyAccountApi(req, res).catch(() => res.destroy());
     return;
   }
+  if (req.method === "GET" && req.url === "/") {
+    serveHome(req.headers.cookie, res).catch(() =>
+      res.writeHead(503).end("Кабинет временно недоступен"),
+    );
+    return;
+  }
   if (
     req.method !== "GET" ||
-    !["/", "/health", "/api/v1/stand"].includes(req.url ?? "")
+    !["/health", "/api/v1/stand"].includes(req.url ?? "")
   ) {
     res.writeHead(404).end();
     return;
@@ -256,26 +287,45 @@ const handleRequest: RequestListener = (req, res) => {
           .end(JSON.stringify(sample));
         return;
       }
-      if (req.url === "/health") {
-        res.writeHead(200).end();
-        return;
-      }
-      const link =
-        verificationEnabled &&
-        (await readAuthorAccess(req.headers.cookie)) === 200
-          ? verificationLink
-          : "";
-      res.writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        ...(verificationEnabled ? { "Cache-Control": "no-store" } : {}),
-      }).end(`<!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Авторская платформа</title>
-<style>body{font:18px/1.5 system-ui;margin:clamp(1rem,7vw,6rem);max-width:46rem;color:#202c28;background:#f7f8f4}h1{font-family:Georgia,serif;font-size:clamp(2.3rem,7vw,4rem)}code{overflow-wrap:anywhere}</style>
-<main><nav><a href="/offers">Предложения</a> · <a href="/courses">Курсы</a> · <a href="/account">Личный кабинет</a> ${link}</nav><h1>${escapeHtml(sample.sample)}</h1><p>Ревизия стенда<br><code>${sample.revision}</code></p></main></html>`);
+      res.writeHead(200).end();
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };
+
+async function serveHome(
+  cookie: string | undefined,
+  res: import("node:http").ServerResponse,
+) {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  );
+  if (cookie) {
+    const result = await fetch(
+      new URL("/api/v1/account", process.env.API_URL),
+      {
+        headers: { Cookie: cookie },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (result.ok) {
+      const account = accountView.parse(await result.json());
+      res.end(
+        homePage(
+          account.role === "author" && verificationEnabled
+            ? verificationLink
+            : "",
+        ),
+      );
+      return;
+    }
+    if (result.status !== 401) throw new Error("Account unavailable");
+  }
+  res.end(accountPage(false, true));
+}
 
 export const webServer =
   process.env.STAND_TLS === "1"

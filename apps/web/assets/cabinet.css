@@ -1,0 +1,226 @@
+@font-face {
+  font-family: Manrope;
+  src: url("/fonts/manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(oklch(0.965 0.008 112), #1d201d);
+  --card: light-dark(oklch(0.99 0.004 112), #272b26);
+  --ink: light-dark(oklch(0.205 0.014 129), #f0f1e9);
+  --muted: light-dark(oklch(0.47 0.018 128), #bbc0b4);
+  --line: light-dark(oklch(0.86 0.015 118), #52594d);
+  --accent: light-dark(#a63e19, #ffa47e);
+  --primary: light-dark(oklch(0.29 0.018 132), #e8ecdf);
+  --on-primary: light-dark(white, #20241f);
+  font:
+    16px/1.5 Manrope,
+    system-ui,
+    sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  width: min(100%, 34rem);
+  margin: auto;
+  padding: clamp(1.25rem, 5vw, 3rem) 1rem;
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 2.8rem);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  margin: 0 0 1.25rem;
+}
+h2 {
+  font-size: 1.25rem;
+  line-height: 1.25;
+  margin: 0 0 0.85rem;
+}
+p {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+a,
+button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: clamp(1.25rem, 4vw, 2rem);
+}
+.panel > :last-child {
+  margin-bottom: 0;
+}
+.muted,
+dt {
+  color: var(--muted);
+}
+form,
+.actions {
+  display: grid;
+  gap: 0.75rem;
+}
+.actions {
+  margin-top: 1rem;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+input,
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.6rem 0.85rem;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+button,
+.actions a,
+#contact-bot {
+  min-height: 48px;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0.6rem 1rem;
+  border-radius: 14px;
+  font-weight: 650;
+}
+button.secondary {
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 0;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+dl {
+  margin: 0 0 1rem;
+}
+dd {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+#feedback {
+  margin: 1rem 0 0;
+}
+#feedback:empty {
+  margin: 0;
+}
+#feedback[data-error] {
+  color: var(--accent);
+}
+[hidden] {
+  display: none !important;
+}
+
+.brand {
+  display: none;
+}
+.entry main {
+  width: min(100%, 420px);
+  padding: 32px 24px;
+}
+.entry .panel {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.entry h1 {
+  margin: 16px 0;
+}
+.auth-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  font-size: 20px;
+  font-weight: 800;
+  background: var(--primary);
+  color: light-dark(#ffb08b, #ac431b);
+}
+.entry .primary {
+  background: light-dark(oklch(0.56 0.17 39), oklch(0.76 0.15 45));
+  color: light-dark(white, #22251e);
+}
+.entry #telegram-login {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 0;
+}
+.entry .separator {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.separator::before,
+.separator::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.entry .email-intro {
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (min-width: 768px) {
+  .entry {
+    min-height: 100svh;
+    display: grid;
+    place-items: center;
+    padding: 80px 16px;
+  }
+  .entry main {
+    padding: 32px;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background: var(--card);
+  }
+  .entry .brand {
+    display: block;
+    position: absolute;
+    top: 20px;
+    left: 32px;
+    font-size: 21px;
+    font-weight: 800;
+  }
+}

@@ -15,6 +15,7 @@ export function changeSelection(
 
 import {
   activeCourses,
+  activeMaterials,
   grantPurchase as persistPurchase,
   setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
@@ -25,7 +26,9 @@ export async function lessonAccess(
   const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
   const club = subject ? await clubRights(subject.accountId) : null;
   const clubCourses = new Set<string>();
-  const materials = new Set<string>();
+  const materials = new Set(
+    subject ? await activeMaterials(subject.accountId) : [],
+  );
   for (const item of club?.entries ?? []) {
     if (item.kind === "course") {
       grants.add(item.id);
@@ -34,6 +37,7 @@ export async function lessonAccess(
   }
   return {
     clubCourses,
+    materials,
     grants,
     allows(
       edition: "preview" | "published",

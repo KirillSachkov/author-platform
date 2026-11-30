@@ -1,55 +1,23 @@
-export function accountPage(authorPage: boolean) {
-  const title = authorPage ? "Раздел автора" : "Личный кабинет";
+export function accountPage(authorPage: boolean, entry = false) {
+  const title = authorPage
+    ? "Раздел автора"
+    : entry
+      ? "Вход"
+      : "Личный кабинет";
   return `<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · Авторская платформа</title>
-  <style>
-    :root {
-      color-scheme: light;
-      font: 16px/1.5 system-ui, sans-serif;
-      color: #202c28;
-      background: #f7f8f4;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { width: min(100%, 32rem); margin-inline: auto; padding: 1.25rem 1rem 3rem; }
-    nav { margin-block-end: clamp(1.5rem, 8vw, 3rem); }
-    a { color: #23583f; text-underline-offset: .2em; }
-    a, button { min-height: 44px; display: inline-flex; align-items: center; }
-    h1 { font: normal clamp(2rem, 8vw, 2.75rem)/1.1 Georgia, serif; margin: 0 0 1.25rem; }
-    .panel { background: #fff; border: 1px solid #d9dfd5; border-radius: 1rem; padding: clamp(1rem, 6vw, 2rem); }
-    .panel > :first-child { margin-block-start: 0; }
-    .panel > :last-child { margin-block-end: 0; }
-    h2 { font-size: 1.25rem; margin: 0 0 .75rem; }
-    p { margin: 0 0 1rem; overflow-wrap: anywhere; }
-    .muted, dt { color: #4c5d53; }
-    form { display: grid; gap: .75rem; }
-    input, select, button { font: inherit; }
-    input, select {
-      width: 100%; min-width: 0; min-height: 48px; padding: .6rem .75rem; color: inherit;
-      border: 1px solid #6b7c72; border-radius: .5rem; background: #fff;
-    }
-    button, .actions a, #contact-bot { justify-content: center; cursor: pointer; padding: .5rem .75rem; border-radius: .5rem; }
-    .primary { background: #23583f; border: 1px solid #23583f; color: #fff; font-weight: 600; }
-    button.secondary { border: 1px solid #a2b3a7; color: #23583f; background: #fff; }
-    .actions { display: grid; gap: .5rem; margin-block-start: .75rem; }
-    button:disabled { cursor: wait; opacity: .65; }
-    :focus-visible { outline: 3px solid #286747; outline-offset: 3px; }
-    dl { margin: 0 0 1rem; }
-    dd { margin: 0 0 .75rem; overflow-wrap: anywhere; }
-    #feedback { margin-block: 1rem 0; min-height: 0; }
-    #feedback:empty { margin: 0; }
-    #feedback[data-error] { color: #943028; }
-    [hidden] { display: none !important; }
-  </style>
+  <link rel="stylesheet" href="/cabinet.css">
   <script type="module" src="/account.js"></script>
 </head>
-<body>
+<body class="${entry ? "entry" : "account"}">
+  ${entry ? '<header class="brand">Учебный кабинет</header>' : ""}
   <main>
-    <nav aria-label="Навигация"><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
+    <nav aria-label="Навигация" ${entry ? "hidden" : ""}><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
+    ${entry ? '<span class="auth-mark" aria-hidden="true">s.</span>' : ""}
     <h1>${title}</h1>
     <div class="panel">
       <section id="loading"><p role="status">Загружаем…</p></section>
@@ -62,12 +30,13 @@ export function accountPage(authorPage: boolean) {
         <p id="denied-detail"></p>
       </section>
       <section id="email-step" hidden>
-        <h2 tabindex="-1">Вход по почте</h2>
-        <p class="muted">Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
+        <h2 tabindex="-1" ${entry ? "hidden" : ""}>Вход по почте</h2>
+        <p class="muted email-intro">Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
         <form id="email-form" method="post">
           <label for="email">Адрес почты</label>
-          <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+          <input id="email" name="email" placeholder="name@example.com" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
           <button class="primary" type="submit">Получить код</button>
+          ${entry ? '<span class="separator">или</span>' : ""}
           <button id="telegram-login" class="secondary" type="submit">Войти через Telegram</button>
         </form>
       </section>

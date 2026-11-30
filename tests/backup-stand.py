@@ -117,7 +117,7 @@ def rehearse(private):
                     try:
                         run(*browser, "open", status["url"])
                         snapshot = run(*browser, "snapshot")
-                        assert "Пробный урок" in snapshot and revision in snapshot
+                        assert "Получить код" in snapshot and "Войти через Telegram" in snapshot
                         run(*browser, "screenshot", proof / "restored-home.png")
                     finally:
                         run(*browser, "close")

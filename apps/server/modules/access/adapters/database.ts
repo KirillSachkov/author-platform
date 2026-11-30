@@ -11,6 +11,14 @@ export async function activeCourses(account: string) {
   ).rows.map((r) => r.course_id);
 }
 
+export async function activeMaterials(account: string) {
+  const result = await db.query<{ material_id: string }>(
+    "SELECT material_id FROM access_material_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>now())",
+    [account],
+  );
+  return result.rows.map((row) => row.material_id);
+}
+
 export async function setPurchaseRevocation(
   client: Pick<PoolClient, "query">,
   purchase: string,

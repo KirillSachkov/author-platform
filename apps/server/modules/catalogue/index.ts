@@ -127,30 +127,37 @@ export async function handleCourses(req: Request) {
   if (req.method !== "GET") return error(405, "method");
   const account = await resolveAccount(req.headers);
   const author = account?.role === "author";
-  if (!parts.length)
-    return Response.json({ author, courses: await courses(author) });
+  if (!parts.length) {
+    const list = await courses(author);
+    const access = await lessonAccess(account);
+    return Response.json({
+      author,
+      courses: author ? list : list.filter((c) => access.grants.has(c.id)),
+    });
+  }
   const [id, lessons, mid, assets, key] = parts;
   if (!id || !z.uuid().safeParse(id).success) return error(404, "not_found");
   const row = await getCourse(id);
   if (!row || !row.published) return error(404, "not_found");
   const refs = placements(row.published);
   if (parts.length === 1) {
+    const access = await lessonAccess(account);
+    const full = author || access.grants.has(id);
     const facts = (await materialFacts(refs.map((p) => p.materialId)))
-      .filter((m) => m.released !== null)
+      .filter(
+        (m) =>
+          m.released !== null && access.allows("published", m.open, [id], m.id),
+      )
       .map(({ id, title, open }) => ({ id, title, open }));
     const released = new Set(facts.map((m) => m.id));
-    const entries = row.published.flatMap((e): typeof row.entries =>
-      "lessons" in e
-        ? [
-            {
-              ...e,
-              lessons: e.lessons.filter((p) => released.has(p.materialId)),
-            },
-          ]
-        : released.has(e.materialId)
-          ? [e]
-          : [],
-    );
+    if (!full && !released.size)
+      return error(account ? 403 : 401, "course_required");
+    const entries = row.published.flatMap((entry): typeof row.entries => {
+      if (!("lessons" in entry))
+        return released.has(entry.materialId) ? [entry] : [];
+      const lessons = entry.lessons.filter((p) => released.has(p.materialId));
+      return full ? [{ ...entry, lessons }] : lessons;
+    });
     if (account)
       await recordVisit("programme.opened", {
         account: account.accountId,
@@ -158,7 +165,8 @@ export async function handleCourses(req: Request) {
       });
     return Response.json({
       id,
-      title: row.title,
+      title: full ? row.title : "Доступные материалы",
+      full,
       entries,
       materials: facts,
       author,

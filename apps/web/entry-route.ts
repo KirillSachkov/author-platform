@@ -1,0 +1,9 @@
+const id = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
+const learningRoute = new RegExp(
+  `^/(?:courses(?:/library|/${id}(?:/lessons/${id})?)?|lessons/${id})(?:\\?published=1)?(?:#(?:materials|courses|video-${id}))?$`,
+  "i",
+);
+
+export function learningDestination(value: string | null) {
+  return value && learningRoute.test(value) ? value : undefined;
+}

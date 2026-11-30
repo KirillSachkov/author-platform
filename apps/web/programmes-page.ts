@@ -79,6 +79,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(405).end();
     return;
   }
+  const signIn =
+    "/account?returnTo=" +
+    encodeURIComponent(
+      url.pathname +
+        (url.searchParams.get("published") === "1" ? "?published=1" : ""),
+    );
   const id = url.pathname.split("/")[2];
   const editing =
     id &&
@@ -101,7 +107,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
               : r.status === 404
                 ? "Публикация не найдена"
                 : "Курс временно недоступен",
-          "",
+          r.status === 401 ? `<a href="${signIn}">Войти и продолжить</a>` : "",
         ),
       );
     return;
@@ -199,7 +205,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     });
     const mark =
       completed === null
-        ? '<p><a href="/account">Войди, чтобы сохранять прогресс</a></p>'
+        ? `<p><a href="${signIn}">Войди, чтобы сохранять прогресс</a></p>`
         : `<button data-completed="${completed}" aria-pressed="${completed}">${completed ? "Урок выполнен · Снять отметку" : "Отметить урок выполненным"}</button><p data-completion-status role="status"></p>`;
     res.end(
       page(
@@ -213,6 +219,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     .object({
       title: z.string(),
       entries: outline,
+      full: z.boolean(),
       author: z.boolean(),
       materials: z.array(courseSummary.extend({ open: z.boolean() })),
     })
@@ -227,7 +234,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.end(
     page(
       result.title,
-      onboarding(id) +
+      (result.full ? onboarding(id) : "") +
         (result.author
           ? `<p><a href="/courses/${id}">Редактировать программу</a></p>`
           : "") +

@@ -82,7 +82,7 @@ export async function library(account: {
   }));
   const resume = await continuations(account.accountId, accessible, materials);
   const courses = accessible
-    .filter((c) => owned.has(c.id) || resume.courses.has(c.id))
+    .filter((c) => owned.has(c.id))
     .map((c) => ({
       id: c.id,
       title: c.title,

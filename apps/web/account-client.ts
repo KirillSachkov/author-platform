@@ -1,3 +1,4 @@
+import { learningDestination } from "./entry-route.js";
 import {
   contactPaths,
   parseContactResponse,
@@ -426,6 +427,12 @@ async function loadPage(focus = true) {
       showDenied(false, focus);
       return;
     }
+    const query = new URLSearchParams(location.search);
+    if (!authorPage && query.has("returnTo")) {
+      const destination = learningDestination(query.get("returnTo"));
+      location.replace(destination ?? "/");
+      return;
+    }
     const returnTo = sessionStorage.getItem("commerce-return");
     if (
       !authorPage &&
@@ -436,6 +443,10 @@ async function loadPage(focus = true) {
     ) {
       sessionStorage.removeItem("commerce-return");
       location.replace(returnTo);
+      return;
+    }
+    if (location.pathname === "/") {
+      location.replace("/");
       return;
     }
     accountEmail.textContent = account.email;

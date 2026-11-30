@@ -362,7 +362,7 @@ await test("a buyer can cancel unlinking, then use an email code to unlink Teleg
   assert.doesNotMatch(await browser("snapshot", "-i"), /Отвязать Telegram/);
 });
 
-await test("a guest can open the account from home on a phone", async (t) => {
+await test("a guest can sign in at the root on a phone", async (t) => {
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/stand") {
       return json(res, 200, {
@@ -376,9 +376,8 @@ await test("a guest can open the account from home on a phone", async (t) => {
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", web.url);
-  await browser("find", "role", "link", "click", "--name", "Личный кабинет");
-  await browser("wait", "--text", "Вход по почте");
-  assert.equal(await browser("get", "url"), `${web.url}/account`);
+  await browser("wait", "#email");
+  assert.equal(await browser("get", "url"), `${web.url}/`);
   const snapshot = await browser("snapshot", "-i");
   assert.match(snapshot, /Адрес почты/);
   assert.match(snapshot, /Получить код/);
@@ -496,7 +495,6 @@ await test("an author can recover from a failed load and leave the author area a
 
   await browser("open", `${web.url}/author`);
   await wait("Войди в кабинет");
-  await browser("find", "role", "link", "click", "--name", "Личный кабинет");
   await wait("Не удалось загрузить страницу");
   await click("Попробовать снова");
   await wait("Вход по почте");
