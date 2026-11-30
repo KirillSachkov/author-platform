@@ -76,7 +76,7 @@ async function exchange(
     {
       timeout: Math.max(
         operation === "material" ? 25000 : 8000,
-        delegatedRequestTimeout(action) + 3000,
+        delegatedRequestTimeout(action, operation) + 3000,
       ),
       maxBuffer: 32 * 1024 * 1024,
     },

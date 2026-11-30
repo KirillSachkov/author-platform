@@ -67,6 +67,8 @@ export async function receivedPublications(
 ) {
   return (
     await pool.query<{
+      basis: string;
+      direct: boolean;
       material_id: string;
       source: string;
       renewable: boolean;
@@ -74,9 +76,9 @@ export async function receivedPublications(
       expires_at: Date | null;
       active: boolean;
     }>(
-      `SELECT material_id,source,renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active
+      `SELECT id AS basis,false AS direct,material_id,source,renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active
   FROM access_publication_deliveries WHERE id=ANY($1::uuid[]) AND received_at IS NOT NULL
-  UNION ALL SELECT material_id,'Личная выдача' AS source,false AS renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active FROM access_material_grants WHERE account_id=$2 ORDER BY received_at DESC,material_id`,
+  UNION ALL SELECT material_id,true,material_id,'Личная выдача' AS source,false AS renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active FROM access_material_grants WHERE account_id=$2 ORDER BY received_at DESC,material_id`,
       [receipts, account],
     )
   ).rows;

@@ -100,7 +100,7 @@ try {
         },
         redirect: "error",
         signal: AbortSignal.timeout(
-          delegatedRequestTimeout(message?.command.action),
+          delegatedRequestTimeout(message?.command.action, process.argv[2]),
         ),
       },
     );

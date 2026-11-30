@@ -435,11 +435,19 @@ export function processLostMemberships() {
   });
 }
 
-export async function supportGroups(account: string, person: string | null) {
+export async function supportGroups(
+  account: string,
+  person: string | null,
+  targetId?: string,
+) {
   const rights = await communityRights(account);
+  const config = settings().targets;
+  const ids = Array.from(rights.keys()).filter(
+    (id) => targetId === undefined || id === targetId,
+  );
   return Promise.all(
-    Array.from(rights.keys(), async (id) => {
-      const target = settings().targets.find((t) => t.id === id);
+    ids.map(async (id) => {
+      const target = config.find((t) => t.id === id);
       let state = "preparing";
       if (!target) state = "unavailable";
       else if (person) {

@@ -1,4 +1,8 @@
-import { supportResults, type SupportCommand } from "./support.js";
+import {
+  supportTimeout,
+  supportResults,
+  type SupportCommand,
+} from "./support.js";
 import { z } from "zod";
 import { draft, type MaterialCommand } from "./materials.js";
 import {
@@ -77,8 +81,8 @@ const failureUnverified = z.strictObject({
 });
 const conflict = edited.extend({ error: z.literal("block_conflict") });
 
-export function delegatedRequestTimeout(action?: string) {
-  if (action === "recover" || action === "refund") return 30000;
+export function delegatedRequestTimeout(action?: string, operation?: string) {
+  if (operation === "support") return supportTimeout(action);
   if (action === "publishLessons" || action === "syncVideoPrivacy")
     return 35000;
   return action?.startsWith("video_") ? 20000 : 5000;

@@ -157,7 +157,7 @@ try:
       }))).json();
       const request={action:'remind',id,group,idempotencyKey:crypto.randomUUID()};
       const outside=(await call({action:'read',id})).student.groups;
-      const first=await call(request), replay=await call(request);
+      const [first,replay]=await Promise.all([call(request),call(request)]);
       membership='member';
       const skip=await call({...request,idempotencyKey:crypto.randomUUID()});
       membership='outside'; outcome='rejected';
