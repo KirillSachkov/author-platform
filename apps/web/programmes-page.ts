@@ -1,5 +1,11 @@
 import { authorPage, authorModes } from "./author-page.js";
 import {
+  newsItems,
+  newsRoute,
+  composeLink,
+  composeNews,
+} from "./announcements-page.js";
+import {
   bookmarkButton,
   knowledgeList,
   knowledgeUnavailable,
@@ -54,6 +60,7 @@ function edit(
     );
     return `<article draggable="true" data-id="${p.id}" data-material="${m.id}">
       <header class="author-row"><a href="${route}?edit=1">${h(m.title)}</a><small class="author-state">${state}</small></header>
+      ${m.released === null ? "" : composeLink(courseRow.id, m.title, route)}
       <label><input type="checkbox" data-release data-version="${m.version}" ${changed ? "data-changed" : ""}>Выпустить</label>
       <details><summary>Положение и настройки</summary>
       <label><input type="checkbox" data-optional ${p.optional ? "checked" : ""}>Дополнительный материал</label>
@@ -63,7 +70,7 @@ function edit(
   };
   if (preview)
     return `<p class="author-summary">Предпросмотр черновика</p><h2>Программа</h2>${courseRow.entries.map((e) => ("lessons" in e ? `<section class="author-panel"><h3>${h(e.title)}</h3>${e.lessons.map(lesson).join("")}</section>` : lesson(e))).join("") || "<p>Программа пока пуста.</p>"}`;
-  return `<section id="editor" class="author-layout" data-course="${courseRow.id}" data-version="${courseRow.version}"><section><h2>Программа</h2><p class="author-summary">Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div></section><aside class="author-panel"><h2>Настройки программы</h2><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Разместить существующий урок</button></form><form id="new-lesson"><label>Название нового урока <input required maxlength="200" name="title"></label><label>Текст <textarea maxlength="16000" name="text"></textarea></label><button>Добавить урок</button><button data-publish>Добавить и опубликовать</button></form><a href="/author/materials">Создать или изменить материал</a><p><button type="button" id="select-drafts">Выбрать все черновики</button><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p><a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></aside></section>`;
+  return `<section id="editor" class="author-layout" data-course="${courseRow.id}" data-version="${courseRow.version}"><section><h2>Программа</h2><p class="author-summary">Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${composeLink(courseRow.id, e.title, "/courses/" + courseRow.id)}${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div></section><aside class="author-panel"><h2>Настройки программы</h2><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Разместить существующий урок</button></form><form id="new-lesson"><label>Название нового урока <input required maxlength="200" name="title"></label><label>Текст <textarea maxlength="16000" name="text"></textarea></label><button>Добавить урок</button><button data-publish>Добавить и опубликовать</button></form><a href="/author/materials">Создать или изменить материал</a><p><button type="button" id="select-drafts">Выбрать все черновики</button><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p>${composeLink(courseRow.id, courseRow.title, "/courses/" + courseRow.id)} <a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></aside></section>`;
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
@@ -106,6 +113,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       req.method === "POST" &&
       (url.pathname === api ||
         url.pathname === api + "/club" ||
+        url.pathname === api + "/news-preference" ||
         url.pathname.endsWith("/progress") ||
         url.pathname.endsWith("/bookmark"))
     ) {
@@ -132,6 +140,47 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   );
   if (req.method !== "GET") {
     res.writeHead(405).end();
+    return;
+  }
+  if (url.pathname === newsRoute + "/new") {
+    const author = await readAuthorAccess(req.headers.cookie);
+    if (author !== 200) {
+      res.writeHead(author).end(page("Доступ закрыт", ""));
+      return;
+    }
+    const r = await request(api + "?published=1");
+    if (!r.ok) {
+      res.writeHead(r.status).end();
+      return;
+    }
+    const { courses } = z.object({ courses: summaries }).parse(await r.json());
+    res.end(
+      page(
+        "Новое объявление",
+        composeNews(courses, url.searchParams),
+        "Главная",
+      ),
+    );
+    return;
+  }
+  if (url.pathname === newsRoute || url.pathname.startsWith(newsRoute + "/")) {
+    const detail = url.pathname !== newsRoute;
+    const r = await request("/api/v1" + url.pathname + url.search);
+    if (!r.ok) {
+      res.writeHead(r.status).end(page("Объявление недоступно", "", "Главная"));
+      return;
+    }
+    const items = newsItems(await r.json(), detail);
+    const search = detail
+      ? ""
+      : `<form><label>Поиск по объявлениям <input type="search" name="q" value="${h(url.searchParams.get("q") ?? "")}"></label><button>Найти</button></form>`;
+    res.end(
+      page(
+        detail ? "Объявление" : "Объявления",
+        search + (items || "<p>Объявлений пока нет.</p>"),
+        "Главная",
+      ),
+    );
     return;
   }
   const signIn =

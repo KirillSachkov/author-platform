@@ -35,7 +35,14 @@ export const continuationReply = courseSummary
   .nullable();
 export const libraryReply = z.object({
   botFiles: z
-    .array(z.object({ title: z.string(), content: z.string() }))
+    .array(
+      z.object({
+        title: z.string(),
+        content: z.string(),
+        id: z.hash("sha256").optional(),
+        source: z.string().nullable().optional(),
+      }),
+    )
     .default([]),
   courses: z.array(
     courseSummary.extend({
@@ -96,3 +103,18 @@ export const knowledgeView = z.object({
   ),
 });
 export type KnowledgeCard = z.infer<typeof knowledgeView>["cards"][number];
+
+export const recentKnowledgeView = z.object({
+  cards: z.array(
+    z.union([
+      knowledgeView.shape.cards.element,
+      z.object({
+        file: z.literal(true),
+        id: z.hash("sha256"),
+        title: z.string(),
+        source: z.string().nullable(),
+        recent: z.iso.datetime(),
+      }),
+    ]),
+  ),
+});

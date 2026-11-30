@@ -150,6 +150,10 @@ async function retireEmbeds(
 }
 export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
+  notify?: (
+    query: TransactionQuery,
+    publication: { id: string; title: string; version: number; open: boolean },
+  ) => Promise<void>,
 ) {
   const client = await database.connect();
   try {
@@ -265,6 +269,13 @@ export async function publishLessons(
           "INSERT INTO materials_published_videos(material,block,recording) VALUES($1,$2,$3)",
           [lesson.materialId, recording.block, recording.id],
         );
+      if (notify)
+        await notify((sql, args) => client.query(sql, args), {
+          id: lesson.materialId,
+          title: row.data.title,
+          version: lesson.version,
+          open,
+        });
     }
     await client.query("COMMIT");
     return true;

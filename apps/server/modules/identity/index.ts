@@ -257,3 +257,10 @@ export function reconcilePreviousTelegram(
 ) {
   return runReconciliation(bot, reconcile);
 }
+
+import { telegramRecipients } from "./adapters/database.js";
+export function linkedRecipients(
+  ...args: Parameters<typeof telegramRecipients>
+) {
+  return telegramRecipients(...args);
+}

@@ -1,3 +1,4 @@
+import { canDeliverNews, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -36,7 +37,11 @@ type Delivery = {
   kind: "material" | "step" | "service" | "broadcast";
   body: Omit<FunnelDelivery, "id" | "chat">;
 };
-type ReservedDelivery = Delivery & { offer_source: string | null };
+type ReservedDelivery = Delivery & {
+  offer_source: string | null;
+  announcement_id: string | null;
+  recipient_account: string | null;
+};
 type Purchased = (
   query: TransactionQuery,
   telegramId: string,
@@ -644,6 +649,7 @@ export async function dispatchFunnelDelivery(
   bot: string,
   id: string,
   purchased: Purchased,
+  publicationCourses: PublicationCourses,
   send: (job: FunnelDelivery) => Promise<{ outcome: Promise<FunnelOutcome> }>,
 ) {
   const reserved = (
@@ -689,7 +695,19 @@ export async function dispatchFunnelDelivery(
         : reserved.participation_id &&
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
-    if (!active) {
+    if (
+      !active ||
+      (reserved.announcement_id &&
+        (!reserved.recipient_account ||
+          !(await canDeliverNews(
+            db,
+            bot,
+            reserved.contact_id,
+            reserved.recipient_account,
+            reserved.announcement_id,
+            publicationCourses,
+          ))))
+    ) {
       await db.query(
         "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",
         [id],
@@ -752,13 +770,23 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
     await enqueueStep(db, participant, step.next, job.entry_update_id);
 }
 
-export async function readDeliveredFiles(ids: string[]) {
-  const { rows } = await pool.query<{ title: string; content: string }>(
-    `SELECT DISTINCT body->>'text' AS title,body->>'document' AS content FROM funnels.delivery
-     WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered' ORDER BY title,content`,
-    [ids],
+export async function readDeliveredFiles(
+  ids: string[],
+  includeContent: boolean,
+) {
+  const result = await pool.query<{
+    delivery: string;
+    id: string;
+    title: string;
+    content: string | null;
+  }>(
+    `SELECT id AS delivery,body->>'text' AS title,
+    encode(sha256(convert_to(body->>'text','UTF8') || decode('00','hex') || convert_to(body->>'document','UTF8')),'hex') AS id,
+    CASE WHEN $2 THEN body->>'document' END AS content
+    FROM funnels.delivery WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered'`,
+    [ids, includeContent],
   );
-  return rows;
+  return result.rows;
 }
 
 export async function renewableSources(tags: string[]) {

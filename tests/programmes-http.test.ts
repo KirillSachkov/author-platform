@@ -51,3 +51,44 @@ await test("publication replies preserve the protected-viewer refusal and reject
     parseCommandSuccess("material", "upload", { assetId: "wrong" }),
   );
 });
+
+await test("an author announcement requires an audience and Telegram delivery is opt-in", () => {
+  const request = {
+    action: "announce",
+    operationId: crypto.randomUUID(),
+    audience: { courseId: crypto.randomUUID() },
+    title: "Новая глава",
+    text: "Доступны три занятия",
+  };
+  const accepted = programmeCommand.parse(request);
+  assert.deepEqual(accepted, { ...request, publish: true, notify: false });
+  assert.equal(
+    programmeCommand.safeParse({ ...request, audience: {} }).success,
+    false,
+  );
+  assert.equal(
+    programmeCommand.safeParse({ ...request, link: "javascript:void(0)" })
+      .success,
+    false,
+  );
+});
+
+await test("only a single publication can opt into notifying material readers", () => {
+  const lesson = { materialId: crypto.randomUUID(), version: 2 };
+  assert.equal(
+    programmeCommand.safeParse({
+      action: "publishLessons",
+      lessons: [lesson],
+      notifyReaders: true,
+    }).success,
+    true,
+  );
+  assert.equal(
+    programmeCommand.safeParse({
+      action: "publishLessons",
+      lessons: [lesson, { ...lesson, materialId: crypto.randomUUID() }],
+      notifyReaders: true,
+    }).success,
+    false,
+  );
+});

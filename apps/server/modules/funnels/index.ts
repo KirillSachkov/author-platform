@@ -66,7 +66,10 @@ async function relayDelivery(
   return { outcome: Promise.resolve("unknown") };
 }
 
-export async function handleFunnels(request: Request) {
+export async function handleFunnels(
+  request: Request,
+  publicationCourses: news.PublicationCourses,
+) {
   const path = new URL(request.url).pathname;
   const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
   if (request.method !== "POST") return error(404, "not_found");
@@ -126,10 +129,15 @@ export async function handleFunnels(request: Request) {
         return error(400, "invalid_dispatch");
       const { id, controlledOutcome } = dispatch.data;
       return Response.json(
-        await dispatchFunnelDelivery(bot, id, purchased, (delivery) =>
-          controlledOutcome
-            ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
-            : relayDelivery(delivery, secret),
+        await dispatchFunnelDelivery(
+          bot,
+          id,
+          purchased,
+          publicationCourses,
+          (delivery) =>
+            controlledOutcome
+              ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
+              : relayDelivery(delivery, secret),
         ),
       );
     }
@@ -145,8 +153,8 @@ export async function handleFunnels(request: Request) {
 }
 
 import { readDeliveredFiles as readReadDeliveredFiles } from "./adapters/database.js";
-export function readDeliveredFiles(ids: string[]) {
-  return readReadDeliveredFiles(ids);
+export function readDeliveredFiles(ids: string[], includeContent: boolean) {
+  return readReadDeliveredFiles(ids, includeContent);
 }
 
 export function funnelEntryUrl(source: string) {
@@ -162,4 +170,23 @@ export function funnelEntryUrl(source: string) {
 import { renewableSources as readRenewableSources } from "./adapters/database.js";
 export function renewableSources(tags: string[]) {
   return readRenewableSources(tags);
+}
+
+import * as news from "./adapters/announcements.js";
+export function publishAnnouncement(
+  ...args: Parameters<typeof news.saveAnnouncement>
+) {
+  return news.saveAnnouncement(...args);
+}
+export function announcementsFor(...args: Parameters<typeof news.newsFeed>) {
+  return news.newsFeed(...args);
+}
+export function optionalNews(...args: Parameters<typeof news.newsPreference>) {
+  return news.newsPreference(...args);
+}
+
+export function notifyPublicationReaders(
+  ...args: Parameters<typeof news.notifyMaterialReaders>
+) {
+  return news.notifyMaterialReaders(...args);
 }

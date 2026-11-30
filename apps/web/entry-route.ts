@@ -5,7 +5,11 @@ const learningRoute = new RegExp(
 );
 
 export function learningDestination(value: string | null) {
-  return value && learningRoute.test(value) ? value : undefined;
+  return value &&
+    (learningRoute.test(value) ||
+      /^\/courses\/library#file-[a-f0-9]{64}$/.test(value))
+    ? value
+    : undefined;
 }
 
 const commerceRoute = new RegExp(
