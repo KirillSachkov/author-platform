@@ -136,3 +136,10 @@ export async function programmeRights(account?: string) {
   }
   return { grants, clubCourses, club: membership };
 }
+
+export function changeSelections(
+  items: { kind: "material" | "course"; id: string }[],
+  action: "include" | "archive",
+) {
+  return club.changeSelections(items, action);
+}

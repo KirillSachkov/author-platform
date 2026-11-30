@@ -791,3 +791,18 @@ progress::-webkit-progress-value {
 #announcement { max-width: 39rem; }
 #announcement textarea { display: block; width: 100%; min-height: 8rem; font: inherit; border-radius: 12px; padding: .75rem; }
 #announcement input[type="checkbox"], #news-preference { width: 1.25rem; min-height: 1.25rem; vertical-align: middle; }
+
+.club-space section,.club-space fieldset {margin-block:1.2rem}
+.club-space form,.club-space label {display:grid;gap:.5rem}
+.club-space fieldset {min-width:0}
+.club-space :is(input,select) {max-width:100%;min-width:0;padding:.6rem;font:inherit}
+.club-space :is(article,.guide-step) {display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:.75rem 0}
+.club-space button {border-radius:.7rem;min-height:44px;padding:.45rem .9rem}
+.club-space .guide-controls,.club-space .guide-actions {display:flex;flex-wrap:wrap;gap:.4rem;margin-block:.6rem}
+.club-guide ol {padding-inline-start:1.5rem}
+.club-guide li {padding:.4rem}
+.club-space .guide-head {display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.club-space .guide-head label {flex:1;min-width:min(100%,16rem)}
+.club-space .guide-head button[name=publish] {background:var(--primary);color:var(--on-primary)}
+.club-space .guide-controls button {background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.club-space [hidden] {display:none}

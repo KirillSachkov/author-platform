@@ -1,3 +1,4 @@
+import { guideCommand } from "../../packages/contracts/club-guides.js";
 import {
   supportCommand,
   type SupportCommand,
@@ -9,7 +10,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand, draftFromStand, funnelFromStand } from "./stand.js";
+import {
+  readFromStand,
+  draftFromStand,
+  funnelFromStand,
+  clubFromStand,
+} from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -115,6 +121,27 @@ try {
             token,
             command,
           );
+          return {
+            isError: status !== 200,
+            content: [{ type: "text" as const, text: JSON.stringify(view) }],
+            structuredContent: view,
+          };
+        } catch {
+          return failure("Проверь подключение и доступность стенда.");
+        }
+      },
+    );
+    server.registerTool(
+      "club",
+      {
+        description:
+          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+        inputSchema: z.strictObject({ command: guideCommand }),
+      },
+      async ({ command }) => {
+        try {
+          const { project, token } = readConnection();
+          const { status, view } = await clubFromStand(project, token, command);
           return {
             isError: status !== 200,
             content: [{ type: "text" as const, text: JSON.stringify(view) }],
