@@ -1,5 +1,9 @@
 """Exercise the author UI on a synthetic, revision-checked stand on Kirill's Mac."""
 from http.cookies import SimpleCookie
+import base64
+import math
+import struct
+import zlib
 import json
 from pathlib import Path
 from urllib.error import HTTPError
@@ -17,6 +21,16 @@ session = output("agent-browser", "session", "id", "--scope", "worktree", "--pre
 
 def browser(*args):
     return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
+
+def waveform():
+    width, height = 480, 128
+    def chunk(kind, data):
+        return struct.pack(">I",len(data))+kind+data+struct.pack(">I", zlib.crc32(kind+data))
+    def pixel(x,y):
+        amplitude=(0.3+0.7*abs(math.sin(x/54))) * abs(math.cos(x/5))
+        return bytes((160,62,27) if x%4<2 and abs(y-height/2)<amplitude*48 else (246,244,235))
+    pixels=b"".join(b"\0"+b"".join(pixel(x,y) for x in range(width)) for y in range(height))
+    return base64.b64encode(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")).decode()
 
 def capture(name):
     for width, height in ((390,844),(1440,900)):
@@ -41,6 +55,16 @@ try:
     course_id = course("create", title="Первый выпуск")["id"]
     root = "/courses/" + course_id
     lesson = course("addLesson",courseId=course_id,version=1,title="Запись голоса",text="Проверь уровень записи.",publish=False)["materialId"]
+    def material(action, **fields):
+        return expect(200, "materials", dict(action=action, materialId=lesson, **fields), author)[1]
+    figure=material("upload",mime="image/png",data=waveform())["assetId"]
+    file=material("upload",mime="application/octet-stream",data=base64.b64encode(b"Synthetic audio checklist").decode())["assetId"]
+    for body in [
+        {"kind":"text","style":"formatted","text":"**Подготовка к записи**\n\n- Установи микрофон\n- Проверь уровень входного сигнала"},
+        {"kind":"image","text":"Форма звуковой волны","assetId":figure},
+        {"kind":"diagram","text":"Микрофон → Звуковая карта → Запись"},
+        {"kind":"file","text":"Памятка перед записью.txt","assetId":file}]:
+        material("append", body=body)
     updated = course("read",courseId=course_id)["course"]
     chapter = {"id":str(uuid4()), "title":"Подготовка", "lessons":updated["entries"]}
     course("save",courseId=course_id,version=updated["version"],entries=[chapter])
@@ -81,7 +105,22 @@ try:
     capture("AuthorMaterial")
     browser("click","#release-lesson button")
     browser("wait","--text","Опубликована версия")
-    assert "Что влияет на громкость?" in path_as(path,buyer,200)
+    learner=path_as(path,buyer,200)
+    for label in ("Что влияет на громкость?","<strong>Подготовка к записи</strong>","Форма звуковой волны","Микрофон → Звуковая карта → Запись","Памятка перед записью.txt"):
+        assert label in learner
+    expect(200,"lessons/"+lesson+"/progress",{"completed":True},buyer)
+    current=course("read",courseId=course_id)["course"]
+    course("save",courseId=course_id,version=current["version"],entries=chapter["lessons"])
+    course("publishProgramme",courseId=course_id,version=current["version"]+1)
+    assert expect(200,"courses/"+course_id,session=buyer)[1]["progress"]["done"]==1
+    material("append",body={"kind":"video","text":"Демонстрация записи"})
+    for mode in ("edit", "preview"):
+        browser("open",web+path+"?"+mode+"=1")
+        browser("wait","--text","Демонстрация записи")
+        for width in (390,1440):
+            browser("set","viewport",str(width),"844")
+            assert "Демонстрация записи" in browser("get","text","body")
+    assert "Демонстрация записи" not in path_as(path,buyer,200)
     print("PASS", revision, "автор создал блок, предпросмотрен черновик, прямой доступ закрыт до публикации; 390 и 1440 px")
 finally:
     try:
