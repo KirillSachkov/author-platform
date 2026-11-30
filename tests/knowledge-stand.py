@@ -118,6 +118,21 @@ try:
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=hidden_course)
     assert [c["id"] for c in cards(desktop,q="Второе наблюдение")]==[hidden]
     assert [c for c in cards(other,q="Второе наблюдение")]==[]
+    titles=["Композиция и цвет","Практика композиции","Программа за кадром"]
+    contexts=[]
+    for title in titles:
+        course=author_command("courses","create",title=title)["id"]
+        entries=[{"id":str(uuid4()),"materialId":mid} for _ in range(2)]
+        author_command("courses","save",courseId=course,version=1,entries=entries)
+        author_command("courses","publishProgramme",courseId=course,version=2)
+        contexts.append({"id":course,"title":title})
+    for context in contexts[:2]:
+        sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=context["id"])
+    for title in titles[:2]:
+        shared=[c for c in cards(desktop,q=title) if c["id"]==mid]
+        assert len(shared)==1 and sorted(shared[0]["courses"],key=lambda c:c["title"])==contexts[:2],shared
+        assert contexts[2]["id"] not in json.dumps(shared)
+    assert cards(desktop,q=titles[2])==[]
     print(json.dumps({"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:

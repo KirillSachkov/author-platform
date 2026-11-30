@@ -82,3 +82,44 @@ await test("Home links a delivered file to its private library entry and shows i
   assert.ok(html.includes('href="/courses/library#file-' + id + '"'));
   assert.match(html, /Получено в боте · video_demo/);
 });
+
+await test("one knowledge card links to both permitted course placements", async (t) => {
+  const id = crypto.randomUUID();
+  const courses = ["Акварель", "Рисунок"].map((title) => ({
+    id: crypto.randomUUID(),
+    title,
+  }));
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url?.includes("/knowledge")
+        ? {
+            cards: [
+              {
+                id,
+                title: "Свет и тень",
+                route: "/lessons/" + id,
+                saved: false,
+                course: courses[0]!.title,
+                courses,
+                open: false,
+                recent: null,
+                received: [],
+                repeat: null,
+              },
+            ],
+          }
+        : { courses: [], materials: [], purchases: [] },
+    ),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/courses/library")).text();
+  assert.equal(html.split("Свет и тень").length, 2);
+  for (const course of courses) {
+    assert.ok(
+      html.includes('href="/courses/' + course.id + "/lessons/" + id + '"'),
+    );
+    assert.ok(html.includes(course.title));
+  }
+});

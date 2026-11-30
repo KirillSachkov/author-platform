@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { planSnapshot, syntheticSnapshot } from "./course-migration.mjs";
 import { syncSnapshot } from "./migration-ledger.mjs";
+import { placements } from "../../dist/packages/contracts/programmes.js";
 import { processUpdate } from "../../dist/apps/telegram/delivery.js";
 
 async function confirmBot(operation, cookie) {
@@ -58,6 +59,7 @@ export async function rehearse({
   login,
   operation,
   preparePurchase,
+  editCourse,
   courseId,
   materialId,
   offer,
@@ -78,22 +80,38 @@ export async function rehearse({
     },
   ];
   process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets });
-  const publications = (
-    await db.query(
-      `SELECT m.id,m.open FROM catalogue_programmes p
-    CROSS JOIN jsonb_array_elements(p.published) AS entry JOIN materials_publications m
-    ON m.id=(entry->>'materialId')::uuid WHERE p.id=$1`,
-      [courseId],
-    )
-  ).rows;
-  const target = {
-    course: courseId,
-    group,
-    publications,
-    materials: { light: materialId },
-    accounts: { reader: accountId },
-  };
   const source = syntheticSnapshot();
+  const { course, materials } = await editCourse("read", { courseId });
+  const [mapped, extra] = course.entries;
+  async function publish(entries, version) {
+    const saved = await editCourse("save", { courseId, entries, version });
+    return editCourse("publishProgramme", { courseId, version: saved.version });
+  }
+  function targetForProgramme(programme) {
+    const ids = new Set(
+      placements(programme.published).map((p) => p.materialId),
+    );
+    const publications = materials.filter(
+      (m) => ids.has(m.id) && m.released !== null,
+    );
+    return {
+      course: courseId,
+      group,
+      publications,
+      materials: { light: materialId },
+      accounts: { reader: accountId },
+    };
+  }
+  const module = { id: randomUUID(), title: "Наблюдения", lessons: [extra] };
+  const mixed = await publish([mapped, module], course.version);
+  const expanded = planSnapshot(source, targetForProgramme(mixed), Date.now());
+  assert.ok(expanded.review.includes("scope:original"));
+  assert.ok(!expanded.rights.some((r) => r.kind === "course"));
+  const corrected = await publish(
+    [{ ...module, lessons: [mapped] }],
+    mixed.version,
+  );
+  const target = targetForProgramme(corrected);
   const plan = () => planSnapshot(source, target, Date.now());
   const sync = () => syncSnapshot(db, source.revision, source, plan());
   const rollback = () => syncSnapshot(db, source.revision, source, null);
@@ -204,6 +222,7 @@ export async function rehearse({
       rollback: undo,
       restored: final,
       finiteExpiry: end,
+      expandedProgrammeDenied: true,
       confirmedOnControlledBot: true,
       independentPurchaseRetained: true,
       learnerChangeRetained: true,

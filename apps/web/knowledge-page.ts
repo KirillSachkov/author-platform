@@ -15,7 +15,12 @@ function card(item: KnowledgeCard) {
       `${g.source === "Личная выдача" ? g.source : "Получено в боте · " + h(g.source)}${g.expires ? " · " + (g.active ? "до " : "срок истёк ") + h(new Date(g.expires).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" })) : " · бессрочно"}`,
   );
   if (item.saved) sources.push("Сохранено");
-  if (item.course) sources.push("Курс «" + h(item.course) + "»");
+  for (const course of item.courses)
+    sources.push(
+      `<a href="/courses/${course.id}/lessons/${item.id}">Курс «${h(course.title)}»</a>`,
+    );
+  if (!item.courses.length && item.course)
+    sources.push("Курс «" + h(item.course) + "»");
   if (item.open) sources.push("Открытый материал");
   return `<article class="knowledge-card"><h3>${item.route ? `<a href="${h(item.route)}">${h(item.title)}</a>` : h(item.title)}</h3><p>${sources.join("<br>")}</p>${item.repeat ? `<a href="${h(item.repeat)}">Получить снова в боте</a>` : ""}${item.route || item.saved ? bookmarkButton(item.id, item.saved) : ""}</article>`;
 }

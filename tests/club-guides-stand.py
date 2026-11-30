@@ -80,6 +80,12 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
                     assert "Черновик сохранён" not in browser("get", "text", "[data-editor-status]")
                 finally:
                     browser("network", "unroute", "**/api/v1/" + endpoint)
+                browser("network", "route", "**/api/v1/" + endpoint, "--body", '{"version": 4}')
+                try:
+                    click_visible(save)
+                    browser("wait", "--text", "Некорректный ответ редактора.")
+                finally:
+                    browser("network", "unroute", "**/api/v1/" + endpoint)
                 browser("eval", """(() => {
                     const fetchGuide = window.fetch;
                     window.fetch = (...args) => new Promise(resolve => {

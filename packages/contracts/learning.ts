@@ -88,6 +88,7 @@ export const knowledgeView = z.object({
       route: lessonRoute.nullable(),
       saved: z.boolean(),
       course: z.string().nullable(),
+      courses: z.array(courseSummary).default([]),
       open: z.boolean(),
       recent: z.string().nullable(),
       received: z.array(

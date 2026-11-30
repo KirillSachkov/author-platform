@@ -71,11 +71,21 @@ def click(name):
     browser("find", "role", "button", "click", "--name", name)
 
 def capture(name):
+    dock_colors = {}
     for theme in ("light", "dark"):
         browser("set", "media", theme)
         for width, height in ((390, 844), (1280, 900), (1440, 900)):
             browser("set", "viewport", str(width), str(height))
+            if name in ("payment", "order"):
+                dock_colors[theme,width] = evaluate("""(() => {
+                    const dock = document.querySelector('.course-dock');
+                    return [getComputedStyle(dock).backgroundColor, getComputedStyle(dock.querySelector('a')).color];
+                })()""")
             browser("screenshot", str((evidence / f"{name}-{theme}-{width}.png").resolve()))
+    for width in (390,1280,1440):
+        if dock_colors:
+            light, dark = dock_colors["light",width], dock_colors["dark",width]
+            assert light[0] != dark[0] and light[1] != dark[1],(name,width,light,dark)
     browser("set", "media", "light")
 
 def buyer_message(subject):

@@ -51,8 +51,8 @@ def setting(name, enabled):
     expect(200,path+"/preferences/"+name,{"enabled":enabled},student)
 def edit(action, version, **fields):
     return live(action,id=event,version=version,**fields)[0]
-def number(kind):
-    return int(sql("SELECT count(*) FROM funnels.delivery WHERE event_id=:'e' AND event_notice=:'k' AND recipient_account=:'a' AND state='delivered'",e=event,k=kind,a=student_id))
+def number(kind, event_id=event):
+    return int(sql("SELECT count(*) FROM funnels.delivery WHERE event_id=:'e' AND event_notice=:'k' AND recipient_account=:'a' AND state='delivered'",e=event_id,k=kind,a=student_id))
 try:
     course = cmd("create", title="Мастерская интервью")["id"]
     cmd("publishProgramme",courseId=course,version=1)
@@ -100,23 +100,49 @@ try:
             assert controlled("dispatch",reserved["id"])=="stale"
             assert next_for_student("tick") is None
             edit("reschedule",4,title=title,at=moment(45),link=meeting)
+            reserved=next_for_student("reserve")
+            expect(200,path+"/"+event+"/reminder",{"enabled":False},student)
+            assert controlled("dispatch",reserved["id"])=="suppressed"
+            edit("reschedule",5,title=title,at=moment(1440),link=meeting)
+            expect(200,path+"/"+event+"/reminder",pref,student)
+            assert next_for_student("tick") is None
+            edit("reschedule",6,title=title,at=moment(45),link=meeting)
             assert next_for_student("tick")["chat"]==chat and number("reminder")==1
             assert next_for_student("tick") is None
             expect(200,"courses/news-preference",{"enabled":False},student)
             setting("announcements",True)
-            mcp({"action":"start","id":event,"version":5,"notify":True})
+            mcp({"action":"start","id":event,"version":7,"notify":True})
             assert next_for_student("tick")["chat"]==chat and number("start")==1
-            expect(409,"courses",{"action":"live","command":{"action":"start","id":event,"version":5,"notify":True}},author)
+            expect(409,"courses",{"action":"live","command":{"action":"start","id":event,"version":7,"notify":True}},author)
             assert next_for_student("tick") is None
             mid=expect(200,"materials",{"action":"create","title":"Запись разбора"},author)[1]["id"]
             cmd("publishLessons",lessons=[{"materialId":mid,"version":1}])
             expect(403,"lessons/"+mid,session=student)
-            mcp({"action":"record","id":event,"version":6,"materials":[mid]})
+            mcp({"action":"record","id":event,"version":8,"materials":[mid]})
         finally:
             expect(200,"delegation/revoke",{},author)
     assert "Смотреть запись" in page("/"+path+"/"+event,student)
     expect(200,"lessons/"+mid,session=student)
     assert any(c["id"]==mid for c in expect(200,"courses/knowledge",session=student)[1]["cards"])
+    for category in (False, True):
+        selected=str(uuid4())
+        live("schedule",id=selected,audience={"courseId":course},title="Слушательская встреча",at=moment(45),link=meeting)
+        selection=path+"/"+selected+"/reminder"
+        expect(200,selection,pref,student)
+        reserved=next_for_student("reserve")
+        def toggle(enabled):
+            if category:
+                setting("reminders",enabled)
+            else:
+                expect(200,selection,{"enabled":enabled},student)
+        toggle(False)
+        assert controlled("dispatch",reserved["id"])=="suppressed"
+        assert next_for_student("tick") is None
+        toggle(True)
+        assert next_for_student("tick")["chat"]==chat and number("reminder",selected)==1
+        toggle(False)
+        toggle(True)
+        assert next_for_student("tick") is None and number("reminder",selected)==1
     # The club notification is reserved with an active right, revoked before sending.
     live("announce",id=club_event,version=1,notify=True)
     reserved=next_for_student("reserve");assert reserved["chat"]==chat

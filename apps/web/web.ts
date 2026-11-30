@@ -70,6 +70,7 @@ const scripts = new Map(
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
+    "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
     "/club-guides.js": "./club-guides-client.js",
     "/club.js": "./club-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",

@@ -20,11 +20,17 @@ export async function knowledge(
   const savedById = new Map(
     savedRows.map((row) => [row.material_id, row.saved_at]),
   );
-  const courseByMaterial = new Map<string, { id: string; title: string }>();
+  const coursesByMaterial = new Map<string, KnowledgeCard["courses"]>();
   for (const course of programmes) {
     if (!access.allowsCourse(course.id)) continue;
-    for (const item of placements(course.published ?? []))
-      courseByMaterial.set(item.materialId, course);
+    const ids = new Set(
+      placements(course.published ?? []).map((item) => item.materialId),
+    );
+    for (const id of ids) {
+      const courses = coursesByMaterial.get(id) ?? [];
+      courses.push({ id: course.id, title: course.title });
+      coursesByMaterial.set(id, courses);
+    }
   }
   const renewals = await renewableSources(
     access.received.filter((g) => g.renewable).map((g) => g.source),
@@ -34,11 +40,12 @@ export async function knowledge(
   const cards: KnowledgeCard[] = [];
   for (const publication of publications) {
     const { id, title, open } = publication;
-    const course = courseByMaterial.get(id);
+    const courses = coursesByMaterial.get(id) ?? [];
+    const course = courses[0];
     const allowed = access.allows(
       "published",
       open,
-      course ? [course.id] : [],
+      courses.map((c) => c.id),
       id,
     );
     const grants = access.received.filter((row) => row.material_id === id);
@@ -51,8 +58,8 @@ export async function knowledge(
       continue;
     if (
       search &&
-      ![title, course?.title].some((text) =>
-        text?.toLocaleLowerCase("ru").includes(search),
+      ![title, ...courses.map((c) => c.title)].some((text) =>
+        text.toLocaleLowerCase("ru").includes(search),
       )
     )
       continue;
@@ -78,6 +85,7 @@ export async function knowledge(
       open,
       received,
       saved: Boolean(savedAt),
+      courses,
       course: course?.title ?? null,
       route: allowed
         ? course

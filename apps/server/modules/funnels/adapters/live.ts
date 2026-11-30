@@ -4,12 +4,13 @@ import type {
   LiveItem,
 } from "../../../../../packages/contracts/live.js";
 import { liveFeed } from "../../../../../packages/contracts/live.js";
-import { programmeRights, grantSessionMaterials } from "../../access/index.js";
+import { grantSessionMaterials } from "../../access/index.js";
 import {
   linkedRecipients,
   confirmedTelegramAccount,
 } from "../../identity/index.js";
-import { eligible, newsBody } from "./announcements.js";
+import { audiences, eligible, visibleAudience } from "./audience.js";
+import { newsBody } from "./announcements.js";
 
 const db = new Pool({ allowExitOnIdle: true });
 type Actor = { accountId: string; role: "buyer" | "author" };
@@ -42,17 +43,15 @@ export async function sessions(
   id: string | null = null,
   client: Pick<PoolClient, "query"> = db,
 ) {
-  const { grants, club } = await programmeRights(actor.accountId);
   const rows = await client.query<Omit<LiveItem, "at"> & { at: Date }>(
     `SELECT e.id,e.course_id AS "courseId",e.title,e.scheduled_at AS at,e.link,e.version,e.announced,e.started,e.materials,
-    EXISTS(SELECT FROM funnels.live_reminder WHERE event_id=e.id AND account_id=$1) AS remind
-    FROM funnels.live_session e WHERE ($2 OR course_id=ANY($3::uuid[]) OR (course_id IS NULL AND $4))
-      AND ($5::uuid IS NULL OR e.id=$5) ORDER BY scheduled_at,id`,
+    EXISTS(SELECT FROM funnels.live_reminder WHERE event_id=e.id AND account_id=$3) AS remind
+    FROM funnels.live_session e WHERE ${visibleAudience}
+      AND ($4::uuid IS NULL OR e.id=$4) ORDER BY scheduled_at,id`,
     [
-      actor.accountId,
       actor.role === "author",
-      [...grants],
-      Boolean(club?.expires),
+      await audiences(actor.accountId),
+      actor.accountId,
       id,
     ],
   );
@@ -136,7 +135,7 @@ async function enqueue(
     `INSERT INTO funnels.delivery(id,bot,contact_id,event_id,event_notice,recipient_account,kind,body,due_at)
     SELECT gen_random_uuid(),$1,$2,$3,$4,$5,'broadcast',$6,clock_timestamp() FROM funnels.contact WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL
     AND NOT EXISTS (SELECT FROM funnels.live_preference WHERE account_id=$5 AND category=CASE WHEN $4='reminder' THEN 'reminders' ELSE 'announcements' END AND NOT enabled)
-    ON CONFLICT(event_id,event_notice,recipient_account) DO NOTHING`,
+    ON CONFLICT DO NOTHING`,
     [bot, chat, event, notice, account, body],
   );
 }
@@ -231,11 +230,12 @@ export async function dueReminders(c: PoolClient, bot: string) {
   const due = await c.query<{
     id: string;
     account_id: string;
+    course_id: string | null;
     title: string;
     scheduled_at: Date;
-  }>(`SELECT e.id,r.account_id,e.title,e.scheduled_at FROM funnels.live_session e JOIN funnels.live_reminder r ON e.id=r.event_id
+  }>(`SELECT e.id,e.course_id,r.account_id,e.title,e.scheduled_at FROM funnels.live_session e JOIN funnels.live_reminder r ON e.id=r.event_id
     WHERE NOT e.started AND e.scheduled_at>now() AND e.scheduled_at<=now()+interval '1 hour' AND NOT EXISTS (SELECT FROM funnels.live_preference p WHERE p.account_id=r.account_id AND p.category='reminders' AND NOT p.enabled) AND NOT EXISTS
-    (SELECT FROM funnels.delivery d WHERE event_id=e.id AND event_notice='reminder' AND recipient_account=r.account_id)`);
+    (SELECT FROM funnels.delivery d WHERE event_id=e.id AND event_notice='reminder' AND recipient_account=r.account_id AND state<>'suppressed')`);
   if (!due.rowCount) return;
   const recipients = new Map(
     (await linkedRecipients((s, p) => c.query(s, p), bot)).map((r) => [
@@ -245,7 +245,7 @@ export async function dueReminders(c: PoolClient, bot: string) {
   );
   for (const row of due.rows) {
     const chat = recipients.get(row.account_id);
-    if (chat)
+    if (chat && (await eligible(row.account_id, row.course_id)))
       await enqueue(
         c,
         bot,

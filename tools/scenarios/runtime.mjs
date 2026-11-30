@@ -186,7 +186,7 @@ async function seed() {
     version: 2,
     title: "Вечерний свет",
     text: "Сравни направление света.",
-    publish: situation === "profiles",
+    publish: situation === "profiles" || situation === "migration",
   });
   await course("publishProgramme", { courseId: id, version: 3 });
   const parts = [{ kind: "course", id, title, days: null }];
@@ -202,6 +202,7 @@ async function seed() {
       login,
       operation,
       preparePurchase,
+      editCourse: course,
       courseId: id,
       materialId,
       offer,

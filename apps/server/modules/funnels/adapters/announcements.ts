@@ -4,7 +4,7 @@ import { publishedLessonSummaries } from "../../materials/index.js";
 import { lessonAccess, publicationContacts } from "../../access/index.js";
 import { Pool, type PoolClient } from "pg";
 import type { AnnouncementCommand } from "../../../../../packages/contracts/announcements.js";
-import { programmeRights } from "../../access/index.js";
+import { audiences, eligible, visibleAudience } from "./audience.js";
 import {
   confirmedTelegramAccount,
   linkedRecipients,
@@ -25,11 +25,6 @@ export async function newsPreference(account: string, enabled?: boolean) {
       )
     ).rows[0]?.enabled ?? true
   );
-}
-
-export async function eligible(account: string, course: string | null) {
-  const rights = await programmeRights(account);
-  return course ? rights.grants.has(course) : Boolean(rights.club?.expires);
 }
 
 export function newsBody(title: string, text: string, path?: string) {
@@ -164,7 +159,6 @@ export async function newsFeed(
   query: string,
 ) {
   if (!account) return [];
-  const { grants, club } = await programmeRights(account.accountId);
   const { rows } = await db.query<{
     id: string;
     title: string;
@@ -173,10 +167,10 @@ export async function newsFeed(
     created_at: Date;
   }>(
     `SELECT id, command->>'title' AS title, command->>'text' AS text, command->>'link' AS link, created_at
-      FROM funnels.announcement WHERE published AND ($1 OR course_id=ANY($2::uuid[]) OR (course_id IS NULL AND $3))
-      AND ($4::uuid IS NULL OR id=$4) AND strpos(lower(concat_ws(' ',command->>'title',command->>'text')),lower($5))>0
+      FROM funnels.announcement WHERE published AND ${visibleAudience}
+      AND ($3::uuid IS NULL OR id=$3) AND strpos(lower(concat_ws(' ',command->>'title',command->>'text')),lower($4))>0
       ORDER BY created_at DESC,id`,
-    [account.role === "author", [...grants], Boolean(club?.expires), id, query],
+    [account.role === "author", await audiences(account.accountId), id, query],
   );
   return rows.map(({ created_at, ...row }) => ({
     ...row,

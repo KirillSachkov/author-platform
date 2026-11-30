@@ -1,6 +1,7 @@
-import type {
-  Guide,
-  TargetCard,
+import {
+  guide,
+  type Guide,
+  type TargetCard,
 } from "../../packages/contracts/club-guides.js";
 type Section = Guide["draft"]["sections"][number];
 const status = document.querySelector<HTMLElement>("[data-editor-status]")!;
@@ -16,7 +17,9 @@ async function send(body: unknown) {
         ? "Версия изменилась. Открой редактор заново."
         : "Не удалось сохранить изменение.",
     );
-  return (await r.json()) as Guide;
+  const result = guide.safeParse(await r.json());
+  if (!result.success) throw new Error("Некорректный ответ редактора.");
+  return result.data;
 }
 function submit(
   form: HTMLFormElement,
