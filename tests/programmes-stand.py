@@ -123,6 +123,10 @@ def check():
     visibility(4,True)
     for cid in (a,b):
         assert "Вторая редакция" in page(route.replace(a,cid))
+    sql("UPDATE materials_drafts SET title='Новый заголовок черновика' WHERE id=:'mid'",mid=common)
+    guest_outline=expect(200,"courses/"+a)[1]
+    assert [item["title"] for item in guest_outline["materials"]]==["Общий урок"]
+    assert "Новый заголовок черновика" not in page("/courses/"+a)
     assert page(file)=="abc"
     page(route+"?edit=1",code=401)
     expect(409,"materials",{"action":"edit","materialId":common,"blockId":block["id"],"version":1,"body":{"kind":"text","style":"heading","text":"Конфликт"}},author)

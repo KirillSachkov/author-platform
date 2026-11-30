@@ -35,7 +35,10 @@ export async function lessonAccess(
       if (!item.archived) clubCourses.add(item.id);
     } else materials.add(item.id);
   }
+  const allowsCourse = (course: string) =>
+    subject?.role === "author" || grants.has(course);
   return {
+    allowsCourse,
     clubCourses,
     materials,
     grants,

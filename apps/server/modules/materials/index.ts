@@ -264,6 +264,7 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
+export { publishedLessonSummaries } from "./adapters/database.js";
 export function materialFacts(ids?: string[]) {
   return facts(ids);
 }

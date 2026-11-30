@@ -105,6 +105,17 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
   }
 }
 
+export async function publishedLessonSummaries(ids: string[]) {
+  const result = await database.query(
+    "SELECT id,title,open FROM materials_publications WHERE id=ANY($1::uuid[]) ORDER BY title,id",
+    [ids],
+  );
+  return lessonInfo
+    .pick({ id: true, title: true, open: true })
+    .array()
+    .parse(result.rows);
+}
+
 export async function materialFacts(ids?: string[]) {
   const result = await database.query(
     "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",

@@ -19,6 +19,7 @@ import {
   issuePlayback,
   authorizePlayback,
   materialFacts,
+  publishedLessonSummaries,
   createCourseLesson,
   publishedMaterial,
   publishLessons,
@@ -133,7 +134,7 @@ export async function handleCourses(req: Request) {
     const access = await lessonAccess(account);
     return Response.json({
       author,
-      courses: author ? list : list.filter((c) => access.grants.has(c.id)),
+      courses: list.filter((c) => access.allowsCourse(c.id)),
     });
   }
   const [id, lessons, mid, assets, key] = parts;
@@ -143,13 +144,10 @@ export async function handleCourses(req: Request) {
   const refs = placements(row.published);
   if (parts.length === 1) {
     const access = await lessonAccess(account);
-    const full = author || access.grants.has(id);
-    const facts = (await materialFacts(refs.map((p) => p.materialId)))
-      .filter(
-        (m) =>
-          m.released !== null && access.allows("published", m.open, [id], m.id),
-      )
-      .map(({ id, title, open }) => ({ id, title, open }));
+    const full = access.allowsCourse(id);
+    const facts = (
+      await publishedLessonSummaries(refs.map((p) => p.materialId))
+    ).filter((m) => access.allows("published", m.open, [id], m.id));
     const released = new Set(facts.map((m) => m.id));
     if (!full && !released.size)
       return error(account ? 403 : 401, "course_required");
