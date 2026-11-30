@@ -622,12 +622,11 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             del state["pendingRestore"]
             save(lease, state)
             save(record_path, state)
-        if not light:
-            compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
-            port = compose(state, "port", endpoint_service(state), "8080", capture=True)
-            state["accountUrl"] = ((telegram or {}).get("origin") or ("https://" if releasing else "http://") + port) + "/account"
-            save(lease, state)
-            save(record_path, state)
+        compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", endpoint_service(state), lock=lock)
+        port = compose(state, "port", endpoint_service(state), "8080", capture=True)
+        state["accountUrl"] = ((telegram or {}).get("origin") or ("https://" if releasing else "http://") + port) + "/account"
+        save(lease, state)
+        save(record_path, state)
         compose(state, "up", "-d", "--no-build", "--wait", "--wait-timeout", "120", *(["web"] if light else []), lock=lock)
         status = describe(state)
         if status["health"] != "ready" or status["revision"] != revision:
