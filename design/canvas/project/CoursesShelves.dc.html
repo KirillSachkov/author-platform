@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Курсы · полки с каруселями</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--bd:oklch(0.86 0.015 118)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;background:oklch(0.965 0.008 112);color:oklch(0.205 0.014 129)}
+*{box-sizing:border-box}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+p,h1,h2,h3{margin:0}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px}
+.mut{color:var(--mfg)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 16px 8px}
+.h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.03em}
+.h2{font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.02em}
+.ava{width:44px;height:44px;border-radius:50%;background:var(--pri);color:var(--card);font-weight:700;display:grid;place-items:center}
+.shead{display:flex;align-items:center;justify-content:space-between;padding:22px 16px 10px}
+.link{color:var(--acct);font-size:14px;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+.shelf{display:flex;gap:12px;overflow-x:auto;padding:0 16px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.scard{flex:none;width:300px;scroll-snap-align:start;display:flex;flex-direction:column;gap:6px}
+.scard.m{width:220px}
+.cover{display:block;width:100%;aspect-ratio:16 / 9;overflow:hidden;border-radius:18px;position:relative}
+.cover svg{display:block;width:100%;height:100%}
+.badge{position:absolute;left:10px;top:10px;min-height:24px;padding:0 9px;border-radius:999px;background:var(--card);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
+.badge.dark{background:var(--pri);color:var(--card)}
+.stitle{font-size:17px;font-weight:700;letter-spacing:-0.02em;line-height:1.25;margin-top:4px}
+.scard.m .stitle{font-size:15.5px}
+.ssub{font-size:13.5px;color:var(--mfg);line-height:1.4}
+.bar{display:block;height:4px;border-radius:4px;background:var(--mut);overflow:hidden}
+.bar > span{display:block;height:100%;background:var(--acc)}
+.prog{display:flex;align-items:center;gap:10px;margin-top:2px}
+.prog .bar{flex:1}
+.resume{color:var(--acct)}
+.nav{height:78px;padding:6px 8px 16px;display:flex;gap:2px;background:var(--card);border-top:1px solid var(--bd);margin-top:auto}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--mfg);text-align:center}
+.tpill{width:56px;height:28px;border-radius:14px;display:grid;place-items:center}
+.tab.on{color:var(--fg)}.tab.on .tpill{background:var(--sec);color:var(--acct)}
+</style>
+</helmet>
+<div style="width: 390px; height: 1120px; display: flex; flex-direction: column; background: oklch(0.965 0.008 112)">
+  <div class="top"><h1 class="h1">Курсы</h1><button class="ava" aria-label="Профиль">А</button></div>
+
+  <div class="shead"><h2 class="h2">Продолжить</h2></div>
+  <div class="shelf">
+    <a class="scard" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.25 0.012 128)"></rect><path d="M70 90v0M88 78v24M106 62v56M124 80v20M196 64v52M214 78v24M232 56v68M250 86v8" stroke="oklch(0.94 0.008 112)" stroke-width="6" stroke-linecap="round"></path><path d="M142 50v80M160 68v44M178 40v100" stroke="oklch(0.66 0.19 39)" stroke-width="6" stroke-linecap="round"></path></svg><span class="badge">По клубу</span></span>
+      <span class="stitle">Работа со звуком</span>
+      <span class="ssub">Урок 2 · Чистый голос без студии</span>
+      <span class="prog"><span class="bar"><span style="width: 37%"></span></span><span class="mono resume">04:12 / 11:30</span></span>
+    </a>
+    <a class="scard" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.9 0.045 30)"></rect><rect x="118" y="34" width="44" height="76" rx="22" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M106 90a34 34 0 0 0 68 0M140 124v22M120 146h40" fill="none" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><path d="M194 66h16M194 82h32M194 98h22" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><circle cx="244" cy="58" r="8" fill="oklch(0.6 0.18 39)"></circle><path d="M44 118q14-30 28 0t28 0" fill="none" stroke="oklch(0.6 0.18 39)" stroke-width="3" stroke-linecap="round"></path></svg><span class="badge dark">Твой</span></span>
+      <span class="stitle">Первый выпуск</span>
+      <span class="ssub">Урок 8 · Публикация</span>
+      <span class="prog"><span class="bar"><span style="width: 70%"></span></span><span class="mono">7 из 10</span></span>
+    </a>
+  </div>
+
+  <div class="shead"><h2 class="h2">Открыты, ещё не начаты</h2></div>
+  <div class="shelf">
+    <a class="scard" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.91 0.035 255)"></rect><rect x="60" y="34" width="86" height="108" rx="6" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M103 34v108M60 88h86" stroke="#1d1f1a" stroke-width="2.5"></path><path d="M152 72l38 10M152 96h38M152 120l38-10" stroke="oklch(0.6 0.18 39)" stroke-width="2.5" stroke-dasharray="4 6" stroke-linecap="round"></path><rect x="196" y="72" width="64" height="44" rx="8" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><circle cx="228" cy="94" r="12" fill="none" stroke="#1d1f1a" stroke-width="2.5"></circle><circle cx="228" cy="94" r="4" fill="oklch(0.6 0.18 39)"></circle></svg><span class="badge">По клубу</span></span>
+      <span class="stitle">Свет и кадр</span>
+      <span class="ssub">Видео дома при обычном свете</span>
+      <span class="mono mut">6 уроков · 50 мин</span>
+    </a>
+    <a class="scard" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.92 0.04 160)"></rect><rect x="128" y="26" width="64" height="128" rx="12" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><circle cx="160" cy="96" r="14" fill="oklch(0.6 0.18 39)"></circle><path d="M148 40h24" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><path d="M80 82q8-12 16 0t16 0M208 82q8-12 16 0t16 0" fill="none" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path></svg><span class="badge">Бесплатно</span></span>
+      <span class="stitle">Старт за вечер</span>
+      <span class="ssub">Первая запись на телефон</span>
+      <span class="mono mut">4 урока · 20 мин</span>
+    </a>
+  </div>
+
+  <div class="shead"><h2 class="h2">Все курсы</h2><a class="link" href="#">Все 4</a></div>
+  <div class="shelf">
+    <a class="scard m" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.9 0.045 30)"></rect><rect x="118" y="34" width="44" height="76" rx="22" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M106 90a34 34 0 0 0 68 0M140 124v22M120 146h40" fill="none" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><circle cx="244" cy="58" r="8" fill="oklch(0.6 0.18 39)"></circle></svg></span>
+      <span class="stitle">Первый выпуск</span>
+      <span class="mono mut">10 уроков · твой</span>
+    </a>
+    <a class="scard m" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.25 0.012 128)"></rect><path d="M88 78v24M106 62v56M124 80v20M196 64v52M214 78v24M232 56v68" stroke="oklch(0.94 0.008 112)" stroke-width="6" stroke-linecap="round"></path><path d="M142 50v80M160 68v44M178 40v100" stroke="oklch(0.66 0.19 39)" stroke-width="6" stroke-linecap="round"></path></svg></span>
+      <span class="stitle">Работа со звуком</span>
+      <span class="mono mut">8 уроков · по клубу</span>
+    </a>
+    <a class="scard m" href="#">
+      <span class="cover"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.91 0.035 255)"></rect><rect x="60" y="34" width="86" height="108" rx="6" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M103 34v108M60 88h86" stroke="#1d1f1a" stroke-width="2.5"></path><rect x="196" y="72" width="64" height="44" rx="8" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><circle cx="228" cy="94" r="4" fill="oklch(0.6 0.18 39)"></circle></svg></span>
+      <span class="stitle">Свет и кадр</span>
+      <span class="mono mut">6 уроков · по клубу</span>
+    </a>
+  </div>
+
+  <nav class="nav" aria-label="Основная навигация">
+    <a class="tab" href="#"><span class="tpill"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></span>Главная</a>
+    <a class="tab on" href="#" aria-current="page"><span class="tpill"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Курсы</a>
+    <a class="tab" href="#"><span class="tpill"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span>Материалы</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Ученики</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--accd:oklch(0.76 0.15 45);--bd:oklch(0.86 0.015 118);--ink:oklch(0.25 0.012 128);--inkfg:oklch(0.94 0.008 112);--inkmut:oklch(0.78 0.01 115);--side:oklch(0.27 0.014 128);--gold:oklch(0.8 0.12 82);--goldbg:oklch(0.94 0.05 88);--goldink:oklch(0.46 0.09 75);--ok:oklch(0.42 0.11 150);--okbg:oklch(0.94 0.04 150);--err:oklch(0.5 0.2 27);--errbg:oklch(0.95 0.03 27)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;color:var(--fg);background:oklch(0.915 0.01 115)}
+*{box-sizing:border-box}
+p,h1,h2,h3{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:default}
+input,textarea,select{font:inherit;color:inherit}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.if{fill:currentColor;stroke:none;flex:none}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11.5px}
+.mut{color:var(--mfg)}
+/* board */
+.board{padding:40px;display:flex;flex-direction:column;gap:22px}
+.bhead{max-width:1400px}
+.bk{color:var(--mfg)}
+.bt{font-size:34px;font-weight:700;letter-spacing:-0.03em;margin-top:4px}
+.bd{font-size:15px;line-height:1.55;color:var(--mfg);margin-top:8px;max-width:1100px}
+.notes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.note{font-size:13px;background:var(--card);border:1px solid var(--bd);border-radius:999px;padding:5px 12px}
+.frames{display:flex;gap:40px;align-items:flex-start}
+.fl{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--mfg);margin-bottom:10px}
+.dev{background:oklch(0.22 0.01 128);border-radius:46px;padding:10px;flex:none}
+.dev.t{border-radius:30px;padding:12px}
+.dev.d{border-radius:14px;padding:8px}
+.scr{position:relative;background:var(--bg);overflow:hidden;display:flex}
+.dev.p .scr{width:390px;border-radius:36px}
+.dev.t .scr{width:768px;border-radius:20px}
+.dev.d .scr{width:1280px;border-radius:8px}
+.isl{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:34px;border-radius:20px;background:#0c0c0b;z-index:5}
+.vp{container:pg / inline-size;flex:1;min-width:0;position:relative}
+.dev.p .vp{padding-top:54px}
+.dev.t .vp{padding-top:24px}
+/* chrome */
+.nav{position:sticky;bottom:0;height:78px;padding:6px 8px 16px;display:flex;background:var(--card);border-top:1px solid var(--bd);z-index:4}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--mfg)}
+.tp{width:56px;height:28px;border-radius:14px;display:grid;place-items:center}
+.tab.on{color:var(--fg)}.tab.on .tp{background:var(--sec);color:var(--acct)}
+.rail{width:88px;flex:none;margin:24px 0 12px 12px;border-radius:24px;background:var(--card);border:1px solid var(--bd);color:var(--mfg);display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px 8px}
+.ri{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;font-size:11.5px;font-weight:600;padding:8px 2px;border-radius:17px;text-align:center}
+.ri.on{background:var(--ink);color:#fff}.ri.on svg{color:var(--accd)}
+.sideb{width:248px;flex:none;margin:20px 0 20px 20px;border-radius:26px;background:var(--card);border:1px solid var(--bd);color:var(--mfg);display:flex;flex-direction:column;gap:2px;padding:16px 12px 10px}
+.sideb .logo{color:var(--fg);padding:6px 12px 16px}.sideb .logo span{color:var(--acct)}
+.sideb .si{border-radius:14px;padding:0 14px;min-height:46px}
+.sideb .si.on{background:var(--ink);color:#fff}.sideb .si.on svg{color:var(--accd)}
+.sideb .sprof{color:var(--fg);position:sticky;bottom:10px}.sideb .ssub{color:var(--mfg)}
+.dev.d .cbar{border-bottom:0;padding:14px 24px 0 36px}
+.dev.d .abar{margin:20px 20px 0 36px;border-radius:16px !important}
+.logo{font-weight:800;font-size:19px;color:#fff;padding:0 10px 18px;letter-spacing:-0.02em}
+.logo span{color:var(--accd)}
+.si{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:600}
+.si.on{background:oklch(0.34 0.015 128);color:#fff}
+.sgrow{flex:1}
+.sprof{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-size:14px;font-weight:600;color:oklch(0.92 0.008 112)}
+.sava{width:34px;height:34px;border-radius:50%;background:var(--pri);display:grid;place-items:center;font-weight:700;color:var(--card);flex:none}
+.ssub{display:block;font-size:12px;color:oklch(0.75 0.01 115);font-weight:500}
+.cbar{display:flex;align-items:center;gap:4px;min-height:52px;padding:4px 8px;border-bottom:1px solid var(--bd);background:var(--bg);position:sticky;top:0;z-index:3}
+.cbar .tt{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
+/* page primitives */
+.pg{padding:14px 16px 32px}
+@container pg (min-width: 600px){.pg{padding:24px 32px 48px}}
+@container pg (min-width: 1000px){.pg{padding:32px 48px 64px;max-width:1180px;margin:0 auto}}
+.pg.narrow{max-width:760px;margin:0 auto}
+.h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.03em}
+@container pg (min-width: 1000px){.h1{font-size:36px}}
+.h2{font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.02em}
+.lead{font-size:16px;line-height:1.55;color:var(--mfg)}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:28px 0 10px}
+.link{color:var(--acct);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:14px;font-weight:700;font-size:15.5px;width:100%;text-align:center}
+.btn.acc{background:var(--accb);color:#fff}
+.btn.pri{background:var(--pri);color:var(--card)}
+.btn.sec{background:var(--sec)}
+.btn.line{background:var(--card);border:1px solid var(--bd)}
+.btn.gold{background:var(--gold);color:oklch(0.25 0.04 75)}
+.btn.sm{min-height:38px;width:auto;padding:0 14px;font-size:14px;border-radius:11px}
+.btn.auto{width:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:16px}
+.ink{background:var(--ink);color:var(--inkfg)}
+.ink .mut,.ink .lead{color:var(--inkmut)}
+.rows{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:0 14px}
+.row{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 0;border-top:1px solid var(--bd)}
+.rows > .row:first-child{border-top:0}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rtt{font-size:15px;font-weight:600;line-height:1.3}
+.rts{font-size:13px;color:var(--mfg);line-height:1.4}
+.pl{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--sec);color:var(--fg)}
+.pl.ink{background:var(--ink);color:var(--accd)}
+.pl.gold{background:var(--goldbg);color:var(--goldink)}
+.pl.tg{background:var(--sec);color:var(--fg)}
+.pl.ok{background:var(--okbg);color:var(--ok)}
+.badge{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:0 10px;border-radius:999px;background:var(--sec);font-size:12.5px;font-weight:600;white-space:nowrap}
+.badge.gold{background:var(--goldbg);color:var(--goldink)}
+.badge.ok{background:var(--okbg);color:var(--ok)}
+.badge.draft{background:oklch(0.95 0.04 75);color:oklch(0.45 0.1 70)}
+.badge.err{background:var(--errbg);color:var(--err)}
+.badge.line{background:transparent;border:1px dashed var(--bd);color:var(--mfg)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:38px;padding:0 14px;border-radius:999px;background:var(--sec);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.chip.on{background:var(--pri);color:var(--card)}
+.cover{display:block;border-radius:20px;overflow:hidden;aspect-ratio:16 / 7}
+.cover svg{display:block;width:100%;height:100%}
+.facts{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:14px;color:var(--mfg)}
+.facts span{display:inline-flex;align-items:center;gap:6px}
+.facts svg{color:var(--fg)}
+.two{display:grid;grid-template-columns:minmax(0, 1fr);gap:16px}
+@container pg (min-width: 1000px){.two{grid-template-columns:minmax(0, 1fr) 380px;gap:48px;align-items:start}.two > .aside{position:sticky;top:24px}}
+.g2,.g3,.g4{display:grid;gap:12px;grid-template-columns:minmax(0, 1fr)}
+@container pg (min-width: 560px){.g2,.g4{grid-template-columns:repeat(2, minmax(0, 1fr))}.g3{grid-template-columns:repeat(3, minmax(0, 1fr))}}
+@container pg (min-width: 1000px){.g4{grid-template-columns:repeat(4, minmax(0, 1fr))}.g2{gap:20px}}
+.g4.m2{grid-template-columns:repeat(2, minmax(0, 1fr))}
+@container pg (min-width: 1000px){.g4.m2{grid-template-columns:repeat(4, minmax(0, 1fr))}}
+.shelfm{display:flex;gap:12px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.shelfm > *{flex:0 0 240px}
+@container pg (min-width: 560px){.shelfm{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));margin:0;padding:0;overflow:visible}.shelfm > *{flex:none}}
+.only-m{display:block}
+.hide-m{display:none}
+@container pg (min-width: 600px){.only-m{display:none}.hide-m{display:block}}
+.only-d{display:none}
+@container pg (min-width: 1000px){.only-d{display:block}.hide-d{display:none}}
+.price{font-size:30px;font-weight:800;letter-spacing:-0.03em}
+.pricec{display:flex;flex-direction:column;gap:10px}
+.ul{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.ul li{display:flex;gap:10px;font-size:15px;line-height:1.45}
+.ul li svg{color:var(--ok);margin-top:2px}
+.faq{border-top:1px solid var(--bd);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;font-size:15px;font-weight:600}
+.faqs{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:0 16px}
+.faqs .faq:first-child{border-top:0}
+.sticky{position:sticky;bottom:0;z-index:4;display:flex;align-items:center;gap:12px;padding:10px 16px 22px;background:var(--card);border-top:1px solid var(--bd)}
+@container pg (min-width: 1000px){.sticky.m{display:none}}
+.mod{border-top:1px solid var(--bd);padding:12px 0}
+.mod:first-child{border-top:0}
+.modh{display:flex;align-items:center;gap:12px}
+.mnum{width:28px;height:28px;border-radius:8px;background:var(--sec);display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:12px;flex:none}
+.les{display:flex;align-items:center;gap:10px;font-size:14.5px;padding:7px 0 7px 40px;color:var(--fg)}
+.les .mut{margin-left:auto}
+.field{display:flex;flex-direction:column;gap:6px}
+.flab{font-size:13px;font-weight:600;color:var(--mfg)}
+.inp{min-height:48px;border-radius:12px;border:1px solid var(--bd);background:var(--card);padding:0 14px;display:flex;align-items:center;font-size:15px;gap:10px}
+.inp.ph{color:var(--mfg)}
+.inp.big{min-height:120px;align-items:flex-start;padding-top:12px;line-height:1.5}
+.radio{display:flex;align-items:center;gap:12px;min-height:58px;padding:0 14px;border:1px solid var(--bd);border-radius:14px;background:var(--card)}
+.radio.on{border:2px solid var(--pri)}
+.dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--bd);flex:none}
+.radio.on .dot{border:6px solid var(--pri)}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--mut);position:relative;flex:none}
+.sw::after{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw.on{background:var(--pri)}
+.sw.on::after{left:21px}
+.seg{display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px}
+.segb{flex:1;min-height:40px;border-radius:10px;font-size:14px;font-weight:600;color:var(--mfg);display:grid;place-items:center;text-align:center}
+.segb.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
+.sum{display:flex;justify-content:space-between;gap:12px;font-size:15px;padding:6px 0}
+.sum.tot{font-weight:800;font-size:18px;border-top:1px solid var(--bd);padding-top:12px;margin-top:6px}
+.fine{font-size:12.5px;color:var(--mfg);line-height:1.5}
+.kpi{display:flex;flex-direction:column;gap:6px}
+.kv{font-size:28px;font-weight:800;letter-spacing:-0.03em}
+.kd{font-size:13px;color:var(--ok);font-weight:600}
+.kd.neg{color:var(--err)}
+.tbl{background:var(--card);border:1px solid var(--bd);border-radius:18px;overflow:hidden}
+.tr{display:grid;grid-template-columns:minmax(0, 1fr) auto;gap:4px 12px;padding:12px 14px;border-top:1px solid var(--bd);align-items:center;font-size:14px}
+.tr:first-child{border-top:0}
+.tr.th{display:none}
+.tr .c2,.tr .c3,.tr .c4{color:var(--mfg);font-size:13px}
+@container pg (min-width: 600px){.tr{grid-template-columns:var(--cols)}.tr.th{display:grid;background:var(--sec);font-size:12.5px;font-weight:700;color:var(--mfg)}.tr .c2,.tr .c3,.tr .c4{font-size:14px;color:var(--fg)}}
+.tcell{display:flex;align-items:center;gap:10px;min-width:0}
+.thumb{width:56px;height:34px;border-radius:8px;overflow:hidden;flex:none}
+.thumb svg{width:100%;height:100%;display:block}
+.bars{display:flex;align-items:flex-end;gap:8px;height:150px;padding-top:10px}
+.bars span{flex:1;border-radius:6px 6px 2px 2px;background:var(--sec)}
+.bars span.hi{background:var(--acc)}
+.blbl{display:flex;gap:8px;font-size:11px;color:var(--mfg);font-family:'JetBrains Mono',monospace}
+.blbl span{flex:1;text-align:center}
+.abar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;background:var(--goldbg);color:var(--goldink);font-size:13.5px;font-weight:600;flex-wrap:wrap}
+.abar .sp{flex:1}
+.ed{border:1.5px dashed oklch(0.75 0.06 80);border-radius:12px;padding:8px 10px;position:relative}
+.edl{position:absolute;top:-10px;left:10px;background:var(--bg);padding:0 6px;font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--goldink)}
+.erow{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 0;border-top:1px solid var(--bd)}
+.erow:first-child{border-top:0}
+.erow .hdl{color:var(--mfg)}
+.addb{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:12px;border:1.5px dashed var(--bd);color:var(--mfg);font-size:14px;font-weight:600}
+.tool{display:flex;gap:4px;flex-wrap:wrap;padding:6px;border-radius:12px;background:var(--sec)}
+.tool span{min-width:38px;height:36px;border-radius:9px;display:grid;place-items:center;padding:0 8px;font-size:13px;font-weight:700}
+.tool span.on{background:var(--card)}
+.drop{border:1.5px dashed var(--bd);border-radius:16px;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--mfg);text-align:center;padding:16px;font-size:14px}
+.stepn{width:30px;height:30px;border-radius:50%;background:var(--pri);color:var(--card);display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:12px;flex:none}
+.okc{width:64px;height:64px;border-radius:50%;background:var(--okbg);color:var(--ok);display:grid;place-items:center}
+.tile{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:20px;background:var(--card);border:1px solid var(--bd)}
+.tile .tv{font-size:22px;font-weight:800;letter-spacing:-0.02em}
+.ink .tile{background:oklch(0.31 0.013 128);border-color:transparent}
+.ccard{display:flex;flex-direction:column;border-radius:20px;overflow:hidden;background:var(--card);border:1px solid var(--bd)}
+.ccard .cv{aspect-ratio:16 / 8;display:block}
+.ccard .cv svg{width:100%;height:100%;display:block}
+.ccard .cb{padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px}
+.drawer{border-left:1px solid var(--bd);padding-left:24px}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--sec);flex:none}
+.av.gold{box-shadow:0 0 0 2px var(--gold)}
+.pbar{display:block;height:5px;border-radius:5px;background:var(--mut);overflow:hidden}
+.pbar > span{display:block;height:100%;background:var(--acc)}
+</style>
+</helmet>
+<div class="board" style="width: 2700px; box-sizing: border-box"><div class="bhead"><h1 class="bt">Ученики</h1></div><div class="frames"><div><div class="fl">Телефон · 390</div><div class="dev p"><div class="scr"><div class="isl"></div><div class="vp"><div class="pg"><div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap"><h1 class="h1" style="flex: 1">Ученики</h1><span class="btn sm sec">Экспорт</span></div>
+<div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap"><span class="inp ph" style="flex: 1; min-width: 220px"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Имя, почта или Telegram</span></div>
+<div class="chips" style="margin-top: 10px"><span class="chip on">Все · 812</span><span class="chip">Клуб · 214</span><span class="chip">Купили курс · 128</span><span class="chip">Бесплатно · 470</span><span class="chip">Ушли из клуба</span></div>
+<div class="two" style="margin-top: 16px"><div><div class="tbl"><div class="tr th" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span>Ученик</span><span>Доступ</span><span>Прогресс</span><span>Был</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr; background: var(--sec)"><span class="tcell"><span class="av gold">М</span><span class="rt"><span class="rtt">Марина Кузнецова</span><span class="rts">m•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 62%"></span></span></span><span class="c4 hide-m">сегодня</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">А</span><span class="rt"><span class="rtt">Аня Морозова</span><span class="rts">a•••@yandex.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 85%"></span></span></span><span class="c4 hide-m">вчера</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av gold">Д</span><span class="rt"><span class="rtt">Дмитрий Орлов</span><span class="rts">d•••@gmail.com</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб · год</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 24%"></span></span></span><span class="c4 hide-m">3 дня назад</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">О</span><span class="rt"><span class="rtt">Ольга</span><span class="rts">o•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge line">Бесплатно</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 100%"></span></span></span><span class="c4 hide-m">неделю назад</span></div></div></div><div class="aside"><div class="hide-d sh" style="margin-top: 8px"><h2 class="h2">Карточка ученика</h2></div><div class="card" style="display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 12px; align-items: center"><span class="av gold" style="width: 52px; height: 52px">М</span><span class="rt"><span class="h2">Марина Кузнецова</span><span class="rts">m•••@mail.ru · Telegram привязан</span></span></div>
+<div class="rows"><div class="row"><span class="pl gold"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span><span class="rt"><span class="rtt">Клуб · месяц</span><span class="rts">С 12 октября · следующее списание 12 декабря</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Первый выпуск</span><span class="rts">Куплен 3 марта · 6 из 14 · урок «Первый дубль»</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Работа со звуком</span><span class="rts">Через клуб · 1 из 8</span></span></div></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><span class="btn sm sec">Выдать доступ</span><span class="btn sm sec">Написать в Telegram</span><span class="btn sm line">Вернуть платёж</span></div></div></div></div></div><div class="nav"><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg></span>Обзор</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Контент</span><span class="tab on"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg></span>Люди</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"></rect><circle cx="12" cy="12" r="2.6"></circle><path d="M6 9.5v5M18 9.5v5"></path></svg></span>Продажи</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"></path></svg></span>Ещё</span></div></div></div></div></div><div><div class="fl">Планшет · 768</div><div class="dev t"><div class="scr"><div class="rail"><span class="ri"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>Обзор</span><span class="ri"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg>Контент</span><span class="ri on"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg>Люди</span><span class="ri"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"></rect><circle cx="12" cy="12" r="2.6"></circle><path d="M6 9.5v5M18 9.5v5"></path></svg>Продажи</span><span class="ri"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"></path></svg>Ещё</span></div><div class="vp"><div class="pg"><div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap"><h1 class="h1" style="flex: 1">Ученики</h1><span class="btn sm sec">Экспорт</span></div>
+<div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap"><span class="inp ph" style="flex: 1; min-width: 220px"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Имя, почта или Telegram</span></div>
+<div class="chips" style="margin-top: 10px"><span class="chip on">Все · 812</span><span class="chip">Клуб · 214</span><span class="chip">Купили курс · 128</span><span class="chip">Бесплатно · 470</span><span class="chip">Ушли из клуба</span></div>
+<div class="two" style="margin-top: 16px"><div><div class="tbl"><div class="tr th" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span>Ученик</span><span>Доступ</span><span>Прогресс</span><span>Был</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr; background: var(--sec)"><span class="tcell"><span class="av gold">М</span><span class="rt"><span class="rtt">Марина Кузнецова</span><span class="rts">m•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 62%"></span></span></span><span class="c4 hide-m">сегодня</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">А</span><span class="rt"><span class="rtt">Аня Морозова</span><span class="rts">a•••@yandex.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 85%"></span></span></span><span class="c4 hide-m">вчера</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av gold">Д</span><span class="rt"><span class="rtt">Дмитрий Орлов</span><span class="rts">d•••@gmail.com</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб · год</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 24%"></span></span></span><span class="c4 hide-m">3 дня назад</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">О</span><span class="rt"><span class="rtt">Ольга</span><span class="rts">o•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge line">Бесплатно</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 100%"></span></span></span><span class="c4 hide-m">неделю назад</span></div></div></div><div class="aside"><div class="hide-d sh" style="margin-top: 8px"><h2 class="h2">Карточка ученика</h2></div><div class="card" style="display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 12px; align-items: center"><span class="av gold" style="width: 52px; height: 52px">М</span><span class="rt"><span class="h2">Марина Кузнецова</span><span class="rts">m•••@mail.ru · Telegram привязан</span></span></div>
+<div class="rows"><div class="row"><span class="pl gold"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span><span class="rt"><span class="rtt">Клуб · месяц</span><span class="rts">С 12 октября · следующее списание 12 декабря</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Первый выпуск</span><span class="rts">Куплен 3 марта · 6 из 14 · урок «Первый дубль»</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Работа со звуком</span><span class="rts">Через клуб · 1 из 8</span></span></div></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><span class="btn sm sec">Выдать доступ</span><span class="btn sm sec">Написать в Telegram</span><span class="btn sm line">Вернуть платёж</span></div></div></div></div></div></div></div></div></div><div><div class="fl">Компьютер · 1280</div><div class="dev d"><div class="scr"><div class="sideb"><div class="logo">sachkov<span>.dev</span> · автор</div><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>Обзор</span><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg>Курсы</span><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg>Знания</span><span class="si"><svg class="if" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2" fill="currentColor"></circle><path d="M8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"></path></svg>Эфиры</span><span class="si on"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg>Ученики</span><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"></rect><circle cx="12" cy="12" r="2.6"></circle><path d="M6 9.5v5M18 9.5v5"></path></svg>Продажи</span><span class="si"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"></path></svg>Настройки</span><div class="sgrow"></div><div class="sprof"><span class="sava">К</span><span><span>Кирилл</span><span class="ssub">кабинет автора</span></span></div></div><div class="vp"><div class="pg"><div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap"><h1 class="h1" style="flex: 1">Ученики</h1><span class="btn sm sec">Экспорт</span></div>
+<div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap"><span class="inp ph" style="flex: 1; min-width: 220px"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Имя, почта или Telegram</span></div>
+<div class="chips" style="margin-top: 10px"><span class="chip on">Все · 812</span><span class="chip">Клуб · 214</span><span class="chip">Купили курс · 128</span><span class="chip">Бесплатно · 470</span><span class="chip">Ушли из клуба</span></div>
+<div class="two" style="margin-top: 16px"><div><div class="tbl"><div class="tr th" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span>Ученик</span><span>Доступ</span><span>Прогресс</span><span>Был</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr; background: var(--sec)"><span class="tcell"><span class="av gold">М</span><span class="rt"><span class="rtt">Марина Кузнецова</span><span class="rts">m•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 62%"></span></span></span><span class="c4 hide-m">сегодня</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">А</span><span class="rt"><span class="rtt">Аня Морозова</span><span class="rts">a•••@yandex.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge">Первый выпуск</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 85%"></span></span></span><span class="c4 hide-m">вчера</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av gold">Д</span><span class="rt"><span class="rtt">Дмитрий Орлов</span><span class="rts">d•••@gmail.com</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge gold"><svg class="if" width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб · год</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 24%"></span></span></span><span class="c4 hide-m">3 дня назад</span></div><div class="tr" style="--cols: 1.8fr 1.4fr 1fr 1fr"><span class="tcell"><span class="av">О</span><span class="rt"><span class="rtt">Ольга</span><span class="rts">o•••@mail.ru</span></span></span><span class="c2" style="display: flex; gap: 6px; flex-wrap: wrap"><span class="badge line">Бесплатно</span></span><span class="c3 hide-m"><span class="pbar"><span style="width: 100%"></span></span></span><span class="c4 hide-m">неделю назад</span></div></div></div><div class="aside"><div class="hide-d sh" style="margin-top: 8px"><h2 class="h2">Карточка ученика</h2></div><div class="card" style="display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 12px; align-items: center"><span class="av gold" style="width: 52px; height: 52px">М</span><span class="rt"><span class="h2">Марина Кузнецова</span><span class="rts">m•••@mail.ru · Telegram привязан</span></span></div>
+<div class="rows"><div class="row"><span class="pl gold"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span><span class="rt"><span class="rtt">Клуб · месяц</span><span class="rts">С 12 октября · следующее списание 12 декабря</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Первый выпуск</span><span class="rts">Куплен 3 марта · 6 из 14 · урок «Первый дубль»</span></span></div><div class="row"><span class="pl"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span><span class="rt"><span class="rtt">Работа со звуком</span><span class="rts">Через клуб · 1 из 8</span></span></div></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><span class="btn sm sec">Выдать доступ</span><span class="btn sm sec">Написать в Telegram</span><span class="btn sm line">Вернуть платёж</span></div></div></div></div></div></div></div></div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2700,"height":1360}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

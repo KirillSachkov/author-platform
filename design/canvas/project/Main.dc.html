@@ -1,0 +1,977 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Навигация с телефона</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--accd:oklch(0.76 0.15 45);--bd:oklch(0.86 0.015 118);--ink:oklch(0.25 0.012 128);--inkfg:oklch(0.94 0.008 112);--inkmut:oklch(0.78 0.01 115)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;color:oklch(0.205 0.014 129);background:oklch(0.915 0.01 115)}
+*{box-sizing:border-box}
+a{color:oklch(0.53 0.17 39)}a:hover{color:oklch(0.45 0.15 39)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+button:disabled{cursor:default}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+p{margin:0}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.if{fill:currentColor;stroke:none;flex:none}
+.mutc{color:var(--mfg)}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:0}
+.panel{width:400px;flex:none;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:20px 20px 18px;display:flex;flex-direction:column;gap:8px}
+.pk{color:var(--mfg)}
+.ph{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-0.03em;margin:0 0 2px}
+.pl{font-size:13px;font-weight:600;color:var(--mfg);margin-top:8px}
+.vsw{display:flex;flex-direction:column;gap:6px}
+.vbtn{display:flex;gap:10px;align-items:center;width:100%;min-height:44px;padding:8px 10px;border-radius:12px;border:1px solid var(--bd);font-size:14px;font-weight:600}
+.vbtn.on{background:var(--pri);color:var(--card);border-color:var(--pri)}
+.vletter{width:26px;height:26px;border-radius:8px;background:var(--sec);display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:12px;flex:none;color:var(--fg)}
+.vbtn.on .vletter{background:var(--accb);color:#fff}
+.vtabs{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:400;opacity:.8;text-align:right}
+.vdesc{font-size:13px;line-height:1.5;background:var(--sec);border-radius:12px;padding:10px 12px}
+.seg{display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px}
+.segb{flex:1;min-height:40px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mfg);text-align:center;padding:4px 6px;line-height:1.2}
+.segb.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
+.scs{display:flex;flex-direction:column;gap:2px}
+.scb{display:flex;gap:10px;align-items:center;min-height:38px;padding:6px 10px;border-radius:10px;font-size:14px;font-weight:500;width:100%}
+.scb:hover{background:var(--sec)}
+.scb.on{background:var(--sec);font-weight:700}
+.scn{color:var(--acct);width:16px}
+.task{border:1.5px solid var(--acc);border-radius:14px;padding:12px;font-size:13.5px;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.tstat{display:flex;justify-content:space-between;align-items:center}
+.ok{color:var(--acct);font-weight:700;font-size:13px;display:inline-flex;gap:4px;align-items:center}
+.story{font-size:12px;color:var(--mfg);line-height:1.5}
+.phone{flex:none;padding:10px;background:oklch(0.22 0.01 128);border-radius:48px;box-shadow:0 24px 48px -24px rgba(20,20,10,.45)}
+.screen{position:relative;width:390px;height:844px;background:var(--bg);overflow:hidden;border-radius:38px;color:var(--fg)}
+.scroll{position:absolute;left:0;right:0;top:0;overflow-y:auto;scrollbar-width:none}
+.scroll.withnav{bottom:78px}.scroll.nonav{bottom:0}
+.nav{position:absolute;left:0;right:0;bottom:0;height:78px;padding:6px 8px 16px;display:flex;gap:2px;background:var(--card);border-top:1px solid var(--bd);z-index:4}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--mfg);min-height:54px;text-align:center}
+.tpill{width:52px;height:28px;border-radius:14px;display:grid;place-items:center}
+.tab.on{color:var(--fg)}.tab.on .tpill{background:var(--sec);color:var(--acct)}
+.pad{padding:12px 16px 32px}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 6px;min-height:56px}
+.h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.03em;margin:0}
+.h1.sm{font-size:23px;line-height:1.2}
+.h2{font-size:17px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;margin:0}
+.sechead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 6px;min-height:28px}
+.link{color:var(--acct);font-size:14px;font-weight:600;min-height:44px;display:inline-flex;align-items:center;gap:2px}
+.rows{background:var(--card);border-radius:18px;padding:0 14px;border:1px solid var(--bd)}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 0;border-top:1px solid var(--bd)}
+.rows > .row:first-child,.rows > .les:first-child{border-top:0}
+.ic{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500}
+.ic.big{width:60px;height:60px;border-radius:16px;font-size:15px}
+.cov-pink{background:oklch(0.9 0.045 30);color:oklch(0.38 0.09 35)}
+.cov-ink{background:var(--ink);color:var(--accd)}
+.cov-blue{background:oklch(0.91 0.035 255);color:oklch(0.36 0.08 255)}
+.cov-green{background:oklch(0.92 0.04 160);color:oklch(0.35 0.06 160)}
+.ic-mut{background:var(--sec);color:var(--fg)}
+.ic-tg{background:oklch(0.92 0.035 235);color:oklch(0.4 0.1 240)}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rtitle{font-size:15px;font-weight:600;line-height:1.3}
+.rsub{font-size:13px;color:var(--mfg);line-height:1.4}
+.rmeta{flex:none;max-width:112px;text-align:right;color:var(--mfg);line-height:1.35}
+.rmeta.acc{color:var(--acct)}
+.bar{display:block;height:4px;border-radius:4px;background:var(--mut);overflow:hidden;margin-top:6px}
+.bar > span{display:block;height:100%;background:var(--acc);border-radius:4px}
+.cont{background:var(--ink);color:var(--inkfg);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ck{color:var(--accd)}
+.ct{font-size:20px;font-weight:700;letter-spacing:-0.02em;line-height:1.25}
+.cl{font-size:14px;color:var(--inkmut);line-height:1.4}
+.vbar{display:block;height:4px;border-radius:4px;background:oklch(0.38 0.012 128);overflow:hidden;margin-top:8px}
+.vbar > span{display:block;height:100%;background:var(--acc)}
+.cpos{color:var(--inkmut)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:14px;font-weight:600;font-size:15px;width:100%;text-align:center}
+.btn-acc{background:var(--accb);color:#fff}
+.btn-pri{background:var(--pri);color:var(--card)}
+.btn-sec{background:var(--sec);color:var(--fg)}
+.btn-line{background:var(--card);border:1px solid var(--bd);color:var(--fg)}
+.cont .btn{margin-top:8px}
+.banner{border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.banner.warm{background:var(--sec)}
+.banner.ink{background:var(--ink);color:var(--inkfg)}
+.banner .btn{margin-top:6px}
+.bt{font-size:17px;font-weight:700;letter-spacing:-0.02em;line-height:1.3}
+.bx{font-size:14px;line-height:1.5}
+.banner.ink .bx{color:var(--inkmut)}
+.sw{width:52px;height:32px;border-radius:16px;background:var(--mut);border:1px solid var(--bd);position:relative;flex:none}
+.sw > span{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.sw.on{background:var(--pri);border-color:var(--pri)}
+.sw.on > span{left:23px}
+.topbar{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--bd);min-height:56px}
+.tbt{font-size:15px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;flex:none}
+.ava{width:44px;height:44px;border-radius:50%;background:var(--pri);color:var(--card);font-weight:700;display:grid;place-items:center;flex:none;text-align:center}
+.ctop{display:flex;align-items:center;justify-content:space-between;padding:4px 0 6px}
+.switch{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:12px;background:var(--sec);font-weight:600;font-size:14px}
+.notice{background:var(--sec);border-radius:16px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-bottom:10px;display:flex;flex-direction:column}
+.chead{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+.access{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:9px}
+.alabel{font-size:12px;font-weight:600;color:var(--mfg)}
+.src{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.35}
+.sd{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none}
+.src.on .sd{background:var(--pri);color:var(--card)}
+.src.off .sd{background:var(--mut);color:var(--mfg)}
+.src.off{color:var(--mfg)}
+.anote{font-size:13px;color:var(--mfg);line-height:1.5;border-top:1px solid var(--bd);padding-top:9px}
+.lockcard{margin-top:12px;background:var(--ink);color:var(--inkfg);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.lockcard .bx{color:var(--inkmut)}
+.pblock{margin-top:16px;display:flex;flex-direction:column;gap:6px}
+.prow{display:flex;justify-content:space-between;font-size:13px;color:var(--mfg)}
+.bigcta{margin-top:10px;width:100%;background:var(--accb);color:#fff;border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:2px;min-height:60px}
+.bc1{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
+.bc2{font-size:13px;opacity:.92;padding-left:26px}
+.les{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 0;border-top:1px solid var(--bd)}
+.ln{color:var(--mfg);width:20px;flex:none}
+.lt{flex:1;font-size:15px;line-height:1.35}
+.les.cur .lt{font-weight:700}
+.les.cur .ln{color:var(--acct)}
+.les:disabled .lt{color:var(--mfg)}
+.curm{color:var(--acct);display:inline-flex;align-items:center;gap:6px;flex:none}
+.curm::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.donec{color:var(--pri)}
+.lbar{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--bd);min-height:56px}
+.lbt{flex:1;min-width:0;display:flex;flex-direction:column}
+.lbc{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{min-height:40px;padding:0 12px;border-radius:12px;background:var(--sec);font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px;flex:none}
+.kick{color:var(--mfg);margin-top:8px}
+.video{margin-top:14px;background:oklch(0.17 0.01 128);border-radius:18px;aspect-ratio:16 / 9;position:relative;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:12px;overflow:hidden}
+.vtag{align-self:flex-start;background:var(--accb);color:#fff;border-radius:999px;padding:3px 10px}
+.vplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;color:#fff}
+.vfoot{display:flex;flex-direction:column;gap:6px}
+.vtime{display:flex;justify-content:space-between;color:oklch(0.85 0.01 115)}
+.body{font-size:16px;line-height:1.7;margin:16px 0}
+.nextcard{width:100%;margin-top:12px;border:1px solid var(--bd);background:var(--card);border-radius:16px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:64px}
+.filecard{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin:16px 0 12px}
+.tg{min-height:100%;background:oklch(0.88 0.035 215);display:flex;flex-direction:column}
+.tgbar{background:#fff;display:flex;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid oklch(0.88 0.01 230);min-height:58px;color:oklch(0.2 0.01 240)}
+.tgav{width:38px;height:38px;border-radius:50%;background:oklch(0.55 0.12 240);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.tgt{font-size:15px;font-weight:700}
+.tgs{font-size:12.5px;color:oklch(0.5 0.02 240)}
+.tgnote{align-self:center;margin:14px 0 6px;background:rgba(10,20,30,.45);color:#fff;border-radius:10px;padding:4px 10px}
+.msg{background:#fff;color:oklch(0.2 0.01 240);border-radius:16px 16px 16px 4px;padding:8px 12px;max-width:84%;margin:6px 12px;font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:2px}
+.msgw{color:oklch(0.45 0.13 240);font-size:13px;font-weight:700}
+.msgt{align-self:flex-end;color:oklch(0.55 0.02 240)}
+.tgfoot{margin-top:auto;padding:12px;background:#fff}
+.scrim{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(20,20,16,.42);z-index:6;width:100%}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:7;background:var(--bg);border-radius:26px 26px 0 0;padding:8px 16px 22px}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--bd);margin:4px auto 0}
+.toast{position:absolute;left:16px;right:16px;bottom:92px;z-index:9;background:var(--pri);color:var(--card);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.4}
+</style>
+</helmet>
+<div style="width: 920px; height: 1010px; box-sizing: border-box; padding: 32px; display: flex; gap: 40px; align-items: flex-start; background: oklch(0.915 0.01 115)">
+
+<aside class="panel" aria-label="Управление прототипом">
+  <div class="mono pk">Прототип · 390 px · вне интерфейса ученика</div>
+  <h1 class="ph">Навигация с телефона</h1>
+  <div class="pl">Вариант</div>
+  <div class="vsw">
+    <sc-for list="{{ variants }}" as="o" hint-placeholder-count="3">
+      <button class="vbtn {{ o.cls }}" onClick="{{ o.pick }}"><span class="vletter">{{ o.id }}</span><span>{{ o.name }}</span><span class="vtabs">{{ o.tabs }}</span></button>
+    </sc-for>
+  </div>
+  <p class="vdesc">{{ vdesc }}</p>
+  <div class="pl">Доступ ученика</div>
+  <div class="seg">
+    <sc-for list="{{ accs }}" as="o" hint-placeholder-count="3">
+      <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+    </sc-for>
+  </div>
+  <div class="pl">Пройти путь</div>
+  <div class="scs">
+    <sc-for list="{{ scens }}" as="o" hint-placeholder-count="5">
+      <button class="scb {{ o.cls }}" onClick="{{ o.pick }}"><span class="mono scn">{{ o.n }}</span><span>{{ o.title }}</span></button>
+    </sc-for>
+  </div>
+  <sc-if value="{{ hasTask }}" hint-placeholder-val="{{ false }}">
+    <div class="task">
+      <p>{{ taskText }}</p>
+      <div class="tstat">
+        <span class="mono">Нажатий: {{ taps }}</span>
+        <sc-if value="{{ reached }}" hint-placeholder-val="{{ false }}">
+          <span class="ok"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Дошёл за {{ reachedAt }}</span>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+  <button class="btn btn-line" onClick="{{ restart }}">Зайти на сайт заново</button>
+  <p class="story">История: «Первый выпуск» куплен с группой курса и позже вошёл в клуб. «Работу со звуком» открыл вчера из подборки клуба — урок 2, видео на 04:12. «Свет и кадр» не открывал. Бот выдал шаблон «План записи». В клубе есть запись разбора и чат.</p>
+</aside>
+
+<div class="phone">
+<div class="screen">
+  <div class="scroll {{ scrollCls }}" ref="{{ scRef }}">
+
+    <sc-if value="{{ pushedBar }}" hint-placeholder-val="{{ false }}">
+      <div class="topbar">
+        <button class="iconbtn" aria-label="Назад" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+        <span class="tbt">{{ backTitle }}</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isSections }}" hint-placeholder-val="{{ true }}">
+      <div class="pad">
+        <sc-for list="{{ secs }}" as="sec" hint-placeholder-count="3">
+          <sc-if value="{{ sec.isHero }}" hint-placeholder-val="{{ false }}">
+            <div class="hero">
+              <h1 class="h1">{{ sec.title }}</h1>
+              <sc-if value="{{ sec.ava }}" hint-placeholder-val="{{ false }}"><button class="ava" aria-label="Профиль" onClick="{{ goProfile }}">А</button></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isCont }}" hint-placeholder-val="{{ false }}">
+            <div class="cont">
+              <div class="mono ck">{{ sec.kicker }}</div>
+              <div class="ct">{{ sec.course }}</div>
+              <div class="cl">{{ sec.lesson }}</div>
+              <sc-if value="{{ sec.hasPos }}" hint-placeholder-val="{{ false }}">
+                <span class="vbar"><span style="width: {{ sec.pct }}%"></span></span>
+                <div class="mono cpos">{{ sec.pos }}</div>
+              </sc-if>
+              <button class="btn btn-acc" onClick="{{ sec.go }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>{{ sec.btn }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isSeg }}" hint-placeholder-val="{{ false }}">
+            <div class="seg" style="margin-top: 8px">
+              <sc-for list="{{ sec.items }}" as="o" hint-placeholder-count="3">
+                <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isBanner }}" hint-placeholder-val="{{ false }}">
+            <div class="banner {{ sec.tone }}">
+              <div class="bt">{{ sec.title }}</div>
+              <p class="bx">{{ sec.text }}</p>
+              <button class="btn {{ sec.btnCls }}" onClick="{{ sec.go }}">{{ sec.btn }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isToggle }}" hint-placeholder-val="{{ false }}">
+            <div class="sechead"><h2 class="h2">{{ sec.head }}</h2></div>
+            <div class="rows">
+              <div class="row">
+                <span class="rt"><span class="rtitle">{{ sec.title }}</span><span class="rsub">{{ sec.sub }}</span></span>
+                <button class="sw {{ sec.swCls }}" role="switch" aria-checked="{{ sec.on }}" aria-label="Автопродление клуба" onClick="{{ sec.flip }}"><span></span></button>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isRows }}" hint-placeholder-val="{{ false }}">
+            <div class="sechead">
+              <h2 class="h2">{{ sec.title }}</h2>
+              <sc-if value="{{ sec.hasLink }}" hint-placeholder-val="{{ false }}"><button class="link" onClick="{{ sec.linkGo }}">{{ sec.link }}<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-if>
+            </div>
+            <div class="rows">
+              <sc-for list="{{ sec.rows }}" as="r" hint-placeholder-count="2">
+                <button class="row" onClick="{{ r.go }}" disabled="{{ r.off }}">
+                  <sc-if value="{{ r.hasIc }}" hint-placeholder-val="{{ true }}">
+                    <span class="ic {{ r.icCls }}">
+                      <sc-if value="{{ r.isAbbr }}" hint-placeholder-val="{{ true }}">{{ r.abbr }}</sc-if>
+                      <sc-if value="{{ r.isFile }}" hint-placeholder-val="{{ false }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></sc-if>
+                      <sc-if value="{{ r.isPlay }}" hint-placeholder-val="{{ false }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></sc-if>
+                      <sc-if value="{{ r.isChat }}" hint-placeholder-val="{{ false }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"></path></svg></sc-if>
+                    </span>
+                  </sc-if>
+                  <span class="rt">
+                    <span class="rtitle">{{ r.title }}</span>
+                    <span class="rsub">{{ r.sub }}</span>
+                    <sc-if value="{{ r.hasBar }}" hint-placeholder-val="{{ false }}"><span class="bar"><span style="width: {{ r.pct }}%"></span></span></sc-if>
+                  </span>
+                  <sc-if value="{{ r.hasMeta }}" hint-placeholder-val="{{ false }}"><span class="mono rmeta {{ r.metaCls }}">{{ r.meta }}</span></sc-if>
+                  <sc-if value="{{ r.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+                  <sc-if value="{{ r.chev }}" hint-placeholder-val="{{ true }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isCourse }}" hint-placeholder-val="{{ false }}">
+      <div class="pad">
+        <sc-if value="{{ cs.isRootC }}" hint-placeholder-val="{{ false }}">
+          <div class="ctop">
+            <button class="switch" onClick="{{ cs.openSheet }}">Мои курсы<svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+            <button class="ava" aria-label="Профиль" onClick="{{ goProfile }}">А</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cs.hasNotice }}" hint-placeholder-val="{{ false }}">
+          <div class="notice"><p>{{ cs.notice }}</p><button class="link" onClick="{{ cs.noticeGo }}">{{ cs.noticeLink }}</button></div>
+        </sc-if>
+        <div class="chead">
+          <span class="ic big {{ cs.cover }}">{{ cs.abbr }}</span>
+          <div class="rt"><h1 class="h1 sm">{{ cs.title }}</h1><p class="rsub">{{ cs.sub }}</p></div>
+        </div>
+        <div class="access">
+          <div class="alabel">Доступ</div>
+          <sc-for list="{{ cs.sources }}" as="src" hint-placeholder-count="1">
+            <div class="src {{ src.cls }}">
+              <span class="sd">
+                <sc-if value="{{ src.isOn }}" hint-placeholder-val="{{ true }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+                <sc-if value="{{ src.isOff }}" hint-placeholder-val="{{ false }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M7 12h10"></path></svg></sc-if>
+              </span>
+              <span><b>{{ src.label }}</b> · {{ src.detail }}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{ cs.hasNote }}" hint-placeholder-val="{{ false }}"><p class="anote">{{ cs.note }}</p></sc-if>
+        </div>
+        <sc-if value="{{ cs.locked }}" hint-placeholder-val="{{ false }}">
+          <div class="lockcard">
+            <svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accd)"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+            <div class="bt">{{ cs.lockTitle }}</div>
+            <p class="bx">{{ cs.lockText }}</p>
+            <button class="btn btn-acc" onClick="{{ cs.lockGo }}" style="margin-top: 6px">{{ cs.lockBtn }}</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cs.open }}" hint-placeholder-val="{{ true }}">
+          <div class="pblock">
+            <div class="prow"><span>{{ cs.progText }}</span><span class="mono">{{ cs.pct }}%</span></div>
+            <span class="bar"><span style="width: {{ cs.pct }}%"></span></span>
+            <button class="bigcta" onClick="{{ cs.contGo }}">
+              <span class="bc1"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>{{ cs.contBtn }}</span>
+              <span class="bc2">{{ cs.contSub }}</span>
+            </button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cs.hasComm }}" hint-placeholder-val="{{ false }}">
+          <div class="sechead"><h2 class="h2">Сообщество</h2></div>
+          <div class="rows">
+            <sc-for list="{{ cs.comm }}" as="r" hint-placeholder-count="1">
+              <button class="row" onClick="{{ r.go }}" disabled="{{ r.off }}">
+                <span class="ic {{ r.icCls }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"></path></svg></span>
+                <span class="rt"><span class="rtitle">{{ r.title }}</span><span class="rsub">{{ r.sub }}</span></span>
+                <sc-if value="{{ r.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+                <sc-if value="{{ r.chev }}" hint-placeholder-val="{{ true }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg></sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <div class="sechead"><h2 class="h2">Программа</h2><span class="mono mutc">{{ cs.meta }}</span></div>
+        <div class="rows">
+          <sc-for list="{{ cs.lessons }}" as="l" hint-placeholder-count="6">
+            <button class="les {{ l.cls }}" onClick="{{ l.go }}" disabled="{{ l.off }}">
+              <span class="mono ln">{{ l.n }}</span>
+              <span class="lt">{{ l.title }}</span>
+              <sc-if value="{{ l.isDone }}" hint-placeholder-val="{{ false }}"><svg class="i donec" width="18" height="18" viewBox="0 0 24 24" aria-label="Изучен" role="img"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+              <sc-if value="{{ l.isCur }}" hint-placeholder-val="{{ false }}"><span class="mono curm">{{ l.hint }}</span></sc-if>
+              <sc-if value="{{ l.isLock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="16" height="16" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isLesson }}" hint-placeholder-val="{{ false }}">
+      <div class="lbar">
+        <button class="iconbtn" aria-label="Назад" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+        <div class="lbt"><span class="mono mutc">Урок {{ ls.n }} из {{ ls.total }}</span><span class="lbc">{{ ls.courseTitle }}</span></div>
+        <button class="pill" onClick="{{ ls.program }}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg>Программа</button>
+      </div>
+      <div class="pad">
+        <h1 class="h1 sm" style="margin-top: 8px">{{ ls.title }}</h1>
+        <div class="video">
+          <sc-if value="{{ ls.resume }}" hint-placeholder-val="{{ false }}"><span class="mono vtag">Остановился вчера на 04:12</span></sc-if>
+          <sc-if value="{{ ls.fresh }}" hint-placeholder-val="{{ true }}"><span class="mono" style="color: oklch(0.85 0.01 115)">Видео · {{ ls.dur }}</span></sc-if>
+          <button class="vplay" aria-label="Воспроизвести видео" onClick="{{ fakePlay }}"><svg class="if" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></button>
+          <div class="vfoot">
+            <span class="vbar" style="margin-top: 0"><span style="width: {{ ls.pct }}%"></span></span>
+            <div class="mono vtime"><span>{{ ls.pos }}</span><span>{{ ls.dur }}</span></div>
+          </div>
+        </div>
+        <sc-if value="{{ ls.resume }}" hint-placeholder-val="{{ false }}">
+          <button class="btn btn-acc" style="margin-top: 12px" onClick="{{ fakePlay }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>Продолжить с 04:12</button>
+        </sc-if>
+        <p class="body">{{ ls.body }}</p>
+        <sc-if value="{{ ls.hasAttach }}" hint-placeholder-val="{{ false }}">
+          <div class="rows" style="margin-bottom: 16px">
+            <button class="row" onClick="{{ download }}">
+              <span class="ic ic-mut"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span>
+              <span class="rt"><span class="rtitle">{{ ls.attach }}</span><span class="rsub">Файл к уроку · PDF</span></span>
+              <svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>
+            </button>
+          </div>
+        </sc-if>
+        <button class="btn {{ ls.doneCls }}" onClick="{{ ls.toggleDone }}">{{ ls.doneLabel }}</button>
+        <sc-if value="{{ ls.hasNext }}" hint-placeholder-val="{{ true }}">
+          <button class="nextcard" onClick="{{ ls.next }}">
+            <span class="rt"><span class="mono mutc">Следующий урок</span><span class="rtitle">{{ ls.nextTitle }}</span></span>
+            <svg class="i mutc" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+          </button>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isMaterial }}" hint-placeholder-val="{{ false }}">
+      <div class="pad">
+        <div class="mono kick">{{ mt.kicker }}</div>
+        <h1 class="h1 sm" style="margin-top: 4px">{{ mt.title }}</h1>
+        <p class="rsub" style="margin-top: 4px">{{ mt.source }}</p>
+        <sc-if value="{{ mt.isFile }}" hint-placeholder-val="{{ false }}">
+          <div class="filecard">
+            <span class="ic ic-mut"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span>
+            <span class="rt"><span class="rtitle">План записи.pdf</span><span class="mono mutc">2 страницы · 180 КБ</span></span>
+          </div>
+          <button class="btn btn-pri" onClick="{{ download }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>Скачать</button>
+          <p class="body">{{ mt.text }}</p>
+        </sc-if>
+        <sc-if value="{{ mt.isVideo }}" hint-placeholder-val="{{ false }}">
+          <div class="video">
+            <span class="mono" style="color: oklch(0.85 0.01 115)">Запись эфира · 58:10</span>
+            <button class="vplay" aria-label="Воспроизвести запись" onClick="{{ fakePlay }}"><svg class="if" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></button>
+            <div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: 0%"></span></span><div class="mono vtime"><span>00:00</span><span>58:10</span></div></div>
+          </div>
+          <p class="body">{{ mt.text }}</p>
+        </sc-if>
+        <sc-if value="{{ mt.locked }}" hint-placeholder-val="{{ false }}">
+          <div class="lockcard">
+            <div class="bt">{{ mt.lockTitle }}</div>
+            <p class="bx">{{ mt.lockText }}</p>
+            <button class="btn btn-acc" style="margin-top: 6px" onClick="{{ mt.lockGo }}">{{ mt.lockBtn }}</button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isTg }}" hint-placeholder-val="{{ false }}">
+      <div class="tg">
+        <div class="tgbar">
+          <button class="iconbtn" aria-label="Вернуться на сайт" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+          <span class="tgav">{{ tg.letter }}</span>
+          <span class="rt"><span class="tgt">{{ tg.title }}</span><span class="tgs">{{ tg.sub }}</span></span>
+        </div>
+        <span class="mono tgnote">Имитация Telegram</span>
+        <sc-for list="{{ tg.msgs }}" as="m" hint-placeholder-count="3">
+          <div class="msg"><span class="msgw">{{ m.who }}</span><span>{{ m.text }}</span><span class="mono msgt">{{ m.time }}</span></div>
+        </sc-for>
+        <div class="tgfoot"><button class="btn btn-pri" onClick="{{ back }}">Вернуться на сайт</button></div>
+      </div>
+    </sc-if>
+
+  </div>
+
+  <sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+    <nav class="nav" aria-label="Основная навигация">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+        <button class="tab {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
+          <span class="tpill">
+            <sc-if value="{{ t.iBook }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg></sc-if>
+            <sc-if value="{{ t.iGrid }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></sc-if>
+            <sc-if value="{{ t.iUsers }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.5a3.5 3.5 0 0 1 0 7"></path><path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5"></path></svg></sc-if>
+            <sc-if value="{{ t.iUser }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></sc-if>
+            <sc-if value="{{ t.iHome }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></sc-if>
+            <sc-if value="{{ t.iFile }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path></svg></sc-if>
+            <sc-if value="{{ t.iPlay }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M10 8.5v7l6-3.5z"></path></svg></sc-if>
+          </span>
+          <span>{{ t.label }}</span>
+        </button>
+      </sc-for>
+    </nav>
+  </sc-if>
+
+  <sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
+    <button class="scrim" aria-label="Закрыть список курсов" onClick="{{ closeSheet }}"></button>
+    <div class="sheet" role="dialog" aria-label="Мои курсы">
+      <div class="grab"></div>
+      <div class="sechead" style="margin-top: 8px"><h2 class="h2">Мои курсы</h2><button class="link" onClick="{{ closeSheet }}">Закрыть</button></div>
+      <div class="rows">
+        <sc-for list="{{ sheetRows }}" as="r" hint-placeholder-count="2">
+          <button class="row" onClick="{{ r.go }}">
+            <span class="ic {{ r.icCls }}">{{ r.abbr }}</span>
+            <span class="rt"><span class="rtitle">{{ r.title }}</span><span class="rsub">{{ r.sub }}</span></span>
+            <span class="mono rmeta {{ r.metaCls }}">{{ r.meta }}</span>
+            <sc-if value="{{ r.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+          </button>
+        </sc-for>
+      </div>
+      <button class="link" onClick="{{ sheetLib }}" style="margin-top: 6px">Все курсы в библиотеке<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div class="toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":920,"height":1010}}'>
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this._pos = {};
+    this._restore = null;
+    this._sc = null;
+    this._timer = null;
+    this._scRef = (el) => { this._sc = el; };
+    this.state = this.fresh('A', 'active', null);
+  }
+
+  D() {
+    if (this._d) return this._d;
+    this._d = {
+      C: {
+        first: { title: 'Первый выпуск', sub: 'От идеи до опубликованного эпизода', abbr: 'ПВ', cover: 'cov-pink',
+          lessons: ['Идея и формат', 'Кто твой слушатель', 'План выпуска', 'Сценарий без бумажки', 'Первый дубль', 'Монтаж за час', 'Обложка и описание', 'Публикация', 'Первые слушатели', 'Что дальше'],
+          dur: ['6:10', '8:45', '7:20', '9:05', '12:30', '14:10', '6:55', '8:40', '7:15', '5:30'] },
+        sound: { title: 'Работа со звуком', sub: 'Чистый голос без студии и дорогой техники', abbr: 'ЗВ', cover: 'cov-ink',
+          lessons: ['Что слышит слушатель', 'Чистый голос без студии', 'Микрофон: выбор и постановка', 'Комната и эхо', 'Шумы и как их убрать', 'Громкость и уровни', 'Голос и музыка', 'Экспорт и проверка'],
+          dur: ['7:40', '11:30', '9:15', '8:20', '10:05', '7:50', '9:30', '6:45'] },
+        light: { title: 'Свет и кадр', sub: 'Видео дома при обычном свете', abbr: 'СК', cover: 'cov-blue',
+          lessons: ['Свет из окна', 'Один источник света', 'Фон и глубина', 'Кадр и ракурс', 'Камера телефона', 'Проверка перед записью'],
+          dur: ['8:10', '9:40', '7:25', '8:55', '10:20', '5:50'] },
+        free: { title: 'Старт за вечер', sub: 'Первая запись на телефон', abbr: 'СТ', cover: 'cov-green',
+          lessons: ['Что понадобится', 'Тихое место', 'Первая запись', 'Отправить другу'],
+          dur: ['4:10', '5:20', '6:30', '3:40'] }
+      },
+      V: [
+        { id: 'A', name: 'Учёба + вкладка «Клуб»', tabs: '4 вкладки',
+          desc: 'При возвращении открывается «Учёба»: сверху продолжение с места остановки, ниже твои курсы с пометкой, откуда доступ. У клуба своя вкладка с подборкой, записями и чатом; новый клубный курс виден и в «Учёбе».' },
+        { id: 'B', name: 'Главная, клуб внутри разделов', tabs: '4 вкладки',
+          desc: 'При возвращении открывается «Главная»: продолжение, чаты и новое в клубе на одном экране. Своей вкладки у клуба нет: его курсы — фильтр в «Курсах», страница клуба открывается с главной и из профиля.' },
+        { id: 'C', name: 'Сразу в курс', tabs: '3 вкладки',
+          desc: 'При возвращении сразу открывается программа последнего курса с кнопкой «Продолжить». Другие курсы — в «Моих курсах» в шапке и в «Библиотеке», у клуба своя вкладка, профиль — за аватаром.' }
+      ],
+      TABS: {
+        A: [{ id: 'learn', label: 'Учёба', ic: 'book' }, { id: 'catalog', label: 'Каталог', ic: 'grid' }, { id: 'club', label: 'Клуб', ic: 'users' }, { id: 'profile', label: 'Профиль', ic: 'user' }],
+        B: [{ id: 'home', label: 'Главная', ic: 'home' }, { id: 'courses', label: 'Курсы', ic: 'grid' }, { id: 'materials', label: 'Материалы', ic: 'file' }, { id: 'profile', label: 'Профиль', ic: 'user' }],
+        C: [{ id: 'now', label: 'Курс', ic: 'play' }, { id: 'library', label: 'Библиотека', ic: 'grid' }, { id: 'club', label: 'Клуб', ic: 'users' }]
+      },
+      ROOT: {
+        A: { learn: 'learnA', catalog: 'catalog', club: 'club', profile: 'profile' },
+        B: { home: 'homeB', courses: 'coursesB', materials: 'materials', profile: 'profile' },
+        C: { now: 'course', library: 'libraryC', club: 'club' }
+      },
+      DEF: { A: 'learn', B: 'home', C: 'now' },
+      ACC: [['none', 'До вступления'], ['active', 'Клуб активен'], ['expired', 'Клуб закончился']],
+      SC: [
+        { n: 1, title: 'Продолжить видео с 04:12', acc: 'active', task: 'Вчера ты открыл «Работу со звуком» из подборки клуба и остановил видео на 04:12. Сегодня заходишь на сайт напрямую. Продолжи с того же места.' },
+        { n: 2, title: 'Найти шаблон из бота', task: 'Бот прислал тебе шаблон «План записи». Найди его на сайте.' },
+        { n: 3, title: 'Другие курсы клуба', task: 'Посмотри, что ещё есть в клубе, и открой курс «Свет и кадр».' },
+        { n: 4, title: 'Клубный чат в Telegram', acc: 'active', task: 'Открой клубный чат.' },
+        { n: 5, title: 'Курс после конца клуба', acc: 'expired', task: 'Клуб закончился. Вернись к «Первому выпуску», который ты покупал отдельно, и проверь, что курс и прогресс на месте.' }
+      ],
+      TITLES: { learnA: 'Учёба', catalog: 'Каталог', club: 'Клуб', profile: 'Профиль', homeB: 'Главная', coursesB: 'Курсы', materials: 'Материалы', libraryC: 'Библиотека' }
+    };
+    return this._d;
+  }
+
+  fresh(v, acc, sc) {
+    this._pos = {};
+    this._restore = 0;
+    return { v: v, acc: acc, sc: sc, tab: this.D().DEF[v], stacks: {}, taps: 0, reached: false, reachedAt: 0,
+      renew: true, bSeg: 'mine', cSeg: 'courses', sheet: false, last: acc === 'active' ? 'sound' : 'first',
+      marked: {}, toast: '', until: '12 декабря', soundStarted: acc !== 'none' };
+  }
+
+  componentDidMount() { this.checkGoal(); }
+  componentWillUnmount() { clearTimeout(this._timer); }
+  componentDidUpdate() {
+    if (this._restore !== null && this._sc) { this._sc.scrollTop = this._restore; this._restore = null; }
+    this.checkGoal();
+  }
+
+  checkGoal() {
+    const s = this.state;
+    if (!s.sc || s.reached) return;
+    const t = this.top();
+    const n = s.sc;
+    const ok = (n === 1 && t.s === 'lesson' && t.id === 'sound' && t.i === 1)
+      || (n === 2 && t.s === 'material' && t.id === 'plan')
+      || (n === 3 && t.s === 'course' && t.id === 'light')
+      || (n === 4 && t.s === 'tg' && t.id === 'club')
+      || (n === 5 && (t.s === 'course' || t.s === 'lesson') && t.id === 'first');
+    if (ok) this.setState({ reached: true, reachedAt: s.taps });
+  }
+
+  has(id) { return id === 'first' || id === 'free' || this.state.acc === 'active'; }
+
+  plural(n) {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return n + ' урок';
+    if (m10 >= 2 && m10 <= 4 && (m100 > 14 || m100 < 12)) return n + ' урока';
+    return n + ' уроков';
+  }
+
+  prog(id) {
+    const s = this.state, c = this.D().C[id];
+    let base = 0, pos = null;
+    if (id === 'first') base = 7;
+    if (id === 'sound' && s.soundStarted) { base = 1; pos = '04:12'; }
+    const total = c.lessons.length;
+    let done = 0, next = -1;
+    for (let i = 0; i !== total; i++) {
+      const d = i >= base ? !!s.marked[id + ':' + i] : true;
+      if (d) done++;
+      else if (next === -1) next = i;
+    }
+    if (next === -1) next = total - 1;
+    if (pos && next !== base) pos = null;
+    return { done: done, next: next, pos: pos, total: total, pct: Math.round(done * 100 / total), started: done > 0 || !!pos };
+  }
+
+  srcLabel(id) {
+    const a = this.state.acc;
+    if (id === 'first') return a === 'active' ? 'Куплен · также в клубе' : 'Куплен';
+    if (id === 'free') return 'Бесплатный';
+    if (a === 'active') return 'По клубу';
+    if (a === 'expired') return 'Клуб закончился';
+    return 'Входит в клуб';
+  }
+
+  status(id) {
+    const a = this.state.acc, p = this.prog(id);
+    if (id === 'first') return p.done + ' из ' + p.total;
+    if (id === 'sound') {
+      if (a === 'active') return p.pos ? 'урок 2 · 04:12' : p.done + ' из ' + p.total;
+      if (a === 'expired') return 'сохранён: урок 2';
+      return this.plural(p.total);
+    }
+    if (id === 'light' && a === 'active') return p.started ? p.done + ' из ' + p.total : 'не начат';
+    return this.plural(p.total);
+  }
+
+  courseRow(id, mode) {
+    const c = this.D().C[id], p = this.prog(id), a = this.state.acc, has = this.has(id);
+    let sub = this.srcLabel(id), meta = this.status(id);
+    if (mode === 'cat') {
+      sub = c.sub;
+      meta = id === 'free' ? 'бесплатно' : id === 'first' ? 'есть у тебя' : a === 'active' ? 'по клубу' : 'в клубе';
+    }
+    if (mode === 'club') {
+      sub = id === 'first' ? (a === 'none' ? 'Уже твой — куплен отдельно' : 'Куплен отдельно · без срока') : c.sub;
+    }
+    return { hasIc: true, isAbbr: true, abbr: c.abbr, icCls: c.cover, title: c.title, sub: sub,
+      hasMeta: true, meta: meta, metaCls: (id === 'sound' && a !== 'none' && p.pos) ? 'acc' : '',
+      lock: !has, chev: has, hasBar: has && p.started, pct: p.pct, off: false,
+      go: () => this.push({ s: 'course', id: id }) };
+  }
+
+  matRow(id) {
+    const active = this.state.acc === 'active';
+    if (id === 'plan') return { hasIc: true, isFile: true, icCls: 'ic-mut', title: 'План записи', sub: 'Шаблон из бота · 24 ноября', chev: true, go: () => this.push({ s: 'material', id: 'plan' }) };
+    return { hasIc: true, isPlay: true, icCls: 'cov-ink', title: 'Разбор первых выпусков', sub: active ? 'Запись эфира клуба · 58:10' : 'Запись эфира · для участников клуба',
+      lock: !active, chev: active, go: () => this.push({ s: 'material', id: 'review' }) };
+  }
+
+  chatRow(id) {
+    const a = this.state.acc;
+    if (id === 'group') return { hasIc: true, isChat: true, icCls: 'ic-tg', title: 'Группа «Первый выпуск»', sub: 'Telegram · по покупке курса', chev: true, go: () => this.push({ s: 'tg', id: 'group' }) };
+    if (a === 'active') return { hasIc: true, isChat: true, icCls: 'ic-tg', title: 'Клубный чат', sub: 'Telegram · участники клуба', chev: true, go: () => this.push({ s: 'tg', id: 'club' }) };
+    return { hasIc: true, isChat: true, icCls: 'ic-mut', title: 'Клубный чат', sub: a === 'expired' ? 'Закрылся вместе с клубом' : 'Откроется после вступления', lock: true, off: true };
+  }
+
+  plainRow(title, sub, go) { return { hasIc: false, title: title, sub: sub, chev: !!go, off: !go, go: go }; }
+  hero(title, root) { return { isHero: true, title: title, ava: this.state.v === 'C' && !!root }; }
+  rowsSec(title, rows, link, linkGo) { return { isRows: true, title: title, rows: rows, hasLink: !!link, link: link || '', linkGo: linkGo }; }
+  bannerSec(tone, title, text, btn, go) { return { isBanner: true, tone: tone, title: title, text: text, btn: btn, go: go, btnCls: tone === 'ink' ? 'btn-acc' : 'btn-pri' }; }
+  segSec(key, opts) {
+    const s = this.state;
+    return { isSeg: true, items: opts.map((o) => ({ label: o[1], cls: s[key] === o[0] ? 'on' : '', pick: () => this.setState({ [key]: o[0], taps: this.state.taps + 1 }) })) };
+  }
+  toggleSec() {
+    const s = this.state;
+    return { isToggle: true, head: 'Членство', title: 'Автопродление', sub: s.renew ? 'Следующее списание ' + s.until : 'Отключено · клуб доступен до ' + s.until,
+      on: s.renew, swCls: s.renew ? 'on' : '', flip: () => this.setState({ renew: !this.state.renew }) };
+  }
+
+  myIds() {
+    const s = this.state, a = s.acc;
+    let base = a === 'active' ? ['sound', 'first'] : a === 'expired' ? ['first', 'sound'] : ['first'];
+    if (base.indexOf(s.last) === -1 && (this.has(s.last))) base = base.concat([s.last]);
+    if (this.has(s.last)) base = [s.last].concat(base.filter((x) => x !== s.last));
+    return base;
+  }
+
+  contSec() {
+    const s = this.state, C = this.D().C;
+    const id = this.has(s.last) ? s.last : 'first';
+    const c = C[id], p = this.prog(id);
+    const resume = !!p.pos;
+    return { isCont: true,
+      kicker: resume ? 'Вчера · остановился на ' + p.pos : p.started ? 'Продолжить · ' + p.done + ' из ' + p.total : 'Начать',
+      course: c.title, lesson: 'Урок ' + (p.next + 1) + ' · ' + c.lessons[p.next],
+      hasPos: resume, pct: 37, pos: resume ? p.pos + ' / ' + c.dur[p.next] : '',
+      btn: resume ? 'Продолжить с ' + p.pos : p.started ? 'Продолжить урок ' + (p.next + 1) : 'Начать курс',
+      go: () => this.push({ s: 'lesson', id: id, i: p.next }) };
+  }
+
+  chats() {
+    const a = this.state.acc;
+    return a === 'active' ? [this.chatRow('club'), this.chatRow('group')] : [this.chatRow('group'), this.chatRow('club')];
+  }
+
+  clubSecs(root) {
+    const s = this.state, a = s.acc, out = [this.hero('Клуб', root)];
+    if (a === 'active') {
+      out.push(this.bannerSec('ink', 'Ты в клубе', 'Оплачен до ' + s.until + ' · ' + (s.renew ? 'продление включено' : 'продление отключено'), 'Открыть клубный чат', () => this.push({ s: 'tg', id: 'club' })));
+      out.push(this.rowsSec('Курсы клуба', ['sound', 'light', 'first'].map((id) => this.courseRow(id, 'club'))));
+      out.push(this.rowsSec('Записи разборов', [this.matRow('review')]));
+      out.push(this.toggleSec());
+    } else if (a === 'none') {
+      out.push(this.bannerSec('warm', 'Клуб автора', 'Подборка курсов, записи разборов и закрытый чат в Telegram. Курсы, купленные отдельно, остаются твоими и без клуба.', 'Вступить · [цена] в месяц', () => this.join()));
+      out.push(this.rowsSec('Что входит в клуб', [this.courseRow('sound', 'club'), this.courseRow('light', 'club'), this.courseRow('first', 'club'), this.matRow('review'), this.chatRow('club')]));
+    } else {
+      out.push(this.bannerSec('warm', 'Клуб закончился 12 ноября', 'Купленное отдельно осталось с тобой. Прогресс в клубных курсах сохранён до возвращения.', 'Продлить клуб', () => this.join()));
+      out.push(this.rowsSec('Остаётся с тобой', [this.courseRow('first', 'mine'), this.chatRow('group'), this.matRow('plan')]));
+      out.push(this.rowsSec('Вернётся с клубом', [this.courseRow('sound', 'mine'), this.courseRow('light', 'club'), this.matRow('review'), this.chatRow('club')]));
+    }
+    return out;
+  }
+
+  secs(t) {
+    const s = this.state, a = s.acc, my = this.myIds();
+    const mine = my.map((id) => this.courseRow(id, 'mine'));
+    const cat = () => [this.rowsSec('Бесплатно', [this.courseRow('free', 'cat')]), this.rowsSec('Курсы', ['first', 'sound', 'light'].map((id) => this.courseRow(id, 'cat')))];
+    if (t.s === 'learnA') {
+      const out = [this.hero('Учёба'), this.contSec(), this.rowsSec('Мои курсы', mine)];
+      if (a === 'active' && my.indexOf('light') === -1) out.push(this.rowsSec('Ещё в клубе', [this.courseRow('light', 'club')], 'Весь клуб', () => this.tabTo('club')));
+      if (a === 'none') out.push(this.bannerSec('warm', 'Клуб автора', 'Ещё два курса, записи разборов и закрытый чат. «Первый выпуск» тоже входит в клуб и останется твоим.', 'Посмотреть клуб', () => this.tabTo('club')));
+      if (a === 'expired') out.push(this.bannerSec('warm', 'Клуб закончился 12 ноября', '«Работа со звуком» закрыт, прогресс сохранён. «Первый выпуск» и группа курса остаются твоими.', 'Продлить клуб', () => this.join()));
+      out.push(this.rowsSec('Полученные материалы', [this.matRow('plan')], 'Все', () => this.push({ s: 'materials' })));
+      return out;
+    }
+    if (t.s === 'catalog') return [this.hero('Каталог')].concat(cat());
+    if (t.s === 'club') return this.clubSecs(t.root);
+    if (t.s === 'materials') return [this.hero('Материалы'), this.rowsSec('Полученные', [this.matRow('plan')]), this.rowsSec('Из клуба', [this.matRow('review')])];
+    if (t.s === 'profile') {
+      const clubRow = a === 'active' ? this.plainRow('Клуб · активен', 'Оплачен до ' + s.until, () => this.push({ s: 'club' }))
+        : a === 'expired' ? this.plainRow('Клуб · закончился', '12 ноября · можно продлить', () => this.push({ s: 'club' }))
+        : this.plainRow('Клуб', 'Ты пока не участник', () => this.push({ s: 'club' }));
+      const out = [this.hero('Профиль'),
+        this.rowsSec('Кабинет', [this.plainRow('Почта', 'student@example.com'), this.plainRow('Telegram', 'Подключён · вход и бот'), this.plainRow('Поддержка', 'Написать в поддержку', () => this.toast('Поддержка — имитация'))]),
+        this.rowsSec('Клуб', [clubRow])];
+      if (a === 'active') out.push(this.toggleSec());
+      out.push(this.rowsSec('Покупки', [this.plainRow('Первый выпуск', 'Куплен 3 марта · с группой курса · без срока', () => this.push({ s: 'course', id: 'first' }))]));
+      return out;
+    }
+    if (t.s === 'homeB') {
+      const out = [this.hero('Главная'), this.contSec(), this.rowsSec('Чаты', this.chats())];
+      if (a === 'active') out.push(this.rowsSec('Новое в клубе', [this.courseRow('light', 'club'), this.matRow('review')], 'Весь клуб', () => this.push({ s: 'club' })));
+      if (a === 'none') out.push(this.bannerSec('warm', 'Клуб автора', 'Ещё два курса, записи разборов и закрытый чат. «Первый выпуск» тоже входит в клуб и останется твоим.', 'Подробнее о клубе', () => this.push({ s: 'club' })));
+      if (a === 'expired') out.push(this.bannerSec('warm', 'Клуб закончился 12 ноября', '«Работа со звуком» закрыт, прогресс сохранён. «Первый выпуск» и группа курса остаются твоими.', 'Что осталось и продление', () => this.push({ s: 'club' })));
+      return out;
+    }
+    if (t.s === 'coursesB') {
+      const out = [this.hero('Курсы'), this.segSec('bSeg', [['mine', 'Мои'], ['club', 'Клуб'], ['all', 'Все']])];
+      if (s.bSeg === 'mine') out.push(this.rowsSec('Мои курсы', mine));
+      if (s.bSeg === 'club') {
+        if (a === 'active') out.push(this.bannerSec('ink', 'Ты в клубе', 'Оплачен до ' + s.until + '. Чат, записи и срок членства — на странице клуба.', 'Страница клуба', () => this.push({ s: 'club' })));
+        if (a === 'none') out.push(this.bannerSec('warm', 'Курсы клуба', 'Открываются все сразу вместе с записями разборов и закрытым чатом.', 'Подробнее о клубе', () => this.push({ s: 'club' })));
+        if (a === 'expired') out.push(this.bannerSec('warm', 'Клуб закончился 12 ноября', 'Прогресс в клубных курсах сохранён до возвращения.', 'Продлить клуб', () => this.join()));
+        out.push(this.rowsSec('Подборка клуба', ['sound', 'light', 'first'].map((id) => this.courseRow(id, 'club'))));
+      }
+      if (s.bSeg === 'all') return out.concat(cat());
+      return out;
+    }
+    if (t.s === 'libraryC') {
+      const out = [this.hero('Библиотека', t.root), this.segSec('cSeg', [['courses', 'Курсы'], ['materials', 'Материалы'], ['catalog', 'Каталог']])];
+      if (s.cSeg === 'courses') {
+        out.push(this.rowsSec('Мои курсы', mine));
+        if (a === 'active' && my.indexOf('light') === -1) out.push(this.rowsSec('Ещё в клубе', [this.courseRow('light', 'club')], 'Весь клуб', () => this.tabTo('club')));
+      }
+      if (s.cSeg === 'materials') { out.push(this.rowsSec('Полученные', [this.matRow('plan')])); out.push(this.rowsSec('Из клуба', [this.matRow('review')])); }
+      if (s.cSeg === 'catalog') return out.concat(cat());
+      return out;
+    }
+    return [];
+  }
+
+  courseVals(t) {
+    const s = this.state, a = s.acc, id = t.id, c = this.D().C[id], p = this.prog(id), has = this.has(id);
+    const srcs = [];
+    const club = a === 'active' ? { label: 'Клуб', detail: 'до ' + s.until, cls: 'on' } : a === 'expired' ? { label: 'Клуб', detail: 'закончился 12 ноября', cls: 'off' } : { label: 'Клуб', detail: 'ты пока не участник', cls: 'off' };
+    if (id === 'first') { srcs.push({ label: 'Покупка', detail: '3 марта · без срока', cls: 'on' }); if (a !== 'none') srcs.push(club); }
+    if (id === 'sound' || id === 'light') srcs.push(club);
+    if (id === 'free') srcs.push({ label: 'Бесплатно', detail: 'открыт всем', cls: 'on' });
+    srcs.forEach((x) => { x.isOn = x.cls === 'on'; x.isOff = x.cls !== 'on'; });
+    let note = '';
+    if (id === 'first' && a === 'active') note = 'Курс один, и прогресс один — откуда бы ты его ни открыл. Когда клуб закончится, курс останется по покупке.';
+    if (id === 'first' && a === 'expired') note = 'Курс, группа курса и твой прогресс остаются по покупке.';
+    let lockTitle = '', lockText = '', lockBtn = '', lockGo = null;
+    if (!has && a === 'none') { lockTitle = 'Курс входит в клуб'; lockText = 'Вместе с ним открываются ' + (id === 'sound' ? '«Свет и кадр»' : '«Работа со звуком»') + ', записи разборов и клубный чат.'; lockBtn = 'Узнать о клубе'; lockGo = () => this.push({ s: 'club' }); }
+    if (!has && a === 'expired') {
+      lockTitle = id === 'sound' && s.soundStarted ? 'Прогресс сохранён' : 'Клуб закончился 12 ноября';
+      lockText = id === 'sound' && s.soundStarted ? 'Урок 2 «Чистый голос без студии», видео на 04:12. Продли клуб — продолжишь с этого места.' : 'Курс снова откроется, когда продлишь клуб.';
+      lockBtn = 'Продлить клуб'; lockGo = () => this.join();
+    }
+    let comm = [];
+    if (id === 'first') comm = a === 'none' ? [this.chatRow('group')] : [this.chatRow('group'), this.chatRow('club')];
+    if ((id === 'sound' || id === 'light') && a === 'active') comm = [this.chatRow('club')];
+    const lessons = c.lessons.map((title, i) => {
+      const done = i !== p.next && (i < p.next || !!s.marked[id + ':' + i]);
+      const cur = i === p.next && p.started;
+      return { n: (i + 1 < 10 ? '0' : '') + (i + 1), title: title, isDone: done, isCur: cur, hint: cur ? (p.pos || 'дальше') : '',
+        isLock: !has && !done && !cur, cls: cur ? 'cur' : '', off: !has, go: has ? () => this.push({ s: 'lesson', id: id, i: i }) : null };
+    });
+    const rootC = s.v === 'C' && !!t.root;
+    return { title: c.title, sub: c.sub, abbr: c.abbr, cover: c.cover, meta: this.plural(p.total),
+      sources: srcs, hasNote: !!note, note: note,
+      locked: !has, lockTitle: lockTitle, lockText: lockText, lockBtn: lockBtn, lockGo: lockGo,
+      open: has, progText: p.done + ' из ' + p.total + ' · изучено', pct: p.pct,
+      contBtn: p.pos ? 'Продолжить с ' + p.pos : p.started ? 'Продолжить' : 'Начать',
+      contSub: 'Урок ' + (p.next + 1) + ' · ' + c.lessons[p.next],
+      contGo: () => this.push({ s: 'lesson', id: id, i: p.next }),
+      hasComm: comm.length > 0, comm: comm, lessons: lessons,
+      isRootC: rootC, openSheet: () => this.setState({ sheet: true, taps: this.state.taps + 1 }),
+      hasNotice: rootC && a === 'expired',
+      notice: 'Клуб закончился 12 ноября. «Работа со звуком» закрыт, прогресс сохранён на уроке 2.',
+      noticeLink: 'Что осталось и продление', noticeGo: () => this.tabTo('club') };
+  }
+
+  lessonVals(t) {
+    const s = this.state, id = t.id, i = t.i, c = this.D().C[id], p = this.prog(id);
+    const resume = id === 'sound' && i === 1 && !!p.pos;
+    const done = i !== p.next ? i < p.next || !!s.marked[id + ':' + i] : false;
+    const key = id + ':' + i;
+    const hasNext = i + 1 < c.lessons.length;
+    const body = resume
+      ? 'Голос звучит чище, если убрать отражения в комнате, а не менять микрофон. В уроке — три способа подготовить комнату за десять минут и проверка записи на слух.'
+      : '[Конспект урока «' + c.lessons[i] + '»]';
+    return { courseTitle: c.title, n: i + 1, total: c.lessons.length, title: c.lessons[i],
+      resume: resume, fresh: !resume, pos: resume ? '04:12' : '00:00', dur: c.dur[i], pct: resume ? 37 : 0, body: body,
+      hasAttach: resume, attach: 'Чек-лист: комната перед записью',
+      doneCls: done ? 'btn-pri' : 'btn-sec', doneLabel: done ? 'Изучено' : 'Отметить изученным',
+      toggleDone: () => { const m = Object.assign({}, this.state.marked); m[key] = !done; this.setState({ marked: m }); },
+      hasNext: hasNext, nextTitle: hasNext ? (i + 2) + '. ' + c.lessons[i + 1] : '',
+      next: () => this.replaceTop({ s: 'lesson', id: id, i: i + 1 }),
+      program: () => {
+        const st = this.state.stacks[this.state.tab] || [];
+        const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
+        if (prev.s === 'course' && prev.id === id) this.back(); else this.replaceTop({ s: 'course', id: id });
+      } };
+  }
+
+  materialVals(t) {
+    const a = this.state.acc;
+    if (t.id === 'plan') return { kicker: 'Шаблон · PDF', title: 'План записи', source: 'Получен в Telegram-боте 24 ноября', isFile: true,
+      text: 'Тема выпуска, вопросы гостю, хронометраж и чек-лист перед записью.' };
+    const active = a === 'active';
+    return { kicker: 'Клуб · эфир 20 ноября', title: 'Разбор первых выпусков', source: 'Запись разбора для участников клуба', isVideo: active,
+      text: 'Разбор шести выпусков участников: звук, структура и первые минуты эпизода.', locked: !active,
+      lockTitle: a === 'expired' ? 'Клуб закончился 12 ноября' : 'Запись доступна в клубе',
+      lockText: a === 'expired' ? 'Продли клуб — запись снова откроется.' : 'Вместе с ней — курсы клуба и закрытый чат.',
+      lockBtn: a === 'expired' ? 'Продлить клуб' : 'Узнать о клубе',
+      lockGo: a === 'expired' ? () => this.join() : () => this.push({ s: 'club' }) };
+  }
+
+  tgVals(t) {
+    if (t.id === 'club') return { letter: 'К', title: 'Клуб · чат', sub: '214 участников',
+      msgs: [{ who: 'Кирилл Сачков', text: 'Завтра в 19:00 разбираем ваши выпуски. Ссылки присылайте сюда.', time: '10:24' },
+        { who: 'Марина', text: 'Записала первый выпуск по шаблону «План записи». Пришлю вечером.', time: '10:41' },
+        { who: 'Олег', text: 'Кто пробовал записываться в шкафу с одеждой? Эха правда меньше?', time: '11:02' }] };
+    return { letter: 'П', title: 'Первый выпуск · группа курса', sub: '38 участников',
+      msgs: [{ who: 'Кирилл Сачков', text: 'Задание к уроку 8: опубликуйте выпуск и пришлите ссылку.', time: 'вчера' },
+        { who: 'Аня', text: 'Готово, выпуск на площадке. Ссылка ниже.', time: '09:15' }] };
+  }
+
+  rootEntry() {
+    const s = this.state, D = this.D();
+    const sname = D.ROOT[s.v][s.tab];
+    if (sname === 'course') return { s: 'course', id: s.last, root: true };
+    return { s: sname, root: true };
+  }
+  top() {
+    const st = this.state.stacks[this.state.tab] || [];
+    return st.length ? st[st.length - 1] : this.rootEntry();
+  }
+  entryTitle(e) {
+    const D = this.D();
+    if (e.s === 'course') return D.C[e.id].title;
+    if (e.s === 'lesson') return 'Урок';
+    if (e.s === 'material') return e.id === 'plan' ? 'План записи' : 'Разбор';
+    return D.TITLES[e.s] || '';
+  }
+
+  push(e) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (this._sc) this._pos[s.tab + ':' + st.length] = this._sc.scrollTop;
+    this._restore = 0;
+    const patch = { stacks: Object.assign({}, s.stacks, { [s.tab]: st.concat([e]) }), taps: s.taps + 1, sheet: false };
+    if (e.s === 'lesson' && this.has(e.id)) patch.last = e.id;
+    this.setState(patch);
+  }
+  replaceTop(e) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    this._restore = 0;
+    const patch = { stacks: Object.assign({}, s.stacks, { [s.tab]: st.slice(0, Math.max(st.length - 1, 0)).concat([e]) }), taps: s.taps + 1 };
+    if (e.s === 'lesson' && this.has(e.id)) patch.last = e.id;
+    this.setState(patch);
+  }
+  back() {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (!st.length) return;
+    const n = st.slice(0, -1);
+    this._restore = this._pos[s.tab + ':' + n.length] || 0;
+    this.setState({ stacks: Object.assign({}, s.stacks, { [s.tab]: n }), taps: s.taps + 1 });
+  }
+  tabTo(id, extra) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (this._sc) this._pos[s.tab + ':' + st.length] = this._sc.scrollTop;
+    let stacks = s.stacks;
+    if (id === s.tab) { stacks = Object.assign({}, stacks, { [id]: [] }); this._restore = 0; }
+    else { const ns = stacks[id] || []; this._restore = this._pos[id + ':' + ns.length] || 0; }
+    this.setState(Object.assign({ tab: id, stacks: stacks, taps: s.taps + 1, sheet: false }, extra || {}));
+  }
+  pickCourse(id) {
+    const s = this.state;
+    this._restore = 0;
+    this.setState({ last: id, sheet: false, tab: 'now', stacks: Object.assign({}, s.stacks, { now: [] }), taps: s.taps + 1 });
+  }
+  join() {
+    this.setState({ acc: 'active', until: '29 декабря', renew: true });
+    this.toast('Оплата имитирована · клуб активен до 29 декабря');
+  }
+  toast(msg) {
+    clearTimeout(this._timer);
+    this.setState({ toast: msg });
+    this._timer = setTimeout(() => this.setState({ toast: '' }), 2600);
+  }
+
+  renderVals() {
+    const s = this.state, D = this.D();
+    const t = this.top();
+    const st = s.stacks[s.tab] || [];
+    const isSec = ['learnA', 'catalog', 'club', 'profile', 'homeB', 'coursesB', 'materials', 'libraryC'].indexOf(t.s) !== -1;
+    const scr = { isSections: isSec, isCourse: t.s === 'course', isLesson: t.s === 'lesson', isMaterial: t.s === 'material', isTg: t.s === 'tg' };
+    const showNav = !(scr.isLesson || scr.isTg);
+    const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
+    const sc = s.sc ? D.SC[s.sc - 1] : null;
+    const my = this.myIds().concat(s.acc === 'active' && this.myIds().indexOf('light') === -1 ? ['light'] : []);
+    return {
+      variants: D.V.map((o) => ({ id: o.id, name: o.name, tabs: o.tabs, cls: s.v === o.id ? 'on' : '', pick: () => this.setState(this.fresh(o.id, this.state.acc, this.state.sc)) })),
+      vdesc: D.V.filter((o) => o.id === s.v)[0].desc,
+      accs: D.ACC.map((o) => ({ label: o[1], cls: s.acc === o[0] ? 'on' : '', pick: () => this.setState(this.fresh(this.state.v, o[0], this.state.sc)) })),
+      scens: D.SC.map((o) => ({ n: o.n, title: o.title, cls: s.sc === o.n ? 'on' : '', pick: () => this.setState(this.fresh(this.state.v, o.acc || this.state.acc, o.n)) })),
+      hasTask: !!sc, taskText: sc ? sc.task : '', taps: s.taps, reached: s.reached, reachedAt: s.reachedAt + ' ' + (s.reachedAt % 10 === 1 && s.reachedAt !== 11 ? 'нажатие' : (s.reachedAt % 10 >= 2 && s.reachedAt % 10 <= 4 && (s.reachedAt < 12 || s.reachedAt > 14)) ? 'нажатия' : 'нажатий'),
+      restart: () => this.setState(this.fresh(this.state.v, this.state.acc, this.state.sc)),
+      scRef: this._scRef,
+      scrollCls: showNav ? 'withnav' : 'nonav',
+      scr: scr,
+      pushedBar: st.length > 0 && (isSec || scr.isCourse || scr.isMaterial),
+      back: () => this.back(),
+      backTitle: this.entryTitle(prev),
+      secs: isSec ? this.secs(t) : [],
+      cs: scr.isCourse ? this.courseVals(t) : { sources: [], comm: [], lessons: [] },
+      ls: scr.isLesson ? this.lessonVals(t) : {},
+      mt: scr.isMaterial ? this.materialVals(t) : {},
+      tg: scr.isTg ? this.tgVals(t) : { msgs: [] },
+      showNav: showNav,
+      tabs: D.TABS[s.v].map((x) => ({ label: x.label, cls: x.id === s.tab ? 'on' : '', cur: x.id === s.tab ? 'page' : undefined, go: () => this.tabTo(x.id),
+        iBook: x.ic === 'book', iGrid: x.ic === 'grid', iUsers: x.ic === 'users', iUser: x.ic === 'user', iHome: x.ic === 'home', iFile: x.ic === 'file', iPlay: x.ic === 'play' })),
+      sheetOpen: s.sheet,
+      sheetRows: my.map((id) => { const r = this.courseRow(id, 'mine'); r.go = () => this.pickCourse(id); return r; }),
+      closeSheet: () => this.setState({ sheet: false }),
+      sheetLib: () => this.tabTo('library', { cSeg: 'courses' }),
+      hasToast: !!s.toast, toast: s.toast,
+      goProfile: () => this.push({ s: 'profile' }),
+      download: () => this.toast('Скачивание имитировано'),
+      fakePlay: () => this.toast('Видео — имитация плеера')
+    };
+  }
+}
+</script>
+</body>
+</html>

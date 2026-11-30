@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: KirillSachkov/agent-kit
-          ref: efa305061e1e2c981e6abb105949748142ebaf54
+          ref: 32ec03be96560b4982d9438ffeba8d7380881aaf
           path: .ci/agent-kit
           persist-credentials: false
       - run: python3 .ci/agent-kit/tools/skills.py check --project "$GITHUB_WORKSPACE"
