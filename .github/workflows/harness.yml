@@ -85,7 +85,7 @@ jobs:
     strategy:
       matrix:
         scenario: [purchase, history, club-community, club-acceptance]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
