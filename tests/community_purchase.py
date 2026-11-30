@@ -36,7 +36,7 @@ def wait(check,timeout=35):
         time.sleep(.25)
     raise AssertionError("Timed out: "+check.__name__)
 
-def marked_offer(author, person, offer):
+def marked_offer(author, person, offer, buyer):
     from identity_fixture import update
 
     source = "video_" + uuid4().hex[:10]
@@ -58,10 +58,32 @@ def marked_offer(author, person, offer):
     assert (message["method"], message["chat"]) == ("sendMessage", str(person))
     destination = urlparse(message["offerUrl"])
     assert (destination.path, parse_qs(destination.query)) == ("/offers/" + offer, {"source": [source]})
-    with urlopen(web + destination.path + "?" + destination.query) as response:
+    path = destination.path + "?" + destination.query
+    with urlopen(Request(web + path, headers={"Cookie": buyer})) as response:
         page = response.read().decode()
     assert "Курс и сообщества" in page and "бессрочно" in page and "30 дн." in page
     command("stop", versionId=published["versionId"])
+    return source
+
+
+def confirmed_marked_order(author, account_id, source, offer, order):
+    cursor = "0"
+    facts = []
+    while True:
+        page = expect(200, "events?after=" + cursor + "&limit=100", session=author)[1]
+        facts.extend(event for event in page["events"]
+                     if event["objects"].get("account") == account_id and event["objects"].get("offer") == offer)
+        if not page["events"]:
+            break
+        cursor = page["nextCursor"]
+    visit = next(event for event in facts if event["type"] == "offer.opened"
+                 and event["objects"].get("linkSource") == source)
+    checkout, payment, purchase = (
+        [event for event in facts if event["type"] == kind and event["objects"].get("order") == order]
+        for kind in ("checkout.started", "payment.confirmed", "purchase.confirmed")
+    )
+    assert len(checkout) == len(payment) == len(purchase) == 1
+    assert facts.index(visit) < facts.index(checkout[0]) < facts.index(purchase[0])
 
 
 def purchase(targets, *, standalone=False, entry_contact=None):
@@ -76,8 +98,7 @@ def purchase(targets, *, standalone=False, entry_contact=None):
     parts=[dict(kind="course",title="Основы композиции",id=cid,days=None)]+[dict(kind="community",title=t["title"],id=t["id"],days=30) for t in targets]
     if standalone: parts = parts[1:]
     offer=expect(200,"commerce/offers",dict(title="Курс и сообщества",amount=38000,parts=parts),author)[1]["id"]
-    if entry_contact is not None:
-        marked_offer(author, entry_contact, offer)
+    source = marked_offer(author, entry_contact, offer, buyer) if entry_contact is not None else None
     order=str(uuid4())
     expect(200,"commerce/orders",dict(id=order,offer=offer),buyer)
     from support_bank_fixture import attempt, notify, order_row, setup
@@ -88,9 +109,13 @@ def purchase(targets, *, standalone=False, entry_contact=None):
     def order_page():
         return urlopen(Request(returning, headers={"Cookie": buyer}))
     if entry_contact is not None:
+        status_path = "commerce/orders/" + order + "/status"
+        expect(401, status_path)
+        assert expect(200, status_path, session=buyer)[1] == {"state": "awaiting"}
         with order_page() as response:
             assert "Ожидает оплаты" in response.read().decode()
         assert notify(payment, state="failed") == (200, "OK")
+        assert expect(200, status_path, session=buyer)[1] == {"state": "failed"}
         with order_page() as response:
             assert "Попробовать ещё раз" in response.read().decode()
         payment = attempt(buyer, order, 38000, "test")
@@ -99,7 +124,9 @@ def purchase(targets, *, standalone=False, entry_contact=None):
         assert notify(payment) == (200, "OK")
     wait(lambda: order_row(buyer, order)["issued"])
     if entry_contact is not None:
+        assert expect(200, status_path, session=buyer)[1] == {"state": "issued"}
         assert order_row(buyer, order)["payments"] == 1
+        confirmed_marked_order(author, expect(200, "account", session=buyer)[1]["accountId"], source, offer, order)
         assert order_row(buyer, order)["receipt"] == "pending"
         with order_page() as response:
             assert response.geturl() == web + "/courses/" + cid + "?published=1"

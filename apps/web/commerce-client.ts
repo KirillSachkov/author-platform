@@ -65,37 +65,68 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
 
 const check = document.querySelector<HTMLAnchorElement>("[data-payment-order]");
 if (check) {
+  const started = Date.now();
+  const maxDuration = 120000;
   let checking = false;
+  const timer = window.setInterval(refresh, 3000);
+  document.addEventListener("visibilitychange", refresh);
+
+  function stop() {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  }
+
+  function refresh() {
+    if (Date.now() - started >= maxDuration) {
+      stop();
+      return;
+    }
+    if (!checking && !document.hidden && check) {
+      checkPayment(check).catch(() => undefined);
+    }
+  }
+
   async function checkPayment(link: HTMLAnchorElement) {
-    if (checking || document.hidden) return;
     checking = true;
     try {
-      const response = await fetch("/api/v1/commerce/orders", {
-        cache: "no-store",
-      });
-      if (response.status === 401) {
+      const response = await fetch(
+        "/api/v1/commerce/orders/" + link.dataset.paymentOrder + "/status",
+        { cache: "no-store", signal: AbortSignal.timeout(8000) },
+      );
+      if (response.status === 401 || response.status === 404) {
+        stop();
         location.replace(link.href);
         return;
       }
       if (!response.ok) throw new Error();
-      const orders = (await response.json()) as { id: string; state: string }[];
-      const order = orders.find(
-        (entry) => entry.id === link.dataset.paymentOrder,
-      );
-      if (!order || order.state !== link.dataset.paymentState)
+      const status: unknown = await response.json();
+      if (
+        !status ||
+        typeof status !== "object" ||
+        !("state" in status) ||
+        typeof status.state !== "string" ||
+        ![
+          "awaiting",
+          "unknown",
+          "failed",
+          "paid",
+          "issued",
+          "refunded",
+        ].includes(status.state)
+      )
+        throw new Error();
+      if (status.state !== link.dataset.paymentState) {
+        stop();
         location.replace(link.href);
-      else if (feedback) feedback.textContent = "";
+      } else if (feedback) {
+        feedback.textContent = "";
+      }
     } catch {
       if (feedback)
         feedback.textContent =
-          "Не удалось проверить статус. Страница повторит проверку.";
+          "Не удалось проверить статус. Попробуй проверить вручную.";
     } finally {
       checking = false;
     }
   }
-  const refresh = () => {
-    checkPayment(check).catch(() => undefined);
-  };
-  window.setInterval(refresh, 3000);
-  document.addEventListener("visibilitychange", refresh);
 }
