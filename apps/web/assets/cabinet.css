@@ -380,3 +380,25 @@ dd {
     padding: 10px 24px 40px;
   }
 }
+
+.commerce main {
+  width: min(100%, 46rem);
+}
+.commerce .panel + .panel {
+  margin-top: 1rem;
+}
+.commerce .panel {
+  overflow-wrap: anywhere;
+}
+.commerce .commerce-status {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+.commerce input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+}
+.commerce label:has(select) {
+  display: grid;
+  gap: 0.25rem;
+}

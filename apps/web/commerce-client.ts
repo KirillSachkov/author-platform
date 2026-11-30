@@ -1,4 +1,6 @@
-const feedback = document.querySelector<HTMLElement>('[role="status"]');
+import { commerceDestination } from "./entry-route.js";
+
+const feedback = document.querySelector<HTMLElement>("#commerce-feedback");
 async function post(route: string, body: unknown) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
@@ -6,8 +8,10 @@ async function post(route: string, body: unknown) {
     body: JSON.stringify(body),
   });
   if (r.status === 401) {
-    sessionStorage.setItem("commerce-return", location.pathname);
-    location.assign("/account");
+    const destination =
+      commerceDestination(location.pathname + location.search) ??
+      location.pathname;
+    location.assign("/account?returnTo=" + encodeURIComponent(destination));
     throw Error("Войди в кабинет.");
   }
   if (!r.ok) throw Error("Проверь состояние заказа в разделе «Мои покупки».");
@@ -59,7 +63,36 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   });
 }
 
-const login = document.querySelector<HTMLAnchorElement>("a[data-return]");
-login?.addEventListener("click", () =>
-  sessionStorage.setItem("commerce-return", location.pathname),
-);
+const check = document.querySelector<HTMLAnchorElement>("[data-payment-order]");
+if (check) {
+  let checking = false;
+  async function checkPayment(link: HTMLAnchorElement) {
+    if (checking || document.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch("/api/v1/commerce/orders", {
+        cache: "no-store",
+      });
+      if (response.status === 401) {
+        location.replace(link.href);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const orders = (await response.json()) as { id: string; state: string }[];
+      const order = orders.find(
+        (entry) => entry.id === link.dataset.paymentOrder,
+      );
+      if (!order || order.state !== link.dataset.paymentState)
+        location.replace(link.href);
+      else if (feedback) feedback.textContent = "";
+    } catch {
+      if (feedback)
+        feedback.textContent =
+          "Не удалось проверить статус. Страница повторит проверку.";
+    } finally {
+      checking = false;
+    }
+  }
+  window.setInterval(() => void checkPayment(check), 3000);
+  document.addEventListener("visibilitychange", () => void checkPayment(check));
+}

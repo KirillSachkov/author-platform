@@ -34,6 +34,7 @@ type Delivery = {
   kind: "material" | "step" | "service" | "broadcast";
   body: Omit<FunnelDelivery, "id" | "chat">;
 };
+type ReservedDelivery = Delivery & { offer_source: string | null };
 type Purchased = (
   query: TransactionQuery,
   telegramId: string,
@@ -538,10 +539,13 @@ export function applyFunnelCommand(
   });
 }
 
-const deliveryPayload = (job: Delivery): FunnelDelivery => ({
+const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
   chat: job.contact_id,
   ...job.body,
+  ...(job.offer_id && job.offer_source
+    ? { offer: { id: job.offer_id, source: job.offer_source } }
+    : {}),
 });
 
 export async function claimFunnelDelivery(
@@ -569,13 +573,13 @@ export async function claimFunnelDelivery(
   });
   return transaction(async (db) => {
     const job = (
-      await db.query<Delivery>(
+      await db.query<ReservedDelivery>(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind IN ('material','service'))
            ORDER BY due_at, id LIMIT 1)
-         RETURNING *`,
+         RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
         [bot, guarded],
       )
     ).rows[0];
@@ -590,8 +594,10 @@ export async function dispatchFunnelDelivery(
   send: (job: FunnelDelivery) => Promise<{ outcome: Promise<FunnelOutcome> }>,
 ) {
   const reserved = (
-    await pool.query<Delivery>(
-      "SELECT * FROM funnels.delivery WHERE bot = $1 AND id = $2 AND state = 'sending'",
+    await pool.query<ReservedDelivery>(
+      `SELECT d.*, p.source_tag AS offer_source FROM funnels.delivery d
+       LEFT JOIN funnels.participation p ON p.id=d.participation_id
+       WHERE d.bot = $1 AND d.id = $2 AND d.state = 'sending'`,
       [bot, id],
     )
   ).rows[0];

@@ -1,4 +1,4 @@
-import { learningDestination } from "./entry-route.js";
+import { commerceDestination, learningDestination } from "./entry-route.js";
 import {
   contactPaths,
   parseContactResponse,
@@ -432,20 +432,17 @@ async function loadPage(focus = true) {
     }
     const query = new URLSearchParams(location.search);
     if (!authorPage && query.has("returnTo")) {
-      const destination = learningDestination(query.get("returnTo"));
+      const returnTo = query.get("returnTo");
+      const destination =
+        learningDestination(returnTo) ?? commerceDestination(returnTo);
       location.replace(destination ?? "/");
       return;
     }
     const returnTo = sessionStorage.getItem("commerce-return");
-    if (
-      !authorPage &&
-      returnTo &&
-      /^\/(?:checkout|offers(?:\/[a-f0-9-]{36})?|orders(?:\/[a-f0-9-]{36})?)$/.test(
-        returnTo,
-      )
-    ) {
+    const checkout = commerceDestination(returnTo);
+    if (!authorPage && checkout) {
       sessionStorage.removeItem("commerce-return");
-      location.replace(returnTo);
+      location.replace(checkout);
       return;
     }
     if (location.pathname === "/") {
