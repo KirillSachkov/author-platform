@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import time
 from http.cookiejar import CookieJar
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
@@ -9,7 +10,7 @@ from urllib.parse import quote
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, db, expect, output, revision, sql, status, web
 
 author_email, author = account()
 _, student = account()
@@ -46,6 +47,24 @@ def tick():
 
 def state(operation):
     return sql("SELECT state FROM funnels.delivery WHERE announcement_id=:'id'", id=operation)
+
+def assert_change_precedes_dispatch(operation, statement, **variables):
+    # Hold a real writer transaction open while the reserved job attempts admission.
+    args=[item for key,value in variables.items() for item in ("-v",f"{key}={value}")]
+    with subprocess.Popen(["docker","exec","-i",db,"psql","-XAtq","-U","platform","-v","ON_ERROR_STOP=1",*args],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as writer:
+        writer.stdin.write("BEGIN;\n"+statement+";\nSELECT 'ready';\n")
+        writer.stdin.flush()
+        try:
+            assert writer.stdout.readline().strip()=="ready"
+            assert tick()["kind"]=="idle" and state(operation)=="pending"
+        finally:
+            writer.communicate("COMMIT;\n", timeout=10)
+        assert writer.returncode==0
+    deadline=time.monotonic()+10
+    while state(operation)=="pending" and time.monotonic()<deadline:
+        assert tick()["kind"]=="idle"
+    assert state(operation)=="suppressed"
 
 try:
     course = command("create", title="Синтетический курс")["id"]
@@ -145,9 +164,9 @@ try:
         command("announce",operationId=identifier,notify=True,**base,**values)
         return identifier
     pending=notify(publish=False)
-    expect(200,pref,{"enabled":False},student)
-    tick()
-    assert state(pending)=="suppressed"
+    assert_change_precedes_dispatch(pending,
+        "INSERT INTO funnels.news_preference VALUES(:'a',false) ON CONFLICT(account_id) DO UPDATE SET enabled=false",a=student_id)
+    assert expect(200,pref,session=student)[1]=={"enabled":False}
     assert not state(notify())
     expect(404,news+"/"+pending,session=student)
     assert title in page("/",student)
@@ -155,9 +174,8 @@ try:
     pending=notify()
     sql("DELETE FROM access_course_grants WHERE account_id=:'a' AND course_id=:'c'",a=student_id,c=course)
     assert title in page(route,student)
-    sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
-    tick()
-    assert state(pending)=="suppressed"
+    assert_change_precedes_dispatch(pending,
+        "UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=purchase)
     page(route,student,404)
     assert title not in page("/",student)
     page(attachment,student,403)
@@ -177,6 +195,6 @@ try:
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)
     print(json.dumps({"revision":revision,"provider":"controlled","MCP":True,"homeFeedSearchAndDirect":True,
-                      "unregisteredAccessAndRevocation":True,"materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
+                      "unregisteredAccessAndRevocation":True,"materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"concurrentWriterBeforeAdmission":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
 finally:
     output(*role, "revoke", data=author_email)

@@ -707,6 +707,13 @@ export async function dispatchFunnelDelivery(
             reserved.body,
           )
         : reserved.body;
+    if (body === "busy") {
+      await db.query(
+        "UPDATE funnels.delivery SET state='pending', dispatch_started=false, claimed_at=NULL, due_at=clock_timestamp()+interval '1 second' WHERE id=$1",
+        [id],
+      );
+      return null;
+    }
     if (!active || !body) {
       await db.query(
         "UPDATE funnels.delivery SET dispatch_outcome='suppressed' WHERE id=$1",

@@ -65,11 +65,31 @@ export async function newsAtDispatch(
     material_id: string | null;
     title: string;
   }>(
-    "SELECT course_id,material_id,command->>'title' AS title FROM funnels.announcement WHERE id=$1 AND NOT EXISTS (SELECT FROM funnels.news_preference WHERE account_id=$2 AND NOT enabled)",
-    [id, currentAccount ?? null],
+    "SELECT course_id,material_id,command->>'title' AS title FROM funnels.announcement WHERE id=$1",
+    [id],
   );
   const row = rows[0];
   if (!row) return null;
+  // Re-read every changeable condition after acquisition. A contended claim
+  // returns to the queue without starting transport or waiting on a writer.
+  const gate = await query<{ admitted: boolean }>(
+    `SELECT
+    pg_try_advisory_xact_lock_shared(access_news_lock_key('catalogue','published'))
+    AND ($1::text IS NULL OR pg_try_advisory_xact_lock_shared(access_news_lock_key('account',$1)))
+    AND ($2::text IS NULL OR pg_try_advisory_xact_lock_shared(access_news_lock_key('material',$2))) AS admitted`,
+    [currentAccount ?? null, row.material_id],
+  );
+  if (!gate.rows[0]?.admitted) return "busy";
+  if (
+    currentAccount &&
+    (
+      await query(
+        "SELECT 1 FROM funnels.news_preference WHERE account_id=$1 AND NOT enabled",
+        [currentAccount],
+      )
+    ).rows.length
+  )
+    return null;
   const confirmed = account === currentAccount ? account : null;
   if (!row.material_id)
     return confirmed && (await eligible(confirmed, row.course_id))
