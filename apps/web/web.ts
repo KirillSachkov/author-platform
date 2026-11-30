@@ -43,6 +43,7 @@ import {
   verificationRoute,
 } from "./feature-check-page.js";
 import { accountView } from "../../packages/contracts/identity.js";
+import { homeLearning } from "./learner-page.js";
 import { homePage } from "./cabinet-shell.js";
 import {
   mobilePrototypeRoute,
@@ -321,6 +322,7 @@ async function serveHome(
           account.role === "author" && verificationEnabled
             ? verificationLink
             : "",
+          await homeLearning(cookie),
         ),
       );
       return;

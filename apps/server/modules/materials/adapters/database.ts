@@ -107,11 +107,12 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
 
 export async function publishedLessonSummaries(ids: string[]) {
   const result = await database.query(
-    "SELECT id,title,open FROM materials_publications WHERE id=ANY($1::uuid[]) ORDER BY title,id",
+    `SELECT id,title,open,ARRAY(SELECT b->>'id' FROM jsonb_array_elements(blocks) b WHERE b->'body'->>'kind'='video') AS "videoBlocks" FROM materials_publications WHERE id=ANY($1::uuid[]) ORDER BY title,id`,
     [ids],
   );
   return lessonInfo
     .pick({ id: true, title: true, open: true })
+    .extend({ videoBlocks: z.array(z.uuid()) })
     .array()
     .parse(result.rows);
 }

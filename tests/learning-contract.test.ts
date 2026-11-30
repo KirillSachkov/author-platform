@@ -49,10 +49,13 @@ await test("learning accepts only lesson routes and UUIDs for the visit and reco
 await test("an author can publish an optional placement alongside existing required lessons", async () => {
   const { outline } = await import("../packages/contracts/programmes.js");
   const materialId = crypto.randomUUID();
-  const entries = [{ id: crypto.randomUUID(), materialId }, {
-    id: crypto.randomUUID(), title: "Практика", lessons: [
-      { id: crypto.randomUUID(), materialId, optional: true },
-    ],
-  }];
+  const entries = [
+    { id: crypto.randomUUID(), materialId },
+    {
+      id: crypto.randomUUID(),
+      title: "Практика",
+      lessons: [{ id: crypto.randomUUID(), materialId, optional: true }],
+    },
+  ];
   assert.deepEqual(outline.parse(entries), entries);
 });
