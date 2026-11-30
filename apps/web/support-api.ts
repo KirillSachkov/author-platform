@@ -79,7 +79,7 @@ export async function proxyRecoveryConfirmation(
         headers: { "Content-Type": "application/json" },
         body,
         redirect: "error",
-        signal: AbortSignal.timeout(command.action === "read" ? 20000 : 5000),
+        signal: AbortSignal.timeout(5000),
       },
     );
     status = upstream.status;
