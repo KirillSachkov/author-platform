@@ -24,11 +24,57 @@ export async function completed(account: string, material: string) {
     ).rowCount === 1
   );
 }
-export async function mark(account: string, material: string, value: boolean) {
-  await db.query(
-    "INSERT INTO learning_lessons(account_id,material,completed) VALUES($1,$2,$3) ON CONFLICT(account_id,material) DO UPDATE SET completed=EXCLUDED.completed, updated_at=now()",
-    [account, material, value],
-  );
+export interface CompletionCourse {
+  id: string;
+  materials: string[];
+  required: string[];
+}
+export async function completions(account: string) {
+  return (
+    await db.query<{ course: string; completed_at: Date; materials: string[] }>(
+      "SELECT course,completed_at,materials FROM learning_course_completions WHERE account_id=$1",
+      [account],
+    )
+  ).rows;
+}
+export async function mark(
+  account: string,
+  material: string,
+  value: boolean,
+  courses: CompletionCourse[],
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1,62))",
+      [account],
+    );
+    const change = await client.query(
+      `INSERT INTO learning_lessons(account_id,material,completed) VALUES($1,$2,$3)
+       ON CONFLICT(account_id,material) DO UPDATE SET completed=EXCLUDED.completed,updated_at=now()
+       WHERE learning_lessons.completed IS DISTINCT FROM EXCLUDED.completed`,
+      [account, material, value],
+    );
+    if (value && change.rowCount) {
+      for (const course of courses) {
+        await client.query(
+          `INSERT INTO learning_course_completions(account_id,course,materials)
+           SELECT $1,$2,$3::uuid[] WHERE NOT EXISTS (
+             SELECT unnest($4::uuid[]) EXCEPT
+             SELECT material FROM learning_lessons WHERE account_id=$1 AND completed
+           ) ON CONFLICT DO NOTHING`,
+          [account, course.id, course.materials, course.required],
+        );
+      }
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 export async function position(account: string, recording: string) {
   return (
@@ -42,8 +88,8 @@ export async function position(account: string, recording: string) {
 }
 export async function courseVisits(account: string) {
   return (
-    await db.query<{ course: string; material: string }>(
-      "SELECT course,material FROM learning_course_visits WHERE account_id=$1 ORDER BY visited_at DESC,material",
+    await db.query<{ course: string; material: string; visited_at: Date }>(
+      "SELECT course,material,visited_at FROM learning_course_visits WHERE account_id=$1 ORDER BY visited_at DESC,material",
       [account],
     )
   ).rows;

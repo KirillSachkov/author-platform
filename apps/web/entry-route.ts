@@ -7,3 +7,12 @@ const learningRoute = new RegExp(
 export function learningDestination(value: string | null) {
   return value && learningRoute.test(value) ? value : undefined;
 }
+
+const commerceRoute = new RegExp(
+  `^/(?:checkout|offers(?:/${id}(?:\\?source=[a-z0-9_-]{1,29})?)?|orders(?:/${id}(?:\\?return=payment)?)?)$`,
+  "i",
+);
+
+export function commerceDestination(value: string | null) {
+  return value && commerceRoute.test(value) ? value : undefined;
+}

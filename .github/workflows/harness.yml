@@ -131,7 +131,7 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
           else
             echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
-            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:

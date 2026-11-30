@@ -1,3 +1,6 @@
+import { commerceDestination } from "./entry-route.js";
+import { buyerSupportLink } from "./buyer-support.js";
+import { cabinetHead } from "./cabinet-shell.js";
 import { courseNavigation } from "./course-navigation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -23,7 +26,7 @@ const price = (value: number) =>
     value / 100,
   );
 function layout(title: string, body: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.55 system-ui;background:#faf8f3;color:#21352b;margin:0}main{max-width:44rem;padding:1.2rem;margin:auto}h1{font:2.6rem Georgia,serif}article{padding:1rem 0;border-top:1px solid #b9c4bb;overflow-wrap:anywhere}a{color:#19543e}button,select{font:inherit;padding:.55rem;max-width:100%;margin:.3rem .4rem .3rem 0}button{background:#215640;color:white;border:0;border-radius:.25rem}li{margin:.25rem 0}</style><main><nav><a href="/offers">Предложения</a> · <a href="/orders">Мои покупки</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></html>`;
+  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title>${cabinetHead}<body class="commerce"><main><nav aria-label="Покупки"><a href="/offers">Предложения</a><a href="/orders">Мои покупки</a><a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p id="commerce-feedback" role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></body></html>`;
 }
 function coursesIn(item: z.infer<typeof offer>) {
   return item.parts.filter((part) => part.kind === "course");
@@ -51,11 +54,25 @@ function summary(o: z.infer<typeof offer>) {
         : p.days + " дн.";
   return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · ${club?.months === 1 ? "ежемесячная оплата картой" : "разовая оплата"}</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
 }
-function choice(o: z.infer<typeof offer>) {
+function pendingPayment(o: z.infer<typeof orderView>) {
+  return (
+    !o.openCourse &&
+    (o.state === "awaiting" || o.state === "unknown" || o.state === "paid")
+  );
+}
+function receiptStatus(o: z.infer<typeof orderView>) {
+  if (!o.receipt) return "";
+  const status = {
+    pending: "Чек формируется",
+    issued: "Чек готов",
+    unavailable: "Чек пока недоступен",
+  }[o.receipt];
+  return `<p class="muted">${status}</p>`;
+}
+function choice(o: z.infer<typeof offer>, signIn: string, retry = false) {
   const club = o.parts.find((p) => p.kind === "club");
   const monthly = monthlyClub(o.parts);
-  if (monthly && !o.nextDate)
-    return '<a href="/account" data-return>Войти для оплаты</a>';
+  if (monthly && !o.nextDate) return `<a href="${signIn}">Войти для оплаты</a>`;
   const date = o.nextDate;
   const consent =
     monthly && date
@@ -67,11 +84,15 @@ function choice(o: z.infer<typeof offer>) {
       : "";
 
   return o.methods.length
-    ? `${switchTerms}${consent}<label>Способ оплаты <select>${o.methods.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button>Перейти к оплате</button>`
+    ? `${switchTerms}${consent}<label>Способ оплаты <select>${o.methods.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button class="primary">${retry ? "Попробовать ещё раз" : "Перейти к оплате"}</button>`
     : "<p>Способы оплаты пока недоступны.</p>";
 }
 export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
-  const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const path = url.pathname;
+  const signIn =
+    "/account?returnTo=" +
+    encodeURIComponent(commerceDestination(path + url.search) ?? path);
   res.setHeader("Cache-Control", "private, no-store");
   const callback =
     path === "/billing/tbank/notification" ||
@@ -139,7 +160,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
   );
   if (path === "/author/payments") {
     const r = await get("payments");
@@ -172,19 +193,6 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
-  const singleOffer = /^\/offers\/[\da-f-]{36}$/.test(path);
-  const response = await get(
-    singleOffer
-      ? path.slice(1) + new URL(req.url ?? "/", "http://localhost").search
-      : "offers",
-  );
-  if (response.status === 404) {
-    res.writeHead(404).end(layout("Предложение не найдено", ""));
-    return;
-  }
-  const catalog = z
-    .object({ offers: z.array(offer), methods: z.array(methods) })
-    .parse(await response.json());
   if (path === "/orders" || path.startsWith("/orders/")) {
     const r = await get("orders");
     if (!r.ok) {
@@ -193,24 +201,42 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         .end(
           layout(
             "Мои покупки",
-            `<a href="/account" data-return="${h(path)}">Войти в кабинет</a>`,
+            r.status === 401
+              ? `<a href="${signIn}">Войти в кабинет</a>`
+              : "Заказы временно недоступны.",
           ),
         );
       return;
     }
     const id = path.split("/")[2];
+    const paymentReturn = !!id && url.searchParams.get("return") === "payment";
     const rows = z
       .array(orderView)
       .parse(await r.json())
       .filter((o) => !id || o.id === id);
-    if (id && !rows.length) res.statusCode = 404;
+    const order = rows[0];
+    if (id && !order) res.statusCode = 404;
+    if (
+      paymentReturn &&
+      order?.state === "issued" &&
+      order.paid &&
+      order.issued
+    ) {
+      const courses = coursesIn(order);
+      if (courses.length === 1 && courses[0]) {
+        res
+          .writeHead(303, { location: `/courses/${courses[0].id}?published=1` })
+          .end();
+        return;
+      }
+    }
     res.end(
       layout(
-        "Мои покупки",
+        paymentReturn ? "Статус оплаты" : "Мои покупки",
         (rows
           .map(
             (o) =>
-              `<article><a href="/orders/${o.id}">Заказ ${o.id}</a>${summary(o)}<p>${labels[o.state]}</p>${
+              `<article class="panel">${paymentReturn ? `<p class="commerce-status">${labels[o.state]}</p>` : `<a href="/orders/${o.id}">Заказ ${o.id}</a>`}${summary(o)}${paymentReturn ? "" : `<p class="commerce-status">${labels[o.state]}</p>`}${receiptStatus(o)}${
                 o.issued
                   ? o.parts
                       .filter((p) => !id || p.kind !== "course")
@@ -231,15 +257,26 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                       ? ""
                       : o.automatic
                         ? '<a href="/club">Выбрать тариф клуба</a>'
-                        : `<form data-order="${o.id}">${choice(o)}</form>`
-              }</article>`,
+                        : `<form data-order="${o.id}">${choice(o, signIn, o.state === "failed")}</form>`
+              }${paymentReturn && pendingPayment(o) ? `<a href="${h(path)}?return=payment" data-payment-order="${o.id}" data-payment-state="${o.state}">Проверить статус</a>` : ""}</article>`,
           )
           .join("") || "Покупок пока нет.") +
-          (id ? checkoutNavigation(rows) : ""),
+          (id ? checkoutNavigation(rows) + buyerSupportLink() : ""),
       ),
     );
     return;
   }
+  const singleOffer = /^\/offers\/[\da-f-]{36}$/.test(path);
+  const response = await get(
+    singleOffer ? path.slice(1) + url.search : "offers",
+  );
+  if (response.status === 404) {
+    res.writeHead(404).end(layout("Предложение не найдено", ""));
+    return;
+  }
+  const catalog = z
+    .object({ offers: z.array(offer), methods: z.array(methods) })
+    .parse(await response.json());
   const id = path.split("/")[2];
   const items = catalog.offers.filter((o) => !id || o.id === id);
   if (singleOffer && items[0]?.openCourse && coursesIn(items[0]).length === 1) {
@@ -253,14 +290,16 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   if (id && !items.length) res.statusCode = 404;
   res.end(
     layout(
-      "Предложения",
+      singleOffer && !items[0]?.openCourse
+        ? "Оформление заказа"
+        : "Предложения",
       (items
         .map((o) =>
           o.openCourse
             ? singleOffer
               ? summary(o)
               : `<article>${availableCourseLink(o, "/offers")}</article>`
-            : `<article>${summary(o)}<form data-offer="${o.id}">${choice(o)}</form></article>`,
+            : `<article class="commerce-checkout"><section class="panel">${summary(o)}</section><section class="panel"><h2>Оплата</h2><form data-offer="${o.id}">${choice(o, signIn)}</form></section></article>`,
         )
         .join("") || "Доступных предложений пока нет.") +
         (singleOffer ? checkoutNavigation(items) : ""),

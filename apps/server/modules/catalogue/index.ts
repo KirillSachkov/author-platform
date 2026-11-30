@@ -1,3 +1,5 @@
+import { learnerProgramme, publishedComposition } from "./learner-programme.js";
+import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
 import { handleClub } from "./club.js";
 import { knowledge } from "./knowledge.js";
@@ -195,6 +197,11 @@ export async function handleCourses(req: Request) {
         account: account.accountId,
         course: id,
       });
+    if (full && account)
+      return Response.json({
+        ...learnerProgramme(row, facts, await courseHistory(account.accountId)),
+        author,
+      });
     return Response.json({
       id,
       title: full ? row.title : "Доступные материалы",
@@ -259,9 +266,32 @@ async function handleProgress(
       { visitId: await visit(account.accountId, mid, course ?? null) },
       { headers: { "Cache-Control": "no-store" } },
     );
-  if ("completed" in input.data)
-    await mark(account.accountId, mid, input.data.completed);
-  else {
+  if ("completed" in input.data) {
+    const courses = input.data.completed
+      ? (await publishedProgrammes()).filter(
+          (c) =>
+            edition.access.allowsCourse(c.id) &&
+            placements(c.published ?? []).some(
+              (p) => p.materialId === mid && !p.optional,
+            ),
+        )
+      : [];
+    const facts = courses.length
+      ? await publishedLessonSummaries(
+          courses.flatMap((c) =>
+            placements(c.published ?? []).map((p) => p.materialId),
+          ),
+        )
+      : [];
+    await mark(
+      account.accountId,
+      mid,
+      input.data.completed,
+      courses
+        .map((c) => publishedComposition(c, facts))
+        .filter((c) => c.required.includes(mid)),
+    );
+  } else {
     const { block, recording } = input.data;
     if (
       (await publishedRecordingId(mid, block, edition.info.generation)) !==
@@ -391,7 +421,20 @@ async function readLesson(
       },
       edition.clubCourses,
     );
+  let programme = null;
+  if (account && course && edition.access.allowsCourse(course)) {
+    const row = await getCourse(course);
+    if (row?.published)
+      programme = learnerProgramme(
+        row,
+        await publishedLessonSummaries(
+          placements(row.published).map((p) => p.materialId),
+        ),
+        await courseHistory(account.accountId),
+      );
+  }
   return Response.json({
+    programme,
     material,
     author: account?.role === "author",
     needsTelegramLink: !edition.allowed,

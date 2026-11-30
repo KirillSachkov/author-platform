@@ -133,6 +133,15 @@ export function acknowledgeFunnel(
   return internal(funnelBotPath + "ack", { id, outcome });
 }
 
+export function funnelOfferUrl(offer: FunnelDelivery["offer"]) {
+  const origin = process.env.TELEGRAM_ACCOUNT_URL;
+  if (!offer || !origin) return undefined;
+  const url = new URL("/offers/" + offer.id, origin);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  url.searchParams.set("source", offer.source);
+  return url.href;
+}
+
 export function funnelMessage(job: FunnelDelivery) {
   if (job.document !== undefined) {
     const form = new FormData();
@@ -145,19 +154,21 @@ export function funnelMessage(job: FunnelDelivery) {
     form.set("caption", job.text);
     return { method: "sendDocument", body: form };
   }
+  const offer = funnelOfferUrl(job.offer);
+  const keyboard: (
+    { text: string; callback_data: string } | { text: string; url: string }
+  )[][] =
+    job.choices?.map((text, index) => [
+      { text, callback_data: "f:" + job.id + ":" + index },
+    ]) ?? [];
+  if (offer) keyboard.unshift([{ text: "Открыть предложение", url: offer }]);
   return {
     method: "sendMessage",
     body: JSON.stringify({
       chat_id: job.chat,
       text: job.text,
-      ...(job.choices
-        ? {
-            reply_markup: {
-              inline_keyboard: job.choices.map((text, index) => [
-                { text, callback_data: "f:" + job.id + ":" + index },
-              ]),
-            },
-          }
+      ...(keyboard.length
+        ? { reply_markup: { inline_keyboard: keyboard } }
         : {}),
     }),
   };

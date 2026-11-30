@@ -53,6 +53,7 @@ export const orderView = offer.extend({
   paid: z.boolean(),
   issued: z.boolean(),
   payments: z.int(),
+  receipt: z.enum(["pending", "issued", "unavailable"]).nullish(),
   state: z.enum([
     "awaiting",
     "unknown",

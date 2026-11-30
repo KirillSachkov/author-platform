@@ -1,17 +1,44 @@
 import { z } from "zod";
 import { providerAddress } from "./video-result.js";
-import { courseSummary } from "./programmes.js";
+import { courseSummary, outline } from "./programmes.js";
 
 const videoAnchor = z.templateLiteral(["#video-", z.uuid()]).optional();
 const directLesson = z.templateLiteral(["/lessons/", z.uuid(), videoAnchor]);
 const courseLesson = z.templateLiteral(["/courses/", z.uuid(), directLesson]);
 const lessonRoute = z.union([directLesson, courseLesson]);
+const programmeLesson = courseSummary.extend({
+  open: z.boolean(),
+  completed: z.boolean().optional(),
+  video: z.boolean().optional(),
+  route: courseLesson.optional(),
+});
+export const courseProgress = z.object({
+  done: z.int().nonnegative(),
+  total: z.int().nonnegative(),
+  completedAt: z.iso.datetime().nullable(),
+  visitedAt: z.iso.datetime().nullable(),
+  newLessons: z.array(z.uuid()),
+  missing: z.uuid().nullable(),
+  resume: programmeLesson.extend({ route: courseLesson }).nullable(),
+});
+export const learnerProgrammeReply = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  entries: outline,
+  materials: z.array(programmeLesson),
+  full: z.boolean(),
+  progress: courseProgress.optional(),
+});
+export type LearnerProgramme = z.infer<typeof learnerProgrammeReply>;
 export const libraryReply = z.object({
   botFiles: z
     .array(z.object({ title: z.string(), content: z.string() }))
     .default([]),
   courses: z.array(
-    courseSummary.extend({ continueRoute: courseLesson.nullable() }),
+    courseSummary.extend({
+      continueRoute: courseLesson.nullable(),
+      progress: courseProgress.optional(),
+    }),
   ),
   materials: z.array(
     courseSummary.extend({ route: lessonRoute, completed: z.boolean() }),

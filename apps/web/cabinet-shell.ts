@@ -25,6 +25,6 @@ export function cabinetNavigation(current: string) {
   return `<header class="cabinet-header"><a class="cabinet-brand" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="cabinet-tabs" aria-label="Разделы кабинета">${tabs}</nav><a class="avatar" href="/account" aria-label="Личный кабинет"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4 21q1-12 8-8 7-4 8 8"/></svg></a></header>`;
 }
 
-export function homePage(ownerLink: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Главная · Учебный кабинет</title>${cabinetHead}<body class="cabinet-home">${cabinetNavigation("Главная")}<main><h1>Главная</h1><section class="panel"><h2>Моё обучение</h2><nav><a href="/courses/library#courses">Мои курсы</a><a href="/courses/library#materials">Мои материалы</a></nav></section>${ownerLink}</main></body></html>`;
+export function homePage(ownerLink: string, learning = "") {
+  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Главная · Учебный кабинет</title>${cabinetHead}<body class="cabinet-home">${cabinetNavigation("Главная")}<main><h1>Главная</h1>${learning}<section class="panel"><h2>Моё обучение</h2><nav><a href="/courses/library#courses">Мои курсы</a><a href="/courses/library#materials">Мои материалы</a></nav></section>${ownerLink}</main></body></html>`;
 }

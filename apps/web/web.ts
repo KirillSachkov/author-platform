@@ -44,6 +44,7 @@ import {
 } from "./feature-check-page.js";
 import { accountView } from "../../packages/contracts/identity.js";
 import { recentKnowledge } from "./knowledge-page.js";
+import { homeLearning } from "./learner-page.js";
 import { homePage } from "./cabinet-shell.js";
 import {
   mobilePrototypeRoute,
@@ -330,7 +331,8 @@ async function serveHome(
           account.role === "author" && verificationEnabled
             ? verificationLink
             : "",
-        ).replace("</main>", () => recent + "</main>"),
+          (await homeLearning(cookie)) + recent,
+        ),
       );
       return;
     }
