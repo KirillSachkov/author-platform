@@ -525,3 +525,18 @@ await test("the browser can load the shared contact contract and the proxy valid
   assert.equal(malformedError.status, 502);
   assert.deepEqual(await malformedError.json(), { error: "unavailable" });
 });
+
+await test("root offers both sign-in methods to a guest and opens Home for an account", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url !== "/api/v1/account") return json(res, 404, {});
+    return json(res, 200, { accountId: "reader", email: "reader@example.test", role: "buyer" });
+  });
+  t.after(web.close);
+  const guest = await fetch(web.url);
+  assert.equal(guest.status, 200);
+  const form = await guest.text();
+  assert.match(form, /Получить код/);
+  assert.match(form, /Войти через Telegram/);
+  const home = await fetch(web.url, {headers: {cookie:"session=reader"}});
+  assert.match(await home.text(), /<h1>Главная<\/h1>/);
+});

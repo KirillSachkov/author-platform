@@ -77,7 +77,7 @@ def check():
     file="/api/v1"+route+"/assets/"+asset
     for cid in (a,b):
         public=page("/courses/"+cid,buyer)
-        assert "Общий урок" in public and "Независимый урок" in public and "Скрытый черновик" not in public
+        assert all(title not in public for title in ("Общий урок", "Независимый урок", "Скрытый черновик", "Модуль"))
     page(route,code=401)
     page(route,buyer,403)
     page(file,buyer,403)
