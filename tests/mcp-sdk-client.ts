@@ -17,6 +17,7 @@ try {
     if (
       command.startsWith("{") ||
       command.startsWith("funnel {") ||
+      command.startsWith("club {") ||
       command.startsWith("programme {")
     ) {
       const tool = command.startsWith("{") ? "support" : command.split(" ")[0]!;

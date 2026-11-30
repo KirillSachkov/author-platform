@@ -1,5 +1,6 @@
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
+import { processSupportMessage } from "./student.js";
 import { supportRequest } from "./support.js";
 import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
@@ -86,6 +87,7 @@ export async function processRenewal() {
 }
 export async function processPurchases() {
   await Promise.allSettled([
+    processSupportMessage(),
     processRenewal(),
     subscriptions.mailClub(sendTransactionalMail),
     db.issueNext(grantPurchase),

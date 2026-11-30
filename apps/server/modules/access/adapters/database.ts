@@ -88,3 +88,20 @@ export async function lockedCommunityExpiry(
   if (!rows.length) return undefined;
   return Math.max(...rows.map((row) => row.expires ?? Infinity));
 }
+
+export async function accountBasisRights(account: string) {
+  return (
+    await db.query<{
+      id: string;
+      kind: string;
+      target: string;
+      expires: string | null;
+      active: boolean;
+    }>(
+      `SELECT purchase_id AS id,kind,target_id AS target,expires_at::text AS expires,
+      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
+      FROM access_purchase_rights WHERE account_id=$1 ORDER BY purchase_id,kind,target_id`,
+      [account],
+    )
+  ).rows;
+}

@@ -44,3 +44,8 @@ import { materialDeliveries as readMaterialDeliveries } from "./adapters/databas
 export function materialDeliveries(account: string) {
   return readMaterialDeliveries(account);
 }
+
+import { accountHistory as readBasis } from "./adapters/database.js";
+export function accountHistory(account: string) {
+  return readBasis(account);
+}

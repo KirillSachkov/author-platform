@@ -1,3 +1,4 @@
+import { clubContent } from "./club-page.js";
 import { homeAnnouncements } from "./announcements-page.js";
 import {
   profileLink,
@@ -68,6 +69,7 @@ const scripts = new Map(
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
     "/funnels.js": "./funnels-client.js",
+    "/club-guides.js": "./club-guides-client.js",
     "/club.js": "./club-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
@@ -165,7 +167,7 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     req.url?.startsWith("/communities/") ||
-    req.url === "/club" ||
+    req.url?.split("?")[0] === "/club" ||
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
@@ -350,7 +352,10 @@ async function serveHome(
           account.role === "author"
             ? profileLink + (verificationEnabled ? " " + verificationLink : "")
             : "",
-          (await homeLearning(cookie)) +
+          (await clubContent(cookie, true).catch(
+            () => '<p><a href="/club">Перейти в клуб</a></p>',
+          )) +
+            (await homeLearning(cookie)) +
             (await homeAnnouncements(cookie).catch(
               () => "<p>Объявления временно недоступны.</p>",
             )) +

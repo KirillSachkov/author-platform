@@ -3,6 +3,7 @@ const item = z.object({
   kind: z.enum(["course", "material"]),
   id: z.uuid(),
   title: z.string(),
+  category: z.string().nullable().optional(),
   state: z.enum(["included", "archived", "available"]),
 });
 export const selectionCommand = item
@@ -12,5 +13,6 @@ export const selectionCommand = item
 export const clubView = z.object({
   author: z.boolean(),
   expires: z.string().nullable(),
+  previous: z.string().nullable().optional(),
   items: z.array(item),
 });

@@ -70,3 +70,13 @@ export async function materialDeliveries(account: string) {
   );
   return rows;
 }
+
+export async function accountHistory(account: string) {
+  return (
+    await db.query<{ kind: string; at: string }>(
+      `SELECT kind, occurred_at::text AS at
+    FROM activity.event WHERE objects->>'account'=$1 ORDER BY cursor DESC LIMIT 100`,
+      [account],
+    )
+  ).rows;
+}

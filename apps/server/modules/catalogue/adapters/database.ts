@@ -1,3 +1,8 @@
+import {
+  guide,
+  type GuideCommand,
+} from "../../../../../packages/contracts/club-guides.js";
+
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
@@ -144,4 +149,59 @@ export async function lockedCourses(
     [ids],
   );
   return result.rows.map((row) => course.parse(row));
+}
+
+export async function clubGuides() {
+  return guide
+    .array()
+    .parse(
+      (await db.query("SELECT * FROM catalogue_club_guides ORDER BY id")).rows,
+    );
+}
+export async function writeClubGuide(
+  command: Extract<GuideCommand, { action: "create" | "save" | "publish" }>,
+) {
+  const result =
+    command.action === "create"
+      ? await db.query(
+          "INSERT INTO catalogue_club_guides(kind,draft,scope) VALUES($1,$2,$3) RETURNING *",
+          [
+            command.kind,
+            JSON.stringify({ title: command.title, sections: [] }),
+            command.scope ?? null,
+          ],
+        )
+      : command.action === "save"
+        ? await db.query(
+            "UPDATE catalogue_club_guides SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            [command.id, command.version, JSON.stringify(command.draft)],
+          )
+        : await db.query(
+            "UPDATE catalogue_club_guides SET published=draft,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            [command.id, command.version],
+          );
+  return result.rowCount ? guide.parse(result.rows[0]) : null;
+}
+
+export async function materialCategories(ids: string[]) {
+  const { rows } = await db.query<{ material_id: string; category: string }>(
+    "SELECT material_id,category FROM catalogue_club_categories WHERE material_id=ANY($1::uuid[])",
+    [ids],
+  );
+  return new Map(rows.map((r) => [r.material_id, r.category]));
+}
+export async function categorizeMaterials(
+  ids: string[],
+  category: string | null,
+) {
+  if (!category)
+    await db.query(
+      "DELETE FROM catalogue_club_categories WHERE material_id=ANY($1::uuid[])",
+      [ids],
+    );
+  else
+    await db.query(
+      "INSERT INTO catalogue_club_categories(material_id,category) SELECT DISTINCT id,$2 FROM unnest($1::uuid[]) AS u(id) ORDER BY id ON CONFLICT(material_id) DO UPDATE SET category=excluded.category",
+      [ids, category],
+    );
 }

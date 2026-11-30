@@ -109,6 +109,7 @@ export const funnelEvent = z.discriminatedUnion("action", [
 export type FunnelEvent = z.infer<typeof funnelEvent>;
 
 export const funnelDelivery = z.strictObject({
+  student: contactId.optional(),
   id: z.uuid(),
   chat: contactId,
   text: z.string(),

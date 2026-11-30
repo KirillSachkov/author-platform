@@ -5,7 +5,7 @@ import {
   type LearnerProgramme,
 } from "../../packages/contracts/learning.js";
 import type { Outline } from "../../packages/contracts/programmes.js";
-import { onboarding } from "./community-page.js";
+import { onboarding } from "./onboarding.js";
 
 type Progress = NonNullable<LearnerProgramme["progress"]>;
 export function progressMeter(progress: Progress) {
@@ -64,7 +64,10 @@ const cover =
 export function programmePage(
   course: LearnerProgramme,
   author: boolean,
-  previewBar = "",
+  {
+    previewBar = "",
+    guides = "",
+  }: { previewBar?: string; guides?: string } = {},
 ) {
   const p = course.progress;
   const resume = p?.resume;
@@ -75,7 +78,7 @@ export function programmePage(
   return documentPage(
     course.title,
     cabinetNavigation("Курсы") +
-      `<main class="lp-programme">${previewBar}<a class="lp-back" href="/courses">‹ Курсы</a><div class="lp-grid"><section class="lp-title">${course.full ? cover : ""}<h1>${h(course.title)}</h1></section><section class="lp-intro">${p ? progressMeter(p) : ""}${resume && p ? `<a class="lp-cta" href="${previewLink(resume.route, Boolean(previewBar))}">${resumeAction(p)} →</a><p class="lp-caption">${h(resume.title)}</p>` : ""}${course.full && !previewBar ? onboarding(course.id) : ""}${author ? `<a href="/courses/${course.id}">Редактировать программу</a>` : ""}</section><section class="lp-outline"><h2>Программа</h2>${rows(course, undefined, Boolean(previewBar))}${newLessons.length ? `<h2>Новые уроки</h2>${newLessons.map((m) => `<a class="lp-row" href="${h(m.route ?? "/lessons/" + m.id)}">${h(m.title)}</a>`).join("")}` : ""}</section></div></main>`,
+      `<main class="lp-programme">${previewBar}<a class="lp-back" href="/courses">‹ Курсы</a><div class="lp-grid"><section class="lp-title">${course.full ? cover : ""}<h1>${h(course.title)}</h1></section><section class="lp-intro">${p ? progressMeter(p) : ""}${resume && p ? `<a class="lp-cta" href="${previewLink(resume.route, Boolean(previewBar))}">${resumeAction(p)} →</a><p class="lp-caption">${h(resume.title)}</p>` : ""}${course.full && !previewBar ? onboarding(course.id) : ""}${author ? `<a href="/courses/${course.id}">Редактировать программу</a>` : ""}</section><section class="lp-outline"><h2>Программа</h2>${rows(course, undefined, Boolean(previewBar))}${newLessons.length ? `<h2>Новые уроки</h2>${newLessons.map((m) => `<a class="lp-row" href="${h(m.route ?? "/lessons/" + m.id)}">${h(m.title)}</a>`).join("")}` : ""}</section>${guides}</div></main>`,
     "cabinet-home",
   );
 }

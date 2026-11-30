@@ -1,3 +1,6 @@
+import { onboarding } from "./onboarding.js";
+import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
+import { editorPage, publishedGuides } from "./club-guides-page.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import { clubContent } from "./club-page.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -26,9 +29,6 @@ export function renderSteps(raw: unknown) {
     .join("");
   return `<h2>С чего начать</h2>${welcome}${rows.length ? `<section aria-label="Подключение сообществ">${linked ? "<p>Telegram подключён</p>" : '<a href="/account#connect-telegram" target="_blank" rel="noopener">Подключить Telegram</a>'}${steps}<button data-check>Проверить ещё раз</button></section>` : ""}`;
 }
-export function onboarding(scope: string) {
-  return `<section data-community="${h(scope)}"></section><p data-community-message role="status"></p><script type="module" src="/community.js"></script>`;
-}
 export async function serveCommunity(
   req: IncomingMessage,
   res: ServerResponse,
@@ -36,16 +36,28 @@ export async function serveCommunity(
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   const target = /^\/communities\/([a-f0-9-]{36})$/.exec(req.url ?? "")?.[1];
-  if ((target || req.url === "/club") && req.method === "GET") {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if ((target || url.pathname === "/club") && req.method === "GET") {
     const title = target ? "Сообщество" : "Клуб";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     );
-    res.end(
-      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:17px/1.5 system-ui;max-width:48rem;margin:auto;padding:1rem;overflow-wrap:anywhere}button,a{font:inherit}article{border-top:1px solid #bbb;padding:.6rem 0}</style><main><nav><a href="/account">Кабинет</a></nav><h1>${title}</h1>${target ? "" : await clubContent(req.headers.cookie ?? "")}${onboarding(target ? "target-" + target : "club")}</main></html>`,
-    );
+    const cookie = req.headers.cookie ?? "";
+    const edit = url.searchParams.get("edit");
+    const result =
+      !target && edit
+        ? await editorPage(cookie, edit === "1" ? null : edit)
+        : {
+            status: 200,
+            content: `<h1>${title}</h1>${target ? "" : await clubContent(cookie)}${onboarding(target ? "target-" + target : "club")}${target ? "" : await publishedGuides(cookie)}`,
+          };
+    res
+      .writeHead(result.status)
+      .end(
+        `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${cabinetHead}<body class="cabinet-home">${cabinetNavigation("Главная")}<main class="club-space">${result.content}</main></body></html>`,
+      );
     return;
   }
   const path = req.url ?? "";

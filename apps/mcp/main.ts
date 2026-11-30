@@ -1,3 +1,4 @@
+import { guideCommand } from "../../packages/contracts/club-guides.js";
 import {
   supportCommand,
   type SupportCommand,
@@ -9,7 +10,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
-import { readFromStand, draftFromStand, funnelFromStand } from "./stand.js";
+import {
+  readFromStand,
+  draftFromStand,
+  funnelFromStand,
+  clubFromStand,
+} from "./stand.js";
 import { readConnection, setup } from "./connection.js";
 
 function failure(text: string) {
@@ -95,7 +101,7 @@ try {
       "support",
       {
         description:
-          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать историю, запросить полный возврат или восстановление после личной проверки покупателя.",
+          "Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать карточку ученика, основания, группы и историю. grant выдаёт отдельное основание по предложению, revoke отзывает ручное основание, remind направляет письмо о подключении Telegram или напоминание по конкретной группе. Повторяй grant и remind с прежним idempotencyKey. preferences управляет личными уведомлениями о продажах и продлениях. Возврат и восстановление доступны поддержке.",
         inputSchema: z.strictObject({ command: supportCommand }),
       },
       ({ command }) => runCommand(command, "support"),
@@ -115,6 +121,27 @@ try {
             token,
             command,
           );
+          return {
+            isError: status !== 200,
+            content: [{ type: "text" as const, text: JSON.stringify(view) }],
+            structuredContent: view,
+          };
+        } catch {
+          return failure("Проверь подключение и доступность стенда.");
+        }
+      },
+    );
+    server.registerTool(
+      "club",
+      {
+        description:
+          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+        inputSchema: z.strictObject({ command: guideCommand }),
+      },
+      async ({ command }) => {
+        try {
+          const { project, token } = readConnection();
+          const { status, view } = await clubFromStand(project, token, command);
           return {
             isError: status !== 200,
             content: [{ type: "text" as const, text: JSON.stringify(view) }],

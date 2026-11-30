@@ -161,6 +161,10 @@ export function funnelMessage(job: FunnelDelivery) {
     job.choices?.map((text, index) => [
       { text, callback_data: "f:" + job.id + ":" + index },
     ]) ?? [];
+  if (job.student)
+    keyboard.push([
+      { text: "Telegram ученика", url: "tg://user?id=" + job.student },
+    ]);
   if (offer) keyboard.unshift([{ text: "Открыть предложение", url: offer }]);
   return {
     method: "sendMessage",

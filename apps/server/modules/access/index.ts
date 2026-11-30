@@ -136,3 +136,15 @@ export async function programmeRights(account?: string) {
   }
   return { grants, clubCourses, club: membership };
 }
+
+import { accountBasisRights as readBasis } from "./adapters/database.js";
+export function accountBasisRights(account: string) {
+  return readBasis(account);
+}
+
+export function changeSelections(
+  items: { kind: "material" | "course"; id: string }[],
+  action: "include" | "archive",
+) {
+  return club.changeSelections(items, action);
+}

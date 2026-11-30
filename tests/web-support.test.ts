@@ -61,6 +61,30 @@ await test("an author can search orders and read the fiscal and delivery states"
     ) {
       return json(res, 200, {
         order: { ...order, accountId: "fixture-buyer" },
+        student: {
+          telegram: null,
+          email: "buyer@example.test",
+          groups: [],
+          history: [],
+          purchases: [{ id: orderId, title: order.title }],
+          bases: [
+            {
+              id: attemptId,
+              title: "Ручной доступ",
+              manual: true,
+              revoked: false,
+              rights: [
+                {
+                  kind: "course",
+                  target: orderId,
+                  expires: null,
+                  active: true,
+                },
+              ],
+            },
+          ],
+          offers: [{ id: orderId, title: order.title }],
+        },
         attempts: [
           {
             id: attemptId,
@@ -137,6 +161,8 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Оплата подтверждена/);
   assert.match(page, /Выдача ожидается/);
   assert.match(page, /Попытки оплаты/);
+  assert.match(page, /Ручной доступ/);
+  assert.match(page, /Напомнить по почте/);
   assert.match(page, /datetime="2026-11-28T10:05:00Z"/);
   assert.match(page, new RegExp(attemptId));
   assert.match(page, /Запросить возврат/);
