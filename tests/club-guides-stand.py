@@ -30,12 +30,22 @@ def views(who):
     return expect(200,endpoint,session=who)[1]["guides"]
 
 def capture(browser, name):
-    for w,h in ((390,844),(1280,900)):
-        browser("set","viewport",str(w),str(h))
-        assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
-        browser("screenshot",str((proof/f"{name}-{w}.png").resolve()))
+    backgrounds = set()
+    for theme in ("light", "dark"):
+        browser("set", "media", theme)
+        for width, height in ((360, 800), (390, 844), (768, 1024), (1440, 1000)):
+            browser("set", "viewport", str(width), str(height))
+            info = json.loads(browser("eval", """({
+                fits: document.documentElement.scrollWidth <= innerWidth,
+                background: getComputedStyle(document.documentElement).backgroundColor
+            })""", "--json"))["data"]["result"]
+            assert info["fits"], (name, width, theme)
+            backgrounds.add(info["background"])
+            if width in (390, 1440):
+                browser("screenshot", str((proof / f"{name}-{width}-{theme}.png").resolve()))
+    assert len(backgrounds) == 2, name
 
-def browser_proof(coll,nav,manual):
+def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson):
     session=output("agent-browser","session","id","--scope","worktree","--prefix","club-72")
     output("agent-worktree","own","--browser","kirill-agents/"+session)
     def browser(*args):
@@ -43,27 +53,67 @@ def browser_proof(coll,nav,manual):
     def login(cookie):
         for name,value in SimpleCookie(cookie).items():
             browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    def click_visible(selector):
+        browser("eval", f"document.querySelector({json.dumps(selector)}).scrollIntoView({{block: 'center'}})")
+        browser("click", selector)
     try:
         login(author)
-        browser("set","media","light")
         for name,doc in (("AuthorCollection",coll),("AuthorNavigation",nav)):
             browser("open",web+"/club?edit="+doc["id"])
             browser("wait","[data-sections] fieldset")
             capture(browser,name)
             if name=="AuthorCollection":
-                browser("click","[data-add-section]")
-                browser("fill","fieldset:last-child input","Дополнительная практика")
-                browser("click",".guide-actions button:first-child")
-                browser("wait","--text","Черновик сохранён")
-                assert next(g for g in operate("list")["guides"] if g["id"]==doc["id"])["draft"]["sections"][-1]["title"]=="Дополнительная практика"
+                browser("set", "viewport", "390", "844")
+                browser("set", "media", "light")
+                click_visible("[data-add-section]")
+                section = "Дополнительная практика"
+                browser("fill", "fieldset:last-child input", section)
+                browser("focus", "[data-preview]")
+                browser("press", "Enter")
+                browser("wait", "[data-guide-preview]:not([hidden])")
+                assert section in browser("get", "text", "[data-guide-preview]")
+                save = ".guide-actions button:first-child"
+                browser("network", "route", "**/api/v1/" + endpoint, "--abort")
+                try:
+                    click_visible(save)
+                    browser("wait", "--fn", "document.querySelector('[data-editor-status]').textContent.length > 0")
+                    assert "Черновик сохранён" not in browser("get", "text", "[data-editor-status]")
+                finally:
+                    browser("network", "unroute", "**/api/v1/" + endpoint)
+                browser("eval", """(() => {
+                    const fetchGuide = window.fetch;
+                    window.fetch = (...args) => new Promise(resolve => {
+                        window.releaseGuideRequest = resolve;
+                    }).then(() => fetchGuide(...args));
+                })()""")
+                click_visible(save)
+                browser("wait", "form[aria-busy=true]")
+                browser("eval", "window.releaseGuideRequest()")
+                browser("wait", "--text", "Черновик сохранён")
+                updated = next(g for g in operate("list")["guides"] if g["id"] == doc["id"])
+                assert updated["draft"]["sections"][-1]["title"] == section
         login(member)
         browser("open",web+"/")
         browser("wait","--text",coll["draft"]["title"])
         capture(browser,"ClubHome")
-        browser("click",f'#guide-{coll["id"]} a[href*="{manual}"]')
+        click_visible(f'#guide-{coll["id"]} a[href*="{manual}"]')
         browser("wait","--text","Вернуться в подборку или навигатор")
-        browser("click",f'a[href="/club#guide-{coll["id"]}"]')
+        click_visible(f'a[href="/club#guide-{coll["id"]}"]')
         browser("wait",f'#guide-{coll["id"]}')
+        root = f"/courses/{course_id}"
+        guide = "guide-" + course_nav["id"]
+        course_page = root + "?published=1"
+        browser("open", web + course_page)
+        browser("wait", "#" + guide)
+        capture(browser, "CourseNavigation")
+        click_visible(f'#{guide} a[href*="{shared}"]')
+        browser("wait", "main.lp-reading h1")
+        assert browser("get", "url").startswith(web + root + "/lessons/" + shared + "?")
+        assert browser("get", "attr", "main.lp-reading .lp-cta", "href") == root + "/lessons/" + next_lesson
+        capture(browser, "ScopedLesson")
+        click_visible(f'a[href="{course_page}#{guide}"]')
+        browser("wait", "#" + guide)
+        assert browser("get", "url") == web + course_page + "#" + guide
     finally:
         browser("close")
 
@@ -80,7 +130,8 @@ def verify(directory):
     try:
         cid=course("create",title="Практикум звукозаписи")["id"]
         mid=course("addLesson",courseId=cid,version=1,title="Постановка микрофона",text="Запиши короткий отрывок.",publish=True)["materialId"]
-        course("publishProgramme",courseId=cid,version=2)
+        next_lesson=course("addLesson",courseId=cid,version=2,title="Уровень записи",text="Проверь уровень на громком отрывке.",publish=True)["materialId"]
+        course("publishProgramme",courseId=cid,version=3)
         second=course("create",title="Ясная речь в записи")["id"]
         draft_second=course("save",courseId=second,version=1,entries=[{"id":str(uuid4()),"materialId":mid}])
         course("publishProgramme",courseId=second,version=draft_second["version"])
@@ -127,7 +178,7 @@ def verify(directory):
         result=views(member)
         assert [x["id"] for x in next(g for g in result if g["id"]==coll["id"])["sections"][0]["steps"]]==[manual,mid]
         assert private not in json.dumps(result) and not views(visitor)
-        if browser_enabled:browser_proof(coll,nav,manual)
+        if browser_enabled:browser_proof(coll, nav, manual, course_nav, cid, mid, next_lesson)
         sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'p'",p=purchase)
         assert not views(member)
         expect(403,"lessons/"+manual,session=member)
@@ -144,8 +195,8 @@ try:
     registry=Path(".evidence/feature-checks/72.json")
     registry.parent.mkdir(parents=True,exist_ok=True)
     data=json.loads(registry.read_text()) if registry.exists() else {"evidence":[]}
-    entry={"revision":revision,"date":date.today().isoformat(),"provider":"controlled","result":"passed","reference":str((proof/"report.json").relative_to(".evidence")),"actual":"PostgreSQL, Mailpit и MCP SDK. Проверены порядок, черновик, публикация, категории, закрытые цели, навигация курса и клуба, истёкшее членство."}
-    if browser_enabled:entry["actual"]+=" Браузер 390 и 1280 px, переход из материала обратно в подборку."
+    entry={"revision":revision,"date":date.today().isoformat(),"provider":"controlled","result":"passed","reference":str((proof/"report.json").relative_to(".evidence")),"actual":"PostgreSQL, Mailpit и MCP SDK. Проверены порядок, черновик, публикация, категории, закрытые цели и истёкшее членство. Общий урок открывается в курсе исходного навигатора."}
+    if browser_enabled:entry["actual"]+=" Браузер 360, 390, 768 и 1440 px, светлая и тёмная темы, предпросмотр с клавиатуры, сбой и задержка сохранения, переход к следующему уроку и возврат в подборку и навигатор."
     if entry not in data["evidence"]:data["evidence"].append(entry)
     registry.write_text(json.dumps(data,ensure_ascii=False,indent=2))
     print(json.dumps({"revision":revision,"checks":checks,"browser":browser_enabled},ensure_ascii=False))
