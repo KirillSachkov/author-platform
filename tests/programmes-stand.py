@@ -47,6 +47,16 @@ def check():
     side=command("create",title="Отдельная программа")["id"]
     new=command("addLesson",courseId=side,version=1,title="Новый урок",text="Старт",publish=False)
     assert "Старт" in page(new["route"],author)
+    draft_route=f"/courses/{side}/lessons/{new['materialId']}"
+    for mode in ("edit", "preview"):
+        preview=page(draft_route+"?"+mode+"=1",author)
+        assert "Старт" in preview and "Режим автора" in preview
+        assert ("Сохранить блок" in preview)==(mode=="edit")
+        page(draft_route+"?"+mode+"=1",buyer,403)
+    assert draft_route+"?edit=1" in page("/courses/"+side,author)
+    assert draft_route+"?preview=1" in page("/courses/"+side+"?preview=1",author)
+    page(draft_route,buyer,404)
+
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
     assert not material("search",query="Лишний")["matches"]
     target=command("addLesson",courseId=side,version=2,title="Выпущен сразу",text="Самостоятельный текст",publish=True)["materialId"]

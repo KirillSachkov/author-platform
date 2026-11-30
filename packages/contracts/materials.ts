@@ -8,7 +8,7 @@ export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("text"),
     text,
-    style: z.enum(["paragraph", "heading", "quote"]),
+    style: z.enum(["paragraph", "heading", "quote", "formatted"]),
   }),
   z.strictObject({
     kind: z.literal("diagram"),
