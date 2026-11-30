@@ -1,3 +1,4 @@
+import { deliveredFiles } from "./delivered-files.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
 import type { KnowledgeCard } from "../../../../packages/contracts/learning.js";
 import { publishedLessonSummaries } from "../materials/index.js";
@@ -87,11 +88,23 @@ export async function knowledge(
       recent: latest ? new Date(latest).toISOString() : null,
     });
   }
-  cards.sort(
+  const files =
+    filter === "recent" ? await deliveredFiles(access.receipts, false) : [];
+  const items = [
+    ...cards,
+    ...files.map(({ id, title, source, recent }) => ({
+      file: true as const,
+      id,
+      title,
+      source,
+      recent,
+    })),
+  ];
+  items.sort(
     (a, b) =>
       (b.recent ?? "").localeCompare(a.recent ?? "") ||
       a.title.localeCompare(b.title, "ru") ||
       a.id.localeCompare(b.id),
   );
-  return { cards: filter === "recent" ? cards.slice(0, 4) : cards };
+  return { cards: filter === "recent" ? items.slice(0, 4) : items };
 }

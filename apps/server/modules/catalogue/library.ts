@@ -1,5 +1,4 @@
-import { readDeliveredFiles } from "../funnels/index.js";
-import { sampleFile } from "../../../../packages/contracts/telegram.js";
+import { deliveredFiles } from "./delivered-files.js";
 import { purchaseHistory } from "../commerce/index.js";
 import { learnerCourses, videoAnchor } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
@@ -71,11 +70,13 @@ export async function library(account: {
   }
   const accessible = programmes.filter((c) => owned.has(c.id));
   const courses = await learnerCourses(accessible, history);
-  const deliveries = access.receipts;
-  const botFiles = await readDeliveredFiles(
-    deliveries.filter((id) => id !== null),
-  );
-  if (deliveries.includes(null)) botFiles.push(sampleFile);
+  const files = await deliveredFiles(access.receipts, true);
+  const botFiles = files.map(({ id, title, source, content }) => ({
+    id,
+    title,
+    source,
+    content,
+  }));
   return {
     botFiles,
     courses,

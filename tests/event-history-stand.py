@@ -389,6 +389,11 @@ def verify_delayed_entry(owner, buyer, account_id, offer, token):
     plain_update, plain_stamp = next(updates), int(time())
     plain = update(person, "/start", update_id=plain_update, date=plain_stamp)
     assert plain["method"] == "sendDocument"
+    recent = expect(200, "courses/knowledge?filter=recent", session=buyer)[1]["cards"]
+    assert recent[0]["title"] == "Пробный урок" and recent[0]["source"] is None
+    same_file = [row for row in recent if row.get("source") in (late_source, first_source)]
+    assert len(same_file) == 1 and same_file[0]["source"] == late_source
+    assert recent[0]["recent"] >= same_file[0]["recent"]
 
     events, _ = history(bearer=token)
     purchase = only(events, "purchase.confirmed", account=account_id, order=order)
@@ -515,6 +520,15 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     files = expect(200, "courses/library", session=buyer)[1]["botFiles"]
     assert {item["content"] for item in files} == {first_file["document"], last_file["document"]}
     assert expect(200, "courses/library", session=other)[1]["botFiles"] == []
+    recent = expect(200, "courses/knowledge?filter=recent", session=buyer)[1]["cards"]
+    assert [r["source"] for r in recent] == [last_source, first_source]
+    assert all(r["file"] and "content" not in r for r in recent)
+    assert expect(200, "courses/knowledge?filter=recent", session=other)[1]["cards"] == []
+    home, library_page = http("/", cookie=buyer), http("/courses/library", cookie=buyer)
+    for row in recent:
+        assert f'href="/courses/library#file-{row["id"]}"' in home
+        assert f'id="file-{row["id"]}"' in library_page
+        assert f'file-{row["id"]}' not in http("/courses/library", cookie=other)
     for source, item in ((first_source, first_file), (last_source, last_file)):
         link_url = urlsplit(item["document"].splitlines()[-1])
         assert f"{link_url.scheme}://{link_url.netloc}" == web and link_url.path == f"/offers/{offer}"
