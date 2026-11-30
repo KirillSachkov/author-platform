@@ -2,8 +2,10 @@
 from pathlib import Path
 import time
 import json
+import re
+from urllib.request import Request, urlopen
 from uuid import uuid4
-from cabinet_fixture import cookie, sql
+from cabinet_fixture import cookie, sql, web
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
 from community_purchase import provider_state_file as statefile, start_provider_state, patch_provider_state as patch, purchase, wait, submit_join, submit_event
 
@@ -30,6 +32,30 @@ decide(user, proof)
 second_session = cookie(expect(200, prefix + "complete", proof)[0])
 assert second_session != buyer and rows(second_session) == ["member", "outside"]
 assert expect(200, path, session=second_session)[1]["linked"]
+# Follow the transaction email on the device signed in through the linked bot.
+mailbox = status["mailboxUrl"] + "/api/v1/"
+def purchase_letter():
+    with urlopen(mailbox + "messages", timeout=5) as response:
+        return next((message["ID"] for message in json.load(response)["messages"]
+                     if message["Subject"] == "Покупка доступна"
+                     and any(to["Address"] == email for to in message["To"])), None)
+with urlopen(mailbox + "message/" + wait(purchase_letter), timeout=5) as response:
+    order_link = re.search(r"https?://[^\s]+", json.load(response)["Text"]).group()
+assert order_link == web + "/orders/" + order
+with urlopen(Request(order_link, headers={"Cookie": second_session}), timeout=5) as response:
+    assert 'href="/courses/' + cid + '?published=1"' in response.read().decode()
+lesson_path = "courses/" + cid + "/lessons/" + mid
+expect(200, lesson_path + "/progress", {"completed": True}, buyer)
+assert expect(200, lesson_path, session=second_session)[1]["completed"]
+proof_dir = Path(".evidence") / ("stand-" + revision)
+proof_dir.mkdir(parents=True, exist_ok=True)
+(proof_dir / "cross-device.json").write_text(json.dumps({
+    "revision": revision, "provider": "controlled", "mail": "Mailpit",
+    "markedBotOffer": True, "separateEmailAndTelegramSessions": True,
+    "mailOrderOpenedInTelegramSession": True, "sharedLessonCompletion": True,
+    "communitiesInSecondSession": rows(second_session)
+}, indent=2))
+
 assert len(expect(200,"community/club",session=buyer)[1]["rows"])==1
 expect(200,"courses/"+cid+"/lessons/"+mid,session=buyer)
 invite_path=path+"/"+targets[1]["id"]
