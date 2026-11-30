@@ -32,6 +32,10 @@ def waveform():
     pixels=b"".join(b"\0"+b"".join(pixel(x,y) for x in range(width)) for y in range(height))
     return base64.b64encode(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")).decode()
 
+def click_visible(selector):
+    browser("eval","document.querySelector("+json.dumps(selector)+").scrollIntoView({block:'center'})")
+    browser("click",selector)
+
 def capture(name):
     for width, height in ((390,844),(1440,900)):
         browser("set", "viewport", str(width), str(height))
@@ -86,17 +90,17 @@ try:
     browser("record","start",str((folder/"author-journey.webm").resolve()))
     browser("open",web+root)
     browser("wait","--text","Черновик программы")
-    browser("find","text","Изменить название","click","--exact")
+    click_visible("details:has(> #rename-programme) > summary")
     browser("fill","#rename-programme input","Первый выпуск · практика")
-    browser("click","#rename-programme button")
+    click_visible("#rename-programme button")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Первый выпуск · практика'")
     assert "Первый выпуск · практика" not in path_as(root,buyer,200)
     capture("AuthorCourse")
     browser("click",f'a[href="{path}?edit=1"]')
     browser("wait","--text","Проверь уровень записи.")
-    browser("find","text","Изменить название","click","--exact")
+    click_visible("details:has(> form[data-rename]) > summary")
     browser("fill","form[data-rename] input","Запись голоса в студии")
-    browser("click","form[data-rename] button")
+    click_visible("form[data-rename] button")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
     capture("AuthorLesson")
     browser("find","text","Добавить блок","click","--exact")
