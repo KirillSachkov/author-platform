@@ -36,6 +36,12 @@ export async function lessonAccess(
   for (const item of club?.entries ?? []) {
     if (item.kind === "material") materials.add(item.id);
   }
+  if (grants.size || club?.expires)
+    for (const row of await sessionMaterials(
+      [...grants],
+      Boolean(club?.expires),
+    ))
+      materials.add(row.material_id);
   const allowsCourse = (course: string) =>
     subject?.role === "author" || grants.has(course);
   return {
@@ -217,4 +223,10 @@ export function publicationContacts(
   ...args: Parameters<typeof publications.activePublicationContacts>
 ) {
   return publications.activePublicationContacts(...args);
+}
+import { sessionMaterials, saveSessionMaterials } from "./adapters/database.js";
+export function grantSessionMaterials(
+  ...args: Parameters<typeof saveSessionMaterials>
+) {
+  return saveSessionMaterials(...args);
 }

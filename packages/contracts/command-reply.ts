@@ -1,3 +1,4 @@
+import { liveFeed } from "./live.js";
 import {
   supportTimeout,
   supportResults,
@@ -46,6 +47,7 @@ const materialResults = {
   move: edited,
 };
 const programmeResults = {
+  live: liveFeed,
   announce: z.strictObject({ id: z.uuid() }),
   create: course,
   rename: course,

@@ -27,12 +27,12 @@ export async function newsPreference(account: string, enabled?: boolean) {
   );
 }
 
-async function eligible(account: string, course: string | null) {
+export async function eligible(account: string, course: string | null) {
   const rights = await programmeRights(account);
   return course ? rights.grants.has(course) : Boolean(rights.club?.expires);
 }
 
-function newsBody(title: string, text: string, path?: string) {
+export function newsBody(title: string, text: string, path?: string) {
   const link = path
     ? new URL(
         path,

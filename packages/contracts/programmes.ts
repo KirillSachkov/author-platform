@@ -1,3 +1,4 @@
+import { liveCommand } from "./live.js";
 import { announcementCommand } from "./announcements.js";
 
 import { z } from "zod";
@@ -39,6 +40,7 @@ export const edition = z.strictObject({
 });
 export const programmeCommand = z.discriminatedUnion("action", [
   announcementCommand,
+  z.strictObject({ action: z.literal("live"), command: liveCommand }),
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("syncVideoPrivacy"), materialId: id }),
   z.strictObject({
