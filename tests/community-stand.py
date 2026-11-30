@@ -203,8 +203,6 @@ print("PASS", revision, "support refund: revoked group admission declined; indep
 
 _,member,_,_,standalone_order=purchase([targets[1]],standalone=True)
 target=targets[1]["id"]
-from urllib.request import Request,urlopen
-from cabinet_fixture import web
 with urlopen(Request(web+"/orders/"+standalone_order,headers={"Cookie":member})) as response:
     assert f'href="/communities/{target}"' in response.read().decode()
 assert [r["id"] for r in expect(200,"community/target-"+target,session=member)[1]["rows"]] == [target]

@@ -58,6 +58,12 @@ funnel("stop", versionId=published["versionId"])
 session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale")
 browser_args = ["agent-browser", "--namespace", "kirill-agents", "--session", session]
 
+second_session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale-desktop")
+desktop_args = ["agent-browser", "--namespace", "kirill-agents", "--session", second_session]
+
+def desktop(*args):
+    return output(*desktop_args, *args)
+
 def browser(*args):
     return output(*browser_args, *args)
 
@@ -69,15 +75,20 @@ def capture(name):
         browser("set", "viewport", str(width), str(height))
         browser("screenshot", str((evidence / f"{name}-{width}.png").resolve()))
 
-def code_for_buyer():
+def buyer_message(subject):
     mailbox = status["mailboxUrl"] + "/api/v1/"
     with urlopen(mailbox + "messages") as response:
         messages = json.load(response)["messages"]
-    message = next((msg for msg in messages if msg["Subject"] == "Код входа в кабинет"
+    message = next((msg for msg in messages if msg["Subject"] == subject
                    and any(address["Address"] == buyer_email for address in msg["To"])), None)
     if message:
         with urlopen(mailbox + "message/" + message["ID"]) as response:
-            return re.search(r"\b\d{6}\b", json.load(response)["Text"]).group()
+            return message["ID"], json.load(response)["Text"]
+
+def code_for_buyer(previous=None):
+    letter = buyer_message("Код входа в кабинет")
+    if letter and letter[0] != previous:
+        return re.search(r"\b\d{6}\b", letter[1]).group()
 
 def evaluate(expression):
     return json.loads(browser("eval", expression, "--json"))["data"]["result"]
@@ -151,10 +162,36 @@ try:
     capture("order-light")
     browser("set", "media", "dark")
     capture("order-dark")
-    result = {"revision": revision, "provider": "controlled", "browserCreatedOrder": True,
+    # The bot's actual offer link and the email order link are portable to a clean browser.
+    desktop("set", "viewport", "1440", "900")
+    desktop("open", offer_url)
+    desktop("wait", "--text", "30 дн.")
+    assert desktop("get", "url") == offer_url
+    output("docker", "exec", container, "node", "--input-type=module", "-e",
+           "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();")
+    _, letter = wait(lambda: buyer_message("Покупка доступна"))
+    order_url = re.search(r"https?://[^\s]+", letter).group()
+    assert order_url == web + "/orders/" + order
+    desktop("open", order_url)
+    desktop("find", "role", "link", "click", "--name", "Войти в кабинет")
+    desktop("wait", "--text", "Получить код")
+    previous, _ = buyer_message("Код входа в кабинет")
+    desktop("fill", "#email", buyer_email)
+    desktop("find", "role", "button", "click", "--name", "Получить код")
+    desktop("wait", "--text", "Введи код из письма")
+    desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
+    desktop("find", "role", "button", "click", "--name", "Войти")
+    desktop("wait", "--url", order_url)
+    desktop("wait", "--text", "Чек готов")
+    desktop("click", 'a[href="/courses/' + course_id + '?published=1"]')
+    desktop("wait", "--text", "Как устроен курс")
+    desktop("screenshot", str((evidence / "mail-to-programme-1440.png").resolve()))
+    result = {"revision": revision, "botOfferOpenedOnSecondDevice": True,
+              "mailOrderReopenedAfterSignInOnSecondDevice": True, "provider": "controlled", "browserCreatedOrder": True,
               "markedOfferAfterSignIn": True, "oneSaleAfterReplay": True, "receiptInHistory": True}
     (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 finally:
-    subprocess.run([*browser_args, "close"], check=False, capture_output=True)
+    for args in (browser_args, desktop_args):
+        subprocess.run([*args, "close"], check=False, capture_output=True)
     output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "revoke", data=email)
