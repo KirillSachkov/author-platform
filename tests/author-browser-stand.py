@@ -96,7 +96,7 @@ try:
     browser("fill",form+' textarea[name=text]',"Что влияет на громкость?")
     browser("fill",form+' textarea[name=answer]',"Уровень входного сигнала.")
     browser("click",form+" button")
-    browser("wait",'article > details > summary:text-is("Что влияет на громкость?")')
+    browser("wait","--fn","Array.from(document.querySelectorAll('article > details > summary')).some(el => el.textContent === 'Что влияет на громкость?')")
     browser("click",'a[href$="?preview=1"]')
     browser("wait","--text","Предпросмотр черновика")
     browser("click", "main section[id] > details > summary")
