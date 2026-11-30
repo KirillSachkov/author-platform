@@ -7,7 +7,7 @@ export function newsItems(data: unknown, detail = false) {
   return items
     .map(
       (item) =>
-        `<article class="panel"><h2>${detail ? h(item.title) : `<a href="${newsRoute}/${item.id}">${h(item.title)}</a>`}</h2><p style="white-space:pre-wrap">${h(item.text)}</p>${item.link ? `<a href="${h(item.link)}" rel="noreferrer">Перейти по ссылке</a>` : ""}</article>`,
+        `<article class="news-card"><h2>${detail ? h(item.title) : `<a href="${newsRoute}/${item.id}">${h(item.title)}</a>`}</h2><p>${h(item.text)}</p>${item.link ? `<a href="${h(item.link)}" rel="noreferrer">Перейти по ссылке</a>` : ""}</article>`,
     )
     .join("");
 }
@@ -20,7 +20,7 @@ export async function homeAnnouncements(cookie: string) {
   if (!response.ok) return "<p>Объявления временно недоступны.</p>";
   const items = newsItems(await response.json());
   return items
-    ? `<section class="panel"><h2>Объявления</h2>${items}<a href="${newsRoute}">Все объявления</a></section>`
+    ? `<section class="news-section"><h2>Объявления</h2><div class="news-cards">${items}</div><a href="${newsRoute}">Все объявления</a></section>`
     : "";
 }
 

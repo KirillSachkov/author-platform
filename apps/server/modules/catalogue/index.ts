@@ -218,7 +218,9 @@ export async function handleCourses(req: Request) {
   const account = await resolveAccount(req.headers);
   const author = account?.role === "author";
   if (!parts.length) {
-    const list = await courses(author);
+    const list = await courses(
+      author && !new URL(req.url).searchParams.has("published"),
+    );
     const access = await lessonAccess(account);
     return Response.json({
       author,

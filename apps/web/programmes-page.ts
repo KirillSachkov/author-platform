@@ -124,7 +124,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       res.writeHead(author).end(page("Доступ закрыт", ""));
       return;
     }
-    const r = await request(api, JSON.stringify({ action: "list" }));
+    const r = await request(api + "?published=1");
     if (!r.ok) {
       res.writeHead(r.status).end();
       return;

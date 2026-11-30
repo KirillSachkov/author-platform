@@ -45,12 +45,23 @@ def state(operation):
 try:
     course = command("create", title="Синтетический курс")["id"]
     lesson = command("addLesson", courseId=course,version=1,title="Закрытый урок",text="Материал группы",publish=True)["materialId"]
-    command("publishProgramme",courseId=course, version=2)
+    asset = expect(200, "materials", {"action":"upload","materialId":lesson,"mime":"application/octet-stream","data":"YWJj"}, author)[1]["assetId"]
+    expect(200,"materials",{"action":"append","materialId":lesson,"body":{"kind":"file","text":"Закрытая тетрадь","assetId":asset}},author)
+    version = expect(200,"materials",{"action":"read","materialId":lesson},author)[1]["publication"]["version"]
+    file_lesson = command("addLesson",courseId=course,version=2,title="Памятка",text="Личная выдача",publish=True)["materialId"]
+    chapter={"id":str(uuid4()),"title":"Глава о практике","lessons":[{"id":str(uuid4()),"materialId":mid} for mid in (lesson,file_lesson)]}
+    command("save",courseId=course,version=3,entries=[chapter])
+    command("publishLessons",lessons=[{"materialId":lesson,"version":version},{"materialId":file_lesson,"version":1}])
+    command("publishProgramme",courseId=course, version=4)
+    attachment = "/api/v1/lessons/"+lesson+"/assets/"+asset
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'a',:'c')",a=student_id,c=course)
     purchase=str(uuid4())
     sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id) VALUES(:'p',:'a','course',:'c')",p=purchase,a=student_id,c=course)
-    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=recipient_id,m=str(uuid4()))
+    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=recipient_id,m=file_lesson)
     sql("INSERT INTO identity.telegram_link(bot,account_id,telegram_id) VALUES('controlled',:'a',:'c')",a=student_id,c=chat)
+    assert page(attachment,student)=="abc"
+    expect(200,"lessons/"+file_lesson,session=recipient)
+    assert expect(200,news,session=student)[1]=={"items":[]}
     base={"audience":{"courseId":course},"title":title,"text":"Встреча в четверг"}
     first=str(uuid4())
     route="/"+news+"/"+first
@@ -60,8 +71,9 @@ try:
     assert title in page("/"+news+"?q="+quote(title),student)
     for unauthorized in (None,recipient):
         assert title not in page("/",unauthorized)
-        assert title not in page("/"+news+"?q="+quote(title),unauthorized)
+        assert route not in page("/"+news+"?q="+quote(title),unauthorized)
         page(route,unauthorized,404)
+        page(attachment,unauthorized,403 if unauthorized else 401)
         expect(404,news+"/"+first,session=unauthorized)
         assert expect(200,news+"?q="+quote(title),session=unauthorized)[1]=={"items":[]}
     second=str(uuid4())
@@ -101,6 +113,21 @@ try:
     assert state(pending)=="suppressed"
     page(route,student,404)
     assert title not in page("/",student)
+    page(attachment,student,403)
+    club=str(uuid4())
+    sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES(:'p',:'a','club',:'c',now()+interval '1 month')",p=club,a=student_id,c=str(uuid4()))
+    sql("INSERT INTO access_club_selection(kind,target_id) VALUES('course',:'c')",c=course)
+    club_news=str(uuid4())
+    command("announce",operationId=club_news,audience={"club":True},title="Встреча клуба",text="Только участникам")
+    assert expect(200,news+"/"+club_news,session=student)[1]["items"][0]["id"]==club_news
+    expect(404,news+"/"+club_news,session=recipient)
+    assert title in page(route,student)
+    pending=notify()
+    event={"update_id":uuid4().int % 2**40,"message":{"chat":{"type":"private","id":int(chat)},"from":{"id":int(chat),"is_bot":False},"text":"/stop"}}
+    output("docker","exec","-i","-e","API_URL=http://127.0.0.1:8080",api,"node","dist/apps/telegram/controlled.js",data=json.dumps(event))
+    assert state(pending)=="suppressed" and not state(notify())
+    assert tick()["text"]=="Рассылка отключена."
+    sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)
     print(json.dumps({"revision":revision,"provider":"controlled","MCP":True,"homeFeedSearchAndDirect":True,
                       "replayAndOverlappingRights":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
