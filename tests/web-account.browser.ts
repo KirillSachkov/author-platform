@@ -495,6 +495,7 @@ await test("an author can recover from a failed load and leave the author area a
 
   await browser("open", `${web.url}/author`);
   await wait("Войди в кабинет");
+  await browser("find", "role", "link", "click", "--name", "Личный кабинет");
   await wait("Не удалось загрузить страницу");
   await click("Попробовать снова");
   await wait("Вход по почте");
@@ -526,7 +527,8 @@ await test("an author can recover from a failed load and leave the author area a
 await test("the original mobile tab shows the approved Telegram ID before signing in", async (t) => {
   const material = "44444444-4444-4444-8444-444444444444";
   const path = "/lessons/" + material;
-  const entry = "/account?returnTo=" + encodeURIComponent(path);
+  const anchor = "#video-55555555-5555-4555-8555-555555555555";
+  const entry = "/account?returnTo=" + encodeURIComponent(path + anchor);
   const proof = {
     attemptId: "11111111-1111-4111-8111-111111111111",
     browserSecret: "A".repeat(43),
@@ -591,7 +593,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   const click = (name: string) =>
     browser("find", "role", "button", "click", "--name", name);
 
-  await browser("open", web.url + path);
+  await browser("open", web.url + path + anchor);
   await browser(
     "find",
     "role",
@@ -624,7 +626,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   );
   await click("Подтвердить вход");
   await browser("wait", "--text", "Траектория");
-  assert.equal(await browser("get", "url"), web.url + path);
+  assert.equal(await browser("get", "url"), web.url + path + anchor);
   assert.equal(completed, true);
 });
 

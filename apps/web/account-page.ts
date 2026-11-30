@@ -38,7 +38,7 @@ export function accountPage(authorPage: boolean, entry = false) {
           <input id="email" name="email" placeholder="name@example.com" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
           <button class="primary" type="submit">Получить код</button>
           ${entry ? '<span class="separator">или</span>' : ""}
-          <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit">Войти через Telegram</button>
+          <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2L2.9 11.4c-1.3.5-1.3 1.2-.2 1.6l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.7-.8 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.6z"/></svg>Войти через Telegram</button>
           ${entry ? '<small class="muted">Для входа через бота укажи почту связанного кабинета.</small>' : ""}
         </form>
       </section>

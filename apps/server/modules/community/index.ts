@@ -1,5 +1,9 @@
 import { reconcilePreviousTelegram } from "../identity/index.js";
-import { lockedCommunityExpiry } from "../access/index.js";
+import {
+  clubRights,
+  lessonAccess,
+  lockedCommunityExpiry,
+} from "../access/index.js";
 import { z } from "zod";
 import {
   approvalTimeoutMs,
@@ -336,8 +340,17 @@ export async function handleCommunity(request: Request) {
       }
     }),
   );
+  let introduction = config.introductions[scope] ?? null;
+  if (introduction && account.role !== "author") {
+    const allowed = targetId
+      ? rights.has(targetId)
+      : scope === "club"
+        ? !!(await clubRights(account.accountId)).expires
+        : (await lessonAccess(account)).allowsCourse(scope);
+    if (!allowed) introduction = null;
+  }
   return Response.json({
-    introduction: config.introductions[scope] ?? null,
+    introduction,
     linked: !!person,
     rows,
   });

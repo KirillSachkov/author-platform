@@ -1,8 +1,24 @@
+import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Outline,
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
+const signInLink = document.querySelector<HTMLAnchorElement>(
+  "[data-learning-sign-in]",
+);
+if (signInLink) {
+  const accountUrl = new URL(signInLink.href);
+  const route = accountUrl.searchParams.get("returnTo");
+  const updateReturn = () => {
+    const destination = learningDestination((route ?? "") + location.hash);
+    if (route) accountUrl.searchParams.set("returnTo", destination ?? route);
+    signInLink.href = accountUrl.href;
+  };
+  updateReturn();
+  window.addEventListener("hashchange", updateReturn);
+}
+
 const editor = document.querySelector<HTMLElement>("#editor");
 const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
 const confirmed = root?.cloneNode(true);

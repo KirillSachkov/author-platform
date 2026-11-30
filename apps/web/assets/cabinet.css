@@ -180,6 +180,9 @@ dd {
   background: light-dark(oklch(0.56 0.17 39), oklch(0.76 0.15 45));
   color: light-dark(white, #22251e);
 }
+#telegram-login {
+  gap: 0.5rem;
+}
 .entry #telegram-login {
   background: var(--primary);
   color: var(--on-primary);

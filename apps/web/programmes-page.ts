@@ -108,7 +108,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
               : r.status === 404
                 ? "Публикация не найдена"
                 : "Курс временно недоступен",
-          r.status === 401 ? `<a href="${signIn}">Войти и продолжить</a>` : "",
+          r.status === 401
+            ? `<a data-learning-sign-in href="${signIn}">Войти и продолжить</a>`
+            : "",
         ),
       );
     return;
@@ -208,7 +210,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     });
     const mark =
       completed === null
-        ? `<p><a href="${signIn}">Войди, чтобы сохранять прогресс</a></p>`
+        ? `<p><a data-learning-sign-in href="${signIn}">Войди, чтобы сохранять прогресс</a></p>`
         : `<button data-completed="${completed}" aria-pressed="${completed}">${completed ? "Урок выполнен · Снять отметку" : "Отметить урок выполненным"}</button><p data-completion-status role="status"></p>`;
     res.end(
       page(
