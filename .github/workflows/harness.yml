@@ -29,11 +29,22 @@ jobs:
           node tools/qa/smoke.cjs canvas/project/App.dc.html
           node tools/qa/smoke.cjs canvas/project/AppDesktop.dc.html
       - run: npm ci --no-audit --no-fund
+      - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
+      - name: Проверить перенос действующего курса в отдельной базе
+        run: |
+          mkdir -p .evidence/stand
+          python3 tests/scenario-runs-stand.py --migration-only > .evidence/stand/course-migration.json
+          cat .evidence/stand/course-migration.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: course-migration-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand/course-migration.json
+          include-hidden-files: true
       - name: Проверить обновление ранее опубликованных видео
         run: python3 tests/video-privacy-upgrade.py --stand
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand --browser google-chrome

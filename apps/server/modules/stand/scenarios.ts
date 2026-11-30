@@ -31,6 +31,12 @@ const ready = z.object({
   start: z.string().regex(/^\/(?!\/)/),
   cookie: z.string(),
   caption: z.string().optional(),
+  aliases: z
+    .record(
+      z.string().regex(/^\/materials\/[a-z0-9-]+$/),
+      z.string().regex(/^\/lessons\/[a-f0-9-]{36}$/),
+    )
+    .optional(),
 });
 type Runtime = z.infer<typeof ready> & { child: ChildProcess; id: string };
 let live: Runtime | undefined;
@@ -321,6 +327,19 @@ async function view(
       access.ownerOrigin + scenarioMenu,
       "Вернуться к выбору ситуаций",
     );
+    return;
+  }
+  if (
+    run.situation === "migration" &&
+    req.method === "GET" &&
+    path.startsWith("/materials/")
+  ) {
+    const destination = target.aliases?.[path.split("?")[0]!];
+    if (destination)
+      res
+        .writeHead(302, { location: destination, "cache-control": "no-store" })
+        .end();
+    else res.writeHead(404).end();
     return;
   }
   if (req.method === "GET" && path === "/__scenario/mail") {
