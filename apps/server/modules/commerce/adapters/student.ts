@@ -136,10 +136,14 @@ export async function claimMessage(id?: string) {
   ).rows[0];
 }
 export async function finishMessage(id: string, state: string) {
-  await db.query("UPDATE commerce_support_messages SET state=$2 WHERE id=$1", [
-    id,
-    state,
-  ]);
+  await db.query(
+    `WITH receipt AS (
+    UPDATE commerce_support_messages SET state=$2 WHERE id=$1 RETURNING id,order_id,kind,state
+  ) INSERT INTO commerce_support_messages(order_id,kind,target)
+    SELECT order_id,'delivery_failure',id FROM receipt WHERE kind IN ('link_email','group_reminder') AND state IN ('rejected','unknown')
+    ON CONFLICT DO NOTHING`,
+    [id, state],
+  );
   return { state };
 }
 export async function messageState(id: string) {

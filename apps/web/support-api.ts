@@ -20,7 +20,9 @@ export async function sendSupportCommand(
     body: JSON.stringify(command),
     redirect: "error",
     ...(command.action === "list" || command.action === "read"
-      ? { signal: AbortSignal.timeout(5000) }
+      ? {
+          signal: AbortSignal.timeout(command.action === "read" ? 20000 : 5000),
+        }
       : {}),
   });
 }
@@ -77,7 +79,7 @@ export async function proxyRecoveryConfirmation(
         headers: { "Content-Type": "application/json" },
         body,
         redirect: "error",
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(command.action === "read" ? 20000 : 5000),
       },
     );
     status = upstream.status;

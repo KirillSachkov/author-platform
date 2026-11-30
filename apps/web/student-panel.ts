@@ -3,6 +3,8 @@ import { escapeHtml as h } from "./html.js";
 import { eventLabels } from "./event-page.js";
 
 const labels: Record<string, string> = {
+  delivery_failure: "Сбой доставки напоминания",
+  refund_failure: "Требуется проверка возврата",
   course_sale: "Сообщение о покупке курса",
   club_sale: "Сообщение о покупке клуба",
   renewal: "Сообщение о продлении",
@@ -43,7 +45,7 @@ export function studentPanel(detail: SupportDetail) {
   if (!s) return "";
   const order = detail.order.id;
   return `<section class="panel"><h2>Ученик</h2>
- ${s.telegram ? `<a href="tg://user?id=${h(s.telegram)}">Написать в Telegram</a>` : `<p>Telegram не подключён.</p>${s.email ? actionForm(order, "remind", `<p>Напоминание о подключении на ${h(s.email)}</p>`, "Напомнить по почте") : "<p>Подтверждённой почты нет.</p>"}`}
+ ${s.telegram ? `<a href="tg://user?id=${h(s.telegram)}">Написать в Telegram</a>` : `<p>Telegram не подключён.</p>${s.email && s.bases.some((b) => b.rights.some((r) => r.active)) ? actionForm(order, "remind", `<p>Напоминание о подключении на ${h(s.email)}</p>`, "Напомнить по почте") : s.email ? "" : "<p>Подтверждённой почты нет.</p>"}`}
  <h3>Сообщества</h3>${s.groups.length ? `<ul>${s.groups.map((g) => `<li>${h(g.title)} · ${label(g.state)}${s.telegram && g.state === "outside" ? actionForm(order, "remind", field("group", g.id), "Напомнить о вступлении") : ""}</li>`).join("")}</ul>` : "<p>Сообществ с действующим доступом нет.</p>"}
  <h3>Покупки ученика</h3><ul>${s.purchases.map((p) => `<li><a href="/author/support/${p.id}">${h(p.title)}</a></li>`).join("")}</ul></section>
  <section class="panel"><h2>Основания доступа</h2><ul class="records">${s.bases.map((b) => `<li><h3>${h(b.title)}</h3><p>${b.manual ? "Ручная выдача" : "Покупка"} · ${h(b.id)}</p>${b.rights.map((r) => `<p>${label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + h(r.expires) : ""}</p>`).join("")}${b.manual && !b.revoked ? actionForm(order, "revoke", field("basis", b.id) + '<label class="checkbox"><input type="checkbox" required>Подтверждаю отзыв этого основания</label>', "Отозвать основание") : ""}</li>`).join("")}</ul>

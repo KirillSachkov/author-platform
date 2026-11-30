@@ -56,7 +56,12 @@ export async function processSupportMessage(id?: string) {
           process.env.RECOVERY_PUBLIC_ORIGIN,
       );
       if (job.kind === "link_email") {
-        if (contacts.telegram || !contacts.email) return "skipped";
+        if (
+          contacts.telegram ||
+          !contacts.email ||
+          !(await accountBasisRights(job.account)).some((r) => r.active)
+        )
+          return "skipped";
         else {
           const link = new URL("/account#connect-telegram", url);
           await sendTransactionalMail(
@@ -79,12 +84,14 @@ export async function processSupportMessage(id?: string) {
             )
           : "skipped";
       } else {
-        const label =
-          job.kind === "renewal"
-            ? "Продление клуба"
-            : job.kind === "club_sale"
-              ? "Покупка клуба"
-              : "Покупка курса";
+        const labels: Record<string, string> = {
+          renewal: "Продление клуба",
+          club_sale: "Покупка клуба",
+          course_sale: "Покупка курса",
+          delivery_failure: "Не удалось доставить напоминание ученику",
+          refund_failure: "Банк отклонил возврат. Проверь платёж в поддержке",
+        };
+        const label = labels[job.kind];
         return withOwnerRecipient(async (recipient) =>
           recipient
             ? await sendSupportTelegram(
