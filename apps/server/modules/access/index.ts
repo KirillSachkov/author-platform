@@ -136,3 +136,9 @@ export async function programmeRights(account?: string) {
   }
   return { grants, clubCourses, club: membership };
 }
+
+export function publicationContacts(
+  ...args: Parameters<typeof publications.activePublicationContacts>
+) {
+  return publications.activePublicationContacts(...args);
+}
