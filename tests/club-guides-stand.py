@@ -81,6 +81,9 @@ def verify(directory):
         cid=course("create",title="Практикум звукозаписи")["id"]
         mid=course("addLesson",courseId=cid,version=1,title="Постановка микрофона",text="Запиши короткий отрывок.",publish=True)["materialId"]
         course("publishProgramme",courseId=cid,version=2)
+        second=course("create",title="Ясная речь в записи")["id"]
+        draft_second=course("save",courseId=second,version=1,entries=[{"id":str(uuid4()),"materialId":mid}])
+        course("publishProgramme",courseId=second,version=draft_second["version"])
         def standalone(title):
             record=expect(200,"materials",dict(action="create",title=title),author)[1]["draft"]
             edition=expect(200,"materials",dict(action="read",materialId=record["id"]),author)[1]["publication"]
@@ -91,7 +94,7 @@ def verify(directory):
         user=expect(200,"account",session=member)[1]["accountId"]
         purchase=str(uuid4())
         sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES (:'p',:'u','club','00000000-0000-4000-8000-000000000040',now()+interval '1 month')",p=purchase,u=user)
-        mcp("include",items=[{"kind":"course","id":cid},{"kind":"material","id":manual}])
+        mcp("include",items=[{"kind":"course","id":cid},{"kind":"course","id":second},{"kind":"material","id":manual}])
         mcp("categorize",ids=[manual],category="Звук")
         assert next(i for i in expect(200,"courses/club",session=member)[1]["items"] if i["id"]==manual)["category"]=="Звук"
         expect(403,endpoint,{"action":"list"},member)
@@ -115,7 +118,11 @@ def verify(directory):
         course_nav=mcp("save",id=course_nav["id"],version=course_nav["version"],draft={"title":"Маршрут практики","sections":[{"title":"Упражнения","steps":[{"kind":"material","id":mid},{"kind":"material","id":private}]}]})
         mcp("publish",id=course_nav["id"],version=course_nav["version"])
         scoped=expect(200,endpoint+"?course="+cid,session=member)[1]["guides"]
-        assert [s["id"] for s in scoped[0]["sections"][0]["steps"]]==[mid]
+        for course_id in (cid, second):
+            expect(200,f"courses/{course_id}/lessons/{mid}",session=member)
+        scoped_steps=scoped[0]["sections"][0]["steps"]
+        assert [s["id"] for s in scoped_steps]==[mid]
+        assert scoped_steps[0]["route"] == f"/courses/{cid}/lessons/{mid}", scoped_steps[0]["route"]
         assert not expect(200,endpoint+"?course="+cid,session=visitor)[1]["guides"]
         result=views(member)
         assert [x["id"] for x in next(g for g in result if g["id"]==coll["id"])["sections"][0]["steps"]]==[manual,mid]
@@ -124,7 +131,7 @@ def verify(directory):
         sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'p'",p=purchase)
         assert not views(member)
         expect(403,"lessons/"+manual,session=member)
-        return ["mixed_materials_in_order","unpublished_draft_isolated","shared_mcp_browser_version","filtered_targets_and_collections","expiry"]
+        return ["mixed_materials_in_order","unpublished_draft_isolated","shared_mcp_browser_version","filtered_targets_and_collections","shared_lesson_keeps_course_scope","expiry"]
     finally:
         client.stdin.close()
         assert client.wait(timeout=15)==0
