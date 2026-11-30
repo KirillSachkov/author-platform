@@ -102,7 +102,7 @@ function items(list: Element) {
   return Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-id]"));
 }
 function placement(el: HTMLElement) {
-  return { id: el.dataset.id ?? "", materialId: el.dataset.material ?? "" };
+  return { id: el.dataset.id ?? "", materialId: el.dataset.material ?? "", ...(el.querySelector("[data-optional]:checked") ? {optional:true} : {}) };
 }
 function entries(): Outline {
   return root
@@ -183,6 +183,7 @@ root?.addEventListener("click", (e) => {
   save();
 });
 root?.addEventListener("change", (e) => {
+  if (!busy && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-optional")) return save();
   if (busy || !(e.target instanceof HTMLSelectElement)) return;
   const item = e.target.closest<HTMLElement>("[data-material]");
   const destination = e.target.value;

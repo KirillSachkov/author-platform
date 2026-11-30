@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const id = z.uuid().toLowerCase();
 const title = z.string().trim().min(1).max(200);
-export const placement = z.strictObject({ id, materialId: id });
+export const placement = z.strictObject({ id, materialId: id, optional: z.boolean().optional() });
 export const moduleEntry = z.strictObject({
   id,
   title,
