@@ -73,7 +73,10 @@ function show(screen: keyof typeof screens, focus = true) {
   for (const section of Object.values(screens)) {
     section.hidden = section !== screens[screen];
   }
-  if (focus) screens[screen].querySelector("h2")?.focus();
+  if (focus)
+    screens[screen]
+      .querySelector<HTMLElement>("h2:not([hidden]),input")
+      ?.focus();
 }
 
 type ContactKind = "email" | "telegram" | "unlink";

@@ -154,7 +154,7 @@ dd {
 }
 .entry main {
   width: min(100%, 420px);
-  padding: 32px 24px;
+  padding: max(56px, env(safe-area-inset-top)) 20px 32px;
 }
 .entry .panel {
   border: 0;
@@ -162,6 +162,7 @@ dd {
   padding: 0;
 }
 .entry h1 {
+  font-size: 28px;
   margin: 16px 0;
 }
 .auth-mark {
@@ -223,4 +224,14 @@ dd {
     font-size: 21px;
     font-weight: 800;
   }
+}
+
+.entry label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.entry input {
+  min-height: 52px;
+  background: var(--card);
 }

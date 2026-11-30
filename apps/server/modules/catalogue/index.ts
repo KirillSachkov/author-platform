@@ -32,6 +32,7 @@ import {
   changeCourse,
   addLesson,
   publishedCoursesFor,
+  publishedProgrammes,
   courses,
   createCourse,
   getCourse,
@@ -261,6 +262,7 @@ async function editionAccess(
   const allowed = access.allows("published", info.open, context, mid);
   return {
     info,
+    access,
     allowed,
     clubCourses: context.filter((id) => access.clubCourses.has(id)),
     purchasedCourses: courses.filter((id) => access.grants.has(id)),
@@ -295,7 +297,41 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
-  if (!key && account)
+  if (key) return publicationAsset(material, key);
+  const targets = material.blocks.flatMap(({ body }) =>
+    body.kind === "reference" ? [body.target] : [],
+  );
+  if (targets.length) {
+    const targetFacts = await materialFacts(targets);
+    const containingCourse = new Map<string, string>();
+    if (edition.access.grants.size) {
+      for (const programme of await publishedProgrammes()) {
+        if (!edition.access.grants.has(programme.id)) continue;
+        for (const placement of placements(programme.published ?? []))
+          containingCourse.set(placement.materialId, programme.id);
+      }
+    }
+    const visible = new Set(
+      targetFacts
+        .filter((target) => {
+          const course = containingCourse.get(target.id);
+          return (
+            target.released !== null &&
+            edition.access.allows(
+              "published",
+              target.open,
+              course ? [course] : [],
+              target.id,
+            )
+          );
+        })
+        .map((target) => target.id),
+    );
+    material.blocks = material.blocks.filter(
+      ({ body }) => body.kind !== "reference" || visible.has(body.target),
+    );
+  }
+  if (account)
     await recordVisit(
       "lesson.opened",
       {
@@ -313,12 +349,10 @@ async function readLesson(
       },
       edition.clubCourses,
     );
-  return key
-    ? publicationAsset(material, key)
-    : Response.json({
-        material,
-        author: account?.role === "author",
-        completed: account ? await completed(account.accountId, mid) : null,
-      });
+  return Response.json({
+    material,
+    author: account?.role === "author",
+    completed: account ? await completed(account.accountId, mid) : null,
+  });
 }
 export { authorizePlayback as providerAuthorization };

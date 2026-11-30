@@ -524,6 +524,9 @@ await test("an author can recover from a failed load and leave the author area a
 });
 
 await test("the original mobile tab shows the approved Telegram ID before signing in", async (t) => {
+  const material = "44444444-4444-4444-8444-444444444444";
+  const path = "/lessons/" + material;
+  const entry = "/account?returnTo=" + encodeURIComponent(path);
   const proof = {
     attemptId: "11111111-1111-4111-8111-111111111111",
     browserSecret: "A".repeat(43),
@@ -533,6 +536,14 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   let completed = false;
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
+      case "/api/v1" + path:
+        return req.headers.cookie === "session=fixture"
+          ? json(res, 200, {
+              material: { id: material, title: "Траектория", blocks: [] },
+              author: false,
+              completed: false,
+            })
+          : json(res, 401, { error: "course_required" });
       case "/api/v1/account":
         return req.headers.cookie === "session=fixture"
           ? json(res, 200, {
@@ -580,8 +591,16 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   const click = (name: string) =>
     browser("find", "role", "button", "click", "--name", name);
 
-  await browser("open", `${web.url}/account`);
-  await browser("wait", "--text", "Вход по почте");
+  await browser("open", web.url + path);
+  await browser(
+    "find",
+    "role",
+    "link",
+    "click",
+    "--name",
+    "Войти и продолжить",
+  );
+  await browser("wait", "#email");
   await browser("find", "label", "Адрес почты", "fill", "buyer@example.test");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
@@ -591,7 +610,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   state = "approved";
   await browser("wait", "--text", telegramId);
   assert.equal(completed, false);
-  assert.equal(await browser("get", "url"), `${web.url}/account`);
+  assert.equal(await browser("get", "url"), web.url + entry);
   assert.equal(
     await browser(
       "eval",
@@ -604,7 +623,8 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     new RegExp(proof.browserSecret),
   );
   await click("Подтвердить вход");
-  await browser("wait", "--text", "Ты вошёл в кабинет");
+  await browser("wait", "--text", "Траектория");
+  assert.equal(await browser("get", "url"), web.url + path);
   assert.equal(completed, true);
 });
 

@@ -56,6 +56,7 @@ def check():
     command("publishLessons",lessons=[{"materialId":target,"version":1,"visibility":{"open":True,"expectedGeneration":1}}])
     assert "Самостоятельный текст" in page(reference)
     material("append",materialId=common,body={"kind":"reference","text":"К другому курсу","target":target})
+    material("append",materialId=common,body={"kind":"reference","text":"Закрытая ссылка","target":other})
     positions = [{"id":str(uuid4()),"materialId":mid} for mid in (common,other,hidden)]
     positions[0]["materialId"]=common.upper()
     module = {"id":str(uuid4()),"title":"Модуль","lessons":positions[1:]}
@@ -87,11 +88,14 @@ def check():
     personal=expect(200,"courses/"+a,session=buyer)[1]
     assert [row["id"] for row in personal["materials"]]==[common]
     assert other not in json.dumps(personal) and "Модуль" not in json.dumps(personal, ensure_ascii=False)
+    assert other not in json.dumps(expect(200,"lessons/"+common,session=buyer)[1])
+    assert "Закрытая ссылка" not in page(route,buyer)
     assert page(file,buyer)=="abc"
     assert a not in json.dumps(expect(200,"courses",session=buyer)[1])
     sql("UPDATE access_material_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
     page(file,buyer,403)
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",uid=uid,cid=a)
+    assert "Закрытая ссылка" in page(route,buyer)
     assert "Независимый урок" in page("/courses/"+a,buyer)
     assert "Первая редакция" in page(route,buyer)
     assert f'href="{reference}"' in page(route,buyer)

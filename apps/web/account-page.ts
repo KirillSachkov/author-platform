@@ -31,13 +31,13 @@ export function accountPage(authorPage: boolean, entry = false) {
       </section>
       <section id="email-step" hidden>
         <h2 tabindex="-1" ${entry ? "hidden" : ""}>Вход по почте</h2>
-        <p class="muted email-intro">Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
+        <p class="muted email-intro" ${entry ? "hidden" : ""}>Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
         <form id="email-form" method="post">
           <label for="email">Адрес почты</label>
           <input id="email" name="email" placeholder="name@example.com" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
           <button class="primary" type="submit">Получить код</button>
           ${entry ? '<span class="separator">или</span>' : ""}
-          <button id="telegram-login" class="secondary" type="submit">Войти через Telegram</button>
+          <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit">Войти через Telegram</button>
         </form>
       </section>
       <section id="code-step" hidden>

@@ -276,7 +276,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   fetchSample()
-    .then(async (sample) => {
+    .then((sample) => {
       if (sample.revision !== process.env.REVISION) {
         res.writeHead(503).end();
         return;
