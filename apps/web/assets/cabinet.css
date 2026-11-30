@@ -822,3 +822,14 @@ progress::-webkit-progress-value {
 .live-layout input[type=checkbox] { width: auto; }
 .live-layout button { justify-self: start; }
 .live-manage form + form { border-top: 1px solid currentColor; padding-top: 1rem; }
+.live-schedule { align-items: start; }
+.live-row { display: flex; align-items: center; gap: .85rem; padding: .8rem 0; color: var(--ink); text-decoration: none; }
+.live-row + .live-row { border-top: 1px solid var(--line); }
+.live-row small, .live-date { display: block; color: var(--muted); }
+.live-date { flex: 0 0 3.2rem; border-radius: 12px; background: var(--bg); text-align: center; font-size: .75rem; padding: .3rem; }
+.live-date b { display: block; color: var(--accent); font-size: 1.2rem; }
+.live-group { margin-bottom: 1.4rem; }
+.live-group .panel { padding: .25rem 1rem; }
+@media (min-width: 760px) {
+  .live-schedule:has(form) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+}

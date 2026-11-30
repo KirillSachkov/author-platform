@@ -65,8 +65,39 @@ export function livePage(
 ) {
   const create =
     targets && !detail
-      ? `<section class="panel"><h2>Новый эфир</h2><form data-live="schedule"><label>Аудитория <select name="scope"><option value="club">Клуб</option>${options(targets.filter((t) => t.kind === "course"))}</select></label>${fields()}<button>Запланировать</button></form></section>`
+      ? `<section class="panel"><h2>Новый эфир</h2><form data-live="schedule"><label>Аудитория <select name="scope"><option value="club">Клуб</option>${options(targets.filter((t) => t.kind === "course"))}</select></label>${fields()}<button class="primary">Запланировать</button></form></section>`
       : "";
+  if (!detail) {
+    const groups = [
+      { title: "Запланированы", matches: (event: LiveItem) => !event.started },
+      {
+        title: "Начались · без записи",
+        matches: (event: LiveItem) => event.started && !event.materials.length,
+      },
+      {
+        title: "Записи",
+        matches: (event: LiveItem) => event.materials.length > 0,
+      },
+    ];
+    const schedule = groups
+      .map(({ title, matches }) => {
+        const events = items.filter(matches);
+        if (!events.length) return "";
+        const rows = events
+          .map((event) => {
+            const day = new Date(event.at);
+            const scope =
+              targets?.find(
+                (t) => t.kind === "course" && t.id === event.courseId,
+              )?.title ?? (event.courseId ? "Курс" : "Клуб");
+            return `<a class="live-row" href="${liveRoute}/${event.id}"><span class="live-date" aria-hidden="true"><b>${day.toLocaleDateString("ru", { timeZone: "Europe/Moscow", day: "numeric" })}</b>${day.toLocaleDateString("ru", { timeZone: "Europe/Moscow", month: "short" })}</span><span><strong>${h(event.title)}</strong><small>${h(scope)} · ${h(format(event.at))}</small></span></a>`;
+          })
+          .join("");
+        return `<section class="live-group"><h2>${title}</h2><div class="panel">${rows}</div></section>`;
+      })
+      .join("");
+    return `<div class="live-layout live-schedule"><div>${schedule || "<p>Доступных эфиров пока нет.</p>"}</div>${create}</div><script type="module" src="/live.js"></script>`;
+  }
   const cards = items
     .map((e) => {
       const ref = `data-id="${e.id}" data-version="${e.version}"`;
