@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import ssl
 import subprocess
@@ -79,6 +80,7 @@ def rehearse(bundle):
         if service != "ingress":
             assert not any((details["HostConfig"]["PortBindings"] or {}).values())
     assert json.loads(run("docker", "network", "inspect", project + "_default").stdout)[0]["Internal"]
+    profiles = runpy.run_path(str(ROOT / "tests/verification-profiles-stand.py"))["inspect_profiles"](first)
     again, _ = deploy()
     assert again["manifest"] == manifest and containers(project) == container_ids
     psql = ["docker", "exec", "-i", project + "-postgres-1", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform"]
@@ -120,7 +122,7 @@ def rehearse(bundle):
     repaired = commit_migration("SELECT 1;\n", "Synthetic forward repair")
     restored, sample = deploy()
     assert restored["revision"] == repaired and restored["project"] == project and sample["sample"] == "synthetic-retained"
-    return dict(revision=first["revision"], bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
+    return dict(revision=first["revision"], profiles=profiles, bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
                 concurrent="refused", migration=dict(revision=broken, sqlstate="22012", rolledBack=True),
                 repair=dict(revision=repaired, sample=sample["sample"]), https="verified", provider="controlled")
 

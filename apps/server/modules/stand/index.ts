@@ -10,3 +10,4 @@ export async function getStandSample() {
 }
 
 export { serveScenario } from "./scenarios.js";
+export { openProfileSpace, serveProfileView } from "./profiles.js";
