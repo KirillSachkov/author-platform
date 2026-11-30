@@ -69,10 +69,12 @@ def check_historical_starts(previous_043):
     output(*psql,"-c","CREATE DATABASE "+scratch)
     try:
         query("CREATE TABLE platform_migrations(name text PRIMARY KEY)")
-        # The accepted main already contains the commerce and community migrations through 044/045.
-        main_limit={"access":40,"activity":40,"commerce":45,"community":46}
+        # Replay the schema before #40, including its already released commerce,
+        # community and identity migrations. Later cross-module dependencies
+        # must enter together in the final upgrade.
+        main_limit={"commerce":45,"community":46,"identity":42}
         def accepted(p):
-            return int(p.name[:3])<main_limit.get(p.parents[1].name,1000)
+            return int(p.name[:3])<main_limit.get(p.parents[1].name,40)
         upgrade(accepted)
         upgrade(lambda p:p.name in ("040-club.sql","040-course-start.sql"))
         query("""
@@ -110,7 +112,7 @@ def check_historical_starts(previous_043):
             assert len(json.loads(evidence))==1
             upgrade(lambda p:p.name.startswith("043-"))
         if previous_043:
-            upgrade(lambda p:not p.name.startswith(("050-","051-","052-","053-")))
+            upgrade(lambda p:int(p.name[:3])<50)
             # Legacy rows are identical except for the transaction that closed
             # one unsent Init while moving the term for another purchase.
             query("""INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
