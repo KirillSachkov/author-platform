@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Навигация: К1 и М1</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--accd:oklch(0.76 0.15 45);--bd:oklch(0.86 0.015 118);--ink:oklch(0.25 0.012 128);--inkfg:oklch(0.94 0.008 112);--inkmut:oklch(0.78 0.01 115)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;color:oklch(0.205 0.014 129);background:oklch(0.915 0.01 115)}
+*{box-sizing:border-box}
+a{color:oklch(0.53 0.17 39)}a:hover{color:oklch(0.45 0.15 39)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+p{margin:0}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.if{fill:currentColor;stroke:none;flex:none}
+.mutc{color:var(--mfg)}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:0}
+.panel{width:400px;flex:none;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:20px 20px 18px;display:flex;flex-direction:column;gap:8px}
+.pk{color:var(--mfg)}
+.ph{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-0.03em;margin:0 0 2px}
+.pl{font-size:13px;font-weight:600;color:var(--mfg);margin-top:8px}
+.vdesc{font-size:13px;line-height:1.5;background:var(--sec);border-radius:12px;padding:10px 12px}
+.seg{display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px}
+.segb{flex:1;min-height:40px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mfg);text-align:center;padding:4px 6px;line-height:1.2}
+.segb.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
+.accgrid{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:4px;background:var(--mut);border-radius:14px;padding:4px}
+.scs{display:flex;flex-direction:column;gap:2px}
+.scb{display:flex;gap:10px;align-items:center;min-height:36px;padding:6px 10px;border-radius:10px;font-size:14px;font-weight:500;width:100%}
+.scb:hover{background:var(--sec)}
+.scb.on{background:var(--sec);font-weight:700}
+.scn{color:var(--acct);width:16px}
+.task{border:1.5px solid var(--acc);border-radius:14px;padding:12px;font-size:13.5px;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.tstat{display:flex;justify-content:space-between;align-items:center}
+.ok{color:var(--acct);font-weight:700;font-size:13px;display:inline-flex;gap:4px;align-items:center}
+.story{font-size:12px;color:var(--mfg);line-height:1.5}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:14px;font-weight:600;font-size:15px;width:100%;text-align:center}
+.btn-acc{background:var(--accb);color:#fff}
+.btn-pri{background:var(--pri);color:var(--card)}
+.btn-sec{background:var(--sec);color:var(--fg)}
+.btn-line{background:var(--card);border:1px solid var(--bd);color:var(--fg)}
+.phone{flex:none;padding:10px;background:oklch(0.22 0.01 128);border-radius:48px;box-shadow:0 24px 48px -24px rgba(20,20,10,.45)}
+.screen{position:relative;width:390px;height:844px;background:var(--bg);overflow:hidden;border-radius:38px;color:var(--fg)}
+.scroll{position:absolute;left:0;right:0;top:0;overflow-y:auto;scrollbar-width:none}
+.scroll.withnav{bottom:78px}.scroll.nonav{bottom:0}
+.nav{position:absolute;left:0;right:0;bottom:0;height:78px;padding:6px 8px 16px;display:flex;gap:2px;background:var(--card);border-top:1px solid var(--bd);z-index:4}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--mfg);min-height:54px;text-align:center}
+.tpill{width:56px;height:28px;border-radius:14px;display:grid;place-items:center}
+.tab.on{color:var(--fg)}.tab.on .tpill{background:var(--sec);color:var(--acct)}
+.pad{padding:12px 16px 32px}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 6px;min-height:56px}
+.h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.03em;margin:0}
+.h1.sm{font-size:23px;line-height:1.2}
+.h2{font-size:17px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;margin:0}
+.sechead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 6px;min-height:28px}
+.link{color:var(--acct);font-size:14px;font-weight:600;min-height:44px;display:inline-flex;align-items:center;gap:2px}
+.rows{background:var(--card);border-radius:18px;padding:0 14px;border:1px solid var(--bd)}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 0;border-top:1px solid var(--bd)}
+.rows > .row:first-child,.rows > .les:first-child{border-top:0}
+.ic{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500}
+.ic.big{width:60px;height:60px;border-radius:16px;font-size:15px}
+.cov-pink{background:oklch(0.9 0.045 30);color:oklch(0.38 0.09 35)}
+.cov-ink{background:var(--ink);color:var(--accd)}
+.cov-blue{background:oklch(0.91 0.035 255);color:oklch(0.36 0.08 255)}
+.cov-green{background:oklch(0.92 0.04 160);color:oklch(0.35 0.06 160)}
+.ic-mut{background:var(--sec);color:var(--fg)}
+.ic-tg{background:oklch(0.92 0.035 235);color:oklch(0.4 0.1 240)}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rtitle{font-size:15px;font-weight:600;line-height:1.3}
+.rsub{font-size:13px;color:var(--mfg);line-height:1.4}
+.rmeta{flex:none;max-width:112px;text-align:right;color:var(--mfg);line-height:1.35}
+.rmeta.acc{color:var(--acct)}
+.bar{display:block;height:4px;border-radius:4px;background:var(--mut);overflow:hidden;margin-top:6px}
+.bar > span{display:block;height:100%;background:var(--acc);border-radius:4px}
+.cont{background:var(--ink);color:var(--inkfg);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ck{color:var(--accd)}
+.ct{font-size:20px;font-weight:700;letter-spacing:-0.02em;line-height:1.25}
+.cl{font-size:14px;color:var(--inkmut);line-height:1.4}
+.vbar{display:block;height:4px;border-radius:4px;background:oklch(0.38 0.012 128);overflow:hidden;margin-top:8px}
+.vbar > span{display:block;height:100%;background:var(--acc)}
+.cpos{color:var(--inkmut)}
+.cont .btn{margin-top:8px}
+.banner{border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.banner.warm{background:var(--sec)}
+.banner.ink{background:var(--ink);color:var(--inkfg)}
+.banner .btn{margin-top:6px}
+.bt{font-size:17px;font-weight:700;letter-spacing:-0.02em;line-height:1.3}
+.bx{font-size:14px;line-height:1.5}
+.banner.ink .bx{color:var(--inkmut)}
+.note{margin-top:12px;font-size:13.5px;line-height:1.45;background:var(--sec);border-radius:14px;padding:6px 6px 6px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lead{font-size:15px;line-height:1.55;color:var(--mfg);margin-top:2px}
+.empty{font-size:14px;color:var(--mfg);padding:18px 0;line-height:1.5}
+.sw{width:52px;height:32px;border-radius:16px;background:var(--mut);border:1px solid var(--bd);position:relative;flex:none}
+.sw > span{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.sw.on{background:var(--pri);border-color:var(--pri)}
+.sw.on > span{left:23px}
+.topbar{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--bd);min-height:56px}
+.tbt{font-size:15px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;flex:none}
+.ava{width:44px;height:44px;border-radius:50%;background:var(--pri);color:var(--card);font-weight:700;display:grid;place-items:center;flex:none;text-align:center}
+.login{min-height:44px;padding:0 18px;border-radius:12px;background:var(--pri);color:var(--card);font-weight:600;font-size:14px;flex:none}
+.ccards{display:flex;flex-direction:column;gap:20px;margin-top:16px}
+.ccard{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--bd);border-radius:22px;overflow:hidden;width:100%}
+.cover{display:block;width:100%;aspect-ratio:16 / 9;overflow:hidden}
+.cover svg{display:block;width:100%;height:100%}
+.cbody{display:flex;flex-direction:column;gap:6px;padding:14px 16px 16px;width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;min-height:26px;padding:0 10px;border-radius:999px;background:var(--sec);font-size:12.5px;font-weight:600}
+.chip.dark{background:var(--pri);color:var(--card)}
+.ctitle{font-size:21px;font-weight:700;letter-spacing:-0.02em;line-height:1.2}
+.csub{font-size:14.5px;color:var(--mfg);line-height:1.45}
+.prog{display:flex;align-items:center;gap:10px;margin-top:6px}
+.prog .bar{flex:1;margin-top:0}
+.accm{color:var(--acct)}
+.searchw{position:relative;margin-top:6px}
+.searchw > svg{position:absolute;left:14px;top:15px;color:var(--mfg)}
+.search{width:100%;min-height:50px;border-radius:14px;border:1px solid var(--bd);background:var(--card);padding:0 14px 0 42px;font:inherit;font-size:15px;color:var(--fg)}
+.ctrl{display:flex;gap:8px;margin:12px -16px 0;padding:0 16px;overflow-x:auto;scrollbar-width:none}
+.pillb{flex:none;min-height:40px;padding:0 14px;border-radius:999px;background:var(--sec);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.pillb.on{background:var(--pri);color:var(--card)}
+.pillb.line{background:var(--card);border:1px solid var(--bd)}
+.nbadge{min-width:20px;height:20px;border-radius:10px;background:var(--accb);color:#fff;font-size:11.5px;display:grid;place-items:center;padding:0 5px}
+.active{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.fchip{min-height:36px;padding:0 6px 0 12px;border-radius:999px;border:1px solid var(--acc);background:var(--card);font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.fchip svg{color:var(--mfg)}
+.count{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--mfg)}
+.sortb{min-height:36px;display:inline-flex;align-items:center;gap:4px}
+.feed{display:flex;flex-direction:column;gap:22px;margin-top:10px}
+.vcard{display:flex;flex-direction:column;gap:8px;width:100%}
+.vth{display:flex;width:100%;aspect-ratio:16 / 9;background:oklch(0.17 0.01 128);border-radius:18px;padding:16px;flex-direction:column;justify-content:space-between;color:#fff;position:relative;overflow:hidden}
+.vk{color:oklch(0.82 0.01 115)}
+.vt{font-size:27px;font-weight:800;line-height:1.04;letter-spacing:-0.035em;max-width:74%}
+.vt2{color:var(--accd)}
+.dur{position:absolute;right:12px;bottom:12px;background:var(--accb);color:#fff;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;display:inline-flex;gap:5px;align-items:center}
+.deco{position:absolute;right:16px;top:24px}
+.mtitle{font-size:17px;font-weight:700;letter-spacing:-0.02em;line-height:1.3}
+.mmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--mfg)}
+.dot{width:3px;height:3px;border-radius:50%;background:var(--mfg)}
+.src{color:var(--acct);font-weight:600}
+.tcard{display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:18px;width:100%}
+.tpl{align-self:flex-start;background:var(--card);border:1px solid var(--bd);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;display:inline-flex;gap:5px;align-items:center}
+.ttitle{font-size:21px;font-weight:700;letter-spacing:-0.025em;line-height:1.22}
+.texc{font-size:15px;line-height:1.6;color:var(--mfg);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fcard{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:12px;width:100%}
+.fth{width:84px;height:84px;border-radius:14px;background:var(--sec);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;flex:none}
+.fext{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500}
+.fbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.dl{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--sec);flex:none}
+.access{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:9px}
+.alabel{font-size:12px;font-weight:600;color:var(--mfg)}
+.srcl{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.35}
+.sd{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none}
+.srcl.on .sd{background:var(--pri);color:var(--card)}
+.srcl.off .sd{background:var(--mut);color:var(--mfg)}
+.srcl.off{color:var(--mfg)}
+.anote{font-size:13px;color:var(--mfg);line-height:1.5;border-top:1px solid var(--bd);padding-top:9px}
+.chead{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+.lockcard{margin-top:12px;background:var(--ink);color:var(--inkfg);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.lockcard .bx{color:var(--inkmut)}
+.pblock{margin-top:16px;display:flex;flex-direction:column;gap:6px}
+.prow{display:flex;justify-content:space-between;font-size:13px;color:var(--mfg)}
+.bigcta{margin-top:10px;width:100%;background:var(--accb);color:#fff;border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:2px;min-height:60px}
+.bc1{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
+.bc2{font-size:13px;opacity:.92;padding-left:26px}
+.les{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 0;border-top:1px solid var(--bd)}
+.ln{color:var(--mfg);width:20px;flex:none}
+.lt{flex:1;font-size:15px;line-height:1.35}
+.les.cur .lt{font-weight:700}
+.les.cur .ln{color:var(--acct)}
+.les:disabled .lt{color:var(--mfg)}
+.curm{color:var(--acct);display:inline-flex;align-items:center;gap:6px;flex:none}
+.curm::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.donec{color:var(--pri)}
+.lbar{position:sticky;top:0;z-index:3;background:var(--bg);display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--bd);min-height:56px}
+.lbt{flex:1;min-width:0;display:flex;flex-direction:column}
+.lbc{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{min-height:40px;padding:0 12px;border-radius:12px;background:var(--sec);font-size:13.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px;flex:none}
+.kick{color:var(--mfg);margin-top:8px}
+.crumb{display:inline-flex;align-items:center;gap:4px;color:var(--acct);font-size:14px;font-weight:600;min-height:40px;margin-top:2px}
+.crumbx{display:inline-flex;align-items:center;min-height:40px;color:var(--mfg);font-size:14px;margin-top:2px}
+.video{margin-top:14px;background:oklch(0.17 0.01 128);border-radius:18px;aspect-ratio:16 / 9;position:relative;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:12px;overflow:hidden}
+.vtag{align-self:flex-start;background:var(--accb);color:#fff;border-radius:999px;padding:3px 10px}
+.vplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;color:#fff}
+.vfoot{display:flex;flex-direction:column;gap:6px}
+.vtime{display:flex;justify-content:space-between;color:oklch(0.85 0.01 115)}
+.body{font-size:16px;line-height:1.7;margin:16px 0}
+.nextcard{width:100%;margin-top:12px;border:1px solid var(--bd);background:var(--card);border-radius:16px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:64px}
+.filecard{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin:16px 0 12px}
+.tg{min-height:100%;background:oklch(0.88 0.035 215);display:flex;flex-direction:column}
+.tgbar{background:#fff;display:flex;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid oklch(0.88 0.01 230);min-height:58px;color:oklch(0.2 0.01 240)}
+.tgav{width:38px;height:38px;border-radius:50%;background:oklch(0.55 0.12 240);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.tgt{font-size:15px;font-weight:700}
+.tgs{font-size:12.5px;color:oklch(0.5 0.02 240)}
+.tgnote{align-self:center;margin:14px 0 6px;background:rgba(10,20,30,.45);color:#fff;border-radius:10px;padding:4px 10px}
+.msg{background:#fff;color:oklch(0.2 0.01 240);border-radius:16px 16px 16px 4px;padding:8px 12px;max-width:84%;margin:6px 12px;font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:2px}
+.msgw{color:oklch(0.45 0.13 240);font-size:13px;font-weight:700}
+.msgt{align-self:flex-end;color:oklch(0.55 0.02 240)}
+.tgfoot{margin-top:auto;padding:12px;background:#fff}
+.scrim{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(20,20,16,.42);z-index:6;width:100%}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:52px;z-index:7;background:var(--bg);border-radius:26px 26px 0 0;display:flex;flex-direction:column}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--bd);margin:8px auto 0}
+.shd{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 4px 20px}
+.shbody{flex:1;overflow-y:auto;padding:0 20px}
+.fs{padding:14px 0;border-top:1px solid var(--bd)}
+.fs:first-child{border-top:0}
+.fl{font-size:13px;font-weight:600;color:var(--mfg);margin-bottom:10px}
+.fchips{display:flex;flex-wrap:wrap;gap:8px}
+.fcb{min-height:40px;padding:0 14px;border-radius:999px;background:var(--sec);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.fcb.on{background:var(--pri);color:var(--card)}
+.chk{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;font-size:15px}
+.box{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--bd);background:var(--card);display:grid;place-items:center;flex:none}
+.chk.on .box{background:var(--pri);border-color:var(--pri);color:var(--card)}
+.cnt{margin-left:auto}
+.foot{padding:12px 20px 22px;border-top:1px solid var(--bd)}
+.mgrid{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:18px 12px;margin-top:10px}
+.g{display:flex;flex-direction:column;gap:6px;width:100%}
+.gth{display:flex;width:100%;aspect-ratio:16 / 9;border-radius:14px;position:relative;overflow:hidden;padding:10px;flex-direction:column;justify-content:space-between}
+.gth.v{background:oklch(0.17 0.01 128);color:#fff}
+.gth.t1{background:oklch(0.94 0.035 85)}
+.gth.t2{background:oklch(0.92 0.03 30)}
+.gth.t3{background:oklch(0.92 0.025 255)}
+.gth.f{background:var(--sec);align-items:center;justify-content:center;gap:2px}
+.gtt{font-size:14.5px;font-weight:800;line-height:1.1;letter-spacing:-0.03em;max-width:92%}
+.gpv{position:absolute;right:7px;bottom:7px;background:var(--accb);color:#fff;border-radius:999px;padding:3px 7px;font-size:11px;font-weight:700}
+.gpt{position:absolute;right:7px;bottom:7px;background:oklch(0.99 0.004 112);color:oklch(0.205 0.014 129);border-radius:999px;padding:3px 7px;font-size:11px;font-weight:700}
+.gtl{font-size:15px;font-weight:700;letter-spacing:-0.015em;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gm{font-size:12.5px;color:var(--mfg);line-height:1.35}
+.mlist{display:flex;flex-direction:column;margin-top:6px}
+.mr{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--bd);width:100%}
+.mlist > .mr:first-child{border-top:0}
+.mth{flex:none;width:124px;aspect-ratio:16 / 9;border-radius:12px;position:relative;overflow:hidden;padding:8px;display:flex;align-items:flex-start}
+.mth.ink{background:oklch(0.17 0.01 128);color:#fff}
+.mth.f{background:var(--sec);align-items:center;justify-content:center;flex-direction:column;gap:2px}
+.mtt{font-size:12px;font-weight:800;line-height:1.1;letter-spacing:-0.02em;max-width:96%}
+.mrb{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.mrt{font-size:15px;font-weight:700;letter-spacing:-0.015em;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.srow{display:flex;gap:8px;align-items:center;margin-top:6px}
+.srow .searchw{margin-top:0;flex:1;min-width:0}
+.fbtn{width:50px;height:50px;border-radius:14px;border:1px solid var(--bd);background:var(--card);display:grid;place-items:center;position:relative;flex:none}
+.fbtn .nbadge{position:absolute;top:-6px;right:-6px}
+.cshelf{display:flex;gap:12px;overflow-x:auto;margin:0 -16px;padding:2px 16px 4px;scroll-padding-inline:16px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.cshelf::after{content:'';flex:0 0 4px}
+.cshelf .ccard{flex:none;width:260px;scroll-snap-align:start}
+.cshelf .ctitle{font-size:17px}
+.cshelf .csub{display:none}
+.cshelf .cbody{padding:12px 14px 14px;gap:5px}
+.safe{position:absolute;left:0;right:0;top:0;height:54px;background:var(--bg);z-index:8}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:34px;border-radius:20px;background:#0c0c0b;z-index:10}
+.scroll{top:54px}
+.sheet{top:100px}
+.scoperow{margin-top:8px}
+.scope{display:inline-flex;align-items:center;gap:2px;min-height:32px;padding:0 2px 0 12px;border-radius:999px;background:var(--pri);color:var(--card);font-size:13px;font-weight:600}
+.scx{width:30px;height:30px;display:grid;place-items:center;color:var(--card)}
+.toast{position:absolute;left:16px;right:16px;bottom:92px;z-index:9;background:var(--pri);color:var(--card);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.4}
+</style>
+</helmet>
+<div style="width: 920px; height: 1180px; box-sizing: border-box; padding: 32px; display: flex; gap: 40px; align-items: flex-start; background: oklch(0.915 0.01 115)">
+
+<aside class="panel" aria-label="Управление прототипом">
+  <div class="mono pk">Прототип · 390 px · вне интерфейса ученика</div>
+  <h1 class="ph">Главная · Курсы · Материалы</h1>
+  <p class="vdesc">Курсы — крупные карточки с обложкой (К1). На главной — полка «Мои курсы» и новое карточками. Материалы — одна база: темы сверху, поиск, в «Фильтрах» тип, курс, доступ и порядок; вид переключается ниже (М1, М2, М3). У каждого материала видно, откуда он. Профиль — за аватаром.</p>
+  <div class="pl">Вид материалов</div>
+  <div class="seg">
+    <sc-for list="{{ views }}" as="o" hint-placeholder-count="3">
+      <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+    </sc-for>
+  </div>
+  <div class="pl">Кто зашёл</div>
+  <div class="accgrid">
+    <sc-for list="{{ accs }}" as="o" hint-placeholder-count="4">
+      <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+    </sc-for>
+  </div>
+  <div class="pl">Пройти путь</div>
+  <div class="scs">
+    <sc-for list="{{ scens }}" as="o" hint-placeholder-count="8">
+      <button class="scb {{ o.cls }}" onClick="{{ o.pick }}"><span class="mono scn">{{ o.n }}</span><span>{{ o.title }}</span></button>
+    </sc-for>
+  </div>
+  <sc-if value="{{ hasTask }}" hint-placeholder-val="{{ false }}">
+    <div class="task">
+      <p>{{ taskText }}</p>
+      <div class="tstat">
+        <span class="mono">Нажатий: {{ taps }}</span>
+        <sc-if value="{{ reached }}" hint-placeholder-val="{{ false }}">
+          <span class="ok"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Дошёл за {{ reachedAt }}</span>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+  <button class="btn btn-line" onClick="{{ restart }}">Зайти на сайт заново</button>
+  <p class="story">История: «Первый выпуск» куплен с группой курса и входит в клуб. «Работу со звуком» открыл вчера — урок 2, видео на 04:12. «Свет и кадр» не открывал. Бот выдал шаблон «План записи». В базе 11 материалов: из курсов, бесплатные и клубные.</p>
+</aside>
+
+<div class="phone">
+<div class="screen">
+  <div class="safe" aria-hidden="true"></div><div class="island" aria-hidden="true"></div>
+  <div class="scroll {{ scrollCls }}" ref="{{ scRef }}">
+
+    <sc-if value="{{ pushedBar }}" hint-placeholder-val="{{ false }}">
+      <div class="topbar">
+        <button class="iconbtn" aria-label="Назад" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+        <span class="tbt">{{ backTitle }}</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isSections }}" hint-placeholder-val="{{ true }}">
+      <div class="pad">
+        <div class="hero">
+          <h1 class="h1">{{ head.title }}</h1>
+          <sc-if value="{{ head.ava }}" hint-placeholder-val="{{ false }}"><button class="ava" aria-label="Профиль" onClick="{{ goProfile }}">А</button></sc-if>
+          <sc-if value="{{ head.login }}" hint-placeholder-val="{{ false }}"><button class="login" onClick="{{ fakeLogin }}">Войти</button></sc-if>
+        </div>
+        <sc-for list="{{ secs }}" as="sec" hint-placeholder-count="3">
+          <sc-if value="{{ sec.isLead }}" hint-placeholder-val="{{ false }}"><p class="lead">{{ sec.text }}</p></sc-if>
+          <sc-if value="{{ sec.isCont }}" hint-placeholder-val="{{ false }}">
+            <div class="cont">
+              <div class="mono ck">{{ sec.kicker }}</div>
+              <div class="ct">{{ sec.course }}</div>
+              <div class="cl">{{ sec.lesson }}</div>
+              <sc-if value="{{ sec.hasPos }}" hint-placeholder-val="{{ false }}">
+                <span class="vbar"><span style="width: {{ sec.pct }}%"></span></span>
+                <div class="mono cpos">{{ sec.pos }}</div>
+              </sc-if>
+              <button class="btn btn-acc" onClick="{{ sec.go }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>{{ sec.btn }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isNote }}" hint-placeholder-val="{{ false }}">
+            <div class="note"><span>{{ sec.text }}</span><button class="link" style="padding: 0 8px; flex: none" onClick="{{ sec.go }}">{{ sec.link }}</button></div>
+          </sc-if>
+          <sc-if value="{{ sec.isSeg }}" hint-placeholder-val="{{ false }}">
+            <div class="seg" style="margin-top: 10px">
+              <sc-for list="{{ sec.items }}" as="o" hint-placeholder-count="2">
+                <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isEmpty }}" hint-placeholder-val="{{ false }}"><p class="empty">{{ sec.text }}</p></sc-if>
+          <sc-if value="{{ sec.isCards }}" hint-placeholder-val="{{ false }}">
+            <sc-if value="{{ sec.hasHead }}" hint-placeholder-val="{{ false }}">
+              <div class="sechead">
+                <h2 class="h2">{{ sec.title }}</h2>
+                <sc-if value="{{ sec.hasLink }}" hint-placeholder-val="{{ false }}"><button class="link" onClick="{{ sec.linkGo }}">{{ sec.link }}<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-if>
+              </div>
+            </sc-if>
+            <div class="{{ sec.wrap }}">
+              <sc-for list="{{ sec.items }}" as="c" hint-placeholder-count="2">
+                <button class="ccard" onClick="{{ c.go }}">
+                  <span class="cover">
+                    <sc-if value="{{ c.isFirst }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.9 0.045 30)"></rect><rect x="118" y="34" width="44" height="76" rx="22" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M106 90a34 34 0 0 0 68 0M140 124v22M120 146h40" fill="none" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><path d="M194 66h16M194 82h32M194 98h22" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><circle cx="244" cy="58" r="8" fill="oklch(0.6 0.18 39)"></circle><path d="M44 118q14-30 28 0t28 0" fill="none" stroke="oklch(0.6 0.18 39)" stroke-width="3" stroke-linecap="round"></path></svg></sc-if>
+                    <sc-if value="{{ c.isSound }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.25 0.012 128)"></rect><path d="M70 90v0M88 78v24M106 62v56M124 80v20M196 64v52M214 78v24M232 56v68M250 86v8" stroke="oklch(0.94 0.008 112)" stroke-width="6" stroke-linecap="round"></path><path d="M142 50v80M160 68v44M178 40v100" stroke="oklch(0.66 0.19 39)" stroke-width="6" stroke-linecap="round"></path></svg></sc-if>
+                    <sc-if value="{{ c.isLight }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.91 0.035 255)"></rect><rect x="60" y="34" width="86" height="108" rx="6" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><path d="M103 34v108M60 88h86" stroke="#1d1f1a" stroke-width="2.5"></path><path d="M152 72l38 10M152 96h38M152 120l38-10" stroke="oklch(0.6 0.18 39)" stroke-width="2.5" stroke-dasharray="4 6" stroke-linecap="round"></path><rect x="196" y="72" width="64" height="44" rx="8" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><circle cx="228" cy="94" r="12" fill="none" stroke="#1d1f1a" stroke-width="2.5"></circle><circle cx="228" cy="94" r="4" fill="oklch(0.6 0.18 39)"></circle></svg></sc-if>
+                    <sc-if value="{{ c.isFree }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="oklch(0.92 0.04 160)"></rect><rect x="128" y="26" width="64" height="128" rx="12" fill="#fff" stroke="#1d1f1a" stroke-width="2.5"></rect><circle cx="160" cy="96" r="14" fill="oklch(0.6 0.18 39)"></circle><path d="M148 40h24" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path><path d="M80 82q8-12 16 0t16 0M208 82q8-12 16 0t16 0" fill="none" stroke="#1d1f1a" stroke-width="2.5" stroke-linecap="round"></path></svg></sc-if>
+                  </span>
+                  <span class="cbody">
+                    <span class="chips">
+                      <sc-for list="{{ c.chips }}" as="ch" hint-placeholder-count="1"><span class="chip {{ ch.cls }}">{{ ch.label }}</span></sc-for>
+                    </span>
+                    <span class="ctitle">{{ c.title }}</span>
+                    <span class="mono mutc">{{ c.meta }}</span>
+                    <sc-if value="{{ c.hasProg }}" hint-placeholder-val="{{ false }}"><span class="prog"><span class="bar"><span style="width: {{ c.pct }}%"></span></span><span class="mono {{ c.progCls }}">{{ c.progText }}</span></span></sc-if>
+                  </span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isMatCards }}" hint-placeholder-val="{{ false }}">
+            <div class="sechead">
+              <h2 class="h2">{{ sec.title }}</h2>
+              <sc-if value="{{ sec.hasLink }}" hint-placeholder-val="{{ false }}"><button class="link" onClick="{{ sec.linkGo }}">{{ sec.link }}<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-if>
+            </div>
+            <div class="feed" style="margin-top: 4px">
+              <sc-for list="{{ sec.items }}" as="m" hint-placeholder-count="2">
+                <sc-if value="{{ m.isVideo }}" hint-placeholder-val="{{ true }}">
+                  <button class="vcard" onClick="{{ m.go }}">
+                    <span class="vth">
+                      <span class="mono vk">{{ m.kicker }}</span>
+                      <span class="vt">{{ m.t1 }} <span class="vt2">{{ m.t2 }}</span></span>
+                      <svg class="deco" width="80" height="64" viewBox="0 0 96 80" aria-hidden="true"><path d="M20 30v20M32 18v44M44 34v12M56 10v60M68 26v28M80 36v8" stroke="oklch(0.66 0.19 39)" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>
+                      <span class="dur"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"></path></svg>Видео · {{ m.dur }}</span>
+                    </span>
+                    <span class="mtitle">{{ m.title }}</span>
+                    <span class="mmeta"><span class="src">{{ m.src }}</span><span class="dot"></span><span>{{ m.topic }}</span><span class="dot"></span><span>{{ m.date }}</span></span>
+                  </button>
+                </sc-if>
+                <sc-if value="{{ m.isText }}" hint-placeholder-val="{{ false }}">
+                  <button class="tcard" onClick="{{ m.go }}">
+                    <span class="tpl"><svg class="i" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg>{{ m.type }}</span>
+                    <span class="ttitle">{{ m.title }}</span>
+                    <span class="texc">{{ m.excerpt }}</span>
+                    <span class="mmeta"><span class="src">{{ m.src }}</span><span class="dot"></span><span>{{ m.topic }}</span><span class="dot"></span><span>{{ m.date }}</span></span>
+                  </button>
+                </sc-if>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isBanner }}" hint-placeholder-val="{{ false }}">
+            <div class="banner {{ sec.tone }}">
+              <div class="bt">{{ sec.title }}</div>
+              <p class="bx">{{ sec.text }}</p>
+              <button class="btn {{ sec.btnCls }}" onClick="{{ sec.go }}">{{ sec.btn }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isToggle }}" hint-placeholder-val="{{ false }}">
+            <div class="rows" style="margin-top: 10px">
+              <div class="row">
+                <span class="rt"><span class="rtitle">{{ sec.title }}</span><span class="rsub">{{ sec.sub }}</span></span>
+                <button class="sw {{ sec.swCls }}" role="switch" aria-checked="{{ sec.on }}" aria-label="Автопродление клуба" onClick="{{ sec.flip }}"><span></span></button>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ sec.isRows }}" hint-placeholder-val="{{ false }}">
+            <div class="sechead">
+              <h2 class="h2">{{ sec.title }}</h2>
+              <sc-if value="{{ sec.hasLink }}" hint-placeholder-val="{{ false }}"><button class="link" onClick="{{ sec.linkGo }}">{{ sec.link }}<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-if>
+            </div>
+            <div class="rows">
+              <sc-for list="{{ sec.rows }}" as="r" hint-placeholder-count="2">
+                <button class="row" onClick="{{ r.go }}" disabled="{{ r.off }}">
+                  <sc-if value="{{ r.hasIc }}" hint-placeholder-val="{{ true }}">
+                    <span class="ic {{ r.icCls }}">
+                      <sc-if value="{{ r.isAbbr }}" hint-placeholder-val="{{ true }}">{{ r.abbr }}</sc-if>
+                      <sc-if value="{{ r.isFile }}" hint-placeholder-val="{{ false }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5"></path></svg></sc-if>
+                      <sc-if value="{{ r.isText }}" hint-placeholder-val="{{ false }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></sc-if>
+                      <sc-if value="{{ r.isPlay }}" hint-placeholder-val="{{ false }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></sc-if>
+                      <sc-if value="{{ r.isChat }}" hint-placeholder-val="{{ false }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"></path></svg></sc-if>
+                    </span>
+                  </sc-if>
+                  <span class="rt">
+                    <span class="rtitle">{{ r.title }}</span>
+                    <span class="rsub">{{ r.sub }}</span>
+                    <sc-if value="{{ r.hasBar }}" hint-placeholder-val="{{ false }}"><span class="bar"><span style="width: {{ r.pct }}%"></span></span></sc-if>
+                  </span>
+                  <sc-if value="{{ r.hasMeta }}" hint-placeholder-val="{{ false }}"><span class="mono rmeta {{ r.metaCls }}">{{ r.meta }}</span></sc-if>
+                  <sc-if value="{{ r.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+                  <sc-if value="{{ r.chev }}" hint-placeholder-val="{{ true }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isMaterials }}" hint-placeholder-val="{{ false }}">
+      <div class="pad">
+        <div class="hero">
+          <h1 class="h1">Материалы</h1>
+          <sc-if value="{{ head.ava }}" hint-placeholder-val="{{ false }}"><button class="ava" aria-label="Профиль" onClick="{{ goProfile }}">А</button></sc-if>
+          <sc-if value="{{ head.login }}" hint-placeholder-val="{{ false }}"><button class="login" onClick="{{ fakeLogin }}">Войти</button></sc-if>
+        </div>
+        <div class="srow">
+          <div class="searchw">
+            <svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+            <input class="search" type="search" placeholder="{{ mf.ph }}" aria-label="Поиск по материалам" value="{{ q }}" onChange="{{ onQ }}">
+          </div>
+          <button class="fbtn" aria-label="Фильтры" onClick="{{ mf.openSheet }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><sc-if value="{{ mf.hasN }}" hint-placeholder-val="{{ false }}"><span class="nbadge">{{ mf.n }}</span></sc-if></button>
+        </div>
+        <sc-if value="{{ mf.hasScope }}" hint-placeholder-val="{{ false }}">
+          <div class="scoperow"><span class="scope">Курс «{{ mf.scopeTitle }}»<button class="scx" aria-label="Искать во всех материалах" onClick="{{ mf.dropScope }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg></button></span></div>
+        </sc-if>
+        <div class="ctrl">
+          <sc-for list="{{ mf.topicChips }}" as="o" hint-placeholder-count="6">
+            <button class="pillb {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ mf.hasActive }}" hint-placeholder-val="{{ false }}">
+          <div class="active">
+            <sc-for list="{{ mf.active }}" as="o" hint-placeholder-count="1">
+              <button class="fchip" onClick="{{ o.remove }}" aria-label="Убрать фильтр {{ o.label }}">{{ o.label }}<svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg></button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <div class="count"><span class="mono">{{ mf.countText }}</span><button class="mono sortb" onClick="{{ mf.flipOrder }}">{{ mf.orderText }}<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"></path></svg></button></div>
+        <sc-if value="{{ mf.isFeed }}" hint-placeholder-val="{{ true }}">
+        <div class="feed">
+          <sc-for list="{{ mf.items }}" as="m" hint-placeholder-count="3">
+            <sc-if value="{{ m.isVideo }}" hint-placeholder-val="{{ true }}">
+              <button class="vcard" onClick="{{ m.go }}">
+                <span class="vth">
+                  <span class="mono vk">{{ m.kicker }}</span>
+                  <span class="vt">{{ m.t1 }} <span class="vt2">{{ m.t2 }}</span></span>
+                  <svg class="deco" width="80" height="64" viewBox="0 0 96 80" aria-hidden="true"><path d="M20 30v20M32 18v44M44 34v12M56 10v60M68 26v28M80 36v8" stroke="oklch(0.66 0.19 39)" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>
+                  <span class="dur"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"></path></svg>Видео · {{ m.dur }}</span>
+                </span>
+                <span class="mtitle">{{ m.title }}</span>
+                <span class="mmeta"><span class="src">{{ m.src }}</span><span class="dot"></span><span>{{ m.topic }}</span><span class="dot"></span><span>{{ m.date }}</span>
+                  <sc-if value="{{ m.lock }}" hint-placeholder-val="{{ false }}"><svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{ m.isText }}" hint-placeholder-val="{{ false }}">
+              <button class="tcard" onClick="{{ m.go }}">
+                <span class="tpl"><svg class="i" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg>{{ m.type }}</span>
+                <span class="ttitle">{{ m.title }}</span>
+                <span class="texc">{{ m.excerpt }}</span>
+                <span class="mmeta"><span class="src">{{ m.src }}</span><span class="dot"></span><span>{{ m.topic }}</span><span class="dot"></span><span>{{ m.date }}</span>
+                  <sc-if value="{{ m.lock }}" hint-placeholder-val="{{ false }}"><svg class="i" width="15" height="15" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{ m.isFile }}" hint-placeholder-val="{{ false }}">
+              <button class="fcard" onClick="{{ m.go }}">
+                <span class="fth"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path></svg><span class="fext">{{ m.ext }}</span></span>
+                <span class="fbody">
+                  <span class="mtitle">{{ m.title }}</span>
+                  <span class="mmeta"><span>{{ m.type }}</span><span class="dot"></span><span>{{ m.topic }}</span></span>
+                  <span class="mmeta"><span class="src">{{ m.src }}</span></span>
+                </span>
+                <sc-if value="{{ m.lock }}" hint-placeholder-val="{{ false }}"><span class="dl"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span></sc-if>
+                <sc-if value="{{ m.open }}" hint-placeholder-val="{{ true }}"><span class="dl"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg></span></sc-if>
+              </button>
+            </sc-if>
+          </sc-for>
+        </div>
+        </sc-if>
+        <sc-if value="{{ mf.isGrid }}" hint-placeholder-val="{{ false }}">
+          <div class="mgrid">
+            <sc-for list="{{ mf.items }}" as="m" hint-placeholder-count="4">
+              <button class="g" onClick="{{ m.go }}">
+                <sc-if value="{{ m.isVideo }}" hint-placeholder-val="{{ true }}"><span class="gth v"><span class="mono" style="color: oklch(0.82 0.01 115); font-size: 9.5px">{{ m.kicker }}</span><span class="gtt">{{ m.t1 }} <span class="vt2">{{ m.t2 }}</span></span><span class="gpv">▶ {{ m.dur }}</span></span></sc-if>
+                <sc-if value="{{ m.isText }}" hint-placeholder-val="{{ false }}"><span class="gth {{ m.tone }}"><span class="gtt" style="font-weight: 700; font-size: 15px">{{ m.title }}</span><span class="gpt">{{ m.type }}</span></span></sc-if>
+                <sc-if value="{{ m.isFile }}" hint-placeholder-val="{{ false }}"><span class="gth f"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path></svg><span class="fext">{{ m.ext }}</span></span></sc-if>
+                <span class="gtl">{{ m.title }}</span>
+                <span class="gm"><span class="src">{{ m.src }}</span> · {{ m.topic }}<sc-if value="{{ m.lock }}" hint-placeholder-val="{{ false }}"> · закрыт</sc-if></span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ mf.isRows }}" hint-placeholder-val="{{ false }}">
+          <div class="mlist">
+            <sc-for list="{{ mf.items }}" as="m" hint-placeholder-count="4">
+              <button class="mr" onClick="{{ m.go }}">
+                <sc-if value="{{ m.isFile }}" hint-placeholder-val="{{ false }}"><span class="mth f"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path></svg><span class="fext">{{ m.ext }}</span></span></sc-if>
+                <sc-if value="{{ m.isVideo }}" hint-placeholder-val="{{ true }}"><span class="mth ink"><span class="mtt">{{ m.t1 }} {{ m.t2 }}</span><span class="gpv" style="font-size: 10px">Видео · {{ m.dur }}</span></span></sc-if>
+                <sc-if value="{{ m.isText }}" hint-placeholder-val="{{ false }}"><span class="mth ink"><span class="mtt">{{ m.title }}</span><span class="gpt" style="font-size: 10px">Текст</span></span></sc-if>
+                <span class="mrb"><span class="mrt">{{ m.title }}</span><span class="gm">{{ m.type }}</span><span class="gm"><span class="src">{{ m.src }}</span> · {{ m.date }}</span></span>
+                <sc-if value="{{ m.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="16" height="16" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ mf.isEmpty }}" hint-placeholder-val="{{ false }}"><p class="empty">Ничего не нашлось. Попробуй убрать фильтр или поискать «шаблон», «микрофон», «свет».</p></sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isCourse }}" hint-placeholder-val="{{ false }}">
+      <div class="pad">
+        <div class="chead">
+          <span class="ic big {{ cs.cover }}">{{ cs.abbr }}</span>
+          <div class="rt"><h1 class="h1 sm">{{ cs.title }}</h1><p class="rsub">{{ cs.sub }}</p></div>
+        </div>
+        <div class="access">
+          <div class="alabel">Доступ</div>
+          <sc-for list="{{ cs.sources }}" as="src" hint-placeholder-count="1">
+            <div class="srcl {{ src.cls }}">
+              <span class="sd">
+                <sc-if value="{{ src.isOn }}" hint-placeholder-val="{{ true }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+                <sc-if value="{{ src.isOff }}" hint-placeholder-val="{{ false }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M7 12h10"></path></svg></sc-if>
+              </span>
+              <span><b>{{ src.label }}</b> · {{ src.detail }}</span>
+            </div>
+          </sc-for>
+          <sc-if value="{{ cs.hasNote }}" hint-placeholder-val="{{ false }}"><p class="anote">{{ cs.note }}</p></sc-if>
+        </div>
+        <sc-if value="{{ cs.locked }}" hint-placeholder-val="{{ false }}">
+          <div class="lockcard">
+            <div class="bt">{{ cs.lockTitle }}</div>
+            <p class="bx">{{ cs.lockText }}</p>
+            <button class="btn btn-acc" onClick="{{ cs.lockGo }}" style="margin-top: 6px">{{ cs.lockBtn }}</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cs.open }}" hint-placeholder-val="{{ true }}">
+          <div class="pblock">
+            <div class="prow"><span>{{ cs.progText }}</span><span class="mono">{{ cs.pct }}%</span></div>
+            <span class="bar"><span style="width: {{ cs.pct }}%"></span></span>
+            <button class="bigcta" onClick="{{ cs.contGo }}">
+              <span class="bc1"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>{{ cs.contBtn }}</span>
+              <span class="bc2">{{ cs.contSub }}</span>
+            </button>
+          </div>
+        </sc-if>
+        <div class="seg" style="margin-top: 20px">
+          <sc-for list="{{ cs.segs }}" as="o" hint-placeholder-count="2">
+            <button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ cs.isProg }}" hint-placeholder-val="{{ true }}">
+          <div class="rows" style="margin-top: 12px">
+            <sc-for list="{{ cs.lessons }}" as="l" hint-placeholder-count="6">
+              <button class="les {{ l.cls }}" onClick="{{ l.go }}" disabled="{{ l.off }}">
+                <span class="mono ln">{{ l.n }}</span>
+                <span class="lt">{{ l.title }}</span>
+                <sc-if value="{{ l.isDone }}" hint-placeholder-val="{{ false }}"><svg class="i donec" width="18" height="18" viewBox="0 0 24 24" aria-label="Изучен" role="img"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>
+                <sc-if value="{{ l.isCur }}" hint-placeholder-val="{{ false }}"><span class="mono curm">{{ l.hint }}</span></sc-if>
+                <sc-if value="{{ l.isLock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="16" height="16" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cs.isMats }}" hint-placeholder-val="{{ false }}">
+          <div class="rows" style="margin-top: 12px">
+            <sc-for list="{{ cs.mats }}" as="r" hint-placeholder-count="2">
+              <button class="row" onClick="{{ r.go }}">
+                <span class="ic {{ r.icCls }}">
+                  <sc-if value="{{ r.isPlay }}" hint-placeholder-val="{{ false }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></sc-if>
+                  <sc-if value="{{ r.isDoc }}" hint-placeholder-val="{{ true }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></sc-if>
+                </span>
+                <span class="rt"><span class="rtitle">{{ r.title }}</span><span class="rsub">{{ r.sub }}</span></span>
+                <sc-if value="{{ r.lock }}" hint-placeholder-val="{{ false }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-label="Закрыт" role="img"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></sc-if>
+                <sc-if value="{{ r.chev }}" hint-placeholder-val="{{ true }}"><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if>
+              </button>
+            </sc-for>
+          </div>
+          <button class="link" onClick="{{ cs.toLibrary }}" style="margin-top: 4px">Искать в материалах курса<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        </sc-if>
+        <sc-if value="{{ cs.hasComm }}" hint-placeholder-val="{{ false }}">
+          <div class="sechead"><h2 class="h2">Сообщество курса</h2></div>
+          <div class="rows">
+            <sc-for list="{{ cs.comm }}" as="r" hint-placeholder-count="1">
+              <button class="row" onClick="{{ r.go }}">
+                <span class="ic ic-tg"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"></path></svg></span>
+                <span class="rt"><span class="rtitle">{{ r.title }}</span><span class="rsub">{{ r.sub }}</span></span>
+                <svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isLesson }}" hint-placeholder-val="{{ false }}">
+      <div class="lbar">
+        <button class="iconbtn" aria-label="Назад" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+        <div class="lbt"><span class="mono mutc">Урок {{ ls.n }} из {{ ls.total }}</span><span class="lbc">{{ ls.courseTitle }}</span></div>
+        <button class="pill" onClick="{{ ls.program }}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg>Программа</button>
+      </div>
+      <div class="pad">
+        <h1 class="h1 sm" style="margin-top: 8px">{{ ls.title }}</h1>
+        <div class="video">
+          <sc-if value="{{ ls.resume }}" hint-placeholder-val="{{ false }}"><span class="mono vtag">Остановился вчера на 04:12</span></sc-if>
+          <sc-if value="{{ ls.fresh }}" hint-placeholder-val="{{ true }}"><span class="mono" style="color: oklch(0.85 0.01 115)">Видео · {{ ls.dur }}</span></sc-if>
+          <button class="vplay" aria-label="Воспроизвести видео" onClick="{{ fakePlay }}"><svg class="if" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></button>
+          <div class="vfoot">
+            <span class="vbar" style="margin-top: 0"><span style="width: {{ ls.pct }}%"></span></span>
+            <div class="mono vtime"><span>{{ ls.pos }}</span><span>{{ ls.dur }}</span></div>
+          </div>
+        </div>
+        <sc-if value="{{ ls.resume }}" hint-placeholder-val="{{ false }}">
+          <button class="btn btn-acc" style="margin-top: 12px" onClick="{{ fakePlay }}"><svg class="if" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>Продолжить с 04:12</button>
+        </sc-if>
+        <p class="body">{{ ls.body }}</p>
+        <sc-if value="{{ ls.hasAttach }}" hint-placeholder-val="{{ false }}">
+          <div class="rows" style="margin-bottom: 16px">
+            <button class="row" onClick="{{ download }}">
+              <span class="ic ic-mut"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span>
+              <span class="rt"><span class="rtitle">{{ ls.attach }}</span><span class="rsub">Файл этого урока · PDF</span></span>
+              <svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>
+            </button>
+          </div>
+        </sc-if>
+        <button class="btn {{ ls.doneCls }}" onClick="{{ ls.toggleDone }}">{{ ls.doneLabel }}</button>
+        <sc-if value="{{ ls.hasNext }}" hint-placeholder-val="{{ true }}">
+          <button class="nextcard" onClick="{{ ls.next }}">
+            <span class="rt"><span class="mono mutc">Следующий урок</span><span class="rtitle">{{ ls.nextTitle }}</span></span>
+            <svg class="i mutc" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+          </button>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isMaterial }}" hint-placeholder-val="{{ false }}">
+      <div class="pad">
+        <div class="mono kick">{{ mt.kicker }}</div>
+        <h1 class="h1 sm" style="margin-top: 4px">{{ mt.title }}</h1>
+        <sc-if value="{{ mt.hasCrumb }}" hint-placeholder-val="{{ false }}">
+          <button class="crumb" onClick="{{ mt.crumbGo }}">{{ mt.crumb }}<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+        </sc-if>
+        <sc-if value="{{ mt.plainCrumb }}" hint-placeholder-val="{{ false }}"><span class="crumbx">{{ mt.crumb }}</span></sc-if>
+        <sc-if value="{{ mt.isFile }}" hint-placeholder-val="{{ false }}">
+          <div class="filecard">
+            <span class="ic ic-mut"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5"></path></svg></span>
+            <span class="rt"><span class="rtitle">{{ mt.fileName }}</span><span class="mono mutc">{{ mt.fileSize }}</span></span>
+          </div>
+          <button class="btn btn-pri" onClick="{{ download }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>Скачать</button>
+          <p class="body">{{ mt.text }}</p>
+        </sc-if>
+        <sc-if value="{{ mt.isText }}" hint-placeholder-val="{{ false }}"><p class="body">{{ mt.text }}</p><p class="body mutc">[Полный текст материала]</p></sc-if>
+        <sc-if value="{{ mt.isVideo }}" hint-placeholder-val="{{ false }}">
+          <div class="video">
+            <span class="mono" style="color: oklch(0.85 0.01 115)">{{ mt.kicker }}</span>
+            <button class="vplay" aria-label="Воспроизвести" onClick="{{ fakePlay }}"><svg class="if" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></button>
+            <div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: 0%"></span></span><div class="mono vtime"><span>00:00</span><span>{{ mt.dur }}</span></div></div>
+          </div>
+          <p class="body">{{ mt.text }}</p>
+        </sc-if>
+        <sc-if value="{{ mt.locked }}" hint-placeholder-val="{{ false }}">
+          <div class="lockcard">
+            <div class="bt">{{ mt.lockTitle }}</div>
+            <p class="bx">{{ mt.lockText }}</p>
+            <button class="btn btn-acc" style="margin-top: 6px" onClick="{{ mt.lockGo }}">{{ mt.lockBtn }}</button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ scr.isTg }}" hint-placeholder-val="{{ false }}">
+      <div class="tg">
+        <div class="tgbar">
+          <button class="iconbtn" aria-label="Вернуться на сайт" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button>
+          <span class="tgav">{{ tg.letter }}</span>
+          <span class="rt"><span class="tgt">{{ tg.title }}</span><span class="tgs">{{ tg.sub }}</span></span>
+        </div>
+        <span class="mono tgnote">Имитация Telegram</span>
+        <sc-for list="{{ tg.msgs }}" as="m" hint-placeholder-count="3">
+          <div class="msg"><span class="msgw">{{ m.who }}</span><span>{{ m.text }}</span><span class="mono msgt">{{ m.time }}</span></div>
+        </sc-for>
+        <div class="tgfoot"><button class="btn btn-pri" onClick="{{ back }}">Вернуться на сайт</button></div>
+      </div>
+    </sc-if>
+
+  </div>
+
+  <sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+    <nav class="nav" aria-label="Основная навигация">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+        <button class="tab {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
+          <span class="tpill">
+            <sc-if value="{{ t.iHome }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></sc-if>
+            <sc-if value="{{ t.iGrid }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></sc-if>
+            <sc-if value="{{ t.iFile }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></sc-if>
+          </span>
+          <span>{{ t.label }}</span>
+        </button>
+      </sc-for>
+    </nav>
+  </sc-if>
+
+  <sc-if value="{{ fsOpen }}" hint-placeholder-val="{{ false }}">
+    <button class="scrim" aria-label="Закрыть фильтры" onClick="{{ mf.closeSheet }}"></button>
+    <div class="sheet" role="dialog" aria-label="Фильтры материалов">
+      <div class="grab"></div>
+      <div class="shd"><h2 class="h1 sm">Фильтры</h2><button class="link" style="padding: 0 12px" onClick="{{ mf.reset }}">Сбросить</button></div>
+      <div class="shbody">
+        <div class="fs">
+          <div class="fl">Тип</div>
+          <div class="fchips">
+            <sc-for list="{{ mf.types }}" as="o" hint-placeholder-count="4">
+              <button class="fcb {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="fs">
+          <div class="fl">Курс</div>
+          <sc-for list="{{ mf.courses }}" as="o" hint-placeholder-count="4">
+            <button class="chk {{ o.cls }}" role="checkbox" aria-checked="{{ o.on }}" onClick="{{ o.pick }}">
+              <span class="box"><sc-if value="{{ o.on }}" hint-placeholder-val="{{ false }}"><svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.6"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if></span>
+              {{ o.label }}<span class="mono mutc cnt">{{ o.count }}</span>
+            </button>
+          </sc-for>
+        </div>
+        <div class="fs">
+          <div class="fl">Доступ</div>
+          <div class="seg">
+            <sc-for list="{{ mf.access }}" as="o" hint-placeholder-count="3">
+              <button class="segb {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div class="fs">
+          <div class="fl">Порядок</div>
+          <div class="seg">
+            <sc-for list="{{ mf.orders }}" as="o" hint-placeholder-count="2">
+              <button class="segb {{ o.cls }}" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><button class="btn btn-pri" onClick="{{ mf.closeSheet }}">{{ mf.showText }}</button></div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div class="toast" role="status">{{ toast }}</div>
+  </sc-if>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":920,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this._pos = {};
+    this._restore = null;
+    this._sc = null;
+    this._timer = null;
+    this._scRef = (el) => { this._sc = el; };
+    this._onQ = (e) => this.setState({ q: e.target.value });
+    this.state = this.fresh('active', null);
+  }
+
+  D() {
+    if (this._d) return this._d;
+    this._d = {
+      C: {
+        first: { title: 'Первый выпуск', sub: 'От идеи до опубликованного эпизода', abbr: 'ПВ', cover: 'cov-pink', len: '1 ч 36 мин', topic: 'Публикация', mats: ['tplDesc'],
+          lessons: ['Идея и формат', 'Кто твой слушатель', 'План выпуска', 'Сценарий без бумажки', 'Первый дубль', 'Монтаж за час', 'Обложка и описание', 'Публикация', 'Первые слушатели', 'Что дальше'],
+          dur: ['6:10', '8:45', '7:20', '9:05', '12:30', '14:10', '6:55', '8:40', '7:15', '5:30'] },
+        sound: { title: 'Работа со звуком', sub: 'Чистый голос без студии и дорогой техники', abbr: 'ЗВ', cover: 'cov-ink', len: '1 ч 11 мин', topic: 'Звук', mats: ['check', 'presets'],
+          lessons: ['Что слышит слушатель', 'Чистый голос без студии', 'Микрофон: выбор и постановка', 'Комната и эхо', 'Шумы и как их убрать', 'Громкость и уровни', 'Голос и музыка', 'Экспорт и проверка'],
+          dur: ['7:40', '11:30', '9:15', '8:20', '10:05', '7:50', '9:30', '6:45'] },
+        light: { title: 'Свет и кадр', sub: 'Видео дома при обычном свете', abbr: 'СК', cover: 'cov-blue', len: '50 мин', topic: 'Свет', mats: ['lightvid', 'lightmap'],
+          lessons: ['Свет из окна', 'Один источник света', 'Фон и глубина', 'Кадр и ракурс', 'Камера телефона', 'Проверка перед записью'],
+          dur: ['8:10', '9:40', '7:25', '8:55', '10:20', '5:50'] },
+        free: { title: 'Старт за вечер', sub: 'Первая запись на телефон', abbr: 'СТ', cover: 'cov-green', len: '20 мин', topic: 'Запись', mats: [],
+          lessons: ['Что понадобится', 'Тихое место', 'Первая запись', 'Отправить другу'],
+          dur: ['4:10', '5:20', '6:30', '3:40'] }
+      },
+      M: {
+        plan: { title: 'План записи', kind: 'file', type: 'Шаблон · PDF', ext: 'PDF', min: 0, owner: null, access: 'free', topic: 'Запись', date: 24, dateText: '24 ноября',
+          file: 'План записи.pdf', size: '2 страницы · 180 КБ', text: 'Тема выпуска, вопросы гостю, хронометраж и чек-лист перед записью.' },
+        review: { title: 'Разбор первых выпусков участников', t1: 'Разбор первых', t2: 'выпусков', kind: 'video', type: 'Видео · 58:10', dur: '58:10', min: 58, owner: null, access: 'club', topic: 'Запись', date: 20, dateText: '20 ноября', kicker: 'Клуб · эфир',
+          text: 'Разбор шести выпусков участников клуба: звук, структура и первые минуты эпизода.' },
+        guide: { title: 'Как выбрать микрофон', kind: 'text', type: 'Текст · 6 мин', min: 6, owner: null, access: 'free', topic: 'Звук', date: 18, dateText: '18 ноября',
+          text: 'Три типа микрофонов, что слушать в образцах записи и когда покупка вообще не нужна. Начнём с того, что чаще всего портит голос в записи, — и это почти никогда не сам микрофон.' },
+        lightvid: { title: 'Свет из окна за 5 минут', t1: 'Свет из окна', t2: 'за 5 минут', kind: 'video', type: 'Видео · 9:23', dur: '9:23', min: 9, owner: 'light', topic: 'Свет', date: 16, dateText: '16 ноября', kicker: 'Курс «Свет и кадр»',
+          text: 'Как поставить себя к окну, чтобы лицо было ровно освещено, и что делать в пасмурный день.' },
+        car: { title: 'Запись в машине: работает ли это', t1: 'Звук в машине:', t2: 'работает ли?', kind: 'video', type: 'Видео · 12:05', dur: '12:05', min: 12, owner: null, access: 'free', topic: 'Звук', date: 10, dateText: '10 ноября', kicker: 'Отдельное видео',
+          text: 'Сравниваем запись в машине, в комнате и в шкафу с одеждой на одном микрофоне.' },
+        check: { title: 'Чек-лист: комната перед записью', kind: 'text', type: 'Текст · 4 мин', min: 4, owner: 'sound', topic: 'Звук', date: 8, dateText: '8 ноября',
+          text: 'Десять пунктов, которые стоит проверить за пять минут до записи: отражения, шумы, где поставить микрофон и как услышать комнату ушами слушателя.' },
+        publish: { title: 'Где публиковать подкаст', kind: 'text', type: 'Текст · 8 мин', min: 8, owner: null, access: 'free', topic: 'Публикация', date: 6, dateText: '6 ноября',
+          text: 'Площадки отличаются не только аудиторией: где-то важна обложка, где-то описание и главы. Разбираем, с чего начать и что можно отложить.' },
+        montage: { title: 'Эфир: вопросы о монтаже', t1: 'Вопросы', t2: 'о монтаже', kind: 'video', type: 'Видео · 31:10', dur: '31:10', min: 31, owner: null, access: 'club', topic: 'Монтаж', date: 4, dateText: '4 ноября', kicker: 'Клуб · эфир',
+          text: 'Ответы на вопросы участников: склейки, паузы, музыка под голосом.' },
+        presets: { title: 'Пресеты для голоса', kind: 'file', type: 'Файлы · ZIP', ext: 'ZIP', min: 0, owner: 'sound', topic: 'Звук', date: 3, dateText: '3 ноября',
+          file: 'Пресеты голоса.zip', size: '6 файлов · 2 МБ', text: 'Настройки эквалайзера и компрессора для разговорного голоса.' },
+        tplDesc: { title: 'Шаблон описания выпуска', kind: 'file', type: 'Шаблон · DOCX', ext: 'DOCX', min: 0, owner: 'first', topic: 'Публикация', date: 2, dateText: '2 ноября',
+          file: 'Описание выпуска.docx', size: '40 КБ', text: 'Структура описания, таймкоды и ссылки.' },
+        lightmap: { title: 'Схемы расстановки света', kind: 'file', type: 'Схемы · PDF', ext: 'PDF', min: 0, owner: 'light', topic: 'Свет', date: 1, dateText: '1 ноября',
+          file: 'Схемы света.pdf', size: '5 схем · 3 МБ', text: 'Пять схем для комнаты с одним окном.' }
+      },
+      TOPICS: ['Звук', 'Запись', 'Свет', 'Монтаж', 'Публикация'],
+      TABS: [{ id: 'home', label: 'Главная', ic: 'home' }, { id: 'courses', label: 'Курсы', ic: 'grid' }, { id: 'materials', label: 'Материалы', ic: 'file' }],
+      ROOT: { home: 'home', courses: 'courses', materials: 'materials' },
+      ACC: [['guest', 'Гость'], ['none', 'Купил курс, без клуба'], ['active', 'В клубе'], ['expired', 'Клуб закончился']],
+      SC: [
+        { n: 1, title: 'Продолжить видео с 04:12', acc: 'active', task: 'Вчера ты открыл «Работу со звуком» и остановил видео на 04:12. Сегодня заходишь на сайт напрямую. Продолжи с того же места.' },
+        { n: 2, title: 'Найти шаблон из бота', task: 'Бот прислал тебе шаблон «План записи». Найди его на сайте.' },
+        { n: 3, title: 'Найти чек-лист курса', acc: 'active', task: 'Найди чек-лист «Комната перед записью» из курса «Работа со звуком».' },
+        { n: 4, title: 'Все видео о звуке', task: 'Найди все видео на тему «Звук» и открой самое короткое.' },
+        { n: 5, title: 'Другой курс клуба', acc: 'active', task: 'Ты в клубе. Найди, какие ещё курсы тебе открыты, и открой «Свет и кадр».' },
+        { n: 6, title: 'Клубный чат в Telegram', acc: 'active', task: 'Открой клубный чат.' },
+        { n: 7, title: 'Курс после конца клуба', acc: 'expired', task: 'Клуб закончился. Вернись к «Первому выпуску», который ты покупал отдельно, и проверь, что курс и прогресс на месте.' },
+        { n: 8, title: 'Гость ищет бесплатное', acc: 'guest', task: 'Ты впервые на сайте. Найди бесплатный гайд о выборе микрофона.' }
+      ],
+      TITLES: { home: 'Главная', courses: 'Курсы', materials: 'Материалы', club: 'Клуб', profile: 'Профиль' }
+    };
+    return this._d;
+  }
+
+  fresh(acc, sc) {
+    this._pos = {};
+    this._restore = 0;
+    return { acc: acc, sc: sc, tab: 'home', stacks: {}, taps: 0, reached: false, reachedAt: 0,
+      renew: true, cSeg: 'all', q: '', mType: 'all', mView: (this.state && this.state.mView) || 'feed', fTopics: [], fCourses: [], fAccess: 'all', fOrder: 'new', fsheet: false,
+      last: acc === 'active' ? 'sound' : acc === 'guest' ? null : 'first',
+      marked: {}, toast: '', until: '12 декабря', soundStarted: acc === 'active' || acc === 'expired' };
+  }
+
+  componentDidMount() { this.checkGoal(); }
+  componentWillUnmount() { clearTimeout(this._timer); }
+  componentDidUpdate() {
+    if (this._restore !== null && this._sc) { this._sc.scrollTop = this._restore; this._restore = null; }
+    this.checkGoal();
+  }
+
+  checkGoal() {
+    const s = this.state;
+    if (!s.sc || s.reached) return;
+    const t = this.top(), n = s.sc;
+    const ok = (n === 1 && t.s === 'lesson' && t.id === 'sound' && t.i === 1)
+      || (n === 2 && t.s === 'material' && t.id === 'plan')
+      || (n === 3 && t.s === 'material' && t.id === 'check')
+      || (n === 4 && t.s === 'material' && t.id === 'car')
+      || (n === 5 && t.s === 'course' && t.id === 'light')
+      || (n === 6 && t.s === 'tg' && t.id === 'club')
+      || (n === 7 && (t.s === 'course' || t.s === 'lesson') && t.id === 'first')
+      || (n === 8 && t.s === 'material' && t.id === 'guide');
+    if (ok) this.setState({ reached: true, reachedAt: s.taps });
+  }
+
+  hasCourse(id) {
+    const a = this.state.acc;
+    if (id === 'free') return true;
+    if (id === 'first') return a !== 'guest';
+    return a === 'active';
+  }
+  hasMat(mid) {
+    const m = this.D().M[mid];
+    if (m.owner) return this.hasCourse(m.owner);
+    return m.access === 'free' || this.state.acc === 'active';
+  }
+
+  plural(n, f) {
+    const forms = f || ['урок', 'урока', 'уроков'];
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return n + ' ' + forms[0];
+    if (m10 >= 2 && m10 <= 4 && (m100 > 14 || m100 < 12)) return n + ' ' + forms[1];
+    return n + ' ' + forms[2];
+  }
+
+  prog(id) {
+    const s = this.state, c = this.D().C[id];
+    let base = 0, pos = null;
+    if (id === 'first' && s.acc !== 'guest') base = 7;
+    if (id === 'sound' && s.soundStarted) { base = 1; pos = '04:12'; }
+    const total = c.lessons.length;
+    let done = 0, next = -1;
+    for (let i = 0; i !== total; i++) {
+      const d = i >= base ? !!s.marked[id + ':' + i] : true;
+      if (d) done++;
+      else if (next === -1) next = i;
+    }
+    if (next === -1) next = total - 1;
+    if (pos && next !== base) pos = null;
+    return { done: done, next: next, pos: pos, total: total, pct: Math.round(done * 100 / total), started: done > 0 || !!pos };
+  }
+
+  srcLabel(id) {
+    const a = this.state.acc;
+    if (id === 'first') return a === 'active' ? 'Куплен · также в клубе' : 'Куплен';
+    if (id === 'free') return 'Бесплатный';
+    if (a === 'active') return 'По клубу';
+    if (a === 'expired') return 'Клуб закончился';
+    return 'Входит в клуб';
+  }
+  status(id) {
+    const a = this.state.acc, p = this.prog(id);
+    if (id === 'first') return a === 'guest' ? this.plural(p.total) : p.done + ' из ' + p.total;
+    if (id === 'sound') {
+      if (a === 'active') return p.pos ? 'урок 2 · 04:12' : p.done + ' из ' + p.total;
+      if (a === 'expired') return 'сохранён: урок 2';
+      return this.plural(p.total);
+    }
+    if (id === 'light' && a === 'active') return p.started ? p.done + ' из ' + p.total : 'не начат';
+    return this.plural(p.total);
+  }
+
+  courseRow(id) {
+    const c = this.D().C[id], p = this.prog(id), has = this.hasCourse(id);
+    return { hasIc: true, isAbbr: true, abbr: c.abbr, icCls: c.cover, title: c.title, sub: this.srcLabel(id),
+      hasMeta: true, meta: this.status(id), metaCls: (id === 'sound' && p.pos && has) ? 'acc' : '',
+      lock: !has, chev: has, hasBar: has && p.started, pct: p.pct, off: false,
+      go: () => this.push({ s: 'course', id: id }) };
+  }
+
+  courseCard(id) {
+    const c = this.D().C[id], p = this.prog(id), a = this.state.acc, has = this.hasCourse(id);
+    const chips = [];
+    if (id === 'first') {
+      if (a === 'guest') chips.push({ label: '[цена]', cls: '' });
+      else { chips.push({ label: 'Твой', cls: 'dark' }); if (a === 'active') chips.push({ label: 'Также в клубе', cls: '' }); }
+    } else if (id === 'free') chips.push({ label: 'Бесплатно', cls: '' });
+    else chips.push({ label: a === 'active' ? 'По клубу' : a === 'expired' ? 'Клуб закончился' : 'Входит в клуб', cls: '' });
+    let progText = '', progCls = '';
+    if (p.started) {
+      if (id === 'sound') { progText = has ? 'урок 2 · 04:12' : 'сохранён: урок 2'; progCls = has ? 'accm' : 'mutc'; }
+      else progText = p.done + ' из ' + p.total;
+    }
+    return { isFirst: id === 'first', isSound: id === 'sound', isLight: id === 'light', isFree: id === 'free',
+      chips: chips, title: c.title, sub: c.sub,
+      meta: this.plural(p.total) + (has && !p.started && id !== 'free' && a !== 'guest' ? ' · не начат' : ''),
+      hasProg: p.started, pct: p.pct, progText: progText, progCls: progCls,
+      go: () => this.push({ s: 'course', id: id }) };
+  }
+
+  matSrc(mid) {
+    const D = this.D(), m = D.M[mid], a = this.state.acc;
+    if (m.owner) return 'Курс «' + D.C[m.owner].title + '»';
+    if (m.access === 'club') return 'Клуб';
+    if (mid === 'plan' && a !== 'guest') return 'Получен в боте';
+    return 'Бесплатно';
+  }
+
+  matRow(mid, opts) {
+    const D = this.D(), m = D.M[mid], has = this.hasMat(mid), o = opts || {};
+    return { hasIc: true, isFile: m.kind === 'file', isText: m.kind === 'text', isPlay: m.kind === 'video',
+      icCls: m.kind === 'video' ? 'cov-ink' : 'ic-mut', title: m.title,
+      sub: o.received ? 'Получен в боте 24 ноября · ' + m.type : m.type + ' · ' + this.matSrc(mid),
+      lock: !has, chev: has, off: false, go: () => this.push({ s: 'material', id: mid }) };
+  }
+
+  chatRow(id) {
+    if (id === 'group') return { hasIc: true, isChat: true, icCls: 'ic-tg', title: 'Группа «Первый выпуск»', sub: 'Telegram · по покупке курса', chev: true, go: () => this.push({ s: 'tg', id: 'group' }) };
+    return { hasIc: true, isChat: true, icCls: 'ic-tg', title: 'Клубный чат', sub: 'Telegram · участники клуба', chev: true, go: () => this.push({ s: 'tg', id: 'club' }) };
+  }
+
+  plainRow(title, sub, go) { return { hasIc: false, title: title, sub: sub, chev: !!go, off: !go, go: go }; }
+  rowsSec(title, rows, link, linkGo) { return { isRows: true, title: title, rows: rows, hasLink: !!link, link: link || '', linkGo: linkGo }; }
+  bannerSec(tone, title, text, btn, go) { return { isBanner: true, tone: tone, title: title, text: text, btn: btn, go: go, btnCls: tone === 'ink' ? 'btn-acc' : 'btn-pri' }; }
+  toggleSec() {
+    const s = this.state;
+    return { isToggle: true, title: 'Автопродление', sub: s.renew ? 'Следующее списание ' + s.until : 'Отключено · клуб доступен до ' + s.until,
+      on: s.renew, swCls: s.renew ? 'on' : '', flip: () => this.setState({ renew: !this.state.renew }) };
+  }
+
+  myIds() {
+    const s = this.state, a = s.acc;
+    if (a === 'guest') return [];
+    let base = a === 'active' ? ['sound', 'first'] : a === 'expired' ? ['first', 'sound'] : ['first'];
+    if (s.last && this.hasCourse(s.last)) base = [s.last].concat(base.filter((x) => x !== s.last));
+    return base;
+  }
+
+  contSec() {
+    const s = this.state, C = this.D().C;
+    const id = s.last && this.hasCourse(s.last) ? s.last : 'first';
+    const c = C[id], p = this.prog(id), resume = !!p.pos;
+    return { isCont: true,
+      kicker: resume ? 'Вчера · остановился на ' + p.pos : p.started ? 'Продолжить · ' + p.done + ' из ' + p.total : 'Начать',
+      course: c.title, lesson: 'Урок ' + (p.next + 1) + ' · ' + c.lessons[p.next],
+      hasPos: resume, pct: 37, pos: resume ? p.pos + ' / ' + c.dur[p.next] : '',
+      btn: resume ? 'Продолжить с ' + p.pos : p.started ? 'Продолжить урок ' + (p.next + 1) : 'Начать курс',
+      go: () => this.push({ s: 'lesson', id: id, i: p.next }) };
+  }
+
+  page(t) {
+    const s = this.state, a = s.acc, guest = a === 'guest';
+    const head = (title) => ({ title: title, ava: !!t.root && !guest, login: !!t.root && guest });
+    const pg = (title, secs) => ({ head: head(title), secs: secs });
+
+    if (t.s === 'home') {
+      const out = [];
+      if (guest) {
+        out.push({ isLead: true, text: 'Курсы и материалы о записи и выпуске подкастов. [Короткое описание автора]' });
+        out.push(this.shelfSec('Курсы', ['free', 'first', 'sound', 'light'], 'Все', () => this.tabTo('courses')));
+        out.push(this.matCardsSec('Бесплатные материалы', ['guide', 'car'], 'Все', () => this.tabTo('materials')));
+        return pg('Главная', out);
+      }
+      out.push(this.contSec());
+      if (a === 'expired') out.push({ isNote: true, text: 'Клуб закончился 12 ноября. Купленное и прогресс на месте.', link: 'Подробнее', go: () => this.push({ s: 'club' }) });
+      out.push(this.shelfSec('Мои курсы', this.myIds(), 'Все', () => this.tabTo('courses', { cSeg: 'mine' })));
+      out.push(this.rowsSec('Полученное', [this.matRow('plan', { received: true })]));
+      out.push(this.rowsSec('Сообщества', a === 'active' ? [this.chatRow('club'), this.chatRow('group')] : [this.chatRow('group')]));
+      out.push(this.matCardsSec('Новое', ['review', 'guide'].filter((mid) => this.hasMat(mid)), 'Все материалы', () => this.tabTo('materials')));
+      return pg('Главная', out);
+    }
+    if (t.s === 'courses') {
+      const out = [];
+      if (!guest) out.push({ isSeg: true, items: [['all', 'Все курсы'], ['mine', 'Мои']].map((o) => ({ label: o[1], cls: s.cSeg === o[0] ? 'on' : '', pick: () => this.setState({ cSeg: o[0], taps: this.state.taps + 1 }) })) });
+      const ids = (!guest && s.cSeg === 'mine') ? this.myIds() : guest ? ['free', 'first', 'sound', 'light'] : ['first', 'sound', 'light', 'free'];
+      out.push({ isCards: true, wrap: 'ccards', hasHead: false, items: ids.map((id) => this.courseCard(id)) });
+      return pg('Курсы', out);
+    }
+    if (t.s === 'club') {
+      const out = [];
+      if (a === 'active') {
+        out.push(this.bannerSec('ink', 'Ты в клубе', 'Оплачен до ' + s.until + '. Курсы и материалы клуба открыты, пока клуб активен; купленное отдельно — без срока.', 'Открыть клубный чат', () => this.push({ s: 'tg', id: 'club' })));
+        out.push(this.toggleSec());
+      } else if (a === 'expired') {
+        out.push(this.bannerSec('warm', 'Клуб закончился 12 ноября', 'Купленное отдельно осталось с тобой. Прогресс в клубных курсах сохранён до возвращения.', 'Продлить клуб', () => this.join()));
+      } else {
+        out.push(this.bannerSec('warm', 'Клуб', 'Открывает курсы и материалы из списка ниже и закрытый чат в Telegram. Купленные отдельно курсы остаются твоими и без клуба.', 'Вступить · [цена] в месяц', () => guest ? this.toast('Сначала вход по почте — имитация') : this.join()));
+      }
+      out.push(this.rowsSec('Курсы клуба', ['sound', 'light', 'first'].map((id) => this.courseRow(id))));
+      out.push(this.rowsSec('Материалы клуба', [this.matRow('review'), this.matRow('montage')]));
+      return pg('Клуб', out);
+    }
+    if (t.s === 'profile') {
+      const clubRow = a === 'active' ? this.plainRow('Клуб · активен', 'Оплачен до ' + s.until, () => this.push({ s: 'club' }))
+        : a === 'expired' ? this.plainRow('Клуб · закончился', '12 ноября · можно продлить', () => this.push({ s: 'club' }))
+        : this.plainRow('Клуб', 'Что входит и сколько стоит', () => this.push({ s: 'club' }));
+      const out = [this.rowsSec('Кабинет', [this.plainRow('Почта', 'student@example.com'), this.plainRow('Telegram', 'Подключён · вход и бот'), this.plainRow('Поддержка', 'Написать в поддержку', () => this.toast('Поддержка — имитация'))]),
+        this.rowsSec('Покупки', [this.plainRow('Первый выпуск', 'Куплен 3 марта · с группой курса · без срока', () => this.push({ s: 'course', id: 'first' }))]),
+        this.rowsSec('Членство', [clubRow])];
+      if (a === 'active') out.push(this.toggleSec());
+      return pg('Профиль', out);
+    }
+    return pg('', []);
+  }
+
+  matItem(mid, tone) {
+    const m = this.D().M[mid], has = this.hasMat(mid);
+    return { tone: tone || '', isVideo: m.kind === 'video', isText: m.kind === 'text', isFile: m.kind === 'file',
+      title: m.title, t1: m.t1 || '', t2: m.t2 || '', kicker: m.kicker || '', dur: m.dur || '', type: m.type, ext: m.ext || '',
+      excerpt: m.text, src: this.matSrc(mid), topic: m.topic, date: m.dateText, lock: !has, open: has,
+      go: () => this.push({ s: 'material', id: mid }) };
+  }
+  shelfSec(title, ids, link, linkGo) {
+    return { isCards: true, wrap: 'cshelf', hasHead: true, title: title, hasLink: !!link, link: link || '', linkGo: linkGo, items: ids.map((id) => this.courseCard(id)) };
+  }
+  matCardsSec(title, ids, link, linkGo) {
+    return { isMatCards: true, title: title, hasLink: !!link, link: link || '', linkGo: linkGo, items: ids.map((mid) => this.matItem(mid)) };
+  }
+
+  mfVals() {
+    const s = this.state, D = this.D();
+    const q = (s.q || '').trim().toLowerCase();
+    const base = (mid, skip) => {
+      const m = D.M[mid];
+      if (skip !== 'type' && s.mType !== 'all' && m.kind !== s.mType) return false;
+      if (q) { const hay = (m.title + ' ' + m.type + ' ' + m.topic + ' ' + (m.owner ? D.C[m.owner].title : '')).toLowerCase(); if (hay.indexOf(q) === -1) return false; }
+      if (skip !== 'topic' && s.fTopics.length && s.fTopics.indexOf(m.topic) === -1) return false;
+      if (skip !== 'course' && s.fCourses.length && s.fCourses.indexOf(m.owner || 'none') === -1) return false;
+      if (skip !== 'access' && s.fAccess === 'mine' && !this.hasMat(mid)) return false;
+      if (skip !== 'access' && s.fAccess === 'free' && (m.owner || m.access !== 'free')) return false;
+      return true;
+    };
+    let ids = Object.keys(D.M).filter((mid) => base(mid));
+    if (s.fOrder === 'short') ids.sort((x, y) => (D.M[x].kind === 'file' ? 999 : D.M[x].min) - (D.M[y].kind === 'file' ? 999 : D.M[y].min));
+    else ids.sort((x, y) => D.M[y].date - D.M[x].date);
+    const toggleIn = (key, val) => () => { const arr = this.state[key].slice(); const k = arr.indexOf(val); if (k === -1) arr.push(val); else arr.splice(k, 1); this.setState({ [key]: arr }); };
+    let tn = 0;
+    const items = ids.map((mid) => this.matItem(mid, D.M[mid].kind === 'text' ? ['t1', 't2', 't3'][(tn++) % 3] : ''));
+    const active = [];
+    const typeNames = { video: 'Видео', text: 'Тексты', file: 'Шаблоны и файлы' };
+    if (s.mType !== 'all') active.push({ label: 'Тип: ' + typeNames[s.mType], remove: () => this.setState({ mType: 'all' }) });
+    const scoped = s.fCourses.length === 1 && s.fCourses[0] !== 'none';
+    if (!scoped) s.fCourses.forEach((c) => active.push({ label: c === 'none' ? 'Не из курса' : 'Курс: ' + D.C[c].title, remove: toggleIn('fCourses', c) }));
+    if (s.fAccess !== 'all') active.push({ label: s.fAccess === 'mine' ? 'Доступные мне' : 'Бесплатные', remove: () => this.setState({ fAccess: 'all' }) });
+    const n = (s.mType !== 'all' ? 1 : 0) + s.fCourses.length + (s.fAccess !== 'all' ? 1 : 0);
+    const countWord = (k) => this.plural(k, ['материал', 'материала', 'материалов']);
+    return {
+      items: items, isEmpty: items.length === 0,
+      hasScope: scoped, scopeTitle: scoped ? D.C[s.fCourses[0]].title : '', ph: scoped ? 'Найти в курсе' : 'Найти видео, текст или шаблон',
+      dropScope: () => this.setState({ fCourses: [], taps: this.state.taps + 1 }),
+      isFeed: s.mView === 'feed', isGrid: s.mView === 'grid', isRows: s.mView === 'rows', countText: countWord(items.length),
+      orderText: s.fOrder === 'new' ? 'Сначала новые' : 'Сначала короткие',
+      flipOrder: () => this.setState({ fOrder: this.state.fOrder === 'new' ? 'short' : 'new' }),
+      types: [['all', 'Все'], ['video', 'Видео'], ['text', 'Тексты'], ['file', 'Шаблоны и файлы']].map((o) => ({ label: o[1], on: s.mType === o[0], cls: s.mType === o[0] ? 'on' : '', pick: () => this.setState({ mType: o[0], taps: this.state.taps + 1 }) })),
+      hasN: n > 0, n: n, hasActive: active.length > 0, active: active,
+      openSheet: () => this.setState({ fsheet: true, taps: this.state.taps + 1 }),
+      closeSheet: () => this.setState({ fsheet: false }),
+      reset: () => this.setState({ mType: 'all', fCourses: [], fAccess: 'all', fOrder: 'new' }),
+      showText: 'Показать ' + countWord(items.length),
+      topicChips: [{ label: 'Все темы', on: s.fTopics.length === 0, cls: s.fTopics.length === 0 ? 'on' : '', pick: () => this.setState({ fTopics: [], taps: this.state.taps + 1 }) }]
+        .concat(D.TOPICS.map((tp) => { const on = s.fTopics.length === 1 && s.fTopics[0] === tp; return { label: tp, on: on, cls: on ? 'on' : '', pick: () => this.setState({ fTopics: [tp], taps: this.state.taps + 1 }) }; })),
+      courses: ['sound', 'first', 'light', 'none'].map((c) => {
+        const on = s.fCourses.indexOf(c) !== -1;
+        const cnt = Object.keys(D.M).filter((mid) => (D.M[mid].owner || 'none') === c && base(mid, 'course')).length;
+        return { label: c === 'none' ? 'Не из курса' : D.C[c].title, on: on, cls: on ? 'on' : '', count: cnt, pick: toggleIn('fCourses', c) };
+      }),
+      access: [['all', 'Все'], ['mine', 'Доступные мне'], ['free', 'Бесплатные']].map((o) => ({ label: o[1], on: s.fAccess === o[0], cls: s.fAccess === o[0] ? 'on' : '', pick: () => this.setState({ fAccess: o[0] }) })),
+      orders: [['new', 'Сначала новые'], ['short', 'Сначала короткие']].map((o) => ({ label: o[1], on: s.fOrder === o[0], cls: s.fOrder === o[0] ? 'on' : '', pick: () => this.setState({ fOrder: o[0] }) }))
+    };
+  }
+
+  courseVals(t) {
+    const s = this.state, a = s.acc, D = this.D(), id = t.id, c = D.C[id], p = this.prog(id), has = this.hasCourse(id);
+    const srcs = [];
+    const club = a === 'active' ? { label: 'Клуб', detail: 'до ' + s.until, cls: 'on' } : a === 'expired' ? { label: 'Клуб', detail: 'закончился 12 ноября', cls: 'off' } : { label: 'Клуб', detail: 'входит в клуб', cls: 'off' };
+    if (id === 'first') {
+      srcs.push(a === 'guest' ? { label: 'Покупка', detail: '[цена] · без срока', cls: 'off' } : { label: 'Покупка', detail: '3 марта · без срока', cls: 'on' });
+      if (a === 'active' || a === 'expired') srcs.push(club);
+    }
+    if (id === 'sound' || id === 'light') srcs.push(club);
+    if (id === 'free') srcs.push({ label: 'Бесплатно', detail: 'открыт всем', cls: 'on' });
+    srcs.forEach((x) => { x.isOn = x.cls === 'on'; x.isOff = x.cls !== 'on'; });
+    let note = '';
+    if (id === 'first' && a === 'active') note = 'Курс один, и прогресс один — откуда бы ты его ни открыл. Когда клуб закончится, курс останется по покупке.';
+    if (id === 'first' && a === 'expired') note = 'Курс, группа курса и твой прогресс остаются по покупке.';
+    let lockTitle = '', lockText = '', lockBtn = '', lockGo = null;
+    if (!has && id === 'first') { lockTitle = 'Курс по покупке'; lockText = 'Доступ без срока и группа курса в Telegram.'; lockBtn = 'Купить · [цена]'; lockGo = () => this.toast('Оплата — имитация'); }
+    else if (!has && a === 'expired') {
+      const saved = id === 'sound' && s.soundStarted;
+      lockTitle = saved ? 'Прогресс сохранён' : 'Клуб закончился 12 ноября';
+      lockText = saved ? 'Урок 2 «Чистый голос без студии», видео на 04:12. Продли клуб — продолжишь с этого места.' : 'Курс снова откроется, когда продлишь клуб.';
+      lockBtn = 'Продлить клуб'; lockGo = () => this.join();
+    } else if (!has) { lockTitle = 'Курс входит в клуб'; lockText = 'Открывается вместе с другими курсами и материалами клуба.'; lockBtn = 'Что даёт клуб'; lockGo = () => this.push({ s: 'club' }); }
+    const comm = id === 'first' && a !== 'guest' ? [this.chatRow('group')] : [];
+    const seg = t.seg || 'prog';
+    const setSeg = (v) => () => this.replaceTop(Object.assign({}, t, { seg: v }), true);
+    const lessons = c.lessons.map((title, i) => {
+      const done = i !== p.next && (i < p.next || !!s.marked[id + ':' + i]);
+      const cur = i === p.next && p.started;
+      return { n: (i + 1 < 10 ? '0' : '') + (i + 1), title: title, isDone: done, isCur: cur, hint: cur ? (p.pos || 'дальше') : '',
+        isLock: !has && !done && !cur, cls: cur ? 'cur' : '', off: !has, go: has ? () => this.push({ s: 'lesson', id: id, i: i }) : null };
+    });
+    const mats = c.mats.map((mid) => { const m = D.M[mid], ok = this.hasMat(mid); return { title: m.title, sub: m.type, isPlay: m.kind === 'video', isDoc: m.kind !== 'video', icCls: m.kind === 'video' ? 'cov-ink' : 'ic-mut', lock: !ok, chev: ok, go: () => this.push({ s: 'material', id: mid }) }; });
+    return { title: c.title, sub: c.sub, abbr: c.abbr, cover: c.cover, topic: c.topic,
+      sources: srcs, hasNote: !!note, note: note,
+      locked: !has, lockTitle: lockTitle, lockText: lockText, lockBtn: lockBtn, lockGo: lockGo,
+      open: has, progText: p.done + ' из ' + p.total + ' · изучено', pct: p.pct,
+      contBtn: p.pos ? 'Продолжить с ' + p.pos : p.started ? 'Продолжить' : 'Начать',
+      contSub: 'Урок ' + (p.next + 1) + ' · ' + c.lessons[p.next],
+      contGo: () => this.push({ s: 'lesson', id: id, i: p.next }),
+      segs: [{ label: 'Программа · ' + p.total, cls: seg === 'prog' ? 'on' : '', pick: setSeg('prog') },
+        { label: 'Материалы · ' + c.mats.length, cls: seg === 'mats' ? 'on' : '', pick: setSeg('mats') }],
+      isProg: seg === 'prog', isMats: seg === 'mats', mats: mats, lessons: lessons,
+      toLibrary: () => this.tabTo('materials', { fTopics: [], fCourses: [id], fAccess: 'all', mType: 'all', q: '' }),
+      hasComm: comm.length > 0, comm: comm };
+  }
+
+  lessonVals(t) {
+    const s = this.state, id = t.id, i = t.i, c = this.D().C[id], p = this.prog(id);
+    const resume = id === 'sound' && i === 1 && !!p.pos;
+    const done = i !== p.next ? i < p.next || !!s.marked[id + ':' + i] : false;
+    const key = id + ':' + i;
+    const hasNext = i + 1 < c.lessons.length;
+    return { courseTitle: c.title, n: i + 1, total: c.lessons.length, title: c.lessons[i],
+      resume: resume, fresh: !resume, pos: resume ? '04:12' : '00:00', dur: c.dur[i], pct: resume ? 37 : 0,
+      body: resume ? 'Голос звучит чище, если убрать отражения в комнате, а не менять микрофон. В уроке — три способа подготовить комнату за десять минут и проверка записи на слух.' : '[Конспект урока «' + c.lessons[i] + '»]',
+      hasAttach: resume, attach: 'Схема: где поставить микрофон',
+      doneCls: done ? 'btn-pri' : 'btn-sec', doneLabel: done ? 'Изучено' : 'Отметить изученным',
+      toggleDone: () => { const m = Object.assign({}, this.state.marked); m[key] = !done; this.setState({ marked: m }); },
+      hasNext: hasNext, nextTitle: hasNext ? (i + 2) + '. ' + c.lessons[i + 1] : '',
+      next: () => this.replaceTop({ s: 'lesson', id: id, i: i + 1 }),
+      program: () => {
+        const st = this.state.stacks[this.state.tab] || [];
+        const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
+        if (prev.s === 'course' && prev.id === id) this.back(); else this.replaceTop({ s: 'course', id: id });
+      } };
+  }
+
+  materialVals(t) {
+    const s = this.state, a = s.acc, D = this.D(), m = D.M[t.id], has = this.hasMat(t.id);
+    let crumb = '', crumbGo = null;
+    if (m.owner) { crumb = 'Из курса «' + D.C[m.owner].title + '»'; crumbGo = () => this.push({ s: 'course', id: m.owner, seg: 'mats' }); }
+    else crumb = (t.id === 'plan' && a !== 'guest') ? 'Получен в Telegram-боте 24 ноября' : m.access === 'club' ? 'Материал клуба · ' + m.topic : 'Бесплатно · ' + m.topic;
+    let lockTitle = '', lockText = '', lockBtn = '', lockGo = null;
+    if (!has && m.owner) { lockTitle = 'Материал курса «' + D.C[m.owner].title + '»'; lockText = 'Открывается вместе с курсом.'; lockBtn = 'Открыть курс'; lockGo = () => this.push({ s: 'course', id: m.owner }); }
+    else if (!has && a === 'expired') { lockTitle = 'Клуб закончился 12 ноября'; lockText = 'Материал снова откроется, когда продлишь клуб.'; lockBtn = 'Продлить клуб'; lockGo = () => this.join(); }
+    else if (!has) { lockTitle = 'Материал клуба'; lockText = 'Открывается вместе с курсами и материалами клуба.'; lockBtn = 'Что даёт клуб'; lockGo = () => this.push({ s: 'club' }); }
+    return { kicker: m.type + ' · ' + m.dateText, title: m.title, hasCrumb: !!crumbGo, plainCrumb: !crumbGo, crumb: crumb, crumbGo: crumbGo,
+      isFile: has && m.kind === 'file', isText: has && m.kind === 'text', isVideo: has && m.kind === 'video',
+      fileName: m.file || '', fileSize: m.size || '', dur: m.dur || '', text: m.text,
+      locked: !has, lockTitle: lockTitle, lockText: lockText, lockBtn: lockBtn, lockGo: lockGo };
+  }
+
+  tgVals(t) {
+    if (t.id === 'club') return { letter: 'К', title: 'Клуб · чат', sub: '214 участников',
+      msgs: [{ who: 'Константин Орлов', text: 'Завтра в 19:00 разбираем ваши выпуски. Ссылки присылайте сюда.', time: '10:24' },
+        { who: 'Марина', text: 'Записала первый выпуск по шаблону «План записи». Пришлю вечером.', time: '10:41' },
+        { who: 'Олег', text: 'Кто пробовал записываться в шкафу с одеждой? Эха правда меньше?', time: '11:02' }] };
+    return { letter: 'П', title: 'Первый выпуск · группа курса', sub: '38 участников',
+      msgs: [{ who: 'Константин Орлов', text: 'Задание к уроку 8: опубликуйте выпуск и пришлите ссылку.', time: 'вчера' },
+        { who: 'Аня', text: 'Готово, выпуск на площадке. Ссылка ниже.', time: '09:15' }] };
+  }
+
+  rootEntry() { return { s: this.D().ROOT[this.state.tab], root: true }; }
+  top() {
+    const st = this.state.stacks[this.state.tab] || [];
+    return st.length ? st[st.length - 1] : this.rootEntry();
+  }
+  entryTitle(e) {
+    const D = this.D();
+    if (e.s === 'course') return D.C[e.id].title;
+    if (e.s === 'lesson') return 'Урок';
+    if (e.s === 'material') return D.M[e.id].title;
+    return D.TITLES[e.s] || '';
+  }
+
+  push(e) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (this._sc) this._pos[s.tab + ':' + st.length] = this._sc.scrollTop;
+    this._restore = 0;
+    const patch = { stacks: Object.assign({}, s.stacks, { [s.tab]: st.concat([e]) }), taps: s.taps + 1, fsheet: false };
+    if (e.s === 'lesson' && this.hasCourse(e.id)) patch.last = e.id;
+    this.setState(patch);
+  }
+  replaceTop(e, keepScroll) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (!keepScroll) this._restore = 0;
+    const patch = { stacks: Object.assign({}, s.stacks, { [s.tab]: st.slice(0, Math.max(st.length - 1, 0)).concat([e]) }), taps: s.taps + 1 };
+    if (e.s === 'lesson' && this.hasCourse(e.id)) patch.last = e.id;
+    this.setState(patch);
+  }
+  back() {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (!st.length) return;
+    const n = st.slice(0, -1);
+    this._restore = this._pos[s.tab + ':' + n.length] || 0;
+    this.setState({ stacks: Object.assign({}, s.stacks, { [s.tab]: n }), taps: s.taps + 1 });
+  }
+  tabTo(id, extra) {
+    const s = this.state, st = s.stacks[s.tab] || [];
+    if (this._sc) this._pos[s.tab + ':' + st.length] = this._sc.scrollTop;
+    let stacks = s.stacks;
+    if (id === s.tab || extra) { stacks = Object.assign({}, stacks, { [id]: [] }); this._restore = 0; }
+    else { const ns = stacks[id] || []; this._restore = this._pos[id + ':' + ns.length] || 0; }
+    this.setState(Object.assign({ tab: id, stacks: stacks, taps: s.taps + 1, fsheet: false }, extra || {}));
+  }
+  join() {
+    this.setState({ acc: 'active', until: '29 декабря', renew: true });
+    this.toast('Оплата имитирована · клуб активен до 29 декабря');
+  }
+  toast(msg) {
+    clearTimeout(this._timer);
+    this.setState({ toast: msg });
+    this._timer = setTimeout(() => this.setState({ toast: '' }), 2600);
+  }
+
+  renderVals() {
+    const s = this.state, D = this.D();
+    const t = this.top();
+    const st = s.stacks[s.tab] || [];
+    const isSec = ['home', 'courses', 'club', 'profile'].indexOf(t.s) !== -1;
+    const scr = { isSections: isSec, isMaterials: t.s === 'materials', isCourse: t.s === 'course', isLesson: t.s === 'lesson', isMaterial: t.s === 'material', isTg: t.s === 'tg' };
+    const showNav = !(scr.isLesson || scr.isTg);
+    const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
+    const sc = s.sc ? D.SC[s.sc - 1] : null;
+    const guest = s.acc === 'guest';
+    const pg = isSec ? this.page(t) : { head: { title: '', ava: !!t.root && !guest, login: !!t.root && guest }, secs: [] };
+    return {
+      views: [['feed', 'Лента · М1'], ['grid', 'Сетка · М2'], ['rows', 'Строки · М3']].map((o) => ({ label: o[1], cls: s.mView === o[0] ? 'on' : '', pick: () => this.setState({ mView: o[0] }) })),
+      accs: D.ACC.map((o) => ({ label: o[1], cls: s.acc === o[0] ? 'on' : '', pick: () => this.setState(this.fresh(o[0], this.state.sc)) })),
+      scens: D.SC.map((o) => ({ n: o.n, title: o.title, cls: s.sc === o.n ? 'on' : '', pick: () => this.setState(this.fresh(o.acc || this.state.acc, o.n)) })),
+      hasTask: !!sc, taskText: sc ? sc.task : '', taps: s.taps, reached: s.reached,
+      reachedAt: this.plural(s.reachedAt, ['нажатие', 'нажатия', 'нажатий']),
+      restart: () => this.setState(this.fresh(this.state.acc, this.state.sc)),
+      scRef: this._scRef,
+      scrollCls: showNav ? 'withnav' : 'nonav',
+      scr: scr,
+      pushedBar: st.length > 0 && (isSec || scr.isCourse || scr.isMaterial),
+      back: () => this.back(),
+      backTitle: this.entryTitle(prev),
+      head: pg.head, secs: pg.secs,
+      q: s.q, onQ: this._onQ,
+      mf: scr.isMaterials || s.fsheet ? this.mfVals() : { items: [], types: [], active: [], topics: [], courses: [], access: [], orders: [] },
+      fsOpen: s.fsheet && scr.isMaterials,
+      cs: scr.isCourse ? this.courseVals(t) : { sources: [], comm: [], lessons: [], mats: [], segs: [] },
+      ls: scr.isLesson ? this.lessonVals(t) : {},
+      mt: scr.isMaterial ? this.materialVals(t) : {},
+      tg: scr.isTg ? this.tgVals(t) : { msgs: [] },
+      showNav: showNav,
+      tabs: D.TABS.map((x) => ({ label: x.label, cls: x.id === s.tab ? 'on' : '', cur: x.id === s.tab ? 'page' : undefined, go: () => this.tabTo(x.id),
+        iHome: x.ic === 'home', iGrid: x.ic === 'grid', iFile: x.ic === 'file' })),
+      hasToast: !!s.toast, toast: s.toast,
+      goProfile: () => this.push({ s: 'profile' }),
+      fakeLogin: () => this.toast('Вход по коду на почте или через Telegram — имитация'),
+      download: () => this.toast('Скачивание имитировано'),
+      fakePlay: () => this.toast('Видео — имитация плеера')
+    };
+  }
+}
+</script>
+</body>
+</html>

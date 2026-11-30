@@ -1,0 +1,540 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "AdminContent.dc.html": {
+      "h": 1253,
+      "page": "pages",
+      "title": "Кабинет автора · контент",
+      "w": 2700,
+      "x": 2820,
+      "y": 10635
+    },
+    "AdminOverview.dc.html": {
+      "h": 1672,
+      "page": "pages",
+      "title": "Кабинет автора · обзор",
+      "w": 2700,
+      "x": 0,
+      "y": 10635
+    },
+    "AdminSales.dc.html": {
+      "h": 1476,
+      "page": "pages",
+      "title": "Кабинет автора · продажи",
+      "w": 2700,
+      "x": 8460,
+      "y": 10635
+    },
+    "AdminSettings.dc.html": {
+      "h": 1611,
+      "page": "pages",
+      "title": "Кабинет автора · настройки",
+      "w": 2700,
+      "x": 11280,
+      "y": 10635
+    },
+    "AdminStudents.dc.html": {
+      "h": 1360,
+      "page": "pages",
+      "title": "Кабинет автора · ученики",
+      "w": 2700,
+      "x": 5640,
+      "y": 10635
+    },
+    "Announcements.dc.html": {
+      "h": 3290,
+      "page": "explore",
+      "title": "Объявления · выбрана лента карточек (D)",
+      "w": 1800,
+      "x": 4760,
+      "y": 6100
+    },
+    "App.dc.html": {
+      "h": 1260,
+      "is_interactive": true,
+      "page": "app",
+      "title": "Платформа · телефон и планшет · 320–1024 px",
+      "w": 1620,
+      "x": 0,
+      "y": 0
+    },
+    "AppDesktop.dc.html": {
+      "h": 1480,
+      "is_interactive": true,
+      "page": "app",
+      "title": "Платформа · компьютер · 1280, 1440, 1920 px",
+      "w": 2440,
+      "x": 0,
+      "y": 1400
+    },
+    "AuthorCollection.dc.html": {
+      "h": 1522,
+      "page": "pages",
+      "title": "Автор · редактор подборки",
+      "w": 2700,
+      "x": 8460,
+      "y": 7480
+    },
+    "AuthorCourse.dc.html": {
+      "h": 2274,
+      "page": "pages",
+      "title": "Автор · курс в режиме правки",
+      "w": 2700,
+      "x": 0,
+      "y": 7480
+    },
+    "AuthorLesson.dc.html": {
+      "h": 1789,
+      "page": "pages",
+      "title": "Автор · редактор урока",
+      "w": 2700,
+      "x": 2820,
+      "y": 7480
+    },
+    "AuthorLives.dc.html": {
+      "h": 1518,
+      "page": "pages",
+      "title": "Автор · эфиры",
+      "w": 2700,
+      "x": 11280,
+      "y": 7480
+    },
+    "AuthorMaterial.dc.html": {
+      "h": 1411,
+      "page": "pages",
+      "title": "Автор · новый материал",
+      "w": 2700,
+      "x": 16920,
+      "y": 7480
+    },
+    "AuthorNavigation.dc.html": {
+      "h": 1798,
+      "page": "pages",
+      "title": "Автор · редактор навигации",
+      "w": 2700,
+      "x": 5640,
+      "y": 7480
+    },
+    "ClubStatus.dc.html": {
+      "h": 1640,
+      "page": "explore",
+      "title": "Статус клуба · 6 вариантов",
+      "w": 1390,
+      "x": 3370,
+      "y": 3800
+    },
+    "ContinueVariants.dc.html": {
+      "h": 1960,
+      "page": "explore",
+      "title": "Варианты секции «Продолжить»",
+      "w": 1330,
+      "x": 0,
+      "y": 3800
+    },
+    "Course.dc.html": {
+      "h": 1120,
+      "is_interactive": true,
+      "page": "explore",
+      "title": "Архив · Страница курса и урок · 390 px",
+      "w": 920,
+      "x": 3000,
+      "y": 0
+    },
+    "CoursesPosters.dc.html": {
+      "h": 980,
+      "page": "explore",
+      "title": "К3 · Две колонки, постеры",
+      "w": 390,
+      "x": 940,
+      "y": 1500
+    },
+    "CoursesShelves.dc.html": {
+      "h": 1120,
+      "page": "explore",
+      "title": "К2 · Полки с каруселями",
+      "w": 390,
+      "x": 470,
+      "y": 1500
+    },
+    "CoursesWide.dc.html": {
+      "h": 1840,
+      "page": "explore",
+      "title": "К1 · Обложка во всю ширину",
+      "w": 390,
+      "x": 0,
+      "y": 1500
+    },
+    "Icons.dc.html": {
+      "h": 2760,
+      "page": "explore",
+      "title": "Значки · выбор сделан, они в прототипе",
+      "w": 1700,
+      "x": 2960,
+      "y": 6100
+    },
+    "Knowledge.dc.html": {
+      "h": 2140,
+      "page": "explore",
+      "title": "Знания · первый проход: 4 варианта, подборка, «что нового»",
+      "w": 1390,
+      "x": 0,
+      "y": 6100
+    },
+    "Knowledge2.dc.html": {
+      "h": 2900,
+      "page": "explore",
+      "title": "Знания · навигатор и лента: выбран вариант A, он в прототипе",
+      "w": 1390,
+      "x": 1470,
+      "y": 6100
+    },
+    "LessonVariants.dc.html": {
+      "h": 1120,
+      "page": "explore",
+      "title": "Варианты страницы урока и материала",
+      "w": 1880,
+      "x": 1410,
+      "y": 3800
+    },
+    "Main.dc.html": {
+      "h": 1010,
+      "is_interactive": true,
+      "page": "explore",
+      "title": "Архив · Первый проход: A/B/C с клубом · 390 px",
+      "w": 920,
+      "x": 0,
+      "y": 0
+    },
+    "MaterialsFeed.dc.html": {
+      "h": 1980,
+      "page": "explore",
+      "title": "М1 · Лента как YouTube, текст с отрывком",
+      "w": 390,
+      "x": 1500,
+      "y": 1500
+    },
+    "MaterialsFilters.dc.html": {
+      "h": 844,
+      "page": "explore",
+      "title": "Фильтры материалов",
+      "w": 390,
+      "x": 2910,
+      "y": 1500
+    },
+    "MaterialsGrid.dc.html": {
+      "h": 1300,
+      "page": "explore",
+      "title": "М2 · Сетка, текст как обложка-заголовок",
+      "w": 390,
+      "x": 1970,
+      "y": 1500
+    },
+    "MaterialsRows.dc.html": {
+      "h": 900,
+      "page": "explore",
+      "title": "М3 · Строки с миниатюрой, фильтр применён",
+      "w": 390,
+      "x": 2440,
+      "y": 1500
+    },
+    "Navigation.dc.html": {
+      "h": 1180,
+      "is_interactive": true,
+      "page": "explore",
+      "title": "Архив · Рабочий прототип: К1 + М1 · 390 px",
+      "w": 920,
+      "x": 2000,
+      "y": 0
+    },
+    "SalesSubscription.dc.html": {
+      "h": 1146,
+      "page": "pages",
+      "title": "Кабинет · подписка",
+      "w": 2700,
+      "x": 2880,
+      "y": 280
+    },
+    "Structure.dc.html": {
+      "h": 1080,
+      "is_interactive": true,
+      "page": "explore",
+      "title": "Архив · Главная, курсы, материалы · 390 px",
+      "w": 920,
+      "x": 1000,
+      "y": 0
+    },
+    "NavSide.dc.html": {
+      "x": 6700,
+      "y": 6100,
+      "w": 1520,
+      "h": 980,
+      "title": "1 · Как сейчас",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavHead.dc.html": {
+      "x": 8340,
+      "y": 6100,
+      "w": 1520,
+      "h": 980,
+      "title": "2 · Шапка",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavHmenu.dc.html": {
+      "x": 9980,
+      "y": 6100,
+      "w": 1520,
+      "h": 980,
+      "title": "3 · Шапка и меню",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavFloat.dc.html": {
+      "x": 9980,
+      "y": 7220,
+      "w": 1520,
+      "h": 980,
+      "title": "4 · Парящая панель",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavList.dc.html": {
+      "x": 11620,
+      "y": 6100,
+      "w": 1520,
+      "h": 980,
+      "title": "5 · Парящий список",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavCaps.dc.html": {
+      "x": 6700,
+      "y": 7220,
+      "w": 1520,
+      "h": 980,
+      "title": "6 · Капсула",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "NavDock.dc.html": {
+      "x": 8340,
+      "y": 7220,
+      "w": 1520,
+      "h": 980,
+      "title": "7 · Док",
+      "page": "explore",
+      "is_interactive": true
+    },
+    "Payment.dc.html": {
+      "x": 0,
+      "y": 280,
+      "w": 2760,
+      "h": 6800,
+      "title": "Оплата · все статусы",
+      "page": "pages"
+    },
+    "AuthorAnnouncements.dc.html": {
+      "w": 2700,
+      "page": "pages",
+      "title": "Автор · доска объявлений",
+      "x": 14100,
+      "y": 7480,
+      "h": 1735
+    },
+    "NavMix.dc.html": {
+      "w": 1520,
+      "h": 980,
+      "page": "explore",
+      "is_interactive": true,
+      "title": "Компьютер · парящая панель, выбрана",
+      "x": 11620,
+      "y": 7220
+    },
+    "Status.dc.html": {
+      "x": 1740,
+      "y": 0,
+      "w": 1960,
+      "h": 1274,
+      "title": "Что готово и что осталось",
+      "page": "app"
+    },
+    "Auth.dc.html": {
+      "x": 0,
+      "y": 280,
+      "w": 2760,
+      "h": 7854,
+      "title": "Вход и регистрация · заготовки",
+      "page": "auth"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-29T12:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "page": "app",
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "archiveTitle",
+    "coursesTitle",
+    "materialsTitle",
+    "courseTitle",
+    "knowledgeTitle",
+    "salesTitle",
+    "authorTitle",
+    "adminTitle",
+    "authTitle"
+  ],
+  "notes": {
+    "adminTitle": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "pages",
+      "text": "Кабинет автора",
+      "w": 240,
+      "x": 0,
+      "y": 10355
+    },
+    "archiveTitle": {
+      "kind": "title1",
+      "maxW": 3920,
+      "page": "explore",
+      "text": "Архив: первые проходы прототипа",
+      "w": 240,
+      "x": 0,
+      "y": -280
+    },
+    "authorTitle": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "pages",
+      "text": "Режим автора: правка прямо в интерфейсе",
+      "w": 240,
+      "x": 0,
+      "y": 7200
+    },
+    "courseTitle": {
+      "kind": "title1",
+      "maxW": 4760,
+      "page": "explore",
+      "text": "Курс, урок и статус клуба",
+      "w": 240,
+      "x": 0,
+      "y": 3520
+    },
+    "coursesTitle": {
+      "kind": "title1",
+      "maxW": 1330,
+      "page": "explore",
+      "text": "Каталог курсов: крупные карточки",
+      "w": 240,
+      "x": 0,
+      "y": 1220
+    },
+    "knowledgeTitle": {
+      "kind": "title1",
+      "maxW": 2860,
+      "page": "explore",
+      "text": "Знания и навигатор клуба",
+      "w": 240,
+      "x": 0,
+      "y": 5820
+    },
+    "materialsTitle": {
+      "kind": "title1",
+      "maxW": 1800,
+      "page": "explore",
+      "text": "Материалы: лента, сетка, строки, фильтры",
+      "w": 240,
+      "x": 1500,
+      "y": 1220
+    },
+    "salesTitle": {
+      "kind": "title1",
+      "maxW": 8000,
+      "page": "pages",
+      "text": "Оплата и подписка",
+      "w": 240,
+      "x": 0,
+      "y": 0
+    },
+    "authTitle": {
+      "kind": "title1",
+      "maxW": 2760,
+      "page": "auth",
+      "text": "Вход и регистрация",
+      "w": 240,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "order": [
+    "App.dc.html",
+    "AppDesktop.dc.html",
+    "Status.dc.html",
+    "NavMix.dc.html",
+    "NavSide.dc.html",
+    "NavHead.dc.html",
+    "NavHmenu.dc.html",
+    "NavFloat.dc.html",
+    "NavList.dc.html",
+    "NavCaps.dc.html",
+    "NavDock.dc.html",
+    "Icons.dc.html",
+    "Announcements.dc.html",
+    "Main.dc.html",
+    "Structure.dc.html",
+    "Navigation.dc.html",
+    "Course.dc.html",
+    "CoursesWide.dc.html",
+    "CoursesShelves.dc.html",
+    "CoursesPosters.dc.html",
+    "MaterialsFeed.dc.html",
+    "MaterialsGrid.dc.html",
+    "MaterialsRows.dc.html",
+    "MaterialsFilters.dc.html",
+    "ContinueVariants.dc.html",
+    "LessonVariants.dc.html",
+    "ClubStatus.dc.html",
+    "Knowledge.dc.html",
+    "Knowledge2.dc.html",
+    "SalesSubscription.dc.html",
+    "AuthorCourse.dc.html",
+    "AuthorLesson.dc.html",
+    "AuthorNavigation.dc.html",
+    "AuthorCollection.dc.html",
+    "AuthorLives.dc.html",
+    "AuthorMaterial.dc.html",
+    "AdminOverview.dc.html",
+    "AdminContent.dc.html",
+    "AdminStudents.dc.html",
+    "AdminSales.dc.html",
+    "AdminSettings.dc.html",
+    "Payment.dc.html",
+    "AuthorAnnouncements.dc.html",
+    "Auth.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "app",
+      "name": "Актуальный прототип"
+    },
+    {
+      "id": "auth",
+      "name": "Вход и регистрация"
+    },
+    {
+      "id": "pages",
+      "name": "Оплата, автор, кабинет"
+    },
+    {
+      "id": "explore",
+      "name": "Варианты и история"
+    }
+  ],
+  "title": "Навигация с телефона"
+}

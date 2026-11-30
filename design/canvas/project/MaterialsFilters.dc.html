@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Фильтры материалов</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--bd:oklch(0.86 0.015 118)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;background:oklch(0.965 0.008 112);color:oklch(0.205 0.014 129)}
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+p,h1,h2,h3{margin:0}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.under{position:absolute;inset:0;padding:20px 16px;display:flex;flex-direction:column;gap:12px}
+.ublk{border-radius:14px;background:var(--mut)}
+.scrim{position:absolute;inset:0;background:rgba(20,20,16,.42)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:52px;background:var(--bg);border-radius:26px 26px 0 0;display:flex;flex-direction:column}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--bd);margin:8px auto 0}
+.shd{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 4px 20px}
+.h2{font-size:22px;font-weight:700;letter-spacing:-0.025em}
+.ghost{min-height:44px;padding:0 12px;font-size:14px;font-weight:600;color:var(--acct)}
+.body{flex:1;overflow:hidden;padding:0 20px}
+.fs{padding:14px 0;border-top:1px solid var(--bd)}
+.fs:first-child{border-top:0}
+.fl{font-size:13px;font-weight:600;color:var(--mfg);margin-bottom:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;background:var(--sec);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.chip.on{background:var(--pri);color:var(--card)}
+.chk{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;font-size:15px}
+.box{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--bd);background:var(--card);display:grid;place-items:center;flex:none}
+.box.on{background:var(--pri);border-color:var(--pri);color:var(--card)}
+.cnt{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--mfg)}
+.seg{display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px}
+.segb{flex:1;min-height:40px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mfg);text-align:center}
+.segb.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
+.foot{padding:12px 20px 22px;border-top:1px solid var(--bd);background:var(--bg)}
+.btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:14px;background:var(--pri);color:var(--card);font-weight:700;font-size:16px;width:100%;text-align:center}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: oklch(0.965 0.008 112)">
+  <div class="under" aria-hidden="true">
+    <div class="ublk" style="height: 34px; width: 160px"></div>
+    <div class="ublk" style="height: 50px"></div>
+    <div class="ublk" style="height: 200px"></div>
+    <div class="ublk" style="height: 200px"></div>
+  </div>
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="sheet" role="dialog" aria-label="Фильтры материалов">
+    <div class="grab"></div>
+    <div class="shd"><h2 class="h2">Фильтры</h2><button class="ghost">Сбросить</button></div>
+    <div class="body">
+      <div class="fs">
+        <div class="fl">Тип</div>
+        <div class="chips">
+          <button class="chip" aria-pressed="false">Видео</button>
+          <button class="chip" aria-pressed="false">Тексты</button>
+          <button class="chip" aria-pressed="false">Шаблоны и файлы</button>
+        </div>
+      </div>
+      <div class="fs">
+        <div class="fl">Тема</div>
+        <div class="chips">
+          <button class="chip on" aria-pressed="true"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.4"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Звук</button>
+          <button class="chip" aria-pressed="false">Запись</button>
+          <button class="chip" aria-pressed="false">Свет</button>
+          <button class="chip" aria-pressed="false">Монтаж</button>
+          <button class="chip" aria-pressed="false">Публикация</button>
+        </div>
+      </div>
+      <div class="fs">
+        <div class="fl">Курс</div>
+        <button class="chk" role="checkbox" aria-checked="false"><span class="box"></span>Работа со звуком<span class="cnt">2</span></button>
+        <button class="chk" role="checkbox" aria-checked="false"><span class="box"></span>Первый выпуск<span class="cnt">1</span></button>
+        <button class="chk" role="checkbox" aria-checked="false"><span class="box"></span>Свет и кадр<span class="cnt">1</span></button>
+        <button class="chk" role="checkbox" aria-checked="false"><span class="box"></span>Не из курса<span class="cnt">6</span></button>
+      </div>
+      <div class="fs">
+        <div class="fl">Доступ</div>
+        <div class="seg">
+          <button class="segb" aria-pressed="false">Все</button>
+          <button class="segb on" aria-pressed="true">Доступные мне</button>
+          <button class="segb" aria-pressed="false">Бесплатные</button>
+        </div>
+      </div>
+      <div class="fs">
+        <div class="fl">Порядок</div>
+        <div class="seg">
+          <button class="segb on" aria-pressed="true">Сначала новые</button>
+          <button class="segb" aria-pressed="false">Сначала короткие</button>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><button class="btn">Показать 4 материала</button></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

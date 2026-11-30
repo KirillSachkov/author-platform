@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>База знаний · варианты</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+:root{--bg:oklch(0.965 0.008 112);--card:oklch(0.99 0.004 112);--fg:oklch(0.205 0.014 129);--pri:oklch(0.29 0.018 132);--sec:oklch(0.93 0.012 117);--mut:oklch(0.915 0.01 115);--mfg:oklch(0.47 0.018 128);--acc:oklch(0.66 0.19 39);--acct:oklch(0.53 0.17 39);--accb:oklch(0.56 0.17 39);--accd:oklch(0.76 0.15 45);--bd:oklch(0.86 0.015 118);--ink:oklch(0.25 0.012 128);--inkfg:oklch(0.94 0.008 112);--inkmut:oklch(0.78 0.01 115);--gold:oklch(0.8 0.12 82);--goldbg:oklch(0.94 0.05 88);--goldink:oklch(0.46 0.09 75)}
+body{margin:0;font-family:'Manrope',ui-sans-serif,system-ui,sans-serif;background:oklch(0.915 0.01 115);color:oklch(0.205 0.014 129)}
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+p,h1,h2{margin:0}
+.i{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.if{fill:currentColor;stroke:none;flex:none}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px}
+.mut{color:var(--mfg)}
+.grid{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:48px 40px}
+.tile{display:flex;flex-direction:column;gap:12px}
+.lab{display:flex;flex-direction:column;gap:4px;min-height:138px}
+.lt{font-size:18px;font-weight:700;letter-spacing:-0.02em}
+.ld{font-size:13.5px;line-height:1.5;color:var(--mfg)}
+.phone{padding:10px;background:oklch(0.22 0.01 128);border-radius:48px;width:410px}
+.scr{position:relative;width:390px;height:844px;background:var(--bg);overflow:hidden;border-radius:38px}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:34px;border-radius:20px;background:#0c0c0b;z-index:5}
+.body{position:absolute;left:0;right:0;top:54px;bottom:78px;overflow:hidden;padding:6px 16px 0}
+.nav{position:absolute;left:0;right:0;bottom:0;height:78px;padding:6px 8px 16px;display:flex;background:var(--card);border-top:1px solid var(--bd)}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--mfg)}
+.tp{width:56px;height:28px;border-radius:14px;display:grid;place-items:center}
+.tab.on{color:var(--fg)}.tab.on .tp{background:var(--sec);color:var(--acct)}
+.hero{display:flex;align-items:center;justify-content:space-between;min-height:56px}
+.h1{font-size:28px;font-weight:700;letter-spacing:-0.03em}
+.h1s{font-size:24px;font-weight:700;letter-spacing:-0.03em;line-height:1.2}
+.ava{width:44px;height:44px;border-radius:50%;background:var(--pri);color:var(--card);font-weight:700;display:grid;place-items:center;position:relative;box-shadow:0 0 0 2px var(--gold),0 0 14px 3px oklch(0.8 0.12 82 / .45)}
+.crown{position:absolute;right:-5px;bottom:-5px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:oklch(0.3 0.06 75);display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)}
+.search{display:flex;align-items:center;gap:10px;min-height:48px;border-radius:14px;border:1px solid var(--bd);background:var(--card);padding:0 14px;color:var(--mfg);font-size:15px;margin-top:4px}
+.h2{font-size:17px;font-weight:700;letter-spacing:-0.02em}
+.sh{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
+.link{color:var(--acct);font-size:14px;font-weight:600}
+.news{margin-top:12px;background:var(--ink);color:var(--inkfg);border-radius:20px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.nk{color:var(--accd)}
+.nt{font-size:17px;font-weight:700;letter-spacing:-0.02em}
+.nl{display:flex;flex-wrap:wrap;gap:6px}
+.np{font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:999px;background:oklch(0.34 0.014 128);color:var(--inkfg)}
+.dotn{width:8px;height:8px;border-radius:50%;background:var(--acc);display:inline-block}
+/* toc */
+.toc{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:4px 14px}
+.tsec{padding:10px 0;border-top:1px solid var(--bd)}
+.tsec:first-child{border-top:0}
+.tsh{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700}
+.tsh .mono{margin-left:auto;color:var(--mfg)}
+.tli{display:flex;align-items:center;gap:10px;padding:7px 0 7px 30px;font-size:14.5px}
+.tli .k{font-size:12px;color:var(--mfg);margin-left:auto;white-space:nowrap}
+.num{width:22px;height:22px;border-radius:7px;background:var(--sec);display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:11px;flex:none}
+/* hubs */
+.hubs{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px}
+.hub{border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:6px;min-height:118px;background:var(--card);border:1px solid var(--bd)}
+.hub .hi{width:36px;height:36px;border-radius:11px;display:grid;place-items:center}
+.hub b{font-size:15.5px;letter-spacing:-0.01em}
+.hub .hs{font-size:12.5px;color:var(--mfg);line-height:1.35}
+.c1{background:oklch(0.9 0.045 30);color:oklch(0.38 0.09 35)}.c2{background:oklch(0.25 0.012 128);color:var(--accd)}.c3{background:oklch(0.91 0.035 255);color:oklch(0.36 0.08 255)}.c4{background:oklch(0.92 0.04 160);color:oklch(0.35 0.06 160)}.c5{background:var(--goldbg);color:var(--goldink)}.c6{background:var(--sec);color:var(--fg)}
+/* spaces */
+.spaces{display:flex;gap:8px;overflow:hidden;margin-top:10px}
+.sp{flex:none;min-height:40px;padding:0 14px;border-radius:999px;background:var(--sec);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.sp.on{background:var(--pri);color:var(--card)}
+.sp.on svg{color:var(--gold)}
+.sphead{margin-top:14px;display:flex;flex-direction:column;gap:4px}
+.rowl{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--bd)}
+.rowl:first-child{border-top:0}
+.ri{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;flex:none}
+.rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rtt{font-size:15px;font-weight:600;line-height:1.3}
+.rts{font-size:12.5px;color:var(--mfg)}
+.box{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:0 14px}
+/* collection page */
+.topb{display:flex;align-items:center;gap:6px;min-height:52px;border-bottom:1px solid var(--bd);margin:0 -16px;padding:0 8px}
+.colcov{margin-top:12px;border-radius:18px;background:oklch(0.25 0.012 128);color:var(--inkfg);padding:16px;display:flex;flex-direction:column;gap:6px}
+.colcov .mono{color:var(--accd)}
+.cstep{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--bd)}
+.cstep:first-child{border-top:0}
+.cn{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--bd);display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-size:11px;flex:none}
+.cn.d{background:var(--pri);border-color:var(--pri);color:var(--card)}
+.cm{font-size:13px;color:var(--mfg);line-height:1.45}
+.note{font-size:13.5px;line-height:1.5;color:var(--fg);background:var(--sec);border-radius:10px;padding:6px 10px;margin-top:4px}
+.chip{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--sec)}
+.chip.new{background:oklch(0.95 0.04 45);color:var(--acct)}
+.chip.upd{background:var(--goldbg);color:var(--goldink)}
+.seg{display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px;margin-top:10px}
+.segb{flex:1;min-height:38px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mfg);text-align:center;display:grid;place-items:center}
+.segb.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
+</style>
+</helmet>
+<div style="width: 1390px; height: 2140px; box-sizing: border-box; padding: 40px; background: oklch(0.915 0.01 115)">
+<div class="grid">
+
+  <!-- V1 -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">1 · как оглавление вики</span><span class="lt">Навигатор-оглавление</span><span class="ld">Вкладка «Знания». Сверху «Что нового», ниже оглавление клуба: разделы, в них подборки и ключевые материалы, у каждого — сколько внутри. Видно всё «где что лежит» на одном экране. Близко к Notion и документации.</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="hero"><span class="h1">Знания</span><span class="ava">А<span class="crown"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></span></div>
+      <div class="search"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Найти в клубе и курсах</div>
+      <div class="news"><span class="mono nk">Что нового · 23–29 ноября</span><span class="nt">5 новых, 2 обновлены</span><span class="nl"><span class="np">3 заметки</span><span class="np">Эфир о монтаже</span><span class="np">Обновлено: Микрофоны</span></span></div>
+      <div class="sh"><span class="h2">Навигатор клуба</span><span class="link">Все материалы</span></div>
+      <div class="toc">
+        <div class="tsec"><div class="tsh"><span class="num">1</span>Старт здесь<span class="mono">3</span></div><div class="tli">Как устроен клуб<span class="k">материал</span></div><div class="tli">С чего начать новичку<span class="k">подборка · 6</span></div></div>
+        <div class="tsec"><div class="tsh"><span class="num">2</span>Звук<span class="mono">18</span></div><div class="tli"><span class="dotn"></span>Микрофоны: что выбрать<span class="k">подборка · 5</span></div><div class="tli">Комната и шумы<span class="k">подборка · 4</span></div><div class="tli">Работа со звуком<span class="k">курс</span></div></div>
+        <div class="tsec"><div class="tsh"><span class="num">3</span>Монтаж<span class="mono">11</span></div></div>
+        <div class="tsec"><div class="tsh"><span class="num">4</span>Публикация<span class="mono">9</span></div></div>
+      </div>
+    </div>
+    <div class="nav"><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></span>Главная</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Курсы</span><span class="tab on"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg></span>Знания</span></div>
+    </div></div>
+  </div>
+
+  <!-- V2 -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">2 · как хабы в приложениях-справочниках</span><span class="lt">Хабы по направлениям</span><span class="ld">Крупные плитки направлений с короткой подписью и счётчиком нового. Внутри хаба — его подборки, курсы и последние материалы. Быстрее «нащупать» тему, но целиком структуру видно только после перехода.</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="hero"><span class="h1">Знания</span><span class="ava">А<span class="crown"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></span></div>
+      <div class="search"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Найти в клубе и курсах</div>
+      <div class="sh"><span class="h2">Что нового</span><span class="link">Дайджест</span></div>
+      <div class="box"><div class="rowl"><span class="ri c2"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></span><span class="rt"><span class="rtt">Эфир: вопросы о монтаже</span><span class="rts">вчера · Монтаж</span></span><span class="dotn"></span></div><div class="rowl"><span class="ri c5"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg></span><span class="rt"><span class="rtt">Микрофоны: что выбрать</span><span class="rts">подборка обновлена · +2</span></span><span class="dotn"></span></div></div>
+      <div class="sh"><span class="h2">Направления</span></div>
+      <div class="hubs">
+        <div class="hub"><span class="hi c4"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></span><b>Старт</b><span class="hs">С чего начать · 3</span></div>
+        <div class="hub"><span class="hi c2"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10v4M10 7v10M14 9v6M18 6v12"></path></svg></span><b>Звук</b><span class="hs">18 · <span style="color: var(--acct)">2 новых</span></span></div>
+        <div class="hub"><span class="hi c1"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"></path></svg></span><b>Монтаж</b><span class="hs">11 · <span style="color: var(--acct)">1 новый</span></span></div>
+        <div class="hub"><span class="hi c3"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg></span><b>Публикация</b><span class="hs">9 материалов</span></div>
+      </div>
+    </div>
+    <div class="nav"><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></span>Главная</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Курсы</span><span class="tab on"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg></span>Знания</span></div>
+    </div></div>
+  </div>
+
+  <!-- V3 -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">3 · пространства, как в Slack и Notion</span><span class="lt">Навигатор для каждого пространства</span><span class="ld">Сверху переключатель пространств: «♛ Клуб», и по одному на каждый твой курс. У каждого свой навигатор — разделы, подборки, материалы. Покупатель курса видит только свои курсы. Хорошо отвечает на «у клуба и у курса — своя навигация».</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="hero"><span class="h1">Знания</span><span class="ava">А<span class="crown"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></span></div>
+      <div class="spaces"><span class="sp on"><svg class="if" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="sp">Первый выпуск</span><span class="sp">Работа со звуком</span></div>
+      <div class="search" style="margin-top: 10px"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Найти в клубе</div>
+      <div class="sphead"><span class="mono mut">Навигатор клуба · обновлён 2 дня назад</span></div>
+      <div class="box" style="margin-top: 8px">
+        <div class="rowl"><span class="ri c4"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg></span><span class="rt"><span class="rtt">Старт здесь</span><span class="rts">Как устроен клуб · С чего начать</span></span></div>
+        <div class="rowl"><span class="ri c2"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10v4M10 7v10M14 9v6M18 6v12"></path></svg></span><span class="rt"><span class="rtt">Звук</span><span class="rts">3 подборки · 1 курс · 18 материалов</span></span><span class="chip new">2 новых</span></div>
+        <div class="rowl"><span class="ri c1"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"></path></svg></span><span class="rt"><span class="rtt">Монтаж</span><span class="rts">2 подборки · 11 материалов</span></span><span class="chip new">1 новый</span></div>
+        <div class="rowl"><span class="ri c3"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg></span><span class="rt"><span class="rtt">Публикация</span><span class="rts">2 подборки · 9 материалов</span></span></div>
+        <div class="rowl"><span class="ri c5"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></span><span class="rt"><span class="rtt">Эфиры и разборы</span><span class="rts">12 записей</span></span></div>
+      </div>
+    </div>
+    <div class="nav"><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></span>Главная</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Курсы</span><span class="tab on"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg></span>Знания</span></div>
+    </div></div>
+  </div>
+
+  <!-- V4 -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">4 · навигатор как закреплённая страница</span><span class="lt">«Материалы» + закреплённый навигатор</span><span class="ld">Раздел остаётся лентой и поиском, как сейчас. Навигатор — отдельная страница, закреплённая первой карточкой (у клуба и у каждого курса свой, открывается и из курса). Меньше всего меняет текущий прототип.</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="hero"><span class="h1">Материалы</span><span class="ava">А<span class="crown"><svg class="if" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></span></div>
+      <div class="search"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Найти видео, текст или шаблон</div>
+      <div class="box" style="margin-top: 12px"><div class="rowl"><span class="ri c5"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg></span><span class="rt"><span class="rtt">Навигатор клуба</span><span class="rts">Где что лежит · обновлён 2 дня назад</span></span><svg class="i mut" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></div></div>
+      <div class="sh"><span class="h2">Подборки</span><span class="link">Все 9</span></div>
+      <div style="display: flex; gap: 10px; overflow: hidden">
+        <div class="hub" style="flex: none; width: 200px; min-height: 104px"><span class="chip upd" style="align-self: flex-start">обновлена</span><b>Микрофоны: что выбрать</b><span class="hs">5 материалов</span></div>
+        <div class="hub" style="flex: none; width: 200px; min-height: 104px"><span class="chip" style="align-self: flex-start">подборка</span><b>С чего начать новичку</b><span class="hs">6 материалов</span></div>
+      </div>
+      <div class="sh"><span class="h2">Новое</span><span class="link">Сначала новые</span></div>
+      <div class="box"><div class="rowl"><span class="ri c2"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></span><span class="rt"><span class="rtt">Эфир: вопросы о монтаже</span><span class="rts">вчера · ♛ Клуб</span></span><span class="dotn"></span></div><div class="rowl"><span class="ri c6"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span><span class="rt"><span class="rtt">Заметка: новый шумодав в браузере</span><span class="rts">2 дня назад · ♛ Клуб</span></span><span class="dotn"></span></div></div>
+    </div>
+    <div class="nav"><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></span>Главная</span><span class="tab"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></span>Курсы</span><span class="tab on"><span class="tp"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span>Материалы</span></div>
+    </div></div>
+  </div>
+
+  <!-- Collection page -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">экран · подборка</span><span class="lt">Подборка: между темой и курсом</span><span class="ld">Ручной список под конкретный вопрос: порядок и короткий комментарий автора к каждому пункту. Материалы из разных курсов и тем. Без покупки и обязательного прохождения, но видно, что уже открыто. Метка «обновлена · +2» подсвечивает добавленное.</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="topb"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="margin: 0 10px"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg><span style="font-weight: 600">Знания</span></div>
+      <div class="colcov"><span class="mono">Подборка · Звук · обновлена 28 ноября</span><span class="h1s" style="color: var(--inkfg)">Микрофоны: что выбрать</span><span style="font-size: 13.5px; color: var(--inkmut)">5 материалов · 2 открыты · ~40 минут</span></div>
+      <div class="box" style="margin-top: 12px">
+        <div class="cstep"><span class="cn d"><svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 3"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span class="rt"><span class="rtt">Как выбрать микрофон</span><span class="cm">Текст · с этого начни</span></span></div>
+        <div class="cstep"><span class="cn d"><svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 3"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span class="rt"><span class="rtt">Микрофон: выбор и постановка</span><span class="cm">Урок курса «Работа со звуком»</span></span></div>
+        <div class="cstep"><span class="cn">3</span><span class="rt"><span class="rtt">Запись в машине: работает ли</span><span class="cm">Видео · 12:05</span><span class="note">Смотри, если записываешься вне дома.</span></span></div>
+        <div class="cstep"><span class="cn">4</span><span class="rt"><span class="rtt">Новый шумодав в браузере</span><span class="cm">Заметка · ♛ Клуб</span></span><span class="chip new">новое</span></div>
+      </div>
+    </div></div></div>
+  </div>
+
+  <!-- Digest page -->
+  <div class="tile">
+    <div class="lab"><span class="mono mut">экран · что нового</span><span class="lt">Дайджест «Что нового»</span><span class="ld">Одна страница на неделю: новые материалы и что изменилось в подборках и навигаторе, с короткой строкой «зачем смотреть». Ссылка на неё — в Главной, в Знаниях и в недельном сообщении бота. У покупателя курса — только новое в его курсах и бесплатном.</span></div>
+    <div class="phone"><div class="scr"><div class="island"></div><div class="body">
+      <div class="topb"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="margin: 0 10px"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg><span style="font-weight: 600">Главная</span></div>
+      <span class="mono mut" style="display: block; margin-top: 14px">Неделя 48 · 23–29 ноября</span>
+      <span class="h1s" style="display: block; margin-top: 4px">Что нового</span>
+      <div class="seg"><span class="segb on">Всё · 7</span><span class="segb">Новое · 5</span><span class="segb">Обновлено · 2</span></div>
+      <div class="box" style="margin-top: 12px">
+        <div class="rowl"><span class="ri c2"><svg class="if" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg></span><span class="rt"><span class="rtt">Эфир: вопросы о монтаже</span><span class="rts">Склейки, паузы, музыка под голосом</span></span><span class="chip new">новое</span></div>
+        <div class="rowl"><span class="ri c6"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"></path><path d="M14 3v5h5M8.5 13h7M8.5 17h5"></path></svg></span><span class="rt"><span class="rtt">Шумодав в браузере</span><span class="rts">Заметка · бесплатный, работает с любым микрофоном</span></span><span class="chip new">новое</span></div>
+        <div class="rowl"><span class="ri c5"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg></span><span class="rt"><span class="rtt">Подборка «Микрофоны»</span><span class="rts">+2 материала: шумодав, запись в машине</span></span><span class="chip upd">обновлено</span></div>
+        <div class="rowl"><span class="ri c1"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"></path></svg></span><span class="rt"><span class="rtt">Курс «Первый выпуск»</span><span class="rts">Новый урок в модуле «Монтаж»</span></span><span class="chip new">новое</span></div>
+      </div>
+    </div></div></div>
+  </div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1390,"height":2140}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
