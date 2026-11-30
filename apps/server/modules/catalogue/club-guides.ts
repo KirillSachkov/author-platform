@@ -25,10 +25,10 @@ import {
 import { communityRights, clubRights } from "../access/index.js";
 import { clubCommunityParts } from "../community/index.js";
 
-async function catalogue(account: {
-  role: "author" | "buyer";
-  accountId: string;
-}) {
+async function catalogue(
+  account: { role: "author" | "buyer"; accountId: string },
+  preferredCourse: string | null = null,
+) {
   const [guides, programmes, lessons, access] = await Promise.all([
     clubGuides(),
     publishedProgrammes(),
@@ -36,7 +36,7 @@ async function catalogue(account: {
     lessonAccess(account),
   ]);
   const targets: TargetCard[] = [];
-  const courses = new Map<string, string>();
+  const courseByMaterial = new Map<string, string>();
   for (const c of programmes) {
     if (!access.allowsCourse(c.id)) continue;
     targets.push({
@@ -45,11 +45,17 @@ async function catalogue(account: {
       title: c.title,
       route: "/courses/" + c.id + "?published=1",
     });
-    for (const p of placements(c.published ?? []))
-      courses.set(p.materialId, c.id);
+    for (const p of placements(c.published ?? [])) {
+      if (
+        preferredCourse &&
+        courseByMaterial.get(p.materialId) === preferredCourse
+      )
+        continue;
+      courseByMaterial.set(p.materialId, c.id);
+    }
   }
   for (const m of lessons) {
-    const course = courses.get(m.id);
+    const course = courseByMaterial.get(m.id);
     if (access.allows("published", m.open, course ? [course] : [], m.id))
       targets.push({
         kind: "material",
@@ -101,7 +107,7 @@ export async function handleClubGuides(req: Request) {
       account.role === "author" ||
       Boolean((await clubRights(account.accountId)).expires);
     if (!scope && !club) return Response.json({ guides: [] });
-    const { guides, targets } = await catalogue(account);
+    const { guides, targets } = await catalogue(account, scope);
     if (scope && !targets.some((t) => t.kind === "course" && t.id === scope))
       return Response.json({ guides: [] });
     if (club) targets.push(...collectionTargets(guides, targets));
