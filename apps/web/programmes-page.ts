@@ -42,11 +42,28 @@ function edit(
     const route = `/courses/${courseRow.id}/lessons/${m.id}`;
     if (preview)
       return `<article><a href="${route}?preview=1">${h(m.title)}</a></article>`;
-    return `<article draggable="true" data-id="${p.id}" data-material="${m.id}"><a href="${route}?edit=1">${h(m.title)}</a> · ${m.released === null ? "Черновик" : m.released !== m.version ? "Есть черновые изменения" : "Опубликован"}<label><input type="checkbox" data-optional ${p.optional ? "checked" : ""}>Дополнительный материал</label><label><input type="checkbox" data-release data-version="${m.version}">Выпустить</label>${buttons}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Плоский уровень</option>${courseRow.entries.flatMap((e) => ("title" in e ? [`<option value="${e.id}">${h(e.title)}</option>`] : [])).join("")}</select></label></article>`;
+    const changed = m.released !== m.version;
+    const state =
+      m.released === null
+        ? "Черновик"
+        : changed
+          ? "Есть черновые изменения"
+          : "Опубликован";
+    const modules = courseRow.entries.flatMap((e) =>
+      "title" in e ? [`<option value="${e.id}">${h(e.title)}</option>`] : [],
+    );
+    return `<article draggable="true" data-id="${p.id}" data-material="${m.id}">
+      <header class="author-row"><a href="${route}?edit=1">${h(m.title)}</a><small class="author-state">${state}</small></header>
+      <label><input type="checkbox" data-release data-version="${m.version}" ${changed ? "data-changed" : ""}>Выпустить</label>
+      <details><summary>Положение и настройки</summary>
+      <label><input type="checkbox" data-optional ${p.optional ? "checked" : ""}>Дополнительный материал</label>
+      <div class="author-actions">${buttons}</div>
+      <label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Плоский уровень</option>${modules.join("")}</select></label></details>
+    </article>`;
   };
   if (preview)
     return `<p class="author-summary">Предпросмотр черновика</p><h2>Программа</h2>${courseRow.entries.map((e) => ("lessons" in e ? `<section class="author-panel"><h3>${h(e.title)}</h3>${e.lessons.map(lesson).join("")}</section>` : lesson(e))).join("") || "<p>Программа пока пуста.</p>"}`;
-  return `<section id="editor" class="author-layout" data-course="${courseRow.id}" data-version="${courseRow.version}"><section><h2>Программа</h2><p class="author-summary">Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div></section><aside class="author-panel"><h2>Настройки программы</h2><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Разместить существующий урок</button></form><form id="new-lesson"><label>Название нового урока <input required maxlength="200" name="title"></label><label>Текст <textarea maxlength="16000" name="text"></textarea></label><button>Добавить урок</button><button data-publish>Добавить и опубликовать</button></form><a href="/author/materials">Создать или изменить материал</a><p><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p><a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></aside></section>`;
+  return `<section id="editor" class="author-layout" data-course="${courseRow.id}" data-version="${courseRow.version}"><section><h2>Программа</h2><p class="author-summary">Черновик программы · версия ${courseRow.version}</p><div data-list="root">${courseRow.entries.map((e) => ("lessons" in e ? `<fieldset draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><legend>${h(e.title)}</legend>${buttons}<div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div></fieldset>` : lesson(e))).join("")}</div></section><aside class="author-panel"><h2>Настройки программы</h2><form id="add-module"><label>Название модуля <input required maxlength="200" name="title"></label><button>Добавить модуль</button></form><form id="add-lesson"><label>Общий урок <select required name="materialId">${materials.map((m) => `<option value="${m.id}">${h(m.title)}</option>`).join("")}</select></label><button>Разместить существующий урок</button></form><form id="new-lesson"><label>Название нового урока <input required maxlength="200" name="title"></label><label>Текст <textarea maxlength="16000" name="text"></textarea></label><button>Добавить урок</button><button data-publish>Добавить и опубликовать</button></form><a href="/author/materials">Создать или изменить материал</a><p><button type="button" id="select-drafts">Выбрать все черновики</button><button id="publish-programme">Опубликовать структуру</button><button id="publish-lessons">Выпустить выбранные уроки</button></p><a href="/courses/${courseRow.id}?published=1">Открыть опубликованную программу</a></aside></section>`;
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");

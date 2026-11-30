@@ -752,3 +752,12 @@ progress::-webkit-progress-value {
 .author-workspace .author-summary {color:var(--muted);}
 .author-workspace .author-actions {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
 @media(min-width:64rem){.author-layout{grid-template-columns:minmax(0,2fr) minmax(16rem,1fr);}}
+.author-row {display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.author-row a {font-weight:750;color:var(--ink)}
+.author-state {padding:.2rem .55rem;border-radius:20px;background:var(--bg);color:var(--muted)}
+.author-actions form {margin:0}
+.author-actions button {font-size:.875rem}
+.author-workspace figure {margin:.75rem 0}
+.author-workspace figure img {display:block;border-radius:8px;}
+.author-workspace figcaption {color:var(--muted);font-size:.85rem}
+.author-workspace blockquote {margin:1rem 0;padding-left:1rem;border-left:3px solid var(--accent)}

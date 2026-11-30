@@ -159,6 +159,12 @@ document
   ?.addEventListener("click", () =>
     submit({ action: "publishProgramme", courseId, version }),
   );
+document.querySelector("#select-drafts")?.addEventListener("click", () => {
+  for (const lesson of document.querySelectorAll<HTMLInputElement>(
+    "[data-release][data-changed]",
+  ))
+    lesson.checked = true;
+});
 document.querySelector("#publish-lessons")?.addEventListener("click", () => {
   const selected = new Map<string, number>();
   for (const el of document.querySelectorAll<HTMLElement>(
