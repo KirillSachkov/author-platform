@@ -752,13 +752,23 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
     await enqueueStep(db, participant, step.next, job.entry_update_id);
 }
 
-export async function readDeliveredFiles(ids: string[]) {
-  const { rows } = await pool.query<{ title: string; content: string }>(
-    `SELECT DISTINCT body->>'text' AS title,body->>'document' AS content FROM funnels.delivery
-     WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered' ORDER BY title,content`,
-    [ids],
+export async function readDeliveredFiles(
+  ids: string[],
+  includeContent: boolean,
+) {
+  const result = await pool.query<{
+    delivery: string;
+    id: string;
+    title: string;
+    content: string | null;
+  }>(
+    `SELECT id AS delivery,body->>'text' AS title,
+    encode(sha256(convert_to(body->>'text','UTF8') || decode('00','hex') || convert_to(body->>'document','UTF8')),'hex') AS id,
+    CASE WHEN $2 THEN body->>'document' END AS content
+    FROM funnels.delivery WHERE id=ANY($1::uuid[]) AND kind='material' AND body ? 'document' AND state='delivered'`,
+    [ids, includeContent],
   );
-  return rows;
+  return result.rows;
 }
 
 export async function renewableSources(tags: string[]) {

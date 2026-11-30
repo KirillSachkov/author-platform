@@ -19,7 +19,7 @@ import {
   setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
 
-import { deliveredMaterialIds } from "../activity/index.js";
+import { materialDeliveries } from "../activity/index.js";
 import * as publications from "./adapters/publications.js";
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
@@ -27,10 +27,10 @@ export async function lessonAccess(
   const grants = new Set(subject ? await activeCourses(subject.accountId) : []);
   const club = subject ? await clubRights(subject.accountId) : null;
   const clubCourses = new Set<string>();
-  const receipts = subject ? await deliveredMaterialIds(subject.accountId) : [];
+  const receipts = subject ? await materialDeliveries(subject.accountId) : [];
   const received = subject
     ? await publications.receivedPublications(
-        receipts.filter((id) => id !== null),
+        receipts.map((r) => r.delivery).filter((id) => id !== null),
         subject.accountId,
       )
     : [];

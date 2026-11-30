@@ -1,6 +1,7 @@
 import { escapeHtml as h } from "./html.js";
 import {
   knowledgeView,
+  recentKnowledgeView,
   type KnowledgeCard,
 } from "../../packages/contracts/learning.js";
 export const knowledgeUnavailable =
@@ -18,19 +19,27 @@ function card(item: KnowledgeCard) {
   if (item.open) sources.push("Открытый материал");
   return `<article class="knowledge-card"><h3>${item.route ? `<a href="${h(item.route)}">${h(item.title)}</a>` : h(item.title)}</h3><p>${sources.join("<br>")}</p>${item.repeat ? `<a href="${h(item.repeat)}">Получить снова в боте</a>` : ""}${item.route || item.saved ? bookmarkButton(item.id, item.saved) : ""}</article>`;
 }
+function fileSource(source?: string | null) {
+  return source ? "Получено в боте · " + h(source) : "Получено в боте";
+}
 export function recentKnowledge(data: unknown) {
-  const parsed = knowledgeView.safeParse(data);
+  const parsed = recentKnowledgeView.safeParse(data);
   if (!parsed.success)
     return '<p role="status">Недавние материалы временно недоступны. <a href="/courses/library#materials">Открыть знания</a></p>';
   const { cards } = parsed.data;
   return cards.length
-    ? `<section class="panel"><h2>Недавние материалы</h2>${cards.map(card).join("")}</section><script type="module" src="/knowledge.js"></script>`
+    ? `<section class="panel"><h2>Недавние материалы</h2>${cards.map((item) => ("file" in item ? `<article class="knowledge-card"><h3><a href="/courses/library#file-${item.id}">${h(item.title)}</a></h3><p>${fileSource(item.source)}</p></article>` : card(item))).join("")}</section><script type="module" src="/knowledge.js"></script>`
     : "";
 }
 export function knowledgeList(
   data: unknown,
   params: URLSearchParams,
-  files: { title: string; content: string }[],
+  files: {
+    title: string;
+    content: string;
+    id?: string | undefined;
+    source?: string | null | undefined;
+  }[],
   history: { id: string; route: NonNullable<KnowledgeCard["route"]> }[],
 ) {
   const view = knowledgeView.safeParse(data);
@@ -49,7 +58,7 @@ export function knowledgeList(
   });
   const legacy = files.map(
     (f) =>
-      `<article class="knowledge-card"><details><summary>${h(f.title)}</summary><pre>${h(f.content)}</pre></details><p>Получено в боте</p><a download="material.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(f.content).toString("base64")}">Скачать файл «${h(f.title)}»</a></article>`,
+      `<article class="knowledge-card"${f.id ? ` id="file-${h(f.id)}"` : ""}><details><summary>${h(f.title)}</summary><pre>${h(f.content)}</pre></details><p>${fileSource(f.source)}</p><a download="material.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(f.content).toString("base64")}">Скачать файл «${h(f.title)}»</a></article>`,
   );
   const count = cards.length + files.length;
   const filter = params.get("filter") ?? "";
