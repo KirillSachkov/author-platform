@@ -123,6 +123,15 @@ export async function rehearse({
   await checkDenied(stranger, 403);
   const replay = await sync();
   assert.equal(replay.unchanged, 3);
+  const bases = async () =>
+    (
+      await db.query(
+        "SELECT DISTINCT purchase_id FROM access_purchase_rights WHERE account_id=$1",
+        [accountId],
+      )
+    ).rows.map((r) => r.purchase_id);
+  const originalBases = await bases();
+  assert.equal(originalBases.length, 1);
   const before = structuredClone(source);
   const end = new Date(Date.now() + 86400000).toISOString();
   source.grants[0].validUntil = end;
@@ -131,6 +140,7 @@ export async function rehearse({
   const limited = await sync();
   assert.equal(limited.removed, 2);
   assert.equal(limited.inserted, 2);
+  assert.deepEqual(await bases(), originalBases);
   const actualEnds = await db.query(
     "SELECT expires_at FROM access_purchase_rights WHERE account_id=$1",
     [accountId],

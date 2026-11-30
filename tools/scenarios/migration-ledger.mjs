@@ -19,6 +19,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
   try {
     await db.query("SELECT pg_advisory_xact_lock(71)");
     await db.query(`CREATE TABLE IF NOT EXISTS rehearsal_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), revision integer, digest text);
+      CREATE TABLE IF NOT EXISTS rehearsal_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_rows (key text PRIMARY KEY, payload jsonb NOT NULL, basis uuid NOT NULL, stamp text)`);
     const prior = (await db.query("SELECT * FROM rehearsal_state")).rows[0];
     if (
@@ -77,15 +78,18 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     }
     for (const [key, r] of desired) {
       // Components of one grant share a basis. Other grants and payments have their own IDs.
-      const basis =
-        "kind" in r
-          ? ((
-              await db.query(
-                "SELECT basis FROM rehearsal_rows WHERE payload->>'source'=$1 LIMIT 1",
-                [r.source],
-              )
-            ).rows[0]?.basis ?? randomUUID())
-          : randomUUID();
+      let basis = randomUUID();
+      if ("kind" in r) {
+        await db.query(
+          "INSERT INTO rehearsal_basis(source) VALUES($1) ON CONFLICT DO NOTHING",
+          [r.source],
+        );
+        basis = (
+          await db.query("SELECT basis FROM rehearsal_basis WHERE source=$1", [
+            r.source,
+          ])
+        ).rows[0].basis;
+      }
       const inserted =
         "kind" in r
           ? await db.query(
