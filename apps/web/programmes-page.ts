@@ -1,3 +1,4 @@
+import { bookmarkButton, knowledgeList } from "./knowledge-page.js";
 import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
 import { courseNavigation } from "./course-navigation.js";
 import { onboarding } from "./community-page.js";
@@ -34,6 +35,26 @@ function edit(
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
+  const delivery = url.searchParams.get("delivery");
+  if (
+    req.method === "GET" &&
+    /^\/lessons\/[0-9a-f-]{36}$/.test(url.pathname) &&
+    z.uuid().safeParse(delivery).success
+  ) {
+    res
+      .writeHead(303, {
+        Location: url.pathname,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Set-Cookie":
+          "publication_delivery=" +
+          delivery +
+          "; Path=/; HttpOnly; SameSite=Lax" +
+          (process.env.STAND_TLS === "1" ? "; Secure" : ""),
+      })
+      .end();
+    return;
+  }
   const api = "/api/v1/courses";
   const headers = new Headers({
     Cookie: req.headers.cookie ?? "",
@@ -53,7 +74,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       req.method === "POST" &&
       (url.pathname === api ||
         url.pathname === api + "/club" ||
-        url.pathname.endsWith("/progress"))
+        url.pathname.endsWith("/progress") ||
+        url.pathname.endsWith("/bookmark"))
     ) {
       body = await readPostBody(req, res, 160000);
       if (body === undefined) return;
@@ -61,7 +83,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       res.writeHead(405).end();
       return;
     }
-    const r = await request(url.pathname, body);
+    const r = await request(url.pathname + url.search, body);
     res.setHeader(
       "Content-Type",
       r.headers.get("content-type") ?? "application/json",
@@ -96,6 +118,18 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const r = editing
     ? await request(api, JSON.stringify({ action: "read", courseId: id }))
     : await request("/api/v1" + url.pathname);
+  if (!r.ok && url.pathname === "/courses/library" && r.status >= 500) {
+    res
+      .writeHead(r.status)
+      .end(
+        page(
+          "Знания",
+          '<p role="alert">Не удалось загрузить знания. <a href="">Попробовать снова</a></p>',
+          "Знания",
+        ),
+      );
+    return;
+  }
   if (!r.ok) {
     res
       .writeHead(r.status)
@@ -145,12 +179,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           `<article><a href="/courses/${c.id}?published=1">${h(c.title)}</a>${c.continueRoute ? `<p><a href="${h(c.continueRoute)}">Продолжить курс</a></p>` : ""}</article>`,
       )
       .join("");
-    const materials = result.materials
-      .map(
-        (m) =>
-          `<p><a href="${h(m.route)}">${h(m.title)}</a> · ${m.completed ? "Выполнен" : "В процессе"}</p>`,
-      )
-      .join("");
+    const response = await request(api + "/knowledge" + url.search).catch(
+      () => null,
+    );
+    const items = response?.ok
+      ? knowledgeList(await response.json(), url.searchParams)
+      : '<p role="alert">Не удалось загрузить знания. <a href="">Попробовать снова</a></p>';
     const files = result.botFiles
       .map(
         (f) =>
@@ -159,8 +193,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       .join("");
     res.end(
       page(
-        "Моё обучение",
-        `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${files}${materials || (files ? "" : "<p>Начатых материалов пока нет.</p>")}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
+        "Знания",
+        `${items}${files}<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
         "Знания",
       ),
     );
@@ -180,11 +214,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (url.pathname.includes("/lessons/")) {
-    const { material, author, completed } = z
+    const { material, author, completed, saved, needsTelegramLink } = z
       .object({
         material: draft,
         author: z.boolean(),
         completed: z.boolean().nullable(),
+        saved: z.boolean().nullable().optional(),
+        needsTelegramLink: z.boolean().optional(),
       })
       .parse(data);
     if (url.searchParams.get("edit") === "1") {
@@ -215,7 +251,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.end(
       page(
         material.title,
-        `<a href="${standalone ? "/courses" : "/courses/" + id + "?published=1"}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${mark}${standalone ? "" : courseNavigation(id, material.id)}<script type="module" src="/learning.js"></script>`,
+        `<a href="${standalone ? "/courses" : "/courses/" + id + "?published=1"}">${standalone ? "К каталогу" : "К программе"}</a>${author ? ` · <a href="?edit=1">Редактировать урок</a>` : ""}${rendered.join("")}${needsTelegramLink ? `<p>Чтобы вернуться к этому материалу с другого устройства, подтверди почту и привяжи Telegram в <a href="/account">личном кабинете</a>.</p>` : ""}${typeof saved === "boolean" ? bookmarkButton(material.id, saved) : `<p><a href="${signIn}">Войти, чтобы сохранить материал</a></p>`}${mark}<script type="module" src="/knowledge.js"></script>${standalone ? "" : courseNavigation(id, material.id)}<script type="module" src="/learning.js"></script>`,
       ),
     );
     return;

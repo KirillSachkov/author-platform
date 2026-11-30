@@ -87,14 +87,7 @@ export async function handleFunnels(request: Request) {
         : undefined;
     const { status, view } = await applyFunnelCommand(bot, command.data, owner);
     if (status === 200 && command.data.action === "entry") {
-      const name = process.env.TELEGRAM_BOT_USERNAME;
-      const url = new URL(
-        name
-          ? "https://t.me/" + encodeURIComponent(name)
-          : "https://telegram.invalid/author_platform_bot",
-      );
-      url.searchParams.set("start", "f_" + command.data.source);
-      view.botUrl = url.href;
+      view.botUrl = funnelEntryUrl(command.data.source);
     }
     return Response.json(view, { status });
   }
@@ -154,4 +147,19 @@ export async function handleFunnels(request: Request) {
 import { readDeliveredFiles as readReadDeliveredFiles } from "./adapters/database.js";
 export function readDeliveredFiles(ids: string[]) {
   return readReadDeliveredFiles(ids);
+}
+
+export function funnelEntryUrl(source: string) {
+  const name = process.env.TELEGRAM_BOT_USERNAME;
+  const url = new URL(
+    name
+      ? "https://t.me/" + encodeURIComponent(name)
+      : "https://telegram.invalid/author_platform_bot",
+  );
+  url.searchParams.set("start", "f_" + source);
+  return url.href;
+}
+import { renewableSources as readRenewableSources } from "./adapters/database.js";
+export function renewableSources(tags: string[]) {
+  return readRenewableSources(tags);
 }

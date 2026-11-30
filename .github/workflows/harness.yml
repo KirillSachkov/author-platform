@@ -44,6 +44,7 @@ jobs:
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
+      - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
       - uses: actions/checkout@v4
         with:
           ref: e4aed969e3f903aa12b2f347d34ee6b73b36e58a

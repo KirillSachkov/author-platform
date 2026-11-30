@@ -105,10 +105,10 @@ export async function changeDraft(id: string, apply: (row: Draft) => number) {
   }
 }
 
-export async function publishedLessonSummaries(ids: string[]) {
+export async function publishedLessonSummaries(ids?: string[]) {
   const result = await database.query(
-    "SELECT id,title,open FROM materials_publications WHERE id=ANY($1::uuid[]) ORDER BY title,id",
-    [ids],
+    "SELECT id,title,open FROM materials_publications WHERE ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY title,id",
+    [ids ?? null],
   );
   return lessonInfo
     .pick({ id: true, title: true, open: true })

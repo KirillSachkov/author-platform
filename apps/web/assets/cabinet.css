@@ -380,3 +380,11 @@ dd {
     padding: 10px 24px 40px;
   }
 }
+
+.knowledge-filters {display:flex;flex-wrap:wrap;gap:.55rem;margin:1rem 0}
+.knowledge-filters a {border-radius:2rem;padding:.5rem .9rem;background:var(--card);color:var(--ink);border:1px solid var(--line);text-decoration:none}
+.knowledge-filters a[aria-current] {background:var(--primary);color:var(--on-primary)}
+.knowledge-grid {display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.knowledge-card {border:1px solid var(--line);border-radius:1rem;background:var(--card);padding:1rem}
+.knowledge-card h3 {margin:.2rem 0}
+.knowledge-card p {color:var(--muted);font-size:.9rem}
