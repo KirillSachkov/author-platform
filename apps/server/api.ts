@@ -10,6 +10,7 @@ import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
+  publicationCourses,
   providerAuthorization,
 } from "./modules/catalogue/index.js";
 import {
@@ -24,7 +25,9 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
-const funnels = toNodeHandler(handleFunnels);
+const funnels = toNodeHandler((request: Request) =>
+  handleFunnels(request, publicationCourses),
+);
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
 const materials = toNodeHandler((request: Request) =>

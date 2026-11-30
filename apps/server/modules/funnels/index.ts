@@ -66,7 +66,10 @@ async function relayDelivery(
   return { outcome: Promise.resolve("unknown") };
 }
 
-export async function handleFunnels(request: Request) {
+export async function handleFunnels(
+  request: Request,
+  publicationCourses: news.PublicationCourses,
+) {
   const path = new URL(request.url).pathname;
   const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
   if (request.method !== "POST") return error(404, "not_found");
@@ -126,10 +129,15 @@ export async function handleFunnels(request: Request) {
         return error(400, "invalid_dispatch");
       const { id, controlledOutcome } = dispatch.data;
       return Response.json(
-        await dispatchFunnelDelivery(bot, id, purchased, (delivery) =>
-          controlledOutcome
-            ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
-            : relayDelivery(delivery, secret),
+        await dispatchFunnelDelivery(
+          bot,
+          id,
+          purchased,
+          publicationCourses,
+          (delivery) =>
+            controlledOutcome
+              ? Promise.resolve({ outcome: Promise.resolve(controlledOutcome) })
+              : relayDelivery(delivery, secret),
         ),
       );
     }
@@ -175,4 +183,10 @@ export function announcementsFor(...args: Parameters<typeof news.newsFeed>) {
 }
 export function optionalNews(...args: Parameters<typeof news.newsPreference>) {
   return news.newsPreference(...args);
+}
+
+export function notifyPublicationReaders(
+  ...args: Parameters<typeof news.notifyMaterialReaders>
+) {
+  return news.notifyMaterialReaders(...args);
 }

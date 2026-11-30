@@ -1,3 +1,7 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+export type PublicationCourses = (materialId: string) => Promise<string[]>;
+import { publishedLessonSummaries } from "../../materials/index.js";
+import { lessonAccess } from "../../access/index.js";
 import { Pool, type PoolClient } from "pg";
 import type { AnnouncementCommand } from "../../../../../packages/contracts/announcements.js";
 import { programmeRights } from "../../access/index.js";
@@ -34,6 +38,7 @@ export async function canDeliverNews(
   chat: string,
   account: string,
   id: string,
+  publicationCourses: PublicationCourses,
 ) {
   if (
     (await confirmedTelegramAccount(
@@ -43,11 +48,19 @@ export async function canDeliverNews(
     )) !== account
   )
     return false;
-  const { rows } = await client.query<{ course_id: string | null }>(
-    "SELECT a.course_id FROM funnels.announcement a WHERE a.id=$1 AND NOT EXISTS (SELECT FROM funnels.news_preference WHERE account_id=$2 AND NOT enabled)",
+  const { rows } = await client.query<{
+    course_id: string | null;
+    material_id: string | null;
+  }>(
+    "SELECT a.course_id,a.material_id FROM funnels.announcement a WHERE a.id=$1 AND NOT EXISTS (SELECT FROM funnels.news_preference WHERE account_id=$2 AND NOT enabled)",
     [id, account],
   );
-  return Boolean(rows[0] && (await eligible(account, rows[0].course_id)));
+  const row = rows[0];
+  if (!row) return false;
+  if (!row.material_id) return eligible(account, row.course_id);
+  const publication = (await publishedLessonSummaries([row.material_id]))[0];
+  if (!publication) return false;
+  return (await materialReaders(publication, publicationCourses))(account);
 }
 
 export async function saveAnnouncement(command: AnnouncementCommand) {
@@ -70,44 +83,18 @@ export async function saveAnnouncement(command: AnnouncementCommand) {
     }
     if (command.notify) {
       const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
-      const recipients = await linkedRecipients(
-        (sql, args) => client.query(sql, args),
-        bot,
-      );
       const path = command.publish
         ? "/courses/announcements/" + command.operationId
         : command.link;
-      const link = path
-        ? new URL(
-            path,
-            process.env.RECOVERY_PUBLIC_ORIGIN ||
-              process.env.BETTER_AUTH_URL ||
-              "http://localhost",
-          ).href
-        : "";
-      const body = {
-        text: [command.title, command.text, link].filter(Boolean).join("\n\n"),
-      };
-      for (const recipient of recipients) {
-        if (!(await eligible(recipient.account_id, course))) continue;
-        await client.query(
-          "INSERT INTO funnels.contact(bot,id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-          [bot, recipient.telegram_id],
-        );
-        await client.query(
-          `INSERT INTO funnels.delivery(id,bot,contact_id,announcement_id,recipient_account,kind,body,due_at)
-          SELECT gen_random_uuid(),$1,$2,$3,$4,'broadcast',$5,clock_timestamp() FROM funnels.contact
-          WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL AND NOT EXISTS
-          (SELECT FROM funnels.news_preference WHERE account_id=$4 AND NOT enabled)`,
-          [
-            bot,
-            recipient.telegram_id,
-            command.operationId,
-            recipient.account_id,
-            body,
-          ],
-        );
-      }
+      await enqueueNews(
+        (sql, args) => client.query(sql, args),
+        bot,
+        command.operationId,
+        command.title,
+        command.text,
+        path,
+        (account) => eligible(account, course),
+      );
     }
     await client.query("COMMIT");
     return true;
@@ -143,4 +130,75 @@ export async function newsFeed(
     ...row,
     publishedAt: created_at.toISOString(),
   }));
+}
+
+async function materialReaders(
+  publication: { id: string; open: boolean },
+  publicationCourses: PublicationCourses,
+) {
+  const courses = await publicationCourses(publication.id);
+  return async (accountId: string) =>
+    (await lessonAccess({ accountId, role: "buyer" })).allows(
+      "published",
+      publication.open,
+      courses,
+      publication.id,
+    );
+}
+
+export async function notifyMaterialReaders(
+  query: TransactionQuery,
+  publication: { id: string; version: number; title: string; open: boolean },
+  publicationCourses: PublicationCourses,
+) {
+  const result = await query<{ id: string }>(
+    `INSERT INTO funnels.announcement(id,material_id,material_version,command,published)
+    VALUES(gen_random_uuid(),$1,$2,$3,false) ON CONFLICT(material_id,material_version) DO NOTHING RETURNING id`,
+    [publication.id, publication.version, { title: publication.title }],
+  );
+  const operation = result.rows[0];
+  if (!operation) return;
+  await enqueueNews(
+    query,
+    process.env.TELEGRAM_BOT_ID ?? "controlled",
+    operation.id,
+    publication.title,
+    "Материал опубликован.",
+    "/lessons/" + publication.id,
+    await materialReaders(publication, publicationCourses),
+  );
+}
+
+async function enqueueNews(
+  query: TransactionQuery,
+  bot: string,
+  id: string,
+  title: string,
+  text: string,
+  path: string | undefined,
+  allows: (account: string) => Promise<boolean>,
+) {
+  const link = path
+    ? new URL(
+        path,
+        process.env.RECOVERY_PUBLIC_ORIGIN ||
+          process.env.BETTER_AUTH_URL ||
+          "http://localhost",
+      ).href
+    : "";
+  const body = { text: [title, text, link].filter(Boolean).join("\n\n") };
+  for (const recipient of await linkedRecipients(query, bot)) {
+    if (!(await allows(recipient.account_id))) continue;
+    await query(
+      "INSERT INTO funnels.contact(bot,id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+      [bot, recipient.telegram_id],
+    );
+    await query(
+      `INSERT INTO funnels.delivery(id,bot,contact_id,announcement_id,recipient_account,kind,body,due_at)
+      SELECT gen_random_uuid(),$1,$2,$3,$4,'broadcast',$5,clock_timestamp() FROM funnels.contact
+      WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL AND NOT EXISTS
+      (SELECT FROM funnels.news_preference WHERE account_id=$4 AND NOT enabled)`,
+      [bot, recipient.telegram_id, id, recipient.account_id, body],
+    );
+  }
 }

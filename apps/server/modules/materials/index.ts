@@ -280,8 +280,9 @@ export function syncVideoPrivacy(ids: string[]) {
 }
 export async function publishLessons(
   lessons: Extract<ProgrammeCommand, { action: "publishLessons" }>["lessons"],
+  notify?: Parameters<typeof publishSelected>[1],
 ) {
-  const result = await publishSelected(lessons);
+  const result = await publishSelected(lessons, notify);
   if (result !== true) return result;
   return (
     (await synchronizeEmbeds(lessons.map((l) => l.materialId))) ||

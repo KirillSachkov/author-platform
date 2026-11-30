@@ -86,7 +86,7 @@ try {
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной, notify включает доставку через бот. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId.",
+          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной, notify включает доставку через бот. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => runCommand(command, "programme"),

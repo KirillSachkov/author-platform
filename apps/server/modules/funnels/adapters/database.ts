@@ -1,4 +1,4 @@
-import { canDeliverNews } from "./announcements.js";
+import { canDeliverNews, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type {
@@ -649,6 +649,7 @@ export async function dispatchFunnelDelivery(
   bot: string,
   id: string,
   purchased: Purchased,
+  publicationCourses: PublicationCourses,
   send: (job: FunnelDelivery) => Promise<{ outcome: Promise<FunnelOutcome> }>,
 ) {
   const reserved = (
@@ -704,6 +705,7 @@ export async function dispatchFunnelDelivery(
             reserved.contact_id,
             reserved.recipient_account,
             reserved.announcement_id,
+            publicationCourses,
           ))))
     ) {
       await db.query(

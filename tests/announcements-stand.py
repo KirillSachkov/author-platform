@@ -62,6 +62,22 @@ try:
     assert page(attachment,student)=="abc"
     expect(200,"lessons/"+file_lesson,session=recipient)
     assert expect(200,news,session=student)[1]=={"items":[]}
+    reader_chat = str(int(chat)+1)
+    sql("INSERT INTO identity.telegram_link(bot,account_id,telegram_id) VALUES('controlled',:'a',:'c')",a=recipient_id,c=reader_chat)
+    # The same recipient can have the publication both personally and via the course.
+    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=student_id,m=file_lesson)
+    def notify_readers(version):
+        command("publishLessons",lessons=[{"materialId":file_lesson,"version":version}],notifyReaders=True)
+    notify_readers(1)
+    notify_readers(1)
+    assert {tick()["chat"],tick()["chat"]} == {chat,reader_chat}
+    assert tick()["kind"]=="idle" and expect(200,news,session=student)[1]=={"items":[]}
+    expect(200,"materials",{"action":"append","materialId":file_lesson,"body":{"kind":"text","text":"Новая редакция","style":"paragraph"}},author)
+    new_version=expect(200,"materials",{"action":"read","materialId":file_lesson},author)[1]["publication"]["version"]
+    notify_readers(new_version)
+    sql("DELETE FROM access_material_grants WHERE account_id=:'a' AND material_id=:'m'",a=recipient_id,m=file_lesson)
+    assert tick()["chat"]==chat and tick()["kind"]=="idle"
+    sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=recipient_id,m=file_lesson)
     base={"audience":{"courseId":course},"title":title,"text":"Встреча в четверг"}
     first=str(uuid4())
     route="/"+news+"/"+first
@@ -130,6 +146,6 @@ try:
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)
     print(json.dumps({"revision":revision,"provider":"controlled","MCP":True,"homeFeedSearchAndDirect":True,
-                      "replayAndOverlappingRights":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
+                      "materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
 finally:
     output(*role, "revoke", data=author_email)

@@ -253,6 +253,7 @@ const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
 if (releaseForm)
   form("release-lesson", (data) =>
     submit({
+      ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
       action: "publishLessons",
       lessons: [
         {
@@ -328,12 +329,8 @@ announcementForm?.addEventListener("input", () => {
 announcementForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   const data = new FormData(announcementForm);
-  const field = (name: string) => {
-    const value = data.get(name);
-    return typeof value === "string" ? value : "";
-  };
-  const audience = field("audience");
-  const link = field("link").trim();
+  const audience = field(data, "audience");
+  const link = field(data, "link").trim();
   const publish = data.has("publish"),
     notify = data.has("notify");
   if (!publish && !notify) {
@@ -344,8 +341,8 @@ announcementForm?.addEventListener("submit", (event) => {
     action: "announce",
     operationId,
     audience: audience === "club" ? { club: true } : { courseId: audience },
-    title: field("title"),
-    text: field("text"),
+    title: field(data, "title"),
+    text: field(data, "text"),
     publish,
     notify,
     ...(link ? { link } : {}),

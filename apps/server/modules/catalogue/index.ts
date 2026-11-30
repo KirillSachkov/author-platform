@@ -2,6 +2,7 @@ import {
   announcementsFor,
   optionalNews,
   publishAnnouncement,
+  notifyPublicationReaders,
 } from "../funnels/index.js";
 import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
@@ -195,7 +196,17 @@ export async function handleCourses(req: Request) {
           ? Response.json({ ok: true })
           : error(503, "embed_privacy_unconfirmed");
       case "publishLessons": {
-        const outcome = await publishLessons(c.lessons);
+        const outcome = await publishLessons(
+          c.lessons,
+          c.notifyReaders
+            ? (query, publication) =>
+                notifyPublicationReaders(
+                  query,
+                  publication,
+                  publishedCoursesFor,
+                )
+            : undefined,
+        );
         return outcome === true
           ? Response.json({ ok: true })
           : error(
@@ -501,3 +512,7 @@ async function readLesson(
   });
 }
 export { authorizePlayback as providerAuthorization };
+
+export function publicationCourses(materialId: string) {
+  return publishedCoursesFor(materialId);
+}

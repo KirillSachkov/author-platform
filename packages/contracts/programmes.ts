@@ -62,14 +62,21 @@ export const programmeCommand = z.discriminatedUnion("action", [
     courseId: id,
     version: z.int().positive(),
   }),
-  z.strictObject({
-    action: z.literal("publishLessons"),
-    lessons: z
-      .array(edition)
-      .min(1)
-      .max(500)
-      .refine((a) => new Set(a.map((l) => l.materialId)).size === a.length),
-  }),
+  z
+    .strictObject({
+      action: z.literal("publishLessons"),
+      notifyReaders: z.literal(true).optional(),
+      lessons: z
+        .array(edition)
+        .min(1)
+        .max(500)
+        .refine((a) => new Set(a.map((l) => l.materialId)).size === a.length),
+    })
+    .refine(
+      (c) =>
+        !c.notifyReaders ||
+        (c.lessons.length === 1 && c.lessons[0]?.visibility?.open !== false),
+    ),
 ]);
 export type ProgrammeCommand = z.infer<typeof programmeCommand>;
 export const course = z.object({

@@ -72,3 +72,23 @@ await test("an author announcement requires an audience and Telegram delivery is
     false,
   );
 });
+
+await test("only a single publication can opt into notifying material readers", () => {
+  const lesson = { materialId: crypto.randomUUID(), version: 2 };
+  assert.equal(
+    programmeCommand.safeParse({
+      action: "publishLessons",
+      lessons: [lesson],
+      notifyReaders: true,
+    }).success,
+    true,
+  );
+  assert.equal(
+    programmeCommand.safeParse({
+      action: "publishLessons",
+      lessons: [lesson, { ...lesson, materialId: crypto.randomUUID() }],
+      notifyReaders: true,
+    }).success,
+    false,
+  );
+});
