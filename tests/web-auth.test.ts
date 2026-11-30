@@ -563,3 +563,20 @@ await test("a restricted lesson keeps its return address on the sign-in link", a
   );
   assert.equal(entry.status, 200);
 });
+
+await test("Home exposes the three cabinet sections and profile appearance settings", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      accountId: "reader",
+      role: "buyer",
+      email: "reader@example.test",
+    }),
+  );
+  t.after(web.close);
+  const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
+  const page = await home.text();
+  for (const tab of ["Главная", "Курсы", "Знания"])
+    assert.ok(page.includes(">" + tab + "</a>"));
+  const profile = await fetch(web.url + "/account");
+  assert.match(await profile.text(), /Как в системе/);
+});

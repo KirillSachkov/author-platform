@@ -1,3 +1,4 @@
+import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
 import { courseNavigation } from "./course-navigation.js";
 import { onboarding } from "./community-page.js";
 import { libraryReply } from "../../packages/contracts/learning.js";
@@ -15,8 +16,8 @@ import { escapeHtml as h } from "./html.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { view, serveMaterials } from "./materials-page.js";
 const summaries = z.array(courseSummary);
-function page(title: string, body: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title><style>*{box-sizing:border-box}body{font:17px/1.5 system-ui;max-width:50rem;margin:auto;padding:1rem;color:#243630;overflow-wrap:anywhere}button,input,select{font:inherit;max-width:100%;padding:.45rem;margin:.25rem}article,fieldset{border:1px solid #abb9b1;border-radius:.4rem;padding:.65rem;margin:.65rem 0;min-width:0}a{color:#135846}img{max-width:100%}pre{white-space:pre-wrap}[data-list]{min-height:2rem;padding-bottom:.6rem}button{cursor:pointer}</style><main><nav><a href="/courses">Курсы</a> · <a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/programmes.js"></script></html>`;
+function page(title: string, body: string, section?: string) {
+  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title>${cabinetHead}<style>main{width:min(100%,60rem);overflow-wrap:anywhere}button,input,select{font:inherit;max-width:100%;padding:.45rem;margin:.25rem}article,fieldset{border:1px solid #abb9b1;border-radius:.4rem;padding:.65rem;margin:.65rem 0;min-width:0}img{max-width:100%}pre{white-space:pre-wrap}[data-list]{min-height:2rem;padding-bottom:.6rem}button{cursor:pointer}</style><body class="${section ? "cabinet-home" : ""}">${section ? cabinetNavigation(section) : ""}<main>${section ? "" : '<nav><a href="/courses">Курсы</a> · <a href="/account">Кабинет</a></nav>'}<h1>${h(title)}</h1>${body}<p role="status" aria-live="polite"></p></main><script type="module" src="/programmes.js"></script></html>`;
 }
 const buttons =
   '<button type="button" data-up aria-label="Переместить выше">↑</button><button type="button" data-down aria-label="Переместить ниже">↓</button><button type="button" data-remove>Убрать</button>';
@@ -73,7 +74,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'none'; script-src 'self' https://player.kinescope.io/latest/iframe.player.js; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self' https://player.kinescope.io/latest/iframe.player.js; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
   );
   if (req.method !== "GET") {
     res.writeHead(405).end();
@@ -124,6 +125,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           .map((c) => `<p><a href="/courses/${c.id}">${h(c.title)}</a></p>`)
           .join("") ||
           (index.author ? "" : "<p>Опубликованных программ пока нет.</p>"),
+        "Курсы",
       ).replace(
         "</main>",
         (index.author
@@ -157,6 +159,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       page(
         "Моё обучение",
         `<section id="courses"><h2>Мои курсы</h2>${myCourses || "<p>Курсов пока нет.</p>"}</section><section id="materials"><h2>Мои материалы</h2>${files}${materials || (files ? "" : "<p>Начатых материалов пока нет.</p>")}</section><section id="purchases"><h2>Покупки</h2>${(result.purchases ?? []).map((o) => `<p><a href="/orders/${o.id}">${h(o.title)}</a></p>`).join("")}<p><a href="/orders">Открыть заказы и покупки</a></p></section>`,
+        "Знания",
       ),
     );
     return;

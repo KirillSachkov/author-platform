@@ -1,3 +1,4 @@
+import { cabinetHead } from "./cabinet-shell.js";
 export function accountPage(authorPage: boolean, entry = false) {
   const title = authorPage
     ? "Раздел автора"
@@ -10,11 +11,11 @@ export function accountPage(authorPage: boolean, entry = false) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · Авторская платформа</title>
-  <link rel="stylesheet" href="/cabinet.css">
+  ${cabinetHead}
   <script type="module" src="/account.js"></script>
 </head>
 <body class="${entry ? "entry" : "account"}">
-  ${entry ? '<header class="brand">Учебный кабинет</header>' : ""}
+  ${entry ? '<header class="brand">sachkov<span>.dev</span></header>' : ""}
   <main>
     <nav aria-label="Навигация" ${entry ? "hidden" : ""}><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
     ${entry ? '<span class="auth-mark" aria-hidden="true">s.</span>' : ""}
@@ -38,6 +39,7 @@ export function accountPage(authorPage: boolean, entry = false) {
           <button class="primary" type="submit">Получить код</button>
           ${entry ? '<span class="separator">или</span>' : ""}
           <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit">Войти через Telegram</button>
+          ${entry ? '<small class="muted">Для входа через бота укажи почту связанного кабинета.</small>' : ""}
         </form>
       </section>
       <section id="code-step" hidden>
@@ -64,6 +66,7 @@ export function accountPage(authorPage: boolean, entry = false) {
         </dl>
         ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
         ${authorPage ? "" : '<nav aria-label="Моё обучение"><a href="/courses/library#courses">Мои курсы</a> · <a href="/courses/library#materials">Мои материалы</a> · <a href="/orders">Покупки</a> · <a href="/club">Клуб</a></nav>'}
+        <label class="appearance" for="cabinet-theme">Оформление<select id="cabinet-theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
         <p><a href="/courses">Программы курсов</a></p>
         <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
         <div class="actions">
@@ -118,7 +121,7 @@ export function accountPage(authorPage: boolean, entry = false) {
         </div>
       </section>
       <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      <noscript><style>#loading { display: none; }</style><p>Для входа включи JavaScript в браузере.</p></noscript>
+      <noscript><p>Для входа включи JavaScript в браузере.</p></noscript>
     </div>
   </main>
 </body>

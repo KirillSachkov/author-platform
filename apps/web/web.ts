@@ -68,6 +68,7 @@ const scripts = new Map(
     "/materials.js": "./materials-client.js",
     "/learning.js": "./learning-client.js",
     "/entry-route.js": "./entry-route.js",
+    "/cabinet-theme.js": "./cabinet-theme.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/learning.js": "../../browser/learning.js",
@@ -236,7 +237,9 @@ const handleRequest: RequestListener = (req, res) => {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+          req.url === "/author/clients"
+            ? "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            : "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       })
       .end(
         req.url === "/author/clients"
@@ -262,7 +265,7 @@ const handleRequest: RequestListener = (req, res) => {
     proxyAccountApi(req, res).catch(() => res.destroy());
     return;
   }
-  if (req.method === "GET" && req.url === "/") {
+  if (req.method === "GET" && req.url?.split("?")[0] === "/") {
     serveHome(req.headers.cookie, res).catch(() =>
       res.writeHead(503).end("Кабинет временно недоступен"),
     );
