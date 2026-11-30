@@ -73,7 +73,7 @@ jobs:
   commerce:
     strategy:
       matrix:
-        scenario: [purchase, history, club-community]
+        scenario: [purchase, history, club-community, club-acceptance]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +85,13 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для приёмки клуба
+        if: matrix.scenario == 'club-acceptance'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/club-browser"
+          "$RUNNER_TEMP/club-browser/bin/pip" install playwright==1.56.0 Pillow==11.3.0
+          "$RUNNER_TEMP/club-browser/bin/playwright" install ffmpeg
+          echo "$RUNNER_TEMP/club-browser/bin" >> "$GITHUB_PATH"
       - name: Проверить сценарий продажи на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -101,6 +108,8 @@ jobs:
             CRM_READER_SHA256=$(printf %s "$CRM_READER_TOKEN" | sha256sum | cut -d' ' -f1)
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
+          elif [ "$SCENARIO" = club-acceptance ]; then
+            ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
           else
