@@ -13,8 +13,6 @@ export function profileSelection(req: IncomingMessage) {
     .find((s) => s.startsWith("platform_profile="))
     ?.slice("platform_profile=".length);
 }
-export const profileLink =
-  '<a href="' + profileMenu + '">Проверочные профили</a>';
 
 export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
   const path = req.url ?? "/";

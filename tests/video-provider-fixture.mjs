@@ -32,8 +32,8 @@ async function material(command) {
     }),
   );
 }
-let privacy=input.privacy;
-const privacyWrites=[];
+let privacy = input.privacy;
+const privacyWrites = [];
 let starts = 0,
   reads = 0;
 globalThis.fetch = async (url, options) => {
@@ -51,7 +51,8 @@ globalThis.fetch = async (url, options) => {
       "Bearer synthetic-delete",
     );
     assert.equal(new URL(url).pathname, "/v1/videos/" + input.external);
-    if (input.mode === "delete_unavailable") return new Response(null, { status: 503 });
+    if (input.mode === "delete_unavailable")
+      return new Response(null, { status: 503 });
     return Response.json({ data: { success: true } });
   }
   assert.equal(
@@ -123,15 +124,19 @@ globalThis.fetch = async (url, options) => {
     });
   }
   assert.equal(target.pathname, "/v1/videos/" + input.external);
-  if(options.method==="PATCH"){
-    assert.equal(target.pathname,"/v1/videos/"+input.external);
+  if (options.method === "PATCH") {
+    assert.equal(target.pathname, "/v1/videos/" + input.external);
     assert.ok(privacy);
-    const change=JSON.parse(options.body);
-    assert.deepEqual(Object.keys(change).sort(),["privacy_domains","privacy_type"]);
+    const change = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(change).sort(), [
+      "privacy_domains",
+      "privacy_type",
+    ]);
     privacyWrites.push(change);
-    privacy=change;
-    if(input.mode==="privacy_lost_response") throw new Error("response_lost");
-    return Response.json({data:{}});
+    privacy = change;
+    if (input.mode === "privacy_lost_response")
+      throw new Error("response_lost");
+    return Response.json({ data: {} });
   }
   if (input.mode === "missing") return new Response(null, { status: 404 });
   let state = input.state;
@@ -162,11 +167,12 @@ globalThis.fetch = async (url, options) => {
 };
 async function respond() {
   if (input.command?.action === "verify_published") {
-    const { verifyPublishedVideos } = await import("../apps/server/modules/materials/index.js");
+    const { verifyPublishedVideos } =
+      await import("../apps/server/modules/materials/index.js");
     return Response.json(await verifyPublishedVideos());
   }
   if (input.webhook !== undefined) return webhook(input.webhook);
-  if (["publishLessons","syncVideoPrivacy"].includes(input.command.action)) {
+  if (["publishLessons", "syncVideoPrivacy"].includes(input.command.action)) {
     if (input.mode === "no_attestation")
       delete process.env.KINESCOPE_DRM_ATTESTATION;
     if (input.mode === "expired_attestation") {
@@ -196,6 +202,8 @@ console.log(
     code: reply.status,
     body: await reply.text(),
     starts,
-    reads,privacy,privacyWrites,
+    reads,
+    privacy,
+    privacyWrites,
   }),
 );

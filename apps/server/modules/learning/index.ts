@@ -16,6 +16,9 @@ export function mark(
 ) {
   return database.mark(account, material, value, readComposition);
 }
+export function positions(account: string, recordings: string[]) {
+  return database.positions(account, recordings);
+}
 export function position(account: string, recording: string) {
   return database.position(account, recording);
 }

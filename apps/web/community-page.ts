@@ -1,5 +1,5 @@
 import { onboarding } from "./onboarding.js";
-import { cabinetHead, cabinetNavigation } from "./cabinet-shell.js";
+import { cabinetHead } from "./cabinet-shell.js";
 import { editorPage, publishedGuides } from "./club-guides-page.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import { clubContent } from "./club-page.js";
@@ -56,7 +56,7 @@ export async function serveCommunity(
     res
       .writeHead(result.status)
       .end(
-        `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${cabinetHead}<body class="cabinet-home">${cabinetNavigation("Главная")}<main class="club-space">${result.content}</main></body></html>`,
+        `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${cabinetHead}<body class="cabinet-home"><main class="club-space">${result.content}</main></body></html>`,
       );
     return;
   }

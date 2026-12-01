@@ -89,7 +89,7 @@ function collectionTargets(guides: Guide[], targets: TargetCard[]) {
             kind: "collection" as const,
             id: g.id,
             title: g.published.title,
-            route: "/club#guide-" + g.id,
+            route: "/club/collections/" + g.id,
           },
         ]
       : [],

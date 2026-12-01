@@ -1,7 +1,9 @@
 import {
   placements,
+  type Cover,
   type Outline,
 } from "../../../../packages/contracts/programmes.js";
+import type { PublicationFact } from "../../../../packages/contracts/learning.js";
 import { publishedLessonSummaries } from "../materials/index.js";
 import { courseHistory } from "../learning/index.js";
 
@@ -11,6 +13,7 @@ export type PublishedCourse = {
   id: string;
   title: string;
   published: Outline | null;
+  cover?: Cover;
 };
 
 export function publishedComposition(
@@ -43,6 +46,7 @@ export function learnerProgramme(
   course: PublishedCourse,
   summaries: Summary[],
   history: History,
+  cards?: Map<string, PublicationFact>,
 ) {
   const composition = publishedComposition(course, summaries);
   const { entries, materials, required } = composition;
@@ -72,12 +76,14 @@ export function learnerProgramme(
       open: fact.open,
       completed: mark?.completed ?? false,
       video: fact.videoBlocks.length > 0,
+      fact: cards?.get(id),
       route: route + videoAnchor(mark?.last_block, fact.videoBlocks),
     };
   });
   return {
     id: course.id,
     title: course.title,
+    cover: course.cover,
     full: true,
     entries,
     materials: lessons,

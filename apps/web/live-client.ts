@@ -1,3 +1,35 @@
+function notify(text: string) {
+  document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-reminder]",
+))
+  button.addEventListener("click", () => {
+    if (button.disabled) return;
+    const enabled = button.getAttribute("aria-pressed") !== "true";
+    button.disabled = true;
+    fetch("/api/v1/courses/live/" + button.dataset.reminder + "/reminder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    })
+      .then((reply) => {
+        if (!reply.ok) throw new Error();
+        button.setAttribute("aria-pressed", String(enabled));
+        button.classList.toggle("on", enabled);
+        const label = button.querySelector("[data-label]");
+        if (label) label.textContent = enabled ? "Напомню" : "Напомнить";
+        notify(
+          enabled
+            ? "Напомним в Telegram за час до начала"
+            : "Напоминание выключено",
+        );
+      })
+      .catch(() => notify("Не удалось изменить напоминание. Повтори попытку."))
+      .finally(() => {
+        button.disabled = false;
+      });
+  });
 export {};
 for (const form of document.querySelectorAll<HTMLFormElement>(
   "form[data-live]",

@@ -94,6 +94,7 @@ export async function inspect(row: Attempt) {
         status: z.string(),
 
         embed_link: z.string().nullish(),
+        duration: z.number().positive().nullish().catch(null),
         title: z.string(),
       }),
     })
@@ -133,6 +134,7 @@ export async function inspect(row: Attempt) {
     state,
     embed,
     encrypted: row.encrypted_at_init,
+    duration: data.duration ? Math.max(1, Math.round(data.duration)) : null,
   } as const;
 }
 

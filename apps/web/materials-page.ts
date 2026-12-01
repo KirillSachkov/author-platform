@@ -23,6 +23,9 @@ import {
 } from "../../packages/contracts/materials.js";
 import { readPostBody } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
+import { icon } from "./graphics.js";
+import { cabinetOrNull, clock, pagePolicy } from "./cabinet-shell.js";
+import type { PublicationFact } from "../../packages/contracts/learning.js";
 
 const home = "/author/materials";
 const usage = z.object({
@@ -75,6 +78,88 @@ function formattedText(source: string) {
         : `<p>${lines.join("<br>")}</p>`,
     )
     .join("");
+}
+
+function videoBlock(id: string, title: string, fact?: PublicationFact) {
+  const position = fact?.position ?? 0;
+  const total = fact?.seconds ?? 0;
+  const percent = total
+    ? Math.min(100, Math.round((100 * position) / total))
+    : 0;
+  const tag = position
+    ? `<span class="mono vtag">Остановился на ${clock(position)}</span>`
+    : `<span class="mono" style="color: oklch(0.85 0.01 115)">Видео${total ? " · " + clock(total) : ""}</span>`;
+  return `<section class="video-block" id="video-${id}" data-recording-player data-block="${id}" aria-label="${title}"><div class="video"><div data-player></div><div data-video-cover>${tag}<button type="button" class="vplay" aria-label="Воспроизвести">${icon("play", 24)}</button><div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: ${percent}%"></span></span><div class="mono vtime"><span>${clock(position)}</span><span>${total ? clock(total) : ""}</span></div></div></div></div><div class="verr" data-video-error role="alert" hidden>${icon("alert", 28)}<div class="bt">Видео не загрузилось</div><button type="button" class="btn btn-acc">Повторить</button></div><p class="sr" data-player-status role="status"></p></section>`;
+}
+// The published edition in the order the author gave its blocks.
+export function lessonContent(
+  material: Draft,
+  assetBase: string,
+  fact?: PublicationFact,
+) {
+  const out: string[] = [];
+  let files: string[] = [];
+  const single =
+    material.blocks.filter((b) => b.body.kind === "file").length === 1;
+  const flush = () => {
+    if (files.length)
+      out.push(`<div class="rows attach">${files.join("")}</div>`);
+    files = [];
+  };
+  for (const { id, body } of material.blocks) {
+    if (body.kind !== "file") flush();
+    const text = h(body.text);
+    switch (body.kind) {
+      case "video":
+        out.push(videoBlock(id, text, fact));
+        break;
+      case "file": {
+        const asset = `${assetBase}/${material.id}/assets/${body.assetId}`;
+        const leading = fact?.kind === "file" && single;
+        if (leading)
+          out.push(
+            `<div class="filecard"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span></span></div><a class="btn btn-pri" download="${text}" href="${asset}">${icon("download", 18)}Скачать</a>`,
+          );
+        else
+          files.push(
+            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">Файл этого урока</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
+          );
+        break;
+      }
+      case "text":
+        if (body.style === "formatted")
+          out.push(
+            formattedText(body.text)
+              .replaceAll("<p>", '<p class="body">')
+              .replaceAll("<ul>", '<ul class="body">'),
+          );
+        else if (body.style === "heading") out.push(`<h2>${text}</h2>`);
+        else if (body.style === "quote")
+          out.push(`<blockquote class="callout">${text}</blockquote>`);
+        else
+          out.push(`<p class="body" style="white-space: pre-line">${text}</p>`);
+        break;
+      case "image":
+        out.push(
+          `<figure><div class="fig"><img src="${assetBase}/${material.id}/assets/${body.assetId}" alt="${text}"></div><figcaption class="figcap">${text}</figcaption></figure>`,
+        );
+        break;
+      case "diagram":
+        out.push(`<pre>\n${text}</pre>`);
+        break;
+      case "interactive":
+        out.push(
+          `<details class="callout"><summary><b>${text}</b></summary><p style="margin-top: 8px">${h(body.answer)}</p></details>`,
+        );
+        break;
+      case "reference":
+        out.push(
+          `<div class="rows"><a class="row" href="/lessons/${body.target}"><span class="ic ic-mut">${icon("doc", 18)}</span><span class="rt"><span class="rtitle">${text}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a></div>`,
+        );
+    }
+  }
+  flush();
+  return out.join("");
 }
 
 export function view(
@@ -315,23 +400,28 @@ export async function serveMaterials(
       }
       programme = previewProgramme(programmeDraft.parse(await response.json()));
     }
+    const cabinet = await cabinetOrNull(req.headers.cookie);
+    res.setHeader("Content-Security-Policy", pagePolicy);
     const content = row.blocks
-      .map(
-        (b) =>
-          `<section id="${b.id}">${view(b.body, id, materialPath, "/lessons", "?preview=1")}${b.body.kind === "video" ? `<button data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : ""}</section>`,
-      )
+      .map((b) => {
+        const one = lessonContent({ ...row, blocks: [b] }, materialPath);
+        return `<section id="${b.id}">${b.body.kind === "video" ? `${view(b.body, id, materialPath, "/lessons", "?preview=1")}<button type="button" class="btn btn-sec" data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : one.replaceAll('href="/lessons/' + (b.body.kind === "reference" ? b.body.target : "") + '"', (found) => found.slice(0, -1) + '?preview=1"')}</section>`;
+      })
       .join("");
     res.end(
-      lessonPage(
-        row.title,
+      lessonPage({
+        title: row.title,
         id,
-        courseId ?? null,
+        routeCourse: courseId ?? null,
         programme,
+        cabinet,
         content,
-        "<button disabled>Сохранить</button><button disabled>Отметить урок выполненным</button>",
-        false,
-        previewBar(origin.pathname),
-      ),
+        signIn: "/account",
+        completed: null,
+        saved: null,
+        author: false,
+        preview: previewBar(origin.pathname),
+      }),
     );
     return;
   }

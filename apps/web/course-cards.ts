@@ -1,0 +1,89 @@
+import type { CourseCard } from "../../packages/contracts/cabinet.js";
+import type { KnowledgeCard } from "../../packages/contracts/learning.js";
+import { clock, plural, progressOf } from "./cabinet-shell.js";
+import { artwork, icon } from "./graphics.js";
+import { escapeHtml as h } from "./html.js";
+
+export const courseRoute = (id: string) => `/courses/${id}?published=1`;
+export const lessonsCount = (n: number) =>
+  plural(n, ["урок", "урока", "уроков"]);
+export const materialsCount = (n: number) =>
+  plural(n, ["материал", "материала", "материалов"]);
+export const asterisk = (label: string) =>
+  `<span class="ast" aria-label="${label}">*</span>`;
+export function courseMeta(course: { modules: number; lessons: number }) {
+  return (
+    (course.modules
+      ? plural(course.modules, ["модуль", "модуля", "модулей"]) + " · "
+      : "") + lessonsCount(course.lessons)
+  );
+}
+export function courseCard(course: CourseCard) {
+  const { pct, text, started } = progressOf(course);
+  const resume = course.progress?.resume;
+  const stopped = course.stopped
+    ? (resume && resume.title.length > 16 ? "урок · " : "") +
+      clock(course.stopped.position)
+    : "";
+  return `<a class="ccard" href="${courseRoute(course.id)}"><span class="cover">${artwork("cover-" + course.cover)}</span><span class="cbody"><span class="badges"></span><span class="ctitle">${h(course.title)}${course.updated ? asterisk("обновлён") : ""}</span><span class="mono mutc">${courseMeta(course)}${started ? "" : " · не начат"}</span>${started ? `<span class="prog2"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono${stopped ? " accm" : ""}">${stopped || text}</span></span>` : ""}</span></a>`;
+}
+
+export function materialSource(card: KnowledgeCard) {
+  const received = card.received[0];
+  if (card.live) return { text: "Клуб · запись эфира", club: true };
+  if (card.club) return { text: "Клуб", club: true };
+  if (received)
+    return {
+      text:
+        received.source === "Личная выдача"
+          ? received.source
+          : "Получен в боте",
+      club: false,
+    };
+  if (card.courses[0])
+    return { text: `Курс «${card.courses[0].title}»`, club: false };
+  return null;
+}
+export function materialCard(card: KnowledgeCard, href = card.route) {
+  const { fact } = card;
+  const kind = fact?.kind ?? "text";
+  const source = materialSource(card);
+  const title = `<span class="mtitle">${h(card.title)}${card.fresh ? asterisk("новое") : ""}</span>`;
+  const src = source
+    ? `<span class="src${source.club ? " club" : ""}">${source.club ? icon("crown", 12) : ""}${h(source.text)}</span>`
+    : "";
+  const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
+  const open = (cls: string, body: string) =>
+    href
+      ? `<a class="${cls}" href="${h(href)}">${body}</a>`
+      : `<div class="${cls}">${body}</div>`;
+  if (kind === "file") {
+    const extension = /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1];
+    return open(
+      "fcard",
+      `<span class="fth">${icon("template", 22)}<span class="fext">${h((extension ?? "Файл").toUpperCase())}</span></span><span class="fbody">${title}<span class="mmeta"><span>Шаблон</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
+    );
+  }
+  if (kind === "video")
+    return open(
+      "mcard",
+      `<span class="mth">${artwork("wave")}<span class="mplay">${icon("play", 18)}</span>${fact?.seconds ? `<span class="mono mdur">${clock(fact.seconds)}</span>` : ""}</span><span class="mbody">${title}<span class="mmeta">${src}${lock}</span></span>`,
+    );
+  const files = fact?.files ?? [];
+  return open(
+    "mcard",
+    `<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
+  );
+}
+export interface Row {
+  title: string;
+  sub?: string;
+  route: string;
+  lead?: string;
+  external?: boolean;
+}
+export function row({ title, sub, route, lead = "", external }: Row) {
+  return `<a class="row" href="${h(route)}"${external ? ' rel="noreferrer"' : ""}>${lead}<span class="rt"><span class="rtitle">${title}</span>${sub ? `<span class="rsub">${sub}</span>` : ""}</span>${icon("chevron", 18, { cls: "mutc" })}</a>`;
+}
+export const lead = (name: string, cls = "ic-mut", size = 20) =>
+  `<span class="ic ${cls}">${icon(name, size)}</span>`;

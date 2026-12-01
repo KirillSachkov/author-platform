@@ -9,7 +9,7 @@ const link = z
   .string()
   .max(2048)
   .refine((value) => {
-    if (/^\/(?:courses|lessons)\/[a-z\d/-]+$/u.test(value)) return true;
+    if (/^\/(?:courses|lessons|club)\/[a-z\d/-]+$/u.test(value)) return true;
     try {
       const url = new URL(value);
       return url.protocol === "https:" && !url.username && !url.password;

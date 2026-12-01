@@ -5,6 +5,9 @@ import { z } from "zod";
 
 const id = z.uuid().toLowerCase();
 const title = z.string().trim().min(1).max(200);
+// The illustrations approved for programmes.
+export const cover = z.enum(["first", "sound", "light", "free"]);
+export type Cover = z.infer<typeof cover>;
 export const placement = z.strictObject({
   id,
   materialId: id,
@@ -57,6 +60,12 @@ export const programmeCommand = z.discriminatedUnion("action", [
     version: z.int().positive(),
     title: title,
   }),
+  z.strictObject({
+    action: z.literal("cover"),
+    courseId: id,
+    version: z.int().positive(),
+    cover,
+  }),
   z.strictObject({ action: z.literal("create"), title }),
   z.strictObject({ action: z.literal("read"), courseId: id }),
   z.strictObject({
@@ -93,6 +102,7 @@ export const course = z.object({
   version: z.int(),
   entries: outline,
   published: outline.nullable(),
+  cover: cover.default("first"),
 });
 export const lessonInfo = z.object({
   id,

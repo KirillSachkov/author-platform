@@ -29,6 +29,7 @@ import { authorizeAuthor } from "../delegation/index.js";
 import {
   materialFacts as facts,
   publishedLessonSummaries as readPublishedSummaries,
+  publicationFacts as readPublicationFacts,
   authorEdition,
   createDraft,
   renameDraft,
@@ -274,6 +275,9 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
+export function publicationFacts(ids: string[]) {
+  return readPublicationFacts(ids);
+}
 export function publishedLessonSummaries(
   ids?: string[],
   query?: Parameters<typeof readPublishedSummaries>[1],

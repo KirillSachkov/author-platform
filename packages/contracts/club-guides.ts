@@ -5,8 +5,15 @@ export const guideTarget = z.strictObject({
   kind: z.enum(["material", "course", "collection", "community"]),
   id,
 });
+// The author's comment on why the step is here.
+const note = z.string().trim().max(300).optional();
 export const guideSections = z
-  .array(z.strictObject({ title, steps: z.array(guideTarget).max(200) }))
+  .array(
+    z.strictObject({
+      title,
+      steps: z.array(guideTarget.extend({ note })).max(200),
+    }),
+  )
   .max(100)
   .refine(
     (sections) => sections.reduce((n, s) => n + s.steps.length, 0) <= 500,
@@ -22,6 +29,7 @@ export const guide = z.strictObject({
 });
 export const targetCard = guideTarget.extend({
   title,
+  note,
   route: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/?=#_-]+$/),
 });
 export const clubSelection = z.strictObject({
@@ -104,9 +112,10 @@ export function visibleSections(
 ) {
   const lookup = new Map(targets.map((t) => [t.kind + t.id, t]));
   return sections.flatMap((section) => {
-    const steps = section.steps.flatMap(
-      (step) => lookup.get(step.kind + step.id) ?? [],
-    );
+    const steps = section.steps.flatMap((step) => {
+      const target = lookup.get(step.kind + step.id);
+      return target ? [{ ...target, note: step.note }] : [];
+    });
     return steps.length ? [{ title: section.title, steps }] : [];
   });
 }

@@ -4,6 +4,9 @@ import {
   visitReply,
 } from "../../packages/contracts/learning.js";
 
+function notify(text: string) {
+  document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
+}
 let loading: Promise<Kinescope.IframePlayer> | undefined;
 function sdk() {
   return (loading ??= new Promise<Kinescope.IframePlayer>((resolve, reject) => {
@@ -46,25 +49,62 @@ completion?.addEventListener("click", () => {
     .then(() => {
       completion.dataset.completed = String(next);
       completion.setAttribute("aria-pressed", String(next));
-      completion.textContent = next
-        ? "Урок выполнен · Снять отметку"
-        : "Отметить урок выполненным";
-      if (document.querySelector(".lp-sidebar")) location.reload();
+      completion.classList.toggle("on", next);
+      const label = completion.querySelector("[data-label]");
+      if (label) label.textContent = next ? "Изучено" : "Отметить изученным";
+      return refreshProgramme();
     })
     .catch(() => {
-      const status = document.querySelector("[data-completion-status]");
-      if (status)
-        status.textContent = "Не удалось сохранить отметку. Повтори попытку.";
+      notify("Не удалось сохранить отметку. Повтори попытку.");
     })
     .finally(() => {
       completion.disabled = false;
     });
 });
+// The server recounts the programme; its visible parts are taken from a fresh page.
+async function refreshProgramme() {
+  if (!document.querySelector(".pgm,.pch,#programme-sheet")) return;
+  const reply = await fetch(location.href);
+  if (!reply.ok) return;
+  const fresh = new DOMParser().parseFromString(
+    await reply.text(),
+    "text/html",
+  );
+  for (const selector of [".pch .mono", "#programme-sheet .shd .mono"]) {
+    const from = fresh.querySelector(selector);
+    const to = document.querySelector(selector);
+    if (from && to) to.textContent = from.textContent;
+  }
+  const width =
+    fresh.querySelector<HTMLElement>(".pch .bar > span")?.style.width;
+  const bar = document.querySelector<HTMLElement>(".pch .bar > span");
+  if (bar && width) bar.style.width = width;
+  for (const selector of [".pgm", "#programme-sheet .prog"]) {
+    const before = document.querySelectorAll(selector + " .stc");
+    fresh.querySelectorAll(selector + " .stc").forEach((state, i) => {
+      before[i]?.replaceChildren(...state.childNodes);
+    });
+  }
+}
 async function mount(section: HTMLElement, visitId: string | null) {
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
   const block = section.dataset.block;
   if (!target || !message || !block) return;
+  const facade = section.querySelector<HTMLElement>("[data-video-cover]");
+  const failure = section.querySelector<HTMLElement>("[data-video-error]");
+  const frame = section.querySelector<HTMLElement>(".video");
+  function fail(text: string) {
+    if (frame) frame.hidden = true;
+    if (failure) failure.hidden = false;
+    const title = failure?.querySelector(".bt");
+    if (title) title.textContent = text;
+  }
+  failure?.querySelector("button")?.addEventListener("click", () => {
+    failure.hidden = true;
+    if (frame) frame.hidden = false;
+    mount(section, visitId).catch(() => fail("Видео не загрузилось"));
+  });
   try {
     const response = await fetch(
       "/api/v1" + location.pathname + "/playback/" + block,
@@ -77,8 +117,9 @@ async function mount(section: HTMLElement, visitId: string | null) {
         "error" in failure &&
         failure.error === "viewer_session_unverified"
       ) {
-        message.textContent =
-          "Защищённый просмотр недоступен: сервис видео не подтвердил сеанс зрителя.";
+        fail(
+          "Защищённый просмотр недоступен: сервис видео не подтвердил сеанс зрителя.",
+        );
         return;
       }
       throw new Error("playback_unavailable");
@@ -100,10 +141,15 @@ async function mount(section: HTMLElement, visitId: string | null) {
         : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
-    message.textContent =
-      session.seconds > 0
-        ? "Сохранённая позиция: " + session.seconds.toFixed(1) + " с"
-        : "";
+    facade?.querySelector("button")?.addEventListener("click", () => {
+      facade.hidden = true;
+      player.play().catch(() => {
+        facade.hidden = false;
+      });
+    });
+    player.on(player.Events.Play, () => {
+      if (facade) facade.hidden = true;
+    });
     if (!visitId) return;
     let latest = session.seconds;
     let sent = session.seconds;
@@ -119,7 +165,8 @@ async function mount(section: HTMLElement, visitId: string | null) {
       try {
         await save({ block, recording: session.recording, seconds, visitId });
         sent = seconds;
-        status.textContent = "Позиция сохранена: " + seconds.toFixed(1) + " с";
+        section.dataset.saved = seconds.toFixed(1);
+        status.textContent = "";
       } catch (error) {
         status.textContent =
           error instanceof Error && error.message === "visit_changed"
@@ -172,8 +219,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
       if (playing) checkpoint();
     });
   } catch {
-    message.textContent =
-      "Воспроизведение недоступно. Обнови страницу, чтобы повторить попытку.";
+    fail("Видео не загрузилось");
   }
 }
 async function startLesson() {
@@ -183,10 +229,7 @@ async function startLesson() {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;
     } catch {
-      const message = document.querySelector("[data-completion-status]");
-      if (message)
-        message.textContent =
-          "Не удалось начать сохранение прогресса. Обнови страницу.";
+      notify("Не удалось начать сохранение прогресса. Обнови страницу.");
     }
   }
   await Promise.all(
@@ -197,37 +240,27 @@ async function startLesson() {
   );
 }
 startLesson().catch(() => {
-  const message = document.querySelector("[data-completion-status]");
-  if (message) message.textContent = "Не удалось загрузить урок.";
+  notify("Не удалось загрузить урок.");
 });
 
 const share = document.querySelector<HTMLButtonElement>("[data-share]");
 share?.addEventListener("click", () => {
   if (share)
     shareLesson(share).catch(() => {
-      const status = document.querySelector("[data-share-status]");
-      if (status) status.textContent = "Не удалось подготовить ссылку.";
+      notify("Не удалось подготовить ссылку.");
     });
 });
 async function shareLesson(share: HTMLButtonElement) {
-  const message = document.querySelector<HTMLElement>("[data-share-status]");
   const url = new URL(share.dataset.share ?? location.pathname, location.origin)
     .href;
   try {
     if (navigator.share) await navigator.share({ title: document.title, url });
     else {
       await navigator.clipboard.writeText(url);
-      if (message) message.textContent = "Ссылка скопирована";
+      notify("Ссылка скопирована");
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
-    if (message) {
-      const field = document.createElement("input");
-      field.value = url;
-      field.readOnly = true;
-      field.setAttribute("aria-label", "Ссылка на материал");
-      message.replaceChildren("Скопируй ссылку ", field);
-      field.select();
-    }
+    notify("Скопируй ссылку: " + url);
   }
 }

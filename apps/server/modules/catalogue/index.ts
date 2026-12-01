@@ -8,6 +8,8 @@ import {
 import { learnerProgramme, publishedComposition } from "./learner-programme.js";
 import { courseHistory } from "../learning/index.js";
 import { recordVisit } from "../activity/index.js";
+import { cabinet } from "./cabinet.js";
+import { factCards } from "./cards.js";
 import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
 import { knowledge } from "./knowledge.js";
@@ -99,6 +101,14 @@ export async function handleCourses(req: Request) {
     return id && !items.length
       ? error(404, "not_found")
       : Response.json({ items });
+  }
+  if (req.method === "GET" && path === "/api/v1/courses/cabinet") {
+    const account = await resolveAccount(req.headers);
+    return account
+      ? Response.json(await cabinet(account), {
+          headers: { "Cache-Control": "private, no-store" },
+        })
+      : error(401, "sign_in_required");
   }
   if (req.method === "GET" && path === "/api/v1/courses/continuation") {
     const account = await resolveAccount(req.headers);
@@ -272,15 +282,27 @@ export async function handleCourses(req: Request) {
       });
     if (full && account)
       return Response.json({
-        ...learnerProgramme(row, facts, await courseHistory(account.accountId)),
+        ...learnerProgramme(
+          row,
+          facts,
+          await courseHistory(account.accountId),
+          await factCards(
+            facts.map((m) => m.id),
+            account.accountId,
+          ),
+        ),
         author,
       });
+    const cards = await factCards(
+      facts.map((m) => m.id),
+      account?.accountId,
+    );
     return Response.json({
       id,
       title: full ? row.title : "Доступные материалы",
       full,
       entries,
-      materials: facts,
+      materials: facts.map((m) => ({ ...m, fact: cards.get(m.id) })),
       author,
     });
   }
@@ -491,18 +513,25 @@ async function readLesson(
   let programme = null;
   if (account && course && edition.access.allowsCourse(course)) {
     const row = await getCourse(course);
-    if (row?.published)
+    if (row?.published) {
+      const ids = placements(row.published).map((p) => p.materialId);
       programme = learnerProgramme(
         row,
-        await publishedLessonSummaries(
-          placements(row.published).map((p) => p.materialId),
-        ),
+        await publishedLessonSummaries(ids),
         await courseHistory(account.accountId),
+        await factCards(ids, account.accountId),
       );
+    }
   }
   return Response.json({
     programme,
     material,
+    fact: (await factCards([mid], account?.accountId)).get(mid),
+    club: edition.access.clubMaterials.has(mid),
+    received: edition.access.received
+      .filter((r) => r.material_id === mid)
+      .map((r) => r.received_at.toISOString())
+      .slice(0, 1),
     author: account?.role === "author",
     needsTelegramLink: !edition.allowed,
     saved:

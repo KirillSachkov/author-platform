@@ -1,11 +1,4 @@
-import { homeLive } from "./live-page.js";
-import { clubContent } from "./club-page.js";
-import { homeAnnouncements } from "./announcements-page.js";
-import {
-  profileLink,
-  profileSelection,
-  serveProfile,
-} from "./profile-gateway.js";
+import { profileSelection, serveProfile } from "./profile-gateway.js";
 import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
@@ -42,19 +35,15 @@ import { createServer, type RequestListener } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
+import { serveHome } from "./home.js";
 import { accountPage } from "./account-page.js";
 import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
   serveFeatureChecks,
   verificationEnabled,
-  verificationLink,
   verificationRoute,
 } from "./feature-check-page.js";
-import { accountView } from "../../packages/contracts/identity.js";
-import { recentKnowledge } from "./knowledge-page.js";
-import { homeLearning } from "./learner-page.js";
-import { homePage } from "./cabinet-shell.js";
 import {
   mobilePrototypeRoute,
   mobilePrototypeScript,
@@ -76,6 +65,7 @@ const scripts = new Map(
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
     "/live.js": "./live-client.js",
+    "/home.js": "./home-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -84,6 +74,7 @@ const scripts = new Map(
     "/learning.js": "./learning-client.js",
     "/entry-route.js": "./entry-route.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
+    "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/learning.js": "../../browser/learning.js",
@@ -97,21 +88,19 @@ const scripts = new Map(
     readFileSync(new URL(file, import.meta.url)),
   ]),
 );
+const asset = (name: string) =>
+  readFileSync(new URL("./assets/" + name, import.meta.url));
+const style = (...names: string[]) => ({
+  type: "text/css; charset=utf-8",
+  bytes: Buffer.concat(names.map(asset)),
+});
 const assets = new Map([
-  [
-    "/fonts/manrope.ttf",
-    {
-      type: "font/ttf",
-      bytes: readFileSync(new URL("./assets/manrope.ttf", import.meta.url)),
-    },
-  ],
-  [
-    "/cabinet.css",
-    {
-      type: "text/css; charset=utf-8",
-      bytes: readFileSync(new URL("./assets/cabinet.css", import.meta.url)),
-    },
-  ],
+  ...["manrope.ttf", "jetbrains-mono.ttf"].map(
+    (name) =>
+      ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
+  ),
+  ["/cabinet.css", style("fonts.css", "design/learner.css", "cabinet.css")],
+  ["/author.css", style("fonts.css", "design/author.css", "author.css")],
 ]);
 
 const handleRequest: RequestListener = (req, res) => {
@@ -321,59 +310,6 @@ const handleRequest: RequestListener = (req, res) => {
     })
     .catch(() => res.writeHead(503).end("Стенд временно недоступен"));
 };
-
-async function serveHome(
-  cookie: string | undefined,
-  res: import("node:http").ServerResponse,
-) {
-  res.setHeader("Cache-Control", "private, no-store");
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-  );
-  if (cookie) {
-    const result = await fetch(
-      new URL("/api/v1/account", process.env.API_URL),
-      {
-        headers: { Cookie: cookie },
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      },
-    );
-    if (result.ok) {
-      const account = accountView.parse(await result.json());
-      const response = await fetch(
-        new URL("/api/v1/courses/knowledge?filter=recent", process.env.API_URL),
-        { headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000) },
-      ).catch(() => null);
-      const recent = recentKnowledge(
-        response?.ok ? await response.json().catch(() => null) : null,
-      );
-      res.end(
-        homePage(
-          account.role === "author"
-            ? profileLink + (verificationEnabled ? " " + verificationLink : "")
-            : "",
-          (await clubContent(cookie, true).catch(
-            () => '<p><a href="/club">Перейти в клуб</a></p>',
-          )) +
-            (await homeLearning(cookie)) +
-            (await homeLive(cookie).catch(
-              () => "<p>Расписание временно недоступно.</p>",
-            )) +
-            (await homeAnnouncements(cookie).catch(
-              () => "<p>Объявления временно недоступны.</p>",
-            )) +
-            recent,
-        ),
-      );
-      return;
-    }
-    if (result.status !== 401) throw new Error("Account unavailable");
-  }
-  res.end(accountPage(false, true));
-}
 
 export const webServer =
   process.env.STAND_TLS === "1"

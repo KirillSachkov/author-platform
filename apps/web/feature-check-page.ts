@@ -11,7 +11,6 @@ import { escapeHtml } from "./html.js";
 export const verificationRoute = "/author/verification";
 export const verificationEnabled =
   process.env.PLATFORM_VERIFICATION === "local";
-export const verificationLink = `<a href="${verificationRoute}">Проверка платформы</a>`;
 
 import {
   scenarioControl,

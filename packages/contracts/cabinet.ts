@@ -1,0 +1,31 @@
+import { z } from "zod";
+import { courseProgress, publicationFact } from "./learning.js";
+import { cover } from "./programmes.js";
+
+export const courseCard = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  cover,
+  modules: z.int().nonnegative(),
+  lessons: z.int().nonnegative(),
+  club: z.boolean(),
+  updated: z.boolean(),
+  progress: courseProgress.optional(),
+  // The place to continue from, when a video was stopped there.
+  stopped: publicationFact.pick({ position: true, seconds: true }).nullable(),
+});
+export type CourseCard = z.infer<typeof courseCard>;
+// Everything the navigation around a page needs. The server decides every right.
+export const cabinetView = z.object({
+  email: z.email(),
+  author: z.boolean(),
+  club: z.object({
+    expires: z.string().nullable(),
+    previous: z.string().nullable(),
+  }),
+  mine: z.int().nonnegative(),
+  lives: z.boolean(),
+  navigator: z.boolean(),
+  courses: z.array(courseCard),
+});
+export type Cabinet = z.infer<typeof cabinetView>;
