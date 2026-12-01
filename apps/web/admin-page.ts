@@ -119,33 +119,36 @@ function attention(
   programmes: Programme[],
   lives: Awaited<ReturnType<typeof readLives>>,
 ) {
-  const rows = [
-    ...programmes
-      .filter((p) => publicationState(p) !== "published")
-      .map((p) =>
-        adminRow({
-          icon: "edit",
-          tone: "gold",
-          title: h(attentionTitle(p)),
-          sub: h(attentionDetails(p)),
-          route: "/courses/" + p.id,
-          aside: rowLink("Открыть"),
-        }),
-      ),
-    ...lives
-      .filter((e) => e.started && !e.materials.length)
-      .map((e) =>
-        adminRow({
-          icon: "video",
-          tone: "ink",
-          title: `Эфир ${adminDate(e.at)} без записи`,
-          sub: h(e.title),
-          route: `${liveRoute}/${e.id}`,
-          aside: rowLink("Прикрепить"),
-        }),
-      ),
-  ];
-  return rows.slice(0, 5).join("") || emptyRow("В курсах всё опубликовано.");
+  const courses = programmes
+    .filter((p) => publicationState(p) !== "published")
+    .map((p) =>
+      adminRow({
+        icon: "edit",
+        tone: "gold",
+        title: h(attentionTitle(p)),
+        sub: h(attentionDetails(p)),
+        route: "/courses/" + p.id,
+        aside: rowLink("Открыть"),
+      }),
+    );
+  const recordings = lives
+    .filter((e) => e.started && !e.materials.length)
+    .map((e) =>
+      adminRow({
+        icon: "video",
+        tone: "ink",
+        title: `Эфир ${adminDate(e.at)} без записи`,
+        sub: h(e.title),
+        route: `${liveRoute}/${e.id}`,
+        aside: rowLink("Прикрепить"),
+      }),
+    );
+  // Of five rows one or two are kept for recordings, however many courses wait.
+  const kept = courses.slice(0, 5 - Math.min(2, recordings.length));
+  return (
+    [...kept, ...recordings].slice(0, 5).join("") ||
+    emptyRow("В курсах всё опубликовано.")
+  );
 }
 function purchaseTime(at: string | undefined, now: Date) {
   if (!at) return "";

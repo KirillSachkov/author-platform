@@ -286,7 +286,7 @@ const handleRequest: RequestListener = (req, res) => {
     serveFeatureChecks(req, res).catch(() => res.destroy());
     return;
   }
-  if (req.method === "GET" && req.url?.split("?")[0] === "/login") {
+  if (req.method === "GET" && /^\/login\/?(?:$|\?)/.test(req.url ?? "")) {
     redirectLogin(req, res);
     return;
   }

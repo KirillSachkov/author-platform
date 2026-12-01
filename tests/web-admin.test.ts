@@ -28,7 +28,7 @@ const drafted = {
   published: [],
   released: 2,
 };
-async function cabinet(refunded = false, programme: object = {}) {
+async function cabinet(refunded = false, programme: object = {}, count = 1) {
   const { released, ...state } = { ...drafted, ...programme };
   return startWebFixture(async (req, res) => {
     if (req.headers.cookie !== "session=author")
@@ -73,7 +73,12 @@ async function cabinet(refunded = false, programme: object = {}) {
       case "/api/v1/courses": {
         const command = (await readJson(req)) as { action: string };
         return command.action === "list"
-          ? json(res, 200, { courses: [{ id: course, title: "Звук" }] })
+          ? json(res, 200, {
+              courses: Array.from({ length: count }, () => ({
+                id: course,
+                title: "Звук",
+              })),
+            })
           : json(res, 200, {
               course: {
                 id: course,
@@ -237,6 +242,14 @@ await test("a fully published programme needs no attention", async (t) => {
   assert.match(content, /badge ok">Опубликован/);
   const editor = await (await read(web.url + "/courses/" + course)).text();
   assert.match(editor, /всё опубликовано/);
+});
+
+await test("many changed programmes leave room for a missing recording", async (t) => {
+  const web = await cabinet(false, {}, 8);
+  t.after(web.close);
+  const overview = await (await read(web.url + "/author")).text();
+  assert.equal(overview.match(/1 черновик в курсе/g)?.length, 4);
+  assert.match(overview, /Эфир 27 ноября без записи/);
 });
 
 await test("a lesson placed twice is one draft everywhere", async (t) => {

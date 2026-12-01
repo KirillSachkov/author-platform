@@ -362,29 +362,25 @@ interface Place {
   list: Element;
   before: Element | null;
 }
-// Where the held row lands: a half of another row is the place beside it. A module
-// stays among the modules; a lesson also enters a module below its heading.
+function beside(list: Element, y: number): Place {
+  const before = items(list).find((row) => {
+    const box = row.getBoundingClientRect();
+    return y < box.top + box.height / 2;
+  });
+  return { list, before: before ?? null };
+}
+// Where the held row lands: before the first row with its middle below the pointer.
+// A module stays among the modules; a lesson also enters a module below its heading.
 function place(target: Element | null, y: number): Place | null {
   if (!root || !dragging || !target || !root.contains(target)) return null;
-  let over = target.closest<HTMLElement>("[data-id]");
-  if (dragging.dataset.title)
-    while (over?.parentElement && over.parentElement !== root)
-      over = over.parentElement.closest<HTMLElement>("[data-id]");
-  if (!over) return { list: root, before: null };
-  if (over === dragging || !over.parentElement) return null;
-  const inside = dragging.dataset.title
-    ? null
-    : over.querySelector(":scope > [data-list]");
-  if (inside) {
-    if (y >= inside.getBoundingClientRect().top)
-      return { list: inside, before: null };
-    return { list: over.parentElement, before: over };
-  }
-  const box = over.getBoundingClientRect();
-  return {
-    list: over.parentElement,
-    before: y > box.top + box.height / 2 ? over.nextElementSibling : over,
-  };
+  if (dragging.dataset.title) return beside(root, y);
+  const over = target.closest<HTMLElement>("[data-id]");
+  if (!over?.parentElement) return beside(root, y);
+  const inside = over.querySelector(":scope > [data-list]");
+  if (!inside) return beside(over.parentElement, y);
+  return y < inside.getBoundingClientRect().top
+    ? { list: over.parentElement, before: over }
+    : beside(inside, y);
 }
 // A line before the next row, after the last one, or at an empty list.
 function mark(to: Place | null) {

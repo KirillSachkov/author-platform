@@ -649,6 +649,8 @@ await test("the usual sign-in address leads to the entry page and keeps only a s
     assert.equal(reply.headers.get("location"), location, query);
     assert.equal(reply.headers.get("cache-control"), "no-store");
   }
+  const slash = await fetch(web.url + "/login/", { redirect: "manual" });
+  assert.equal(slash.headers.get("location"), "/account");
   const entry = await fetch(web.url + "/login");
   assert.equal(entry.status, 200);
   assert.match(await entry.text(), /Получить код/);

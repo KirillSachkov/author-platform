@@ -79,7 +79,7 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
   }
   if (path.startsWith(profileMenu + "/")) {
     const key = path.slice(profileMenu.length + 1);
-    if (req.method === "GET" && isProfile(key)) {
+    if (req.method === "GET" && (!key || key === "exit" || isProfile(key))) {
       res.writeHead(303, { location: profileMenu }).end();
       return;
     }
@@ -98,11 +98,11 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
           redirect: "error",
           signal: AbortSignal.timeout(65000),
         },
-      );
-      if (prepared.status !== 204) {
+      ).catch(() => null);
+      if (prepared?.status !== 204) {
         sendAdmin(
           res,
-          prepared.status >= 400 ? prepared.status : 503,
+          prepared && prepared.status >= 400 ? prepared.status : 503,
           adminShell({
             title: "Проверочные профили",
             active: "settings",

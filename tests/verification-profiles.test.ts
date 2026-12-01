@@ -101,9 +101,26 @@ await test("every link to the profiles leads to their page", async (t) => {
   });
   assert.equal(refused.status, 503);
   assert.match(await refused.text(), /href="\/author\/profiles"/);
+  for (const path of ["/author/profiles/", "/author/profiles/exit"])
+    assert.equal(
+      (await read(path)).headers.get("location"),
+      "/author/profiles",
+      path,
+    );
   const guest = await read("/author/profiles", "");
   assert.equal(guest.status, 401);
   assert.match(await guest.text(), /href="\/account"/);
+  // The server that prepares a profile may not answer at all.
+  const lost = await startWebFixture((req, res) =>
+    req.url?.startsWith("/internal/profiles") ? res.destroy() : owner(req, res),
+  );
+  t.after(lost.close);
+  const silent = await fetch(lost.url + "/author/profiles/member", {
+    method: "POST",
+    headers: { cookie: "session=owner", origin: lost.url },
+  });
+  assert.equal(silent.status, 503);
+  assert.match(await silent.text(), /href="\/author\/profiles"/);
   // A profile left behind by an ended session does not lock the reader out.
   const left = await read("/", "platform_profile=buyer");
   assert.equal(left.status, 401);

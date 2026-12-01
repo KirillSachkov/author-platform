@@ -179,6 +179,10 @@ document.addEventListener("click", (event) => {
       // page after a tap.
       const focused = document.activeElement;
       const kept = filterControl(focused === document.body ? link : focused);
+      const typing =
+        focused instanceof HTMLInputElement && focused.closest(".view")
+          ? focused
+          : null;
       const fresh = new DOMParser().parseFromString(text, "text/html");
       for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
         const from = fresh.querySelector(selector);
@@ -186,6 +190,16 @@ document.addEventListener("click", (event) => {
         if (from && to) to.replaceChildren(...from.childNodes);
       }
       history.replaceState(null, "", href);
+      if (typing) {
+        const field = document.querySelector<HTMLInputElement>(
+          `.view input[name="${CSS.escape(typing.name)}"]`,
+        );
+        if (field) {
+          field.value = typing.value;
+          field.focus({ preventScroll: true });
+          field.setSelectionRange(typing.selectionStart, typing.selectionEnd);
+        }
+      }
       if (kept)
         document
           .querySelector<HTMLElement>(kept)

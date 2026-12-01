@@ -40,12 +40,16 @@ export function carryByTouch(
     }
     frame = requestAnimationFrame(scroll);
   }
+  // A long press on the handle must not start native dragging of its rows.
+  let rows: HTMLElement[] = [];
   function finish(drop: boolean) {
     if (!held) return;
     cancelAnimationFrame(frame);
     const landed = lifted;
     held = null;
     lifted = false;
+    for (const row of rows) row.draggable = true;
+    rows = [];
     if (!landed) return;
     if (drop) carrying.drop(under(), at.y);
     carrying.release();
@@ -63,6 +67,14 @@ export function carryByTouch(
     finish(false);
     at = { x: event.clientX, y: event.clientY };
     held = { handle, pointer: event.pointerId, ...at };
+    for (
+      let row = handle.closest<HTMLElement>('[draggable="true"]');
+      row && root.contains(row);
+      row = row.closest<HTMLElement>('[draggable="true"]')
+    ) {
+      row.draggable = false;
+      rows.push(row);
+    }
   });
   window.addEventListener("pointermove", (event) => {
     if (event.pointerId !== held?.pointer) return;
@@ -70,7 +82,7 @@ export function carryByTouch(
     if (!lifted) {
       if (Math.hypot(at.x - held.x, at.y - held.y) < slop) return;
       if (!carrying.lift(held.handle)) {
-        held = null;
+        finish(false);
         return;
       }
       lifted = true;
@@ -84,15 +96,8 @@ export function carryByTouch(
   window.addEventListener("pointercancel", (event) => {
     if (event.pointerId === held?.pointer) finish(false);
   });
-  // A long press on the handle starts neither native dragging nor the system menu.
-  for (const type of ["dragstart", "contextmenu"])
-    root.addEventListener(
-      type,
-      (event) => {
-        if (!held) return;
-        event.preventDefault();
-        event.stopPropagation();
-      },
-      { capture: true },
-    );
+  // Nor does it open the system menu.
+  root.addEventListener("contextmenu", (event) => {
+    if (held) event.preventDefault();
+  });
 }

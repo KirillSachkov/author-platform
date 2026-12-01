@@ -7,15 +7,13 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
-import {
-  json,
-  readJson,
-  startWebFixture,
-} from "../dist/tests/web-auth.fixture.js";
 
 const { values: args } = parseArgs({
   options: { out: { type: "string", default: ".evidence/interface" } },
 });
+// The build output does not exist yet while the sources are checked.
+const built = new URL("../dist/tests/web-auth.fixture.js", import.meta.url);
+const { json, readJson, startWebFixture } = await import(built.href);
 const need = createRequire(
   join(process.env.DESIGN_TOOLS ?? ".", "package.json"),
 );
@@ -251,6 +249,44 @@ await test("a finger moves a whole module over the lessons of another one", asyn
   assert.deepEqual(numbers(setup.state.entries)[0], ["Запись", 4]);
 });
 
+await test("a row dropped between two cards lands between them", async (t) => {
+  const setup = await opened(await open(t));
+  const { page, touch, state } = setup;
+  const gap = async () => {
+    const card = await page.locator(moduleCard(2)).boundingBox();
+    return card.y - 5;
+  };
+  const toGap = async (from) => {
+    await page
+      .locator(moduleCard(2))
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const [x, y] = middle(await page.locator(from).first().boundingBox());
+    const aim = await gap();
+    await touch("touchStart", x, y);
+    for (let step = 1; step <= 8; step++)
+      await touch("touchMove", x, y + ((aim - y) * step) / 8);
+    await touch("touchEnd");
+  };
+  await toGap(handle(row(1)));
+  await saved(setup, 2);
+  assert.deepEqual(numbers(state.entries), [
+    ["Подготовка", 2, 3],
+    1,
+    ["Запись", 4],
+    ["Монтаж"],
+    5,
+  ]);
+  await toGap(handle(moduleCard(3)));
+  await saved(setup, 3);
+  assert.deepEqual(numbers(state.entries), [
+    ["Подготовка", 2, 3],
+    1,
+    ["Монтаж"],
+    ["Запись", 4],
+    5,
+  ]);
+});
+
 await test("a held row shows itself and its new place, and a cancelled touch changes nothing", async (t) => {
   const setup = await opened(await open(t));
   const { page, touch, state } = setup;
@@ -410,17 +446,33 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     ["Сначала", 2, 3, 1],
     ["Потом", 4],
   ]);
-  await carry(setup, sectionGrip(2), mark("s0", 1), 0.5);
+  await carry(setup, sectionGrip(2), mark("s0", 1), 0.2);
+  assert.deepEqual(await save(), [
+    ["Потом", 4],
+    ["Сначала", 2, 3, 1],
+  ]);
+  // A finger that trembles at the edge of a row does not move it.
+  await page
+    .locator(mark("s1", 1))
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const [edgeX] = middle(await page.locator(grip("s1", 1)).boundingBox());
+  const first = await page.locator(mark("s1", 1)).boundingBox();
+  const bottom = first.y + first.height - 3;
+  await setup.touch("touchStart", edgeX, bottom);
+  await setup.touch("touchMove", edgeX, bottom + 5);
+  await setup.touch("touchMove", edgeX, bottom + 8);
+  await setup.touch("touchEnd");
+  await released(page);
   assert.deepEqual(await save(), [
     ["Потом", 4],
     ["Сначала", 2, 3, 1],
   ]);
   // The line shows the side where the row comes.
-  for (const [from, to, side] of [
-    [1, 2, "over end"],
-    [3, 2, "over"],
+  for (const [from, to, side, part] of [
+    [1, 2, "over end", 0.8],
+    [3, 2, "over", 0.2],
   ]) {
-    await carry(setup, grip("s1", from), mark("s1", to), 0.5, "hold");
+    await carry(setup, grip("s1", from), mark("s1", to), part, "hold");
     assert.equal(
       await page
         .locator(mark("s1", to))
@@ -455,9 +507,17 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
       .locator('[data-row="s0"] .rtt')
       .evaluateAll((els) => els.map((el) => el.textContent.slice(-1)).join(""));
   const row = (n) => page.locator('[data-row="s0"]').nth(n);
-  await row(0).locator(".menu.hdl summary").dragTo(row(2));
+  await row(0)
+    .locator(".menu.hdl summary")
+    .dragTo(row(2), {
+      targetPosition: { x: 60, y: 45 },
+    });
   assert.equal(await steps(), "231");
-  await row(2).locator(".menu.hdl summary").dragTo(row(0));
+  await row(2)
+    .locator(".menu.hdl summary")
+    .dragTo(row(0), {
+      targetPosition: { x: 60, y: 8 },
+    });
   assert.equal(await steps(), "123");
 });
 
@@ -551,4 +611,17 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
     ),
     "Фильтры",
   );
+  // Or the reader already types in the search.
+  await page.locator('[data-open-sheet="filters"]').click();
+  wait = new Promise((done) => (release = done));
+  await sheet.getByText("Тексты", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  await page.locator(".search").pressSequentially("звук");
+  release();
+  wait = null;
+  await page.waitForFunction(() => location.search.includes("type=text"));
+  await page.keyboard.type("!");
+  assert.equal(await page.locator(".search").inputValue(), "звук!");
 });
