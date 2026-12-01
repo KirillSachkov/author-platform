@@ -1,6 +1,10 @@
 import { z } from "zod";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
 export const offerBodyBytes = 96 * 1024;
+export function commerceBodyBytes(route: string) {
+  if (route.endsWith("/purchase-terms")) return 640 * 1024;
+  return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
+}
 import { clubId } from "./club-id.js";
 const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
@@ -48,10 +52,27 @@ export function monthlyClub(parts: Part[]) {
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
+// Approved copy and amounts are supplied per offer. The platform never divides a price.
+export const purchaseTerms = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).max(2048),
+  text: z.string().max(100000).regex(/\S/u),
+  label: z.string().trim().min(1).max(300),
+  summary: z.string().trim().min(1).max(4000),
+  baseAmount: z.int().positive(),
+  materialsAmount: z.int().nonnegative(),
+  supportAmount: z.int().nonnegative(),
+});
+export const purchaseQuote = purchaseTerms.extend({
+  edition: z.int().positive().max(2147483647),
+  digest: z.hash("sha256"),
+  token: z.hash("sha256"),
+});
+export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 export const offer = offerSnapshot.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
+  purchaseQuote: purchaseQuote.optional(),
   singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),
   openCourse: z.uuid().optional(),
@@ -69,6 +90,9 @@ export const paymentStatus = z.strictObject({
   ]),
 });
 export const orderView = offer.extend({
+  acceptedTerms: z
+    .array(purchaseQuote.extend({ acceptedAt: z.string() }))
+    .optional(),
   club: z.boolean().optional(),
   automatic: z.boolean().optional(),
   paid: z.boolean(),

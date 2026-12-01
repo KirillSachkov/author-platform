@@ -1,5 +1,6 @@
 """Rebuild two purchases and one refund from the event feed on an owned controlled stand."""
 
+from cabinet_fixture import publish_test_offer
 from datetime import datetime, timezone
 import json
 import os
@@ -457,12 +458,12 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     lesson_page = f"/courses/{course}/lessons/{lesson}"
     community_path = f"community/{course}"
     invite_path = f"{community_path}/{TARGET}"
-    offer = expect(200, "commerce/offers", {
+    offer = publish_test_offer({
         "title": "Курс и практикум", "amount": AMOUNT, "parts": [
             {"kind": "course", "id": course, "title": "Основы композиции", "days": None},
             {"kind": "community", "id": TARGET, "title": "Практикум", "days": 30},
         ],
-    }, owner)[1]["id"]
+    }, owner)["id"]
 
     def publish(source, steps):
         offer_url = f"{web}/offers/{offer}?{urlencode({'source': source})}"
@@ -770,8 +771,8 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     replacement = verify_membership_replacement(other, other_email, other_id, course, token,
                                                 early_refund["cursor"])
     delayed_course = author("courses", "create", title="Следующий курс")["id"]
-    delayed_offer = expect(200, "commerce/offers", {"title":"Следующий курс", "amount":AMOUNT,
-        "parts":[dict(kind="course",id=delayed_course,title="Следующий курс",days=None)]},owner)[1]["id"]
+    delayed_offer = publish_test_offer({"title":"Следующий курс", "amount":AMOUNT,
+        "parts":[dict(kind="course",id=delayed_course,title="Следующий курс",days=None)]},owner)["id"]
     delayed = verify_delayed_entry(owner, other, other_id, delayed_offer, token)
     direct_lesson = verify_direct_lesson_targets(owner, other, other_id, course, lesson, token)
     admission_rechecked = verify_admission_after_refund(owner, offer, invite_path)

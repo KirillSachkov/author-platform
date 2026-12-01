@@ -1,7 +1,7 @@
 import { commerceDestination } from "./entry-route.js";
 
 class CheckoutError extends Error {}
-async function post(route: string, body: unknown) {
+async function post(route: string, body: unknown, orderId?: string) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -25,6 +25,20 @@ async function post(route: string, body: unknown) {
     location.reload();
     throw new CheckoutError("Курс уже доступен.");
   }
+  if (
+    r.status === 409 &&
+    orderId &&
+    result &&
+    typeof result === "object" &&
+    "termsChanged" in result
+  ) {
+    location.assign(
+      "/orders/" + encodeURIComponent(orderId) + "?terms=changed",
+    );
+    throw new CheckoutError(
+      "Проверь условия заказа и прими показанную редакцию.",
+    );
+  }
   if (!r.ok)
     throw new CheckoutError(
       "Проверь состояние заказа в разделе «Мои покупки».",
@@ -40,6 +54,9 @@ function prepare(form: HTMLFormElement) {
   const error = form.querySelector<HTMLElement>("[data-error]");
   const email = form.querySelector<HTMLInputElement>('input[name="email"]');
   const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
+  const purchase = form.querySelector<HTMLInputElement>(
+    'input[name="purchaseAcceptance"]',
+  );
   if (!button || !label || !spinner) return;
   const caption = label.textContent;
   const wait = (busy: boolean) => {
@@ -53,7 +70,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, consent]) {
+    for (const input of [email, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -63,6 +80,7 @@ function prepare(form: HTMLFormElement) {
     if (message) field?.focus();
   };
   email?.addEventListener("input", () => fail(""));
+  purchase?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
   const pay = async () => {
     let order = form.dataset.order;
@@ -73,21 +91,26 @@ function prepare(form: HTMLFormElement) {
       sessionStorage.setItem(key, order);
       await post("orders", { id: order, offer: id });
     }
-    const r = await post("attempts", {
-      ...(consent?.checked
-        ? {
-            consent: {
-              mode: "monthly-card",
-              amount: Number(consent.dataset.amount),
-              nextDate: consent.dataset.date,
-            },
-          }
-        : {}),
+    const r = await post(
+      "attempts",
+      {
+        ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
+        ...(consent?.checked
+          ? {
+              consent: {
+                mode: "monthly-card",
+                amount: Number(consent.dataset.amount),
+                nextDate: consent.dataset.date,
+              },
+            }
+          : {}),
+        order,
+        connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
+          '[name="method"]',
+        )?.value,
+      },
       order,
-      connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
-        '[name="method"]',
-      )?.value,
-    });
+    );
     if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
       throw new CheckoutError("Адрес банка недоступен.");
     if (id) sessionStorage.removeItem("checkout-" + id);
@@ -99,6 +122,10 @@ function prepare(form: HTMLFormElement) {
     const address = email?.value.trim() ?? "";
     if (email && !email.readOnly && !validEmail(address)) {
       fail("Проверь почту", email);
+      return;
+    }
+    if (purchase && !purchase.checked) {
+      fail("Подтверди принятие оферты", purchase);
       return;
     }
     if (consent && !consent.checked) {

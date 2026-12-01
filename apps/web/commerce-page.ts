@@ -1,9 +1,10 @@
+import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   monthlyClub,
   offer,
-  offerBodyBytes,
+  commerceBodyBytes,
   orderView,
   methods,
   type OrderView,
@@ -144,7 +145,10 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
   o.clubExpiry
     ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
     : "";
-type Payable = Pick<Offer, "amount" | "parts" | "methods" | "nextDate">;
+type Payable = Pick<
+  Offer,
+  "amount" | "parts" | "methods" | "nextDate" | "purchaseQuote"
+>;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
   const club = clubPart(o.parts);
@@ -164,7 +168,13 @@ function terms(o: Payable) {
     club && !monthly
       ? '<p class="fine">После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
       : "";
-  return method + consent + switching;
+  const q = o.purchaseQuote;
+  const purchase = q
+    ? purchaseComponents(o.parts) +
+      purchaseSummary(q) +
+      `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
+    : "";
+  return method + consent + switching + purchase;
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
@@ -198,7 +208,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     step: "Шаг 1 из 3: заказ",
     main: `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
       o.methods.length
-        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${offerTerms()}`
+        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
         : '<p class="empty">Способы оплаты пока недоступны.</p>'
     }</form>`,
     aside: saleCard(o, cabinet),
@@ -222,6 +232,13 @@ const receiptNames = {
 };
 function orderNotes(o: OrderView, short: boolean) {
   return [
+    ...(o.acceptedTerms ?? []).map(
+      (q) =>
+        `<details class="purchase-terms"><summary>Принятие оферты · редакция ${q.edition}</summary><p>${h(q.acceptedAt)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
+    ),
+    o.paid && coursesIn(o).length && !o.acceptedTerms?.length
+      ? '<p class="fine">Сведения о принятии оферты не сохранены.</p>'
+      : "",
     o.receipt ? `<p class="fine">${receiptNames[o.receipt]}</p>` : "",
     short ? "" : `<p class="fine">Заказ ${o.id}</p>`,
     buyerSupportLink(),
@@ -266,6 +283,7 @@ function unfinishedOrder(
   o: OrderView,
   cabinet: Cabinet | null,
   returning: boolean,
+  termsChanged = false,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
   const path = `/orders/${o.id}?return=payment`;
@@ -273,7 +291,10 @@ function unfinishedOrder(
     watched
       ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
       : "";
-  const notes = orderNotes(o, returning);
+  const notes =
+    (termsChanged
+      ? '<p role="status">Условия заказа обновились. Проверь показанную редакцию перед оплатой.</p>'
+      : "") + orderNotes(o, returning);
   const views = {
     awaiting: () =>
       statusView(
@@ -542,11 +563,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         }
         body = Buffer.concat(chunks).toString("utf8");
       } else {
-        body = await readPostBody(
-          req,
-          res,
-          path === "/api/v1/commerce/offers" ? offerBodyBytes : 32768,
-        );
+        body = await readPostBody(req, res, commerceBodyBytes(path));
         if (body === undefined) return;
       }
     }
@@ -692,5 +709,13 @@ async function serveOrders(
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
     else res.end(await issuedOrder(order, cabinet, cookie, returning));
   } else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
-  else res.end(unfinishedOrder(order, cabinet, returning));
+  else
+    res.end(
+      unfinishedOrder(
+        order,
+        cabinet,
+        returning,
+        url.searchParams.get("terms") === "changed",
+      ),
+    );
 }

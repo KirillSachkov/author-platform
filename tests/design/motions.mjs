@@ -554,6 +554,7 @@ function payments({ orders, offers }, m) {
             "**/api/v1/commerce/**",
             () => new Promise(() => {}),
           );
+          await page.check("[name=purchaseAcceptance]");
           await page.evaluate(() =>
             document.querySelector(".pform .v4").click(),
           );

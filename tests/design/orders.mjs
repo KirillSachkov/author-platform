@@ -22,7 +22,7 @@ export async function seedOrders({ sql, offers, accounts }) {
       await sql(revoked ? "order-refunded" : "order-paid", { order: id });
     orders[name] = id;
   };
-  await add("awaiting", offers.first, { attempt: "pending" });
+  await add("awaiting", offers.first);
   await add("unknown", offers.first, { attempt: "unknown" });
   await add("failed", offers.first, { attempt: "failed" });
   await add("refunded", offers.first, {

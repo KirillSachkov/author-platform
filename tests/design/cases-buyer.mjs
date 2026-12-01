@@ -166,6 +166,14 @@ export function cases(f) {
   const { offers, orders } = f;
   // The prototype's placeholders take the real prices, terms and titles.
   const payText = [
+    // The added checkout controls use the existing consent typography and retry form.
+    ["</style>", ` .payp ul.fine{margin:0}
+        .payp .pcons{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:var(--mfg)}
+        .payp .pcons input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accb)}
+        .dark .pcons input{color-scheme:dark}
+        .pagain{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;text-align:left}
+        .pagain>.pcons{width:100%;max-width:360px}
+        </style>`],
     [
       "<b>{{ o.label }}</b><span>[цена]</span>",
       "<b>{{ o.label }}</b><span>{{ o.price }}</span>",
@@ -186,6 +194,10 @@ export function cases(f) {
       `const r = { price: club ? '${priceOf(6000)}' : '${priceOf(4900)}', isFirst: !club,`,
     ],
   ];
+  // #101 extends the payment board with the edition and this offer's actual components.
+  const courseTerms = `<ul class="fine"><li>Первый выпуск · Курс · навсегда</li><li>Группа «Первый выпуск» · Сообщество · навсегда</li></ul><p class="fine">Доступ к перечисленным компонентам начинается после оплаты. В тестовом предложении сопровождение отсутствует.</p><p class="fine">Цена до скидки ${priceOf(4900)}. Материалы и сообщество ${priceOf(4900)}. Сопровождение ${priceOf(0)}.</p><details><summary>Оферта разовой покупки, редакция 1</summary></details>`;
+  const courseConsent = (checked) => courseTerms +
+    `<label class="pcons"><input type="checkbox"${checked ? " checked" : ""}><span>Принимаю тестовую оферту разовой покупки, редакция 1</span></label>`;
   const clubTerms = [
     [
       '<button class="v4 {{ py.busyCls }}"',
@@ -220,7 +232,13 @@ export function cases(f) {
         },
         run: `comp.entryTitle=()=>${JSON.stringify(back)};` + (more.run ?? ""),
       },
-      { text: [...payText, ...(text ?? [])], widths: everywhere, ...rest },
+      { text: [...payText, ...(text ?? []), ...(id === "first" && ["form","opening"].includes(st) ? [
+          ['<button class="v4 {{ py.busyCls }}"',courseConsent(st === "opening")+'<button class="v4 {{ py.busyCls }}"'],
+          ['<p class="fine">Оплачивая, ты принимаешь <u>оферту</u></p>',""],
+        ] : []), ...(id === "first" && ["wait","fail"].includes(st) ? [
+          ['<button class="btn {{ py.btnCls }}" onClick="{{ py.go }}">{{ py.btn }}</button>',
+          '<form class="pagain">'+courseConsent(false)+'<button class="btn {{ py.btnCls }}">{{ py.btn }}</button></form>'],
+        ] : [])], widths: everywhere, ...rest },
     );
   };
   const back = "Мои покупки";
@@ -240,7 +258,7 @@ export function cases(f) {
   const okNotes = (number) => [
     [
       '<button class="link" onClick="{{ py.home }}">На Главную</button>',
-      `<button class="link">На Главную</button><p class="fine">Чек формируется</p>${number ? `<p class="fine">${number}</p>` : ""}`,
+      `<button class="link">На Главную</button>${number ? "<details><summary>Принятие оферты · редакция 1</summary></details>" : ""}<p class="fine">Чек формируется</p>${number ? `<p class="fine">${number}</p>` : ""}`,
     ],
   ];
   const begin = {
@@ -524,6 +542,7 @@ export function cases(f) {
       "Первый выпуск",
       {
         act: async (page) => {
+          await page.check("[name=purchaseAcceptance]");
           await page.route("**/commerce/orders", () => {});
           await page.click(".v4");
           await page.mouse.move(0, 0);

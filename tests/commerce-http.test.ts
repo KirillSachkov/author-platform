@@ -107,6 +107,32 @@ await test("checkout shows only methods available for that offer", async (t) => 
   assert.doesNotMatch(html, /value="tbank"/);
 });
 
+await test("an issued historical course reports missing acceptance evidence", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, [
+      {
+        id,
+        title: "Тестовый курс",
+        amount: 100,
+        currency: "RUB",
+        parts: [
+          { kind: "course", id: randomUUID(), title: "Курс", days: null },
+        ],
+        methods: [],
+        issued: true,
+        paid: true,
+        payments: 1,
+        state: "issued",
+      },
+    ]),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/orders/" + id)).text();
+  assert.match(html, /Сведения о принятии оферты не сохранены/);
+  assert.doesNotMatch(html, /name="purchaseAcceptance"/);
+});
+
 await test("the club explains a renewal under reconciliation", async (t) => {
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/commerce/subscription")
@@ -254,7 +280,7 @@ await test("the payment status endpoint sends only the current authenticated ord
   assert.deepEqual(await result.json(), { state: "paid" });
 });
 
-await test("checkout links to offer terms only at the configured public HTTPS address", async (t) => {
+await test("club checkout links to offer terms only at the configured public HTTPS address", async (t) => {
   const id = randomUUID();
   const api = (_req: IncomingMessage, res: ServerResponse) =>
     json(res, 200, {
@@ -265,7 +291,13 @@ await test("checkout links to offer terms only at the configured public HTTPS ad
           amount: 100,
           currency: "RUB",
           parts: [
-            { kind: "course", id: randomUUID(), title: "Курс", days: null },
+            {
+              kind: "club",
+              id: "00000000-0000-4000-8000-000000000040",
+              title: "Клуб",
+              days: null,
+              months: 6,
+            },
           ],
           methods: ["test"],
         },
@@ -282,7 +314,7 @@ await test("checkout links to offer terms only at the configured public HTTPS ad
     });
     t.after(web.close);
     const html = await (await fetch(web.url + "/offers/" + id)).text();
-    assert.match(html, /навсегда/);
+
     assert.equal(html.includes('href="https://example.test/terms"'), expected);
     assert.equal(html.includes("<u>оферту</u>"), expected);
   }

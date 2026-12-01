@@ -1,3 +1,4 @@
+import { quotePurchase } from "../purchase-terms.js";
 import { courseDestination } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
@@ -5,6 +6,8 @@ import {
   type Method,
   type RenewalConsent,
   offerInput,
+  type purchaseTerms,
+  type PurchaseQuote,
   monthlyClub,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
@@ -43,6 +46,7 @@ interface Order {
 }
 export interface Attempt {
   discovered?: string[];
+  acceptance_id?: string | null;
   terminal?: string | null;
   recheck_order?: boolean;
   id: string;
@@ -89,10 +93,49 @@ async function lockPurchaseChange(
     [order],
   );
 }
+const editionJoin = (offer: string) => `LEFT JOIN LATERAL
+  (SELECT edition,terms FROM commerce_offer_editions WHERE offer_id=${offer} ORDER BY edition DESC LIMIT 1) e ON true`;
+interface Edition {
+  edition: number | null;
+  terms: unknown;
+}
 export async function offers() {
-  return (
-    await db.query<Order>("SELECT * FROM commerce_offers ORDER BY title,id")
-  ).rows;
+  const { rows } = await db.query<Order & Edition>(
+    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} ORDER BY title,id`,
+  );
+  return rows.map(({ edition, terms, ...o }) => ({
+    ...o,
+    purchaseQuote: quotePurchase(o.id, o, edition, terms),
+  }));
+}
+export async function addEdition(
+  id: string,
+  edition: number,
+  terms: z.infer<typeof purchaseTerms>,
+) {
+  return transaction(async (c) => {
+    const sale = (
+      await c.query<Order>(
+        "SELECT * FROM commerce_offers WHERE id=$1 FOR UPDATE",
+        [id],
+      )
+    ).rows[0];
+    if (
+      !sale?.parts.some((p) => p.kind === "course") ||
+      !quotePurchase(id, sale, edition, terms)
+    )
+      return false;
+    return Boolean(
+      (
+        await c.query(
+          `INSERT INTO commerce_offer_editions(offer_id,edition,terms)
+      SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT FROM commerce_offer_editions WHERE offer_id=$1 AND edition >= $2)
+      ON CONFLICT DO NOTHING`,
+          [id, edition, JSON.stringify(terms)],
+        )
+      ).rowCount,
+    );
+  });
 }
 export async function publishOffer(input: z.infer<typeof offerInput>) {
   return (
@@ -124,29 +167,43 @@ const blockingStates = ["unknown", "authorized"];
 export async function orders(account: string, order?: string) {
   return (
     await db.query<
-      Order & {
-        issued: boolean;
-        paid: boolean;
-        payments: number;
-        receipt: "pending" | "issued" | "unavailable" | null;
-        state: string;
-        offer: string;
-        placed: Date;
-        paidAt: Date | null;
-      }
+      Order &
+        Edition & {
+          acceptedTerms: unknown;
+          pendingQuote: PurchaseQuote | null;
+          issued: boolean;
+          paid: boolean;
+          payments: number;
+          receipt: "pending" | "issued" | "unavailable" | null;
+          state: string;
+          offer: string;
+          placed: Date;
+          paidAt: Date | null;
+        }
     >(
-      `SELECT o.id,o.offer_id AS offer,o.created_at AS placed,p.paid_at AS "paidAt",o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
+      `SELECT e.edition,e.terms,
+ (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
+ WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
+ coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
+ FROM commerce_purchase_acceptances s WHERE s.order_id=o.id),'[]'::jsonb) AS "acceptedTerms",
+ o.id,o.offer_id AS offer,o.created_at AS placed,p.paid_at AS "paidAt",o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
  (SELECT CASE WHEN bool_or(r.status='issued') THEN 'issued'
  WHEN bool_or(r.status IN ('unknown','pending')) THEN 'pending'
  WHEN count(*)>0 THEN 'unavailable' END
  FROM commerce_support_receipts r JOIN commerce_attempts a ON a.id=r.attempt_id
  WHERE a.order_id=o.id AND r.kind=CASE WHEN p.revoked_at IS NULL THEN 'payment' ELSE 'refund' END) AS receipt,
  (SELECT count(*)::int FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id WHERE a.order_id=o.id) AS payments,
- CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (recheck_order OR status=ANY($2::text[]))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
- FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
+ CASE WHEN p.revoked_at IS NOT NULL THEN 'refunded' WHEN p.issued THEN 'issued' WHEN p.order_id IS NOT NULL THEN 'paid' WHEN EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id AND r.stage='charging') THEN 'unknown' WHEN EXISTS(SELECT FROM commerce_attempts WHERE order_id=o.id AND (recheck_order OR status=ANY($2::text[]) OR (status='pending' AND acceptance_id IS NULL
+ AND o.parts @> '[{"kind":"course"}]'::jsonb))) THEN 'unknown' ELSE coalesce((SELECT CASE status WHEN 'unknown' THEN 'unknown' WHEN 'failed' THEN 'failed' ELSE 'awaiting' END FROM commerce_attempts WHERE order_id=o.id ORDER BY created_at DESC LIMIT 1),'awaiting') END AS state
+ FROM commerce_orders o ${editionJoin("o.offer_id")} LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
       [account, blockingStates, order ?? null],
     )
-  ).rows;
+  ).rows.map(({ edition, terms, pendingQuote, ...o }) => ({
+    ...o,
+    purchaseQuote: o.paid
+      ? undefined
+      : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
+  }));
 }
 async function courseCheckout(client: PoolClient, order: Order) {
   const courses = order.parts
@@ -181,11 +238,12 @@ export async function startAttempt(
   account: string,
   connection: Method,
   consent?: RenewalConsent,
+  purchaseAcceptance?: string,
 ) {
   return transaction(async (c) => {
     const o = (
-      await c.query<Order>(
-        "SELECT * FROM commerce_orders WHERE id=$1 AND account_id=$2 FOR UPDATE",
+      await c.query<Order & { offer_id: string } & Edition>(
+        `SELECT o.*,e.edition,e.terms FROM commerce_orders o ${editionJoin("o.offer_id")} WHERE o.id=$1 AND account_id=$2 FOR UPDATE OF o`,
         [order, account],
       )
     ).rows[0];
@@ -210,6 +268,11 @@ export async function startAttempt(
       ).rowCount
     )
       return null;
+    const course = o.parts.some((p) => p.kind === "course");
+    const quote = course
+      ? quotePurchase(o.offer_id, o, o.edition, o.terms)
+      : undefined;
+    if (!course && purchaseAcceptance !== undefined) return null;
     const monthly = monthlyClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
     if (monthly) {
@@ -250,6 +313,18 @@ export async function startAttempt(
       ).rowCount
     )
       return null;
+    if (previous && course && !previous.acceptance_id) return null;
+    if (
+      previous &&
+      course &&
+      !(
+        await c.query(
+          "SELECT FROM commerce_purchase_acceptances s JOIN commerce_attempts a ON a.acceptance_id=s.id WHERE a.id=$1 AND s.token=$2",
+          [previous.id, purchaseAcceptance ?? null],
+        )
+      ).rowCount
+    )
+      return { termsChanged: true } as const;
     if (previous)
       return {
         attempt: {
@@ -260,6 +335,8 @@ export async function startAttempt(
         },
         fresh: false,
       };
+    if (course && (!quote || quote.token !== purchaseAcceptance))
+      return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
     if (
@@ -289,6 +366,27 @@ export async function startAttempt(
         ],
       )
     ).rows[0]!;
+    if (quote) {
+      const snapshot = {
+        offer: o.offer_id,
+        account,
+        title: o.title,
+        amount: o.amount,
+        currency: o.currency,
+        parts: o.parts,
+        quote,
+      };
+      await c.query(
+        `INSERT INTO commerce_purchase_acceptances(order_id,token,snapshot) VALUES($1,$2,$3)
+        ON CONFLICT (order_id,token) DO NOTHING`,
+        [order, quote.token, JSON.stringify(snapshot)],
+      );
+      await c.query(
+        `UPDATE commerce_attempts SET acceptance_id=(SELECT id FROM commerce_purchase_acceptances WHERE order_id=$1 AND token=$2)
+        WHERE id=$3`,
+        [order, quote.token, a.id],
+      );
+    }
     if (monthly && consent)
       await c.query(
         "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date) VALUES($1,$2,$3,$4,$5)",

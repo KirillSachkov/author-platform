@@ -1,4 +1,5 @@
 """One-time purchase through the public site on an isolated PostgreSQL stand."""
+from cabinet_fixture import publish_test_offer, accepted_purchase
 from identity_fixture import account, expect, web
 from urllib.request import urlopen
 
@@ -72,10 +73,27 @@ large=call("offers",dict(title=large_title,amount=100,parts=[
     dict(kind="community",title=large_title,id=str(uuid4()),days=None) for _ in range(50)]),author)
 assert len(next(o["parts"] for o in call("offers",None,author)["offers"] if o["id"]==large["id"]))==50
 offer=call("offers",conditions,author)["id"]
+unconfigured=call("offers/"+offer,None,buyer)["offers"][0]
+assert unconfigured["methods"]==[] and "purchaseQuote" not in unconfigured
+from cabinet_fixture import configure_purchase
+configure_purchase(offer,conditions["amount"],author)
 order=str(uuid4())
 reserve=dict(id=order,offer=offer)
 assert call("orders",reserve,buyer)==call("orders",reserve,buyer)=={"id":order}
-def attempt(connection, target=None): return dict(order=target or order,connection=connection)
+def attempt(connection, target=None):
+    return dict(order=target or order,connection=connection,**accepted_purchase(target or order,buyer))
+expect(409,"commerce/attempts",dict(order=order,connection="test"),buyer)
+assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=order)=="0"
+# Historical open bank form must reconcile before the order can acquire new evidence.
+legacy=str(uuid4())
+call("orders",dict(id=legacy,offer=offer),other)
+sql("""INSERT INTO commerce_attempts(order_id,connection,method,status,payment_url)
+ VALUES(:'o','test','test-once','pending','https://bank.example.test/legacy')""",o=legacy)
+assert expect(200,"commerce/orders/"+legacy+"/status",session=other)[1]=={"state":"unknown"}
+expect(409,"commerce/attempts",dict(order=legacy,connection="test",**accepted_purchase(legacy,other)),other)
+sql("UPDATE commerce_attempts SET status='failed' WHERE order_id=:'o'",o=legacy)
+assert expect(200,"commerce/orders/"+legacy+"/status",session=other)[1]=={"state":"failed"}
+assert sql("SELECT count(*) FROM commerce_purchase_acceptances WHERE order_id=:'o'",o=legacy)=="0"
 expect(409,"commerce/attempts",attempt("test"),other)
 # Two tabs have distinct order IDs for the same course. Exactly one reaches the bank.
 tab=str(uuid4())
@@ -88,16 +106,36 @@ assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id IN (:'a',:'b')
 a,ref=call("attempts",attempt("tbank"),buyer)["url"].split("/")[-2:]
 expect(409,"commerce/attempts",attempt("test",order),buyer)
 # A late callback on a previously declined form can still record a second monetary fact.
+prior=attempt("test")
+original=call("offers/"+offer,None,buyer)["offers"][0]["purchaseQuote"]
+terms={k:v for k,v in original.items() if k not in ("edition","digest","token")}
+terms.update(url="https://example.test/legal/purchase/v2",text="Синтетическая редакция 2",label="Принимаю тестовую редакцию 2")
+route="commerce/offers/"+offer+"/purchase-terms"
+expect(403,route,dict(edition=2,terms=terms),buyer)
+expect(400,route,dict(edition=2**31,terms=terms),author)
+expect(400,route,dict(edition=2,terms={**terms,"text":"   "}),author)
+assert call("offers/"+offer,None,buyer)["offers"][0]["purchaseQuote"]==original
+call("offers/"+offer+"/purchase-terms",dict(edition=2,terms=terms),author)
+assert accepted_purchase(order,buyer)["purchaseAcceptance"]==original["token"]
+assert call("attempts",attempt("tbank"),buyer)["url"].split("/")[-2:]==[a,ref]
 sql("UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=:'id'",id=a)
+expect(409,"commerce/attempts",prior,buyer)
+assert sql("SELECT count(*) FROM commerce_purchase_acceptances WHERE order_id=:'o'",o=order)=="1"
 b,second_ref=call("attempts",attempt("test"),buyer)["url"].split("/")[-2:]
+support=expect(200,"support",dict(action="read",id=order),author)[1]
+assert [item["acceptance"]["parts"] for item in support["attempts"]]==[conditions["parts"]]*2
+assert [item["acceptance"]["edition"] for item in support["attempts"]]==[1,2]
 assert ref==second_ref
+assert sql("""SELECT string_agg(s.snapshot->'quote'->>'edition',',' ORDER BY a.created_at)
+  FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
+  WHERE a.order_id=:'o'""",o=order)=="1,2"
 confirm=dict(OrderId=a,Amount=36000,PaymentId=ref,TerminalKey=profile["TBANK_TERMINAL"],Success=True,Status="CONFIRMED")
 assert notify("tbank",confirm,invalid=True)[0]==400
 assert notify("tbank",{**confirm,"Amount":1})[0]==400
 assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
 def current_order(): return next(row for row in call("orders",None,buyer) if row["id"]==order)
 assert not current_order()["paid"]
-assert not call("orders",None,other)
+assert {o["id"] for o in call("orders",None,other)}=={legacy}
 expect(403,"commerce/payments",session=buyer)
 chaos=status["mailboxUrl"]+"/api/v1/chaos"
 with urlopen(chaos) as r: before=json.load(r)
@@ -146,8 +184,8 @@ expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),buyer)
 expect(409,"commerce/attempts",attempt("test",stale),buyer)
 # The union of an active course and another tab's pending course covers a two-course offer.
 extra={**part,"id":course("create",title="Цвет")["id"]}
-extra_offer=call("offers",{**conditions,"parts":[extra]},author)["id"]
-mixed_offer=call("offers",{**conditions,"parts":[part,extra]},author)["id"]
+extra_offer=publish_test_offer({**conditions,"parts":[extra]},author)["id"]
+mixed_offer=publish_test_offer({**conditions,"parts":[part,extra]},author)["id"]
 extra_order,mixed_order=str(uuid4()),str(uuid4())
 for oid,fid in [(extra_order,extra_offer),(mixed_order,mixed_offer)]:
     call("orders",dict(id=oid,offer=fid),buyer)
@@ -168,14 +206,14 @@ proof.parent.mkdir(parents=True,exist_ok=True)
 proof.write_text(json.dumps(dict(revision=status["revision"], concurrentStatuses=sorted(r[0] for r in replies),
     concurrentAttempts=1, staleOrderAttempts=0, fullAccess="course", courseOnly="course-and-support",
     independentGroup="course", expiredCourse="checkout"),indent=2))
-lost_offer=call("offers",{**conditions,"amount":36001},author)["id"]
+lost_offer=publish_test_offer({**conditions,"amount":36001},author)["id"]
 lost=str(uuid4())
 call("orders",dict(id=lost,offer=lost_offer),buyer)
 expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
 expect(409,"commerce/attempts",attempt("test",lost),buyer)
 wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==2 for o in call("orders",None,buyer)))
 _,buyer=account()
-late_offer=call("offers",{**conditions,"amount":36003},author)["id"]
+late_offer=publish_test_offer({**conditions,"amount":36003},author)["id"]
 late=str(uuid4())
 call("orders",dict(id=late,offer=late_offer),buyer)
 reference=call("attempts",attempt("tbank",late),buyer)["url"].rsplit("/",1)[-1]
@@ -194,7 +232,7 @@ advance_recheck()
 wait(lambda:paid_count(2))
 # A reversal establishes the state of one ID. Keep retries blocked while CheckOrder is unavailable.
 _,buyer=account()
-reversed_offer=call("offers",{**conditions,"amount":36004},author)["id"]
+reversed_offer=publish_test_offer({**conditions,"amount":36004},author)["id"]
 rev=str(uuid4())
 call("orders",dict(id=rev,offer=reversed_offer),buyer)
 aid,ref=call("attempts",attempt("tbank",rev),buyer)["url"].split("/")[-2:]
@@ -212,7 +250,7 @@ sql("UPDATE commerce_attempts SET checked_at=now()-interval '7 hours' WHERE id=:
 wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'id'",id=aid)=="t")
 assert call("attempts",attempt("test",rev),buyer)["url"]
 _,buyer=account()
-missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
+missing_offer=publish_test_offer({**conditions,"amount":36002},author)["id"]
 missing=str(uuid4())
 call("orders",dict(id=missing,offer=missing_offer),buyer)
 expect(503,"commerce/attempts",attempt("test",missing),buyer)
@@ -232,6 +270,13 @@ entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provi
            reference=reference)
 report=Path(".evidence")/reference
 report.parent.mkdir(parents=True,exist_ok=True)
+accepted = json.loads(sql("""SELECT jsonb_agg(jsonb_build_object('edition',s.snapshot->'quote'->'edition',
+ 'text',s.snapshot->'quote'->'text','label',s.snapshot->'quote'->'label','digest',s.snapshot->'quote'->'digest',
+ 'action',s.action,'acceptedAt',s.accepted_at,'method',a.method) ORDER BY a.created_at)
+ FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=:'o'""",o=order))
+assert [r['edition'] for r in accepted] == [1,2]
+assert all(r['digest']==sha256(r['text'].encode()).hexdigest() and r['action']=='checkout-checkbox' for r in accepted)
+(report.parent/'purchase-acceptance-101.json').write_text(json.dumps(dict(revision=revision,attempts=accepted,missingAcceptance=409,staleEdition=409),ensure_ascii=False,indent=2))
 report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
 
 # Publish only the commercial terms of this controlled fixture.
