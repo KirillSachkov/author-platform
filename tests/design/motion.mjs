@@ -54,14 +54,38 @@ const inspect = async ({ selector }) => {
     })
     .sort();
 };
-const hold = (time) => {
-  for (const a of window.__moving)
-    a.currentTime = Math.min(time, a.effect.getComputedTiming().endTime - 0.01);
-  return new Promise((done) =>
-    requestAnimationFrame(() => requestAnimationFrame(done)),
-  );
+const hold = async (time) => {
+  const frame = () =>
+    new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    );
+  // Two different values in a row reach the compositor even when it ran ahead.
+  for (const shift of [8, 0]) {
+    for (const a of window.__moving)
+      a.currentTime = Math.min(
+        time + shift,
+        a.effect.getComputedTiming().endTime - 0.01,
+      );
+    await frame();
+  }
 };
 // Text smoothing depends on the compositing layer of a machine, not on the interface.
+// A held layer reaches the picture after a frame or two: two equal photographs in a row.
+async function steady(page, clip) {
+  let last;
+  for (let turn = 0; turn < 8; turn++) {
+    const shot = await page.screenshot({ clip, caret: "hide" });
+    if (last?.equals(shot)) break;
+    last = shot;
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+  }
+  return PNG.sync.read(last);
+}
 const browser = await chromium.launch({
   args: ["--disable-lcd-text", "--font-render-hinting=none"],
 });
@@ -173,16 +197,11 @@ for (const item of motions(fixture)) {
           for (const [index, page] of [ref, app].entries()) {
             await page.evaluate(hold, time);
             shots.push(
-              PNG.sync.read(
-                await page.screenshot({
-                  clip: {
-                    ...boxes[index],
-                    width: box.width,
-                    height: box.height,
-                  },
-                  caret: "hide",
-                }),
-              ),
+              await steady(page, {
+                ...boxes[index],
+                width: box.width,
+                height: box.height,
+              }),
             );
           }
           const diff = new PNG({ width: box.width, height: box.height });

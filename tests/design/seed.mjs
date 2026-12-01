@@ -540,7 +540,15 @@ export async function seed({ call, sql, project }) {
   return ids;
 }
 
-export const roles = ["new", "bought", "learner", "member", "joined", "lapsed"];
+export const roles = [
+  "new",
+  "empty",
+  "bought",
+  "learner",
+  "member",
+  "joined",
+  "lapsed",
+];
 // Rights, progress and saved places of each synthetic reader.
 export async function people({ ids, as, sql, purchase, offer }) {
   const course = (key, title) =>
@@ -570,10 +578,10 @@ export async function people({ ids, as, sql, purchase, offer }) {
   const accounts = {};
   for (const [i, role] of roles.entries()) {
     accounts[role] = (await as(role, "account")).accountId;
-    if (role !== "new" && role !== "bought")
+    if (!["new", "empty", "bought"].includes(role))
       await sql("telegram-link", {
         account: accounts[role],
-        telegram: 7001 + i,
+        telegram: 7000 + i,
       });
   }
   for (const role of ["bought", "learner", "member", "lapsed"])

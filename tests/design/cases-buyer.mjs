@@ -51,10 +51,15 @@ const account = (role) => [
   [rowAt("Новые материалы"), settings],
   [rowAt("Напоминания"), ""],
   [help, ""],
-  [
-    '<h2 class="h2">Мои покупки</h2>',
-    `<h2 class="h2">Мои покупки</h2><button class="link">Заказы${arrow}</button>`,
-  ],
+  // The orders are offered to a reader who has any.
+  ...(role === "empty"
+    ? []
+    : [
+        [
+          '<h2 class="h2">Мои покупки</h2>',
+          `<h2 class="h2">Мои покупки</h2><button class="link">Заказы${arrow}</button>`,
+        ],
+      ]),
   ["До 12 декабря", "До " + clubUntil],
 ];
 // The Auth board draws each message on a phone and gives a tablet and a computer
@@ -588,8 +593,7 @@ export function cases(f) {
       {
         tab: "home",
         stack: [{ s: "profile" }],
-        state:
-          role === "new" || role === "bought" ? unlinked : { tg: "linked" },
+        state: ["empty", "bought"].includes(role) ? unlinked : { tg: "linked" },
       },
       {
         widths: everywhere,
@@ -702,6 +706,6 @@ export function cases(f) {
     ...payments,
     profile("profile-member", "member", "member"),
     profile("profile-bought", "bought", "bought"),
-    profile("profile-new", "new", "new"),
+    profile("profile-new", "empty", "new"),
   ];
 }

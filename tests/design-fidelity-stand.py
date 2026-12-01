@@ -38,7 +38,7 @@ members["-1003801:7005"] = "outside"
 members["-1003802:7005"] = "outside"
 start_provider_state(dict(members=members, events=[]))
 cookies = {}
-for role in ("author", "new", "bought", "learner", "member", "joined", "lapsed"):
+for role in ("author", "new", "empty", "bought", "learner", "member", "joined", "lapsed"):
     cookies[role] = account(role + "@example.test")[1]
 grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 output(*grant, "grant", data="author@example.test")

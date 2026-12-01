@@ -58,6 +58,8 @@ export function motions(f) {
   const sheet = (page, side) =>
     side === "design"
       ? page.evaluate(() => {
+          // A late scroll event would draw the screen again and restart its movement.
+          comp.setState = () => {};
           comp.state.sheet = true;
           draw(false);
           const dev = document.querySelector(".dev");
