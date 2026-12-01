@@ -12,6 +12,7 @@
     "build": "tsc && cp -R apps/web/assets/. dist/apps/web/assets/ && esbuild packages/contracts/video-annotations.ts packages/contracts/club-guides.ts packages/contracts/command-reply.ts packages/contracts/learning.ts packages/contracts/funnels.ts --bundle --format=esm --platform=browser --minify --outdir=dist/browser"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "3.1182.0",
     "@better-auth/core": "1.7.28",
     "@better-auth/kysely-adapter": "1.7.28",
     "@kinescope/player-iframe-api-loader": "0.9.0",
