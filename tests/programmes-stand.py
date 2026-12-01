@@ -50,7 +50,7 @@ def check():
     draft_route=f"/courses/{side}/lessons/{new['materialId']}"
     for mode in ("edit", "preview"):
         preview=page(draft_route+"?"+mode+"=1",author)
-        assert "Старт" in preview and "Режим автора" in preview
+        assert "Старт" in preview and ("Режим автора" if mode=="preview" else "режим правки") in preview
         assert ("Сохранить блок" in preview)==(mode=="edit")
         page(draft_route+"?"+mode+"=1",buyer,403)
     assert draft_route+"?edit=1" in page("/courses/"+side,author)
@@ -114,7 +114,7 @@ def check():
     page(file,buyer,403)
     page(route,buyer,403)
     sql("UPDATE access_course_grants SET expires_at=NULL WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
-    assert "Опубликовать эту редакцию" in page(route+"?edit=1",author)
+    assert 'form="release-lesson"' in page(route+"?edit=1",author)
     page(route+"?edit=1",buyer,403)
     page(route.replace(a,b),buyer,403)
     page("/author/materials/"+common,buyer,403)

@@ -18,8 +18,9 @@ export function appScreen({ width, theme, data }) {
     // The platform has lessons and additional materials; a required material counts as a lesson.
     for (const l of Object.values(D.L)) {
       if (l.kind === "material" && !l.optional) l.kind = "text";
+      l.body ??= "Первые строки текста — чтобы было понятно, о чём материал.";
       if (l.kind === "video") l.dur = "10:00";
-      else l.dur = l.optional ? "Текст · 1 мин" : "1 мин";
+      else l.dur = l.optional ? "Текст · 1 мин чтения" : "1 мин";
     }
     for (const m of Object.values(D.S)) {
       if (m.kind === "video") { m.dur = "58:10"; m.type = "Видео · 58:10"; }
@@ -29,12 +30,16 @@ export function appScreen({ width, theme, data }) {
     D.CUPD = {};
     for (const c of Object.values(D.COLS)) c.upd = "";
     D.TOPICS = ["Звук", "Монтаж", "Подготовка", "Публикация"];
+    // Topics belong to the club's separate materials.
+    comp.gTopic = () => "";
     const ann = comp.annItems.bind(comp);
     comp.annItems = () => ann().map((n) => (n.isTask ? { ...n, kicker: "Объявление" } : n));
     // Only the sections an author publishes; the prototype derives some of its own.
     const out = comp.navOut.bind(comp);
     comp.navOut = (title, sub, secs) => {
       const kept = secs.filter((x) => x.key !== "lives" && x.key !== "comm" && x.key !== "steps");
+      const key = kept.find((x) => x.key === "key");
+      if (title !== "Навигация" && key) key.rows.unshift({ ...key.rows[0], title: "Шаблоны для записи" });
       const tidy = kept.map((x) => ({
         ...x,
         label: title === "Навигация" ? { how: "Как устроен клуб", path: "Путь", key: "Самое важное" }[x.key] : x.title,
@@ -50,13 +55,14 @@ export function appScreen({ width, theme, data }) {
     const mat = comp.matVals.bind(comp);
     comp.matVals = (t) => { const m = mat(t); m.related = m.related.filter((r) => !r.sub.startsWith("Из курса")); m.hasRelated = m.related.length > 0; return m; };
     const courseView = comp.courseVals.bind(comp);
-    comp.courseVals = (id) => { const v = courseView(id); if (v.topics) v.topics = v.topics.filter((t) => t.label !== "Старт"); return v; };
+    comp.courseVals = (id) => { const v = courseView(id); if (id !== "first") v.hasAbout = false; if (v.topics) v.topics = v.topics.filter((t) => t.label !== "Старт"); return v; };
     // This synthetic course has no author's greeting.
     const about = comp.aboutVals.bind(comp);
     comp.aboutVals = (id) => {
       const v = about(id);
       const rows = v.aboutRows.filter((r) => r.title !== "Приветствие автора").map((r) => (r.title === "Группа курса" ? { ...r, title: "Группа «Первый выпуск»" } : r));
-      return { ...v, aboutRows: rows, moreText: v.moreText.replace("ещё 3", "ещё 2") };
+      if (id !== "first") return { aboutRows: [] };
+      return { ...v, stepTag: "Шаг 1 из 2", aboutRows: rows.map((r) => (r.title === "Telegram" ? { ...r, n: "1" } : r)), moreText: v.moreText.replace("ещё 3", "ещё 2") };
     };
     const base = comp.homeBase.bind(comp);
     // The free course is not granted to this buyer on either side.
@@ -142,6 +148,25 @@ export function cases(f) {
     screen("material-text", "member", "member", `/lessons/${ids.guide}`, { tab: "materials", stack: [{ s: "mat", id: "guide" }] }),
     screen("material-file", "member", "member", `/lessons/${ids.plan}`, { tab: "materials", stack: [{ s: "mat", id: "plan" }] }),
     screen("profile-member", "member", "member", "/account", { tab: "home", stack: [{ s: "profile" }] }),
+    screen("courses-mine", "member", "member", "/courses?mine=1", { tab: "courses", state: { cSeg: "mine" } }),
+    screen("course-sound", "member", "member", course("sound"), { tab: "courses", stack: [{ s: "course", id: "sound" }] }),
+    screen("course-bought", "bought", "bought", course("first"), { tab: "courses", stack: [{ s: "course", id: "first" }], state: { welcome: true } }),
+    screen("course-lives", "learner", "learner", course("first") + "&tab=lives", { tab: "courses", stack: [{ s: "course", id: "first" }], state: { cseg: { first: "lives" } } }),
+    screen("course-navigator", "learner", "learner", course("first", "/navigation"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "nav", id: "first" }] }),
+    screen("lesson-text", "learner", "learner", lesson("first", "Звук за 10 минут"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "lesson", id: "l6" }] }),
+    screen("lesson-done", "learner", "learner", lesson("first", "Сценарий без бумажки"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "lesson", id: "l4" }] }),
+    screen("lesson-sheet", "learner", "learner", lesson("first", "Первый дубль"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "lesson", id: "l5" }], state: { sheet: true } }, { widths: [360, 390, 768], act: (page) => page.click("[data-open-sheet]") }),
+    screen("knowledge-saved", "learner", "learner", "/courses/library?filter=mine", { tab: "materials", state: { fSaved: true } }),
+    screen("knowledge-topic", "member", "member", "/courses/library?topic=" + encodeURIComponent("Звук"), { tab: "materials", state: { mTopic: "Звук" } }),
+    screen("knowledge-empty", "member", "member", "/courses/library?q=zzz", { tab: "materials", state: { q: "zzz" } }),
+    screen("knowledge-sheet", "member", "member", "/courses/library", { tab: "materials", state: { fsheet: true } }, { act: (page) => page.click("[data-open-sheet]") }),
+    // The first steps are those the platform confirms: Telegram and each entitled chat.
+    screen("home-joined", "joined", "joined", "/", { tab: "home", run: "comp.navCard=()=>({isNavCard:true,title:'Первые шаги',hasCount:true,count:'1 из 2',hasNext:true,next:'Дальше: вступи в группу «Клубный чат»',tiles:[{label:'Telegram',iDone:true,cls:'done'},{label:'Клубный чат',iChat:true,cls:'cur'}]});const b=comp.myIds.bind(comp);comp.myIds=()=>['sound','first','light','free'].filter((x)=>['first','sound','light','free'].includes(x)&&x!=='first')" }),
+    // Nothing is granted to a new reader before the launch (#61): only open materials.
+    screen("home-new", "new", "new", "/", { tab: "home", run: "const S=comp.D().S;S.review.access=S.montage.access='free';S.review.live=S.montage.live=false;const b=comp.homeBase.bind(comp);comp.homeBase=()=>b().filter((x)=>!x.isHero)" }),
+    screen("lives-learner", "learner", "learner", "/courses/live", { tab: "home", stack: [{ s: "lives" }] }),
+    screen("material-video", "member", "member", `/lessons/${ids.car}`, { tab: "materials", stack: [{ s: "mat", id: "car" }] }),
+    screen("material-guest", null, "guest", `/lessons/${ids.guide}`, { tab: "materials", stack: [{ s: "mat", id: "guide" }] }),
     screen("sign-in", null, "guest", "/", { tab: "home", stack: [{ s: "signin" }] }),
   ];
 }

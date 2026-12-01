@@ -36,6 +36,7 @@ export function previewProgramme({
   return {
     id: course.id,
     title: course.title,
+    cover: course.cover,
     full: true,
     entries: course.entries,
     materials: lessons,

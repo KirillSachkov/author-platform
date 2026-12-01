@@ -6,7 +6,10 @@ import { renewableSources, funnelEntryUrl } from "../funnels/index.js";
 import { bookmarks, courseHistory } from "../learning/index.js";
 import { factCards } from "./cards.js";
 import { lessonAccess } from "../access/index.js";
-import { publishedProgrammes } from "./adapters/database.js";
+import {
+  materialCategories,
+  publishedProgrammes,
+} from "./adapters/database.js";
 
 // A publication stays marked as new for five days, until it is opened.
 const freshFor = 5 * 24 * 3600 * 1000;
@@ -40,6 +43,7 @@ export async function knowledge(
   );
   const search = (params.get("q") ?? "").trim().toLocaleLowerCase("ru");
   const filter = params.get("filter");
+  const readable: string[] = [];
   const cards: KnowledgeCard[] = [];
   for (const publication of publications) {
     const { id, title, open } = publication;
@@ -54,9 +58,11 @@ export async function knowledge(
     const grants = access.received.filter((row) => row.material_id === id);
     const savedAt = savedById.get(id);
     if (!allowed && !grants.length) continue;
+    readable.push(id);
     if (
       (filter === "saved" && !savedAt) ||
-      (filter === "received" && !grants.length)
+      (filter === "received" && !grants.length) ||
+      (filter === "mine" && !savedAt && !grants.length)
     )
       continue;
     if (
@@ -138,5 +144,12 @@ export async function knowledge(
       a.title.localeCompare(b.title, "ru") ||
       a.id.localeCompare(b.id),
   );
-  return { cards: filter === "recent" ? items.slice(0, 4) : items };
+  const topics = [...new Set((await materialCategories(readable)).values())];
+  return {
+    cards: filter === "recent" ? items.slice(0, 4) : items,
+    topics: topics.sort((a, b) => a.localeCompare(b, "ru")),
+    programmes: programmes
+      .filter((c) => access.allowsCourse(c.id))
+      .map(({ id, title }) => ({ id, title })),
+  };
 }

@@ -5,6 +5,7 @@ import {
   course,
   courseSummary,
   lessonInfo,
+  placements,
 } from "../../packages/contracts/programmes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { plural } from "./cabinet-shell.js";
@@ -63,26 +64,25 @@ export async function readProgrammes(cookie: string) {
   const { courses } = z
     .object({ courses: z.array(courseSummary) })
     .parse(await programmeCommand(cookie, { action: "list" }));
-  return Promise.all(
-    courses.map(async ({ id }) => {
-      const view = programme.parse(
-        await programmeCommand(cookie, { action: "read", courseId: id }),
-      );
-      const facts = new Map(view.materials.map((m) => [m.id, m]));
-      const lessons = view.course.entries.flatMap((e) =>
-        "lessons" in e ? e.lessons : [e],
-      );
-      const drafts = lessons.flatMap((l) => {
-        const fact = facts.get(l.materialId);
-        return fact && fact.released !== fact.version ? [fact.title] : [];
-      });
-      return {
-        ...view.course,
-        lessons: lessons.filter((l) => !l.optional).length,
-        drafts,
-      };
-    }),
-  );
+  const programmes = [];
+  // One programme at a time keeps a long catalogue from crowding the database.
+  for (const { id } of courses) {
+    const view = programme.parse(
+      await programmeCommand(cookie, { action: "read", courseId: id }),
+    );
+    const facts = new Map(view.materials.map((m) => [m.id, m]));
+    const lessons = placements(view.course.entries);
+    const drafts = lessons.flatMap((l) => {
+      const fact = facts.get(l.materialId);
+      return fact && fact.released !== fact.version ? [fact.title] : [];
+    });
+    programmes.push({
+      ...view.course,
+      lessons: lessons.filter((l) => !l.optional).length,
+      drafts,
+    });
+  }
+  return programmes;
 }
 export type Programme = Awaited<ReturnType<typeof readProgrammes>>[number];
 export const draftsCount = (n: number) =>

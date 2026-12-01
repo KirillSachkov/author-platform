@@ -17,7 +17,11 @@ import {
   select,
   titleField,
 } from "./author-page.js";
-import { cabinetOrNull, cabinetPage, backBar as readerBar } from "./cabinet-shell.js";
+import {
+  cabinetOrNull,
+  cabinetPage,
+  backBar as readerBar,
+} from "./cabinet-shell.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
@@ -61,7 +65,11 @@ function looks(workspace: Workspace, cards: KnowledgeCard[]) {
         key,
         {
           icon:
-            fact?.kind === "file" ? "clip" : fact?.kind === "video" ? "video" : "text",
+            fact?.kind === "file"
+              ? "clip"
+              : fact?.kind === "video"
+                ? "video"
+                : "text",
           note: card?.live
             ? "Запись эфира"
             : `Материал${fact?.kind === "text" && fact.minutes ? ` · ${fact.minutes} мин` : ""}`,
@@ -81,8 +89,9 @@ function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
     .sort((a, b) => Number(Boolean(a.scope)) - Number(Boolean(b.scope)))
     .map((g) => {
       const label = g.scope
-        ? (workspace.targets.find((t) => t.kind === "course" && t.id === g.scope)
-            ?.title ?? g.draft.title)
+        ? (workspace.targets.find(
+            (t) => t.kind === "course" && t.id === g.scope,
+          )?.title ?? g.draft.title)
         : "Клуб";
       return `<a class="segb${g.id === current.id ? " on" : ""}" href="${route(g.id)}"${g.id === current.id ? ' aria-current="page"' : ""}>${h(label)}</a>`;
     });
@@ -112,7 +121,7 @@ function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
   const graphics = Object.entries(icons)
     .map(
       ([name, mark]) =>
-        `<template data-icon="${name}">${workIcon(mark, name === "drag" || name === "plus" ? 18 : name === "close" || name === "edit" ? 16 : 17)}</template>`,
+        `<template data-icon="${name}">${workIcon(mark, name === "drag" || name === "plus" ? 18 : ["close", "edit", "add"].includes(name) ? 16 : 17)}</template>`,
     )
     .join("");
   return `${backBar(navigation ? "Кабинет автора" : "Подборки", route("1"), actions)}<div class="pg"><form class="two" id="guide" data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div><section data-guide-preview class="card" style="margin-bottom: 16px" hidden></section>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;

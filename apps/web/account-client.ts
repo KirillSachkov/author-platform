@@ -739,6 +739,12 @@ if (email && code) {
       requestCode(deliveryAddress, true);
   });
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
+  onAll("[data-telegram-login]", () => {
+    show(start, false);
+    beginTelegram({ purpose: "login", email: email.value.trim() }).catch(
+      connectionError,
+    );
+  });
   onAll("[data-email-code]", () => requestCode(email.value.trim(), false));
   on("edit-email", leave);
 }

@@ -43,7 +43,8 @@ const sideBar = (name: string, label: string) =>
   `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt">${label}</span></div>`;
 
 // Waiting for the bot and its answers look the same when signing in and linking.
-function telegramScreens(leave: string) {
+function telegramScreens(entry: boolean) {
+  const leave = entry ? "Войти по почте" : "Отменить";
   return [
     statusScreen({
       id: "telegram-step",
@@ -84,7 +85,7 @@ function telegramScreens(leave: string) {
       id: "telegram-rejected",
       ring: "bad",
       mark: marks.telegram,
-      title: "Запрос отклонён",
+      title: entry ? "Вход отклонён" : "Запрос отклонён",
       actions:
         accent("", "Попробовать ещё раз", "data-again") +
         link("", leave, "data-leave"),
@@ -95,7 +96,14 @@ function telegramScreens(leave: string) {
       mark: marks.lock,
       title: "Слишком много попыток",
       text: statusText("Попробуй через минуту"),
-      actions: accent("", "Вернуться", "data-leave", "btn-line"),
+      actions: entry
+        ? accent(
+            "",
+            marks.telegramSmall + "Войти через Telegram",
+            "data-telegram-login",
+            "btn-line",
+          ) + link("", leave, "data-leave")
+        : accent("", "Вернуться", "data-leave", "btn-line"),
     }),
     statusScreen({
       id: "offline",
@@ -151,7 +159,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens("Войти по почте")}`,
+    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens(true)}`,
     scripts: ["/account.js"],
   });
 }
@@ -182,7 +190,7 @@ function purchases(orders: OrderView[] | null) {
     );
   return rows.length
     ? `<div class="rows">${rows.join("")}</div>`
-    : '<p class="empty">Пока пусто</p>';
+    : '<div class="rows"></div><p class="empty">Пока пусто</p>';
 }
 const preferences = [
   {
@@ -279,7 +287,7 @@ function profilePage(profile: Profile) {
     section: "home",
     profile: true,
     bars: `<div data-bar="profile">${backBar("Главная", "/")}</div>${sideBar("contact", "Кабинет")}`,
-    body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens("Отменить")}`,
+    body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens(false)}`,
     scripts: ["/account.js"],
   });
 }

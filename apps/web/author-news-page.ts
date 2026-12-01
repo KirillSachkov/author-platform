@@ -1,7 +1,9 @@
 import {
   backBar,
+  chevron,
   editPage,
   field,
+  growing,
   option,
   segment,
   select,
@@ -37,8 +39,7 @@ export function composeNews(
   const opens =
     [...known]
       .map(([route, name]) => option(route, name, route === link))
-      .join("") +
-    option("other", "Другая ссылка", !known.has(link));
+      .join("") + option("other", "Другая ссылка", !known.has(link));
   const chosen = courses.some((c) => c.id === courseId);
   const board = published
     .map((n) => card(n.title, n.link, `${newsRoute}/${n.id}`))
@@ -55,7 +56,7 @@ export function composeNews(
       return `<template data-news-kind="${cls}" data-kicker="${kicker}" data-link="${path}">${artwork("anDart-" + art)}</template>`;
     })
     .join("");
-  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement"><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", '<textarea class="inp big" required name="text" maxlength="1500"></textarea>')}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${workIcon("down", 16)}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
+  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement"><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
     "audience",
     "Кому",
     [

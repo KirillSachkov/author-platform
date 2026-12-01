@@ -209,7 +209,7 @@ export function commonMenu(
       : []),
     {
       label: "Сохранённое",
-      route: "/courses/library?filter=saved",
+      route: "/courses/library?filter=mine",
       on: on === "saved",
       count: cabinet.mine || "",
     },

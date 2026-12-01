@@ -95,7 +95,8 @@ function edit(form: HTMLFormElement) {
     '[name="title"]',
   )!;
   const picker = form.querySelector<HTMLDialogElement>("#picker")!;
-  const looks = template<Record<string, { icon: string; note: string }>>("looks");
+  const looks =
+    template<Record<string, { icon: string; note: string }>>("looks");
   const look = (step: { kind: string; id: string }) =>
     looks[step.kind + step.id] ?? {
       icon: step.kind === "material" ? "text" : step.kind,
@@ -232,12 +233,7 @@ function edit(form: HTMLFormElement) {
         "button",
         "row",
         place,
-        element(
-          "span",
-          "rt",
-          name,
-          element("span", "rts", look(target).note),
-        ),
+        element("span", "rt", name, element("span", "rts", look(target).note)),
         element("span", "ib plus", icon("plus")),
       ) as HTMLButtonElement;
       row.type = "button";
@@ -311,13 +307,12 @@ function edit(form: HTMLFormElement) {
       if (event.key === "Enter") event.preventDefault();
     });
     queueMicrotask(fit);
-    card.append(element("label", "inp", note));
+    card.append(element("label", "inp grow", note));
     return card;
   }
   function render() {
     list.replaceChildren();
-    if (!sections[destination])
-      destination = Math.max(0, sections.length - 1);
+    if (!sections[destination]) destination = Math.max(0, sections.length - 1);
     if (count)
       count.textContent = String(
         sections.reduce((n, s) => n + s.steps.length, 0),
@@ -368,11 +363,12 @@ function edit(form: HTMLFormElement) {
   form.querySelector<HTMLButtonElement>("[data-add-section]")!.onclick = () => {
     sections.push({ title: "Новый раздел", steps: [] });
     render();
-    list.querySelector<HTMLInputElement>("fieldset:last-of-type .bare")?.select();
+    list
+      .querySelector<HTMLInputElement>("fieldset:last-of-type .bare")
+      ?.select();
   };
   const addStep = form.querySelector<HTMLButtonElement>("[data-add-step]");
-  if (addStep)
-    addStep.onclick = () => choose(destination);
+  if (addStep) addStep.onclick = () => choose(destination);
   const preview = form.querySelector<HTMLElement>("[data-guide-preview]")!;
   const eye = document.querySelector<HTMLButtonElement>("[data-preview]")!;
   eye.onclick = () => {

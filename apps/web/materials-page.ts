@@ -344,7 +344,7 @@ export async function serveMaterials(
     const content = row.blocks
       .map((b) => {
         const one = lessonContent({ ...row, blocks: [b] }, materialPath);
-        return `<section id="${b.id}">${b.body.kind === "video" ? `${view(b.body, id, materialPath, "/lessons", "?preview=1")}<button type="button" class="btn btn-sec" data-draft-player="${b.id}" data-lesson="${id}">Открыть видеозапись</button>` : one.replaceAll('href="/lessons/' + (b.body.kind === "reference" ? b.body.target : "") + '"', (found) => found.slice(0, -1) + '?preview=1"')}</section>`;
+        return `<section id="${b.id}">${b.body.kind === "video" ? `<div class="video-block" aria-label="${h(b.body.text)}"><span class="sr">${h(b.body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover><span class="mono" style="color: oklch(0.85 0.01 115)">Видео</span><button type="button" class="vplay" data-draft-player="${b.id}" data-lesson="${id}" aria-label="Открыть видеозапись">${icon("play", 24)}</button><div class="vfoot"></div></div></div></div>` : one.replaceAll('href="/lessons/' + (b.body.kind === "reference" ? b.body.target : "") + '"', (found) => found.slice(0, -1) + '?preview=1"')}</section>`;
       })
       .join("");
     res.end(

@@ -356,9 +356,6 @@ select.inp {
   opacity: 0.75;
   pointer-events: none;
 }
-.fine + .fine {
-  margin-top: -8px;
-}
 .offers {
   display: grid;
   gap: 14px;

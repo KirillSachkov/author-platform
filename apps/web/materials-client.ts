@@ -1,5 +1,8 @@
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
-import type { Guide, GuideCommand } from "../../packages/contracts/club-guides.js";
+import type {
+  Guide,
+  GuideCommand,
+} from "../../packages/contracts/club-guides.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 
 const note = document.querySelector('[role="status"]');
@@ -180,9 +183,8 @@ for (const tool of document.querySelectorAll<HTMLElement>("[data-add-block]"))
     form.querySelector<HTMLTextAreaElement>('[name="text"]')?.focus();
   });
 // Saves every changed form of the draft before one reload.
-const draftButton = document.querySelector<HTMLButtonElement>(
-  "[data-save-draft]",
-);
+const draftButton =
+  document.querySelector<HTMLButtonElement>("[data-save-draft]");
 draftButton?.addEventListener("click", () => {
   const changed = [
     ...document.querySelectorAll<HTMLFormElement>(
@@ -203,7 +205,10 @@ draftButton?.addEventListener("click", () => {
   draftButton.disabled = true;
   // The name carries the edition's version, so it goes before the blocks.
   changed
-    .reduce((done, form) => done.then(() => save(form, false)), Promise.resolve())
+    .reduce(
+      (done, form) => done.then(() => save(form, false)),
+      Promise.resolve(),
+    )
     .then(() => {
       if (changed.length) location.reload();
       else if (note) note.textContent = "Черновик сохранён.";
@@ -222,9 +227,7 @@ async function guides(command: GuideCommand): Promise<unknown> {
   if (!reply.ok) throw new Error("Не удалось сохранить изменение.");
   return reply.json();
 }
-const chips = [
-  ...document.querySelectorAll<HTMLButtonElement>("[data-topic]"),
-];
+const chips = [...document.querySelectorAll<HTMLButtonElement>("[data-topic]")];
 for (const chip of chips)
   chip.addEventListener("click", () => {
     const on = chip.getAttribute("aria-pressed") !== "true";

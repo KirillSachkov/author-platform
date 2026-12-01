@@ -50,12 +50,22 @@ function offerTerms() {
     : "";
 }
 
+// Courses without a wide drawing of their own show the card cover filling it.
+function courseCover(name: Cabinet["courses"][number]["cover"] = "first") {
+  return name === "first"
+    ? artwork("pcov-first")
+    : artwork("cover-" + name)
+        .replace(/ preserveAspectRatio="[^"]*"/, "")
+        .replace("<svg ", '<svg preserveAspectRatio="xMidYMid slice" ');
+}
+const fullDate = (value: string) =>
+  longDate(value, true).replace(/\s*г\.$/, "");
 // What is bought, beside the form and under the payment's state.
 function cover(sale: Sale, cabinet: Cabinet | null) {
   if (clubPart(sale.parts)) return artwork("pcov-club");
   const course = coursesIn(sale)[0];
   const own = cabinet?.courses.find((c) => c.id === course?.id);
-  return own ? artwork("cover-" + own.cover) : artwork("pcov-first");
+  return courseCover(own?.cover);
 }
 function saleSummary(sale: Sale) {
   const club = clubPart(sale.parts);
@@ -132,7 +142,7 @@ function terms(o: Payable) {
         : "";
   const consent =
     monthly && o.nextDate
-      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.amount}"><span>Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${longDate(o.nextDate + "T00:00:00Z", true)} (UTC). Отключить автопродление можно в клубе.</span></label>`
+      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.amount}"><span>Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
     club && !monthly
@@ -159,7 +169,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
       : "";
   const email = `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value="${h(cabinet?.email ?? "")}"${cabinet ? " readonly" : ""}></label>`;
   const expiry = o.clubExpiry
-    ? `<p class="fine">При оплате сегодня клуб будет доступен до ${longDate(o.clubExpiry, true)}.</p>`
+    ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
     : "";
   const course = courses[0];
   return checkoutPage({
@@ -230,7 +240,7 @@ function statusView(s: Status, name = "", hidden = false) {
 function payAgain(o: OrderView, label: string) {
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
-  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${offerTerms()}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
+  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -259,7 +269,7 @@ function unfinishedOrder(
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
-      ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}">Проверить статус</a>`
+      ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
       : "";
   const notes = orderNotes(o, returning);
   const views = {
@@ -385,13 +395,11 @@ async function issuedOrder(
   );
   const navigation = guides.some((g) => g.kind === "navigation");
   const next: Tile[] = [
+    ...(club ? [{ label: "Клуб", icon: "doc", route: "/", cls: "cur" }] : []),
     ...(club
-      ? [{ label: "Клуб", icon: "doc", route: "/", cls: "cur" }]
-      : course
-        ? [{ label: "Курс", icon: "doc", route: partRoute(course) }]
-        : []),
-    ...(club
-      ? [{ label: "Чат", icon: "chat", route: "/club#community" }]
+      ? chats.length
+        ? [{ label: "Чат", icon: "chat", route: "/club#community" }]
+        : []
       : chats.length === 1 && chats[0]
         ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]
         : []),
@@ -411,10 +419,13 @@ async function issuedOrder(
         ? [{ label: "Эфир", icon: "radio", route: "/courses/live" }]
         : []
       : [{ label: "Знания", icon: "book", route: "/courses/library" }]),
+    ...(course
+      ? [{ label: "Курс", icon: "doc", route: partRoute(course) }]
+      : []),
   ];
   const start =
     course && resume && own
-      ? `<a class="pstart" href="${h(resume.route)}"><span class="pcov">${artwork("cover-" + own.cover)}<span class="pplay">${icon("play", 22)}</span></span><span class="pot"><span class="rt"><span class="mono">${progressOf(own).started ? "Продолжить" : "Урок 1"}</span><b>${h(resume.title)}</b></span>${icon("chevron", 18)}</span></a>`
+      ? `<a class="pstart" href="${h(resume.route)}"><span class="pcov">${courseCover(own.cover)}<span class="pplay">${icon("play", 22)}</span></span><span class="pot"><span class="rt"><span class="mono">${progressOf(own).started ? "Продолжить" : "Урок 1"}</span><b>${h(resume.title)}</b></span>${icon("chevron", 18)}</span></a>`
       : "";
   const title = club
     ? "Ты в клубе"

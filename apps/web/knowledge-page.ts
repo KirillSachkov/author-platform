@@ -7,7 +7,6 @@ import {
 } from "../../packages/contracts/learning.js";
 import { cabinetPage, hero, isMember, knowledgeMenu } from "./cabinet-shell.js";
 import {
-  asterisk,
   kindLabel,
   materialCard,
   materialsCount,
@@ -99,14 +98,10 @@ export function knowledgePage(data: KnowledgeData) {
         };
       })
     : [];
-  const topics = [
-    ...new Set(
-      all.flatMap((card) => (card.fact?.topic ? [card.fact.topic] : [])),
-    ),
-  ].sort((a, b) => a.localeCompare(b, "ru"));
-  const courses = [
-    ...new Map(all.flatMap((c) => c.courses).map((c) => [c.id, c.title])),
-  ];
+  const topics = parsed.success ? parsed.data.topics : [];
+  const courses = (parsed.success ? parsed.data.programmes : []).map(
+    (c): [string, string] => [c.id, c.title],
+  );
   const scope = courses.find(([id]) => id === course);
   const cards = all
     .filter(
@@ -145,6 +140,7 @@ export function knowledgePage(data: KnowledgeData) {
   if (typeName) active.push(["Тип: " + typeName[1], "type"]);
   if (access)
     active.push([access === "open" ? "Бесплатные" : "Доступные мне", "access"]);
+  if (filter === "mine") active.push(["Мои материалы", "filter"]);
   if (filter === "saved") active.push(["Сохранённые", "filter"]);
   if (filter === "received") active.push(["Полученные", "filter"]);
   if (filter === "live") active.push(["Записи эфиров", "filter"]);
@@ -196,7 +192,10 @@ export function knowledgePage(data: KnowledgeData) {
     title: "Знания",
     cabinet,
     section: "knowledge",
-    menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
+    menu: knowledgeMenu(
+      cabinet,
+      ["saved", "mine"].includes(filter) ? "saved" : "all",
+    ),
     body: `<div class="page">${hero("Знания", cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
     sheets: sheet,
     scripts: ["/knowledge.js"],
@@ -222,7 +221,7 @@ export function relatedRows(
         .map((c) => {
           const video = c.fact?.kind === "video";
           return row({
-            title: h(c.title) + (c.fresh ? asterisk("новое") : ""),
+            title: h(c.title),
             sub: c.courses[0]
               ? `Из курса «${h(c.courses[0].title)}»`
               : kindLabel(c.fact),

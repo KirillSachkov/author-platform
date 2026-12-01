@@ -61,15 +61,27 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   "[data-draft-player]",
 )) {
   button.onclick = () => {
-    if (button.parentElement)
+    const block = button.closest<HTMLElement>(".video-block");
+    const cover = button.closest<HTMLElement>("[data-video-cover]");
+    if (block)
       void showPreview(
-        button.parentElement,
+        block,
         button.dataset.lesson ?? "",
         button.dataset.draftPlayer ?? "",
-      ).catch((error: unknown) => {
-        button.textContent =
-          error instanceof Error ? error.message : "Не удалось открыть запись";
-      });
+      )
+        .then(() => {
+          if (cover) cover.hidden = true;
+        })
+        .catch((error: unknown) => {
+          document.dispatchEvent(
+            new CustomEvent("cabinet-toast", {
+              detail:
+                error instanceof Error
+                  ? error.message
+                  : "Не удалось открыть запись",
+            }),
+          );
+        });
   };
 }
 for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {

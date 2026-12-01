@@ -62,12 +62,20 @@ await test("author edits and previews an unpublished lesson in its programme; th
     const response = await fetch(path, { headers: { cookie: "author=1" } });
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /Режим автора/);
-    assert.match(html, /<blockquote>Свет сбоку<\/blockquote>/);
+    assert.match(
+      html,
+      mode === "edit" ? /режим правки/ : /Режим автора[\s\S]*Как ученик/,
+    );
+    assert.match(html, /<blockquote[^>]*>Свет сбоку<\/blockquote>/);
     assert.equal(html.includes("Сохранить блок"), mode === "edit");
-    if (mode === "preview") {
-      assert.match(html, /class="lp-read-grid"/);
-      assert.match(html, /class="lp-sidebar"/);
+    if (mode === "edit") {
+      // The lesson stays in its programme: the module, the way back and the preview.
+      assert.ok(html.includes('href="/courses/' + course + '"'));
+      assert.ok(html.includes('href="' + route + '?preview=1"'));
+      assert.ok(html.includes('data-lesson-module="' + lesson + '"'));
+    } else {
+      assert.match(html, /class="lpad"/);
+      assert.match(html, /id="programme-sheet"/);
       assert.ok(html.includes('href="/courses/' + course + '?preview=1"'));
       assert.ok(html.includes('href="' + route + '?preview=1"'));
       assert.ok(!html.includes('src="/learning.js"'));
@@ -81,10 +89,33 @@ await test("author edits and previews an unpublished lesson in its programme; th
       headers: { cookie: "author=1" },
     })
   ).text();
-  assert.match(programme, /class="lp-programme"/);
-  assert.match(programme, /class="lp-outline"/);
+  assert.match(programme, /class="prog"/);
   assert.ok(programme.includes('href="' + route + '?preview=1"'));
   assert.equal((await fetch(web.url + route)).status, 404);
+  const editor = await (
+    await fetch(web.url + "/courses/" + course, {
+      headers: { cookie: "author=1" },
+    })
+  ).text();
+  // Every editing operation of the programme keeps its control.
+  for (const control of [
+    'data-list="root"',
+    'data-material="' + lesson + '"',
+    'draggable="true"',
+    "data-handle",
+    'data-cover="light"',
+    'id="rename-programme"',
+    'id="add-module"',
+    'id="add-lesson"',
+    'id="new-lesson"',
+    'id="publish-programme"',
+    'id="publish-lessons"',
+    "data-release",
+    "data-optional",
+    "data-move",
+  ])
+    assert.ok(editor.includes(control), control);
+  assert.match(editor, /Черновик/);
 });
 
 await test("formatted text keeps the same lists and emphasis in the learner's lesson and the author's draft preview", async (t) => {
@@ -120,10 +151,9 @@ await test("formatted text keeps the same lists and emphasis in the learner's le
   ]) {
     const response = await fetch(web.url + path);
     assert.equal(response.status, 200);
-    assert.ok(
-      (await response.text()).includes(
-        "<ul><li><strong>Голос</strong></li><li><em>Музыка</em></li></ul><p>Тише &lt; фона</p>",
-      ),
+    assert.match(
+      await response.text(),
+      /<ul[^>]*><li><strong>Голос<\/strong><\/li><li><em>Музыка<\/em><\/li><\/ul><p[^>]*>Тише &lt; фона<\/p>/,
     );
   }
 });

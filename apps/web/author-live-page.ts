@@ -4,6 +4,7 @@ import {
   backBar,
   editPage,
   field,
+  menu,
   option,
   segment,
   select,
@@ -30,7 +31,7 @@ function fields(e?: LiveItem) {
       "Тема эфира",
       `<input class="inp" required maxlength="200" name="title" value="${h(e?.title ?? "")}">`,
     ),
-    when: `<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">${field("Дата", `<span class="inp">${workIcon("cal", 18)}<input type="date" required name="day" value="${day}"></span>`)}${field("Время", `<span class="inp"><input type="time" required name="time" value="${time}"><span class="mut">МСК</span></span>`)}</div>`,
+    when: `<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px">${field("Дата", `<span class="inp">${workIcon("cal", 18)}<input type="date" required name="day" value="${day}"></span>`)}${field("Время", `<span class="inp"><input type="time" required name="time" value="${time}"><span class="mut">МСК</span></span>`)}</div>`,
     link: field(
       "Где",
       `<span class="inp">${workIcon("tg", 18)}<input required type="url" name="link" maxlength="2048" placeholder="https://" value="${h(e?.link ?? "")}"></span>`,
@@ -39,7 +40,8 @@ function fields(e?: LiveItem) {
 }
 const options = (targets: TargetCard[], selected: string[] = []) =>
   targets.map((t) => option(t.id, t.title, selected.includes(t.id))).join("");
-const reference = (e: LiveItem) => `data-id="${e.id}" data-version="${e.version}"`;
+const reference = (e: LiveItem) =>
+  `data-id="${e.id}" data-version="${e.version}"`;
 const column = 'style="display: flex; flex-direction: column; gap: 14px"';
 const notify = toggle("notify", "Отправить в Telegram", {
   note: "Участникам с включённым уведомлением",
@@ -62,7 +64,7 @@ function row(e: LiveItem, targets: TargetCard[]) {
 }
 function recordForm(e: LiveItem, targets: TargetCard[]) {
   const materials = targets.filter((t) => t.kind === "material");
-  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${liveRoute}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a></div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button><details class="more"${e.materials.length > 1 ? " open" : ""}><summary>Дополнительные материалы</summary><select class="inp big" style="width: 100%" name="extra" multiple aria-label="Дополнительные материалы">${options(materials, e.materials.slice(1))}</select><a class="link" href="/author/materials" style="margin-top: 10px">Создать материал с видео или файлом</a></details></form>`;
+  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${liveRoute}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a>${menu("Дополнительные материалы", `<label>Дополнительные материалы<select name="extra" multiple>${options(materials, e.materials.slice(1))}</select></label><a href="/author/materials">Создать материал с видео или файлом</a>`)}</div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button></form>`;
 }
 function schedule(items: LiveItem[], targets: TargetCard[]) {
   const planned = items.filter((e) => !e.started);

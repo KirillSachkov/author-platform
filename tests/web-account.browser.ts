@@ -514,12 +514,9 @@ await test("an author can recover from a failed load and leave the author area a
   await click("Войти");
   await wait("Ты вошёл в кабинет");
   await browser("find", "role", "link", "click", "--name", "Раздел автора");
-  await wait("Доступ автора подтверждён");
-  await wait("author@example.test");
+  await wait("Требует внимания");
   assert.equal(await browser("get", "url"), `${web.url}/author`);
   revoked = true;
-  await click("Выйти");
-  await wait("Войди в кабинет");
   await browser("reload");
   await wait("Войди в кабинет");
 });

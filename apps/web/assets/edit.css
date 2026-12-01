@@ -61,8 +61,7 @@
   align-self: stretch;
   text-overflow: ellipsis;
 }
-.work .inp select ~ svg {
-  margin-left: auto;
+.work .inp select ~ span {
   pointer-events: none;
 }
 .work input.inp,
@@ -258,6 +257,10 @@
   border-radius: 10px;
   background: var(--card);
 }
+.work .menub select[multiple] {
+  min-height: 120px;
+  padding: 6px;
+}
 .work .pl.small {
   width: 34px;
   height: 34px;
@@ -385,6 +388,8 @@
   border-color: var(--pri);
 }
 .work .drop select {
+  padding: 0;
+  height: 1.366em;
   appearance: none;
   border: 0;
   background: none;
@@ -395,12 +400,6 @@
 }
 .work .drop:focus-within {
   outline: 2px solid var(--acc);
-}
-.work .more > summary {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--mfg);
-  min-height: 32px;
 }
 .work .edc {
   font-size: 16px;
@@ -685,7 +684,11 @@
 .work [data-video] .menu > .ib {
   height: 38px;
 }
-.work .card.step > .inp textarea {
+.work .inp.grow {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.work .inp.grow textarea {
   display: block;
   field-sizing: content;
   width: 100%;
@@ -696,7 +699,7 @@
   overflow: hidden;
   outline: none;
 }
-.work .card.step > .inp:focus-within {
+.work .inp.grow:focus-within {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
@@ -708,4 +711,15 @@
 }
 .work .saving > .btn {
   flex: 1 1 200px;
+}
+:root[data-scheme="dark"] .work .vbox {
+  background: oklch(0.15 0.008 128);
+}
+@container pg (min-width: 1000px) {
+  .work .cbar ~ .pg .two > .aside {
+    top: 76px;
+  }
+}
+.work .card.rec > div > .menu {
+  margin: -1px 0 -1px -12px;
 }

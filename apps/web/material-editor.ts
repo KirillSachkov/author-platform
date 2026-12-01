@@ -1,7 +1,13 @@
 import type { BlockBody, Draft } from "../../packages/contracts/materials.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
-import type { Guide, TargetCard } from "../../packages/contracts/club-guides.js";
-import type { Outline, lessonInfo } from "../../packages/contracts/programmes.js";
+import type {
+  Guide,
+  TargetCard,
+} from "../../packages/contracts/club-guides.js";
+import type {
+  Outline,
+  lessonInfo,
+} from "../../packages/contracts/programmes.js";
 import type { z } from "zod";
 import { composeLink } from "./announcements-page.js";
 import {
@@ -31,7 +37,12 @@ export interface MaterialEditor {
   variants: { id: string; block: string; filename: string }[];
   detached: { id: string; filename: string }[];
   // The programme around a lesson; a material of its own has none.
-  programme: { id: string; title: string; version: number; entries: Outline } | null;
+  programme: {
+    id: string;
+    title: string;
+    version: number;
+    entries: Outline;
+  } | null;
   fact: PublicationFact | undefined;
   workspace: {
     guides: Guide[];
@@ -261,7 +272,7 @@ function facts(page: MaterialEditor) {
     ? `<p class="fine">${released === null ? "Ещё не опубликован" : "Опубликована версия " + released} · черновик ${publication.version}. Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}.</p>`
     : "";
   const close = publication?.open
-    ? `<form id="close-lesson" data-material-id="${id}" data-version="${released}" data-generation="${publication.generation}"><p class="fine">Урок открыт гостям. «${page.programme ? "Как у курса" : "Клуб"}» закроет опубликованную редакцию.</p></form>`
+    ? `<form id="close-lesson" data-material-id="${id}" data-version="${released}" data-generation="${publication.generation}"><p class="fine">Урок открыт гостям. Прежний доступ закроет для них опубликованную редакцию.</p></form>`
     : "";
   const sync = publication?.privacyPending
     ? `<form id="sync-video-privacy" data-material-id="${id}"><p class="fine">Настройки внешнего плеера ещё не подтверждены.</p><button class="btn sm sec" style="margin-top: 8px">Повторить сверку с Kinescope</button></form>`
@@ -291,7 +302,9 @@ export function materialEditor(page: MaterialEditor) {
   const lesson = Boolean(programme);
   const released = publication?.released ?? null;
   const saved =
-    publication && released === publication.version ? "опубликовано" : "черновик";
+    publication && released === publication.version
+      ? "опубликовано"
+      : "черновик";
   const name = `<h1 class="sr">${h(material.title)}</h1><form class="field"${lesson ? "" : ' style="margin-top: 16px"'}${publication ? ` id="rename-material" data-rename data-material="${material.id}" data-version="${publication.version}"` : ""}><label class="flab" for="material-title">${lesson ? "Название урока" : "Название"}</label><input class="inp" style="font-size: 18px; font-weight: 700" id="material-title" name="title" required maxlength="200" value="${h(material.title)}"${publication ? " data-dirty" : " readonly"}><button class="btn sm sec" data-when-dirty hidden>Сохранить название</button></form>`;
   const publish = (cls: string, label = "Опубликовать") =>
     publication

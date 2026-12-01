@@ -226,7 +226,7 @@ function ownMaterials(data: HomeData) {
     );
   return (
     (rows.length
-      ? `<div>${sectionHead("Мои материалы", { label: "Все", route: "/courses/library?filter=saved" })}<div class="rows">${rows.join("")}</div></div>`
+      ? `<div>${sectionHead("Мои материалы", { label: "Все", route: "/courses/library?filter=mine" })}<div class="rows">${rows.join("")}</div></div>`
       : "") +
     (chats.length
       ? `<div>${sectionHead("Сообщества")}<div class="rows">${chats.join("")}</div></div>`
@@ -238,7 +238,9 @@ function parts(data: HomeData): Part[] {
   const member = isMember(cabinet);
   const out: Part[] = [];
   if (data.payment) out.push(part(data.payment));
-  const started = cabinet.courses.find((c) => progressOf(c).started);
+  const started = cabinet.courses.find(
+    (c) => progressOf(c).started && !c.progress?.completedAt,
+  );
   const next = nextSession(lives ?? []);
   const board = data.news
     ? newsBoard(data.news, lives ?? [])
@@ -267,8 +269,7 @@ function parts(data: HomeData): Part[] {
     );
   if (member) {
     out.push(part(navigationCard(data), true), part(board));
-    const current = started ?? cabinet.courses[0];
-    if (current) out.push(part(continueCard(current, programme)));
+    if (started) out.push(part(continueCard(started, programme)));
     out.push(part(schedule, true));
     if (cabinet.courses.length)
       out.push(

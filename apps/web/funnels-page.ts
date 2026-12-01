@@ -68,7 +68,7 @@ ${card(
   "Черновик",
   `${field("Сохранённые цепочки", '<select class="inp" id="drafts"><option value="">Новая цепочка</option></select>')}
 <form class="adm-form" id="draft">
-${field("Код цепочки", '<input class="inp" name="slug" required pattern="[a-z0-9_\-]{1,29}">')}
+${field("Код цепочки", '<input class="inp" name="slug" required pattern="[a-z0-9_\\-]{1,29}">')}
 ${field("Название", '<input class="inp" name="title" required maxlength="100">')}
 ${field("Опубликованный материал", '<select class="inp" name="publicationId"><option value="">Текстовый файл</option></select>')}
 ${field("Доступ на сколько дней", '<input class="inp" type="number" name="days" min="1" max="3650">', "Оставь пустым для бессрочной выдачи")}
@@ -84,7 +84,7 @@ ${field("Первый шаг", '<input class="inp" name="first" required maxleng
 )}
 <section>${adminTitle("Опубликованные версии")}<ul class="rows adm-list" id="versions"></ul>
 <form class="card adm-form adm-after" id="entry">${field("Версия", '<select class="inp" required name="versionId"></select>')}
-${field("Метка источника", '<input class="inp" name="source" required pattern="[a-z0-9_\-]{1,29}">')}
+${field("Метка источника", '<input class="inp" name="source" required pattern="[a-z0-9_\\-]{1,29}">')}
 <button class="btn pri" type="submit">Создать ссылку</button><output class="fine" id="entry-result" aria-live="polite"></output></form><ul class="rows adm-list adm-after" id="sources"></ul></section>
 ${card(
   "Адресная рассылка",

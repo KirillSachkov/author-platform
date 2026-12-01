@@ -5,6 +5,7 @@ import {
   cabinetPage,
   clock,
   homeMenu,
+  isMember,
   sectionHead,
 } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
@@ -116,7 +117,7 @@ export function livePage(
   const recorded = recordings(items);
   const list = recorded.length
     ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials)).join("")}</div>`
-    : '<p class="empty">Записей пока нет</p>';
+    : `<p class="empty">${isMember(cabinet) || cabinet.author ? "Записей пока нет" : "Записи эфиров клуба доступны участникам клуба."}</p>`;
   const body =
     detail && event
       ? `<h1 class="h1">${h(event.title)}</h1>${card(event, true)}${event.materials.length ? sectionHead("Запись и материалы") + `<div class="rows">${event.materials.map((id, i) => row({ title: i ? h(materials.get(id)?.title ?? "Материал") : "Смотреть запись", route: "/lessons/" + id, lead: lead(i ? "doc" : "video", i ? "ic-mut" : "ic-ink") })).join("")}</div>` : ""}`

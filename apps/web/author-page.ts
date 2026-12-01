@@ -15,7 +15,9 @@ export function editPage(page: {
     title: page.title,
     kind: "edit",
     active: page.active,
-    body: page.body + '<p class="estat" role="status" aria-live="polite"></p>',
+    body:
+      page.body +
+      '<p class="estat" role="status" data-editor-status aria-live="polite"></p>',
     ...(page.tabs ? {} : { bottom: "" }),
     scripts: [
       "/edit.js",
@@ -59,8 +61,13 @@ export function previewLink(route: string) {
 export function field(label: string, control: string, style = "") {
   return `<label class="field"${style ? ` style="${style}"` : ""}><span class="flab">${label}</span>${control}</label>`;
 }
+export const chevron = `<span style="margin-left: auto">${workIcon("down", 16)}</span>`;
+// A text that starts as one line and grows with its content.
+export function growing(attributes: string, value = "") {
+  return `<span class="inp grow"><textarea rows="1" ${attributes}>${h(value)}</textarea></span>`;
+}
 export function select(name: string, options: string, attributes = "") {
-  return `<span class="inp"><select name="${name}" ${attributes}>${options}</select>${workIcon("down", 16)}</span>`;
+  return `<span class="inp"><select name="${name}" ${attributes}>${options}</select>${chevron}</span>`;
 }
 export function option(value: string, label: string, selected = false) {
   return `<option value="${value}"${selected ? " selected" : ""}>${h(label)}</option>`;

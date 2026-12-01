@@ -96,6 +96,9 @@ export const playbackReply = z.strictObject({
 });
 
 export const knowledgeView = z.object({
+  // Filters offer everything the reader may open, whatever is selected now.
+  topics: z.array(z.string()).default([]),
+  programmes: z.array(courseSummary).default([]),
   cards: z.array(
     z.object({
       id: z.uuid(),

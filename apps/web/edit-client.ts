@@ -89,3 +89,15 @@ for (const name of document.querySelectorAll<HTMLTextAreaElement>(
     name.form?.requestSubmit();
   });
 }
+// A message leaves the screen once there was time to read it.
+const status = document.querySelector<HTMLElement>(".estat");
+if (status) {
+  let timer = 0;
+  new MutationObserver(() => {
+    window.clearTimeout(timer);
+    if (status.textContent)
+      timer = window.setTimeout(() => {
+        status.textContent = "";
+      }, 8000);
+  }).observe(status, { childList: true, characterData: true, subtree: true });
+}

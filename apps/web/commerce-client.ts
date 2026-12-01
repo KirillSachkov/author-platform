@@ -146,6 +146,7 @@ if (check) {
   function refresh() {
     if (Date.now() - started >= maxDuration) {
       stop();
+      if (check) check.hidden = false;
       return;
     }
     if (!checking && !document.hidden && check) {

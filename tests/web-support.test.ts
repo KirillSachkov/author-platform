@@ -26,12 +26,14 @@ await test("the support screen requires the author role on direct access", async
     assert.equal(response.status, status);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(
-      (await response.text()).includes("Статус заказа"),
+      (await response.text()).includes('id="support-search"'),
       status === 200,
     );
   }
-  const author = await (await fetch(web.url + "/author")).text();
-  assert.match(author, /href="\/author\/support"/);
+  const orders = await fetch(path + "/orders", {
+    headers: { Cookie: "session=author" },
+  });
+  assert.match(await orders.text(), /aria-label="Статус заказа"/);
 });
 
 await test("an author can search orders and read the fiscal and delivery states", async (t) => {

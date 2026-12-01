@@ -418,6 +418,7 @@ export async function seed({ call, sql, project }) {
     await command("live", { command: { action: "record", id, version: 2, materials: [recording] } });
     await sql(`UPDATE funnels.live_session SET scheduled_at='${date}T19:00:00+03' WHERE id='${id}'`);
   }
+  await guide("navigation", "Навигация по курсу", [{ title: "Как устроен курс", steps: [{ kind: "material", id: ids["Что слышит слушатель"] }] }], ids.courses.sound);
   await guide("navigation", "Навигация по курсу", [
     { title: "Как устроен курс", steps: [{ kind: "material", id: ids["Как устроен курс"] }] },
     { title: "Главное в курсе", steps: ["Шаблоны для записи", "Чек-лист перед публикацией"].map((t) => ({ kind: "material", id: ids[t] })) },

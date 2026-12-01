@@ -39,7 +39,21 @@ await test("only a local author can open platform verification from home or dire
     if (req.url === "/api/v1/stand") {
       return json(res, 200, { version: 1, revision, sample: "Пробный урок" });
     }
-    assert.ok(["/api/v1/author", "/api/v1/account"].includes(req.url ?? ""));
+    if (req.url === "/api/v1/courses/cabinet")
+      return req.headers.cookie === "session=author" ||
+        req.headers.cookie === "session=buyer"
+        ? json(res, 200, {
+            email: "reader@example.test",
+            author: req.headers.cookie === "session=author",
+            club: { expires: null, previous: null },
+            mine: 0,
+            lives: false,
+            navigator: false,
+            courses: [],
+          })
+        : json(res, 401, { error: "unauthorized" });
+    if (!["/api/v1/author", "/api/v1/account"].includes(req.url ?? ""))
+      return json(res, 503, { error: "unavailable" });
     if (req.url === "/api/v1/author") authorRequests++;
     switch (req.headers.cookie) {
       case "session=author":

@@ -36,3 +36,13 @@
 .app .bars:has(.abar) ~ .view {
   padding-top: 52px;
 }
+@media (max-width: 359.98px) {
+  .app .abar {
+    padding: 8px 10px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .app .abar .segb {
+    font-size: 13px;
+  }
+}

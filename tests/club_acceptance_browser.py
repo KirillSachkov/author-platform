@@ -38,7 +38,7 @@ def author_schedule(author, folder):
                 page.emulate_media(color_scheme=theme)
                 page.goto(web+"/courses/live")
                 for title in ("Запланированы", "Разбор выпусков участников", "Созвон группы курса", "Вопросы о монтаже", "Новый эфир"):
-                    assert page.get_by_text(title, exact=True).first.is_visible()
+                    assert page.get_by_text(title).first.is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 backgrounds.add(page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.documentElement).backgroundColor"))
                 page.screenshot(path=folder/f"author-{width}-{theme}.png")

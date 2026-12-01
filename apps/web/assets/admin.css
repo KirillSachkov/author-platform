@@ -248,3 +248,31 @@
 .adm .adm-pages:not(:has(button:not([hidden]))) {
   display: none;
 }
+.adm-scenario {
+  display: grid;
+  gap: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.adm-scenario h1 {
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.adm-scenario a {
+  color: var(--acct);
+  font-weight: 600;
+}
+.adm-scenario button {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--sec);
+  font-weight: 700;
+}
+.adm-scenario article {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  padding: 16px;
+}
