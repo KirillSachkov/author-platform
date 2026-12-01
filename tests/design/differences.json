@@ -135,22 +135,22 @@
   {
    "screen": "Подборка, навигация",
    "element": "Отметка обновления «*», разделы «Эфиры», «Сообщество», темы",
-   "reason": "Разделы составляет автор ([#72](https://github.com/KirillSachkov/author-platform/issues/72)); отметки обновления у платформы нет — решение владельца"
+   "reason": "Разделы составляет автор ([#72](https://github.com/KirillSachkov/author-platform/issues/72)); отметка обновления — позже ([#89](https://github.com/KirillSachkov/author-platform/issues/89))"
   },
   {
    "screen": "Главная",
    "element": "«Закреплено» у первого объявления",
-   "reason": "Как в прототипе у новейшего; отдельного закрепления нет — решение владельца"
+   "reason": "Как в прототипе у новейшего; отдельное закрепление — позже ([#86](https://github.com/KirillSachkov/author-platform/issues/86))"
   },
   {
    "screen": "Оплата",
    "element": "«Счёт истёк»",
-   "reason": "У платежа нет такого состояния — решение владельца"
+   "reason": "Реализуется позже ([#88](https://github.com/KirillSachkov/author-platform/issues/88))"
   },
   {
    "screen": "Оплата",
    "element": "Код из письма после оплаты гостем",
-   "reason": "Вход выполняется до оплаты — решение владельца"
+   "reason": "Вход выполняется до оплаты; реализуется позже ([#88](https://github.com/KirillSachkov/author-platform/issues/88))"
   },
   {
    "screen": "Оплата",
@@ -160,7 +160,7 @@
   {
    "screen": "Подписка",
    "element": "«Способ оплаты»; автопродление только выключается",
-   "reason": "Смены карты нет — решение владельца; включение новым согласием (docs/product/brief.md)"
+   "reason": "Смена карты — позже ([#88](https://github.com/KirillSachkov/author-platform/issues/88)); включение новым согласием (docs/product/brief.md)"
   },
   {
    "screen": "Материал вне курса",
@@ -170,27 +170,27 @@
   {
    "screen": "Автор · курс",
    "element": "«Подобрать цвет», «Скрыт», «Доступ», «Цена», «Группа курса»",
-   "reason": "Доступ и цена — в предложениях; остального у платформы нет — решение владельца"
+   "reason": "Доступ и цена — в предложениях; остальное — позже ([#89](https://github.com/KirillSachkov/author-platform/issues/89))"
   },
   {
    "screen": "Автор · урок",
    "element": "Обложка видео, «Показать в Знаниях», «Обсудить»",
-   "reason": "Функций нет — решение владельца"
+   "reason": "Реализуется позже ([#87](https://github.com/KirillSachkov/author-platform/issues/87))"
   },
   {
    "screen": "Автор · материал",
    "element": "Обложка, «Показать в Новом»",
-   "reason": "Функций нет — решение владельца"
+   "reason": "Реализуется позже ([#89](https://github.com/KirillSachkov/author-platform/issues/89))"
   },
   {
    "screen": "Автор · подборка",
    "element": "Обложка, «Отмечать обновление», «Показать в навигации»",
-   "reason": "Функций нет — решение владельца"
+   "reason": "Реализуется позже ([#89](https://github.com/KirillSachkov/author-platform/issues/89))"
   },
   {
    "screen": "Автор · навигация",
    "element": "«Онбординг», фильтры «Эфиры» и «Тема»",
-   "reason": "Функций нет — решение владельца"
+   "reason": "Реализуется позже ([#89](https://github.com/KirillSachkov/author-platform/issues/89))"
   },
   {
    "screen": "Автор · эфиры",
@@ -200,17 +200,17 @@
   {
    "screen": "Автор · объявления",
    "element": "Закрепление, порядок, «До», «Подпись», выбор рисунка, «Все»",
-   "reason": "Правила объявлений ([#60](https://github.com/KirillSachkov/author-platform/issues/60)); срок и закрепление — решение владельца"
+   "reason": "Действуют правила [#60](https://github.com/KirillSachkov/author-platform/issues/60); элементы реализуются позже ([#86](https://github.com/KirillSachkov/author-platform/issues/86))"
   },
   {
    "screen": "Управление · обзор",
    "element": "Участники, новые, ушедшие, вопросы, напоминания",
-   "reason": "Источника данных нет — решение владельца"
+   "reason": "Источника данных нет; реализуется позже ([#90](https://github.com/KirillSachkov/author-platform/issues/90))"
   },
   {
    "screen": "Управление · контент",
    "element": "Число учеников, дата изменения курса",
-   "reason": "Источника данных нет — решение владельца"
+   "reason": "Источника данных нет; реализуется позже ([#90](https://github.com/KirillSachkov/author-platform/issues/90))"
   },
   {
    "screen": "Управление · ученики",
@@ -220,12 +220,12 @@
   {
    "screen": "Управление · продажи",
    "element": "Продления, отмены, промокоды, правка цены, экспорт",
-   "reason": "Операций нет — решение владельца"
+   "reason": "Реализуется позже ([#90](https://github.com/KirillSachkov/author-platform/issues/90))"
   },
   {
    "screen": "Управление · настройки",
    "element": "Логотип, домен, дайджест, права команды",
-   "reason": "Функций нет — решение владельца"
+   "reason": "Реализуется позже ([#90](https://github.com/KirillSachkov/author-platform/issues/90))"
   },
   {
    "screen": "Режим автора и управление",
@@ -255,12 +255,7 @@
   {
    "screen": "Форма заказа у купившего",
    "element": "«Курс уже твой» при составном предложении",
-   "reason": "Повторная покупка составного предложения сейчас разрешена — решение владельца"
-  },
-  {
-   "screen": "Автор · курс",
-   "element": "Обложка меняется у читателей сразу, название ждёт выпуска",
-   "reason": "Новая функция по макету — решение владельца"
+   "reason": "Повторная покупка составного предложения сейчас разрешена; изменение — позже ([#85](https://github.com/KirillSachkov/author-platform/issues/85))"
   }
  ]
 }

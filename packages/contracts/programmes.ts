@@ -107,6 +107,8 @@ export const course = z.object({
   cover: cover.default("first"),
   // The author's draft has another title than readers see.
   renamed: z.boolean().optional(),
+  // The author's draft has another cover than readers see.
+  coverChanged: z.boolean().optional(),
 });
 export const lessonInfo = z.object({
   id,
