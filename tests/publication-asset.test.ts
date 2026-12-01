@@ -34,6 +34,30 @@ await test("a published image also referenced as a file displays inline in eithe
       assert.equal(reply.headers.get("content-disposition"), "inline");
       assert.equal(reply.headers.get("content-type"), "image/png");
     }
+    const portrait = crypto.randomUUID();
+    await writeFile(
+      join(root, material, portrait),
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="40"/></svg>',
+    );
+    const picture = {
+      ...blocks[1]!,
+      body: {
+        kind: "image" as const,
+        text: "Схема",
+        assetId: asset,
+        portraitAssetId: portrait,
+      },
+    };
+    const graphic = await publicationAsset(
+      { id: material, title: "Урок", blocks: [picture] },
+      portrait,
+    );
+    assert.equal(graphic.headers.get("content-type"), "image/svg+xml");
+    assert.equal(graphic.headers.get("content-disposition"), "attachment");
+    assert.match(
+      graphic.headers.get("content-security-policy") ?? "",
+      /sandbox; default-src 'none'/,
+    );
     const alternative = await publicationAsset(
       {
         id: material,

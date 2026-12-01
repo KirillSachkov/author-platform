@@ -262,3 +262,24 @@ if (chips.length) {
       });
     });
 }
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const quiz = event.target
+    .closest("[data-check-quiz]")
+    ?.closest("[data-lesson-quiz]");
+  if (!quiz) return;
+  const answers = Array.from(
+    quiz.querySelectorAll<HTMLInputElement>("input[data-expected]"),
+  );
+  if (!answers.some((input) => input.checked)) return;
+  const correct = answers.every(
+    (input) => input.checked === (input.dataset.expected === "true"),
+  );
+  for (const explanation of quiz.querySelectorAll<HTMLElement>(
+    "[data-explanation]",
+  ))
+    explanation.hidden = false;
+  const result = quiz.querySelector('[aria-live="polite"]');
+  if (result) result.textContent = correct ? "Верно." : "Попробуй ещё раз.";
+});

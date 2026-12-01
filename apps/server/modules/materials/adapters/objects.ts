@@ -14,6 +14,12 @@ export function imageType(bytes: Buffer) {
     bytes.toString("ascii", 8, 12) === "WEBP"
   )
     return "image/webp";
+  if (
+    /^<svg\s[^>]*xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(
+      bytes.toString("utf8", 0, 2048),
+    )
+  )
+    return "image/svg+xml";
   return undefined;
 }
 export async function storeObject(material: string, data: Buffer) {

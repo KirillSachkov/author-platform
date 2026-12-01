@@ -89,9 +89,10 @@ async function save(form: HTMLFormElement, reload = true) {
           mime !== "image/png" &&
           mime !== "image/jpeg" &&
           mime !== "image/webp" &&
+          mime !== "image/svg+xml" &&
           mime !== "application/octet-stream"
         )
-          throw new Error("Выбери PNG, JPEG или WebP.");
+          throw new Error("Выбери PNG, JPEG, WebP или SVG.");
         const bytes = new Uint8Array(await file.arrayBuffer());
         const result = await call({
           action: "upload",
@@ -104,7 +105,12 @@ async function save(form: HTMLFormElement, reload = true) {
         assetId = result.assetId;
       }
       if (!assetId) throw new Error("Выбери файл.");
-      body = { kind, text, assetId };
+      body =
+        kind === "image" &&
+        assetId === form.dataset.asset &&
+        form.dataset.portrait
+          ? { kind, text, assetId, portraitAssetId: form.dataset.portrait }
+          : { kind, text, assetId };
       break;
     }
     default: {
@@ -113,7 +119,11 @@ async function save(form: HTMLFormElement, reload = true) {
         kind: "text",
         text,
         style:
-          style === "formatted" || style === "heading" || style === "quote"
+          style === "step" ||
+          style === "markdown" ||
+          style === "formatted" ||
+          style === "heading" ||
+          style === "quote"
             ? style
             : "paragraph",
       };

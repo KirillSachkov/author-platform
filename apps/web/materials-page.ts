@@ -1,3 +1,5 @@
+import GithubSlugger from "github-slugger";
+import { lessonMarkdown } from "./lesson-markdown.js";
 import { lessonPage } from "./learner-page.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import { previewBar } from "./author-page.js";
@@ -89,6 +91,15 @@ function videoBlock(id: string, title: string, fact?: PublicationFact) {
     : `<span class="mono" style="color: oklch(0.85 0.01 115)">Видео${total ? " · " + clock(total) : ""}</span>`;
   return `<section class="video-block" id="video-${id}" data-recording-player data-block="${id}" aria-label="${title}"><div class="video"><div data-player></div><div data-video-cover>${tag}<button type="button" class="vplay" aria-label="Воспроизвести">${icon("play", 24)}</button><div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: ${percent}%"></span></span><div class="mono vtime"><span>${clock(position)}</span><span>${total ? clock(total) : ""}</span></div></div></div></div><div class="verr" data-video-error role="alert" hidden>${icon("alert", 28)}<div class="bt">Видео не загрузилось</div><button type="button" class="btn btn-acc">Повторить</button></div><p class="sr" data-player-status role="status"></p></section>`;
 }
+function lessonImage(
+  body: Extract<BlockBody, { kind: "image" }>,
+  base: string,
+) {
+  const img = `<img src="${base}/${body.assetId}" alt="${h(body.text)}">`;
+  return body.portraitAssetId
+    ? `<picture><source media="(max-width: 640px)" srcset="${base}/${body.portraitAssetId}">${img}</picture>`
+    : img;
+}
 function fileSize(bytes: number | null | undefined) {
   if (!bytes) return "";
   const kb = bytes / 1024;
@@ -103,8 +114,10 @@ export function lessonContent(
   fact?: PublicationFact,
   sizes: Record<string, number | null> = {},
 ) {
+  const slugger = new GithubSlugger();
   const out: string[] = [];
   let files: string[] = [];
+  let stepOpen = false;
   const single =
     material.blocks.filter((b) => b.body.kind === "file").length === 1;
   const flush = () => {
@@ -134,7 +147,13 @@ export function lessonContent(
         break;
       }
       case "text":
-        if (body.style === "formatted")
+        if (body.style === "step") {
+          if (stepOpen) out.push("</details>");
+          out.push(`<details class="lesson-step"><summary>${text}</summary>`);
+          stepOpen = true;
+        } else if (body.style === "markdown")
+          out.push(lessonMarkdown(body.text, slugger));
+        else if (body.style === "formatted")
           out.push(
             formattedText(body.text)
               .replaceAll("<p>", '<p class="body">')
@@ -148,7 +167,7 @@ export function lessonContent(
         break;
       case "image":
         out.push(
-          `<figure><div class="fig"><img src="${assetBase}/${material.id}/assets/${body.assetId}" alt="${text}"></div><figcaption class="figcap">${text}</figcaption></figure>`,
+          `<figure><div class="fig">${lessonImage(body, `${assetBase}/${material.id}/assets`)}</div><figcaption class="figcap">${text}</figcaption></figure>`,
         );
         break;
       case "diagram":
@@ -166,6 +185,7 @@ export function lessonContent(
     }
   }
   flush();
+  if (stepOpen) out.push("</details>");
   return out.join("");
 }
 
@@ -179,6 +199,8 @@ export function view(
   const text = h(body.text);
   switch (body.kind) {
     case "text":
+      if (body.style === "step") return `<h3>${text}</h3>`;
+      if (body.style === "markdown") return lessonMarkdown(body.text);
       if (body.style === "formatted") return formattedText(body.text);
       return body.style === "heading"
         ? `<h2>${text}</h2>`
@@ -193,7 +215,7 @@ ${text}</pre>`;
     case "file":
       return `<a download="${text}" href="${assetBase}/${material}/assets/${body.assetId}">${text}</a>`;
     case "image":
-      return `<figure><img src="${assetBase}/${material}/assets/${body.assetId}" alt="${text}"><figcaption>${text}</figcaption></figure>`;
+      return `<figure>${lessonImage(body, `${assetBase}/${material}/assets`)}<figcaption>${text}</figcaption></figure>`;
     case "interactive":
       return `<details><summary>${text}</summary><p>${h(body.answer)}</p></details>`;
     case "reference":
@@ -238,6 +260,8 @@ export async function serveMaterials(
       ...(body === undefined ? {} : { body }),
       redirect: "error",
     });
+    const policy = reply.headers.get("content-security-policy");
+    if (policy) res.setHeader("Content-Security-Policy", policy);
     const disposition = reply.headers.get("content-disposition");
     if (disposition) res.setHeader("Content-Disposition", disposition);
     res

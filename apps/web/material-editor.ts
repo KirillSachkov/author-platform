@@ -63,6 +63,8 @@ const kinds = {
   reference: "Ссылка на материал",
 };
 const styles = {
+  markdown: "Markdown",
+  step: "Следующий шаг",
   paragraph: "Абзац",
   heading: "Заголовок",
   quote: "Важно",
@@ -71,6 +73,8 @@ const styles = {
 function blockLabel(body: BlockBody) {
   if (body.kind === "text")
     return {
+      markdown: "текст",
+      step: "шаг",
       paragraph: "текст",
       formatted: "текст",
       heading: "заголовок",
@@ -96,7 +100,7 @@ function editorForm(material: string, b?: Block) {
   const file = (name: string, accept = "") =>
     `<input class="inp file" type="file" name="${name}"${accept ? ` accept="${accept}"` : ""}>`;
   const style = body?.kind === "text" ? body.style : "paragraph";
-  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG или WebP до 2 МБ", file("file", "image/png,image/jpeg,image/webp"))}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
+  return `<form class="blockform" data-material="${material}" data-block="${b?.id ?? ""}" data-version="${b?.version ?? 0}" data-portrait="${body?.kind === "image" ? (body.portraitAssetId ?? "") : ""}" data-asset="${body?.kind === "image" || body?.kind === "file" ? body.assetId : ""}">${field("Тип блока", select("kind", options(kinds, body?.kind ?? "text")))}${part("text", "Начертание", `${select("style", options(styles, style))}<small class="fine" data-format-help>**Жирный**, *курсив*, строка с «- » добавляет пункт списка.</small>`)}${field("Текст или подпись", `<textarea class="inp big" name="text" required maxlength="16000">\n${h(body?.text ?? "")}</textarea>`)}${part("image", "Файл PNG, JPEG, WebP или SVG до 2 МБ", file("file", "image/png,image/jpeg,image/webp,image/svg+xml"))}${part("file", "Вложение до 2 МБ", file("attachment"))}${part("interactive", "Ответ", `<textarea class="inp big" name="answer">${body?.kind === "interactive" ? h(body.answer) : ""}</textarea>`)}${part("reference", "ID материала", `<input class="inp" name="target" value="${body?.kind === "reference" ? body.target : ""}">`)}<button class="btn sm acc">Сохранить блок</button></form>`;
 }
 function moveControls(material: Draft, b: Block) {
   const { blocks } = material;
