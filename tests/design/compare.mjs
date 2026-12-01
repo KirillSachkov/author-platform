@@ -58,7 +58,10 @@ async function settled(page, item) {
   await painted(page);
 }
 const summary = [];
-const browser = await chromium.launch();
+// Text smoothing depends on the compositing layer of a machine, not on the interface.
+const browser = await chromium.launch({
+  args: ["--disable-lcd-text", "--font-render-hinting=none"],
+});
 await mkdir(args.out, { recursive: true });
 for (const item of cases(fixture)) {
   if (args.only && !new RegExp(args.only).test(item.name)) continue;

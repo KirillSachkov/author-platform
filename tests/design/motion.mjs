@@ -61,7 +61,10 @@ const hold = (time) => {
     requestAnimationFrame(() => requestAnimationFrame(done)),
   );
 };
-const browser = await chromium.launch();
+// Text smoothing depends on the compositing layer of a machine, not on the interface.
+const browser = await chromium.launch({
+  args: ["--disable-lcd-text", "--font-render-hinting=none"],
+});
 const report = [];
 for (const item of motions(fixture)) {
   if (args.only && !new RegExp(args.only).test(item.name)) continue;
