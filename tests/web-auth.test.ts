@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { accountPage } from "../apps/web/account-page.js";
 import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
 
 await test("web forwards the authentication contract and HttpOnly session cookies", async () => {
@@ -654,4 +655,29 @@ await test("the usual sign-in address leads to the entry page and keeps only a s
   const entry = await fetch(web.url + "/login");
   assert.equal(entry.status, 200);
   assert.match(await entry.text(), /Получить код/);
+});
+
+await test("isolated release entry names the test mailbox and omits Telegram sign-in", () => {
+  const old = process.env.PLATFORM_LOCAL_DELIVERY;
+  const oldTelegram = process.env.PLATFORM_LOCAL_TELEGRAM;
+  try {
+    process.env.PLATFORM_LOCAL_DELIVERY = "1";
+    process.env.PLATFORM_LOCAL_TELEGRAM = "1";
+    const html = accountPage();
+    assert.match(html, /Mailpit/);
+    assert.doesNotMatch(
+      html,
+      /class="authmark"|id="telegram-login"|data-telegram-login/,
+    );
+    assert.match(html, /id="code-form"/);
+    delete process.env.PLATFORM_LOCAL_DELIVERY;
+    assert.doesNotMatch(accountPage(), /id="telegram-login"|Mailpit/);
+    delete process.env.PLATFORM_LOCAL_TELEGRAM;
+    assert.match(accountPage(), /id="telegram-login"/);
+  } finally {
+    if (oldTelegram === undefined) delete process.env.PLATFORM_LOCAL_TELEGRAM;
+    else process.env.PLATFORM_LOCAL_TELEGRAM = oldTelegram;
+    if (old === undefined) delete process.env.PLATFORM_LOCAL_DELIVERY;
+    else process.env.PLATFORM_LOCAL_DELIVERY = old;
+  }
 });

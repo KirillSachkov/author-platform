@@ -1,0 +1,13 @@
+networks:
+  providers: {}
+services:
+  api: &postbox
+    networks: [default, providers]
+    env_file:
+      - ${POSTBOX_PRIVATE_FILE:?}
+    environment:
+      PLATFORM_POSTBOX: "1"
+  worker: *postbox
+  web:
+    environment:
+      PLATFORM_LOCAL_DELIVERY: "0"
