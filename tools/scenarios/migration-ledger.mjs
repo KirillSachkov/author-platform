@@ -19,6 +19,8 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
   try {
     await db.query("SELECT pg_advisory_xact_lock(71)");
     await db.query(`CREATE TABLE IF NOT EXISTS rehearsal_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), revision integer, digest text);
+      ALTER TABLE rehearsal_state ADD COLUMN IF NOT EXISTS cutover timestamptz;
+      CREATE TABLE IF NOT EXISTS rehearsal_cohort_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_rows (key text PRIMARY KEY, payload jsonb NOT NULL, basis uuid NOT NULL, stamp text)`);
     const prior = (await db.query("SELECT * FROM rehearsal_state")).rows[0];
@@ -28,6 +30,9 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
         (revision === prior.revision && digest !== prior.digest))
     )
       throw Error("Stale or inconsistent snapshot");
+    const cutover = snapshot.transfer?.cutover ?? null;
+    if (prior?.cutover && prior.cutover.toISOString() !== cutover)
+      throw Error("Cohort cutover cannot change");
     const rows = new Map(
       (await db.query("SELECT * FROM rehearsal_rows ORDER BY key")).rows.map(
         (r) => [r.key, r],
@@ -35,9 +40,25 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     );
     const desired = new Map();
     for (const r of plan?.rights ?? [])
-      desired.set(JSON.stringify(["grant", r.source, r.kind]), r);
+      desired.set(
+        JSON.stringify(
+          r.transfer
+            ? ["cohort", r.source, r.kind, r.id]
+            : ["grant", r.source, r.kind],
+        ),
+        r,
+      );
     for (const r of plan?.reads ?? [])
       desired.set(JSON.stringify(["read", r.account, r.id]), r);
+    // Serialize these accounts with purchases and the bot's final removal check.
+    const accounts = new Set([
+      ...Array.from(rows.values(), (r) => r.payload.account),
+      ...Array.from(desired.values(), (r) => r.account),
+    ]);
+    for (const account of [...accounts].sort())
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
+        account,
+      ]);
     const tally = { inserted: 0, removed: 0, preserved: [], unchanged: 0 };
     for (const [key, old] of rows) {
       const want = desired.get(key);
@@ -80,12 +101,13 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       // Components of one grant share a basis. Other grants and payments have their own IDs.
       let basis = randomUUID();
       if ("kind" in r) {
+        const table = r.transfer ? "rehearsal_cohort_basis" : "rehearsal_basis";
         await db.query(
-          "INSERT INTO rehearsal_basis(source) VALUES($1) ON CONFLICT DO NOTHING",
+          `INSERT INTO ${table}(source) VALUES($1) ON CONFLICT DO NOTHING`,
           [r.source],
         );
         basis = (
-          await db.query("SELECT basis FROM rehearsal_basis WHERE source=$1", [
+          await db.query(`SELECT basis FROM ${table} WHERE source=$1`, [
             r.source,
           ])
         ).rows[0].basis;
@@ -93,9 +115,20 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       const inserted =
         "kind" in r
           ? await db.query(
-              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
-          VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
-              [basis, r.account, r.kind, r.id, r.expires],
+              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover)
+          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              [
+                basis,
+                r.account,
+                r.kind,
+                r.id,
+                r.expires,
+                r.title ??
+                  (r.kind === "course"
+                    ? "Курс по прежним условиям"
+                    : "Группа по прежним условиям"),
+                r.transfer ? cutover : null,
+              ],
             )
           : await db.query(
               `INSERT INTO learning_lessons(account_id,material,completed,updated_at)
@@ -114,9 +147,9 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     }
     if (!rollback)
       await db.query(
-        `INSERT INTO rehearsal_state VALUES(true,$1,$2)
-      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest`,
-        [revision, digest],
+        `INSERT INTO rehearsal_state(singleton,revision,digest,cutover) VALUES(true,$1,$2,$3)
+      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest,cutover=EXCLUDED.cutover`,
+        [revision, digest, cutover],
       );
     await db.query("COMMIT");
     return tally;

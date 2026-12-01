@@ -79,6 +79,15 @@ async def check(directory, author, buyer):
             opened = await publish(initial,visibility={"open":True,"expectedGeneration":0})
             assert not opened.isError
             await tool("append", materialId=protected_id, body={"kind":"video","text":"Наблюдение"})
+            from design_fixture import STATEMENTS
+            sql(STATEMENTS["ready-video"], id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
+            fields=dict(materialId=protected_id,blockId=(await tool("read",materialId=protected_id))["draft"]["blocks"][0]["id"])
+            notes=await tool("video_annotations",**fields)
+            caption=dict(language="ru",vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nНаблюдение")
+            saved=dict(**fields,recordingId=notes["recordingId"],version=notes["version"],chapters=[dict(position=2,title="Пример")],tracks=[caption])
+            await tool("video_annotations_save",**saved)
+            assert expect(200,"materials",dict(action="video_annotations",**fields),author)[1]["tracks"]==[caption]
+            expect(400,"materials",{**saved,"version":notes["version"]+1,"action":"video_annotations_save","chapters":[dict(position=90,title="За концом")]},author)
             current = (await tool("read",materialId=protected_id))["publication"]
             closed = await publish(current,visibility={"open":False,"expectedGeneration":current["generation"]})
             assert not closed.isError and closed.structuredContent == {"ok": True}

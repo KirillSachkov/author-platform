@@ -5,7 +5,7 @@ import { syncSnapshot } from "./migration-ledger.mjs";
 import { placements } from "../../dist/packages/contracts/programmes.js";
 import { processUpdate } from "../../dist/apps/telegram/delivery.js";
 
-async function confirmBot(operation, cookie) {
+export async function confirmBot(operation, cookie, person = 1001) {
   const prefix = "auth/telegram/";
   assert.equal(
     (await (await operation(prefix + "link", undefined, cookie)).json())
@@ -19,10 +19,10 @@ async function confirmBot(operation, cookie) {
     attemptId: proof.attemptId,
     browserSecret: proof.browserSecret,
   };
-  const from = { id: 1001, is_bot: false },
+  const from = { id: person, is_bot: false },
     chat = { type: "private", id: from.id };
   const start = await processUpdate({
-    update_id: 71,
+    update_id: person * 10,
     message: {
       chat,
       from,
@@ -36,7 +36,7 @@ async function confirmBot(operation, cookie) {
     "pending",
   );
   const approve = await processUpdate({
-    update_id: 72,
+    update_id: person * 10 + 1,
     callback_query: {
       id: "synthetic",
       from,
@@ -56,6 +56,8 @@ async function confirmBot(operation, cookie) {
 
 export async function rehearse({
   db,
+  author,
+  origin,
   login,
   operation,
   preparePurchase,
@@ -178,6 +180,8 @@ export async function rehearse({
   assert.equal(delta.removed, 2);
   await checkDenied(cookie, 403);
   assert.deepEqual(await groups(), []);
+  // The independent purchase predates restoration of the imported basis.
+  await preparePurchase(cookie, offer.id);
   source.grants[0].revokedAt = null;
   source.grants[0].revision++;
   source.revision++;
@@ -190,7 +194,6 @@ export async function rehearse({
     [[group, "unavailable"]],
   );
   assert.equal(await read(), true);
-  await preparePurchase(cookie, offer.id);
   await operation(lesson + "/progress", { completed: false }, cookie);
   const undo = await rollback();
   assert.equal(undo.removed, 2);
@@ -209,6 +212,27 @@ export async function rehearse({
   assert.equal(await read(), false);
   const review = plan().review;
   assert.deepEqual(review, ["account:unmatched"]);
+  const { rehearseCohort } = await import("./rehearse-cohort.mjs");
+  const cohort = await rehearseCohort({
+    source,
+    target,
+    targets,
+    operation,
+    author,
+    origin,
+    preparePurchase,
+    login,
+    cookie,
+    db,
+    sync,
+    rollback,
+    lesson,
+    material: extra.materialId,
+    cutover: new Date(
+      process.env.SCENARIO_CUTOVER + "T00:00:00Z",
+    ).toISOString(),
+    boundary: process.argv[3] === "migration-boundary",
+  });
   return {
     start: "/materials/morning-light",
     cookie,
@@ -216,6 +240,7 @@ export async function rehearse({
     targets,
     proof: {
       revision: process.env.REVISION,
+      cohort,
       initial,
       replay,
       delta,

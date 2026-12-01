@@ -75,16 +75,28 @@ offer=call("offers",conditions,author)["id"]
 order=str(uuid4())
 reserve=dict(id=order,offer=offer)
 assert call("orders",reserve,buyer)==call("orders",reserve,buyer)=={"id":order}
-def attempt(connection, target=order): return dict(order=target,connection=connection)
+def attempt(connection, target=None): return dict(order=target or order,connection=connection)
 expect(409,"commerce/attempts",attempt("test"),other)
+# Two tabs have distinct order IDs for the same course. Exactly one reaches the bank.
+tab=str(uuid4())
+call("orders",dict(id=tab,offer=offer),buyer)
+with ThreadPoolExecutor(2) as pool:
+    replies=list(pool.map(lambda target: api("commerce/attempts",attempt("tbank",target),buyer),[order,tab]))
+assert sorted(r[0] for r in replies)==[200,409]
+order,stale=(order,tab) if replies[0][0]==200 else (tab,order)
+assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id IN (:'a',:'b')",a=order,b=stale)=="1"
 a,ref=call("attempts",attempt("tbank"),buyer)["url"].split("/")[-2:]
+expect(409,"commerce/attempts",attempt("test",order),buyer)
+# A late callback on a previously declined form can still record a second monetary fact.
+sql("UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=:'id'",id=a)
 b,second_ref=call("attempts",attempt("test"),buyer)["url"].split("/")[-2:]
 assert ref==second_ref
 confirm=dict(OrderId=a,Amount=36000,PaymentId=ref,TerminalKey=profile["TBANK_TERMINAL"],Success=True,Status="CONFIRMED")
 assert notify("tbank",confirm,invalid=True)[0]==400
 assert notify("tbank",{**confirm,"Amount":1})[0]==400
 assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
-assert not call("orders",None,buyer)[0]["paid"]
+def current_order(): return next(row for row in call("orders",None,buyer) if row["id"]==order)
+assert not current_order()["paid"]
 assert not call("orders",None,other)
 expect(403,"commerce/payments",session=buyer)
 chaos=status["mailboxUrl"]+"/api/v1/chaos"
@@ -99,10 +111,10 @@ try:
     with ThreadPoolExecutor(2) as pool:
         assert list(pool.map(lambda _:notify("tbank",confirm),range(2)))==[(200,"OK")]*2
     assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
-    row=call("orders",None,buyer)[0]
+    row=current_order()
     assert row["paid"] and not row["issued"] and row["payments"]==2
     output("docker","start",worker)
-    wait(lambda: call("orders",None,buyer)[0]["issued"])
+    wait(lambda: current_order()["issued"])
     assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND ((kind='course' AND expires_at IS NULL) OR (kind='community' AND expires_at=(SELECT paid_at+interval '30 days' FROM commerce_purchases WHERE order_id=:'o')))",o=order)=="2"
     wait(lambda:sql("SELECT mail_after>now() AND mail_state='pending' FROM commerce_purchases WHERE order_id=:'o'",o=order)=="t")
     expect(200,f"courses/{cid}/lessons/{mid}",session=buyer)
@@ -123,12 +135,46 @@ import re
 with urlopen(status["mailboxUrl"]+"/api/v1/message/"+otp["ID"]) as r: code=re.search(r"\b\d{6}\b",json.load(r)["Text"]).group()
 second=cookie(expect(200,"auth/sign-in",{"email":buyer_email,"code":code})[0])
 with urlopen(Request(web+"/orders/"+order,headers={"Cookie":second})) as r: assert "/courses/"+cid+"?published=1" in r.read().decode()
+def destination():
+    return call("offers/"+offer,None,buyer)["offers"][0]
+# Legacy snapshots may preserve the original spelling of a UUID.
+sql("""UPDATE commerce_offers SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'id';
+    UPDATE commerce_orders SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'o'""",id=offer,o=stale)
+expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer.upper()),buyer)
+assert destination()["openCourse"]==cid and not destination().get("groupSupport")
+expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),buyer)
+expect(409,"commerce/attempts",attempt("test",stale),buyer)
+# The union of an active course and another tab's pending course covers a two-course offer.
+extra={**part,"id":course("create",title="Цвет")["id"]}
+extra_offer=call("offers",{**conditions,"parts":[extra]},author)["id"]
+mixed_offer=call("offers",{**conditions,"parts":[part,extra]},author)["id"]
+extra_order,mixed_order=str(uuid4()),str(uuid4())
+for oid,fid in [(extra_order,extra_offer),(mixed_order,mixed_offer)]:
+    call("orders",dict(id=oid,offer=fid),buyer)
+call("attempts",attempt("test",extra_order),buyer)
+expect(409,"commerce/attempts",attempt("test",mixed_order),buyer)
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND kind='community'",o=order)
+assert destination()["groupSupport"]
+expect(409,"commerce/attempts",attempt("test",stale),buyer)
+# An independent active group covers the expired component on its original basis.
+basis=str(uuid4())
+sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id) SELECT :'id',account_id,kind,target_id FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='community'",id=basis,o=order)
+assert not destination().get("groupSupport")
+sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND kind='course'",o=order)
+assert "openCourse" not in destination()
+assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=stale)=="0"
+proof=Path(".evidence")/("stand-"+status["revision"])/"purchase-overlap.json"
+proof.parent.mkdir(parents=True,exist_ok=True)
+proof.write_text(json.dumps(dict(revision=status["revision"], concurrentStatuses=sorted(r[0] for r in replies),
+    concurrentAttempts=1, staleOrderAttempts=0, fullAccess="course", courseOnly="course-and-support",
+    independentGroup="course", expiredCourse="checkout"),indent=2))
 lost_offer=call("offers",{**conditions,"amount":36001},author)["id"]
 lost=str(uuid4())
 call("orders",dict(id=lost,offer=lost_offer),buyer)
 expect(503,"commerce/attempts",attempt("tbank",lost),buyer)
 expect(409,"commerce/attempts",attempt("test",lost),buyer)
 wait(lambda:any(o["id"]==lost and o["issued"] and o["payments"]==2 for o in call("orders",None,buyer)))
+_,buyer=account()
 late_offer=call("offers",{**conditions,"amount":36003},author)["id"]
 late=str(uuid4())
 call("orders",dict(id=late,offer=late_offer),buyer)
@@ -147,6 +193,7 @@ output("docker","exec",container,"touch","/tmp/confirm-"+reference)
 advance_recheck()
 wait(lambda:paid_count(2))
 # A reversal establishes the state of one ID. Keep retries blocked while CheckOrder is unavailable.
+_,buyer=account()
 reversed_offer=call("offers",{**conditions,"amount":36004},author)["id"]
 rev=str(uuid4())
 call("orders",dict(id=rev,offer=reversed_offer),buyer)
@@ -164,6 +211,7 @@ output("docker","exec",container,"touch","/tmp/list-"+ref)
 sql("UPDATE commerce_attempts SET checked_at=now()-interval '7 hours' WHERE id=:'id'",id=aid)
 wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'id'",id=aid)=="t")
 assert call("attempts",attempt("test",rev),buyer)["url"]
+_,buyer=account()
 missing_offer=call("offers",{**conditions,"amount":36002},author)["id"]
 missing=str(uuid4())
 call("orders",dict(id=missing,offer=missing_offer),buyer)

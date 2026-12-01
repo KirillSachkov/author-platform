@@ -78,10 +78,11 @@ def attempt(buyer, order, amount, connection):
     return dict(order=order, attempt=attempt_id, reference=reference, amount=amount, connection=connection)
 
 
-def checkout(author, buyer, course, amount, connection="test", *, communities=()):
+def checkout(author, buyer, course, amount, connection="test", *, communities=(), additional_course=None):
     _, offer = expect(200, "commerce/offers",
                       dict(title="Практика поддержки", amount=amount,
                            parts=[dict(kind="course", title="Курс", id=course, days=None),
+                                  *([dict(kind="course",title="Отдельный курс",id=additional_course,days=None)] if additional_course else []),
                                   *(dict(kind="community",title="Практикум",id=target,days=None) for target in communities)]), author)
     order = str(uuid4())
     expect(200, "commerce/orders", dict(id=order, offer=offer["id"]), buyer)
@@ -92,9 +93,9 @@ def order_row(buyer, order):
     return next(row for row in expect(200, "commerce/orders", session=buyer)[1] if row["id"] == order)
 
 
-def purchase(author, buyer, course, amount, connection="test", *, communities=()):
+def purchase(author, buyer, course, amount, connection="test", *, communities=(), additional_course=None):
     """Pay and wait for issuance. Return order, attempt, reference, amount and connection."""
-    payment = checkout(author, buyer, course, amount, connection, communities=communities)
+    payment = checkout(author, buyer, course, amount, connection, communities=communities, additional_course=additional_course)
     assert notify(payment) == (200, "OK")
     wait(lambda: order_row(buyer, payment["order"])["issued"])
     return payment

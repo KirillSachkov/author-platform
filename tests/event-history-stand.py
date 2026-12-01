@@ -769,7 +769,10 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
     early_refund = verify_early_refund(owner, buyer, course, token, tail)
     replacement = verify_membership_replacement(other, other_email, other_id, course, token,
                                                 early_refund["cursor"])
-    delayed = verify_delayed_entry(owner, other, other_id, offer, token)
+    delayed_course = author("courses", "create", title="Следующий курс")["id"]
+    delayed_offer = expect(200, "commerce/offers", {"title":"Следующий курс", "amount":AMOUNT,
+        "parts":[dict(kind="course",id=delayed_course,title="Следующий курс",days=None)]},owner)[1]["id"]
+    delayed = verify_delayed_entry(owner, other, other_id, delayed_offer, token)
     direct_lesson = verify_direct_lesson_targets(owner, other, other_id, course, lesson, token)
     admission_rechecked = verify_admission_after_refund(owner, offer, invite_path)
     assert verify_admission_after_refund(owner, offer, invite_path, during_observation=True)

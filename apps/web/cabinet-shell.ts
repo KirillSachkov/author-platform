@@ -86,9 +86,7 @@ export function plural(n: number, [one, few, many]: [string, string, string]) {
         : many;
   return `${n} ${word}`;
 }
-export const clock = (seconds: number) =>
-  `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
+export { clock } from "./video-time.js";
 function avatar(cabinet: Cabinet, cls: string, tag = "span", attributes = "") {
   const member = isMember(cabinet);
   return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h(cabinet.email.charAt(0).toUpperCase())}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
