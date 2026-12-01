@@ -45,7 +45,6 @@ async function open(t, options = {}) {
     entries: options.entries ?? outline(),
     version: 1,
     saves: 0,
-    guides: 0,
     sections: [
       {
         title: "Сначала",
@@ -95,7 +94,6 @@ async function open(t, options = {}) {
     if (path === "/api/v1/courses/club/guides") {
       const command = await readJson(req);
       if (command.action === "save") {
-        state.guides++;
         state.version++;
         state.sections = command.draft.sections;
         return json(res, 200, guideView());
@@ -193,8 +191,7 @@ async function carry({ page, touch }, from, to, part = 0.5, end = "touchEnd") {
   await touch("touchStart", x, y);
   for (let step = 1; step <= 8; step++)
     await touch("touchMove", x, y + ((aim - y) * step) / 8);
-  const shot = end === "hold";
-  if (!shot) await touch(end);
+  if (end !== "hold") await touch(end);
 }
 async function opened(setup, path = "/courses/" + course) {
   await setup.page.goto(setup.web.url + path, { waitUntil: "load" });
@@ -203,7 +200,9 @@ async function opened(setup, path = "/courses/" + course) {
 // A saved move draws the page again with the new version.
 const saved = (setup, version) =>
   setup.page.waitForSelector(`#editor[data-version="${version}"]`);
-const quiet = (page) => page.waitForTimeout(400);
+// Nothing is held or marked once a touch is over.
+const released = (page) =>
+  page.waitForFunction(() => !document.querySelector(".drag,.over"));
 
 await test("a finger moves a lesson inside its module, to another one and out of it", async (t) => {
   const setup = await opened(await open(t));
@@ -270,11 +269,29 @@ await test("a held row shows itself and its new place, and a cancelled touch cha
   );
   await page.screenshot({ path: join(args.out, "touch-course.png") });
   await touch("touchCancel");
-  await quiet(page);
-  assert.equal(await page.locator(".drag,.over").count(), 0);
+  await released(page);
   // A tap, a trembling finger and a return to the same place are not moves.
   const box = await page.locator(handle(row(2))).boundingBox();
   const [x, y] = middle(box);
+  // The place for a finger is larger than the mark.
+  for (const [dx, dy] of [
+    [-20, 0],
+    [15, 0],
+    [0, -20],
+    [0, 20],
+  ])
+    assert.equal(
+      await page.evaluate(
+        ([px, py]) =>
+          document
+            .elementFromPoint(px, py)
+            ?.closest("[data-handle]")
+            ?.closest("[data-id]")?.dataset.id,
+        [x + dx, y + dy],
+      ),
+      id(102),
+      `${dx} ${dy}`,
+    );
   await touch("touchStart", x, y);
   await touch("touchMove", x + 2, y + 3);
   await touch("touchEnd");
@@ -283,10 +300,15 @@ await test("a held row shows itself and its new place, and a cancelled touch cha
   await carry(setup, handle(row(2)), row(3), 0.2);
   // Nothing of the editor lies under the finger.
   await carry(setup, handle(row(2)), ".pubbar");
-  await quiet(page);
-  assert.equal(state.saves, 0);
-  assert.deepEqual(numbers(state.entries), start);
-  assert.equal(await page.locator(".drag,.over").count(), 0);
+  await released(page);
+  // A later move is the first one to be saved.
+  await carry(setup, handle(row(1)), row(2), 0.8);
+  await saved(setup, 2);
+  assert.equal(state.saves, 1);
+  assert.deepEqual(numbers(state.entries), [
+    ["Подготовка", 2, 1, 3],
+    ...start.slice(1),
+  ]);
 });
 
 await test("the page scrolls under a finger beside the handle and at the edge while a row is held", async (t) => {
@@ -309,8 +331,6 @@ await test("the page scrolls under a finger beside the handle and at the edge wh
     await touch("touchMove", title.x + 8, title.y + 8 - step * 20);
   await touch("touchEnd");
   await page.waitForFunction((y) => scrollY > y + 80, before);
-  await quiet(page);
-  assert.equal(state.saves, 0);
 
   await page
     .locator(row(1))
@@ -325,6 +345,7 @@ await test("the page scrolls under a finger beside the handle and at the edge wh
   await touch("touchMove", x, 500);
   await touch("touchEnd");
   await saved(setup, 2);
+  assert.equal(state.saves, 1);
   const order = numbers(state.entries)[0].slice(1);
   assert.ok(order.indexOf(1) > 8, String(order));
   assert.equal(order.length, 30);
@@ -373,10 +394,11 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
   const sectionGrip = (n) =>
     `:nth-match([data-row="section"], ${n}) > .erow .menu.hdl summary`;
   const save = async () => {
-    const count = state.guides;
+    const reply = page.waitForResponse(
+      (response) => response.request().method() === "POST",
+    );
     await page.locator("[data-save]").click();
-    for (let turn = 0; state.guides === count && turn < 40; turn++)
-      await page.waitForTimeout(50);
+    assert.equal((await reply).status(), 200);
     return state.sections.map((s) => [
       s.title,
       ...s.steps.map((step) => Number(step.id.slice(-3)) - 200),
@@ -393,9 +415,25 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     ["Потом", 4],
     ["Сначала", 2, 3, 1],
   ]);
-  await carry(setup, grip("s1", 1), mark("s1", 2), 0.5, "hold");
-  await page.screenshot({ path: join(args.out, "touch-navigation.png") });
-  await setup.touch("touchCancel");
+  // The line shows the side where the row comes.
+  for (const [from, to, side] of [
+    [1, 2, "over end"],
+    [3, 2, "over"],
+  ]) {
+    await carry(setup, grip("s1", from), mark("s1", to), 0.5, "hold");
+    assert.equal(
+      await page
+        .locator(mark("s1", to))
+        .evaluate((el) =>
+          [...el.classList].filter((c) => c !== "erow").join(" "),
+        ),
+      side,
+    );
+    if (side === "over end")
+      await page.screenshot({ path: join(args.out, "touch-navigation.png") });
+    await setup.touch("touchCancel");
+    await released(page);
+  }
   await page.locator(grip("s1", 3)).tap();
   await page.locator("details.menu[open]").getByText("Выше").tap();
   await page.locator(grip("s1", 1)).focus();
@@ -404,6 +442,23 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     ["Потом", 4],
     ["Сначала", 1, 2, 3],
   ]);
+});
+
+await test("a mouse moves the steps of a navigation to both sides", async (t) => {
+  const setup = await opened(
+    await open(t, { desktop: true }),
+    "/club?edit=" + guide,
+  );
+  const { page } = setup;
+  const steps = () =>
+    page
+      .locator('[data-row="s0"] .rtt')
+      .evaluateAll((els) => els.map((el) => el.textContent.slice(-1)).join(""));
+  const row = (n) => page.locator('[data-row="s0"]').nth(n);
+  await row(0).locator(".menu.hdl summary").dragTo(row(2));
+  assert.equal(await steps(), "231");
+  await row(2).locator(".menu.hdl summary").dragTo(row(0));
+  assert.equal(await steps(), "123");
 });
 
 await test("a choice in the filters keeps the focus on itself, whatever else is chosen", async (t) => {
@@ -443,9 +498,10 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
     ),
     "Доступ",
   );
-  // A repeated choice of the same value and a return to «Все» stay in their group.
+  // A return to «Все» stays in its group.
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => !location.search.includes("access"));
+  assert.equal(await chosen(), "Все");
   assert.equal(
     await page.evaluate(
       () =>
@@ -453,8 +509,24 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
     ),
     "Доступ",
   );
-  // A reader who moved on while the list was loading stays where they are.
+  // So does a repeated choice of the same value.
+  const again = page.waitForResponse(/courses\/library/);
+  await sheet.getByText("Видео", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await again;
+  await page.waitForFunction(() => document.activeElement !== document.body);
+  assert.equal(await chosen(), "Видео");
+  // A browser that does not focus a tapped link gets the focus on the choice.
   let release;
+  wait = new Promise((done) => (release = done));
+  await sheet.getByText("Видео", { exact: true }).click();
+  await page.evaluate(() => document.activeElement.blur());
+  release();
+  wait = null;
+  await page.waitForFunction(
+    () => document.activeElement?.textContent === "Видео",
+  );
+  // A reader who moved on while the list was loading stays where they are.
   wait = new Promise((done) => (release = done));
   await sheet.getByText("Тексты", { exact: true }).focus();
   await page.keyboard.press("Enter");

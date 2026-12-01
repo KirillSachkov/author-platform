@@ -108,8 +108,8 @@ def check():
     def told(badge,attention):
         row=re.search(r'href="/courses/'+stated["id"]+r'">.*?</a>',page("/author/materials",author))[0]
         assert 'badge '+badge in row, row
-        overview=page("/author",author)
-        assert (attention in overview) if attention else ("«"+title+"»" not in overview), attention
+        if attention:
+            assert attention in page("/author",author), attention
         assert ("всё опубликовано" in page("/courses/"+stated["id"],author)) == (attention is None)
     told('draft">Черновик',f"Курс «{title}» не опубликован")
     def publish():

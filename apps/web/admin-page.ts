@@ -8,6 +8,7 @@ import {
   placements,
   unpublished,
 } from "../../packages/contracts/programmes.js";
+import { changedParts } from "./draft-programme.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { plural } from "./cabinet-shell.js";
 import { escapeHtml as h } from "./html.js";
@@ -85,14 +86,34 @@ export type Programme = Awaited<ReturnType<typeof readProgrammes>>[number];
 export const draftsCount = (n: number) =>
   plural(n, ["черновик", "черновика", "черновиков"]);
 
-function changes({ published, pending }: Programme) {
-  if (!published) return "Не опубликован";
-  const names = [
-    ...(pending.title ? ["название"] : []),
-    ...(pending.cover ? ["обложка"] : []),
-    ...(pending.structure ? ["структура"] : []),
-  ].join(", ");
-  return names.charAt(0).toUpperCase() + names.slice(1);
+// What the author is told about the publication of a programme.
+export function publicationState(p: Programme) {
+  return !p.published
+    ? "new"
+    : p.drafts.length
+      ? "drafts"
+      : p.pending.programme
+        ? "changes"
+        : "published";
+}
+function attentionTitle(p: Programme) {
+  if (p.drafts.length)
+    return `${draftsCount(p.drafts.length)} в курсе «${p.title}»`;
+  return p.published
+    ? `Изменения в курсе «${p.title}»`
+    : `Курс «${p.title}» не опубликован`;
+}
+function attentionDetails(p: Programme) {
+  const names =
+    p.drafts.slice(0, 2).join(", ") + (p.drafts.length > 2 ? "…" : "");
+  const parts = changedParts(p.pending);
+  const programme = p.published
+    ? parts.charAt(0).toUpperCase() + parts.slice(1)
+    : "Не опубликован";
+  // A heading that already says so is not repeated.
+  return p.drafts.length || p.published
+    ? [names, programme].filter(Boolean).join(" · ")
+    : "";
 }
 function attention(
   programmes: Programme[],
@@ -100,27 +121,13 @@ function attention(
 ) {
   const rows = [
     ...programmes
-      .filter((p) => p.drafts.length || p.pending.programme)
+      .filter((p) => publicationState(p) !== "published")
       .map((p) =>
         adminRow({
           icon: "edit",
           tone: "gold",
-          title: h(
-            p.drafts.length
-              ? `${draftsCount(p.drafts.length)} в курсе «${p.title}»`
-              : p.published
-                ? `Изменения в курсе «${p.title}»`
-                : `Курс «${p.title}» не опубликован`,
-          ),
-          sub: h(
-            [
-              p.drafts.slice(0, 2).join(", ") +
-                (p.drafts.length > 2 ? "…" : ""),
-              p.drafts.length || p.published ? changes(p) : "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          ),
+          title: h(attentionTitle(p)),
+          sub: h(attentionDetails(p)),
           route: "/courses/" + p.id,
           aside: rowLink("Открыть"),
         }),

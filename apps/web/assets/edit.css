@@ -172,6 +172,17 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* The drawn mark is smaller than a finger: its area reaches past the mark. */
+.work [data-handle],
+.work .menu.hdl summary {
+  position: relative;
+}
+.work [data-handle]::after,
+.work .menu.hdl summary::after {
+  content: "";
+  position: absolute;
+  inset: -13px -8px -13px -13px;
+}
 .work [data-pause]:disabled {
   display: none;
 }

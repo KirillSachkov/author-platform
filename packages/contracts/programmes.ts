@@ -122,6 +122,9 @@ export const lessonInfo = z.object({
 });
 export const courseSummary = z.object({ id, title });
 
+// A placed lesson is a draft while its saved edition is not published.
+export const isDraft = (lesson: z.infer<typeof lessonInfo>) =>
+  lesson.released !== lesson.version;
 // What the author's draft of a programme has that readers do not see yet.
 export function unpublished(
   programme: z.infer<typeof course>,
@@ -136,10 +139,9 @@ export function unpublished(
   const structure =
     JSON.stringify(programme.entries) !== JSON.stringify(programme.published);
   return {
-    // A draft is a placed lesson whose saved edition is not published.
     lessons: [...placed].flatMap((id) => {
       const fact = facts.get(id);
-      return fact && fact.released !== fact.version ? [fact] : [];
+      return fact && isDraft(fact) ? [fact] : [];
     }),
     title,
     cover,

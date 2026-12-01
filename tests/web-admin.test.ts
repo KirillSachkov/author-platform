@@ -177,30 +177,35 @@ const placed = [{ id: live, materialId: draft }];
 const states = [
   {
     name: "a title",
+    structure: "Есть изменения: название",
     programme: { published: placed, released: 3, renamed: true },
     row: /Изменения в курсе «Звук»<\/span><span class="rts">Название</,
     badge: 'draft">Есть изменения',
   },
   {
     name: "a cover",
+    structure: "Есть изменения: обложка",
     programme: { published: placed, released: 3, coverChanged: true },
     row: /Изменения в курсе «Звук»<\/span><span class="rts">Обложка</,
     badge: 'draft">Есть изменения',
   },
   {
     name: "the structure",
+    structure: "Есть изменения: структура",
     programme: { published: [], released: 3 },
     row: /Изменения в курсе «Звук»<\/span><span class="rts">Структура</,
     badge: 'draft">Есть изменения',
   },
   {
     name: "all three beside a lesson",
+    structure: "Есть изменения: название, обложка, структура",
     programme: { published: [], renamed: true, coverChanged: true },
     row: /1 черновик в курсе «Звук»<\/span><span class="rts">Чистый голос · Название, обложка, структура</,
     badge: 'draft">Есть черновики',
   },
   {
     name: "a programme that never came out",
+    structure: "Не опубликована",
     programme: { published: null, entries: [], released: 3 },
     row: /Курс «Звук» не опубликован/,
     badge: 'draft">Черновик',
@@ -219,12 +224,14 @@ for (const state of states)
     // The editor of the same programme agrees.
     const editor = await (await read(web.url + "/courses/" + course)).text();
     assert.match(editor, /изменени[а-я]* · черновик/);
+    assert.ok(editor.includes(state.structure), state.structure);
   });
 
 await test("a fully published programme needs no attention", async (t) => {
   const web = await cabinet(false, { published: placed, released: 3 });
   t.after(web.close);
   const overview = await (await read(web.url + "/author")).text();
+  assert.match(overview, /Эфир 27 ноября без записи/);
   assert.doesNotMatch(overview, /курс[а-я]* «Звук»/i);
   const content = await (await read(web.url + "/author/materials")).text();
   assert.match(content, /badge ok">Опубликован/);

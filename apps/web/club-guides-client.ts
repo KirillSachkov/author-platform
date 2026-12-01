@@ -120,19 +120,34 @@ function edit(form: HTMLFormElement) {
   }
   let dragged: Place | null = null;
   const places = new WeakMap<Element, Place>();
+  // A row of the same list under the pointer, when the held one would move.
   function landing(target: Element | null) {
     let row = target?.closest("[data-row]") ?? null;
     while (row && places.get(row)?.array !== dragged?.array)
       row = row.parentElement?.closest("[data-row]") ?? null;
-    return row;
+    const to = row && places.get(row);
+    return row && to && dragged && to.index !== dragged.index
+      ? { row, to, after: to.index > dragged.index }
+      : null;
+  }
+  // The line is on the side of the row where the held one would come.
+  function mark(target: Element | null) {
+    for (const over of list.querySelectorAll(".over"))
+      over.classList.remove("over", "end");
+    const place = landing(target);
+    place?.row.classList.add("over");
+    place?.row.classList.toggle("end", place.after);
   }
   function release() {
+    mark(null);
     dragged = null;
-    for (const row of list.querySelectorAll(".drag,.over"))
-      row.classList.remove("drag", "over");
+    for (const row of list.querySelectorAll(".drag"))
+      row.classList.remove("drag");
   }
-  function land({ array, index }: Place) {
-    if (!dragged) return;
+  function land(target: Element | null) {
+    const place = landing(target);
+    if (!dragged || !place) return;
+    const { array, index } = place.to;
     array.splice(index, 0, ...array.splice(dragged.index, 1));
     dragged = null;
     render();
@@ -144,18 +159,8 @@ function edit(form: HTMLFormElement) {
       if (dragged) row?.classList.add("drag");
       return dragged !== null;
     },
-    over: (target) => {
-      const row = landing(target);
-      for (const over of list.querySelectorAll(".over"))
-        if (over !== row) over.classList.remove("over");
-      if (row && places.get(row)?.index !== dragged?.index)
-        row.classList.add("over");
-    },
-    drop: (target) => {
-      const row = landing(target);
-      const to = row && places.get(row);
-      if (to && to.index !== dragged?.index) land(to);
-    },
+    over: mark,
+    drop: land,
     release,
   });
   function movable<T>(
@@ -178,7 +183,7 @@ function edit(form: HTMLFormElement) {
     row.addEventListener("dragstart", (event) => {
       event.stopPropagation();
       event.dataTransfer?.setData("text/plain", label);
-      dragged = { array, index };
+      dragged = places.get(row) ?? null;
       row.classList.add("drag");
     });
     row.addEventListener("dragend", () => {
@@ -188,14 +193,14 @@ function edit(form: HTMLFormElement) {
     row.addEventListener("dragover", (event) => {
       if (dragged?.array !== array) return;
       event.preventDefault();
-      row.classList.toggle("over", dragged.index !== index);
+      mark(row);
     });
-    row.addEventListener("dragleave", () => row.classList.remove("over"));
+    row.addEventListener("dragleave", () => mark(null));
     row.addEventListener("drop", (event) => {
       if (dragged?.array !== array) return;
       event.preventDefault();
       event.stopPropagation();
-      land({ array, index });
+      land(row);
     });
     const summary = element("summary", "", icon("drag"));
     // Only the handle starts a drag, so the text inside stays selectable.
