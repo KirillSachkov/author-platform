@@ -189,7 +189,7 @@ async function carry({ page, touch }, from, to, part = 0.5, end = "touchEnd") {
     await touch("touchMove", x, y + ((aim - y) * step) / 8);
   if (end !== "hold") await touch(end);
 }
-async function opened(setup, path = "/courses/" + course) {
+async function opened(setup, path = "/author/courses/" + course) {
   await setup.page.goto(setup.web.url + path, { waitUntil: "load" });
   return setup;
 }
@@ -333,7 +333,7 @@ await test("a held row shows itself and its new place, and a cancelled touch cha
   await carry(setup, handle(row(2)), row(1), 0.8);
   await carry(setup, handle(row(2)), row(3), 0.2);
   // Nothing of the editor lies under the finger.
-  await carry(setup, handle(row(2)), ".pubbar");
+  await carry(setup, handle(row(2)), ".ebar");
   await released(page);
   // A later move is the first one to be saved.
   await carry(setup, handle(row(1)), row(2), 0.8);
@@ -441,7 +441,7 @@ await test("the keyboard and the mouse keep moving rows", async (t) => {
 });
 
 await test("a finger moves sections and steps of a navigation; a tap keeps its menu and the keyboard its order", async (t) => {
-  const setup = await opened(await open(t), "/club?edit=" + guide);
+  const setup = await opened(await open(t), "/author/guides/" + guide);
   const { page, state } = setup;
   const mark = (key, n) => `:nth-match([data-row="${key}"], ${n})`;
   const grip = (key, n) => `${mark(key, n)} > .menu.hdl summary`;
@@ -551,7 +551,7 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
 await test("a mouse moves the steps of a navigation to both sides", async (t) => {
   const setup = await opened(
     await open(t, { desktop: true }),
-    "/club?edit=" + guide,
+    "/author/guides/" + guide,
   );
   const { page } = setup;
   const steps = () =>
