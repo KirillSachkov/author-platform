@@ -510,6 +510,8 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     await setup.touch("touchMove", shortX, shortY + shift);
   await page.waitForSelector(".drag");
   await setup.touch("touchEnd");
+  // A finger needs this long to come back; a faster touch is not a tap for a browser.
+  await page.waitForTimeout(120);
   await setup.touch("touchStart", shortX, shortY);
   await setup.touch("touchEnd");
   await page.locator("details.menu[open]").waitFor({ timeout: 5000 });
