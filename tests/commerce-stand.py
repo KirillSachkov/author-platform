@@ -185,6 +185,23 @@ entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provi
 report=Path(".evidence")/reference
 report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
+
+# Publish only the commercial terms of this controlled fixture.
+saved_terms = json.loads(sql("""
+    SELECT jsonb_build_object('title', title, 'amount', amount, 'currency', currency,
+                              'parts', parts)
+    FROM commerce_orders WHERE id = :'order_id'
+""", order_id=order))
+assert saved_terms == {**conditions, "currency": "RUB"}
+saved_terms["parts"] = [
+    {key: part[key] for key in ("kind", "title", "days")}
+    for part in saved_terms["parts"]
+]
+order_evidence = {"revision": revision, "provider": "controlled", "savedOrder": saved_terms}
+(report.parent / "legal-81-order.json").write_text(
+    json.dumps(order_evidence, ensure_ascii=False, indent=2)
+)
+
 registry=Path(".evidence/feature-checks/36.json")
 record=json.loads(registry.read_text()) if registry.exists() else {"evidence":[],"ownerAcceptance":[]}
 record["evidence"].append(entry)
