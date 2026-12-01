@@ -155,6 +155,7 @@ for (const item of motions(fixture)) {
               });
         const boxes = [await boxOf(ref), await boxOf(app)];
         const box = boxes[0];
+        entry.boxes = boxes;
         const strip = new PNG({
           width: box.width * 3,
           height: box.height * item.times.length,

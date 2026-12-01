@@ -57,6 +57,19 @@ def check():
     assert draft_route+"?preview=1" in page("/courses/"+side+"?preview=1",author)
     page(draft_route,buyer,404)
 
+    framed=command("create",title="Программа с модулем")
+    module={"id":str(uuid4()),"title":"Первый модуль","lessons":[]}
+    framed=command("save",courseId=framed["id"],version=framed["version"],entries=[module])
+    inside=command("addLesson",courseId=framed["id"],version=framed["version"],title="Внутри модуля",text="",publish=False,moduleId=module["id"])
+    outline=command("read",courseId=framed["id"])["course"]
+    assert [l["materialId"] for l in outline["entries"][0]["lessons"]]==[inside["materialId"]]
+    command("addLesson",409,courseId=framed["id"],version=outline["version"],title="В удалённый модуль",text="",publish=False,moduleId=str(uuid4()))
+    assert command("read",courseId=framed["id"])["course"]["entries"]==outline["entries"]
+    covered=command("cover",courseId=framed["id"],version=outline["version"],cover="light")
+    assert covered["cover"]=="light"
+    command("cover",409,courseId=framed["id"],version=outline["version"],cover="free")
+    expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
+
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
     assert not material("search",query="Лишний")["matches"]
     target=command("addLesson",courseId=side,version=2,title="Выпущен сразу",text="Самостоятельный текст",publish=True)["materialId"]

@@ -26,7 +26,6 @@ const restart = (selector, remove, add) => (page) =>
     },
     { selector, remove, add },
   );
-const tap = (selector) => (page) => page.click(selector);
 // `design` draws the state; `application` is the reader's action.
 const both = (design, application) => (page, side) =>
   side === "design" ? design(page) : application(page);
@@ -177,8 +176,19 @@ export function motions(f) {
       "learner",
       "/",
       { tab: "home" },
-      both(set(".anDc:nth-child(2)", "out"), tap(".anDc:nth-child(2) .anx")),
-      { scope: ".anDc:nth-child(2)", times: [0, 70, 140, 219], clipTo: ".anw" },
+      both(set(".anDc:nth-child(2)", "out"), (page) =>
+        page.evaluate(() => {
+          // The card leaves the page after its animation; here it is held for the photographs.
+          window.setTimeout = () => 0;
+          document.querySelector(".anDc:nth-child(2) .anx").click();
+        }),
+      ),
+      {
+        scope: ".anDc:nth-child(2)",
+        times: [0, 70, 140, 219],
+        height: 1300,
+        clipTo: ".anw",
+      },
     ),
     m(
       "sheet-open",
@@ -258,6 +268,7 @@ export function motions(f) {
       ),
       {
         scope: ".cm .mlist",
+        height: 1500,
         times: [0, 70, 140, 199],
         clipTo: ".cm .mlist:not([hidden])",
       },
@@ -273,7 +284,11 @@ export function motions(f) {
           document.querySelector('.cm .mhead[aria-expanded="false"]').click(),
         ),
       ),
-      { scope: ".cm .chev", times: [0, 50, 100, 149], clipTo: ".cm .mhead" },
+      {
+        scope: ".cm .chev",
+        times: [0, 50, 100, 149],
+        clipTo: ".cm .mhead .chev",
+      },
     ),
     m(
       "reminder-ring",
@@ -380,21 +395,27 @@ export function motions(f) {
       "learner",
       lesson,
       lessonStack,
-      both(set(".lbar", "hid"), (page) =>
-        page.evaluate(() => {
-          document.body.style.minHeight = "3000px";
-          window.scrollTo(0, 120);
-          return new Promise((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(done)),
-          );
-        }),
+      both(
+        async (page) => {
+          await page.evaluate(() => {
+            document.querySelector(".view").style.visibility = "hidden";
+          });
+          await set(".lbar", "hid")(page);
+        },
+        (page) =>
+          page.evaluate(() => {
+            document.querySelector(".view").style.visibility = "hidden";
+            document.body.style.minHeight = "3000px";
+            window.scrollTo(0, 120);
+            return new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            );
+          }),
       ),
       {
         scope: ".lbar",
         times: [0, 70, 140, 199],
-        clipTo: ".lbar",
-        still: false,
-        frames: false,
+        clip: { x: 0, y: 0, width: 340, height: 120 },
       },
     ),
     m(
@@ -536,7 +557,7 @@ function payments({ orders, offers }, m) {
           await page.waitForSelector(".v4.busy");
         },
       ),
-      { scope: ".pspin", times: [0, 225, 450, 675], clipTo: ".pspin" },
+      { scope: ".pspin", times: [0, 225, 450, 675], clipTo: ".pform .v4" },
     ),
   ];
 }

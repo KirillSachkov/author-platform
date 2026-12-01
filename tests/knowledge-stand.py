@@ -63,6 +63,9 @@ try:
     draft={"title":"После выдачи","first":"end","steps":[{"id":"end","text":"Продолжение","delaySeconds":0}],
            "material":{"publicationId":mid,"days":2,"renewable":True}}
     assert hidden not in json.dumps(cards(buyer)) and mid not in json.dumps(cards(buyer))
+    expect(401,"courses/cabinet")
+    cabinet=expect(200,"courses/cabinet",session=buyer)[1]
+    assert (cabinet["courses"],cabinet["mine"],cabinet["navigator"],cabinet["author"])==([],0,False,False)
     assert cards(buyer,q="Невозможная строка поиска")==[]
     with TemporaryDirectory() as directory:
         env={**os.environ,"XDG_CONFIG_HOME":directory}
@@ -104,6 +107,8 @@ try:
     sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE source=:'source' AND received_at IS NOT NULL",source=ref)
     expired=next(c for c in cards(desktop,filter="received") if c["id"]==mid)
     assert expired["route"] is None and expired["repeat"].endswith("f_"+ref)
+    # A closed card keeps its name and loses the text of the publication.
+    assert "fact" not in expired
     file(attachment,desktop,403)
     try:
         guest.open(web+attachment)

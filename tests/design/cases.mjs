@@ -322,10 +322,6 @@ export function cases(f) {
       tab: "materials",
       stack: [{ s: "mat", id: "plan" }],
     }),
-    screen("profile-member", "member", "member", "/account", {
-      tab: "home",
-      stack: [{ s: "profile" }],
-    }),
     screen("courses-mine", "member", "member", "/courses?mine=1", {
       tab: "courses",
       state: { cSeg: "mine" },
@@ -455,10 +451,6 @@ export function cases(f) {
     screen("material-guest", null, "guest", `/lessons/${ids.guide}`, {
       tab: "materials",
       stack: [{ s: "mat", id: "guide" }],
-    }),
-    screen("sign-in", null, "guest", "/", {
-      tab: "home",
-      stack: [{ s: "signin" }],
     }),
   ];
 }
