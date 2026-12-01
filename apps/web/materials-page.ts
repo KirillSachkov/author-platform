@@ -1,5 +1,4 @@
-import GithubSlugger from "github-slugger";
-import { lessonMarkdown } from "./lesson-markdown.js";
+import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
 import { lessonPage } from "./learner-page.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import { previewBar } from "./author-page.js";
@@ -113,8 +112,13 @@ export function lessonContent(
   assetBase: string,
   fact?: PublicationFact,
   sizes: Record<string, number | null> = {},
+  preview = false,
 ) {
-  const slugger = new GithubSlugger();
+  const renderMarkdown = lessonMarkdownRenderer(
+    material.blocks.flatMap(({ body }) =>
+      body.kind === "text" && body.style === "markdown" ? [body.text] : [],
+    ),
+  );
   const out: string[] = [];
   let files: string[] = [];
   let stepOpen = false;
@@ -126,11 +130,17 @@ export function lessonContent(
     files = [];
   };
   for (const { id, body } of material.blocks) {
-    if (body.kind !== "file") flush();
+    if (preview || body.kind !== "file") flush();
+    const wrap = preview && !(body.kind === "text" && body.style === "step");
+    if (wrap) out.push(`<section id="${id}">`);
     const text = h(body.text);
     switch (body.kind) {
       case "video":
-        out.push(videoBlock(id, text, fact));
+        out.push(
+          preview
+            ? `<div class="video-block" aria-label="${h(body.text)}"><span class="sr">${h(body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover><span class="mono" style="color: oklch(0.85 0.01 115)">Видео</span><button type="button" class="vplay" data-draft-player="${id}" data-lesson="${material.id}" aria-label="Открыть видеозапись">${icon("play", 24)}</button><div class="vfoot"></div></div></div></div>`
+            : videoBlock(id, text, fact),
+        );
         break;
       case "file": {
         const asset = `${assetBase}/${material.id}/assets/${body.assetId}`;
@@ -149,10 +159,12 @@ export function lessonContent(
       case "text":
         if (body.style === "step") {
           if (stepOpen) out.push("</details>");
-          out.push(`<details class="lesson-step"><summary>${text}</summary>`);
+          out.push(
+            `<details class="lesson-step"${preview ? ` id="${id}"` : ""}><summary>${text}</summary>`,
+          );
           stepOpen = true;
         } else if (body.style === "markdown")
-          out.push(lessonMarkdown(body.text, slugger));
+          out.push(renderMarkdown(body.text));
         else if (body.style === "formatted")
           out.push(
             formattedText(body.text)
@@ -180,8 +192,12 @@ export function lessonContent(
         break;
       case "reference":
         out.push(
-          `<div class="rows"><a class="row" href="/lessons/${body.target}"><span class="ic ic-mut">${icon("doc", 18)}</span><span class="rt"><span class="rtitle">${text}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a></div>`,
+          `<div class="rows"><a class="row" href="/lessons/${body.target}${preview ? "?preview=1" : ""}"><span class="ic ic-mut">${icon("doc", 18)}</span><span class="rt"><span class="rtitle">${text}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a></div>`,
         );
+    }
+    if (wrap) {
+      flush();
+      out.push("</section>");
     }
   }
   flush();
@@ -361,12 +377,7 @@ export async function serveMaterials(
     }
     const cabinet = await cabinetOrNull(req.headers.cookie);
     res.setHeader("Content-Security-Policy", lessonPolicy);
-    const content = row.blocks
-      .map((b) => {
-        const one = lessonContent({ ...row, blocks: [b] }, materialPath);
-        return `<section id="${b.id}">${b.body.kind === "video" ? `<div class="video-block" aria-label="${h(b.body.text)}"><span class="sr">${h(b.body.text)}</span><div class="video"><div data-player data-frame></div><div data-video-cover><span class="mono" style="color: oklch(0.85 0.01 115)">Видео</span><button type="button" class="vplay" data-draft-player="${b.id}" data-lesson="${id}" aria-label="Открыть видеозапись">${icon("play", 24)}</button><div class="vfoot"></div></div></div></div>` : one.replaceAll('href="/lessons/' + (b.body.kind === "reference" ? b.body.target : "") + '"', (found) => found.slice(0, -1) + '?preview=1"')}</section>`;
-      })
-      .join("");
+    const content = lessonContent(row, materialPath, undefined, {}, true);
     res.end(
       lessonPage({
         title: row.title,

@@ -62,10 +62,12 @@ try:
     def material(action, **fields):
         return expect(200, "materials", dict(action=action, materialId=lesson, **fields), author)[1]
     figure=material("upload",mime="image/png",data=waveform())["assetId"]
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>'
+    portrait=material("upload",mime="image/svg+xml",data=base64.b64encode(('\ufeff<?xml version="1.0"?>\n'+svg).encode()).decode())["assetId"]
     file=material("upload",mime="application/octet-stream",data=base64.b64encode(b"Synthetic audio checklist").decode())["assetId"]
     for body in [
         {"kind":"text","style":"formatted","text":"**Подготовка к записи**\n\n- Установи микрофон\n- Проверь уровень входного сигнала"},
-        {"kind":"image","text":"Форма звуковой волны","assetId":figure},
+        {"kind":"image","text":"Форма звуковой волны","assetId":figure,"portraitAssetId":portrait},
         {"kind":"diagram","text":"Микрофон → Звуковая карта → Запись"},
         {"kind":"file","text":"Памятка перед записью.txt","assetId":file}]:
         material("append", body=body)
@@ -101,6 +103,16 @@ try:
     browser("fill","form[data-rename] input","Запись голоса в студии")
     click_visible("form[data-rename] [data-when-dirty]")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
+    picture = next(b for b in material("read")["draft"]["blocks"] if b["body"]["kind"] == "image")
+    edit_picture = "form[data-block='" + picture["id"] + "'][data-version]"
+    browser("click", "button[data-toggle='edit-" + picture["id"] + "']")
+    replacement = folder / "replacement.svg"
+    replacement.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)
+    browser("upload", edit_picture+" input[name=file]", str(replacement.resolve()))
+    browser("click", edit_picture+" button")
+    browser("wait","--fn","document.querySelector("+json.dumps(edit_picture)+").dataset.asset !== "+json.dumps(figure))
+    saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
+    assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
     capture("AuthorLesson")
     browser("find","text","Добавить блок","click","--exact")
     form='form[data-block=""][data-material]'

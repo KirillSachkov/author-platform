@@ -15,7 +15,7 @@ export function imageType(bytes: Buffer) {
   )
     return "image/webp";
   if (
-    /^<svg\s[^>]*xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(
+    /^\uFEFF?\s*(?:<\?xml\s[^?<>]*\?>\s*)?<svg\s[^>]*xmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(
       bytes.toString("utf8", 0, 2048),
     )
   )

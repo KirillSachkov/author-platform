@@ -106,9 +106,7 @@ async function save(form: HTMLFormElement, reload = true) {
       }
       if (!assetId) throw new Error("Выбери файл.");
       body =
-        kind === "image" &&
-        assetId === form.dataset.asset &&
-        form.dataset.portrait
+        kind === "image" && form.dataset.portrait
           ? { kind, text, assetId, portraitAssetId: form.dataset.portrait }
           : { kind, text, assetId };
       break;

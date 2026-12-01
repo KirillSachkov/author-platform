@@ -198,10 +198,7 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     return status === 404 ? missing() : Response.json({ draft: row });
   }
   const body = command.body;
-  if (
-    (body.kind === "image" || body.kind === "file") &&
-    !(await objectExists(materialId, body.assetId))
-  )
+  if (body.kind === "file" && !(await objectExists(materialId, body.assetId)))
     return missing();
   if (body.kind === "image") {
     for (const id of new Set(

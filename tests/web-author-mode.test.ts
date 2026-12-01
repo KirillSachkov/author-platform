@@ -193,3 +193,61 @@ await test("formatted text keeps the same lists and emphasis in the learner's le
     );
   }
 });
+
+await test("draft preview and published reader share step contents and stable glossary anchors", async (t) => {
+  const bodies = [
+    { kind: "text", style: "step", text: "Начать" },
+    {
+      kind: "text",
+      style: "markdown",
+      text: "## term-light\n\n## Свет\n\n> [!tip]-\n> Содержимое подсказки",
+    },
+    {
+      kind: "text",
+      style: "markdown",
+      text: "## Определение {#term-light}\n\n## Свет\n\n[К определению](#term-light)",
+    },
+    { kind: "video", text: "Запись" },
+    { kind: "text", style: "step", text: "Закончить" },
+  ];
+  const material = {
+    id: lesson,
+    title: "Свет",
+    blocks: bodies.map((body) => ({
+      id: crypto.randomUUID(),
+      version: 1,
+      alternatives: [],
+      body,
+    })),
+  };
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url === "/api/v1/materials"
+        ? { draft: material, usages: [] }
+        : { material, author: false, completed: null },
+    ),
+  );
+  t.after(web.close);
+  for (const [path, preview] of [
+    [`/author/materials/${lesson}?preview=1`, true],
+    [`/lessons/${lesson}`, false],
+  ] as const) {
+    const response = await fetch(web.url + path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const first = html.split('<details class="lesson-step"')[1]!;
+    assert.match(first, /<summary>Начать<\/summary>/);
+    assert.match(first, /id="term-light-1">term-light</);
+    assert.match(first, /id="term-light">Определение</);
+    assert.match(first, /id="свет-1">Свет</);
+    assert.match(
+      first,
+      /<summary>tip<\/summary>\s*<p(?: [^>]*)?>Содержимое подсказки<\/p>/,
+    );
+    assert.equal(html.match(/id="term-light"/g)?.length, 1);
+    assert.equal(first.includes("data-draft-player="), preview);
+    assert.match(first, /<\/details>$/);
+  }
+});

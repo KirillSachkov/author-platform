@@ -70,40 +70,62 @@ md.renderer.rules.fence = (tokens, index, options, env, renderer) => {
   return fence(tokens, index, options, env, renderer);
 };
 
-export function lessonMarkdown(source: string, slugger = new GithubSlugger()) {
-  const tokens = md.parse(source, {});
-  for (const [i, token] of tokens.entries()) {
-    if (token.type === "heading_open") {
-      const label =
-        tokens[i + 1]?.children?.map((t) => t.content).join("") ?? "";
-      const term = / \{#(term-[a-z0-9-]+)\}$/.exec(label);
+const termSuffix = / \{#(term-[a-z0-9-]+)\}$/;
+export function lessonMarkdownRenderer(sources: string[]) {
+  const slugger = new GithubSlugger();
+  const documents = new Map(
+    sources.map((source) => [source, md.parse(source, {})]),
+  );
+  const reserved = new Set<string>();
+  for (const tokens of documents.values()) {
+    for (const [i, token] of tokens.entries()) {
+      if (token.type !== "heading_open") continue;
       const last = tokens[i + 1]?.children?.at(-1);
-      if (term && last?.type === "text") {
-        last.content = last.content.slice(0, -term[0].length);
-        token.attrSet("id", term[1]!);
-      } else token.attrSet("id", slugger.slug(label));
+      const term = last?.type === "text" && termSuffix.exec(last.content)?.[1];
+      if (term && !reserved.has(term)) reserved.add(slugger.slug(term));
     }
-    if (token.type !== "blockquote_open") continue;
-    const line = tokens[i + 2];
-    if (line?.type !== "inline") continue;
-    const callout = /^\[!([\w-]+)\]([+-]?)\s*([^\n]*)(?:\n|$)/.exec(
-      line.content,
-    );
-    if (!callout) continue;
-    const closing = tokens.findIndex(
-      (t, j) =>
-        j > i && t.type === "blockquote_close" && t.level === token.level,
-    );
-    if (closing < 0) continue;
-    const title = md.renderInline(callout[3] || callout[1]!);
-    token.type = "html_block";
-    token.content = callout[2]
-      ? `<details class="callout"${callout[2] === "+" ? " open" : ""}><summary>${title}</summary>`
-      : `<aside class="callout"><strong>${title}</strong>`;
-    tokens[closing]!.type = "html_block";
-    tokens[closing]!.content = callout[2] ? "</details>" : "</aside>";
-    line.content = line.content.slice(callout[0].length);
-    line.children = md.parseInline(line.content, {})[0]!.children;
   }
-  return md.renderer.render(tokens, md.options, {});
+  return (source: string) => {
+    // Parsing creates mutable renderer tokens. Repeated blocks each need fresh anchors.
+    const tokens = documents.get(source) ?? md.parse(source, {});
+    documents.delete(source);
+    for (const [i, token] of tokens.entries()) {
+      if (token.type === "heading_open") {
+        const children = tokens[i + 1]?.children;
+        const label = children?.map((t) => t.content).join("") ?? "";
+        const last = children?.at(-1);
+        const term = last?.type === "text" && termSuffix.exec(last.content);
+        if (term && last) {
+          last.content = last.content.slice(0, -term[0].length);
+          const id = term[1]!;
+          token.attrSet("id", reserved.delete(id) ? id : slugger.slug(id));
+        } else token.attrSet("id", slugger.slug(label));
+      }
+      if (token.type !== "blockquote_open") continue;
+      const line = tokens[i + 2];
+      if (line?.type !== "inline") continue;
+      const callout = /^\[!([\w-]+)\]([+-]?)[\t ]*([^\n]*)(?:\n|$)/.exec(
+        line.content,
+      );
+      if (!callout) continue;
+      const closing = tokens.findIndex(
+        (t, j) =>
+          j > i && t.type === "blockquote_close" && t.level === token.level,
+      );
+      if (closing < 0) continue;
+      const title = md.renderInline(callout[3] || callout[1]!);
+      token.type = "html_block";
+      token.content = callout[2]
+        ? `<details class="callout"${callout[2] === "+" ? " open" : ""}><summary>${title}</summary>`
+        : `<aside class="callout"><strong>${title}</strong>`;
+      tokens[closing]!.type = "html_block";
+      tokens[closing]!.content = callout[2] ? "</details>" : "</aside>";
+      line.content = line.content.slice(callout[0].length);
+      line.children = md.parseInline(line.content, {})[0]!.children;
+    }
+    return md.renderer.render(tokens, md.options, {});
+  };
+}
+export function lessonMarkdown(source: string) {
+  return lessonMarkdownRenderer([source])(source);
 }

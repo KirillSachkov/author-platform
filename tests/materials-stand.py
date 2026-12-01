@@ -148,7 +148,17 @@ async def check(directory, author, buyer):
             path = "/api/v1/materials/" + mid + "/assets/" + asset
             assert direct(path, author)[0] == 404
             image = {"kind":"image","text":"Синтетическая точка","assetId":asset}
+            svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"/>'
+            for prefix in ("", "\ufeff", '<?xml version="1.0"?>\n', '\ufeff<?xml version="1.0" encoding="UTF-8"?>\n'):
+                raw_svg = (prefix+svg).encode()
+                portrait = command("upload", mime="image/svg+xml", data=base64.b64encode(raw_svg).decode())["assetId"]
+            image["portraitAssetId"] = portrait
             attached = command("append", body=image)["draft"]["blocks"][-1]
+            portrait_path = path.replace(asset, portrait)
+            with urlopen(Request(web+portrait_path,headers={"Cookie":author}),timeout=5) as response:
+                assert response.read() == raw_svg
+                assert response.headers["Content-Disposition"] == "attachment"
+                assert "sandbox" in response.headers["Content-Security-Policy"]
             assert direct(path, author) == (200, base64.b64decode(data))
             assert direct(path.replace(mid, linked["id"]), author)[0] == 404
             for session, code in [(None,401), (buyer,403), (author,200)]:
