@@ -25,7 +25,6 @@ export async function seedOrders({ sql, offers, accounts }) {
   await add("awaiting", offers.first, { attempt: "pending" });
   await add("unknown", offers.first, { attempt: "unknown" });
   await add("failed", offers.first, { attempt: "failed" });
-  await add("paid", offers.first, { attempt: "paid", purchase: true });
   await add("refunded", offers.first, {
     attempt: "refunded",
     purchase: true,
