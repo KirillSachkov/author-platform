@@ -65,7 +65,12 @@ try:
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>'
     portrait=material("upload",mime="image/svg+xml",data=base64.b64encode(('\ufeff<?xml version="1.0"?>\n'+svg).encode()).decode())["assetId"]
     file=material("upload",mime="application/octet-stream",data=base64.b64encode(b"Synthetic audio checklist").decode())["assetId"]
+    pairs = {"question": "Соедини сигнал с каналом",
+             "choices": [{"id":"a","text":"Левый"},{"id":"b","text":"Правый"}],
+             "rows": [{"id":"one","text":"Первый","answer":"a","explanation":"Левый канал."},
+                      {"id":"two","text":"Второй","answer":"b","explanation":"Правый канал."}]}
     for body in [
+        {"kind":"text","style":"markdown","text":"```match\n"+json.dumps(pairs,ensure_ascii=False)+"\n```"},
         {"kind":"text","style":"formatted","text":"**Подготовка к записи**\n\n- Установи микрофон\n- Проверь уровень входного сигнала"},
         {"kind":"image","text":"Форма звуковой волны","assetId":figure,"portraitAssetId":portrait},
         {"kind":"diagram","text":"Микрофон → Звуковая карта → Запись"},
@@ -129,6 +134,19 @@ try:
     browser("click", "main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."
+    pair = "[data-lesson-match]"
+    first = pair+" fieldset:first-of-type"
+    second = pair+" fieldset:last-of-type"
+    browser("click",first+" input[data-expected=false]")
+    assert browser("get","count",pair+" button:disabled") == "1"
+    browser("click",second+" input[data-expected=true]")
+    assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
+    browser("click",pair+" button")
+    assert browser("get","text",pair+" [aria-live]") == "Верных пар: 1 из 2."
+    browser("click",first+" input[data-expected=true]")
+    assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
+    browser("click",pair+" button")
+    assert browser("get","text",pair+" [aria-live]") == "Верных пар: 2 из 2."
     capture("AuthorPreview")
     browser("open",web+"/author/materials/"+lesson)
     browser("wait","--text","Публикация урока")

@@ -50,12 +50,20 @@ function renderExercise(source: string, kind: string) {
       .map((o) => answer(o.text, o.explanation, o.correct === true))
       .join("");
   } else {
-    options = entry.rows
-      .map(
-        (r) =>
-          `<fieldset><legend>${md.renderInline(r.text)}</legend>${entry.choices.map((c) => answer(c.text, c.id === r.answer ? r.explanation : "", c.id === r.answer)).join("")}</fieldset>`,
-      )
-      .join("");
+    const rows = entry.rows.map((row) => {
+      const group = crypto.randomUUID();
+      const choices = entry.choices
+        .map(
+          (choice) =>
+            `<label><input type="radio" name="${group}" data-expected="${choice.id === row.answer}"> ${md.renderInline(choice.text)}</label>`,
+        )
+        .join("");
+      const expected = entry.choices.find((choice) => choice.id === row.answer);
+      if (!expected) return;
+      return `<fieldset><legend>${md.renderInline(row.text)}</legend>${choices}<p data-explanation hidden><strong></strong> ${md.renderInline(expected.text)}. ${md.renderInline(row.explanation)}</p></fieldset>`;
+    });
+    if (rows.some((row) => !row)) return;
+    options = `<div data-lesson-match>${rows.join("")}<button type="button" data-check-match disabled>Проверить пары</button><p aria-live="polite"></p></div>`;
   }
   const help = entry["dont-know"];
   return `<section class="lesson-exercise">${entry.context ? `<p>${md.renderInline(entry.context)}</p>` : ""}<h3>${md.renderInline(entry.question)}</h3>${options}${help ? `<details><summary>Не знаю</summary>${md.renderInline(help)}</details>` : ""}</section>`;

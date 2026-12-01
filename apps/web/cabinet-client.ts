@@ -283,3 +283,40 @@ document.addEventListener("click", (event) => {
   const result = quiz.querySelector('[aria-live="polite"]');
   if (result) result.textContent = correct ? "Верно." : "Попробуй ещё раз.";
 });
+
+function matchAnswers(activity: Element) {
+  return Array.from(activity.querySelectorAll("fieldset"), (row) => ({
+    selected: row.querySelector<HTMLInputElement>("input:checked"),
+    feedback: row.querySelector<HTMLElement>("[data-explanation]")!,
+  }));
+}
+document.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const activity = event.target.closest("[data-lesson-match]");
+  if (!activity) return;
+  const answers = matchAnswers(activity);
+  activity.querySelector<HTMLButtonElement>("[data-check-match]")!.disabled =
+    answers.some((a) => !a.selected);
+  for (const { feedback } of answers) feedback.hidden = true;
+  activity.querySelector('[aria-live="polite"]')!.textContent = "";
+});
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const activity = event.target
+    .closest("[data-check-match]")
+    ?.closest("[data-lesson-match]");
+  if (!activity) return;
+  const answers = matchAnswers(activity);
+  if (answers.some((a) => !a.selected)) return;
+  let correct = 0;
+  for (const { selected, feedback } of answers) {
+    const matches = selected!.dataset.expected === "true";
+    if (matches) correct++;
+    feedback.querySelector("strong")!.textContent = matches
+      ? "Верно."
+      : "Правильная пара:";
+    feedback.hidden = false;
+  }
+  activity.querySelector('[aria-live="polite"]')!.textContent =
+    `Верных пар: ${correct} из ${answers.length}.`;
+});
