@@ -125,8 +125,8 @@ export function authorLivePage(
   const [event] = items;
   return editPage({
     title: detail && event ? event.title : "Эфиры",
-    active: "library",
-    body: `${backBar("Эфиры", detail ? liveRoute : "/courses/library")}<div class="pg">${detail && event ? "" : '<h1 class="sr">Эфиры</h1>'}${detail && event ? manage(event, targets) : schedule(items, targets)}</div>`,
+    active: "lives",
+    body: `${backBar("Эфиры", detail ? liveRoute : "/author")}<div class="pg">${detail && event ? "" : '<h1 class="sr">Эфиры</h1>'}${detail && event ? manage(event, targets) : schedule(items, targets)}</div>`,
     scripts: ["/live.js"],
   });
 }

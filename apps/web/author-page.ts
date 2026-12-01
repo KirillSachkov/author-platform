@@ -5,7 +5,7 @@ import { workPage } from "./work-shell.js";
 // Every page of the author's mode shares the same scripts and menu.
 export function editPage(page: {
   title: string;
-  active: "home" | "courses" | "library";
+  active: "overview" | "content" | "materials" | "club" | "lives";
   body: string;
   scripts?: string[];
   // Only the programme keeps the tabs on a phone.
@@ -35,16 +35,17 @@ export function authorModes(route: string, preview: boolean) {
     `<a class="segb${on ? " on" : ""}" style="min-height: 30px; padding: 0 10px" href="${h(route)}?${query}=1"${on ? ' aria-current="page"' : ""}>${label}</a>`;
   return `<nav class="seg" style="padding: 3px; flex: none" aria-label="Отображение черновика">${mode("Правка", "edit", !preview)}${mode("Как ученик", "preview", preview)}</nav>`;
 }
-export function authorBar(route: string, preview: boolean, note = "") {
-  return `<div class="abar" style="border-radius: 0; padding: 8px 16px">${workIcon("edit", 16)}<span>Режим автора</span>${note}<span class="sp"></span>${authorModes(route, preview)}</div>`;
+// One line over an editor: the way back, the state of the draft and its actions.
+export function editorBar(
+  back: { label: string; route: string },
+  state: string,
+  actions: string,
+) {
+  return `<div class="ebar"><a class="ebk" href="${h(back.route)}">${workIcon("back", 18)}${h(back.label)}</a><span class="mono mut">${state}</span>${actions}</div>`;
 }
 // The reader's own page under the author's bar.
 export function previewBar(route: string) {
-  return authorBar(
-    route,
-    true,
-    '<span class="sr">Предпросмотр черновика</span>',
-  );
+  return `<div class="abar">${workIcon("eye", 16)}<span>Режим автора</span><span class="sr">Предпросмотр черновика</span>${authorModes(route, true)}</div>`;
 }
 export function backBar(
   label: string,

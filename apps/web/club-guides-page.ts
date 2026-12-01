@@ -183,7 +183,7 @@ export async function editorPage(cookie: string, id: string | null) {
     status: 200,
     page: editPage({
       title: current?.draft.title ?? "Подборки и навигация",
-      active: "library",
+      active: "club",
       body: current
         ? editor(workspace, current, await knowledge(cookie))
         : list(workspace),

@@ -8,7 +8,8 @@ import { livePage, liveRoute, courseLives, readLives } from "./live-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import {
-  authorBar,
+  authorModes,
+  editorBar,
   dialog,
   editPage,
   field,
@@ -206,7 +207,7 @@ function edit(
           : '<p class="fine">Все размещённые уроки выпущены.</p>'
       }`,
     );
-  return `${authorBar(base, false)}<div class="pubbar" style="display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--bd); background: var(--card)"><span class="mono mut" style="flex: 1">${state}</span><button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button></div><div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("work-cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
+  return `${editorBar({ label: "Курсы", route: "/author/materials" }, state, `${authorModes(base, false)}<button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button>`)}<div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("work-cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
@@ -549,7 +550,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           })
         : editPage({
             title: result.course.title,
-            active: "courses",
+            active: "content",
             tabs: true,
             body: edit(
               result.course,

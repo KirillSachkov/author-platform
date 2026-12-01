@@ -340,7 +340,7 @@ export function materialEditor(page: MaterialEditor) {
   const main = `${lesson ? "" : `<div class="seg types" style="max-width: 460px" role="group" aria-label="Добавить содержание">${types}</div>`}${name}${content(page, lesson)}`;
   return editPage({
     title: material.title,
-    active: lesson ? "courses" : "library",
+    active: lesson ? "content" : "materials",
     body: `${top}<div class="pg"><div class="two"><div>${main}</div><div class="aside edside">${side}${facts(page)}</div></div></div>`,
   });
 }

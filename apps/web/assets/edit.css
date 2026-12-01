@@ -723,3 +723,51 @@
 .work .card.rec > div > .menu {
   margin: -1px 0 -1px -12px;
 }
+.work .ebar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 24px 8px 22px;
+  background: var(--bg);
+}
+.work .ebar > .mono {
+  flex: 1;
+  min-width: 0;
+}
+.work .ebar .segb {
+  min-height: 34px;
+  white-space: nowrap;
+}
+.work .ebk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.work .ebk:hover {
+  background: var(--sec);
+}
+.work .ebar + .pg {
+  padding-top: 12px;
+}
+@media (max-width: 699.98px) {
+  .work .ebar {
+    flex-wrap: wrap;
+    padding: 6px 16px;
+  }
+  .work .ebar .seg {
+    flex: 1 !important;
+  }
+}
+/* The descenders of a title stay inside its field. */
+.work .ed .h1 textarea {
+  line-height: 1.25;
+}

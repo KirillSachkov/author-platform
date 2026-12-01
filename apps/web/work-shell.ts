@@ -1,12 +1,7 @@
 import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
-// The author edits in the reader's context; the owner's cabinet has its own menu.
-const edit = [
-  { icon: "home", label: "Главная", route: "/", key: "home" },
-  { icon: "grid", label: "Курсы", route: "/courses", key: "courses" },
-  { icon: "book", label: "Знания", route: "/courses/library", key: "library" },
-];
+// Content is edited in the same cabinet that lists it.
 const admin = [
   { icon: "chart", label: "Обзор", route: "/author", key: "overview" },
   {
@@ -83,15 +78,12 @@ export const workVideoPolicy = policy(
 );
 
 export function workPage(page: WorkPage) {
-  const side = page.kind === "edit" ? edit : admin;
-  const tabs =
-    page.kind === "edit"
-      ? edit.map((e) => ({ ...e, keys: [e.key] }))
-      : adminTabs;
+  const side = admin;
+  const tabs = adminTabs;
   const on = (active: boolean) => (active ? " on" : "");
   const current = (active: boolean) => (active ? ' aria-current="page"' : "");
   const rail = `<nav class="rail" aria-label="Разделы">${tabs.map((t) => `<a class="ri${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}>${workIcon(t.icon, 22)}${t.label}</a>`).join("")}</nav>`;
-  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span>${page.kind === "admin" ? " · автор" : ""}</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon, 22)}${s.label}</a>`).join("")}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button><a class="sprof" href="/account"><span class="sava">А</span><span><span>Автор</span><span class="ssub">${page.kind === "edit" ? "автор · режим правки" : "кабинет автора"}</span></span></a></nav>`;
+  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span> · автор</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon, 22)}${s.label}</a>`).join("")}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button><a class="sprof" href="/account"><span class="sava">А</span><span><span>Автор</span><span class="ssub">${page.kind === "edit" ? "режим правки" : "кабинет автора"}</span></span></a></nav>`;
   const bottom =
     page.bottom ??
     `<nav class="nav" aria-label="Разделы">${tabs.map((t) => `<a class="tab${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}><span class="tp">${workIcon(t.icon, 22)}</span>${t.label}</a>`).join("")}</nav>`;

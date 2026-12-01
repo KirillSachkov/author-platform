@@ -67,8 +67,8 @@ export function composeNews(
   )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<button class="btn acc">Опубликовать</button></form>`;
   return editPage({
     title: "Доска объявлений",
-    active: "home",
-    body: `${backBar("Главная", "/")}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}</div></div>${kinds}</div>`,
+    active: "overview",
+    body: `${backBar("Обзор", "/author")}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}</div></div>${kinds}</div>`,
     scripts: ["/programmes.js"],
   });
 }
