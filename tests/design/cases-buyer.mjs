@@ -1,3 +1,4 @@
+import { renderSteps } from "../../dist/apps/web/onboarding.js";
 import { appScreen } from "./cases.mjs";
 
 const phones = [320, 360, 390, 430];
@@ -58,14 +59,48 @@ function authScreen({ width, theme, data }) {
       const last = [...n.childNodes].findLast((c) => c.nodeType === 3);
       if (last?.textContent === from) last.textContent = to;
     }
-  (data.add ?? []).forEach(([after, html]) => pad.querySelector(after).insertAdjacentHTML("afterend", html));
   (data.drop ?? []).forEach((css) => pad.querySelector(css)?.remove());
+  (data.add ?? []).forEach(([after, html]) => pad.querySelector(after).insertAdjacentHTML("afterend", html));
   const board = root.querySelector(".brd");
   board.replaceChildren(app);
   board.style.cssText = "padding:0;width:100vw;height:100vh;position:relative";
   app.style.cssText = "background:var(--bg);color:var(--fg)";
   document.body.style.margin = "0";
   return { height: 0 };
+}
+// The subscription board's own content area, without the owner's frame around it.
+function clubScreen({ width, theme, data }) {
+  const device = width < 700 ? "p" : width < 1200 ? "t" : "d";
+  window.saved ??= document.getElementById("root").cloneNode(true);
+  const root = document.getElementById("root");
+  root.replaceChildren(...window.saved.cloneNode(true).childNodes);
+  const vp = root.querySelector(`.dev.${device} .vp`);
+  const pg = vp.querySelector(".pg");
+  vp.replaceChildren(pg);
+  root.replaceChildren(vp);
+  for (const [from, to] of data.texts) {
+    const walk = document.createTreeWalker(pg, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      if (n.textContent === from) n.textContent = to;
+  }
+  const rows = pg.querySelectorAll(".rows");
+  const pay = rows[2];
+  data.payments.forEach(([club, title, date, price], i) => {
+    const row = pay.children[club ? 0 : 2].cloneNode(true);
+    row.querySelector(".rtt").textContent = title;
+    row.querySelector(".rts").textContent = date;
+    row.querySelector(".rt").nextElementSibling.textContent = price;
+    row.dataset.own = i;
+    pay.append(row);
+  });
+  pay.querySelectorAll(".row:not([data-own])").forEach((n) => n.remove());
+  rows[0].querySelector(".rt").insertAdjacentHTML("beforeend", `<span class="rts">${data.next}</span>`);
+  pg.querySelectorAll(".card.ink .btn")[1].remove();
+  pg.style.marginTop = width < 700 ? "52px" : "56px";
+  vp.style.paddingTop = "0";
+  Object.assign(document.body.style, { margin: "0", background: "var(--bg)" });
+  if (theme === "dark") document.body.style.filter = "none";
+  return { height: pg.getBoundingClientRect().height };
 }
 const unlinked = { tg: "none" };
 export function cases(f) {
@@ -132,6 +167,51 @@ export function cases(f) {
     auth("auth-limited", "Много попыток", limited(429), { texts: [["Попробуй через 15 минут", "Попробуй через минуту"]], add: [[".btn", link("Войти по почте")]] }),
     auth("auth-offline", "Нет связи", limited(0)),
   ];
+  const today = new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", day: "numeric", month: "long" }).format(new Date());
+  const due = new Date();
+  due.setUTCMonth(due.getUTCMonth() + 1);
+  const dueText = new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", day: "numeric", month: "long" }).format(due);
+  const club = {
+    name: "club-subscription", role: "member", route: "/club", board: "SalesSubscription", prepare: clubScreen, widths: everywhere, themes: ["light"], text: [],
+    data: {
+      texts: [["До 12 декабря", `До ${clubUntil}${until.getUTCFullYear() === new Date().getUTCFullYear() ? "" : " " + until.getUTCFullYear()}`], ["[цена] в месяц", priceOf(6000) + " в месяц"]],
+      next: `Следующее списание ${priceOf(6000)} · ${dueText}`,
+      payments: [[true, "Клуб · 6 месяцев", today, priceOf(6000)], [false, "Первый выпуск", today, priceOf(4900)]],
+    },
+    // The navigation around the page and the existing sections below the board are compared elsewhere.
+    act: async (page) => {
+      await page.evaluate(() => {
+        document.querySelectorAll(".side,.nav,.bars").forEach((n) => n.remove());
+        document.querySelector(".main").style.margin = "0";
+        for (let n = document.querySelector("#tariffs"); n; ) { const next = n.nextElementSibling; n.remove(); n = next; }
+      });
+    },
+  };
+  // The community service answers with the same steps the prototype shows.
+  const about = (name, design, view, { seen = false, act } = {}) =>
+    screen(name, "learner", "learner", `/courses/${f.ids.courses.first}?published=1`, {
+      tab: "courses", stack: [{ s: "course", id: "first" }], state: { tg: "none", welcome: false, group: "out", ...design }, run: "delete comp.aboutVals",
+    }, {
+      wait: 400,
+      text: [...account("learner"), ["Просмотрено · 2:10", "Просмотрено"]],
+      act: async (page) => {
+        await page.unroute("**/steps").catch(() => {});
+        const html = renderSteps({ linked: false, introduction: { text: "Две минуты о курсе", video: "https://example.test/welcome" }, ...view, rows: [{ id: "11111111-1111-4111-8111-111111111111", title: "Группа курса", kind: "group", state: view.state ?? "outside", url: "https://t.me/c/1/1" }] }, { scope: "course", seen, navigation: "/courses/x/navigation" });
+        await page.route("**/steps", (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+        await page.reload();
+        await page.waitForSelector(".about");
+        await act?.(page);
+      },
+    });
+  const steps = [
+    about("about-start", {}, { state: "preparing" }),
+    about("about-telegram", { welcome: true }, { state: "preparing" }, { seen: true }),
+    about("about-group", { welcome: true, tg: "linked" }, { linked: true }, { seen: true }),
+    about("about-pending", { welcome: true, tg: "linked", group: "pending" }, { linked: true, state: "requested" }, { seen: true }),
+    about("about-done", { welcome: true, tg: "linked", group: "in" }, { linked: true, state: "member" }, { seen: true }),
+    about("about-closed", { aboutOpen: { first: false } }, { state: "preparing" }, { act: async (page) => { await page.click(".abh"); await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement.blur()); } }),
+    about("about-opened", { welcome: true, tg: "linked", group: "in", aboutOpen: { first: true } }, { linked: true, state: "member" }, { seen: true, act: async (page) => { await page.click(".abmore"); await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement.blur()); } }),
+  ];
   const payments = [
     pay("pay-form", "new", "first", "form", "/offers/" + offers.first, "Первый выпуск"),
     pay("pay-form-guest", null, "first", "form", "/offers/" + offers.first, "Первый выпуск"),
@@ -184,6 +264,8 @@ export function cases(f) {
       },
     }),
     ...messages,
+    club,
+    ...steps,
     ...payments,
     profile("profile-member", "member", "member"),
     profile("profile-bought", "bought", "bought"),

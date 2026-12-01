@@ -73,16 +73,14 @@ await test("a buyer changes email on mobile with codes for the current and new a
   const browser = await mobileBrowser(t);
   const click = (name: string) =>
     browser("find", "role", "button", "click", "--name", name);
-  const fill = (label: string, value: string) =>
-    browser("find", "label", label, "fill", value);
   const wait = (value: string) => browser("wait", "--text", value);
 
   await browser("open", `${web.url}/account`);
   await wait(account.email);
-  await click("Сменить почту");
-  await fill("Новая почта", email);
+  await click("Изменить почту");
+  await browser("fill", "#contact-email", email);
   await click("Продолжить");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
   assert.equal(
     await browser(
       "eval",
@@ -92,15 +90,14 @@ await test("a buyer changes email on mobile with codes for the current and new a
   );
   await browser("fill", "#contact-code", "111111");
   await click("Подтвердить");
-  await wait("Неверный код");
+  await wait("Код не подошёл");
   await browser("fill", "#contact-code", "012345");
   await click("Подтвердить");
-  await wait(`Код отправлен на ${email}`);
+  await wait(email);
   await browser("fill", "#contact-code", "654321");
   await click("Подтвердить");
   await wait("Почта изменена");
   await wait(email);
-  assert.match(await browser("snapshot"), /Покупатель/);
 });
 
 await test("Telegram replacement waits for the bot and recovers a lost confirmation on mobile", async (t) => {
@@ -152,15 +149,16 @@ await test("Telegram replacement waits for the bot and recovers a lost confirmat
     browser("find", "role", "button", "click", "--name", name);
   const wait = (value: string) => browser("wait", "--text", value);
   await browser("open", `${web.url}/account`);
-  await wait(previous);
-  await click("Заменить Telegram");
+  await wait("Подключён");
+  await click("Отвязать Telegram");
+  await click("Подключить другой Telegram");
   await wait("закрытых чатов");
   await click("Продолжить");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
   await browser("fill", "#contact-code", "012345");
   await click("Подтвердить");
   await wait("d7e8f900");
-  assert.match(await browser("snapshot", "-i"), /Открыть бота в Telegram/);
+  assert.match(await browser("snapshot", "-i"), /Открыть Telegram/);
   await click("Я подтвердил в Telegram");
   await wait("Подтверждение в Telegram пока не получено");
   assert.equal(telegramId, previous);
@@ -169,7 +167,7 @@ await test("Telegram replacement waits for the bot and recovers a lost confirmat
   await wait("Не удалось получить результат");
   await click("Проверить состояние запроса");
   await wait("Telegram заменён");
-  await wait(replacement);
+  assert.equal(telegramId, replacement);
 });
 
 await test("Telegram replacement restores the bot link on mobile after losing the email confirmation reply", async (t) => {
@@ -226,22 +224,23 @@ await test("Telegram replacement restores the bot link on mobile after losing th
   const wait = (value: string) => browser("wait", "--text", value);
 
   await browser("open", `${web.url}/account`);
-  await wait(previous);
-  await click("Заменить Telegram");
+  await wait("Подключён");
+  await click("Отвязать Telegram");
+  await click("Подключить другой Telegram");
   await click("Продолжить");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
   await browser("fill", "#contact-code", "012345");
   await click("Подтвердить");
   await wait("Не удалось получить результат");
   await click("Проверить состояние запроса");
   await wait("d7e8f900");
-  assert.match(await browser("snapshot", "-i"), /Открыть бота в Telegram/);
+  assert.match(await browser("snapshot", "-i"), /Открыть Telegram/);
   assert.equal(await browser("get", "attr", "#contact-bot", "href"), botUrl);
   assert.equal(telegramId, previous);
   approved = true;
   await click("Я подтвердил в Telegram");
   await wait("Telegram заменён");
-  await wait(replacement);
+  assert.equal(telegramId, replacement);
 });
 
 await test("old Telegram approval confirms the current contact when changing email", async (t) => {
@@ -288,15 +287,15 @@ await test("old Telegram approval confirms the current contact when changing ema
   const wait = (value: string) => browser("wait", "--text", value);
 
   await browser("open", `${web.url}/account`);
-  await wait("Telegram подключён");
-  await click("Сменить почту");
+  await wait("Подключён");
+  await click("Изменить почту");
   await browser("fill", "#contact-email", email);
   await browser("select", "#contact-method", "telegram");
   await click("Продолжить");
   await wait("/start existing");
   await wait("привязанного аккаунта Telegram");
   await click("Я подтвердил в Telegram");
-  await wait(`Код отправлен на ${email}`);
+  await wait(email);
   await browser("fill", "#contact-code", "654321");
   await click("Подтвердить");
   await wait("Почта изменена");
@@ -344,17 +343,17 @@ await test("a buyer can cancel unlinking, then use an email code to unlink Teleg
   const wait = (value: string) => browser("wait", "--text", value);
 
   await browser("open", `${web.url}/account`);
-  await wait("Telegram подключён");
+  await wait("Подключён");
   await click("Отвязать Telegram");
   await wait("закрытых чатов");
   await click("Продолжить");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
   await click("Отменить");
   await wait("Запрос отменён");
-  await wait("Telegram подключён");
+  await wait("Подключён");
   await click("Отвязать Telegram");
   await click("Продолжить");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
   await browser("fill", "#contact-code", "012345");
   await click("Подтвердить");
   await wait("Telegram отвязан");
@@ -379,7 +378,7 @@ await test("a guest can sign in at the root on a phone", async (t) => {
   await browser("wait", "#email");
   assert.equal(await browser("get", "url"), `${web.url}/`);
   const snapshot = await browser("snapshot", "-i");
-  assert.match(snapshot, /Адрес почты/);
+  assert.match(snapshot, /Почта/);
   assert.match(snapshot, /Получить код/);
   const fits = await browser(
     "eval",
@@ -393,7 +392,7 @@ await test("the browser keeps the email form open when requesting a code returns
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", `${web.url}/account`);
-  await browser("wait", "--text", "Вход по почте");
+  await browser("wait", "#email");
   await browser(
     "network",
     "route",
@@ -401,7 +400,7 @@ await test("the browser keeps the email form open when requesting a code returns
     "--body",
     "{}",
   );
-  await browser("find", "label", "Адрес почты", "fill", "buyer@example.test");
+  await browser("find", "label", "Почта", "fill", "buyer@example.test");
   await browser("find", "role", "button", "click", "--name", "Получить код");
   await browser(
     "wait",
@@ -410,8 +409,8 @@ await test("the browser keeps the email form open when requesting a code returns
   );
 
   const snapshot = await browser("snapshot");
-  assert.match(snapshot, /Вход по почте/);
-  assert.doesNotMatch(snapshot, /Введи код из письма/);
+  assert.match(snapshot, /Получить код/);
+  assert.doesNotMatch(snapshot, /Введи код/);
   assert.match(snapshot, /Сервис временно недоступен/);
 });
 
@@ -426,30 +425,30 @@ await test("a buyer can correct the address, resend after network failure and re
   const wait = (text: string) => browser("wait", "--text", text);
 
   await browser("open", `${web.url}/account`);
-  await wait("Вход по почте");
-  await fill("Адрес почты", "typo@example.test");
+  await wait("Получить код");
+  await fill("Почта", "typo@example.test");
   await click("Получить код");
-  await wait("Код отправлен на typo@example.test");
-  await click("Изменить адрес");
-  await wait("Вход по почте");
+  await wait("typo@example.test");
+  await click("Изменить почту");
+  await wait("Получить код");
   assert.equal(await browser("get", "value", "#email"), "typo@example.test");
-  await fill("Адрес почты", "buyer@example.test");
+  await fill("Почта", "buyer@example.test");
   await click("Получить код");
-  await wait("Код отправлен на buyer@example.test");
+  await wait("Введи код");
 
   await browser("set", "offline", "on");
-  await click("Отправить код ещё раз");
-  await wait("Проверь подключение к интернету");
+  // A minute later the code can be sent again.
+  await browser("eval", "Date.now = ((now) => () => now() + 61000)(Date.now)");
+  await browser("wait", "#resend[aria-disabled=false]");
+  await click("Отправить ещё раз");
+  await wait("Нет связи");
   await browser("set", "offline", "off");
-  await click("Отправить код ещё раз");
-  await wait("Отправили новый код");
+  await click("Повторить");
+  await wait("Новый код отправлен");
   await fill("Код из письма", "012345");
-  await click("Войти");
-  await wait("Код неверный или больше не действует");
+  await wait("Код не подошёл");
   await fill("Код из письма", "654321");
-  await click("Войти");
-  await wait("Ты вошёл в кабинет");
-  await wait("Покупатель");
+  await wait("Мои покупки");
   assert.doesNotMatch(await browser("snapshot", "-i"), /Раздел автора/);
   const cookieCheck = Buffer.from("document.cookie === ''").toString("base64");
   assert.equal(await browser("eval", "-b", cookieCheck), "true");
@@ -459,11 +458,11 @@ await test("a buyer can correct the address, resend after network failure and re
   await browser("open", `${web.url}/author`);
   await wait("Доступ закрыт");
   await browser("open", `${web.url}/account`);
-  await wait("Ты вошёл в кабинет");
+  await wait("Мои покупки");
   await click("Выйти");
-  await wait("Вход по почте");
+  await wait("Получить код");
   await browser("reload");
-  await wait("Вход по почте");
+  await wait("Получить код");
 });
 
 await test("an author can recover from a failed load and leave the author area after session revocation", async (t) => {
@@ -498,21 +497,19 @@ await test("an author can recover from a failed load and leave the author area a
   await browser("find", "role", "link", "click", "--name", "Личный кабинет");
   await wait("Не удалось загрузить страницу");
   await click("Попробовать снова");
-  await wait("Вход по почте");
+  await wait("Получить код");
 
-  await fill("Адрес почты", "author@example.test");
+  await fill("Почта", "author@example.test");
   try {
     await click("Получить код");
-    await wait("Отправляем код");
     const pending = await browser("snapshot", "-i");
     assert.match(pending, /Получить код.*disabled/);
   } finally {
     releaseDelivery();
   }
-  await wait("Код отправлен на author@example.test");
+  await wait("Введи код");
   await fill("Код из письма", "012345");
-  await click("Войти");
-  await wait("Ты вошёл в кабинет");
+  await wait("Мои покупки");
   await browser("find", "role", "link", "click", "--name", "Раздел автора");
   await wait("Требует внимания");
   assert.equal(await browser("get", "url"), `${web.url}/author`);
@@ -600,7 +597,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     "Войти и продолжить",
   );
   await browser("wait", "#email");
-  await browser("find", "label", "Адрес почты", "fill", "buyer@example.test");
+  await browser("find", "label", "Почта", "fill", "buyer@example.test");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
   assert.match(await browser("snapshot"), /d7e8f900/);
@@ -689,13 +686,13 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
     browser("find", "role", "button", "click", "--name", name);
 
   await browser("open", `${web.url}/account`);
-  await browser("wait", "--text", "Ты вошёл в кабинет");
-  await browser("wait", "--text", "Не удалось проверить привязку Telegram");
+  await browser("wait", "--text", "Мои покупки");
+  await browser("wait", "--text", "Не удалось проверить");
   assert.match(await browser("snapshot", "-i"), /Выйти/);
-  await click("Проверить привязку ещё раз");
+  await click("Проверить привязку Telegram ещё раз");
   await browser("wait", "#telegram-link");
   await click("Подключить Telegram");
-  await browser("wait", "--text", "Открыть бота в Telegram");
+  await browser("wait", "--text", "Открыть Telegram");
   await click("Отменить");
   await browser("wait", "--text", "Запрос отменён");
   assert.deepEqual(cancelled, { attemptId: ids[0], browserSecret });
@@ -704,8 +701,8 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await browser("wait", "--text", telegramId);
   assert.equal(linked, false);
   await click("Подтвердить привязку");
-  await browser("wait", "--text", "Telegram подключён");
+  await browser("wait", "--text", "Подключён");
   await browser("reload");
-  await browser("wait", "--text", telegramId);
+  await browser("wait", "--text", "Подключён");
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подключить Telegram/);
 });

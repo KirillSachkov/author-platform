@@ -362,3 +362,11 @@ select.inp {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   margin-top: 18px;
 }
+.authw .steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#recovery-status:empty {
+  display: none;
+}

@@ -91,6 +91,7 @@ export function navigatorPage(
   guides: ReaderGuide[],
   cabinet: Cabinet,
   course?: LearnerProgramme,
+  lives?: number,
 ) {
   const sections = guides
     .filter((g) => g.kind === "navigation")
@@ -115,6 +116,9 @@ export function navigatorPage(
             route: back + "&tab=materials",
             count: course.materials.length,
           },
+          ...(lives === undefined
+            ? []
+            : [{ label: "Эфиры", route: back + "&tab=lives", count: lives }]),
           {
             label: "Навигация",
             route: `/courses/${course.id}/navigation`,

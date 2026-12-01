@@ -2,12 +2,11 @@
 // usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--only TEXT]
 // The reference is drawn by the design's own runtime and is never adjusted to the application:
 // it only receives the same synthetic content, role, theme and window.
-import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { openReference, prepareReference } from "./reference.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -24,56 +23,12 @@ const need = createRequire(join(args.tools, "package.json"));
 const { chromium } = need("playwright");
 const { PNG } = need("pngjs");
 const pixelmatch = (await import(need.resolve("pixelmatch"))).default;
-const root = new URL("../../", import.meta.url).pathname;
 const fixture = JSON.parse(await readFile(args.fixture, "utf8"));
-const fonts = `<style>@font-face{font-family:Manrope;src:url("/manrope.ttf");font-weight:200 800;font-display:block}@font-face{font-family:"JetBrains Mono";src:url("/jetbrains-mono.ttf");font-weight:100 800;font-display:block}</style>`;
-const boards = new Map();
-async function board(name) {
-  if (!boards.has(name)) {
-    const file = join(tmpdir(), `design-${process.pid}-${name}.html`);
-    execFileSync("python3", [
-      join(root, "design/tools/qa/build.py"),
-      join(root, `design/canvas/project/${name}.dc.html`),
-      file,
-    ]);
-    const html = await readFile(file, "utf8");
-    boards.set(
-      name,
-      html.replace(/<link rel="stylesheet"[^>]*fonts\.googleapis[^>]*>/, fonts),
-    );
-  }
-  return boards.get(name);
-}
-const origin = "http://design.test";
 const shot = { animations: "disabled", caret: "hide" };
 
-async function referencePage(context, item) {
-  const page = await context.newPage();
-  let html = await board(item.board);
-  for (const [from, to] of item.text ?? []) html = html.replaceAll(from, to);
-  await page.route(origin + "/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith(".ttf"))
-      return route.fulfill({
-        contentType: "font/ttf",
-        body: await readFile(join(root, "apps/web/assets", path)),
-      });
-    return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
-  });
-  await page.goto(origin + "/", { waitUntil: "load" });
-  await page.evaluate(() => document.fonts.ready);
-  return page;
-}
 async function reference(page, item, width, height, theme) {
   await page.setViewportSize({ width, height });
-  const prepared = await page.evaluate(
-    async ({ source, width, theme, data }) => {
-      const prepare = new Function("return " + source)();
-      return (await prepare({ width, theme, data })) ?? null;
-    },
-    { source: item.prepare.toString(), width, theme, data: { ...fixture, ...item.data } },
-  );
-  return prepared;
+  return prepareReference(page, item, fixture, theme);
 }
 const summary = [];
 const browser = await chromium.launch();
@@ -90,7 +45,7 @@ for (const item of cases(fixture)) {
         return { name: pair.slice(0, at), value: pair.slice(at + 1), url: args.app };
       }),
     );
-  const ref = await referencePage(refContext, item);
+  const ref = await openReference(refContext, item);
   const app = await appContext.newPage();
   // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
   await app.route(/kinescope\.io|\/playback\//, (route) =>

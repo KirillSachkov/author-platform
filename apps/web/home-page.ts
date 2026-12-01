@@ -304,7 +304,18 @@ function parts(data: HomeData): Part[] {
         ),
       );
     out.push(part(schedule, true));
-    if (!first) out.push(part(feed("Материалы", standalone)));
+    if (!first) {
+      const open = feed("Материалы", standalone);
+      // The public heading keeps the room of its hidden link.
+      out.push(
+        part(
+          open.replace(
+            "</h2>",
+            '</h2><span class="link hide" aria-hidden="true"></span>',
+          ),
+        ),
+      );
+    }
   }
   if (!data.cards) out.push(part(failed("Не удалось загрузить материалы")));
   if (own) out.push(part(`<div class="rowsgrid">${own}</div>`, true));

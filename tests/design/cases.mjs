@@ -28,6 +28,8 @@ export function appScreen({ width, theme, data }) {
       m.cover = false;
     }
     D.CUPD = {};
+    // Here a session belongs to the club or to one course.
+    D.LIVES.lv2.topic = undefined;
     for (const c of Object.values(D.COLS)) c.upd = "";
     D.TOPICS = ["Звук", "Монтаж", "Подготовка", "Публикация"];
     // Topics belong to the club's separate materials.
@@ -106,7 +108,7 @@ const everywhere = [...phones, ...tablets, ...desktops];
 const main = [360, 390, 768, 1280, 1440, 1920];
 const day = (iso) => new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", day: "numeric", month: "long" }).format(new Date(iso));
 // The same synthetic facts on both sides: the account, dates of this calendar, the source of the file.
-const facts = (role, f) => [
+export const facts = (role, f) => [
   [">А<sc-if", `>${role[0].toUpperCase()}<sc-if`],
   ["student@example.com", `${role}@example.test`],
   ["до 12 декабря", "до " + day(f.expires)],
@@ -117,6 +119,7 @@ const facts = (role, f) => [
   ["'Получен в боте · 24 ноября'", `'Личная выдача · ${day(Date.now())}'`],
   ["'Получен в боте 24 ноября'", `'Личная выдача ${day(Date.now())}'`],
   ["'Получен в боте'", "'Личная выдача'"],
+  [" && cid !== 'free' ? ' · не начат'", " ? ' · не начат'"],
   ["pct: p.pos ? 37 : 0", "pct: p.pos ? 42 : 0"],
   ["vpct: resume ? 32 : 0", "vpct: resume ? 37 : 0"],
   ["2 страницы · 180 КБ", "1 КБ"],
@@ -161,9 +164,9 @@ export function cases(f) {
     screen("knowledge-empty", "member", "member", "/courses/library?q=zzz", { tab: "materials", state: { q: "zzz" } }),
     screen("knowledge-sheet", "member", "member", "/courses/library", { tab: "materials", state: { fsheet: true } }, { act: (page) => page.click("[data-open-sheet]") }),
     // The first steps are those the platform confirms: Telegram and each entitled chat.
-    screen("home-joined", "joined", "joined", "/", { tab: "home", run: "comp.navCard=()=>({isNavCard:true,title:'Первые шаги',hasCount:true,count:'1 из 2',hasNext:true,next:'Дальше: вступи в группу «Клубный чат»',tiles:[{label:'Telegram',iDone:true,cls:'done'},{label:'Клубный чат',iChat:true,cls:'cur'}]});const b=comp.myIds.bind(comp);comp.myIds=()=>['sound','first','light','free'].filter((x)=>['first','sound','light','free'].includes(x)&&x!=='first')" }),
+    screen("home-joined", "joined", "joined", "/", { tab: "home", run: "comp.navCard=()=>({isNavCard:true,title:'Первые шаги',hasCount:true,count:'1 из 2',hasNext:true,next:'Дальше: вступи в группу «Клубный чат»',tiles:[{label:'Telegram',iDone:true,cls:'done'},{label:'Клубный чат',iChat:true,cls:'cur'}]});comp.myIds=()=>['sound','light','free'];const r=comp.rowsSec.bind(comp);comp.rowsSec=()=>null" }),
     // Nothing is granted to a new reader before the launch (#61): only open materials.
-    screen("home-new", "new", "new", "/", { tab: "home", run: "const S=comp.D().S;S.review.access=S.montage.access='free';S.review.live=S.montage.live=false;const b=comp.homeBase.bind(comp);comp.homeBase=()=>b().filter((x)=>!x.isHero)" }),
+    screen("home-new", "new", "new", "/", { tab: "home", run: "const S=comp.D().S;S.review.access=S.montage.access='free';S.review.live=S.montage.live=false;const b=comp.homeBase.bind(comp);comp.homeBase=()=>{const out=b().filter((x)=>!x.isHero);const L=comp.D().L;for(const k of ['first','sound','light','free'].flatMap((c)=>comp.order(c)))if(L[k].kind==='video'||L[k].course==='free')out[0].items.push({...comp.matItem(k,false),lock:false,hasSrc:false,hasDot:false});return out}" }),
     screen("lives-learner", "learner", "learner", "/courses/live", { tab: "home", stack: [{ s: "lives" }] }),
     screen("material-video", "member", "member", `/lessons/${ids.car}`, { tab: "materials", stack: [{ s: "mat", id: "car" }] }),
     screen("material-guest", null, "guest", `/lessons/${ids.guide}`, { tab: "materials", stack: [{ s: "mat", id: "guide" }] }),

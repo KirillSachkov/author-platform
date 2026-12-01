@@ -24,72 +24,6 @@ type Student = z.infer<typeof student>;
 
 export const supportRoute = "/author/support";
 
-function layout(title: string, content: string, script = "") {
-  return `<!doctype html>
-<html lang="ru"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Авторская платформа</title>
-<style>
-  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #202c28; background: #f7f8f4 }
-  * { box-sizing: border-box }
-  body { margin: 0 }
-  main { max-width: 52rem; margin: auto; padding: 1rem clamp(1rem,4vw,2rem) 3rem; overflow-wrap: anywhere }
-  h1 { font: normal clamp(2rem,7vw,3rem)/1.1 Georgia,serif; margin-block: .75rem 1.25rem }
-  h2 { font-size: 1.2rem; margin-block: 0 .65rem }
-  h3 { font-size: 1rem; margin-block: 0 .45rem }
-  summary { min-height: 44px; cursor: pointer; align-content: center; color: #23583f }
-  a { color: #23583f; text-underline-offset: .2em }
-  nav a, button, input, select { min-height: 44px }
-  nav a { display: inline-flex; align-items: center }
-  nav { display: flex; gap: 1rem; flex-wrap: wrap }
-  .panel { background: #fff; border: 1px solid #d9dfd5; border-radius: .8rem; padding: clamp(1rem,4vw,1.5rem); margin-block: 1rem }
-  .panel > :last-child { margin-bottom: 0 }
-  form { display: grid; gap: .75rem }
-  label { display: grid; gap: .25rem; font-weight: 550 }
-  .checkbox { display: flex; align-items: center; gap: .65rem; font-weight: normal }
-  .checkbox input { width: 1.2rem }
-  input:not([type="checkbox"]), select { width: 100%; min-width: 0; max-width: 100%; border: 1px solid #748379; border-radius: .45rem; padding: .5rem; color: inherit; background: #fff }
-  input, button, select { font: inherit }
-  button { background: #23583f; border: 1px solid #23583f; color: #fff; border-radius: .45rem; padding: .45rem .8rem; cursor: pointer }
-  button:disabled { opacity: .65; cursor: wait }
-  button.secondary { background: #fff; color: #23583f }
-  :focus-visible { outline: 3px solid #286747; outline-offset: 3px }
-  ul { padding-left: 1.3rem }
-  li + li { margin-top: .5rem }
-  dl { margin-block: .5rem 0 }
-  dt { color: #4c5d53 }
-  dd { margin: 0 0 .5rem }
-  .order-link { font-weight: 650; min-height: 44px; display: inline-flex; align-items: center }
-  .metadata { color: #4c5d53; margin-block: 0 .25rem }
-  .records { padding: 0; list-style: none; margin-bottom: 0 }
-  .records > li + li { border-top: 1px solid #d9dfd5; padding-top: .75rem; margin-top: .75rem }
-  [data-error] { color: #943028 }
-  [hidden] { display: none !important }
-  @media (min-width: 45rem) {
-    .search { grid-template-columns: minmax(0,1fr) auto auto; align-items: end }
-  }
-</style>${script}</head><body><main>${content}</main></body></html>`;
-}
-
-function send(
-  res: ServerResponse,
-  status: number,
-  title: string,
-  content: string,
-  script = "",
-) {
-  res
-    .writeHead(status, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy":
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-    })
-    .end(layout(title, content, script));
-}
-
 function sendSupport(
   res: ServerResponse,
   status: number,
@@ -437,38 +371,4 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
   );
 }
 
-const supportScript = '<script type="module" src="/support.js"></script>';
-export const recoveryRoute = "/account/recovery";
-
-export function serveRecovery(req: IncomingMessage, res: ServerResponse) {
-  const url = new URL(req.url ?? recoveryRoute, "http://localhost");
-  const id = z.uuid().safeParse(url.searchParams.get("id"));
-  const title = "Восстановление кабинета";
-  const heading = `<nav aria-label="Навигация"><a href="/account">Личный кабинет</a></nav><h1>${title}</h1>`;
-  if (!id.success) {
-    send(
-      res,
-      400,
-      title,
-      heading + "<p>Открой ссылку из письма о восстановлении кабинета.</p>",
-    );
-    return;
-  }
-  send(
-    res,
-    200,
-    title,
-    heading +
-      `<section class="panel">
-    <form id="confirm-recovery" method="post">
-      <input name="id" type="hidden" value="${id.data}">
-      <label>Код из письма<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
-      <button type="submit">Подтвердить новый адрес</button>
-    </form>
-    <p id="recovery-status" role="status"></p>
-    <a id="recovery-sign-in" href="/account" hidden>Войти с новой почтой</a>
-    <noscript><p>Для подтверждения включи JavaScript в браузере.</p></noscript>
-  </section>`,
-    supportScript,
-  );
-}
+export { recoveryRoute, serveRecovery } from "./recovery-page.js";

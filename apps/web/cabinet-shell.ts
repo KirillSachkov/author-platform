@@ -44,6 +44,10 @@ export function cabinetOrNull(cookie: string | undefined) {
 
 export const isMember = (cabinet: Cabinet | null) =>
   Boolean(cabinet?.club.expires);
+// Without a course or the club a reader has the open part only, as a guest does.
+export const isPublic = (cabinet: Cabinet | null) =>
+  !cabinet ||
+  (!cabinet.author && !cabinet.club.expires && !cabinet.courses.length);
 export function longDate(value: string, year = false) {
   return new Intl.DateTimeFormat("ru", {
     timeZone: "Europe/Moscow",
@@ -133,7 +137,7 @@ export function cabinetPage(page: CabinetPage) {
   const menu = page.menu ?? [];
   const solo = screen === "solo";
   const bare = screen !== "page";
-  const publicPage = !cabinet;
+  const publicPage = isPublic(cabinet);
   const cls = [
     "app",
     publicPage ? "nv-head nvh nvl pub" : "nv-mix",

@@ -657,7 +657,17 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       : [];
   if (navigation) {
     if (!cabinet) enter();
-    else res.end(navigatorPage(guides, cabinet, result));
+    else
+      res.end(
+        navigatorPage(
+          guides,
+          cabinet,
+          result,
+          (await readLives(cookie).catch(() => [])).filter(
+            (e) => e.courseId === result.id,
+          ).length,
+        ),
+      );
     return;
   }
   const lives = cabinet ? await readLives(cookie).catch(() => []) : [];

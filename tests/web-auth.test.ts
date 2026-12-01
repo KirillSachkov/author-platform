@@ -526,14 +526,19 @@ await test("the browser can load the shared contact contract and the proxy valid
   assert.deepEqual(await malformedError.json(), { error: "unavailable" });
 });
 
+const cabinet = {
+  email: "reader@example.test",
+  author: false,
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+};
 await test("root offers both sign-in methods to a guest and opens Home for an account", async (t) => {
   const web = await startWebFixture((req, res) => {
-    if (req.url !== "/api/v1/account") return json(res, 404, {});
-    return json(res, 200, {
-      accountId: "reader",
-      email: "reader@example.test",
-      role: "buyer",
-    });
+    if (req.url !== "/api/v1/courses/cabinet") return json(res, 404, {});
+    return json(res, 200, cabinet);
   });
   t.after(web.close);
   const guest = await fetch(web.url);
@@ -542,7 +547,7 @@ await test("root offers both sign-in methods to a guest and opens Home for an ac
   assert.match(form, /Получить код/);
   assert.match(form, /Войти через Telegram/);
   const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
-  assert.match(await home.text(), /<h1>Главная<\/h1>/);
+  assert.match(await home.text(), /<h1 class="h1">Главная<\/h1>/);
 });
 
 await test("a restricted lesson keeps its return address on the sign-in link", async (t) => {
@@ -565,6 +570,40 @@ await test("a restricted lesson keeps its return address on the sign-in link", a
 });
 
 await test("Home exposes the three cabinet sections and profile appearance settings", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, {
+          accountId: "reader",
+          role: "buyer",
+          email: "reader@example.test",
+        });
+      case "/api/v1/courses/cabinet":
+        return json(res, 200, cabinet);
+      case "/api/v1/courses/news-preference":
+        return json(res, 200, { enabled: true });
+      default:
+        return json(res, 503, {});
+    }
+  });
+  t.after(web.close);
+  const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
+  const page = await home.text();
+  for (const tab of ["Главная", "Курсы", "Знания"])
+    assert.ok(page.includes("<span>" + tab + "</span></a>"));
+  const profile = await (await fetch(web.url + "/account")).text();
+  assert.match(profile, /data-theme-choice="system"[^>]*>Как в системе/);
+  assert.match(profile, /reader@example\.test/);
+  // Each notification setting explains itself; an unread one cannot be flipped.
+  assert.match(
+    profile,
+    /class="sw on" role="switch" aria-checked="true" id="news-preference"[^>]*aria-describedby="news-help"/,
+  );
+  assert.match(profile, /id="reminders-preference"[^>]* disabled/);
+  assert.match(profile, /Не удалось проверить/);
+});
+
+await test("a signed-in visitor of the entry page returns to the wanted place", async (t) => {
   const web = await startWebFixture((_req, res) =>
     json(res, 200, {
       accountId: "reader",
@@ -573,10 +612,13 @@ await test("Home exposes the three cabinet sections and profile appearance setti
     }),
   );
   t.after(web.close);
-  const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
-  const page = await home.text();
-  for (const tab of ["Главная", "Курсы", "Знания"])
-    assert.ok(page.includes(">" + tab + "</a>"));
-  const profile = await fetch(web.url + "/account");
-  assert.match(await profile.text(), /Как в системе/);
+  const go = async (path: string) =>
+    (
+      await fetch(web.url + "/account?returnTo=" + encodeURIComponent(path), {
+        redirect: "manual",
+      })
+    ).headers.get("location");
+  const lesson = "/lessons/11111111-1111-4111-8111-111111111111";
+  assert.equal(await go(lesson), lesson);
+  assert.equal(await go("https://elsewhere.example"), "/");
 });

@@ -13,7 +13,6 @@ import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
 import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
 import { workPolicy } from "./work-shell.js";
 
-export { renderSteps } from "./onboarding.js";
 const id = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
 const collectionRoute = new RegExp(`^/club/collections/(${id})$`);
 

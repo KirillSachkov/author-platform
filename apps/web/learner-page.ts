@@ -119,22 +119,37 @@ export function programmeRows(
     return `<a class="les${active && !inside ? " cur" : ""}${isHere ? " here" : ""}" href="${withPreview(route, preview)}"${isHere ? ' aria-current="page"' : ""}><span class="stc">${state}</span><span class="lt"><span class="ltt"${compact ? ' style="font-size: 14.5px"' : ""}>${h(m.title)}</span></span>${m.completed ? '<span class="sr">Изучено</span>' : ""}${tag ? `<span class="mono curm">${tag}</span>` : ""}${inside ? "" : `<span class="tyi">${typeMark(m)}</span>`}</a>`;
   }
   let number = 0;
+  // Neighbouring lessons outside modules form one list.
+  const groups: Entry[][] = [];
+  for (const entry of course.entries) {
+    const last = groups.at(-1)?.[0];
+    if (last && !("lessons" in last) && !("lessons" in entry))
+      groups.at(-1)?.push(entry);
+    else groups.push([entry]);
+  }
+  function module(entry: Extract<Entry, { lessons: unknown }>) {
+    number++;
+    const done = entry.lessons.filter(
+      (p) => facts.get(p.materialId)?.completed,
+    ).length;
+    const all = entry.lessons.length;
+    const finished = all > 0 && done === all;
+    const open = entry.id === opened?.id;
+    const here = open && current && moduleOf(course, current) === entry;
+    const list = `${scope}-${entry.id}`;
+    return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}"><span class="mnum${finished ? " done" : here ? " here" : ""}">${finished ? icon("check", 13, { style: "stroke-width: 3" }) : number}</span><span class="mt"><span class="mtt"${compact ? ' style="font-size: 15px"' : ""}>${h(entry.title)}</span><span class="mono mutc">${done} из ${all} уроков</span></span>${icon("down", compact ? 18 : 20, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
+  }
   return (
-    course.entries
-      .map((entry) => {
-        if (!("lessons" in entry))
-          return `<div class="mod">${lesson(entry)}</div>`;
-        number++;
-        const done = entry.lessons.filter(
-          (p) => facts.get(p.materialId)?.completed,
-        ).length;
-        const all = entry.lessons.length;
-        const finished = all > 0 && done === all;
-        const open = entry.id === opened?.id;
-        const list = `${scope}-${entry.id}`;
-        const size = compact ? 18 : 20;
-        return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}"><span class="mnum${finished ? " done" : open && current && moduleOf(course, current) === entry ? " here" : ""}">${finished ? icon("check", 13, { style: "stroke-width: 3" }) : number}</span><span class="mt"><span class="mtt"${compact ? ' style="font-size: 15px"' : ""}>${h(entry.title)}</span><span class="mono mutc">${done} из ${all} уроков</span></span>${icon("down", size, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
-      })
+    groups
+      .map((group) =>
+        group
+          .map((entry) => ("lessons" in entry ? module(entry) : lesson(entry)))
+          .join("")
+          .replace(
+            /^(?!<div class="mod">)([\s\S]+)$/,
+            '<div class="mod">$1</div>',
+          ),
+      )
       .join("") ||
     '<p class="empty">В программе пока нет опубликованных уроков.</p>'
   );
@@ -332,11 +347,14 @@ function doneButton(view: LessonView) {
   if (view.completed === null || view.markable === false) return "";
   return `<button type="button" class="donebtn${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}">${icon("check", 18, { style: "stroke-width: 2.2" })}<span data-label>${view.completed ? "Изучено" : "Отметить изученным"}</span></button>`;
 }
+function telegramCard(view: LessonView) {
+  return view.needsTelegramLink
+    ? '<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Сохрани материал в кабинете</div><div class="bx">Подтверди почту и привяжи Telegram, чтобы вернуться с другого устройства.</div></div><a class="btn btn-pri" href="/account">Личный кабинет</a></div>'
+    : "";
+}
 function signInCard(view: LessonView) {
   if (view.completed !== null || view.needsTelegramLink || view.preview)
-    return view.needsTelegramLink
-      ? '<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Сохрани материал в кабинете</div><div class="bx">Подтверди почту и привяжи Telegram, чтобы вернуться с другого устройства.</div></div><a class="btn btn-pri" href="/account">Личный кабинет</a></div>'
-      : "";
+    return telegramCard(view);
   return `<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Прогресс сохранится после входа</div></div><a class="btn btn-pri" data-learning-sign-in href="${h(view.signIn)}">Войти</a></div>`;
 }
 // A signed-in reader's visit keeps the place to return to.
@@ -373,7 +391,7 @@ function materialPage(view: LessonView) {
         view.preview ? "" : share(view.id),
       ),
     menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
-    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${telegramCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
@@ -446,7 +464,7 @@ export function lessonPage(view: LessonView) {
     sheets: programme
       ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">${h(programme.title)}</span><span class="mono mutc">${progress}</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shbody"><div class="prog">${programmeRows(programme, { here: id, preview: previewing, scope: "sheet" })}</div></div></div>`
       : "",
-    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать урок</a>` : ""}</article></div>`,
+    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать урок</a>` : ""}</article></div>`,
     scripts: [
       previewing ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

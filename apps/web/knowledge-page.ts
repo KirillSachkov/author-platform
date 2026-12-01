@@ -5,7 +5,13 @@ import {
   knowledgeView,
   type KnowledgeCard,
 } from "../../packages/contracts/learning.js";
-import { cabinetPage, hero, isMember, knowledgeMenu } from "./cabinet-shell.js";
+import {
+  cabinetPage,
+  hero,
+  isMember,
+  isPublic,
+  knowledgeMenu,
+} from "./cabinet-shell.js";
 import {
   kindLabel,
   materialCard,
@@ -158,7 +164,7 @@ export function knowledgePage(data: KnowledgeData) {
         ? `<a class="lstrip" href="/courses/live" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
         : "";
     })();
-  const side = Boolean(pins || plain);
+  const side = !isPublic(cabinet) && Boolean(pins || plain);
   const chip = (
     key: string,
     value: string,

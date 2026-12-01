@@ -95,7 +95,7 @@ function ownCourses(orders: OrderView[], cabinet: Cabinet | null) {
     .map((p) => {
       const cover =
         cabinet?.courses.find((c) => c.id === p.id)?.cover ?? "first";
-      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
+      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("work-cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
     });
   return rows.length
     ? head("Мои курсы") + `<div class="rows">${rows.join("")}</div>`

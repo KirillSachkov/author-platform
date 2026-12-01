@@ -45,5 +45,22 @@ export async function seedOrders({ db, offers, account }) {
     );
     orders[name] = found.rows[0].id;
   }
+  // A member who pays for the club every month.
+  const member = await account("member");
+  const club = await db.query(
+    "SELECT id FROM commerce_orders WHERE account_id=$1 AND offer_id=$2",
+    [member, offers.club6],
+  );
+  const attempt = await db.query(
+    `INSERT INTO commerce_attempts(order_id,connection,method,external_id,status)
+     VALUES($1,'tbank','recurring','design-consent','paid') RETURNING id`,
+    [club.rows[0].id],
+  );
+  await db.query(
+    `INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
+     VALUES($1,$2,'design',600000,current_date,'active',now()+interval '1 month')`,
+    [attempt.rows[0].id, member],
+  );
+  orders.clubMember = club.rows[0].id;
   return orders;
 }
