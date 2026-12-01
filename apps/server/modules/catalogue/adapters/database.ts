@@ -24,7 +24,7 @@ export async function courses(author: boolean) {
 }
 export async function getCourse(id: string, authorDraft = false) {
   const r = await db.query(
-    "SELECT id, entries, published, version, cover, $2 AND coalesce(draft_title<>title,false) AS renamed, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
+    'SELECT id, entries, published, version, CASE WHEN $2 THEN coalesce(draft_cover,cover) ELSE cover END AS cover, $2 AND coalesce(draft_cover<>cover,false) AS "coverChanged", $2 AND coalesce(draft_title<>title,false) AS renamed, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1',
     [id, authorDraft],
   );
   return r.rowCount ? course.parse(r.rows[0]) : null;
@@ -47,14 +47,14 @@ export async function changeCourse(
 ) {
   if (c.action === "cover") {
     const result = await db.query(
-      "UPDATE catalogue_programmes SET cover=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,coalesce(draft_title,title) AS title",
+      "UPDATE catalogue_programmes SET draft_cover=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,draft_cover AS cover,coalesce(draft_title,title) AS title",
       [c.courseId, c.version, c.cover],
     );
     return result.rowCount ? course.parse(result.rows[0]) : null;
   }
   if (c.action === "rename") {
     const result = await db.query(
-      "UPDATE catalogue_programmes SET draft_title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,draft_title AS title",
+      "UPDATE catalogue_programmes SET draft_title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,coalesce(draft_cover,cover) AS cover,draft_title AS title",
       [c.courseId, c.version, c.title],
     );
     return result.rowCount ? course.parse(result.rows[0]) : null;
@@ -62,11 +62,11 @@ export async function changeCourse(
   const r =
     c.action === "save"
       ? await db.query(
-          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,coalesce(draft_title,title) AS title",
+          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,coalesce(draft_cover,cover) AS cover,coalesce(draft_title,title) AS title",
           [c.courseId, c.version, JSON.stringify(c.entries)],
         )
       : await db.query(
-          "UPDATE catalogue_programmes SET published=entries,title=coalesce(draft_title,title),draft_title=NULL,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+          "UPDATE catalogue_programmes SET published=entries,title=coalesce(draft_title,title),draft_title=NULL,cover=coalesce(draft_cover,cover),draft_cover=NULL,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
           [c.courseId, c.version],
         );
   return r.rowCount ? course.parse(r.rows[0]) : null;

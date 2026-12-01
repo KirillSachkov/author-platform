@@ -157,6 +157,7 @@ function edit(
   );
   const structure =
     Boolean(courseRow.renamed) ||
+    Boolean(courseRow.coverChanged) ||
     JSON.stringify(courseRow.entries) !== JSON.stringify(courseRow.published);
   const count = changed.length + (structure ? 1 : 0);
   const state = count
