@@ -11,6 +11,8 @@ export interface Carrying {
 }
 // A tap trembles less than this, in CSS pixels.
 const slop = 6;
+// A click this soon after a carry belongs to it, in milliseconds.
+const tapDelay = 350;
 // The strip at the edge of the window that scrolls the page reaches past the bars
 // and leaves most of a low window alone. The page goes this far per millisecond.
 const edge = () => Math.min(128, window.innerHeight * 0.18);
@@ -32,6 +34,7 @@ export function carryByTouch(
   let frame = 0;
   const under = () => document.elementFromPoint(at.x, at.y);
   let last = 0;
+  let carriedAt = -Infinity;
   function scroll(now: number) {
     const passed = last ? Math.min(now - last, 50) : 0;
     last = now;
@@ -60,7 +63,10 @@ export function carryByTouch(
     for (const row of rows) row.draggable = true;
     rows = [];
     if (!landed) return;
-    if (drop) carrying.drop(under(), at.y);
+    if (drop) {
+      carrying.drop(under(), at.y);
+      carriedAt = performance.now();
+    }
     carrying.release();
   }
   root.addEventListener("pointerdown", (event) => {
@@ -106,7 +112,23 @@ export function carryByTouch(
   window.addEventListener("pointercancel", (event) => {
     if (event.pointerId === held?.pointer) finish(false);
   });
-  // Nor does it open the system menu.
+  // A browser may still take a short carry for a tap on the handle.
+  root.addEventListener(
+    "click",
+    (event) => {
+      if (
+        performance.now() - carriedAt > tapDelay ||
+        !(event.target instanceof Element) ||
+        !event.target.closest(handles)
+      )
+        return;
+      carriedAt = -Infinity;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true },
+  );
+  // A long press does not open the system menu.
   root.addEventListener("contextmenu", (event) => {
     if (held) event.preventDefault();
   });

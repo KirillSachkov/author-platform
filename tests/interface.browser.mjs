@@ -485,6 +485,25 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     ["Потом", 4],
     ["Сначала", 2, 3, 1],
   ]);
+  // A short carry back to its place does not open the menu of the handle.
+  const [shortX, shortY] = middle(
+    await page.locator(grip("s1", 2)).boundingBox(),
+  );
+  await setup.touch("touchStart", shortX, shortY);
+  await setup.touch("touchMove", shortX, shortY + 10);
+  await page.waitForSelector(".drag");
+  await page.evaluate(() => {
+    window.clicked = new Promise((done) =>
+      window.addEventListener("click", () => done("click"), {
+        capture: true,
+        once: true,
+      }),
+    );
+  });
+  await setup.touch("touchEnd");
+  await released(page);
+  await page.evaluate(() => window.clicked);
+  assert.equal(await page.locator("details.menu[open]").count(), 0);
   // The line shows the side where the row comes.
   for (const [from, to, side, part] of [
     [1, 2, "over end", 0.8],
