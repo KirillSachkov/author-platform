@@ -137,9 +137,21 @@ second=cookie(expect(200,"auth/sign-in",{"email":buyer_email,"code":code})[0])
 with urlopen(Request(web+"/orders/"+order,headers={"Cookie":second})) as r: assert "/courses/"+cid+"?published=1" in r.read().decode()
 def destination():
     return call("offers/"+offer,None,buyer)["offers"][0]
+# Legacy snapshots may preserve the original spelling of a UUID.
+sql("""UPDATE commerce_offers SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'id';
+    UPDATE commerce_orders SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'o'""",id=offer,o=stale)
 assert destination()["openCourse"]==cid and not destination().get("groupSupport")
 expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),buyer)
 expect(409,"commerce/attempts",attempt("test",stale),buyer)
+# The union of an active course and another tab's pending course covers a two-course offer.
+extra={**part,"id":course("create",title="Цвет")["id"]}
+extra_offer=call("offers",{**conditions,"parts":[extra]},author)["id"]
+mixed_offer=call("offers",{**conditions,"parts":[part,extra]},author)["id"]
+extra_order,mixed_order=str(uuid4()),str(uuid4())
+for oid,fid in [(extra_order,extra_offer),(mixed_order,mixed_offer)]:
+    call("orders",dict(id=oid,offer=fid),buyer)
+call("attempts",attempt("test",extra_order),buyer)
+expect(409,"commerce/attempts",attempt("test",mixed_order),buyer)
 sql("UPDATE access_purchase_rights SET expires_at=now() WHERE purchase_id=:'o' AND kind='community'",o=order)
 assert destination()["groupSupport"]
 expect(409,"commerce/attempts",attempt("test",stale),buyer)

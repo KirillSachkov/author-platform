@@ -4,7 +4,7 @@ export const offerBodyBytes = 96 * 1024;
 import { clubId } from "./club-id.js";
 const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
-  id: z.uuid(),
+  id: z.uuid().toLowerCase(),
   title: z.string().trim().min(1).max(200),
   days: z.int().positive().max(36500).nullable(),
 });
@@ -43,6 +43,7 @@ export const offer = offerInput.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
+  singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),
   openCourse: z.uuid().optional(),
   nextDate: z.iso.date().optional(),

@@ -450,7 +450,8 @@ async function issuedOrder(
   });
 }
 function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
-  const course = o.parts.find((p) => p.id === o.openCourse);
+  const course = coursesIn(o).find((p) => p.id === o.openCourse);
+  const multiple = !o.singleCourse && coursesIn(o).length > 1;
   return checkoutPage({
     title: "Уже доступно",
     cabinet,
@@ -464,15 +465,15 @@ function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
       statusView({
         ring: "okr",
         mark: icon("okay", 40, { style: "stroke-width: 2.6" }),
-        title: coursesIn(o).length > 1 ? "Курсы уже твои" : "Курс уже твой",
+        title: multiple ? "Курсы уже твои" : "Курс уже твой",
         text: o.groupSupport
           ? "По поводу доступа к группе обратись в личную поддержку."
           : "",
         actions:
-          (course && coursesIn(o).length === 1
+          (course && !multiple
             ? `<a class="btn btn-pri" href="${partRoute(course)}">Открыть курс</a>`
             : "") + (o.groupSupport ? buyerSupportLink() : ""),
-      }) + (coursesIn(o).length > 1 ? contents(coursesIn(o)) : ""),
+      }) + (multiple ? contents(coursesIn(o)) : ""),
   });
 }
 function ordersPage(orders: OrderView[], cabinet: Cabinet | null) {
@@ -489,7 +490,7 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
   const cards = offers
     .map((o) => {
       const opened = o.openCourse
-        ? o.groupSupport || coursesIn(o).length > 1
+        ? o.groupSupport || (!o.singleCourse && coursesIn(o).length > 1)
           ? `/offers/${o.id}`
           : `/courses/${o.openCourse}?published=1`
         : "";
@@ -617,7 +618,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (item.openCourse) {
-    if (!item.groupSupport && coursesIn(item).length === 1)
+    if (
+      !item.groupSupport &&
+      (item.singleCourse || coursesIn(item).length === 1)
+    )
       res
         .writeHead(303, {
           location: "/courses/" + item.openCourse + "?published=1",

@@ -328,10 +328,14 @@ export async function handleCommerce(
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const url = await db.initializeCheckout(start.attempt, () =>
+    const result = await db.initializeCheckout(start.attempt, () =>
       initialize(start.attempt, account.accountId),
     );
-    return url ? Response.json({ url }) : fail(409);
+    return result
+      ? Response.json(result, {
+          status: "existingAccess" in result ? 409 : 200,
+        })
+      : fail(409);
   }
   return fail(404);
 }
