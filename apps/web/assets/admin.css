@@ -163,10 +163,10 @@
   text-align: right;
   overflow-wrap: anywhere;
 }
-.adm summary {
+.adm details:not(.purchase-terms) > summary {
   list-style: none;
 }
-.adm summary::-webkit-details-marker {
+.adm details:not(.purchase-terms) > summary::-webkit-details-marker {
   display: none;
 }
 .adm details[open] > summary + * {

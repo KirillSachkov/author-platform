@@ -136,7 +136,18 @@ try {
   await context.clearCookies();
   await context.addCookies(cookieJar(cookies.author));
   await page.goto(base + "/author/support/" + order.id);
-  await page.getByText("Принятие оферты · редакция 2", { exact: true }).click();
+  const disclosure = page.getByText("Принятие оферты · редакция 2", {
+    exact: true,
+  });
+  assert.equal(
+    await disclosure.evaluate(
+      (node) =>
+        !node.parentElement.open &&
+        getComputedStyle(node).listStyleType !== "none",
+    ),
+    true,
+  );
+  await disclosure.click();
   await page
     .getByText("Принимаю тестовую редакцию 2", { exact: false })
     .waitFor();
