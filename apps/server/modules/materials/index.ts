@@ -198,16 +198,17 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     return status === 404 ? missing() : Response.json({ draft: row });
   }
   const body = command.body;
-  if (
-    (body.kind === "image" || body.kind === "file") &&
-    !(await objectExists(materialId, body.assetId))
-  )
+  if (body.kind === "file" && !(await objectExists(materialId, body.assetId)))
     return missing();
-  if (
-    body.kind === "image" &&
-    !imageType(await readObject(materialId, body.assetId))
-  )
-    return error(400, "invalid_image");
+  if (body.kind === "image") {
+    for (const id of new Set(
+      [body.assetId, body.portraitAssetId].filter((v) => v !== undefined),
+    )) {
+      if (!(await objectExists(materialId, id))) return missing();
+      if (!imageType(await readObject(materialId, id)))
+        return error(400, "invalid_image");
+    }
+  }
   if (body.kind === "reference" && !(await getDraft(body.target)))
     return missing();
   const { row, status } = await changeDraft(materialId, (draft) => {
@@ -332,7 +333,9 @@ export async function publicationAsset(row: Draft, key: string) {
 async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
   const references = bodies.filter(
     (body) =>
-      (body.kind === "file" || body.kind === "image") && body.assetId === key,
+      (body.kind === "file" || body.kind === "image") &&
+      (body.assetId === key ||
+        (body.kind === "image" && body.portraitAssetId === key)),
   );
   if (!references.length) return missing();
   const bytes = await readObject(material, key);
@@ -341,7 +344,10 @@ async function serveAsset(material: string, key: string, bodies: BlockBody[]) {
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": mime || "application/octet-stream",
-      "Content-Disposition": mime ? "inline" : "attachment",
+      "Content-Disposition":
+        mime && mime !== "image/svg+xml" ? "inline" : "attachment",
+      "Content-Security-Policy":
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

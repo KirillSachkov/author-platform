@@ -252,3 +252,14 @@ summary::-webkit-details-marker {
 .expired > :is(.mcard, .fcard) {
   flex: 1;
 }
+
+.prose pre, .prose table { max-width: 100%; overflow-x: auto; }
+.prose table { display: block; border-collapse: collapse; }
+.prose th, .prose td { padding: .5em .75em; border: 1px solid currentColor; text-align: start; }
+.prose { overflow-wrap: anywhere; }
+.prose pre { overflow-wrap: normal; }
+.lesson-exercise fieldset { margin-block: .75em; min-width: 0; }
+.lesson-exercise summary, .prose details.callout summary { cursor: pointer; }
+.lesson-step > summary { cursor: pointer; font-weight: 650; padding-block: .8em; }
+.lesson-step { min-width: 0; }
+.lesson-exercise label { display: block; padding-block: .35em; }

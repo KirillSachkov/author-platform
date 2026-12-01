@@ -263,6 +263,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       "Content-Type",
       r.headers.get("content-type") ?? "application/json",
     );
+    const policy = r.headers.get("content-security-policy");
+    if (policy) res.setHeader("Content-Security-Policy", policy);
     const disposition = r.headers.get("content-disposition");
     if (disposition) res.setHeader("Content-Disposition", disposition);
     res.writeHead(r.status).end(Buffer.from(await r.arrayBuffer()));
