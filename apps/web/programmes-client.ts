@@ -1,3 +1,4 @@
+import { saveAnnotationDrafts } from "./lesson-draft.js";
 import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
@@ -25,7 +26,9 @@ const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
 const confirmed = root?.cloneNode(true);
 const courseId = editor?.dataset.course ?? "";
 const version = Number(editor?.dataset.version);
-const status = document.querySelector('[role="status"]');
+const status =
+  document.querySelector("[data-editor-status]") ??
+  document.querySelector('[role="status"]');
 let busy = false;
 const cover: Cover[] = ["first", "sound", "light", "free"];
 function submit(command: ProgrammeCommand) {
@@ -394,26 +397,38 @@ root?.addEventListener("drop", (e) => {
 
 const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
 if (releaseForm)
-  form("release-lesson", (data) =>
-    submit({
-      ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
-      action: "publishLessons",
-      lessons: [
-        {
-          materialId: releaseForm.dataset.materialId ?? "",
-          version: Number(releaseForm.dataset.version),
-          ...(data.get("open") !== "1"
-            ? {}
-            : {
-                visibility: {
-                  open: true,
-                  expectedGeneration: Number(releaseForm.dataset.generation),
-                },
-              }),
-        },
-      ],
-    }),
-  );
+  form("release-lesson", (data) => {
+    void saveAnnotationDrafts()
+      .then(() =>
+        submit({
+          ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
+          action: "publishLessons",
+          lessons: [
+            {
+              materialId: releaseForm.dataset.materialId ?? "",
+              version: Number(releaseForm.dataset.version),
+              ...(data.get("open") !== "1"
+                ? {}
+                : {
+                    visibility: {
+                      open: true,
+                      expectedGeneration: Number(
+                        releaseForm.dataset.generation,
+                      ),
+                    },
+                  }),
+            },
+          ],
+        }),
+      )
+      .catch((error: unknown) => {
+        if (status)
+          status.textContent =
+            error instanceof Error
+              ? error.message
+              : "Не удалось сохранить разметку.";
+      });
+  });
 
 const syncForm = document.querySelector<HTMLFormElement>("#sync-video-privacy");
 if (syncForm)

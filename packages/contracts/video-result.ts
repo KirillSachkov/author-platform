@@ -93,11 +93,12 @@ function parseAttempt(value: unknown) {
   return attempt;
 }
 const errors: Record<number, readonly string[]> = {
-  400: ["invalid_command"],
+  400: ["invalid_command", "chapter_outside_recording"],
   401: ["sign_in_required"],
   403: ["author_required"],
   404: ["video_block_missing"],
   409: [
+    "ready_recording_required",
     "video_block_missing",
     "different_file",
     "viewer_session_unverified",

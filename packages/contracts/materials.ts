@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { annotations } from "./video-annotations.js";
+
 export const materialPath = "/api/v1/materials";
 export const materialLimit = 3 * 1024 * 1024;
 const id = z.uuid();
@@ -28,6 +30,18 @@ const fileCommand = {
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 };
 export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("video_annotations"),
+    materialId: id,
+    blockId: id,
+  }),
+  annotations.extend({
+    action: z.literal("video_annotations_save"),
+    materialId: id,
+    blockId: id,
+    recordingId: id,
+    version: z.int().positive(),
+  }),
   z.strictObject({ action: z.literal("video_start"), ...fileCommand }),
   z.strictObject({
     action: z.literal("video_replace"),

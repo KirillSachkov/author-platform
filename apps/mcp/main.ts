@@ -83,7 +83,7 @@ try {
       "material_draft",
       {
         description:
-          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_annotations читает главы и дорожки выбранного блока. video_annotations_save сохраняет полный набор chapters (секунды и название) и tracks (язык и WebVTT) с recordingId и version из чтения. Пустой список снимает добавленные дорожки или главы. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
         inputSchema: z.strictObject({ command: materialCommand }),
       },
       ({ command }) => runCommand(command, "material"),

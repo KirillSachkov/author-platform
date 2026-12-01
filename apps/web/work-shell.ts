@@ -79,7 +79,7 @@ export const workPolicy = policy("", "", "");
 export const workVideoPolicy = policy(
   " https://player.kinescope.io/latest/iframe.player.js",
   " https://*.kinescope.io",
-  " frame-src https://kinescope.io https://*.kinescope.io;",
+  " media-src blob:; frame-src https://kinescope.io https://*.kinescope.io;",
 );
 
 export function workPage(page: WorkPage) {

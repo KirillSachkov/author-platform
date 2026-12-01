@@ -312,7 +312,7 @@ export async function publishLessons(
       );
       for (const recording of recordings.rows)
         await client.query(
-          "INSERT INTO materials_published_videos(material,block,recording) VALUES($1,$2,$3)",
+          "INSERT INTO materials_published_videos(material,block,recording,annotations) SELECT $1,$2,id,annotations FROM materials_video_uploads WHERE id=$3",
           [lesson.materialId, recording.block, recording.id],
         );
       if (notify)

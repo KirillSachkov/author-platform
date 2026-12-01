@@ -269,7 +269,7 @@ function facts(page: MaterialEditor) {
   const id = material.id;
   const released = publication?.released ?? null;
   const state = publication
-    ? `<p class="fine">${released === null ? "Ещё не опубликован" : "Опубликована версия " + released} · черновик ${publication.version}. Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}.</p>`
+    ? `<p class="fine">${released === null ? "Ещё не опубликован" : "Опубликована версия " + released} · черновик <span data-draft-version>${publication.version}</span>. Изменение открытости и редакции затронет программы: ${courses.map((c) => h(c.title)).join(", ") || "пока нет"}.</p>`
     : "";
   const close = publication?.open
     ? `<form id="close-lesson" data-material-id="${id}" data-version="${released}" data-generation="${publication.generation}"><p class="fine">Урок открыт гостям. Прежний доступ закроет для них опубликованную редакцию.</p></form>`
@@ -329,12 +329,12 @@ export function materialEditor(page: MaterialEditor) {
     ? backBar(
         "Программа",
         "/courses/" + programme.id,
-        `<span class="mono mut hide-m" style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${previewLink(page.route)}${publish("sm acc")}`,
+        `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${previewLink(page.route)}${publish("sm acc")}`,
       )
     : backBar(
         released === null ? "Новый материал" : "Материал",
         "/author/materials",
-        `<a class="ib" href="${h(page.route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 18)}</a><span class="mono mut">${saved}</span>`,
+        `<a class="ib" href="${h(page.route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 18)}</a><span class="mono mut" data-draft-state>${saved}</span>`,
         "close",
       );
   const main = `${lesson ? "" : `<div class="seg types" style="max-width: 460px" role="group" aria-label="Добавить содержание">${types}</div>`}${name}${content(page, lesson)}`;

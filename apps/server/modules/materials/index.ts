@@ -8,6 +8,7 @@ import {
   variants,
   resolveVariant,
 } from "./adapters/video-database.js";
+import { editAnnotations } from "./adapters/video-annotations.js";
 import { removeOwned } from "./adapters/kinescope.js";
 import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
@@ -102,6 +103,11 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   )
     return videoCommand(command);
   const { materialId } = command;
+  if (
+    command.action === "video_annotations" ||
+    command.action === "video_annotations_save"
+  )
+    return editAnnotations(command);
   if (command.action === "video_preview")
     return error(409, "viewer_session_unverified");
   if (command.action === "video_resolve")

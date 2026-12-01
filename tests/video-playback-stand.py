@@ -118,6 +118,21 @@ def verify():
     assert publish(False,409)=={"error":"viewer_session_unverified"}
     expect(404,f"lessons/{mid}")
     publish(True)
+    assert "annotations" not in expect(200,path)[1]
+    annotations = dict(action="video_annotations", **ids)
+    for session, code in [(None,401),(other,403)]:
+        expect(code,"materials",annotations,session)
+    original_notes = expect(200,"materials",annotations,author)[1]
+    track = dict(language="ru", vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nОрбита")
+    notes = dict(chapters=[dict(title="Орбита",position=0)],tracks=[track])
+    save_notes = dict(action="video_annotations_save",**ids,recordingId=original_notes["recordingId"],version=original_notes["version"],**notes)
+    expect(200,"materials",save_notes,author)
+    expect(409,"materials",save_notes,author)
+    assert "annotations" not in expect(200,path)[1]
+    publish(True)
+    assert expect(200,path)[1]["annotations"] == notes
+    expect(200,"materials",{**save_notes,"version":original_notes["version"]+1,"tracks":[]},author)
+    assert expect(200,path)[1]["annotations"] == notes
     guest=token(expect(200,path)[1])
     callback(original,guest,200)
     uid=expect(200,"account",session=buyer)[1]["accountId"]
@@ -177,6 +192,7 @@ def verify():
     publish(True)
     callback(original,initial,403)
     callback(replacement,play(),200)
+    assert "annotations" not in expect(200,path)[1]
     blocks=expect(200,"lessons/"+mid,session=buyer)[1]["material"]["blocks"]
     assert [b["id"] for b in blocks]==[first,block,last,file]
     provider(deletion(row["id"]),original,503,mode="missing")

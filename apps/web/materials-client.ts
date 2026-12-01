@@ -1,3 +1,4 @@
+import { saveAnnotationDrafts } from "./lesson-draft.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Guide,
@@ -5,7 +6,9 @@ import type {
 } from "../../packages/contracts/club-guides.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 
-const note = document.querySelector('[role="status"]');
+const note =
+  document.querySelector("[data-editor-status]") ??
+  document.querySelector('[role="status"]');
 async function call(command: MaterialCommand) {
   const reply = await fetch("/api/v1/materials", {
     method: "POST",
@@ -209,6 +212,7 @@ draftButton?.addEventListener("click", () => {
       (done, form) => done.then(() => save(form, false)),
       Promise.resolve(),
     )
+    .then(saveAnnotationDrafts)
     .then(() => {
       if (changed.length) location.reload();
       else if (note) note.textContent = "Черновик сохранён.";
