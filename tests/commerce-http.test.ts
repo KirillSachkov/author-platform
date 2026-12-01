@@ -325,3 +325,50 @@ await test("Home reminds only about a recent purchase without a result", async (
   assert.equal(paymentStrip([paid, order], now), "");
   assert.equal(paymentStrip(null, now), "");
 });
+
+await test("a buyer with only the course can open it and ask about the group from either link", async (t) => {
+  const id = randomUUID();
+  const course = randomUUID();
+  const item = {
+    id,
+    title: "Курс с группой",
+    amount: 100,
+    currency: "RUB",
+    methods: ["test"],
+    parts: [
+      { kind: "course", id: course, title: "Свет", days: null },
+      { kind: "community", id: randomUUID(), title: "Группа", days: 30 },
+    ],
+    openCourse: course,
+    groupSupport: true,
+  };
+  const web = await startWebFixture(
+    (req, res) =>
+      json(
+        res,
+        200,
+        req.url?.endsWith("/orders")
+          ? [
+              {
+                ...item,
+                issued: false,
+                paid: false,
+                payments: 0,
+                state: "awaiting",
+              },
+            ]
+          : { offers: [item], methods: ["test"] },
+      ),
+    { BUYER_SUPPORT_URL: "https://support.example.test/personal" },
+  );
+  t.after(web.close);
+  for (const prefix of ["/offers/", "/orders/"]) {
+    const response = await fetch(web.url + prefix + id, { redirect: "manual" });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Курс уже твой/);
+    assert.ok(html.includes('href="/courses/' + course + '?published=1"'));
+    assert.match(html, /href="https:\/\/support.example.test\/personal"/);
+    assert.doesNotMatch(html, /data-(order|offer)=/);
+  }
+});

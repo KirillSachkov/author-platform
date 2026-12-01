@@ -51,8 +51,8 @@ const membership = `WITH membership AS (
 ), quote AS (
   SELECT *,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar
 )`;
-export async function clubRights(account: string) {
-  const { rows } = await db.query<{
+export async function clubRights(account: string, client: Transaction = db) {
+  const { rows } = await client.query<{
     expires: Date | null;
     previous: Date | null;
     month: Date;

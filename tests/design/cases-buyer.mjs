@@ -556,6 +556,7 @@ export function cases(f) {
         });
       },
     }),
+    pay("pay-duplicate", "bought", "first", "dup", `/orders/${orders.owned}`, back),
     order("pay-fail", "failed", "fail"),
     pay("pay-ok", "bought", "first", "ok", `/orders/${orders.issued}`, back, {
       run: okTiles([

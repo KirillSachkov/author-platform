@@ -50,6 +50,7 @@ def verify():
     refund(first, code=404)
 
     # Two actual charges on the same order provide one set of rights.
+    sql("UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=:'id'",id=first["attempt"])
     duplicate = attempt(buyer, first["order"], first["amount"], "test")
     assert notify(first) == (200, "OK")
     assert notify(duplicate) == (200, "OK")
@@ -113,7 +114,8 @@ def verify():
     assert notify(duplicate,state="receipt",receipt=dict(kind="payment",status="issued",id=None,url=shared_url))==(200,"OK")
     rows=[r for r in detail(first["order"])["receipts"] if r["url"]==shared_url]
     assert {r["documentId"]:r["status"] for r in rows}=={None:"issued","shared-a":"unavailable","shared-b":"unavailable"}
-    independent = purchase(author, buyer, course_id, 37002)
+    extra = course("create", title="Отдельный курс")["id"]
+    independent = purchase(author, buyer, course_id, 37002, additional_course=extra)
     assert refund(first)["status"] == "confirmed"
     assert refund(first)["status"] == "confirmed"
     refunded_orders = expect(200, "support", dict(action="list", status="refunded", query=first["order"]), author)[1]["orders"]

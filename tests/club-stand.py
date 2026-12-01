@@ -181,6 +181,9 @@ try:
     bundle_order=str(uuid4())
     call("commerce/orders",early,dict(id=bundle_order,offer=bundle))
     assert call("commerce/attempts",early,dict(order=bundle_order,connection="test"))["url"]
+    grouped_bundle=publish("Два курса и группа",[dict(kind="course",id=c,title="Курс",days=None) for c in (resource_course,cid)]+[dict(kind="community",id=group_id,title="Группа",days=None)])
+    assert page("/offers/"+grouped_bundle,early)[0].endswith("/courses/"+cid+"?published=1")
+    expect(409,"commerce/orders",dict(id=str(uuid4()),offer=grouped_bundle),early)
     pending_page=page("/orders/"+pending_course,early)[1]
     assert f'href="/courses/{cid}?published=1"' in pending_page
     assert "Перейти к оплате" not in pending_page and "/communities/"+group_id not in pending_page

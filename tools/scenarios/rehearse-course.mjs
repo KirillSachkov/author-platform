@@ -178,6 +178,8 @@ export async function rehearse({
   assert.equal(delta.removed, 2);
   await checkDenied(cookie, 403);
   assert.deepEqual(await groups(), []);
+  // The independent purchase predates restoration of the imported basis.
+  await preparePurchase(cookie, offer.id);
   source.grants[0].revokedAt = null;
   source.grants[0].revision++;
   source.revision++;
@@ -190,7 +192,6 @@ export async function rehearse({
     [[group, "unavailable"]],
   );
   assert.equal(await read(), true);
-  await preparePurchase(cookie, offer.id);
   await operation(lesson + "/progress", { completed: false }, cookie);
   const undo = await rollback();
   assert.equal(undo.removed, 2);

@@ -204,17 +204,6 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     aside: saleCard(o, cabinet),
   });
 }
-function ownedPage(o: Offer, cabinet: Cabinet | null) {
-  return checkoutPage({
-    title: "Уже доступно",
-    cabinet,
-    back: { label: "Предложения", route: "/offers" },
-    grid: "one",
-    steps: ["good", "good", "good"],
-    step: "Шаг 3 из 3: доступ",
-    main: `<div class="pstat" role="status"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Курсы уже твои</h1></div>${contents(o.parts)}`,
-  });
-}
 // Everything an order opens, each with its own place.
 function contents(parts: Part[]) {
   return `<div class="rows" style="margin-top: 16px">${parts
@@ -460,12 +449,15 @@ async function issuedOrder(
     main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}${next.length ? `<div class="navc"><div class="pnh">${club ? "Первые шаги" : "Дальше"}</div>${tiles(next)}</div>` : ""}${club ? `<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a>` : ""}<a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}`,
   });
 }
-function openedOrder(o: OrderView, cabinet: Cabinet | null) {
-  const course = o.parts.find((p) => p.id === o.openCourse);
+function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
+  const course = coursesIn(o).find((p) => p.id.toLowerCase() === o.openCourse);
+  const multiple = !o.singleCourse && coursesIn(o).length > 1;
   return checkoutPage({
     title: "Уже доступно",
     cabinet,
-    back: { label: "Мои покупки", route: "/orders" },
+    back: order
+      ? { label: "Мои покупки", route: "/orders" }
+      : { label: "Предложения", route: "/offers" },
     grid: "one",
     steps: ["good", "good", "good"],
     step: "Шаг 3 из 3: доступ",
@@ -473,12 +465,15 @@ function openedOrder(o: OrderView, cabinet: Cabinet | null) {
       statusView({
         ring: "okr",
         mark: icon("okay", 40, { style: "stroke-width: 2.6" }),
-        title: coursesIn(o).length > 1 ? "Курсы уже твои" : "Курс уже твой",
+        title: multiple ? "Курсы уже твои" : "Курс уже твой",
+        text: o.groupSupport
+          ? "По поводу доступа к группе обратись в личную поддержку."
+          : "",
         actions:
-          course && coursesIn(o).length === 1
+          (course && !multiple
             ? `<a class="btn btn-pri" href="${partRoute(course)}">Открыть курс</a>`
-            : "",
-      }) + (coursesIn(o).length > 1 ? contents(o.parts) : ""),
+            : "") + (o.groupSupport ? buyerSupportLink() : ""),
+      }) + (multiple ? contents(coursesIn(o)) : ""),
   });
 }
 function ordersPage(orders: OrderView[], cabinet: Cabinet | null) {
@@ -495,7 +490,7 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
   const cards = offers
     .map((o) => {
       const opened = o.openCourse
-        ? coursesIn(o).length > 1
+        ? o.groupSupport || (!o.singleCourse && coursesIn(o).length > 1)
           ? `/offers/${o.id}`
           : `/courses/${o.openCourse}?published=1`
         : "";
@@ -623,7 +618,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (item.openCourse) {
-    if (coursesIn(item).length === 1)
+    if (
+      !item.groupSupport &&
+      (item.singleCourse || coursesIn(item).length === 1)
+    )
       res
         .writeHead(303, {
           location: "/courses/" + item.openCourse + "?published=1",
@@ -693,6 +691,6 @@ async function serveOrders(
     if (returning && order.paid && courses.length === 1 && courses[0])
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
     else res.end(await issuedOrder(order, cabinet, cookie, returning));
-  } else if (order.openCourse) res.end(openedOrder(order, cabinet));
+  } else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
   else res.end(unfinishedOrder(order, cabinet, returning));
 }
