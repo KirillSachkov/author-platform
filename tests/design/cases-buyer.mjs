@@ -142,6 +142,8 @@ function clubScreen({ width, theme, data }) {
   if (theme === "dark") document.body.style.filter = "none";
   return { height: pg.getBoundingClientRect().height };
 }
+// The owner accepted the sign-in page without the v61 monogram in #80.
+const signInText = [['<span class="authmark" aria-hidden="true">s.</span>', ""]];
 const unlinked = { tg: "none" };
 export function cases(f) {
   const screen = (name, role, viewer, route, design, more = {}) => ({
@@ -617,7 +619,7 @@ export function cases(f) {
       "guest",
       "/account",
       { tab: "courses", stack: [{ s: "signin" }] },
-      { widths: everywhere },
+      { widths: everywhere, text: signInText },
     ),
     screen(
       "signin-error",
@@ -633,6 +635,7 @@ export function cases(f) {
         },
       },
       {
+        text: signInText,
         act: async (page) => {
           await page.fill("#email", "student@");
           await page.click("#email-form .btn-acc");
