@@ -125,7 +125,7 @@ export function lessonContent(
         const leading = fact?.kind === "file" && single;
         if (leading)
           out.push(
-            `<div class="filecard"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span>${size ? `<span class="mono mutc">${size}</span>` : ""}</span></div><a class="btn btn-pri" download="${text}" href="${asset}">${icon("download", 18)}Скачать</a>`,
+            `<div class="filecard"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span>${size ? `<span class="mono mutc">${size}</span>` : ""}</span></div><a class="btn btn-pri" aria-label="Скачать «${text}»" download="${text}" href="${asset}">${icon("download", 18)}Скачать</a>`,
           );
         else
           files.push(
