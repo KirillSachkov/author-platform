@@ -19,10 +19,6 @@ import { readAuthor } from "./admin-page.js";
 import { readOffers } from "./admin-sales-page.js";
 import { newsRoute } from "./announcements-page.js";
 import { readAuthorAccess } from "./auth-proxy.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { escapeHtml as h } from "./html.js";
 import { noticeSettings } from "./student-panel.js";
 
@@ -155,17 +151,6 @@ ${group("Проверка", [
     route: profileMenu,
     aside: open,
   },
-  ...(verificationEnabled
-    ? [
-        {
-          icon: "shield",
-          title: "Проверка платформы",
-          sub: "Реестр функций и готовые ситуации",
-          route: verificationRoute,
-          aside: open,
-        },
-      ]
-    : []),
 ])}`,
     }),
   );

@@ -63,8 +63,9 @@ body {
   outline-offset: 2px;
 }
 .work {
+  cursor: default;
   display: flex;
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--scale));
   overflow-x: clip;
 }
 .work :is(button, summary) {
@@ -94,6 +95,17 @@ body {
 @media (min-width: 1200px) {
   .work :is(.rail, .vp > .nav) {
     display: none;
+  }
+  /* The menu keeps its place while the page scrolls, as in the reader's cabinet. */
+  .work .sideb {
+    position: sticky;
+    top: 24px;
+    align-self: flex-start;
+    box-sizing: border-box;
+    height: calc(100dvh / var(--scale) - 48px);
+  }
+  .work .sideb :is(.si:not(.on), .sprof, .sthm):hover {
+    background: var(--sec);
   }
 }
 .toast {
@@ -144,5 +156,15 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+@media (min-width: 1800px) {
+  .work.work .pg:not(.narrow) {
+    max-width: 1480px;
+  }
+}
+@media (min-width: 2200px) {
+  .work.work .pg:not(.narrow) {
+    max-width: 1640px;
   }
 }

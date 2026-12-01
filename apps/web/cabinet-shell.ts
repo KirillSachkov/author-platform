@@ -5,6 +5,7 @@ import {
 } from "../../packages/contracts/cabinet.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { skeletons } from "./skeleton.js";
 
 export const cabinetHead =
   '<link rel="stylesheet" href="/cabinet.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
@@ -159,7 +160,7 @@ export function cabinetPage(page: CabinetPage) {
   const publicPage = isPublic(cabinet);
   const cls = [
     "app",
-    publicPage ? "nv-head nvh nvl pub" : "nv-mix",
+    "nv-mix",
     menu.length && !publicPage ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
@@ -203,7 +204,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

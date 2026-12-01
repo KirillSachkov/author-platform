@@ -17,7 +17,7 @@
   z-index: 2;
 }
 .apad {
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--scale));
   padding: 64px 20px 24px;
   display: flex;
   flex-direction: column;
@@ -67,7 +67,7 @@
     display: block;
   }
   .statw {
-    min-height: 100dvh;
+    min-height: calc(100dvh / var(--scale));
     display: grid;
     place-items: center;
   }

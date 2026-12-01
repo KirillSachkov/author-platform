@@ -4,6 +4,8 @@
 .prose p a {color:oklch(0.53 0.17 39)}
 .prose p a:hover {color:oklch(0.45 0.15 39)}
 :is(button,a) {font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+.app {position:relative;min-height:100dvh}
+.prose {cursor:auto}
 :is(button,a):disabled {cursor:default;opacity:.45}
 :is(button,a):focus-visible,
 input:focus-visible {outline:2px solid var(--acc);outline-offset:2px}
@@ -14,6 +16,9 @@ h2 {margin:0}
 .if {fill:currentColor;stroke:none;flex:none}
 .mutc {color:var(--mfg)}
 .mono {font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:0}
+@media (min-width: 1200px) {
+.app.app .mono {font-size:12.5px}
+}
 .seg {display:flex;background:var(--mut);border-radius:14px;padding:4px;gap:4px}
 .segb {flex:1;min-height:40px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--mfg);text-align:center;padding:4px 6px;line-height:1.2}
 .segb.on {background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(20,20,10,.1)}
@@ -1083,6 +1088,15 @@ h2 {margin:0}
 @media (min-width: 1800px) {
 .app.app.app .hm .cshelf {grid-template-columns:repeat(2, minmax(0, 1fr))}
 }
+@media (min-width: 1800px) {
+.app.app.app.nv-mix .hgrid.two {grid-template-columns:minmax(0, 1fr) 360px}
+}
+@media (min-width: 1800px) {
+.app.app.app.nv-mix .hgrid.two .feed {grid-template-columns:repeat(3, minmax(0, 1fr))}
+}
+@media (min-width: 1800px) {
+.app.app.app.nv-mix .kgrid.two {grid-template-columns:minmax(0, 1fr) 340px}
+}
 @media (min-width: 700px) and (max-width: 1199.98px) {
 .app.app .feed {align-items:stretch;gap:18px}
 }
@@ -1276,13 +1290,13 @@ h2 {margin:0}
 .app.app.app .kgrid.two .k-pin .rsub {display:none}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix {--hw:620px}
+.app.app.nv-mix {--cw:1200px}
 }
 @media (min-width: 1800px) {
-.app.app.app.nv-mix {--hw:700px}
+.app.app.app.nv-mix {--cw:1480px}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix .side {left:max(24px, calc(50% - var(--hw)));top:24px;bottom:24px;width:264px;background:var(--card);border:1px solid var(--bd);border-radius:26px;padding:14px 12px 10px;gap:2px;box-shadow:0 20px 44px -34px rgba(20,20,10,.5);color:var(--fg)}
+.app.app.nv-mix .side {left:24px;top:24px;bottom:24px;width:264px;background:transparent;padding:14px 12px 10px;gap:2px;color:var(--fg)}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix .logo {padding:8px 12px 16px;color:var(--fg)}
@@ -1351,11 +1365,11 @@ h2 {margin:0}
 .app.app.nv-mix .pgm .mod:first-child {border-top:0}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix .main {margin-left:max(288px, calc(50% - var(--hw) + 264px))}
+.app.app.nv-mix .main {margin-left:288px}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix .page,
-.app.app.nv-mix .page.narrow {max-width:calc(var(--hw) * 2 - 264px);margin:0;padding:30px 24px 64px 34px}
+.app.app.nv-mix .page.narrow {max-width:var(--cw);margin:0;padding:30px 24px 64px 34px}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix .page.narrow {max-width:820px}
@@ -1364,7 +1378,7 @@ h2 {margin:0}
 .app.app.nv-mix .page.cpage {padding-top:78px}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix .cbar {padding-left:22px;border:0;max-width:calc(var(--hw) * 2 - 264px)}
+.app.app.nv-mix .cbar {padding-left:22px;border:0;max-width:var(--cw)}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix .cbnav,
@@ -1377,13 +1391,13 @@ h2 {margin:0}
 .app.app.nv-mix.im .lside {display:none}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix.im .lwrap {max-width:calc(var(--hw) * 2 - 264px);margin:0}
+.app.app.nv-mix.im .lwrap {max-width:min(var(--cw), 1136px);margin:0}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix.im .lpad {padding:84px 24px 80px 34px}
 }
 @media (min-width: 1200px) {
-.app.app.nv-mix.im:not(.nv-side) .lbar {padding:6px 24px 6px 22px;max-width:calc(var(--hw) * 2 - 264px)}
+.app.app.nv-mix.im:not(.nv-side) .lbar {padding:6px 24px 6px 22px;max-width:min(var(--cw), 1136px)}
 }
 @media (min-width: 1200px) {
 .app.app.nv-mix.dark .sitem.on {background:oklch(0.15 0.008 128)}
@@ -1545,7 +1559,7 @@ h2 {margin:0}
 .app .bellb:not(.on):hover,
 .app .iconbtn:hover,
 .app .anb:not(.on):hover {background:var(--mut)}
-.app .rows > .row:hover .rtitle,
+.app .rows > :is(button,a).row:hover .rtitle,
 .app .les:hover .lt,
 .app .link:hover {color:var(--acct)}
 .app .anDc:hover .anDart svg {scale:1.06}

@@ -1,4 +1,4 @@
-import { workIcon } from "./graphics.js";
+import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 // The author edits in the reader's context; the owner's cabinet has its own menu.
@@ -91,7 +91,7 @@ export function workPage(page: WorkPage) {
   const on = (active: boolean) => (active ? " on" : "");
   const current = (active: boolean) => (active ? ' aria-current="page"' : "");
   const rail = `<nav class="rail" aria-label="Разделы">${tabs.map((t) => `<a class="ri${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}>${workIcon(t.icon, 22)}${t.label}</a>`).join("")}</nav>`;
-  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span>${page.kind === "admin" ? " · автор" : ""}</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon)}${s.label}</a>`).join("")}<div class="sgrow"></div><a class="sprof" href="/account"><span class="sava">А</span><span><span>Автор</span><span class="ssub">${page.kind === "edit" ? "автор · режим правки" : "кабинет автора"}</span></span></a></nav>`;
+  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span>${page.kind === "admin" ? " · автор" : ""}</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon, 22)}${s.label}</a>`).join("")}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button><a class="sprof" href="/account"><span class="sava">А</span><span><span>Автор</span><span class="ssub">${page.kind === "edit" ? "автор · режим правки" : "кабинет автора"}</span></span></a></nav>`;
   const bottom =
     page.bottom ??
     `<nav class="nav" aria-label="Разделы">${tabs.map((t) => `<a class="tab${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}><span class="tp">${workIcon(t.icon, 22)}</span>${t.label}</a>`).join("")}</nav>`;

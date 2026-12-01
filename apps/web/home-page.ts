@@ -328,12 +328,13 @@ export function homePage(data: HomeData) {
   const column = (side: boolean) =>
     all
       .map((p, i) =>
-        Boolean(p.side) === side
+        (two && Boolean(p.side)) === side
           ? `<div class="sec" style="order: ${i}">${p.body}</div>`
           : "",
       )
       .join("");
-  const two = all.some((p) => p.side);
+  // A side column alone would leave the main one empty.
+  const two = all.some((p) => p.side) && all.some((p) => !p.side);
   const quiet = cabinet.club.expires
     ? `<a class="quiet" href="/club">${icon("crown", 14)}Участник клуба · до ${longDate(cabinet.club.expires)}</a>`
     : "";

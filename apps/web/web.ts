@@ -109,6 +109,7 @@ const assets = new Map([
     "/cabinet.css",
     style(
       "fonts.css",
+      "scale.css",
       "design/learner.css",
       "cabinet.css",
       "buyer.css",
@@ -119,6 +120,7 @@ const assets = new Map([
     "/author.css",
     style(
       "fonts.css",
+      "scale.css",
       "design/author.css",
       "author.css",
       "edit.css",

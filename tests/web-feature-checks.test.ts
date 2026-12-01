@@ -33,7 +33,7 @@ await test("a planned scenario shows the future route and awaits owner acceptanc
   assert.match(article, /Личная приёмка ожидается/);
 });
 
-await test("only a local author can open platform verification from home or directly", async (t) => {
+await test("only a local author can open platform verification, and only directly", async (t) => {
   let authorRequests = 0;
   const api: Parameters<typeof startWebFixture>[0] = (req, res) => {
     if (req.url === "/api/v1/stand") {
@@ -95,10 +95,7 @@ await test("only a local author can open platform verification from home or dire
       role === "author",
     );
     const home = await request(local.url, "/", role);
-    assert.equal(
-      (await home.text()).includes('href="' + route + '"'),
-      role === "author",
-    );
+    assert.doesNotMatch(await home.text(), /Проверка платформы/);
   }
   const count = authorRequests;
   assert.equal((await request(publicWeb.url, route, "author")).status, 404);

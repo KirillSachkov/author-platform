@@ -100,13 +100,14 @@ input,textarea,select{font:inherit;color:inherit}
 .rail{width:88px;flex:none;margin:24px 0 12px 12px;border-radius:24px;background:var(--card);border:1px solid var(--bd);color:var(--mfg);display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px 8px}
 .ri{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;font-size:11.5px;font-weight:600;padding:8px 2px;border-radius:17px;text-align:center}
 .ri.on{background:var(--ink);color:#fff}.ri.on svg{color:var(--accd)}
-.sideb{width:248px;flex:none;margin:20px 0 20px 20px;border-radius:26px;background:var(--card);border:1px solid var(--bd);color:var(--mfg);display:flex;flex-direction:column;gap:2px;padding:16px 12px 10px}
-.sideb .logo{color:var(--fg);padding:6px 12px 16px}.sideb .logo span{color:var(--acct)}
+.sideb{width:264px;flex:none;margin:24px 0 24px 24px;color:var(--mfg);display:flex;flex-direction:column;gap:2px;padding:14px 12px 10px;position:relative}
+.sideb .sthm{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--mfg)}
+.sideb .logo{color:var(--fg);padding:8px 12px 16px;font-size:21px;letter-spacing:-0.04em}.sideb .logo span{color:var(--acct)}
 .sideb .si{border-radius:14px;padding:0 14px;min-height:46px}
 .sideb .si.on{background:var(--ink);color:#fff}.sideb .si.on svg{color:var(--accd)}
 .sideb .sprof{color:var(--fg);position:sticky;bottom:10px}.sideb .ssub{color:var(--mfg)}
-.dev.d .cbar{border-bottom:0;padding:14px 24px 0 36px}
-.dev.d .abar{margin:20px 20px 0 36px;border-radius:16px !important}
+.dev.d .cbar{border-bottom:0;padding:14px 24px 0 22px}
+.dev.d .abar{margin:20px 20px 0 34px;border-radius:16px !important}
 .logo{font-weight:800;font-size:19px;color:#fff;padding:0 10px 18px;letter-spacing:-0.02em}
 .logo span{color:var(--accd)}
 .si{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:600}
@@ -121,8 +122,9 @@ input,textarea,select{font:inherit;color:inherit}
 /* page primitives */
 .pg{padding:14px 16px 32px}
 @container pg (min-width: 600px){.pg{padding:24px 32px 48px}}
-@container pg (min-width: 1000px){.pg{padding:32px 48px 64px;max-width:1180px;margin:0 auto}}
+@container pg (min-width: 1000px){.pg{padding:30px 24px 64px 34px;max-width:1200px}}
 .pg.narrow{max-width:760px;margin:0 auto}
+@container pg (min-width: 1000px){.pg.narrow{margin:0}}
 .h1{font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.03em}
 @container pg (min-width: 1000px){.h1{font-size:36px}}
 .h2{font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.02em}
@@ -310,10 +312,10 @@ def chrome(device, content, kind='student', active=0, bottom=None, nav=True, pro
     act = active
     if kind == 'admin':
         act = {0: 0, 1: 1, 2: 5, 3: 6, 4: 7}.get(active, active) if isinstance(active, int) else active
-    items = ''.join(f'<span class="si{" on" if i == act else ""}">{ic(n, 20)}{l}</span>' for i, (n, l) in enumerate(side))
+    items = ''.join(f'<span class="si{" on" if i == act else ""}">{ic(n, 22)}{l}</span>' for i, (n, l) in enumerate(side))
     logo = '<div class="logo">sachkov<span>.dev</span></div>' if kind == 'student' else '<div class="logo">sachkov<span>.dev</span> · автор</div>'
     p = f'<div class="sprof"><span class="sava">{prof[0][0]}</span><span><span>{prof[0]}</span><span class="ssub">{prof[1]}</span></span></div>'
-    sideb = f'<div class="sideb">{logo}{items}<div class="sgrow"></div>{p}</div>'
+    sideb = f'<div class="sideb">{logo}{items}<div class="sgrow"></div><span class="sthm"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path></svg></span>{p}</div>'
     return f'<div class="dev d"><div class="scr">{sideb}<div class="vp">{content}</div></div></div>'
 
 def board(title, kicker, desc, notes, render, kind='student', active=0, phone_bottom=None, nav=True, prof=('Войти', 'почта или Telegram'), tablet_bottom=None):

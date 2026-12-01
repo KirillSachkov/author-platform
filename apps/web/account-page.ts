@@ -20,10 +20,6 @@ import {
 } from "./cabinet-shell.js";
 import { row } from "./course-cards.js";
 import { commerceDestination, learningDestination } from "./entry-route.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import {
@@ -218,19 +214,19 @@ const preferences = [
     key: "news",
     route: "news-preference",
     title: "Новости и новые материалы",
-    help: "Бот присылает объявления автора и обновления содержания твоих курсов и клуба. Объявления на главной, коды входа и сообщения о покупках доступны при любом выборе.",
+    help: "Объявления и обновления курсов",
   },
   {
     key: "announcements",
     route: "live/preferences/announcements",
     title: "Анонсы и начало эфиров",
-    help: "Бот пришлёт анонс или сообщение о фактическом начале, когда автор выберет отправку для доступного тебе эфира.",
+    help: "Расписание и старт доступных эфиров",
   },
   {
     key: "reminders",
     route: "live/preferences/reminders",
-    title: "Напоминания о выбранных эфирах",
-    help: "За час до эфира бот напомнит только о встречах, где ты нажал «Напомнить». Общие анонсы можно выключить отдельно.",
+    title: "Напоминания об эфирах",
+    help: "За час, если нажать «Напомнить»",
   },
 ];
 function clubCard(cabinet: Cabinet) {
@@ -245,7 +241,7 @@ function profilePage(profile: Profile) {
   const linked = typeof telegram === "string";
   const author =
     account.role === "author"
-      ? `${sectionHead("Автору")}<div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}${verificationEnabled ? row({ title: "Проверка платформы", route: verificationRoute }) : ""}</div>`
+      ? `${sectionHead("Автору")}<div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}</div>`
       : "";
   const support = buyerSupportRow();
   const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
@@ -272,7 +268,7 @@ function profilePage(profile: Profile) {
         `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`,
     )
     .join("");
-  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows">${switches}</div><div class="rows" style="margin-top: 10px">${row({ title: "Все объявления", route: "/courses/announcements" })}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
+  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
   const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
   const waiting = statusScreen({
     id: "contact-wait",
@@ -311,6 +307,7 @@ function profilePage(profile: Profile) {
     profile: true,
     bars: `<div data-bar="profile">${backBar("Главная", "/")}</div>${sideBar("contact", "Кабинет")}`,
     body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens(false)}`,
+    sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
   });
 }

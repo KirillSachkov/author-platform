@@ -50,6 +50,25 @@ function enter(direction: string) {
 enter(document.documentElement.dataset.enter ?? "");
 let skeleton = 0;
 const slow = document.querySelector<HTMLElement>("[data-skeleton]");
+const plainSkeleton = slow ? [...slow.childNodes] : [];
+// The placeholder takes the layout of the page being opened.
+function shape(path: string) {
+  if (path === "/") return "home";
+  if (path === "/courses") return "courses";
+  if (path === "/courses/library") return "knowledge";
+  return path === "/account" ? "account" : "";
+}
+function drawSkeleton(path: string) {
+  if (!slow) return;
+  const template = document.querySelector<HTMLTemplateElement>(
+    `[data-skeleton-shape="${shape(path)}"]`,
+  );
+  slow.classList.toggle("shaped", Boolean(template));
+  slow.replaceChildren(
+    ...(template ? [template.content.cloneNode(true)] : plainSkeleton),
+  );
+  slow.hidden = false;
+}
 window.addEventListener("pageshow", (event) => {
   window.clearTimeout(skeleton);
   if (slow) slow.hidden = true;
@@ -96,7 +115,7 @@ document.addEventListener("click", (event) => {
   );
   if (slow)
     skeleton = window.setTimeout(() => {
-      slow.hidden = false;
+      drawSkeleton(anchor.pathname);
     }, 250);
 });
 

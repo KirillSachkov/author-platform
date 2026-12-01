@@ -15,10 +15,6 @@ import {
 } from "./cabinet-shell.js";
 import { ownCourses, row } from "./course-cards.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { readGuides } from "./guides-page.js";
 import { homePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
@@ -105,7 +101,7 @@ export async function serveHome(
     ]);
   const hidden = hiddenNews(cookie);
   const ownerLinks = cabinet.author
-    ? `<div class="sechead"><h2 class="h2">Автору</h2></div><div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}${verificationEnabled ? row({ title: "Проверка платформы", route: verificationRoute }) : ""}</div>`
+    ? `<div class="sechead"><h2 class="h2">Автору</h2></div><div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}</div>`
     : "";
   res.end(
     homePage({

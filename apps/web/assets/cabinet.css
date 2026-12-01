@@ -47,6 +47,7 @@ a:is(.login, .segb, .fcb) {
 }
 .app {
   --left: 0px;
+  min-height: calc(100dvh / var(--scale));
   overflow-x: clip;
 }
 .bars {
@@ -56,7 +57,7 @@ a:is(.login, .segb, .fcb) {
   z-index: 7;
 }
 .main {
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--scale));
 }
 .bbar,
 .skel {
@@ -110,6 +111,49 @@ summary::-webkit-details-marker {
   .sthm {
     display: none;
   }
+}
+@media (min-width: 1200px) {
+  .app.nv-mix:not(.solo) {
+    --left: 288px;
+  }
+}
+.app.app .skel.shaped {
+  padding: 0;
+}
+.skel .page {
+  width: 100%;
+  box-sizing: border-box;
+}
+.skcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+/* A lone list does not stretch over a wide screen. */
+.hgrid.one > .hm > .sec > .rows {
+  max-width: 720px;
+}
+/* What only the author sees inside a reader's page. */
+.azone {
+  margin-top: 32px;
+  padding: 16px 20px 20px;
+  border: 1px dashed var(--acc);
+  border-radius: 22px;
+}
+.azh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  color: var(--mfg);
+}
+.azh :is(svg, b) {
+  color: var(--acct);
+}
+.azone .sechead {
+  margin-top: 16px;
 }
 @media (max-width: 1199.98px) {
   .lnav {
@@ -251,4 +295,25 @@ summary::-webkit-details-marker {
 }
 .expired > :is(.mcard, .fcard) {
   flex: 1;
+}
+@media (min-width: 2200px) {
+  .app.app.app.nv-mix {
+    --cw: 1640px;
+  }
+  .app.app.app .ccards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* A short sheet takes the height of its list. */
+.app.app #notifications {
+  top: auto;
+}
+.app.app #notifications .shbody {
+  padding-top: 14px;
+}
+@media (min-width: 700px) {
+  .app.app #notifications {
+    top: 120px;
+    bottom: auto;
+  }
 }

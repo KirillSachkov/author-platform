@@ -89,9 +89,9 @@ export function openProfileSpace(prepare = false) {
 }
 function toolbar(profile: Profile, publicLesson: string) {
   return (
-    '<aside aria-label="Проверочный профиль"><strong>Проверочный профиль · ' +
+    '<aside class="probar" aria-label="Проверочный профиль"><strong>Проверочный профиль · ' +
     profiles[profile] +
-    '</strong> · <a href="/lessons/' +
+    '</strong><a href="/lessons/' +
     publicLesson +
     '">Открытый урок</a><form method="post" action="' +
     profileMenu +
