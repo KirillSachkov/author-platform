@@ -761,10 +761,19 @@
 @media (max-width: 699.98px) {
   .work .ebar {
     flex-wrap: wrap;
-    padding: 6px 16px;
+    padding: 6px 16px 6px 4px;
   }
-  .work .ebar .seg {
-    flex: 1 !important;
+  .work .ebar > .btn {
+    order: 1;
+    margin-left: auto;
+  }
+  .work .ebar > .seg {
+    order: 2;
+    margin-left: 12px;
+  }
+  .work .ebar > .mono {
+    order: 3;
+    text-align: right;
   }
 }
 /* The descenders of a title stay inside its field. */
