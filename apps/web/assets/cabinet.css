@@ -131,7 +131,7 @@ summary::-webkit-details-marker {
   min-width: 0;
 }
 /* A lone list does not stretch over a wide screen. */
-.hgrid.one > .hm > .sec > .rows {
+.hgrid.one > .hm > .sec:only-child > .rows {
   max-width: 720px;
 }
 /* What only the author sees inside a reader's page. */
@@ -256,6 +256,9 @@ summary::-webkit-details-marker {
   }
 }
 @media (min-width: 1000px) {
+  .app.app.app .hgrid.two .hs > .sec:first-child > .rowsgrid > div:first-child > .sechead {
+    margin-top: 0;
+  }
   .hgrid.two .hm > .sec:first-child > :first-child {
     margin-top: 0;
   }
