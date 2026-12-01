@@ -18,15 +18,20 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
         },
       );
       if (!response.ok) throw new Error();
-      button.setAttribute("aria-pressed", String(saved));
-      button.classList.toggle("on", saved);
-      const label = button.querySelector("[data-label]");
-      if (label) label.textContent = saved ? "Сохранено" : "Сохранить";
-      else
-        button.setAttribute(
-          "aria-label",
-          saved ? "Убрать из сохранённого" : "Сохранить",
-        );
+      // A lesson has the same action above and below the text.
+      for (const same of document.querySelectorAll<HTMLElement>(
+        `button[data-bookmark="${CSS.escape(button.dataset.bookmark ?? "")}"]`,
+      )) {
+        same.setAttribute("aria-pressed", String(saved));
+        same.classList.toggle("on", saved);
+        const label = same.querySelector("[data-label]");
+        if (label) label.textContent = saved ? "Сохранено" : "Сохранить";
+        else
+          same.setAttribute(
+            "aria-label",
+            saved ? "Убрать из сохранённого" : "Сохранить",
+          );
+      }
       notify(
         saved
           ? "Сохранено · на Главной в «Мои материалы»"

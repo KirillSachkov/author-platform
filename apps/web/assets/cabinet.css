@@ -125,7 +125,7 @@ summary::-webkit-details-marker {
 }
 @media (min-width: 1200px) {
   .app.nv-mix:not(.solo) {
-    --left: 288px;
+    --left: 328px;
   }
 }
 .app.app .skel.shaped {
@@ -144,11 +144,6 @@ summary::-webkit-details-marker {
 /* A lone list does not stretch over a wide screen. */
 .hgrid.one > .hm > .sec:only-child > .rows {
   max-width: 720px;
-}
-@media (max-width: 1199.98px) {
-  .lnav {
-    display: none;
-  }
 }
 .sr {
   position: absolute;
@@ -320,3 +315,25 @@ summary::-webkit-details-marker {
 .lesson-step > summary { cursor: pointer; font-weight: 650; padding-block: .8em; }
 .lesson-step { min-width: 0; }
 .lesson-exercise label { display: block; padding-block: .35em; }
+/* The link that could not be copied. */
+.sharelink {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--mfg);
+}
+.sharelink input {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+}
+.pbk svg {
+  flex: none;
+}

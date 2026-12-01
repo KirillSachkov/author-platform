@@ -138,6 +138,8 @@ function openSheet(id: string, opener: HTMLElement) {
   document.documentElement.style.overflow = "hidden";
   for (const part of document.querySelectorAll<HTMLElement>(".main,.side,.nav"))
     part.inert = true;
+  const block = sheet.querySelector<HTMLElement>("[data-chapters]");
+  if (block) showChapter(block, block.dataset.current ?? "");
   sheet
     .querySelector<HTMLElement>("button,a,input")
     ?.focus({ preventScroll: true });
@@ -162,8 +164,159 @@ function closeSheet() {
   }, sheetTime);
 }
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeSheet();
+  if (event.key !== "Escape") return;
+  // The list of modules closes before the sheet around it.
+  const block = (opened?.sheet ?? document).querySelector<HTMLElement>(
+    "[data-chapters]:has([data-chapter-toggle][aria-expanded=true])",
+  );
+  if (block) pickChapter(block, false);
+  else closeSheet();
 });
+
+// The modules of a lesson's programme. The choice of a module takes the place of its lessons.
+function seat(list: HTMLElement | null, row: HTMLElement | null | undefined) {
+  if (!list || !row) return;
+  const box = list.getBoundingClientRect();
+  const at = row.getBoundingClientRect();
+  if (at.top < box.top || at.bottom > box.bottom)
+    list.scrollTop += (at.top + at.bottom - box.top - box.bottom) / 2;
+}
+function name(block: HTMLElement, place = "", title = "") {
+  const at = block.querySelector("[data-chapter-place]");
+  const head = block.querySelector("[data-chapter-title]");
+  if (at) at.textContent = place;
+  if (head) head.textContent = title;
+}
+function pickChapter(block: HTMLElement, choosing: boolean) {
+  const toggle = block.querySelector<HTMLElement>("[data-chapter-toggle]");
+  const pick = block.querySelector<HTMLElement>(".cppick");
+  if (!toggle || !pick) return;
+  if (choosing) {
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.querySelector(".chev")?.classList.add("open");
+    for (const part of block.querySelectorAll<HTMLElement>("[data-chapter]"))
+      part.hidden = true;
+    pick.hidden = false;
+    name(block, pick.dataset.place, pick.dataset.title);
+    seat(pick, pick.querySelector<HTMLElement>(".here"));
+  } else showChapter(block, block.dataset.shown ?? "");
+  toggle.focus({ preventScroll: true });
+}
+function showChapter(block: HTMLElement, chapter: string) {
+  const parts = [...block.querySelectorAll<HTMLElement>("[data-chapter]")];
+  const shown =
+    parts.find((part) => part.dataset.chapter === chapter) ?? parts[0];
+  if (!shown) return;
+  const before = parts.findIndex((part) => !part.hidden);
+  block.dataset.shown = shown.dataset.chapter;
+  const pick = block.querySelector<HTMLElement>(".cppick");
+  if (pick) pick.hidden = true;
+  const toggle = block.querySelector("[data-chapter-toggle]");
+  toggle?.setAttribute("aria-expanded", "false");
+  toggle?.querySelector(".chev")?.classList.remove("open");
+  name(block, shown.dataset.place, shown.dataset.title);
+  for (const part of parts) part.hidden = part !== shown;
+  shown.classList.remove("fwd", "bwd");
+  if (before >= 0 && parts[before] !== shown)
+    shown.classList.add(parts.indexOf(shown) > before ? "fwd" : "bwd");
+  const list = shown.querySelector<HTMLElement>(".cpl");
+  if (list) list.scrollTop = 0;
+  seat(list, shown.querySelector<HTMLElement>(".here"));
+}
+for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]")) {
+  showChapter(block, block.dataset.current ?? "");
+  block.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const toggle = target?.closest("[data-chapter-toggle]");
+    const choice = target?.closest<HTMLElement>("[data-choose-chapter]");
+    if (toggle)
+      pickChapter(block, toggle.getAttribute("aria-expanded") !== "true");
+    if (choice) {
+      showChapter(block, choice.dataset.chooseChapter ?? "");
+      block
+        .querySelector<HTMLElement>("[data-chapter-toggle]")
+        ?.focus({ preventScroll: true });
+    }
+  });
+}
+// A lesson opened from the programme of another one keeps the way back to it.
+const returnKey = "cabinet-lesson-return";
+const lessonTitle = document.querySelector<HTMLElement>(".lpad > .h1");
+if (lessonTitle) {
+  try {
+    const kept: unknown = JSON.parse(
+      sessionStorage.getItem(returnKey) ?? "null",
+    );
+    if (
+      kept &&
+      typeof kept === "object" &&
+      "to" in kept &&
+      "from" in kept &&
+      "title" in kept &&
+      kept.to === location.pathname &&
+      typeof kept.from === "string" &&
+      kept.from.startsWith("/") &&
+      typeof kept.title === "string"
+    ) {
+      const link = document.createElement("a");
+      link.className = "ret";
+      link.href = kept.from;
+      const text = document.createElement("span");
+      text.className = "rett";
+      text.textContent = "Вернуться: " + kept.title;
+      link.append(text);
+      link.dataset.back = "";
+      document.querySelector(".lplace")?.before(link);
+    } else sessionStorage.removeItem(returnKey);
+  } catch {
+    // Browser storage may be disabled.
+  }
+  for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]"))
+    block.addEventListener("click", (event) => {
+      const row =
+        event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>("a.les")
+          : null;
+      if (!row || row.pathname === location.pathname) return;
+      const rows = [...block.querySelectorAll("a.les")];
+      const here = rows.findIndex((r) => r.hasAttribute("aria-current"));
+      try {
+        // Neighbours are one step away in any case.
+        if (Math.abs(rows.indexOf(row) - here) > 1)
+          sessionStorage.setItem(
+            returnKey,
+            JSON.stringify({
+              from: location.pathname + location.search,
+              title: lessonTitle.textContent,
+              to: row.pathname,
+            }),
+          );
+        else sessionStorage.removeItem(returnKey);
+      } catch {
+        // Browser storage may be disabled.
+      }
+    });
+}
+
+// The chosen tab of a course and the one in focus stay in sight; the page keeps its place.
+const courseTabs = document.querySelector<HTMLElement>(".ctabs");
+if (courseTabs) {
+  const reveal = (tab: HTMLElement | null) => {
+    if (!tab) return;
+    const row = courseTabs.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    const edge = 16;
+    if (at.left < row.left + edge)
+      courseTabs.scrollLeft -= row.left + edge - at.left;
+    else if (at.right > row.right - edge)
+      courseTabs.scrollLeft += at.right - row.right + edge;
+  };
+  reveal(courseTabs.querySelector<HTMLElement>(".on"));
+  courseTabs.addEventListener("focusin", (event) => {
+    if (event.target instanceof HTMLElement)
+      reveal(event.target.closest<HTMLElement>(".ctab"));
+  });
+}
 
 // Finds a control of the filters again after it is drawn anew: a choice has its
 // own name, the opener has its sheet.

@@ -117,7 +117,7 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
         click_visible(f'.nsec a[href*="{shared}"]')
         browser("wait", ".lpad h1")
         assert browser("get", "url").startswith(web + root + "/lessons/" + shared + "?")
-        assert browser("get", "attr", ".nextb", "href") == root + "/lessons/" + next_lesson
+        assert browser("get", "attr", ".acts.end .go", "href") == root + "/lessons/" + next_lesson
         capture(browser, "ScopedLesson")
         click_visible(f'a.ret[href="{navigator}"]')
         browser("wait", ".nsec")

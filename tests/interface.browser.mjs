@@ -677,3 +677,577 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
   await page.keyboard.type("!");
   assert.equal(await page.locator(".search").inputValue(), "звук!");
 });
+
+// A learner's course: a lesson outside modules, two modules and long titles.
+const learner = id(30);
+const lessonTitles = [
+  "Как проходить курс и что приготовить до первого урока",
+  "Портрет слушателя по трём настоящим разговорам",
+  "Первый дубль: записать себя и спокойно это послушать",
+  "Как выбрать комнату и убрать эхо без поролона на стенах",
+  "Что делать, если запись оборвалась на середине разговора",
+  "Итог курса: твой план на следующий сезон",
+];
+async function openCourse(t, { flat = false, ...options } = {}) {
+  const state = {
+    done: new Set([1]),
+    saved: new Set(),
+    failMark: false,
+  };
+  const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
+  const entries = flat
+    ? [1, 2, 3, 4, 5, 6].map(place)
+    : [
+        place(1),
+        {
+          id: id(31),
+          title: "Замысел: о чём говорить и для кого",
+          lessons: [2, 3].map(place),
+        },
+        {
+          id: id(32),
+          title: "Запись дома: чистый звук и ровный свет без студии",
+          lessons: [4, 5].map(place),
+        },
+        place(6),
+      ];
+  const path = (n) => `/courses/${learner}/lessons/${id(400 + n)}`;
+  const programme = () => ({
+    id: learner,
+    title: "Подкаст и видео с нуля: от идеи выпуска до постоянной аудитории",
+    entries,
+    materials: lessonTitles.map((title, i) => ({
+      id: id(401 + i),
+      title,
+      open: true,
+      completed: state.done.has(i + 1),
+    })),
+    full: true,
+    cover: "first",
+    progress: {
+      done: state.done.size,
+      total: 6,
+      completedAt: null,
+      visitedAt: "2026-12-01T10:00:00.000Z",
+      newLessons: [],
+      missing: null,
+      resume: {
+        id: id(403),
+        title: lessonTitles[2],
+        open: true,
+        route: path(3),
+      },
+    },
+  });
+  const web = await startWebFixture(async (req, res) => {
+    const url = new URL(req.url, "http://api").pathname;
+    const lesson = Number(
+      /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
+    );
+    if (url === "/api/v1/courses/cabinet")
+      return json(res, 200, {
+        email: "learner@example.test",
+        author: false,
+        club: { expires: null, previous: null },
+        mine: 0,
+        lives: true,
+        navigator: false,
+        courses: [
+          {
+            id: learner,
+            title: "Подкаст и видео с нуля",
+            cover: "first",
+            modules: 2,
+            lessons: 6,
+            club: false,
+            updated: false,
+            progress: programme().progress,
+            stopped: null,
+          },
+        ],
+      });
+    if (url.endsWith("/progress")) {
+      const body = await readJson(req);
+      if (!("completed" in body)) return json(res, 200, { visitId: id(1) });
+      if (state.failMark) return json(res, 500, { error: "unavailable" });
+      state.done[body.completed ? "add" : "delete"](lesson);
+      return json(res, 200, {});
+    }
+    if (url.endsWith("/bookmark")) {
+      const { saved } = await readJson(req);
+      state.saved[saved ? "add" : "delete"](lesson);
+      return json(res, 200, { saved });
+    }
+    if (lesson)
+      return json(res, 200, {
+        programme: programme(),
+        material: {
+          id: id(400 + lesson),
+          title: lessonTitles[lesson - 1],
+          blocks: Array.from({ length: 12 }, (_, i) => ({
+            id: id(500 + i),
+            version: 1,
+            body: {
+              kind: "text",
+              style: "paragraph",
+              text: "Запиши короткую пробу и послушай её на другой день. ".repeat(
+                4,
+              ),
+            },
+            alternatives: [],
+          })),
+        },
+        author: false,
+        completed: state.done.has(lesson),
+        saved: state.saved.has(lesson),
+      });
+    if (url === "/api/v1/courses/" + learner)
+      return json(res, 200, { ...programme(), author: false });
+    return json(res, 404, { error: "not_found" });
+  });
+  const browser = await chromium.launch(
+    process.env.CHROME ? { executablePath: process.env.CHROME } : {},
+  );
+  t.after(async () => {
+    await browser.close();
+    await web.close();
+  });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    ...options,
+  });
+  await context.addCookies([{ name: "learner", value: "1", url: web.url }]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  return {
+    page,
+    context,
+    state,
+    path,
+    go: (to) => page.goto(web.url + to),
+    programme: `/courses/${learner}?published=1`,
+  };
+}
+const overflow = (page) =>
+  page.evaluate(() => {
+    const out = [];
+    if (document.documentElement.scrollWidth > innerWidth)
+      out.push("page " + document.documentElement.scrollWidth);
+    for (const e of document.querySelectorAll("body *")) {
+      const box = e.getBoundingClientRect();
+      if (!box.width || !box.height || e.closest(".ctabs,.sr,svg,.skel"))
+        continue;
+      const style = getComputedStyle(e);
+      if (style.position === "absolute" && box.width <= 1) continue;
+      if (box.right > innerWidth + 1 || box.left < -1) out.push(e.className);
+    }
+    return out.slice(0, 5);
+  });
+
+test("both action panels of a lesson follow one state", async (t) => {
+  const { page, state, path, go } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  await go(path(3));
+  const pair = (selector) =>
+    page
+      .locator(selector)
+      .evaluateAll((all) =>
+        all.map((e) => [
+          e.getAttribute("aria-pressed"),
+          e.querySelector(".abl").textContent,
+        ]),
+      );
+  const same = async (selector, expected) => {
+    await page.waitForFunction(
+      ([s, pressed]) =>
+        [...document.querySelectorAll(s)].every(
+          (e) => e.getAttribute("aria-pressed") === pressed && !e.disabled,
+        ),
+      [selector, expected[0]],
+    );
+    assert.deepEqual(await pair(selector), [expected, expected]);
+  };
+  await page.locator(".acts").first().locator("[data-completed]").click();
+  await same("[data-completed]", ["true", "Изучено"]);
+  assert.equal(
+    await page.evaluate(() =>
+      document.activeElement.matches(".acts:not(.end) [data-completed]"),
+    ),
+    true,
+  );
+  // The module beside the lesson counts the mark; the whole course is counted on its page.
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".pgm .cps:not([hidden]) > .chp")
+      ?.textContent.includes("1 из 2"),
+  );
+  assert.equal(await page.locator(".pch .bar").count(), 0);
+  assert.equal(
+    await page.locator('.pgm .les[aria-current="page"] .sti.done').count(),
+    1,
+  );
+  await page.locator(".acts.end [data-bookmark]").click();
+  await same("[data-bookmark]", ["true", "Сохранено"]);
+  assert.deepEqual([...state.saved], [3]);
+  state.failMark = true;
+  await page.locator(".acts.end [data-completed]").click();
+  await page.getByText("Не удалось сохранить отметку").waitFor();
+  await same("[data-completed]", ["true", "Изучено"]);
+  await page.screenshot({ path: join(args.out, "lesson-desktop.png") });
+});
+
+test("the first and the last lesson, the border of modules and the copied link", async (t) => {
+  const { page, context, path, go } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await go(path(1));
+  assert.equal(
+    await page.locator(".acts button:disabled", { hasText: "Назад" }).count(),
+    2,
+  );
+  await go(path(3));
+  assert.match(await page.locator(".ncap").innerText(), /модуль «Запись дома/);
+  await page.locator(".acts.end .go").click();
+  await page.waitForURL("**" + path(4));
+  await page.locator(".acts:not(.end) [data-back]").click();
+  await page.waitForURL("**" + path(3));
+  await page.locator(".acts.end [data-share]").click();
+  await page.getByText("Ссылка скопирована").waitFor();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /\/lessons\/[0-9a-f-]{36}$/,
+  );
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await page.locator(".acts:not(.end) [data-share]").click();
+  const field = page.locator(".sharelink input");
+  await field.waitFor();
+  assert.equal(
+    await field.evaluate(
+      (e) => document.activeElement === e && e.selectionEnd === e.value.length,
+    ),
+    true,
+  );
+  await go(path(6));
+  assert.equal(
+    await page.locator(".acts .go", { hasText: "К программе" }).count(),
+    2,
+  );
+  await page.locator(".acts.end .go").click();
+  await page.waitForURL("**/courses/" + learner + "?published=1");
+});
+
+test("the menu keeps its form and the text stands in the middle where the menu fits", async (t) => {
+  const { page, path, go, programme } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  const menu = () =>
+    page.locator(".side > :is(.sitem,.sprof)").evaluateAll((all) =>
+      all.map((e) => {
+        const box = e.getBoundingClientRect();
+        return [
+          e.innerText.split("\n")[0],
+          box.left,
+          box.top,
+          box.width,
+          box.height,
+        ];
+      }),
+    );
+  for (const width of [1200, 1280, 1366, 1440, 1600, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await go(programme);
+    const before = await menu();
+    await go(path(4));
+    assert.deepEqual(await menu(), before, "menu at " + width);
+    const text = await page.locator(".lpad").evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      const side = document.querySelector(".side").getBoundingClientRect();
+      return { left: box.left, right: box.right, side: side.right };
+    });
+    assert.ok(text.left > text.side + 12, "text beside the menu at " + width);
+    assert.ok(text.right <= width, "text inside the screen at " + width);
+    if (width >= 1440)
+      assert.ok(
+        Math.abs((text.left + text.right - width) / 2) < 2,
+        "middle at " + width,
+      );
+    assert.equal(
+      await page
+        .locator(".lpad > .h1")
+        .evaluate((e) => getComputedStyle(e).textAlign),
+      "start",
+    );
+    assert.deepEqual(await overflow(page), [], "width " + width);
+  }
+});
+
+test("the module choice and its lessons are one block for the keyboard and the touch", async (t) => {
+  const { page, path, go } = await openCourse(t, {
+    hasTouch: true,
+    isMobile: true,
+  });
+  await go(path(3));
+  const opener = page.locator('[data-open-sheet="programme-sheet"]');
+  await opener.tap();
+  const sheet = page.locator("#programme-sheet");
+  await sheet.waitFor();
+  assert.match(
+    await sheet.locator("[data-chapter-title]").innerText(),
+    /Замысел/,
+  );
+  await sheet.locator("[data-chapter-toggle]").tap();
+  assert.equal(await sheet.locator(".cpc:visible").count(), 4);
+  // Escape leaves the modules first and the sheet after that.
+  await page.keyboard.press("Escape");
+  assert.equal(await sheet.locator(".cpc:visible").count(), 0);
+  assert.equal(await sheet.isVisible(), true);
+  await sheet.locator("[data-chapter-toggle]").tap();
+  await sheet.locator(".cpc", { hasText: "Запись дома" }).tap();
+  assert.equal(await sheet.locator("a.les:visible").count(), 2);
+  assert.match(
+    await sheet.locator(".brw:visible").innerText(),
+    /Ты читаешь: модуль 1/,
+  );
+  await sheet.locator(".brw:visible button").tap();
+  assert.match(
+    await sheet.locator("[data-chapter-title]").innerText(),
+    /Замысел/,
+  );
+  await sheet.locator(".cpn:visible").tap();
+  await sheet.locator("a.les", { hasText: "оборвалась" }).tap();
+  await page.waitForURL("**" + path(5));
+  // The lesson that was left stays one tap away.
+  await page.locator(".ret", { hasText: "Первый дубль" }).tap();
+  await page.waitForURL("**" + path(3));
+  await page.locator('[data-open-sheet="programme-sheet"]').tap();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  assert.equal(
+    await page.evaluate(() => document.activeElement.dataset.openSheet),
+    "programme-sheet",
+  );
+  await page.screenshot({ path: join(args.out, "lesson-phone.png") });
+});
+
+test("course tabs keep their own width and scroll under a finger", async (t) => {
+  for (const width of [320, 360, 390]) {
+    const { page, context, go, programme } = await openCourse(t, {
+      viewport: { width, height: 780 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await go(programme);
+    const row = await page.locator(".ctabs").evaluate((e) => {
+      const tabs = [...e.children].map((x) => x.getBoundingClientRect());
+      return {
+        gaps: tabs.slice(1).map((x, i) => x.left - tabs[i].right),
+        whole: [...e.children].every((x) => x.scrollWidth <= x.clientWidth + 1),
+        bar: e.offsetHeight - e.clientHeight,
+      };
+    });
+    assert.ok(
+      row.gaps.every((gap) => gap >= 18),
+      JSON.stringify(row),
+    );
+    assert.equal(row.whole, true);
+    assert.ok(row.bar <= 1);
+    // Larger labels need the swipe at every width.
+    await page.locator(".ctab").evaluateAll((tabs) => {
+      for (const tab of tabs) tab.style.fontSize = "26px";
+    });
+    const at = await page.locator(".ctabs").boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, x) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd" ? [] : [{ x, y: at.y + at.height / 2 }],
+      });
+    await touch("touchStart", width - 30);
+    for (let x = width - 30; x > 30; x -= 20) {
+      await touch("touchMove", x);
+      await page.waitForTimeout(16);
+    }
+    await touch("touchEnd");
+    await page.waitForFunction(
+      () => document.querySelector(".ctabs").scrollLeft > 60,
+    );
+    assert.deepEqual(
+      await page.evaluate(() => [scrollX, scrollY, location.search]),
+      [0, 0, "?published=1"],
+    );
+    await page.locator(".ctab").first().focus();
+    const seen = () =>
+      page.evaluate(() => {
+        const box = document.activeElement.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && scrollX === 0;
+      });
+    assert.equal(await seen(), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await seen(), true);
+  }
+});
+
+test("long titles, both themes, enlargement and reduced motion keep the layout", async (t) => {
+  for (const flat of [false, true])
+    for (const [width, height, isMobile] of [
+      [320, 780, true],
+      [360, 780, true],
+      [390, 844, true],
+      [768, 1000, true],
+      // 200 % of a 1440 px and of a 1280 px screen, 400 % of a 1280 px one.
+      [720, 450, false],
+      [640, 400, false],
+      [1024, 800, false],
+    ])
+      for (const scheme of ["light", "dark"]) {
+        const { page, path, go, programme } = await openCourse(t, {
+          flat,
+          viewport: { width, height },
+          isMobile,
+          hasTouch: isMobile,
+          reducedMotion: "reduce",
+        });
+        const name = `${width} ${scheme}${flat ? " flat" : ""}`;
+        for (const to of [programme, path(3)]) {
+          await go(to);
+          await page.evaluate(
+            (s) => (document.documentElement.dataset.scheme = s),
+            scheme,
+          );
+          assert.deepEqual(await overflow(page), [], name + " " + to);
+        }
+        if (width < 1200) {
+          await page.locator('[data-open-sheet="programme-sheet"]').click();
+          await page.waitForTimeout(60);
+          assert.deepEqual(await overflow(page), [], name + " sheet");
+          assert.equal(
+            await page.locator("#programme-sheet a.les.here:visible").count(),
+            1,
+          );
+        }
+        const small = await page
+          .locator(
+            ".acts :is(a,button):visible, #programme-sheet :is(a,button):visible",
+          )
+          .evaluateAll((all) =>
+            all
+              .map((e) => [e.textContent.trim(), e.getBoundingClientRect()])
+              .filter(([, box]) => box.height < 43.5 || box.width < 43.5)
+              .map(([text, box]) => text + " " + box.width + "x" + box.height),
+          );
+        assert.deepEqual(small, [], name);
+        await page.context().close();
+      }
+});
+
+test("the states of a lesson differ without colour on every width and in both themes", async (t) => {
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ])
+    for (const scheme of ["light", "dark"]) {
+      const { page, state, path, go, programme } = await openCourse(t, {
+        viewport: { width, height },
+        reducedMotion: "reduce",
+      });
+      const read = (scope) =>
+        page.locator(scope + " a.les").evaluateAll((rows) => {
+          const canvas = document.createElement("canvas").getContext("2d");
+          const rgb = (color, under) => {
+            canvas.fillStyle = under;
+            canvas.fillRect(0, 0, 1, 1);
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+            return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          const light = (c) => {
+            const [r, g, b] = c.map((v) =>
+              v / 255 <= 0.04045
+                ? v / 255 / 12.92
+                : ((v / 255 + 0.055) / 1.055) ** 2.4,
+            );
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const page = getComputedStyle(
+            document.documentElement,
+          ).getPropertyValue("--bg");
+          return rows.map((row) => {
+            const title = row.querySelector(".ltt");
+            const ground = rgb(getComputedStyle(row).backgroundColor, page);
+            const [a, b] = [
+              light(rgb(getComputedStyle(title).color, page)),
+              light(ground),
+            ];
+            return {
+              check: Boolean(row.querySelector(".sti.done svg")),
+              bold: getComputedStyle(title).fontWeight === "700",
+              bar: getComputedStyle(row, "::before").content !== "none",
+              label: Boolean(row.querySelector(".curm")),
+              spoken: row.textContent.includes("Изучено"),
+              color: getComputedStyle(title).color,
+              contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+            };
+          });
+        });
+      const look = async (scope, currentDone) => {
+        const [done, , current, todo] = await read(scope);
+        const pick = ({ check, bold, bar, label, spoken }) => [
+          check,
+          bold,
+          bar,
+          label,
+          spoken,
+        ];
+        assert.deepEqual(pick(done), [true, false, false, false, true], scope);
+        assert.deepEqual(
+          pick(current),
+          [currentDone, true, true, true, currentDone],
+          scope,
+        );
+        assert.deepEqual(
+          pick(todo),
+          [false, false, false, false, false],
+          scope,
+        );
+        assert.notEqual(done.color, todo.color);
+        assert.equal(current.color, todo.color);
+        for (const row of [done, current, todo])
+          assert.ok(
+            row.contrast >= 4.5,
+            scope + " " + scheme + " " + row.contrast,
+          );
+      };
+      // The reader's own choice of a theme is in place before the page is drawn.
+      await page.addInitScript(
+        (s) => localStorage.setItem("cabinet-theme", s),
+        scheme,
+      );
+      for (const currentDone of [false, true]) {
+        state.done[currentDone ? "add" : "delete"](3);
+        await go(programme);
+        assert.equal(
+          await page.evaluate(() => document.documentElement.dataset.scheme),
+          scheme,
+        );
+        await look(".prog", currentDone);
+        await go(path(3));
+        if (width < 700)
+          await page.locator('[data-open-sheet="programme-sheet"]').click();
+        await look(width < 700 ? "#programme-sheet" : ".pgm", currentDone);
+        await page.screenshot({
+          path: join(
+            args.out,
+            `marks-${width}-${scheme}-${currentDone ? "done" : "open"}.png`,
+          ),
+        });
+      }
+      await page.context().close();
+    }
+});

@@ -22,50 +22,52 @@ async function save(body: object) {
     );
   return result;
 }
-const completion =
-  document.querySelector<HTMLButtonElement>("[data-completed]");
-completion?.addEventListener("click", () => {
-  const next = completion.dataset.completed !== "true";
-  completion.disabled = true;
-  save({ completed: next })
-    .then(() => {
-      completion.dataset.completed = String(next);
-      completion.setAttribute("aria-pressed", String(next));
-      completion.classList.toggle("on", next);
-      const label = completion.querySelector("[data-label]");
-      if (label) label.textContent = next ? "Изучено" : "Отметить изученным";
-      return refreshProgramme();
-    })
-    .catch(() => {
-      notify("Не удалось сохранить отметку. Повтори попытку.");
-    })
-    .finally(() => {
-      completion.disabled = false;
-    });
-});
-// The server recounts the programme; its visible parts are taken from a fresh page.
+// A lesson has the same action above and below the text.
+const completions = [
+  ...document.querySelectorAll<HTMLButtonElement>("[data-completed]"),
+];
+function mark(done: boolean) {
+  for (const button of completions) {
+    button.dataset.completed = String(done);
+    button.setAttribute("aria-pressed", String(done));
+    button.classList.toggle("on", done);
+    const label = button.querySelector("[data-label]");
+    if (label) label.textContent = done ? "Изучено" : "Отметить изученным";
+    const short = button.querySelector("[data-short]");
+    if (short) short.textContent = done ? "Изучено" : "Отметить";
+  }
+}
+for (const completion of completions)
+  completion.addEventListener("click", () => {
+    const next = completion.dataset.completed !== "true";
+    for (const button of completions) button.disabled = true;
+    save({ completed: next })
+      .then(() => {
+        mark(next);
+        return refreshProgramme();
+      })
+      .catch(() => {
+        notify("Не удалось сохранить отметку. Повтори попытку.");
+      })
+      .finally(() => {
+        for (const button of completions) button.disabled = false;
+        completion.focus({ preventScroll: true });
+      });
+  });
+// The server recounts the programme; its live parts are taken from a fresh page.
 async function refreshProgramme() {
-  if (!document.querySelector(".pgm,.pch,#programme-sheet")) return;
+  if (!document.querySelector("[data-live]")) return;
   const reply = await fetch(location.href);
   if (!reply.ok) return;
   const fresh = new DOMParser().parseFromString(
     await reply.text(),
     "text/html",
   );
-  for (const selector of [".pch .mono", "#programme-sheet .shd .mono"]) {
-    const from = fresh.querySelector(selector);
-    const to = document.querySelector(selector);
-    if (from && to) to.textContent = from.textContent;
-  }
-  const width =
-    fresh.querySelector<HTMLElement>(".pch .bar > span")?.style.width;
-  const bar = document.querySelector<HTMLElement>(".pch .bar > span");
-  if (bar && width) bar.style.width = width;
-  for (const selector of [".pgm", "#programme-sheet .prog"]) {
-    const before = document.querySelectorAll(selector + " .stc");
-    fresh.querySelectorAll(selector + " .stc").forEach((state, i) => {
-      before[i]?.replaceChildren(...state.childNodes);
-    });
+  for (const part of document.querySelectorAll<HTMLElement>("[data-live]")) {
+    const from = fresh.querySelector(
+      `[data-live="${CSS.escape(part.dataset.live ?? "")}"]`,
+    );
+    if (from) part.replaceChildren(...from.childNodes);
   }
 }
 async function mount(section: HTMLElement, visitId: string | null) {
@@ -285,24 +287,45 @@ startLesson().catch(() => {
   notify("Не удалось загрузить урок.");
 });
 
-const share = document.querySelector<HTMLButtonElement>("[data-share]");
-share?.addEventListener("click", () => {
-  if (share)
+for (const share of document.querySelectorAll<HTMLButtonElement>(
+  "[data-share]",
+))
+  share.addEventListener("click", () => {
     shareLesson(share).catch(() => {
       notify("Не удалось подготовить ссылку.");
     });
-});
+  });
 async function shareLesson(share: HTMLButtonElement) {
   const url = new URL(share.dataset.share ?? location.pathname, location.origin)
     .href;
+  document.querySelector(".sharelink")?.remove();
   try {
-    if (navigator.share) await navigator.share({ title: document.title, url });
-    else {
-      await navigator.clipboard.writeText(url);
-      notify("Ссылка скопирована");
+    if (navigator.share) {
+      await navigator.share({ title: document.title, url });
+      return;
     }
   } catch (error) {
+    // A closed system window is the reader's choice. Another failure leaves the copy.
     if (error instanceof DOMException && error.name === "AbortError") return;
-    notify("Скопируй ссылку: " + url);
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    notify("Ссылка скопирована");
+  } catch {
+    const panel = share.closest(".acts");
+    if (!panel) {
+      notify("Скопируй ссылку: " + url);
+      return;
+    }
+    const field = document.createElement("label");
+    field.className = "sharelink";
+    field.textContent = "Скопируй ссылку";
+    const input = document.createElement("input");
+    input.readOnly = true;
+    input.value = url;
+    field.append(input);
+    panel.after(field);
+    input.focus();
+    input.select();
   }
 }

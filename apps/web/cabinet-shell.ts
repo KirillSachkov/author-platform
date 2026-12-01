@@ -118,6 +118,8 @@ export function progressOf(course: { progress?: CourseCard["progress"] }): {
     started: Boolean(p && (p.done > 0 || p.visitedAt)),
   };
 }
+export const progressBar = (percent: number) =>
+  `<span class="bar"><span style="width: ${Math.round(percent)}%"></span></span>`;
 function contextMenu(items: PanelItem[]) {
   return items.length
     ? `<div class="fmenu">${items.map((i) => `<a class="fmi${i.on ? " on" : ""}" href="${h(i.route)}"${i.on ? ' aria-current="true"' : ""}><span>${h(i.label)}</span><span class="fmc">${i.count ?? ""}</span></a>`).join("")}</div>`
@@ -135,7 +137,14 @@ export interface CabinetPage {
   sheets?: string;
   menu?: PanelItem[];
   // The programme shown in the desktop panel.
-  panelCourse?: { title: string; route: string; pct: number; text: string };
+  panelCourse?: {
+    title: string;
+    route: string;
+    pct: number;
+    text: string;
+    // Inside a lesson the same place leads back to the programme.
+    back?: boolean;
+  };
   panelProgramme?: string;
   screen?: "page" | "lesson" | "solo" | "immersive";
   profile?: boolean;
@@ -162,6 +171,8 @@ export function cabinetPage(page: CabinetPage) {
     menu.length && !publicPage ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
+    // The menu holds the programme, so the lesson needs no bar of its own.
+    page.panelCourse && page.panelProgramme && !publicPage ? "pgmd" : "",
     bare ? "" : "withnav",
   ]
     .filter(Boolean)
@@ -173,10 +184,13 @@ export function cabinetPage(page: CabinetPage) {
   const subtitle = isMember(cabinet)
     ? "Участник клуба"
     : (cabinet?.email ?? "");
-  const panel =
-    page.panelCourse && !publicPage
-      ? `<a class="pch" href="${h(page.panelCourse.route)}"><b>${h(page.panelCourse.title)}</b><span class="chp"><span class="bar"><span style="width: ${page.panelCourse.pct}%"></span></span><span class="mono">${h(page.panelCourse.text)}</span></span></a>`
-      : "";
+  const course = publicPage ? undefined : page.panelCourse;
+  // The whole course is counted on its own page; a lesson counts its module.
+  const panel = !course
+    ? ""
+    : course.back
+      ? `<a class="pch back" data-back href="${h(course.route)}"><span class="pbk">${icon("arrow", 18)}Программа</span><b>${h(course.title)}</b></a>`
+      : `<a class="pch" href="${h(course.route)}"><b>${h(course.title)}</b><span class="chp">${progressBar(course.pct)}<span class="mono">${h(course.text)}</span></span></a>`;
   const profile = cabinet
     ? `<a class="sprof${page.profile ? " on" : ""}" href="/account">${avatar(cabinet, "sava")}<span class="stxt"><span>Кабинет</span><span class="ssub">${h(subtitle)}</span></span></a>`
     : `<a class="sprof" href="/account"><span class="sava" style="background: var(--sidea)">${icon("person", 18)}</span><span class="stxt"><span>Войти</span><span class="ssub">почта или Telegram</span></span></a>`;
