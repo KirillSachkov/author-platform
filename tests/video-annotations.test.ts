@@ -27,6 +27,19 @@ await test("author edits timecodes and a language track on one recording revisio
         ],
       }).success,
     );
+  for (const length of [2, 3, 4, 5]) {
+    const vtt = [
+      "WEBVTT",
+      "NOTE Пример",
+      "первая реплика\n00:00.000 --> 00:01.000\nДвижение",
+    ].join("\n".repeat(length));
+    assert.ok(
+      materialCommand.safeParse({
+        ...command,
+        tracks: [{ language: "ru", vtt }],
+      }).success,
+    );
+  }
   for (const changes of [
     { chapters: [{ position: 0, title: "Название\0" }] },
     { chapters: [{ position: 0, title: "Название\udc01" }] },

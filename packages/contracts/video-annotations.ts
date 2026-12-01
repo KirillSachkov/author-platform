@@ -19,7 +19,7 @@ function validVtt(source: string) {
     .trimEnd()
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/);
+    .split(/\n(?:[ \t]*\n)+/);
   if (!/^WEBVTT(?:[ \t][^\n]*)?$/.test(header ?? "")) return false;
   let cues = 0;
   let previous = 0;
