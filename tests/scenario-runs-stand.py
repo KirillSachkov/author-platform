@@ -95,6 +95,23 @@ def fail_transition(event):
 def permit_transition():
     sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
 
+def restart_migration_child(run_id):
+    # The supervisor keeps the run and its isolated database. Stop only that run's child.
+    script = r"""
+const fs = require("node:fs");
+const path = "SCENARIO_ROOT=/var/lib/scenarios/" + process.argv[1];
+const matches = fs.readdirSync("/proc").filter(pid => {
+  if (!/^\d+$/.test(pid)) return false;
+  try {
+    return fs.readFileSync("/proc/" + pid + "/cmdline","utf8").split("\0").includes("tools/scenarios/runtime.mjs")
+      && fs.readFileSync("/proc/" + pid + "/environ","utf8").split("\0").includes(path);
+  } catch { return false; }
+});
+if (matches.length !== 1) throw Error("Expected one isolated migration process");
+process.kill(Number(matches[0]), "SIGTERM");
+"""
+    subprocess.run(["docker", "exec", project+"-api-1", "node", "-e", script, str(run_id)], check=True)
+
 def record_terms(link, cookie, key, phase):
     from playwright.sync_api import sync_playwright
     directory = args.video_dir.resolve()
@@ -141,6 +158,14 @@ try:
                     "console.log(JSON.stringify(require(process.argv[1]).proof))",
                     "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
                 ]))
+                if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
+                    restart_migration_child(run_id)
+                    resumed = start(key)
+                    assert resumed.netloc == link.netloc
+                    cookie = enter(resumed)
+                    code, _, groups = request(link.netloc, "/api/v1/community/club", cookie)
+                    assert code == 200 and [g["state"] for g in json.loads(groups)["rows"]] == ["member"]
+                    proof["cohort"]["resumedLifetimeGroup"] = True
                 if args.video_dir:
                     record_terms(link, cookie, key, proof["cohort"]["phase"])
                 assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3

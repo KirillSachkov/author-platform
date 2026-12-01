@@ -194,7 +194,7 @@ export async function rehearseCohort({
   await db.query("CREATE TABLE rehearsal_clock (instant timestamptz NOT NULL)");
   await db.query("INSERT INTO rehearsal_clock VALUES ($1)", [first.expires]);
   await db.query(`CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz
-    LANGUAGE sql VOLATILE AS $$ SELECT instant FROM rehearsal_clock $$`);
+    LANGUAGE sql STABLE AS $$ SELECT instant FROM rehearsal_clock $$`);
   await db.query(
     "UPDATE community_join_requests SET retry_after=now() WHERE approved AND NOT released",
   );
@@ -240,6 +240,7 @@ export async function rehearseCohort({
     ...proof,
     expired: {
       observedAt: ended.previous,
+      members: [...bot.members].sort(),
       removed: bot.removals,
       retainedIndependentMembership: true,
       lifetimeGroupRejoined: true,

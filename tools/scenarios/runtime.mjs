@@ -302,8 +302,13 @@ const stateFile = join(root, "fixture.json");
 const fixture = fresh
   ? await seed()
   : JSON.parse(await readFile(stateFile, "utf8"));
-if (situation === "migration")
+if (situation === "migration") {
   process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets: fixture.targets });
+  if (fixture.proof?.cohort && !process.env.SCENARIO_COMMUNITY_PORT) {
+    const { cohortBot } = await import("./cohort-bot.mjs");
+    await cohortBot(operation, fixture.proof.cohort.expired?.members);
+  }
+}
 if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
 if (situation === "profiles") {
   // The host chooses only a role key. Prepared account IDs never come from the browser.

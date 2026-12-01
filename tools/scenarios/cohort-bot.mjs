@@ -9,8 +9,8 @@ import {
 } from "../../dist/apps/server/modules/community/index.js";
 
 // Only Telegram's remote API is simulated. The application owns admission and removal.
-export async function cohortBot(operation) {
-  const members = new Set(),
+export async function cohortBot(operation, initialMembers = []) {
+  const members = new Set(initialMembers),
     removals = [];
   let update = 20000;
   async function call(method, { chat_id: chat, user_id: person }) {
