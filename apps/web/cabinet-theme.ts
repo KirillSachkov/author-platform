@@ -30,7 +30,13 @@ document.addEventListener("cabinet-theme", (event) => {
 try {
   const direction = sessionStorage.getItem("cabinet-direction");
   sessionStorage.removeItem("cabinet-direction");
-  if (direction === "fwd" || direction === "bwd")
+  const [step] = performance.getEntriesByType("navigation");
+  if (
+    step instanceof PerformanceNavigationTiming &&
+    step.type === "back_forward"
+  )
+    root.dataset.enter = "bwd";
+  else if (direction === "fwd" || direction === "bwd")
     root.dataset.enter = direction;
 } catch {
   // Browser storage may be disabled.

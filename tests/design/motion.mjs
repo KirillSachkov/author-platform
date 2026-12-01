@@ -134,23 +134,45 @@ for (const item of motions(fixture)) {
         entry.equal =
           JSON.stringify(sides[0]) === JSON.stringify(sides[1]) &&
           (sides[0].length > 0 || Boolean(item.still));
-        const box = item.clip ?? {
-          x: 0,
-          y: 0,
-          width: item.width,
-          height: item.height ?? 844,
-        };
+        const boxOf = (page) =>
+          item.clipTo
+            ? page.evaluate((selector) => {
+                const r = document
+                  .querySelector(selector)
+                  .getBoundingClientRect();
+                return {
+                  x: Math.max(0, Math.round(r.x) - 8),
+                  y: Math.max(0, Math.round(r.y) - 8),
+                  width: Math.ceil(r.width) + 16,
+                  height: Math.ceil(r.height) + 16,
+                };
+              }, item.clipTo)
+            : (item.clip ?? {
+                x: 0,
+                y: 0,
+                width: item.width,
+                height: item.height ?? 844,
+              });
+        const boxes = [await boxOf(ref), await boxOf(app)];
+        const box = boxes[0];
         const strip = new PNG({
           width: box.width * 3,
           height: box.height * item.times.length,
         });
         for (const [row, time] of item.times.entries()) {
           const shots = [];
-          for (const page of [ref, app]) {
+          for (const [index, page] of [ref, app].entries()) {
             await page.evaluate(hold, time);
             shots.push(
               PNG.sync.read(
-                await page.screenshot({ clip: box, caret: "hide" }),
+                await page.screenshot({
+                  clip: {
+                    ...boxes[index],
+                    width: box.width,
+                    height: box.height,
+                  },
+                  caret: "hide",
+                }),
               ),
             );
           }
@@ -191,6 +213,7 @@ for (const item of motions(fixture)) {
             application: await item.lasts(app, "application"),
           };
       }
+      if (item.after) await item.after(app);
       await refContext.close();
       await appContext.close();
     }
@@ -211,5 +234,59 @@ for (const item of motions(fixture)) {
       entry.application?.join(" ").slice(0, 600),
     );
 }
+// The direction of a step comes from what the reader really did.
+const journeys = [];
+if (!args.only) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "ru-RU",
+  });
+  await context.addCookies(
+    fixture.cookies.member.split("; ").map((pair) => {
+      const at = pair.indexOf("=");
+      return {
+        name: pair.slice(0, at),
+        value: pair.slice(at + 1),
+        url: args.app,
+      };
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(args.app + "/courses");
+  const entered = () =>
+    page.evaluate(
+      () =>
+        ["fwd", "bwd"].find((c) =>
+          document.querySelector(".view").classList.contains(c),
+        ) ?? "section",
+    );
+  const step = async (action, expected, go) => {
+    await go();
+    await page.waitForSelector(".view.enA");
+    const actual = await entered();
+    journeys.push({ action, expected, actual, equal: actual === expected });
+    console.log("journey", action, expected, actual);
+  };
+  await step("открыть курс", "fwd", async () => {
+    await page.click(".ccard");
+    await page.waitForURL("**/courses/*-*");
+  });
+  await step("назад в шапке", "bwd", async () => {
+    await page.click("[data-back]");
+    await page.waitForURL("**/courses");
+  });
+  await step("смена раздела", "section", async () => {
+    await page.click(".nav a[href='/courses/library']");
+    await page.waitForURL("**/library");
+  });
+  await step("назад в браузере", "bwd", async () => {
+    await page.goBack();
+    await page.waitForURL("**/courses");
+  });
+  await context.close();
+}
 await browser.close();
-await writeFile(join(args.out, "motion.json"), JSON.stringify(report, null, 1));
+await writeFile(
+  join(args.out, "motion.json"),
+  JSON.stringify({ motions: report, journeys }, null, 1),
+);

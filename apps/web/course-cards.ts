@@ -45,7 +45,11 @@ export function fileExtension(fact?: PublicationFact) {
 }
 export function materialSource(card: KnowledgeCard) {
   const received = card.received[0];
-  if (card.live) return { text: "Клуб · запись эфира", club: true };
+  if (card.live)
+    return {
+      text: card.club ? "Клуб · запись эфира" : "Запись эфира",
+      club: card.club,
+    };
   if (card.club) return { text: "Клуб", club: true };
   if (received)
     return {

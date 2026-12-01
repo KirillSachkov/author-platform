@@ -65,6 +65,7 @@ function materialRow(
   match: ContentMatch,
   card: KnowledgeCard | undefined,
   club: boolean,
+  known: boolean,
 ) {
   const kind = card?.fact?.kind ?? "text";
   const symbol = { video: "video", text: "text", file: "clip" }[kind];
@@ -73,7 +74,9 @@ function materialRow(
     ? adminDate(card.fact.publishedAt)
     : card
       ? ""
-      : "Черновик";
+      : known
+        ? "Черновик"
+        : "";
   const fragments = match.fragments
     .map(
       (f) =>
@@ -144,7 +147,7 @@ ${
 <div class="sh" id="materials"><h2 class="h2">${query ? "Знания · найденное" : all ? "Знания" : "Знания · последние"}</h2><form class="inp ph" style="min-height: 40px; width: 220px; max-width: 50%" method="get" action="/author/materials#materials" role="search">${workIcon("search", 16)}<input class="adm-in" type="text" name="q" maxlength="200" value="${h(query)}" placeholder="Найти" aria-label="Поиск по материалам"></form></div>
 ${
   rows.length
-    ? `<div class="tbl"><div class="tr th" style="${cols}"><span>Материал</span><span>Тема</span><span>Доступ</span><span>Опубликован</span><span></span></div>${rows.map((m) => materialRow(m, card(m), inClub.has(materialId(m)))).join("")}</div>`
+    ? `<div class="tbl"><div class="tr th" style="${cols}"><span>Материал</span><span>Тема</span><span>Доступ</span><span>Опубликован</span><span></span></div>${rows.map((m) => materialRow(m, card(m), inClub.has(materialId(m)), Boolean(knowledge))).join("")}</div>`
     : `<div class="rows">${emptyRow("Материалов не найдено.")}</div>`
 }${rows.length < sorted.length ? `<a class="btn sec" style="margin-top: 10px" href="/author/materials?all=1#materials">Показать все · ${sorted.length}</a>` : ""}${query ? `<a class="btn sec" style="margin-top: 10px" href="/author/materials#materials">Сбросить поиск</a>` : ""}`,
   });

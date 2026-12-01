@@ -1,6 +1,7 @@
 // Each kind of movement in the prototype, its screen and the action that starts it.
-// The design runtime redraws whole screens, so state classes are switched on the drawn elements
-// of both sides; the application's own handlers are checked by `starts` in journeys.mjs.
+// The application is moved by its own handlers: a click, a scroll, a press, a server's answer.
+// The design runtime redraws whole screens on every change, so there the state's class is
+// switched on the drawn element, which is what its handler draws.
 import { appScreen, facts } from "./cases.mjs";
 
 const set =
@@ -25,6 +26,10 @@ const restart = (selector, remove, add) => (page) =>
     },
     { selector, remove, add },
   );
+const tap = (selector) => (page) => page.click(selector);
+// `design` draws the state; `application` is the reader's action.
+const both = (design, application) => (page, side) =>
+  side === "design" ? design(page) : application(page);
 export function motions(f) {
   const { ids } = f;
   const lesson = `/courses/${ids.courses.first}/lessons/${ids["Первый дубль"]}`;
@@ -172,12 +177,8 @@ export function motions(f) {
       "learner",
       "/",
       { tab: "home" },
-      set(".anDc:nth-child(2)", "out"),
-      {
-        scope: ".anDc:nth-child(2)",
-        times: [0, 70, 140, 219],
-        clip: { x: 0, y: 0, width: 390, height: 844 },
-      },
+      both(set(".anDc:nth-child(2)", "out"), tap(".anDc:nth-child(2) .anx")),
+      { scope: ".anDc:nth-child(2)", times: [0, 70, 140, 219], clipTo: ".anw" },
     ),
     m(
       "sheet-open",
@@ -238,17 +239,27 @@ export function motions(f) {
       "learner",
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
-      (page) =>
-        page.evaluate(() => {
-          const list = document.querySelector(".mlist:not([hidden])");
-          list.style.animationName = "none";
-          list.offsetWidth;
-          list.style.animationName = "";
-        }),
+      both(
+        (page) =>
+          page.evaluate(() => {
+            const list = document.querySelector(".cm .mlist");
+            list.style.animationName = "none";
+            list.offsetWidth;
+            list.style.animationName = "";
+          }),
+        async (page) => {
+          await page.click('.cm .mhead[aria-expanded="true"]');
+          await page.mouse.move(5, 5);
+          await page.waitForTimeout(250);
+          await page.evaluate(() =>
+            document.querySelector(".cm .mod:has(.mhead .here) .mhead").click(),
+          );
+        },
+      ),
       {
-        scope: ".mlist:not([hidden])",
+        scope: ".cm .mlist",
         times: [0, 70, 140, 199],
-        clip: { x: 0, y: 440, width: 390, height: 404 },
+        clipTo: ".cm .mlist:not([hidden])",
       },
     ),
     m(
@@ -257,12 +268,12 @@ export function motions(f) {
       "learner",
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
-      set(".cm .mhead .chev:not(.open)", "open"),
-      {
-        scope: ".cm",
-        times: [0, 50, 100, 149],
-        clip: { x: 0, y: 440, width: 390, height: 404 },
-      },
+      both(set(".cm .mhead .chev:not(.open)", "open"), (page) =>
+        page.evaluate(() =>
+          document.querySelector('.cm .mhead[aria-expanded="false"]').click(),
+        ),
+      ),
+      { scope: ".cm .chev", times: [0, 50, 100, 149], clipTo: ".cm .mhead" },
     ),
     m(
       "reminder-ring",
@@ -270,11 +281,22 @@ export function motions(f) {
       "learner",
       "/courses/live",
       { tab: "home", stack: [{ s: "lives" }] },
-      set(".livec .bellb:last-child", "on"),
+      both(set(".livec .bellb:last-child", "on"), async (page) => {
+        await page.evaluate(() =>
+          document.querySelector("[data-reminder]").click(),
+        );
+        await page.waitForSelector("[data-reminder].on");
+      }),
       {
-        scope: ".livec .bellb:last-child",
+        scope: ".livec .bellb:last-child svg",
         times: [0, 110, 248, 385, 549],
-        clip: { x: 0, y: 60, width: 390, height: 220 },
+        clipTo: ".livec .bellb:last-child svg",
+        after: async (page) => {
+          await page.evaluate(() =>
+            document.querySelector("[data-reminder]").click(),
+          );
+          await page.waitForSelector("[data-reminder]:not(.on)");
+        },
       },
     ),
     m(
@@ -283,36 +305,73 @@ export function motions(f) {
       "learner",
       `/lessons/${ids.car}`,
       { tab: "materials", stack: [{ s: "mat", id: "car" }] },
-      async (page, side) => {
-        if (side === "design")
+      both(
+        async (page) => {
           await page.evaluate(() => {
             document.querySelector(".savebtn svg").style.fill = "currentColor";
           });
-        await set(".savebtn", "on")(page);
-      },
+          await set(".savebtn", "on")(page);
+        },
+        async (page) => {
+          await page.evaluate(() => document.querySelector(".savebtn").click());
+          await page.waitForSelector(".savebtn.on");
+        },
+      ),
       {
-        scope: ".savebtn",
+        scope: ".savebtn svg",
         times: [0, 100, 200, 299],
-        clip: { x: 0, y: 60, width: 390, height: 200 },
+        clipTo: ".savebtn svg",
+        after: async (page) => {
+          await page.evaluate(() => document.querySelector(".savebtn").click());
+          await page.waitForSelector(".savebtn:not(.on)");
+        },
       },
     ),
     m(
       "progress-bar",
-      "изменение прогресса",
+      "отметка урока меняет прогресс",
       "learner",
-      `/courses/${ids.courses.first}?published=1`,
-      courseStack,
-      (page) =>
-        page.evaluate(() => {
-          const bar = document.querySelector(".ca .bar > span");
-          getComputedStyle(bar).width;
-          bar.style.width = "80%";
-          getComputedStyle(bar).width;
-        }),
+      `/courses/${ids.courses.first}/lessons/${ids["Звук за 10 минут"]}`,
       {
-        scope: ".ca .bar",
+        tab: "courses",
+        stack: [
+          { s: "course", id: "first" },
+          { s: "lesson", id: "l6" },
+        ],
+      },
+      both(
+        (page) =>
+          page.evaluate(() => {
+            const bar = document.querySelector(".pch .bar > span");
+            getComputedStyle(bar).width;
+            bar.style.width = "50%";
+            getComputedStyle(bar).width;
+          }),
+        async (page) => {
+          await page.evaluate(() =>
+            document.querySelector("[data-completed]").click(),
+          );
+          await page.waitForFunction(
+            () =>
+              document.querySelector(".pch .bar > span").style.width === "50%",
+          );
+        },
+      ),
+      {
+        width: 1280,
+        height: 800,
+        scope: ".pch .bar",
         times: [0, 125, 250, 375, 499],
-        clip: { x: 0, y: 260, width: 390, height: 60 },
+        clipTo: ".pch .bar",
+        after: async (page) => {
+          await page.evaluate(() =>
+            document.querySelector("[data-completed]").click(),
+          );
+          await page.waitForFunction(
+            () =>
+              document.querySelector(".pch .bar > span").style.width === "43%",
+          );
+        },
       },
     ),
     m(
@@ -321,11 +380,21 @@ export function motions(f) {
       "learner",
       lesson,
       lessonStack,
-      set(".lbar", "hid"),
+      both(set(".lbar", "hid"), (page) =>
+        page.evaluate(() => {
+          document.body.style.minHeight = "3000px";
+          window.scrollTo(0, 120);
+          return new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          );
+        }),
+      ),
       {
         scope: ".lbar",
         times: [0, 70, 140, 199],
-        clip: { x: 0, y: 0, width: 340, height: 120 },
+        clipTo: ".lbar",
+        still: false,
+        frames: false,
       },
     ),
     m(
@@ -359,117 +428,115 @@ export function motions(f) {
       "member",
       "/account",
       { tab: "home", stack: [{ s: "profile" }] },
-      (page) =>
-        page.evaluate(() => {
-          const s = document.querySelector(".sw");
-          s.classList.toggle("on");
-          getComputedStyle(s.firstElementChild).left;
-        }),
+      both(
+        (page) =>
+          page.evaluate(() => {
+            const s = document.querySelector(".sw");
+            s.classList.toggle("on");
+            getComputedStyle(s.firstElementChild).left;
+          }),
+        async (page) => {
+          await page.waitForSelector(".sw:not([disabled])");
+          const on = await page.getAttribute(".sw", "class");
+          await page.evaluate(() => document.querySelector(".sw").click());
+          await page.waitForFunction(
+            (was) => document.querySelector(".sw").className !== was,
+            on,
+          );
+        },
+      ),
       {
-        scope: ".sw",
+        scope: ".sw > span",
         times: [0, 50, 100, 149],
-        clip: { x: 0, y: 0, width: 390, height: 844 },
+        clipTo: ".sw",
+        after: async (page) => {
+          await page.evaluate(() => document.querySelector(".sw").click());
+          await page.waitForSelector(".sw.on");
+        },
       },
     ),
+    ...payments(f, m),
+  ];
+}
+function payments({ orders, offers }, m) {
+  if (!orders) return [];
+  const design = (id, st) => ({
+    tab: "home",
+    stack: [{ s: "pay", id }],
+    state: {
+      pay: {
+        id,
+        st,
+        period: "m",
+        email: "new@example.test",
+        err: "",
+        code: "",
+      },
+    },
+  });
+  // An endless or finished movement of a drawn part starts again when the part is drawn again.
+  const redraw = (selector) => (page) =>
+    page.evaluate((selector) => {
+      const part = document.querySelector(selector);
+      part.replaceWith(part.cloneNode(true));
+    }, selector);
+  return [
     m(
       "wait-ring",
       "ожидание оплаты",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page) =>
-        page.evaluate(() => {
-          const r = document.createElement("span");
-          r.id = "probe";
-          r.className = "pring wait";
-          document.querySelector(".page").prepend(r);
-        }),
-      {
-        scope: "#probe",
-        times: [0, 600, 1200, 1800],
-        clip: { x: 0, y: 0, width: 200, height: 160 },
-      },
+      "new",
+      "/orders/" + orders.awaiting,
+      design("first", "wait"),
+      redraw(".pring"),
+      { scope: ".pring", times: [0, 600, 1200, 1800], clipTo: ".pring" },
     ),
     m(
       "check-ring",
       "проверка оплаты",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page) =>
-        page.evaluate(() => {
-          const r = document.createElement("span");
-          r.id = "probe";
-          r.className = "pring spin";
-          document.querySelector(".page").prepend(r);
-        }),
-      {
-        scope: "#probe",
-        times: [0, 275, 550, 825],
-        clip: { x: 0, y: 0, width: 200, height: 160 },
-      },
-    ),
-    m(
-      "paid-ring",
-      "оплата прошла",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page) =>
-        page.evaluate(() => {
-          const r = document.createElement("span");
-          r.id = "probe";
-          r.className = "pring okr";
-          r.innerHTML =
-            '<svg class="i" width="40" height="40" viewBox="0 0 24 24" style="stroke-width: 2.6"><path class="okp" d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
-          document.querySelector(".page").prepend(r);
-        }),
-      {
-        scope: "#probe",
-        times: [0, 150, 300, 449, 649],
-        clip: { x: 0, y: 0, width: 200, height: 160 },
-      },
+      "new",
+      "/orders/" + orders.unknown,
+      design("first", "check"),
+      redraw(".pring"),
+      { scope: ".pring", times: [0, 275, 550, 825], clipTo: ".pring" },
     ),
     m(
       "pay-steps",
       "шаг оплаты в работе",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page) =>
-        page.evaluate(() => {
-          const r = document.createElement("div");
-          r.id = "probe";
-          r.className = "pstp";
-          r.innerHTML =
-            '<span class="done"></span><span class="cur run"></span><span></span>';
-          document.querySelector(".page").prepend(r);
-        }),
-      {
-        scope: "#probe",
-        times: [0, 325, 650, 975],
-        clip: { x: 0, y: 0, width: 390, height: 60 },
-      },
+      "new",
+      "/orders/" + orders.awaiting,
+      design("first", "wait"),
+      redraw(".pstp"),
+      { scope: ".pstp", times: [0, 325, 650, 975], clipTo: ".pstp" },
+    ),
+    m(
+      "paid-ring",
+      "оплата прошла",
+      "joined",
+      "/orders/" + orders.clubIssued,
+      design("club", "ok"),
+      redraw(".pring"),
+      { scope: ".pring", times: [0, 150, 300, 449, 649], clipTo: ".pring" },
     ),
     m(
       "pay-busy",
-      "кнопка оплаты в работе",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page) =>
-        page.evaluate(() => {
-          const r = document.createElement("button");
-          r.id = "probe";
-          r.className = "v4 busy";
-          r.innerHTML = '<span class="pspin"></span>Открываем оплату';
-          document.querySelector(".page").prepend(r);
-        }),
-      {
-        scope: "#probe",
-        times: [0, 225, 450, 675],
-        clip: { x: 0, y: 0, width: 390, height: 100 },
-      },
+      "открытие оплаты",
+      "new",
+      "/offers/" + offers.first,
+      design("first", "opening"),
+      both(
+        async () => {},
+        async (page) => {
+          await page.route(
+            "**/api/v1/commerce/**",
+            () => new Promise(() => {}),
+          );
+          await page.evaluate(() =>
+            document.querySelector(".pform .v4").click(),
+          );
+          await page.waitForSelector(".v4.busy");
+        },
+      ),
+      { scope: ".pspin", times: [0, 225, 450, 675], clipTo: ".pspin" },
     ),
   ];
 }

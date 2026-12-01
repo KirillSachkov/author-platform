@@ -63,6 +63,11 @@ async function settle(material: string, module: string, owner = courseId) {
     return [];
   });
   if (!moved) throw new Error("Урок не найден в программе.");
+  if (
+    module !== "root" &&
+    !rest.some((entry) => "lessons" in entry && entry.id === module)
+  )
+    throw new Error("Модуль удалён. Обнови страницу.");
   const lesson = moved;
   await post({
     action: "save",
@@ -78,7 +83,6 @@ async function settle(material: string, module: string, owner = courseId) {
           ),
   });
 }
-let destination = "root";
 async function send(command: ProgrammeCommand) {
   if (busy) return;
   busy = true;
@@ -123,7 +127,6 @@ async function send(command: ProgrammeCommand) {
       command.action === "addLesson" &&
       typeof result.materialId === "string"
     ) {
-      if (destination !== "root") await settle(result.materialId, destination);
       location.assign(
         "/courses/" +
           encodeURIComponent(courseId) +
@@ -430,7 +433,7 @@ document
     event.preventDefault();
     if (!(event.currentTarget instanceof HTMLFormElement)) return;
     const data = new FormData(event.currentTarget);
-    destination = field(data, "destination") || "root";
+    const destination = field(data, "destination");
     submit({
       action: "addLesson",
       courseId,
@@ -438,6 +441,9 @@ document
       title: field(data, "title"),
       text: field(data, "text"),
       publish: event.submitter?.hasAttribute("data-publish") ?? false,
+      ...(destination && destination !== "root"
+        ? { moduleId: destination }
+        : {}),
     });
   });
 

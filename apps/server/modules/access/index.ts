@@ -40,12 +40,14 @@ export async function lessonAccess(
     materials.add(item.id);
     clubMaterials.add(item.id);
   }
-  if (grants.size || club?.expires)
-    for (const row of await sessionMaterials(
-      [...grants],
-      Boolean(club?.expires),
-    ))
+  const clubRecordings = new Set<string>();
+  if (club?.expires)
+    for (const row of await sessionMaterials([], true))
+      clubRecordings.add(row.material_id);
+  if (grants.size)
+    for (const row of await sessionMaterials([...grants], false))
       recordings.add(row.material_id);
+  for (const id of clubRecordings) recordings.add(id);
   for (const id of recordings) materials.add(id);
   const allowsCourse = (course: string) =>
     subject?.role === "author" || grants.has(course);
@@ -56,6 +58,7 @@ export async function lessonAccess(
     clubCourses,
     clubMaterials,
     recordings,
+    clubRecordings,
     club,
     materials,
     grants,

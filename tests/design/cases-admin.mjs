@@ -116,7 +116,7 @@ export function cases(f) {
     role: "author",
     prepare: workScreen,
     themes: ["light"],
-    widths: [390, 768, 1280],
+    widths: [360, 390, 768, 1280, 1440, 1920],
   };
   const screen = (name, route, board, edit, values = {}, more = {}) => ({
     ...base,

@@ -1,5 +1,5 @@
 // Gathers the comparisons of one revision into a matrix and a gallery.
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -20,6 +20,7 @@ const sets = [
   ["author", "Режим автора"],
   ["admin", "Кабинет управления"],
 ];
+await mkdir(args.out, { recursive: true });
 const lines = [];
 const cards = [];
 const failures = [];
@@ -31,7 +32,7 @@ lines.push(
   "",
 );
 lines.push(
-  "В каждой паре слева макет, в центре приложение, справа разница. Роль, наполнение, состояние, тема, размер окна, масштаб и шрифты одинаковы, масок нет. Порог 0,1 у pixelmatch отсекает сглаживание. Ячейка показывает долю отличающихся точек в процентах: светлая / тёмная тема.",
+  "В каждой паре слева макет, в центре приложение, справа разница. Роль, наполнение, состояние, тема, размер окна, масштаб и шрифты одинаковы, масок нет. Макет получает данные платформы, подготовка каждого экрана видна в `tests/design/cases*.mjs`. Порог 0,1 у pixelmatch отсекает сглаживание. Ячейка показывает долю отличающихся точек в процентах: светлая / тёмная тема.",
   "",
 );
 for (const [set, title] of sets) {
@@ -69,7 +70,9 @@ for (const [set, title] of sets) {
   }
   lines.push("");
 }
-const motion = await read(join(folder, "motion", "motion.json"));
+const { motions: motion, journeys } = await read(
+  join(folder, "motion", "motion.json"),
+);
 lines.push(
   "## Движение",
   "",
@@ -79,6 +82,9 @@ lines.push(
   "| --- | --- | --- | --- | --- |",
 );
 for (const m of motion) {
+  for (const f of m.frames)
+    if (f.percent > agreed.motionNoise)
+      failures.push(`движение ${m.name}: кадр ${f.time} мс, ${f.percent}%`);
   if (m.error || !m.equal || !m.reduced?.equal)
     failures.push(`движение ${m.name}: ${m.error ?? "параметры отличаются"}`);
   lines.push(

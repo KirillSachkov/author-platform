@@ -2,7 +2,7 @@ import { lessonPage } from "./learner-page.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
 import { previewBar } from "./author-page.js";
 import { materialEditor } from "./material-editor.js";
-import { workPolicy } from "./work-shell.js";
+import { workPolicy, workVideoPolicy } from "./work-shell.js";
 import { guideWorkspace } from "../../packages/contracts/club-guides.js";
 import { lessonInfo } from "../../packages/contracts/programmes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -19,7 +19,7 @@ import { closedPage } from "./admin-shell.js";
 import { readPostBody } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
 import { icon } from "./graphics.js";
-import { cabinetOrNull, clock, pagePolicy } from "./cabinet-shell.js";
+import { cabinetOrNull, clock, lessonPolicy } from "./cabinet-shell.js";
 import {
   publicationFact,
   type PublicationFact,
@@ -267,10 +267,6 @@ export async function serveMaterials(
   });
   res.statusCode = reply.status;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'",
-  );
   if (!reply.ok) {
     const title =
       reply.status === 401
@@ -340,7 +336,7 @@ export async function serveMaterials(
       programme = previewProgramme(programmeDraft.parse(await response.json()));
     }
     const cabinet = await cabinetOrNull(req.headers.cookie);
-    res.setHeader("Content-Security-Policy", pagePolicy);
+    res.setHeader("Content-Security-Policy", lessonPolicy);
     const content = row.blocks
       .map((b) => {
         const one = lessonContent({ ...row, blocks: [b] }, materialPath);
@@ -389,7 +385,7 @@ export async function serveMaterials(
           .catch(() => null)
       : null,
   ]);
-  res.setHeader("Content-Security-Policy", workPolicy);
+  res.setHeader("Content-Security-Policy", workVideoPolicy);
   res.end(
     materialEditor({
       material: row,

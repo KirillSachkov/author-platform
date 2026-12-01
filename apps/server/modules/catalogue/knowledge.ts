@@ -103,7 +103,7 @@ export async function knowledge(
         : null,
       repeat: !allowed && retry ? funnelEntryUrl(retry.source) : null,
       recent: latest ? new Date(latest).toISOString() : null,
-      club: access.clubMaterials.has(id),
+      club: access.clubMaterials.has(id) || access.clubRecordings.has(id),
       live: access.recordings.has(id),
       fresh: false,
     });

@@ -72,8 +72,15 @@ export interface WorkPage {
 }
 export const workHead =
   '<link rel="stylesheet" href="/author.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
-export const workPolicy =
-  "default-src 'none'; script-src 'self' https://player.kinescope.io/latest/iframe.player.js; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self' https://*.kinescope.io; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'";
+const policy = (script: string, connect: string, frames: string) =>
+  `default-src 'none'; script-src 'self'${script}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'${connect}; form-action 'self'; base-uri 'none';${frames} frame-ancestors 'none'`;
+export const workPolicy = policy("", "", "");
+// The editor of a material uploads and previews a recording.
+export const workVideoPolicy = policy(
+  " https://player.kinescope.io/latest/iframe.player.js",
+  " https://*.kinescope.io",
+  " frame-src https://kinescope.io https://*.kinescope.io;",
+);
 
 export function workPage(page: WorkPage) {
   const side = page.kind === "edit" ? edit : admin;

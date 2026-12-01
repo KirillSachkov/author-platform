@@ -35,6 +35,28 @@ async function reference(page, item, width, height, theme) {
   await page.setViewportSize({ width, height });
   return prepareReference(page, item, fixture, theme);
 }
+const painted = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+// A screen is ready when its fonts, pictures and late parts are on it.
+async function settled(page, item) {
+  if (item.ready) await page.waitForSelector(item.ready);
+  await page.waitForFunction(
+    () =>
+      document.fonts.status === "loaded" &&
+      [...document.images].every((i) => i.complete) &&
+      [...document.querySelectorAll("[data-community]")].every(
+        (n) => n.dataset.rendered !== undefined,
+      ),
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  if (item.wait) await page.waitForTimeout(item.wait);
+  await painted(page);
+}
 const summary = [];
 const browser = await chromium.launch();
 await mkdir(args.out, { recursive: true });
@@ -89,7 +111,7 @@ for (const item of cases(fixture)) {
           width === 844 ? base : Math.max(base, size?.height ?? base);
         await ref.setViewportSize({ width, height });
         await reference(ref, item, width, height, theme);
-        await ref.waitForTimeout(60);
+        await painted(ref);
         await app.setViewportSize({ width, height });
         await app.emulateMedia({ colorScheme: theme });
         const reply = await app.goto(args.app + item.route, {
@@ -97,7 +119,7 @@ for (const item of cases(fixture)) {
         });
         await app.evaluate(() => document.fonts.ready);
         if (item.act) await item.act(app, fixture);
-        await app.waitForTimeout(item.wait ?? 120);
+        await settled(app, item);
         const box = { x: 0, y: 0, width, height };
         const expected = PNG.sync.read(
           await ref.screenshot({ clip: box, ...shot }),

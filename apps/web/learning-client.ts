@@ -100,11 +100,15 @@ async function mount(section: HTMLElement, visitId: string | null) {
     const title = failure?.querySelector(".bt");
     if (title) title.textContent = text;
   }
-  failure?.querySelector("button")?.addEventListener("click", () => {
-    failure.hidden = true;
-    if (frame) frame.hidden = false;
-    mount(section, visitId).catch(() => fail("Видео не загрузилось"));
-  });
+  failure?.querySelector("button")?.addEventListener(
+    "click",
+    () => {
+      failure.hidden = true;
+      if (frame) frame.hidden = false;
+      mount(section, visitId).catch(() => fail("Видео не загрузилось"));
+    },
+    { once: true },
+  );
   try {
     const response = await fetch(
       "/api/v1" + location.pathname + "/playback/" + block,

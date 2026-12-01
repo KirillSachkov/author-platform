@@ -391,7 +391,7 @@ function materialPage(view: LessonView) {
         view.preview ? "" : share(view.id),
       ),
     menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
-    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${telegramCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

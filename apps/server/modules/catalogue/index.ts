@@ -529,7 +529,9 @@ async function readLesson(
     programme,
     material,
     fact: (await factCards([mid], account?.accountId)).get(mid),
-    club: edition.access.clubMaterials.has(mid),
+    club:
+      edition.access.clubMaterials.has(mid) ||
+      edition.access.clubRecordings.has(mid),
     received: edition.access.received
       .filter((r) => r.material_id === mid)
       .map((r) => ({

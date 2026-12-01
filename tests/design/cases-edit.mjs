@@ -168,7 +168,7 @@ function frame({ width, data }) {
   );
   return { height: Math.ceil(dev.querySelector(".vp").scrollHeight) };
 }
-const widths = [390, 768, 1280];
+const widths = [360, 390, 768, 1280, 1440, 1920];
 // The state of a recording comes from the provider; here it is ready, as drawn.
 async function readyVideo(app) {
   await app.route("**/api/v1/materials", (route) =>
@@ -196,7 +196,7 @@ async function readyVideo(app) {
 async function fillLive(app) {
   for (const [name, value] of [
     ["title", "Звук: ответы на вопросы"],
-    ["day", "2026-12-11"],
+    ["day", "2031-12-11"],
     ["time", "19:00"],
     ["link", "https://t.me/club"],
   ])
@@ -293,7 +293,14 @@ export function cases(f) {
           app
             .locator('[name="text"]')
             .fill("Собрал всё о микрофонах.")
-            .then(() => app.evaluate(() => document.activeElement.blur())),
+            .then(() =>
+              app.evaluate(() => {
+                document
+                  .querySelector('[name="audience"][value="club"]')
+                  .click();
+                document.activeElement.blur();
+              }),
+            ),
       },
     ),
   ];

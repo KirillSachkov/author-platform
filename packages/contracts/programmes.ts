@@ -53,6 +53,8 @@ export const programmeCommand = z.discriminatedUnion("action", [
     title,
     text: z.string().trim().max(16000),
     publish: z.boolean(),
+    // Without a module the lesson joins the end of the programme.
+    moduleId: id.optional(),
   }),
   z.strictObject({
     action: z.literal("rename"),

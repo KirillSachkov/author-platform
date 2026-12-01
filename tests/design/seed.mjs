@@ -185,6 +185,7 @@ export const standalone = [
     topic: "Монтаж",
     text: "Ответы на вопросы участников: склейки, паузы, музыка под голосом.",
     date: "2026-11-27",
+    recent: 2,
     club: true,
   },
   {
@@ -193,6 +194,7 @@ export const standalone = [
     topic: "Звук",
     text: "Бесплатный, работает с любым микрофоном. Проверил на трёх записях — что вышло и где он начинает портить голос.",
     date: "2026-11-28",
+    recent: 1,
     club: true,
   },
 ];
@@ -353,7 +355,12 @@ export async function seed({ call, sql, project }) {
       open: Boolean(item.open) || videos.has(item.title),
     });
     ids[item.key] = id;
-    await sql("published-at", { id, at: item.date + "T12:00:00+03" });
+    await sql("published-at", {
+      id,
+      at: item.recent
+        ? new Date(Date.now() - item.recent * 86400000).toISOString()
+        : item.date + "T12:00:00+03",
+    });
     if (item.club)
       await call("courses/club", { action: "include", kind: "material", id });
     await call("courses/club/guides", {
@@ -440,20 +447,20 @@ export async function seed({ call, sql, project }) {
     return id;
   };
   ids.lives = [
-    await live("Разбор выпусков участников", at("2026-12-04", 19), {
+    await live("Разбор выпусков участников", at("2031-12-04", 19), {
       club: true,
     }),
-    await live("Созвон группы курса", at("2026-12-05", 18), {
+    await live("Созвон группы курса", at("2031-12-05", 18), {
       courseId: ids.courses.first,
     }),
-    await live("Звук: ответы на вопросы", at("2026-12-11", 19), { club: true }),
+    await live("Звук: ответы на вопросы", at("2031-12-11", 19), { club: true }),
   ];
   // The product does not start a session in the past: only its date is moved afterwards.
   for (const [title, date, recording] of [
     ["Вопросы о монтаже", "2026-11-27", ids.montage],
     ["Разбор первых выпусков", "2026-11-20", ids.review],
   ]) {
-    const id = await live(title, at("2026-12-30", 19), { club: true });
+    const id = await live(title, at("2031-12-30", 19), { club: true });
     await command("live", {
       command: { action: "start", id, version: 1, notify: false },
     });
@@ -533,7 +540,7 @@ export async function seed({ call, sql, project }) {
   return ids;
 }
 
-export const roles = ["new", "bought", "learner", "member", "joined"];
+export const roles = ["new", "bought", "learner", "member", "joined", "lapsed"];
 // Rights, progress and saved places of each synthetic reader.
 export async function people({ ids, as, sql, purchase, offer }) {
   const course = (key, title) =>
@@ -569,16 +576,18 @@ export async function people({ ids, as, sql, purchase, offer }) {
         telegram: 7001 + i,
       });
   }
-  for (const role of ["bought", "learner", "member"])
+  for (const role of ["bought", "learner", "member", "lapsed"])
     await purchase(role, offers.first);
-  await purchase("learner", offers.free);
-  for (const role of ["member", "joined"]) await purchase(role, offers.club6);
+  for (const role of ["learner", "lapsed"]) await purchase(role, offers.free);
+  for (const role of ["member", "joined", "lapsed"])
+    await purchase(role, offers.club6);
+  await sql("club-ended", { account: accounts.lapsed });
   const lesson = (key, title) =>
     `courses/${ids.courses[key]}/lessons/${ids[title]}/progress`;
   await as("member", `lessons/${ids["Чистый голос без студии"]}/bookmark`, {
     saved: true,
   });
-  for (const role of ["learner", "member"]) {
+  for (const role of ["learner", "member", "lapsed"]) {
     for (const title of courses[3].entries)
       await as(role, lesson("free", title), { completed: true });
     for (const title of [
@@ -603,6 +612,7 @@ export async function people({ ids, as, sql, purchase, offer }) {
     await as("member", `lessons/${ids[key]}/progress`, { visit: true });
   for (const [role, title, seconds] of [
     ["learner", "Первый дубль", 220],
+    ["lapsed", "Первый дубль", 220],
     ["member", "Первый дубль", 220],
     ["member", "Чистый голос без студии", 252],
   ])
@@ -612,7 +622,7 @@ export async function people({ ids, as, sql, purchase, offer }) {
       material: ids[title],
     });
   // The bot file is received before the bookmarks, as in the prototype's history.
-  for (const role of ["bought", "learner", "member"])
+  for (const role of ["bought", "learner", "member", "lapsed"])
     await sql("personal-material", {
       account: accounts[role],
       material: ids.plan,

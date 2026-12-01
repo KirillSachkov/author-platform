@@ -31,12 +31,12 @@ folder.mkdir(parents=True, exist_ok=True)
 tools = os.environ["DESIGN_TOOLS"]
 setup()
 prices = {}
-members = {f"{chat}:{person}": "member" for chat in ("-1003801", "-1003802") for person in range(7001, 7005)}
+members = {f"{chat}:{person}": "member" for chat in ("-1003801", "-1003802") for person in (7001, 7002, 7003, 7004, 7006)}
 members["-1003801:7005"] = "outside"
 members["-1003802:7005"] = "outside"
 start_provider_state(dict(members=members, events=[]))
 cookies = {}
-for role in ("author", "new", "bought", "learner", "member", "joined"):
+for role in ("author", "new", "bought", "learner", "member", "joined", "lapsed"):
     cookies[role] = account(role + "@example.test")[1]
 grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 output(*grant, "grant", data="author@example.test")
@@ -83,9 +83,9 @@ try:
     if "--seed-only" in sys.argv:
         sys.exit(0)
     run("compare.mjs", "learner", "--set", "learner")
-    run("motion.mjs", "motion")
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
+    run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")
     facts["ids"]["edit"] = node("author", facts)
     fixture.write_text(json.dumps(facts))

@@ -8,8 +8,14 @@ import { escapeHtml as h } from "./html.js";
 
 export const cabinetHead =
   '<link rel="stylesheet" href="/cabinet.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
-export const pagePolicy =
-  "default-src 'none'; script-src 'self' https://player.kinescope.io/latest/iframe.player.js; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src https://kinescope.io https://*.kinescope.io; frame-ancestors 'none'";
+const policy = (script: string, frames: string) =>
+  `default-src 'none'; script-src 'self'${script}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none';${frames} frame-ancestors 'none'`;
+export const pagePolicy = policy("", "");
+// Only pages that may hold a lesson load the provider's player.
+export const lessonPolicy = policy(
+  " https://player.kinescope.io/latest/iframe.player.js",
+  " frame-src https://kinescope.io https://*.kinescope.io;",
+);
 
 const sections = [
   { key: "home", label: "Главная", route: "/", icon: "home" },
@@ -37,9 +43,22 @@ export async function readCabinet(cookie: string | undefined) {
   if (!reply.ok) throw new Error("Cabinet unavailable");
   return cabinetView.parse(await reply.json());
 }
-// A page keeps working when its surrounding navigation cannot be loaded.
-export function cabinetOrNull(cookie: string | undefined) {
-  return readCabinet(cookie).catch(() => null);
+// A page keeps working when its surrounding navigation cannot be loaded. It then shows
+// neither the guest's sign-in nor somebody's rights.
+export type Reader = Cabinet & { unavailable?: true };
+export function cabinetOrNull(
+  cookie: string | undefined,
+): Promise<Reader | null> {
+  return readCabinet(cookie).catch(() => ({
+    email: "",
+    author: false,
+    club: { expires: null, previous: null },
+    mine: 0,
+    lives: false,
+    navigator: false,
+    courses: [],
+    unavailable: true,
+  }));
 }
 
 export const isMember = (cabinet: Cabinet | null) =>

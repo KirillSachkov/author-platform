@@ -133,14 +133,11 @@ function studentHead() {
 function studentLink(
   student: StudentDirectory["students"][number],
   selected: string,
-  query: string,
 ) {
   const title = student.email ?? "Telegram " + student.telegram;
   const row = tableRow(
     studentColumns,
-    "/author/support/students/" +
-      encodeURIComponent(student.accountId) +
-      (query ? "?q=" + encodeURIComponent(query) : ""),
+    "/author/support/students/" + encodeURIComponent(student.accountId),
   );
   if (student.accountId === selected) {
     row.style.background = "var(--sec)";
@@ -202,9 +199,7 @@ function startSearch(form: HTMLFormElement) {
       nextCursor = result.nextCursor;
       const cards =
         "students" in result
-          ? result.students.map((s) =>
-              studentLink(s, selected, command.query ?? ""),
-            )
+          ? result.students.map((s) => studentLink(s, selected))
           : result.orders.map(orderCard);
       const table = part("tbl", "", "div");
       table.append(

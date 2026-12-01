@@ -89,7 +89,7 @@ export function segment(
   return `<fieldset class="field"><legend class="flab">${label}</legend><div class="seg">${choices
     .map(
       ([value, caption]) =>
-        `<label class="segb"><input class="sr" type="radio" name="${name}" value="${value}"${value === current ? " checked" : ""}>${caption}</label>`,
+        `<label class="segb"><input class="sr" type="radio" name="${name}" value="${value}"${value === current ? " checked" : ""}${current ? "" : " required"}>${caption}</label>`,
     )
     .join("")}</div></fieldset>`;
 }

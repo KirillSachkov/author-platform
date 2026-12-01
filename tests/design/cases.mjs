@@ -177,9 +177,6 @@ export const facts = (role, f) => [
   ["student@example.com", `${role}@example.test`],
   ["до 12 декабря", "до " + day(f.expires)],
   ["До 12 декабря", "До " + day(f.expires)],
-  ["чт 4 декабря", "пт 4 декабря"],
-  ["пт 5 декабря", "сб 5 декабря"],
-  ["чт 11 декабря", "пт 11 декабря"],
   ["'Получен в боте · 24 ноября'", `'Личная выдача · ${day(Date.now())}'`],
   ["'Получен в боте 24 ноября'", `'Личная выдача ${day(Date.now())}'`],
   ["'Получен в боте'", "'Личная выдача'"],
@@ -275,7 +272,7 @@ export function cases(f) {
         ],
         state: { net: "err" },
       },
-      { videoFails: true, wait: 600 },
+      { videoFails: true, ready: "[data-video-error]:not([hidden])" },
     ),
     screen(
       "home-member",
@@ -441,10 +438,11 @@ export function cases(f) {
       tab: "home",
       run: "comp.navCard=()=>({isNavCard:true,title:'Первые шаги',hasCount:true,count:'1 из 2',hasNext:true,next:'Дальше: вступи в группу «Клубный чат»',tiles:[{label:'Telegram',iDone:true,cls:'done'},{label:'Клубный чат',iChat:true,cls:'cur'}]});comp.myIds=()=>['sound','light','free'];const r=comp.rowsSec.bind(comp);comp.rowsSec=()=>null",
     }),
+    screen("home-lapsed", "lapsed", "lapsed", "/", { tab: "home" }),
     // Nothing is granted to a new reader before the launch (#61): only open materials.
     screen("home-new", "new", "new", "/", {
       tab: "home",
-      run: "const S=comp.D().S;S.review.access=S.montage.access='free';S.review.live=S.montage.live=false;const b=comp.homeBase.bind(comp);comp.homeBase=()=>{const out=b().filter((x)=>!x.isHero);const L=comp.D().L;for(const k of ['first','sound','light','free'].flatMap((c)=>comp.order(c)))if(L[k].kind==='video'||L[k].course==='free')out[0].items.push({...comp.matItem(k,false),lock:false,hasSrc:false,hasDot:false});return out}",
+      run: "if(comp._open)return;comp._open=true;const S=comp.D().S;S.review.access=S.montage.access='free';S.review.live=S.montage.live=false;const b=comp.homeBase.bind(comp);comp.homeBase=()=>{const out=b().filter((x)=>!x.isHero);const L=comp.D().L;for(const k of ['first','sound','light','free'].flatMap((c)=>comp.order(c)))if(L[k].kind==='video'||L[k].course==='free')out[0].items.push({...comp.matItem(k,false),lock:false,hasSrc:false,hasDot:false});return out}",
     }),
     screen("lives-learner", "learner", "learner", "/courses/live", {
       tab: "home",

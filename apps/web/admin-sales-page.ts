@@ -238,7 +238,7 @@ const tariffForm = `<form class="card adm-form" id="tariff" data-club-tariff><h3
 function paymentsTable(
   payments: Payment[],
   orders: Map<string, Order>,
-  refunded: Set<string>,
+  refunded: Set<string> | null,
 ) {
   const cols = "--cols: 1fr 1.6fr 1.4fr 1fr auto";
   if (!payments.length)
@@ -248,7 +248,7 @@ function paymentsTable(
       const order = orders.get(p.order_id);
       const date = adminDate(p.confirmed_at);
       const what = order?.title ?? "Заказ " + p.order_id.slice(0, 8);
-      const state = refunded.has(p.order_id)
+      const state = refunded?.has(p.order_id)
         ? '<span class="badge err">Возврат</span>'
         : '<span class="badge ok">Оплачено</span>';
       return `<a class="tr" style="${cols}" href="/author/support/${p.order_id}" title="${h(`Заказ ${p.order_id} · ${p.connection} · ${p.external_id}`)}"><span class="c4 hide-m">${date}</span><span class="tcell"><span class="rt"><span class="rtt adm-cut">${h(order?.email ?? p.order_id)}</span><span class="rts only-m">${h(what)} · ${date} · ${price(p.amount)}</span></span></span><span class="c2 hide-m">${h(what)}</span><span class="c3 hide-m">${price(p.amount)}</span>${state}</a>`;
@@ -270,15 +270,15 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
   }
   const payments = z.array(payment).parse(await reply.json());
   const [orders, refunded, catalog] = await Promise.all([
-    paidOrders(req, 8).catch(() => []),
-    readRefunded(req).catch(() => new Set<string>()),
+    paidOrders(req, 8).catch(() => null),
+    readRefunded(req).catch(() => null),
     readOffers(cookie).catch(() => null),
   ]);
   const now = new Date();
   const url = new URL(req.url ?? "/author/payments", "http://localhost");
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
   const month = adminDate(now.toISOString(), { month: "long" });
-  const inactive = orders.filter((o) => !o.issued && !o.refunded).length;
+  const inactive = orders?.filter((o) => !o.issued && !o.refunded).length;
   sendAdmin(
     res,
     200,
@@ -287,8 +287,8 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       active: "sales",
       scripts: ["/club.js"],
       body: `${adminHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
-${kpis([...salesKpis(payments, refunded, period, now), { label: "Возвраты", value: String(refunded.size) }, { label: "Ждут выдачи", value: String(inactive) }])}
-<div class="two" style="margin-top: 16px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map(orders.map((o) => [o.id, o])), refunded)}</div>
+${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты · всего", value: String(refunded?.size ?? "нет данных") }, { label: "Ждут выдачи сейчас", value: String(inactive ?? "нет данных") }])}
+<div class="two" style="margin-top: 16px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
 <div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffForm}</div></div>`,
     }),
   );

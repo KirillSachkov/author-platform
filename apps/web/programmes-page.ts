@@ -38,7 +38,7 @@ import {
   hero,
   homeMenu,
   longDate,
-  pagePolicy,
+  lessonPolicy,
   plural,
   type Section,
 } from "./cabinet-shell.js";
@@ -93,6 +93,7 @@ async function knowledgeCards(cookie: string) {
   );
   return parsed.success ? parsed.data.cards : [];
 }
+const retry = '<a class="btn btn-pri" href="">Повторить</a>';
 const byId = (cards: KnowledgeCard[]) => new Map(cards.map((c) => [c.id, c]));
 async function readWorkspace(
   request: (path: string, body: string) => Promise<Response>,
@@ -269,7 +270,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Content-Security-Policy", pagePolicy);
+  res.setHeader("Content-Security-Policy", lessonPolicy);
   if (req.method !== "GET") {
     res.writeHead(405).end();
     return;
@@ -460,6 +461,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const index = z
       .object({ courses: summaries, author: z.boolean() })
       .parse(data);
+    if (cabinet?.unavailable) {
+      notice(503, "Курсы временно недоступны", retry);
+      return;
+    }
     const mine = url.searchParams.get("mine") === "1";
     // The author sees unpublished programmes beside the published cards.
     const published = new Set(cabinet?.courses.map((c) => c.id));
@@ -493,8 +498,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (url.pathname === "/courses/library") {
-    if (!cabinet) {
-      notice(503, "Кабинет временно недоступен", "", "knowledge");
+    if (!cabinet || cabinet.unavailable) {
+      notice(503, "Кабинет временно недоступен", retry, "knowledge");
       return;
     }
     const result = libraryReply.parse(data);

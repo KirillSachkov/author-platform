@@ -103,11 +103,20 @@ export async function addLesson(
     }
     const row = course.parse(result.rows[0]);
     const materialId = await create(client);
-    const entries = outline.safeParse([
-      ...row.entries,
-      { id: randomUUID(), materialId },
-    ]);
-    if (!entries.success) {
+    const placed = { id: randomUUID(), materialId };
+    const module = row.entries.find(
+      (e) => "lessons" in e && e.id === c.moduleId,
+    );
+    const entries = outline.safeParse(
+      module
+        ? row.entries.map((e) =>
+            e === module && "lessons" in e
+              ? { ...e, lessons: [...e.lessons, placed] }
+              : e,
+          )
+        : [...row.entries, placed],
+    );
+    if (!entries.success || (c.moduleId && !module)) {
       await client.query("ROLLBACK");
       return null;
     }

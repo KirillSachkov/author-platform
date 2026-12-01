@@ -49,7 +49,16 @@ body {
   padding: 0;
   min-width: 0;
 }
-:where(.work) :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+:where(.work)
+  :where(
+    a,
+    button,
+    summary,
+    input,
+    select,
+    textarea,
+    [tabindex]
+  ):focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
 }

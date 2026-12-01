@@ -63,7 +63,7 @@ export function composeNews(
       ["club", "Клуб"],
       ["course", "Курс"],
     ],
-    chosen ? "course" : "club",
+    chosen ? "course" : "",
   )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<button class="btn acc">Опубликовать</button></form>`;
   return editPage({
     title: "Доска объявлений",
