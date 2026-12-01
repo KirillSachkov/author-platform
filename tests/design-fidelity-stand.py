@@ -83,6 +83,7 @@ try:
     if "--seed-only" in sys.argv:
         sys.exit(0)
     run("compare.mjs", "learner", "--set", "learner")
+    run("compare.mjs", "admin", "--set", "admin")
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
     run("motion.mjs", "motion")
@@ -90,7 +91,6 @@ try:
     facts["ids"]["edit"] = node("author", facts)
     fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
-    run("compare.mjs", "admin", "--set", "admin")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
 finally:
     if "--seed-only" not in sys.argv:
