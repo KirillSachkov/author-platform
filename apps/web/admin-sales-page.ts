@@ -278,6 +278,13 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/author/payments", "http://localhost");
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
   const month = adminDate(now.toISOString(), { month: "long" });
+  // Purchases of the chosen period that were returned later.
+  const returned =
+    refunded &&
+    inPeriod(
+      payments,
+      since(now, period === "year" ? moscow(now).month : 0),
+    ).filter((p) => refunded.has(p.order_id)).length;
   const inactive = orders?.filter((o) => !o.issued && !o.refunded).length;
   sendAdmin(
     res,
@@ -287,7 +294,7 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       active: "sales",
       scripts: ["/club.js"],
       body: `${adminHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
-${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты · всего", value: String(refunded?.size ?? "нет данных") }, { label: "Ждут выдачи сейчас", value: String(inactive ?? "нет данных") }])}
+${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты", value: String(returned ?? "нет данных") }, { label: "Ждут выдачи", value: String(inactive ?? "нет данных") }])}
 <div class="two" style="margin-top: 16px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
 <div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffForm}</div></div>`,
     }),

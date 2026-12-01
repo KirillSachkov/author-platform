@@ -153,6 +153,11 @@ for (const item of motions(fixture)) {
                 width: item.width,
                 height: item.height ?? 844,
               });
+        // The first photograph settles the held layers.
+        for (const page of [ref, app]) {
+          await page.evaluate(hold, item.times[0]);
+          await page.screenshot();
+        }
         const boxes = [await boxOf(ref), await boxOf(app)];
         const box = boxes[0];
         entry.boxes = boxes;

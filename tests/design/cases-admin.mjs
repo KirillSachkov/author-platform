@@ -245,10 +245,10 @@ $(".aside .btn").lastChild.textContent="Тариф клуба";`,
 const groups=[...frame.querySelectorAll(".rows")];const open='<span class="link">Открыть</span>';
 const pl=(name)=>[...window.source.querySelectorAll(".rows .row")].find((r)=>r.textContent.includes(name)).querySelector(".pl").innerHTML;
 const svg=(inner,size=18)=>'<svg class="i" width="'+size+'" height="'+size+'" viewBox="0 0 24 24">'+inner+'</svg>';
-const glyph={bell:pl("Напоминания"),card:pl("Платёжный"),users:pl("Помощник"),live:svg(icon("Эфиры")),chart:svg(icon("Обзор"))};
+const glyph={offer:pl("Оферта"),bell:pl("Напоминания"),card:pl("Платёжный"),users:pl("Помощник"),live:svg(icon("Эфиры")),chart:svg(icon("Обзор"))};
 const set=(list,values)=>rows(list,values,(r,[g,t,s,a])=>{if(g)r.querySelector(".pl").innerHTML=glyph[g];text(r.querySelector(".rtt"),t);text(r.querySelector(".rts"),s);[...r.children].slice(2).forEach((c)=>c.remove());r.insertAdjacentHTML("beforeend",a)});
 const link=(t)=>'<span class="link">'+t+'</span>',ok='<span class="badge ok">Подключено</span>',on='<span class="sw on"></span>';
-set(groups[0],[["bell","Объявления","На главной и в Telegram",link("Создать")],["live","Эфиры","Расписание, начало и записи",open]]);
+set(groups[0],[["bell","Объявления","На главной и в Telegram",link("Создать")],["live","Эфиры","Расписание, начало и записи",open],["offer","Оферта","example.test",open]]);
 set(groups[1],[["","Бот платформы","Цепочки, рассылки и выдача материалов",open]]);
 set(groups[2],[["card","Платёжный сервис",data.paid?"Тестовая оплата":"Способы оплаты не подключены",data.paid?ok:""],["chart","История событий","Оплаты, выдачи, доставки и посещения",open]]);
 set(groups[3],[["bell","Новые покупки","Личные сообщения о продажах, в Telegram",on],["bell","Продления клуба","Личные сообщения о продажах, в Telegram",on]]);

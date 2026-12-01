@@ -1,5 +1,10 @@
-import { renderSteps } from "../../dist/apps/web/onboarding.js";
+import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
+
+// The fragment is drawn by the product as it was built.
+const { renderSteps } = createRequire(import.meta.url)(
+  "../../dist/apps/web/onboarding.js",
+);
 
 const phones = [320, 360, 390, 430];
 const everywhere = [...phones, 768, 844, 1024, 1280, 1440, 1920];
