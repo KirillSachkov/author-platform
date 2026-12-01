@@ -24,6 +24,7 @@ function validVtt(source: string) {
   let cues = 0;
   let previous = 0;
   for (const block of blocks) {
+    if (!block.trim()) continue;
     if (/^NOTE(?:\s|$)/.test(block)) continue;
     if (
       !cues &&

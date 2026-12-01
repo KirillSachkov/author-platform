@@ -70,6 +70,7 @@ const scripts = new Map(
     "/packages/contracts/video-annotations.js":
       "../../browser/video-annotations.js",
     "/kinescope-player.js": "./kinescope-player.js",
+    "/lesson-draft.js": "./lesson-draft.js",
     "/video-time.js": "./video-time.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",

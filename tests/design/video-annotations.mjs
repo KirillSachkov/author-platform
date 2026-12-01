@@ -138,7 +138,8 @@ try {
     await section.getByLabel("Название главы").inputValue(),
     "Второй пример после правки",
   );
-  await save();
+  await page.locator("[data-save-draft]").click();
+  await section.locator("[data-annotations]").waitFor({ state: "hidden" });
   async function command(path, body) {
     const reply = await author.request.post(values.app + "/api/v1/" + path, {
       data: body,
@@ -181,7 +182,7 @@ try {
   );
   await section.locator("[data-current-chapter]").click();
   assert.equal(
-    await section.getByLabel("Начало главы").last().inputValue(),
+    await section.getByLabel("Начало главы").nth(1).inputValue(),
     "00:03",
   );
   await author.close();

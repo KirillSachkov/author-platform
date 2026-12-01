@@ -1,3 +1,4 @@
+import { annotationSaves } from "./lesson-draft.js";
 import {
   annotationDraft,
   annotationSaved,
@@ -34,6 +35,7 @@ export function annotationEditor(
     video = el<HTMLVideoElement>("local-video");
   const save = el<HTMLButtonElement>("save-annotations");
   let draft: ReturnType<typeof annotationDraft.parse> | undefined;
+  let original = "";
   let revision = 0,
     localUrl = "";
   let player: Kinescope.IframePlayer.Player | undefined;
@@ -58,6 +60,7 @@ export function annotationEditor(
   function close() {
     release();
     panel.hidden = true;
+    annotationSaves.delete(persist);
     draft = undefined;
   }
   async function command(body: object) {
@@ -144,6 +147,11 @@ export function annotationEditor(
         );
         if (token !== revision) return;
         draft = result;
+        original = JSON.stringify({
+          chapters: result.chapters,
+          tracks: result.tracks,
+        });
+        annotationSaves.add(persist);
         chapters.replaceChildren();
         for (const c of draft.chapters) addChapter(c.position, c.title);
         renderTracks();
@@ -269,8 +277,10 @@ export function annotationEditor(
       upload.value = "";
     }
   };
-  save.onclick = async () => {
+  async function persist() {
     if (!draft) return;
+    if (save.disabled)
+      throw new Error("Дождись завершения операции с записью.");
     const rows = Array.from(chapters.children, (row) => {
       const [time, name] = row.querySelectorAll("input");
       return {
@@ -285,9 +295,14 @@ export function annotationEditor(
     if (!data.success) {
       status.textContent =
         "Укажи название и разное время начала для каждой главы в формате мм:сс.";
+      throw new Error(status.textContent);
+    }
+    if (JSON.stringify(data.data) === original) {
+      close();
       return;
     }
     save.disabled = true;
+    panel.inert = true;
     try {
       const { materialVersion } = annotationSaved.parse(
         await command({
@@ -320,6 +335,14 @@ export function annotationEditor(
           ? error.message
           : "Не удалось сохранить черновик.";
       save.disabled = false;
+      throw error;
+    } finally {
+      panel.inert = false;
     }
+  }
+  save.onclick = () => {
+    void persist().catch(() => {
+      /* The editor shows the validation or save error. */
+    });
   };
 }
