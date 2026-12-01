@@ -48,7 +48,7 @@ const membership = `WITH membership AS (
   SELECT max(expires_at) AS expires FROM access_purchase_rights
   WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
 ), terms AS (
-  SELECT expires,greatest(expires,statement_timestamp()) AS base FROM membership
+  SELECT expires,greatest(expires,(SELECT access_term_now())) AS base FROM membership
 ), calendar AS (
   SELECT *,base+interval '1 month' AS month FROM terms
 ), quote AS (
@@ -64,10 +64,10 @@ export async function clubRights(account: string) {
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `${membership} SELECT CASE WHEN expires>statement_timestamp() THEN expires END AS expires,expires AS previous,
+    `${membership} SELECT CASE WHEN expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
     month,next_date,base+interval '6 months' AS "halfYear",base+interval '12 months' AS year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
-    FROM access_club_selection WHERE expires>statement_timestamp() AND (archived_at IS NULL OR
+    FROM access_club_selection WHERE expires>(SELECT access_term_now()) AND (archived_at IS NULL OR
     (kind='course' AND activity.course_started_before($1,target_id,archived_at)))),'[]') AS entries FROM quote`,
     [account],
   );

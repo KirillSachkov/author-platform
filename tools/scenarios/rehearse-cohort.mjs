@@ -189,14 +189,12 @@ export async function rehearseCohort({
   for (const [session, person] of people)
     for (const chat of targets) await bot.admit(session, chat, person);
 
-  // Advance only the three included finite terms in this disposable database.
-  // Leave the original frozen snapshot, lifetime rights and actual purchases alone.
-  const due = await db.query(
-    `UPDATE access_purchase_rights SET expires_at=statement_timestamp()
-    WHERE purchase_id IN (SELECT basis FROM rehearsal_cohort_basis) AND expires_at IS NOT NULL AND expires_at=$1`,
-    [first.expires],
-  );
-  assert.equal(due.rowCount, 9);
+  // Set the entitlement clock of this isolated database to the exact anniversary.
+  // Stored terms, session lifetime and provider credentials keep their original values.
+  await db.query("CREATE TABLE rehearsal_clock (instant timestamptz NOT NULL)");
+  await db.query("INSERT INTO rehearsal_clock VALUES ($1)", [first.expires]);
+  await db.query(`CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz
+    LANGUAGE sql VOLATILE AS $$ SELECT instant FROM rehearsal_clock $$`);
   await db.query(
     "UPDATE community_join_requests SET retry_after=now() WHERE approved AND NOT released",
   );
@@ -209,7 +207,11 @@ export async function rehearseCohort({
       group.chat + "/1002",
     ].sort(),
   );
-  assert.equal((await read("courses/club", late)).expires, null);
+  const ended = await read("courses/club", late);
+  assert.equal(ended.expires, null);
+  assert.equal(ended.previous, first.expires);
+  const retry = await sync();
+  assert.equal(retry.inserted + retry.removed, 0);
   assert.equal(await status("lessons/" + material, late), 403);
   assert.equal(await status("lessons/" + material, overlap), 200);
   assert.equal((await read(lesson, late)).completed, true);
@@ -237,6 +239,7 @@ export async function rehearseCohort({
   return {
     ...proof,
     expired: {
+      observedAt: ended.previous,
       removed: bot.removals,
       retainedIndependentMembership: true,
       lifetimeGroupRejoined: true,

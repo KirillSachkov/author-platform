@@ -293,7 +293,7 @@ await mkdir(process.env.MATERIAL_OBJECT_ROOT, { recursive: true });
 const fresh = process.argv[2] === "create";
 const db = new Client();
 await db.connect();
-if (fresh || situation === "profiles") await migrate(db);
+await migrate(db);
 const { apiServer } = await import("../../dist/apps/server/api.js");
 process.env.API_URL = await listen(apiServer);
 const { webServer } = await import("../../dist/apps/web/web.js");

@@ -5,7 +5,7 @@ const db = new Pool({ allowExitOnIdle: true });
 export async function activeCourses(account: string) {
   return (
     await db.query<{ course_id: string }>(
-      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>now()) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",
+      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now()))",
       [account],
     )
   ).rows.map((r) => r.course_id);
@@ -55,7 +55,7 @@ export async function communityRights(account: string) {
   const result = await db.query<{ target_id: string; expires: number | null }>(
     `
     SELECT target_id, CASE WHEN count(expires_at)=count(*) THEN floor(extract(epoch from max(expires_at)))::float8 END AS expires
-    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) GROUP BY target_id`,
+    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) GROUP BY target_id`,
     [account],
   );
   return new Map(result.rows.map((row) => [row.target_id, row.expires]));
@@ -82,7 +82,7 @@ export async function lockedCommunityExpiry(
   const { rows } = await query<{ expires: number | null }>(
     `SELECT floor(extract(epoch FROM expires_at))::float8 AS expires FROM access_purchase_rights
      WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL
-       AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,
+       AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) FOR SHARE`,
     [account, target],
   );
   if (!rows.length) return undefined;
@@ -102,9 +102,9 @@ export async function courseAndPurchaseRights(account: string) {
       active: boolean;
     }>(
       `SELECT purchase_id AS id,CASE WHEN migration_title IS NULL THEN 'purchase' ELSE 'migration' END AS source,migration_title AS label, revoked_at IS NOT NULL AS revoked,kind,target_id AS target,expires_at::text AS expires,
-      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
+      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) AS active
       FROM access_purchase_rights WHERE account_id=$1
-      UNION ALL SELECT course_id,'direct',NULL,false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>now())
+      UNION ALL SELECT course_id,'direct',NULL,false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>(SELECT access_term_now()))
       FROM access_course_grants WHERE account_id=$1 ORDER BY id,source,kind,target`,
       [account],
     )
