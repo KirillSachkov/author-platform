@@ -64,10 +64,12 @@ for(let n=0;n<40;n++){
         assert request(menu+"/"+array("/api/v1/account",learner)["accountId"],owner,method="POST")[0]==404
         assert request("/",learner+"; platform_profile=buyer")[0]==403
         assert "Проверочные профили" in request("/",owner)[1]
+        assert request(menu,owner)[0]==200
         already_prepared = sql("SELECT prepared FROM stand.profile_space")=="t"
         if url.scheme=="https" and not already_prepared:
-            code,_,cookie=request(menu+"/buyer",owner,method="POST")
+            code,body,cookie=request(menu+"/buyer",owner,method="POST")
             assert code==503 and not cookie
+            assert 'href="'+menu+'"' in body
         command("docker","exec",container,"node","tools/scenarios/prepare-profiles.mjs")
         baseline = sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")

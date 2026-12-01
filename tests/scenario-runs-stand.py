@@ -129,6 +129,15 @@ try:
     assert request(first.netloc, first.path)[0] == 403
     assert request(first.netloc,"/api/v1/author",session)[0] == 200
     assert request(first.netloc,"/api/v1/author")[0] == 403
+    # The profiles are off inside a run, so no page offers them.
+    for path in ("/","/account","/author/settings"):
+        code, _, body = request(first.netloc,path,session)
+        assert code == 200 and b"author/profiles" not in body, (path, code)
+    assert request(first.netloc,"/author/profiles",session)[0] == 404
+    assert b'href="/author/profiles"' in owner_request("/author/settings")[2]
+    assert owner_request("/author/profiles")[0] == 200
+    code, headers, _ = request(first.netloc,"/login",session)
+    assert code == 303 and headers["location"] == "/account"
     assert material(first.netloc,session,"search",query="Контрольный черновик")["matches"] == []
     local = material(first.netloc,session,"create",title="Черновик этого прогона")
     asset = material(first.netloc,session,"upload",materialId=local["id"],mime="application/octet-stream",data="Y29udHJvbA==")

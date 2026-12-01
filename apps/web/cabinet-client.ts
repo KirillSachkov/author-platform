@@ -146,6 +146,18 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeSheet();
 });
 
+// Finds a control of the filters again after it is drawn anew: a choice has its
+// own name, the opener has its sheet.
+function filterControl(element: Element | null) {
+  const choice = element?.closest<HTMLElement>(
+    ".sheet[data-filters] [data-choice]",
+  )?.dataset.choice;
+  if (choice)
+    return `.sheet[data-filters] [data-choice="${CSS.escape(choice)}"]`;
+  const sheet =
+    element?.closest<HTMLElement>("[data-open-sheet]")?.dataset.openSheet;
+  return sheet ? `[data-open-sheet="${CSS.escape(sheet)}"]` : null;
+}
 let filterTurn = 0;
 // A choice in the filter sheet changes the list behind it and keeps the sheet open.
 document.addEventListener("click", (event) => {
@@ -163,6 +175,10 @@ document.addEventListener("click", (event) => {
       const text = await reply.text();
       // A later choice has already asked for another list.
       if (turn !== filterTurn) return;
+      // The focus stays where the reader is by now. Some browsers leave it on the
+      // page after a tap.
+      const focused = document.activeElement;
+      const kept = filterControl(focused === document.body ? link : focused);
       const fresh = new DOMParser().parseFromString(text, "text/html");
       for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
         const from = fresh.querySelector(selector);
@@ -170,13 +186,10 @@ document.addEventListener("click", (event) => {
         if (from && to) to.replaceChildren(...from.childNodes);
       }
       history.replaceState(null, "", href);
-      [
-        ...document.querySelectorAll<HTMLAnchorElement>(
-          ".sheet[data-filters] a",
-        ),
-      ]
-        .find((a) => a.href === href)
-        ?.focus({ preventScroll: true });
+      if (kept)
+        document
+          .querySelector<HTMLElement>(kept)
+          ?.focus({ preventScroll: true });
     })
     .catch(() => location.assign(href));
 });

@@ -5,6 +5,7 @@ import type {
   Outline,
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
+import { carryByTouch } from "./reorder.js";
 const signInLink = document.querySelector<HTMLAnchorElement>(
   "[data-learning-sign-in]",
 );
@@ -348,49 +349,90 @@ if (moved && root) {
     ?.focus();
 }
 let dragging: HTMLElement | null = null;
-root?.addEventListener("dragstart", (e) => {
-  if (e.target instanceof HTMLElement) {
-    dragging = e.target.closest("[draggable]");
-    dragging?.classList.add("drag");
-    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
-  }
-});
-root?.addEventListener("dragend", () => {
+function lift(row: HTMLElement | null) {
+  dragging = row;
+  row?.classList.add("drag");
+}
+function release() {
   dragging?.classList.remove("drag");
   mark(null);
   dragging = null;
-});
-function mark(target: Element | null) {
-  for (const over of document.querySelectorAll(".over"))
-    if (over !== target) over.classList.remove("over");
-  if (target !== dragging) target?.classList.add("over");
 }
+interface Place {
+  list: Element;
+  before: Element | null;
+}
+// Where the held row lands: a half of another row is the place beside it. A module
+// stays among the modules; a lesson also enters a module below its heading.
+function place(target: Element | null, y: number): Place | null {
+  if (!root || !dragging || !target || !root.contains(target)) return null;
+  let over = target.closest<HTMLElement>("[data-id]");
+  if (dragging.dataset.title)
+    while (over?.parentElement && over.parentElement !== root)
+      over = over.parentElement.closest<HTMLElement>("[data-id]");
+  if (!over) return { list: root, before: null };
+  if (over === dragging || !over.parentElement) return null;
+  const inside = dragging.dataset.title
+    ? null
+    : over.querySelector(":scope > [data-list]");
+  if (inside) {
+    if (y >= inside.getBoundingClientRect().top)
+      return { list: inside, before: null };
+    return { list: over.parentElement, before: over };
+  }
+  const box = over.getBoundingClientRect();
+  return {
+    list: over.parentElement,
+    before: y > box.top + box.height / 2 ? over.nextElementSibling : over,
+  };
+}
+// A line before the next row, after the last one, or at an empty list.
+function mark(to: Place | null) {
+  for (const over of document.querySelectorAll(".over"))
+    over.classList.remove("over", "end");
+  if (!to) return;
+  const row = to.before ?? to.list.lastElementChild ?? to.list;
+  if (row === dragging || to.before?.previousElementSibling === dragging)
+    return;
+  row.classList.add("over");
+  row.classList.toggle("end", !to.before && row !== to.list);
+}
+function drop(to: Place | null) {
+  if (busy || !dragging || !to || to.before === dragging) return;
+  if (
+    dragging.parentElement === to.list &&
+    dragging.nextElementSibling === to.before
+  )
+    return;
+  to.list.insertBefore(dragging, to.before);
+  save();
+}
+root?.addEventListener("dragstart", (e) => {
+  if (e.target instanceof HTMLElement) {
+    lift(e.target.closest<HTMLElement>("[draggable]"));
+    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
+  }
+});
+root?.addEventListener("dragend", release);
 root?.addEventListener("dragover", (e) => {
   e.preventDefault();
-  if (e.target instanceof Element) mark(e.target.closest("[data-id]"));
+  mark(place(e.target instanceof Element ? e.target : null, e.clientY));
 });
 root?.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (
-    busy ||
-    !dragging ||
-    !(e.target instanceof Element) ||
-    dragging.contains(e.target)
-  )
-    return;
-  const target = e.target.closest<HTMLElement>("[data-id],[data-list]");
-  if (!target) return;
-  if (
-    dragging.dataset.title &&
-    target.parentElement !== root &&
-    target !== root
-  )
-    return;
-  if (target.hasAttribute("data-list")) target.append(dragging);
-  else target.before(dragging);
-  dragging = null;
-  save();
+  drop(place(e.target instanceof Element ? e.target : null, e.clientY));
 });
+if (root)
+  carryByTouch(root, "[data-handle]", {
+    lift: (handle) => {
+      if (busy) return false;
+      lift(handle.closest<HTMLElement>("[data-id]"));
+      return dragging !== null;
+    },
+    over: (target, y) => mark(place(target, y)),
+    drop: (target, y) => drop(place(target, y)),
+    release,
+  });
 
 const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
 if (releaseForm)

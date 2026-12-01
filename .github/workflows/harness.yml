@@ -185,6 +185,8 @@ jobs:
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
           npx playwright install --with-deps chromium
+      - name: Проверить касание, клавиатуру и фокус в браузере
+        run: DESIGN_TOOLS="$RUNNER_TEMP/design-tools" node tests/interface.browser.mjs --out ".evidence/stand-$(git rev-parse HEAD)/design/interface"
       - name: Сравнить экраны и движения с макетом v61 на стенде
         run: |
           umask 077
