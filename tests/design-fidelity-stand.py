@@ -109,6 +109,7 @@ try:
     sql("UPDATE materials_video_uploads SET fingerprint=:'hash',bytes=:'size' WHERE material=:'id'",
         id=demo, hash=fingerprint, size=str(len(movie)))
     run("video-annotations.mjs", "video-annotations")
+    run("purchase-acceptance.mjs", "purchase-acceptance")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
 finally:
     if "--seed-only" not in sys.argv:
