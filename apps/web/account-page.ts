@@ -207,7 +207,7 @@ function purchases(orders: OrderView[] | null) {
     );
   return rows.length
     ? `<div class="rows">${rows.join("")}</div>`
-    : '<div class="rows"></div><p class="empty">Пока пусто</p>';
+    : '<p class="empty">Пока пусто</p>';
 }
 const preferences = [
   {

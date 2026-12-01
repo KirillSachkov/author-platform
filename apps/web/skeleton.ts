@@ -17,7 +17,7 @@ const shapes = {
     `<div class="kgrid one"><div class="k-find">${block(48)}</div><div class="k-feed"><div class="count">${block(14, "width: 110px")}${block(14, "width: 140px")}</div><div class="feed">${times(6, card(150))}</div></div></div>`,
   ),
   account: page(
-    `<div class="pgrid"><div>${times(3, block(72, "margin-bottom: 12px"))}</div><div>${times(3, block(72, "margin-bottom: 12px"))}</div></div>`,
+    `<div class="pgrid">${times(5, block(96, "margin-bottom: 28px"))}</div>`,
   ),
 };
 export const skeletons = Object.entries(shapes)
