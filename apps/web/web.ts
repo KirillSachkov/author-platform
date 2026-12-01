@@ -99,8 +99,8 @@ const assets = new Map([
     (name) =>
       ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
   ),
-  ["/cabinet.css", style("fonts.css", "design/learner.css", "cabinet.css")],
-  ["/author.css", style("fonts.css", "design/author.css", "author.css")],
+  ["/cabinet.css", style("fonts.css", "design/learner.css", "cabinet.css", "buyer.css")],
+  ["/author.css", style("fonts.css", "design/author.css", "author.css", "edit.css", "admin.css")],
 ]);
 
 const handleRequest: RequestListener = (req, res) => {

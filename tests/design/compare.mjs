@@ -8,17 +8,18 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { cases } from "./cases.mjs";
 
 const { values: args } = parseArgs({
   options: {
     app: { type: "string" },
     fixture: { type: "string" },
     out: { type: "string" },
+    cases: { type: "string", default: "./cases.mjs" },
     only: { type: "string", default: "" },
     tools: { type: "string", default: process.env.DESIGN_TOOLS ?? "." },
   },
 });
+const { cases } = await import(new URL(args.cases, import.meta.url));
 const need = createRequire(join(args.tools, "package.json"));
 const { chromium } = need("playwright");
 const { PNG } = need("pngjs");
@@ -98,7 +99,8 @@ for (const item of cases(fixture)) {
       const name = `${item.name}-${width}-${theme}`;
       try {
         const size = await reference(ref, item, width, base, theme);
-        const height = Math.max(base, size?.height ?? base);
+        // The low landscape layout depends on the window height itself.
+        const height = width === 844 ? base : Math.max(base, size?.height ?? base);
         await ref.setViewportSize({ width, height });
         await reference(ref, item, width, height, theme);
         await ref.waitForTimeout(60);
