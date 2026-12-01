@@ -5,10 +5,33 @@ import {
   profileMenu,
   profiles,
 } from "../../packages/contracts/verification-profiles.js";
-import { adminHead, adminShell, sendAdmin } from "./admin-shell.js";
+import {
+  adminHead,
+  adminShell,
+  closedPage,
+  sendAdmin,
+  sendClosed,
+} from "./admin-shell.js";
 import { workIcon } from "./graphics.js";
 import { hasSameOrigin, readAuthorAccess } from "./auth-proxy.js";
 
+// An isolated run has no profiles of its own.
+export const profilesEnabled = !process.env.SCENARIO_CHILD;
+const pathOf = (req: IncomingMessage) => (req.url ?? "/").split("?")[0] ?? "";
+export function isProfileRoute(req: IncomingMessage) {
+  const path = pathOf(req);
+  return path === profileMenu || path.startsWith(profileMenu + "/");
+}
+export function refuseProfiles(res: ServerResponse) {
+  sendAdmin(
+    res,
+    404,
+    closedPage(
+      "Проверочные профили недоступны",
+      "Они открываются из кабинета владельца.",
+    ),
+  );
+}
 export function profileSelection(req: IncomingMessage) {
   return (req.headers.cookie ?? "")
     .split(/;\s*/)
@@ -17,7 +40,7 @@ export function profileSelection(req: IncomingMessage) {
 }
 
 export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
-  const path = req.url ?? "/";
+  const path = pathOf(req);
   res.setHeader("cache-control", "private, no-store");
   if (req.method !== "GET" && !hasSameOrigin(req)) {
     res.writeHead(403).end();
@@ -30,7 +53,8 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
         "set-cookie",
         "platform_profile=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
       );
-    res.writeHead(access).end();
+    if (req.method === "GET") sendClosed(res, access);
+    else res.writeHead(access).end();
     return;
   }
   if (path === profileMenu && req.method === "GET") {
@@ -55,6 +79,10 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
   }
   if (path.startsWith(profileMenu + "/")) {
     const key = path.slice(profileMenu.length + 1);
+    if (req.method === "GET" && (!key || key === "exit" || isProfile(key))) {
+      res.writeHead(303, { location: profileMenu }).end();
+      return;
+    }
     if (req.method !== "POST" || (key !== "exit" && !isProfile(key))) {
       res.writeHead(404).end();
       return;
@@ -70,13 +98,18 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
           redirect: "error",
           signal: AbortSignal.timeout(65000),
         },
-      );
-      if (prepared.status !== 204) {
-        res
-          .writeHead(prepared.status >= 400 ? prepared.status : 503, {
-            "content-type": "text/plain; charset=utf-8",
-          })
-          .end("Проверочный профиль не подготовлен или временно недоступен.");
+      ).catch(() => null);
+      if (prepared?.status !== 204) {
+        sendAdmin(
+          res,
+          prepared && prepared.status >= 400 ? prepared.status : 503,
+          adminShell({
+            title: "Проверочные профили",
+            active: "settings",
+            narrow: true,
+            body: `${adminHead(profiles[key])}<div class="card adm-stack"><p class="lead">Проверочный профиль не подготовлен или временно недоступен.</p><a class="btn pri auto" href="${profileMenu}">К проверочным профилям</a></div>`,
+          }),
+        );
         return;
       }
     }
@@ -101,7 +134,7 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
   const upstream = request(
     new URL(process.env.API_URL!),
     {
-      path: "/internal/profiles/" + profile + path,
+      path: "/internal/profiles/" + profile + (req.url ?? "/"),
       method: req.method,
       headers: {
         cookie: req.headers.cookie ?? "",

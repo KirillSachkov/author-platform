@@ -143,7 +143,7 @@ tile([["Выручка",data.revenue],["Платежи",data.count],["Черно
 text($(".bars").previousElementSibling.firstChild,"Выручка");
 [...frame.querySelectorAll(".bars span")].forEach((b,i)=>b.style.height=i===11?"80%":"0%");
 [...frame.querySelectorAll(".blbl span")].forEach((b,i)=>text(b,data.months[i]));
-$(".rows").innerHTML='<div class="row"><span class="rts">Сейчас всё опубликовано.</span></div>';
+$(".rows").innerHTML='<div class="row"><span class="rts">В курсах всё опубликовано.</span></div>';
 rows($(".rows",1),data.sales,(r,s)=>{text(r.children[0],s.name[0].toUpperCase());r.children[0].classList.toggle("gold",s.gold);text(r.querySelector(".rtt"),s.name);text(r.querySelector(".rts"),s.what);text(r.querySelector(".mono"),s.time)});
 [...$(".rows",2).querySelectorAll(".rts")].forEach((s)=>s.textContent=s.textContent.replace(" · 31 напоминание",""));`,
       {

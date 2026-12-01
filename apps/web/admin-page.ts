@@ -6,7 +6,9 @@ import {
   courseSummary,
   lessonInfo,
   placements,
+  unpublished,
 } from "../../packages/contracts/programmes.js";
+import { changedParts } from "./draft-programme.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { plural } from "./cabinet-shell.js";
 import { escapeHtml as h } from "./html.js";
@@ -59,7 +61,6 @@ async function programmeCommand(cookie: string, body: unknown) {
   return (await reply.json()) as unknown;
 }
 const programme = z.object({ course, materials: z.array(lessonInfo) });
-// A draft is a lesson of the programme whose saved edition is not published.
 export async function readProgrammes(cookie: string) {
   const { courses } = z
     .object({ courses: z.array(courseSummary) })
@@ -70,16 +71,13 @@ export async function readProgrammes(cookie: string) {
     const view = programme.parse(
       await programmeCommand(cookie, { action: "read", courseId: id }),
     );
-    const facts = new Map(view.materials.map((m) => [m.id, m]));
-    const lessons = placements(view.course.entries);
-    const drafts = lessons.flatMap((l) => {
-      const fact = facts.get(l.materialId);
-      return fact && fact.released !== fact.version ? [fact.title] : [];
-    });
+    const pending = unpublished(view.course, view.materials);
     programmes.push({
       ...view.course,
-      lessons: lessons.filter((l) => !l.optional).length,
-      drafts,
+      lessons: placements(view.course.entries).filter((l) => !l.optional)
+        .length,
+      drafts: pending.lessons.map((m) => m.title),
+      pending,
     });
   }
   return programmes;
@@ -88,39 +86,69 @@ export type Programme = Awaited<ReturnType<typeof readProgrammes>>[number];
 export const draftsCount = (n: number) =>
   plural(n, ["черновик", "черновика", "черновиков"]);
 
+// What the author is told about the publication of a programme.
+export function publicationState(p: Programme) {
+  return !p.published
+    ? "new"
+    : p.drafts.length
+      ? "drafts"
+      : p.pending.programme
+        ? "changes"
+        : "published";
+}
+function attentionTitle(p: Programme) {
+  if (p.drafts.length)
+    return `${draftsCount(p.drafts.length)} в курсе «${p.title}»`;
+  return p.published
+    ? `Изменения в курсе «${p.title}»`
+    : `Курс «${p.title}» не опубликован`;
+}
+function attentionDetails(p: Programme) {
+  const names =
+    p.drafts.slice(0, 2).join(", ") + (p.drafts.length > 2 ? "…" : "");
+  const parts = changedParts(p.pending);
+  const programme = p.published
+    ? parts.charAt(0).toUpperCase() + parts.slice(1)
+    : "Не опубликован";
+  // A heading that already says so is not repeated.
+  return p.drafts.length || p.published
+    ? [names, programme].filter(Boolean).join(" · ")
+    : "";
+}
 function attention(
   programmes: Programme[],
   lives: Awaited<ReturnType<typeof readLives>>,
 ) {
-  const rows = [
-    ...programmes
-      .filter((p) => p.drafts.length)
-      .map((p) =>
-        adminRow({
-          icon: "edit",
-          tone: "gold",
-          title: h(`${draftsCount(p.drafts.length)} в курсе «${p.title}»`),
-          sub: h(
-            p.drafts.slice(0, 2).join(", ") + (p.drafts.length > 2 ? "…" : ""),
-          ),
-          route: "/courses/" + p.id,
-          aside: rowLink("Открыть"),
-        }),
-      ),
-    ...lives
-      .filter((e) => e.started && !e.materials.length)
-      .map((e) =>
-        adminRow({
-          icon: "video",
-          tone: "ink",
-          title: `Эфир ${adminDate(e.at)} без записи`,
-          sub: h(e.title),
-          route: `${liveRoute}/${e.id}`,
-          aside: rowLink("Прикрепить"),
-        }),
-      ),
-  ];
-  return rows.slice(0, 5).join("") || emptyRow("Сейчас всё опубликовано.");
+  const courses = programmes
+    .filter((p) => publicationState(p) !== "published")
+    .map((p) =>
+      adminRow({
+        icon: "edit",
+        tone: "gold",
+        title: h(attentionTitle(p)),
+        sub: h(attentionDetails(p)),
+        route: "/courses/" + p.id,
+        aside: rowLink("Открыть"),
+      }),
+    );
+  const recordings = lives
+    .filter((e) => e.started && !e.materials.length)
+    .map((e) =>
+      adminRow({
+        icon: "video",
+        tone: "ink",
+        title: `Эфир ${adminDate(e.at)} без записи`,
+        sub: h(e.title),
+        route: `${liveRoute}/${e.id}`,
+        aside: rowLink("Прикрепить"),
+      }),
+    );
+  // Of five rows one or two are kept for recordings, however many courses wait.
+  const kept = courses.slice(0, 5 - Math.min(2, recordings.length));
+  return (
+    [...kept, ...recordings].slice(0, 5).join("") ||
+    emptyRow("В курсах всё опубликовано.")
+  );
 }
 function purchaseTime(at: string | undefined, now: Date) {
   if (!at) return "";
