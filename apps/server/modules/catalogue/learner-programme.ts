@@ -76,7 +76,6 @@ export function learnerProgramme(
       open: fact.open,
       completed: mark?.completed ?? false,
       video: fact.videoBlocks.length > 0,
-      fact: cards?.get(id),
       route: route + videoAnchor(mark?.last_block, fact.videoBlocks),
     };
   });
@@ -86,7 +85,7 @@ export function learnerProgramme(
     cover: course.cover,
     full: true,
     entries,
-    materials: lessons,
+    materials: lessons.map((m) => ({ ...m, fact: cards?.get(m.id) })),
     progress: {
       done: required.length - unfinished.length,
       total: required.length,

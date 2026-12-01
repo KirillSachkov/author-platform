@@ -178,6 +178,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для сравнения с макетом
         run: |
           mkdir -p "$RUNNER_TEMP/design-tools" && cd "$RUNNER_TEMP/design-tools"

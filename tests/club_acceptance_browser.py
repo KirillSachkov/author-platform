@@ -72,8 +72,7 @@ def member_journey(cookie, folder, event, recording, course, lesson, data):
             page.locator(f'a[href*="/lessons/{lesson}"]').first.click()
             assert page.locator('[data-completed="true"]').is_visible()
             page.goto(web+"/courses/live")
-            page.locator(f'a[href="/courses/live/{event}"]').click()
-            page.get_by_role("link", name="Смотреть запись").click()
+            page.locator(f'a[href="/lessons/{recording}"]').click()
             with page.expect_download() as downloading:
                 page.get_by_role("link", name="Запись разбора.webm").click()
             assert Path(downloading.value.path()).read_bytes() == data
