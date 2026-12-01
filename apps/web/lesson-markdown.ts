@@ -24,6 +24,7 @@ const quiz = exercise.extend({
   ),
 });
 const match = exercise.extend({
+  mode: z.enum(["pairs", "groups"]).default("pairs"),
   choices: z.array(choice),
   rows: z.array(choice.extend({ answer: z.string(), explanation: z.string() })),
 });
@@ -54,16 +55,16 @@ function renderExercise(source: string, kind: string) {
       const group = crypto.randomUUID();
       const choices = entry.choices
         .map(
-          (choice) =>
-            `<label><input type="radio" name="${group}" data-expected="${choice.id === row.answer}"> ${md.renderInline(choice.text)}</label>`,
+          (choice, index) =>
+            `<label><input type="radio" name="${group}" value="${index}" data-expected="${choice.id === row.answer}"> ${md.renderInline(choice.text)}</label>`,
         )
         .join("");
       const expected = entry.choices.find((choice) => choice.id === row.answer);
       if (!expected) return;
-      return `<fieldset><legend>${md.renderInline(row.text)}</legend>${choices}<p data-explanation hidden><strong></strong> ${md.renderInline(expected.text)}. ${md.renderInline(row.explanation)}</p></fieldset>`;
+      return `<fieldset><legend>${md.renderInline(row.text)}</legend>${choices}${entry.mode === "pairs" ? '<button type="button" data-clear-match disabled>Снять выбор</button>' : ""}<p data-explanation hidden><strong></strong> ${md.renderInline(expected.text)}. ${md.renderInline(row.explanation)}</p></fieldset>`;
     });
     if (rows.some((row) => !row)) return;
-    options = `<div data-lesson-match>${rows.join("")}<button type="button" data-check-match disabled>Проверить пары</button><p aria-live="polite"></p></div>`;
+    options = `<div data-lesson-match="${entry.mode}">${rows.join("")}<button type="button" data-check-match disabled>Проверить пары</button><p aria-live="polite"></p></div>`;
   }
   const help = entry["dont-know"];
   return `<section class="lesson-exercise">${entry.context ? `<p>${md.renderInline(entry.context)}</p>` : ""}<h3>${md.renderInline(entry.question)}</h3>${options}${help ? `<details><summary>Не знаю</summary>${md.renderInline(help)}</details>` : ""}</section>`;

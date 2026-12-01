@@ -65,12 +65,13 @@ try:
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>'
     portrait=material("upload",mime="image/svg+xml",data=base64.b64encode(('\ufeff<?xml version="1.0"?>\n'+svg).encode()).decode())["assetId"]
     file=material("upload",mime="application/octet-stream",data=base64.b64encode(b"Synthetic audio checklist").decode())["assetId"]
-    pairs = {"question": "Соедини сигнал с каналом",
+    pairs = {"mode":"groups","question": "Соедини сигнал с каналом",
              "choices": [{"id":"a","text":"Левый"},{"id":"b","text":"Правый"}],
              "rows": [{"id":"one","text":"Первый","answer":"a","explanation":"Левый канал."},
                       {"id":"two","text":"Второй","answer":"b","explanation":"Правый канал."}]}
     for body in [
         {"kind":"text","style":"markdown","text":"```match\n"+json.dumps(pairs,ensure_ascii=False)+"\n```"},
+        {"kind":"text","style":"markdown","text":"```match\n"+json.dumps({**pairs,"mode":"pairs"},ensure_ascii=False)+"\n```"},
         {"kind":"text","style":"formatted","text":"**Подготовка к записи**\n\n- Установи микрофон\n- Проверь уровень входного сигнала"},
         {"kind":"image","text":"Форма звуковой волны","assetId":figure,"portraitAssetId":portrait},
         {"kind":"diagram","text":"Микрофон → Звуковая карта → Запись"},
@@ -134,7 +135,16 @@ try:
     browser("click", "main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."
-    pair = "[data-lesson-match]"
+    unique = '[data-lesson-match="pairs"]'
+    first = unique+" fieldset:first-of-type"
+    second = unique+" fieldset:last-of-type"
+    browser("click",first+' input[value="0"]')
+    assert browser("get","count",second+' input[value="0"]:disabled') == "1"
+    browser("click",first+' input[value="1"]')
+    assert browser("get","count",second+' input[value="0"]:enabled') == "1"
+    browser("click",first+" [data-clear-match]")
+    assert browser("get","count",second+' input:disabled') == "0"
+    pair = '[data-lesson-match="groups"]'
     first = pair+" fieldset:first-of-type"
     second = pair+" fieldset:last-of-type"
     browser("click",first+" input[data-expected=false]")

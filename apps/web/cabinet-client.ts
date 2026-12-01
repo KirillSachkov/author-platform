@@ -290,18 +290,45 @@ function matchAnswers(activity: Element) {
     feedback: row.querySelector<HTMLElement>("[data-explanation]")!,
   }));
 }
-document.addEventListener("change", (event) => {
-  if (!(event.target instanceof HTMLInputElement)) return;
-  const activity = event.target.closest("[data-lesson-match]");
-  if (!activity) return;
+function updateMatch(activity: Element) {
   const answers = matchAnswers(activity);
+  if (activity.getAttribute("data-lesson-match") === "pairs") {
+    const used = new Set(
+      answers.flatMap((a) => (a.selected ? [a.selected.value] : [])),
+    );
+    for (const input of activity.querySelectorAll<HTMLInputElement>(
+      "input[type=radio]",
+    )) {
+      input.disabled = !input.checked && used.has(input.value);
+    }
+    for (const row of activity.querySelectorAll("fieldset")) {
+      row.querySelector<HTMLButtonElement>("[data-clear-match]")!.disabled =
+        !row.querySelector("input:checked");
+    }
+  }
   activity.querySelector<HTMLButtonElement>("[data-check-match]")!.disabled =
     answers.some((a) => !a.selected);
   for (const { feedback } of answers) feedback.hidden = true;
   activity.querySelector('[aria-live="polite"]')!.textContent = "";
+}
+document.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const activity = event.target.closest("[data-lesson-match]");
+  if (activity) updateMatch(activity);
 });
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
+  const clear = event.target.closest("[data-clear-match]");
+  if (clear) {
+    const input = clear
+      .closest("fieldset")
+      ?.querySelector<HTMLInputElement>("input:checked");
+    if (input) {
+      input.checked = false;
+      updateMatch(clear.closest("[data-lesson-match]")!);
+    }
+    return;
+  }
   const activity = event.target
     .closest("[data-check-match]")
     ?.closest("[data-lesson-match]");
