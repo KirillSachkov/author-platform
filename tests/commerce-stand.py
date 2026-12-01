@@ -84,6 +84,16 @@ def attempt(connection, target=None):
     return dict(order=target or order,connection=connection,**accepted_purchase(target or order,buyer))
 expect(409,"commerce/attempts",dict(order=order,connection="test"),buyer)
 assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=order)=="0"
+# Historical open bank form must reconcile before the order can acquire new evidence.
+legacy=str(uuid4())
+call("orders",dict(id=legacy,offer=offer),other)
+sql("""INSERT INTO commerce_attempts(order_id,connection,method,status,payment_url)
+ VALUES(:'o','test','test-once','pending','https://bank.example.test/legacy')""",o=legacy)
+assert expect(200,"commerce/orders/"+legacy+"/status",session=other)[1]=={"state":"unknown"}
+expect(409,"commerce/attempts",dict(order=legacy,connection="test",**accepted_purchase(legacy,other)),other)
+sql("UPDATE commerce_attempts SET status='failed' WHERE order_id=:'o'",o=legacy)
+assert expect(200,"commerce/orders/"+legacy+"/status",session=other)[1]=={"state":"failed"}
+assert sql("SELECT count(*) FROM commerce_purchase_acceptances WHERE order_id=:'o'",o=legacy)=="0"
 expect(409,"commerce/attempts",attempt("test"),other)
 # Two tabs have distinct order IDs for the same course. Exactly one reaches the bank.
 tab=str(uuid4())
@@ -125,7 +135,7 @@ assert notify("tbank",{**confirm,"Amount":1})[0]==400
 assert notify("tbank",{**confirm,"Status":"AUTHORIZED"})==(200,"OK")
 def current_order(): return next(row for row in call("orders",None,buyer) if row["id"]==order)
 assert not current_order()["paid"]
-assert not call("orders",None,other)
+assert {o["id"] for o in call("orders",None,other)}=={legacy}
 expect(403,"commerce/payments",session=buyer)
 chaos=status["mailboxUrl"]+"/api/v1/chaos"
 with urlopen(chaos) as r: before=json.load(r)
