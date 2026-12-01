@@ -62,7 +62,8 @@ const rub = (amount) =>
   }).format(amount / 100);
 
 export function cases(f) {
-  const api = process.env.ADMIN_API ?? "http://127.0.0.1:8691";
+  // The same public operations the cabinet itself uses.
+  const api = process.env.DESIGN_APP;
   const call = (path, body) =>
     JSON.parse(
       execFileSync(
@@ -74,6 +75,8 @@ export function cases(f) {
           "cookie: " + f.cookies.author,
           "-H",
           "content-type: application/json",
+          "-H",
+          "origin: " + api,
           ...(body ? ["-d", JSON.stringify(body)] : []),
         ],
         { encoding: "utf8" },

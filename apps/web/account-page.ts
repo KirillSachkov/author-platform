@@ -26,7 +26,13 @@ import {
 } from "./feature-check-page.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { partKind, partRoute, partTerm, readOrders } from "./orders.js";
+import {
+  coursesIn,
+  partKind,
+  partRoute,
+  partTerm,
+  readOrders,
+} from "./orders.js";
 import { marks, statusScreen, statusText } from "./status.js";
 
 const link = (id: string, label: string, attributes = "") =>
@@ -176,7 +182,13 @@ function purchases(orders: OrderView[] | null) {
   const seen = new Set<string>();
   const rows = orders
     .filter((o) => o.issued)
-    .flatMap((o) => o.parts.filter((part) => part.kind !== "club"))
+    .flatMap((o) => {
+      // A course or the club leads to its own chats; a separate community stands alone.
+      const courses = coursesIn(o);
+      return courses.length || o.parts.some((part) => part.kind === "club")
+        ? courses
+        : o.parts;
+    })
     .filter((part) => !seen.has(part.id) && seen.add(part.id))
     .map((part) =>
       row({

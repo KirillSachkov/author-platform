@@ -28,6 +28,10 @@ jobs:
           cmp "$RUNNER_TEMP/design-desktop.html" canvas/project/AppDesktop.dc.html
           node tools/qa/smoke.cjs canvas/project/App.dc.html
           node tools/qa/smoke.cjs canvas/project/AppDesktop.dc.html
+      - name: Сверить стили и графику приложения с исходником дизайна
+        run: |
+          node tools/design/port.mjs "$RUNNER_TEMP/design-port"
+          diff -r "$RUNNER_TEMP/design-port" apps/web/assets/design
       - run: npm ci --no-audit --no-fund
       - run: node --test tests/course-migration.test.mjs
       - run: npm run check
@@ -161,6 +165,40 @@ jobs:
         with:
           name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: .evidence/stand-*/
+          include-hidden-files: true
+      - run: ./stand clean
+        if: always()
+  design:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Подготовить браузер для сравнения с макетом
+        run: |
+          mkdir -p "$RUNNER_TEMP/design-tools" && cd "$RUNNER_TEMP/design-tools"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.65.1 pixelmatch@8.0.0 pngjs@7.0.0
+          npx playwright install --with-deps chromium
+      - name: Сравнить экраны и движения с макетом v61 на стенде
+        run: |
+          umask 077
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"
+          export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
+          export DESIGN_TOOLS="$RUNNER_TEMP/design-tools"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          python3 tests/design-fidelity-stand.py --prepare-profile "$STAND_BANK_CONFIG_FILE"
+          echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
+          ./stand heavy -- sh -ec './stand up && python3 tests/design-fidelity-stand.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/design/
           include-hidden-files: true
       - run: ./stand clean
         if: always()

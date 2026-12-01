@@ -1,11 +1,15 @@
 // Screens of the running application beside the same screens of the design.
-// usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--only TEXT]
+// usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--set learner|buyer|edit|admin] [--only TEXT]
 // The reference is drawn by the design's own runtime and is never adjusted to the application:
 // it only receives the same synthetic content, role, theme and window.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { cases as learner } from "./cases.mjs";
+import { cases as buyer } from "./cases-buyer.mjs";
+import { cases as edit } from "./cases-edit.mjs";
+import { cases as admin } from "./cases-admin.mjs";
 import { openReference, prepareReference } from "./reference.mjs";
 
 const { values: args } = parseArgs({
@@ -13,16 +17,17 @@ const { values: args } = parseArgs({
     app: { type: "string" },
     fixture: { type: "string" },
     out: { type: "string" },
-    cases: { type: "string", default: "./cases.mjs" },
+    set: { type: "string", default: "learner" },
     only: { type: "string", default: "" },
     tools: { type: "string", default: process.env.DESIGN_TOOLS ?? "." },
   },
 });
-const { cases } = await import(new URL(args.cases, import.meta.url));
+const cases = { learner, buyer, edit, admin }[args.set];
 const need = createRequire(join(args.tools, "package.json"));
 const { chromium } = need("playwright");
 const { PNG } = need("pngjs");
-const pixelmatch = (await import(need.resolve("pixelmatch"))).default;
+const { default: pixelmatch } = need("pixelmatch");
+process.env.DESIGN_APP = args.app;
 const fixture = JSON.parse(await readFile(args.fixture, "utf8"));
 const shot = { animations: "disabled", caret: "hide" };
 
@@ -118,6 +123,7 @@ for (const item of cases(fixture)) {
           screen: item.name,
           width,
           theme,
+          board: item.board,
           role: item.role ?? "guest",
           route: item.route,
           status: reply.status(),

@@ -10,6 +10,15 @@ from pathlib import Path
 import subprocess
 import sys
 
+if "--prepare-profile" in sys.argv:
+    targets = subprocess.check_output(
+        ["node", "--input-type=module", "-e",
+         "import('./tests/design/seed.mjs').then(s=>console.log(JSON.stringify(s.communityTargets)))"], text=True)
+    with Path(sys.argv[sys.argv.index("--prepare-profile") + 1]).open("a") as profile_file:
+        profile_file.write("COMMUNITY_SETTINGS='" + json.dumps(dict(targets=json.loads(targets), introductions={}),
+                                                                 ensure_ascii=False) + "'\n")
+    sys.exit(0)
+
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
@@ -47,8 +56,8 @@ def apply(request):
     return order
 
 
-def node(stage, **known):
-    config = dict(web=web, cookies=cookies, clubId=club, project=project, stage=stage, **known)
+def node(stage, facts=None):
+    config = dict(web=web, cookies=cookies, clubId=club, project=project, stage=stage, facts=facts)
     with subprocess.Popen(["node", "tests/design/stand.mjs", json.dumps(config)], text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         for line in child.stdout:
@@ -75,8 +84,10 @@ try:
         sys.exit(0)
     run("compare.mjs", "learner", "--set", "learner")
     run("motion.mjs", "motion")
+    facts["orders"] = node("orders", facts)
+    fixture.write_text(json.dumps(facts))
     run("compare.mjs", "buyer", "--set", "buyer")
-    facts["ids"]["edit"] = node("author", ids=facts["ids"])
+    facts["ids"]["edit"] = node("author", facts)
     fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
     run("compare.mjs", "admin", "--set", "admin")

@@ -46,14 +46,10 @@ const account = (role) => [
   [rowAt("Новые материалы"), settings],
   [rowAt("Напоминания"), ""],
   [help, ""],
-  ...(role === "new"
-    ? []
-    : [
-        [
-          '<h2 class="h2">Мои покупки</h2>',
-          `<h2 class="h2">Мои покупки</h2><button class="link">Заказы${arrow}</button>`,
-        ],
-      ]),
+  [
+    '<h2 class="h2">Мои покупки</h2>',
+    `<h2 class="h2">Мои покупки</h2><button class="link">Заказы${arrow}</button>`,
+  ],
   ["До 12 декабря", "До " + clubUntil],
 ];
 // The Auth board draws each message on a phone and gives a tablet and a computer
@@ -167,7 +163,7 @@ export function cases(f) {
       '<span class="ppr">{{ py.price }}</span>',
     ],
     ["Оплатить · [цена]", "Оплатить · " + priceOf(4900)],
-    ["12 уроков · навсегда", "Курс · навсегда"],
+    ["12 уроков · навсегда", "Курс и группа · навсегда"],
     ["o.period === 'y' ? 'Год' : 'Месяц'", "'6 месяцев'"],
     [
       "[['m', 'Месяц'], ['y', 'Год']].map((x) => ({",
@@ -500,7 +496,10 @@ export function cases(f) {
         act: async (page) => {
           await page.fill("[name=email]", "student@");
           await page.click(".v4");
-          await page.evaluate(() => document.activeElement.blur());
+          await page.evaluate(() => {
+            document.activeElement.blur();
+            window.scrollTo(0, 0);
+          });
         },
       },
     ),
@@ -550,6 +549,7 @@ export function cases(f) {
     order("pay-fail", "failed", "fail"),
     pay("pay-ok", "bought", "first", "ok", `/orders/${orders.issued}`, back, {
       run: okTiles([
+        ["Группа", "iChat"],
         ["Навигация", "iPath"],
         ["Знания", "iBook"],
         ["Курс", "iDoc"],
@@ -566,6 +566,7 @@ export function cases(f) {
       {
         run: okTiles([
           ["Клуб", "iDoc", "cur"],
+          ["Чат", "iChat"],
           ["Старт", "iPath"],
           ["Эфир", "iLive"],
         ]),
@@ -579,7 +580,12 @@ export function cases(f) {
       role,
       viewer,
       "/account",
-      { tab: "home", stack: [{ s: "profile" }], state: unlinked },
+      {
+        tab: "home",
+        stack: [{ s: "profile" }],
+        state:
+          role === "new" || role === "bought" ? unlinked : { tg: "linked" },
+      },
       {
         widths: everywhere,
         act: async (page) => {

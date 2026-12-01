@@ -2,9 +2,10 @@
 // are applied by tests/design-fidelity-stand.py, which starts this process.
 import { createInterface } from "node:readline";
 import { prepareAuthor } from "./cases-edit.mjs";
+import { seedOrders } from "./orders.mjs";
 import { people, seed } from "./seed.mjs";
 
-const { web, cookies, clubId, project, stage, ids: known } = JSON.parse(
+const { web, cookies, clubId, project, stage, facts } = JSON.parse(
   process.argv[2],
 );
 const answers = createInterface({ input: process.stdin })[
@@ -35,8 +36,9 @@ async function call(role, path, body) {
 const author = (path, body) => call("author", path, body);
 const sql = (name, values = {}) => ask({ sql: name, values });
 let result;
-if (stage === "author")
-  result = await prepareAuthor({ call: author, sql, project, ids: known });
+if (stage === "orders") result = await seedOrders({ sql, ...facts });
+else if (stage === "author")
+  result = await prepareAuthor({ call: author, sql, project, ids: facts.ids });
 else {
   const ids = await seed({ call: author, sql, project });
   ids.clubId = clubId;

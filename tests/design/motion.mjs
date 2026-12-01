@@ -21,7 +21,7 @@ const { values: args } = parseArgs({
 const need = createRequire(join(args.tools, "package.json"));
 const { chromium } = need("playwright");
 const { PNG } = need("pngjs");
-const pixelmatch = (await import(need.resolve("pixelmatch"))).default;
+const { default: pixelmatch } = need("pixelmatch");
 const fixture = JSON.parse(await readFile(args.fixture, "utf8"));
 await mkdir(args.out, { recursive: true });
 

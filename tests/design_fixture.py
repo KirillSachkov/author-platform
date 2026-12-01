@@ -11,4 +11,15 @@ FROM materials_drafts, jsonb_array_elements(blocks) b WHERE id=:'id' AND b->'bod
     "personal-material": """INSERT INTO access_material_grants(account_id,material_id,received_at) VALUES(:'account',:'material',now()+interval '1 second')""",
     "board-announcements": """UPDATE funnels.announcement SET published=false WHERE id NOT IN (SELECT DISTINCT ON (command->>'title') id FROM funnels.announcement
 WHERE command->>'title' IN ('Как выбрать микрофон','Разбор выпусков участников','Свет и кадр') ORDER BY command->>'title', created_at DESC)""",
+    "order": """INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+SELECT :'id'::uuid,:'account',:'email',id,title,amount,currency,parts FROM commerce_offers WHERE id=:'offer'""",
+    "order-attempt": """INSERT INTO commerce_attempts(order_id,connection,method,external_id,status,payment_url)
+VALUES(:'order','test','one-time',:'external',:'status','https://bank.example.test/form')""",
+    "order-paid": """INSERT INTO commerce_purchases(order_id,mail_state) VALUES(:'order','sent')""",
+    "order-refunded": """INSERT INTO commerce_purchases(order_id,revoked_at,mail_state) VALUES(:'order',now(),'sent')""",
+    "order-of": """SELECT id FROM commerce_orders WHERE account_id=:'account' AND offer_id=:'offer'""",
+    "club-consent": """WITH attempt AS (INSERT INTO commerce_attempts(id,order_id,connection,method,external_id,status)
+VALUES(:'id',:'order','tbank','recurring','design-consent','paid') RETURNING id)
+INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
+SELECT id,:'account','design',600000,current_date,'active',now()+interval '1 month' FROM attempt""",
 }

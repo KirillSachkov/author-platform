@@ -70,15 +70,27 @@ function cover(sale: Sale, cabinet: Cabinet | null) {
 function saleSummary(sale: Sale) {
   const club = clubPart(sale.parts);
   if (club) return clubTerm(club.months);
-  const [only] = sale.parts;
-  return sale.parts.length === 1 && only
-    ? partKind(only) + " · " + partTerm(only).toLowerCase()
+  const [first] = sale.parts;
+  return first && sameTerm(sale.parts)
+    ? (sale.parts.length > 1 && coursesIn(sale).length === 1
+        ? "Курс и группа"
+        : partKind(first)) +
+        " · " +
+        partTerm(first).toLowerCase()
     : "Разовая оплата";
+}
+// One course with its group shares a term; anything else is listed in full.
+function sameTerm(parts: Part[]) {
+  return (
+    parts.length === 1 ||
+    (coursesIn({ parts }).length === 1 &&
+      new Set(parts.map(partTerm)).size === 1)
+  );
 }
 function saleCard(sale: Sale, cabinet: Cabinet | null) {
   const club = clubPart(sale.parts);
   const contents =
-    !club && sale.parts.length > 1
+    !club && !sameTerm(sale.parts)
       ? `<div class="rows" style="margin-top: 12px">${sale.parts.map((p) => `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>`
       : "";
   return `<div class="paya"><div class="pord"><span class="pcov">${cover(sale, cabinet)}</span><div class="pot"><span class="rt"><b>${h(club ? "Клуб" : sale.title)}</b><span>${saleSummary(sale)}</span></span><span class="ppr">${price(sale.amount)}</span></div></div>${contents}</div>`;
@@ -164,7 +176,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     ? isMember(cabinet)
       ? "Продлить клуб"
       : "Вступить в клуб"
-    : courses.length === 1 && o.parts.length === 1
+    : courses.length === 1
       ? "Купить курс"
       : "Оформление заказа";
   const periods =
