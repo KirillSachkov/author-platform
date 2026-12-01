@@ -3,6 +3,7 @@ import {
   course,
   lessonInfo,
   placements,
+  type unpublished,
 } from "../../packages/contracts/programmes.js";
 import type { LearnerProgramme } from "../../packages/contracts/learning.js";
 
@@ -11,6 +12,14 @@ export const programmeDraft = z.object({
   materials: z.array(lessonInfo),
 });
 
+// The parts of a published programme that wait for the next publication.
+export function changedParts(pending: ReturnType<typeof unpublished>) {
+  return [
+    ...(pending.title ? ["название"] : []),
+    ...(pending.cover ? ["обложка"] : []),
+    ...(pending.structure ? ["структура"] : []),
+  ].join(", ");
+}
 export function previewProgramme({
   course,
   materials,

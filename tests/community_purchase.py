@@ -1,4 +1,5 @@
 """Issue course and community rights through a synthetic, signed one-time payment."""
+from cabinet_fixture import publish_test_offer
 from cabinet_fixture import bot, account, expect, output, status, web
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -97,7 +98,7 @@ def purchase(targets, *, standalone=False, entry_contact=None):
     course("publishProgramme",courseId=cid,version=2)
     parts=[dict(kind="course",title="Основы композиции",id=cid,days=None)]+[dict(kind="community",title=t["title"],id=t["id"],days=30) for t in targets]
     if standalone: parts = parts[1:]
-    offer=expect(200,"commerce/offers",dict(title="Курс и сообщества",amount=38000,parts=parts),author)[1]["id"]
+    offer=publish_test_offer(dict(title="Курс и сообщества",amount=38000,parts=parts),author)["id"]
     source = marked_offer(author, entry_contact, offer, buyer) if entry_contact is not None else None
     order=str(uuid4())
     expect(200,"commerce/orders",dict(id=order,offer=offer),buyer)

@@ -23,6 +23,15 @@ export const cabinetView = z.object({
     expires: z.string().nullable(),
     previous: z.string().nullable(),
   }),
+  transfer: z
+    .array(
+      z.object({
+        title: z.string(),
+        expires: z.string().nullable(),
+        active: z.boolean(),
+      }),
+    )
+    .optional(),
   mine: z.int().nonnegative(),
   lives: z.boolean(),
   navigator: z.boolean(),

@@ -3,7 +3,12 @@ import {
   knowledgeView,
   type KnowledgeCard,
 } from "../../packages/contracts/learning.js";
-import { draftsCount, readProgrammes, type Programme } from "./admin-page.js";
+import {
+  draftsCount,
+  publicationState,
+  readProgrammes,
+  type Programme,
+} from "./admin-page.js";
 import { adminDate, adminHead, adminShell, emptyRow } from "./admin-shell.js";
 import { newsRoute } from "./announcements-page.js";
 import { lessonsCount } from "./course-cards.js";
@@ -46,14 +51,16 @@ async function readGuides(cookie: string) {
 }
 
 const cols = "--cols: 2.2fr 1fr 1fr 1fr auto";
+const badges = {
+  new: '<span class="badge draft">Черновик</span>',
+  drafts: '<span class="badge draft">Есть черновики</span>',
+  changes: '<span class="badge draft">Есть изменения</span>',
+  published: '<span class="badge ok">Опубликован</span>',
+};
 function courseRow(course: Programme, access: string) {
   const drafts = course.drafts.length;
   const lessons = lessonsCount(course.lessons);
-  const badge = !course.published
-    ? '<span class="badge draft">Черновик</span>'
-    : drafts
-      ? '<span class="badge draft">Есть черновики</span>'
-      : '<span class="badge ok">Опубликован</span>';
+  const badge = badges[publicationState(course)];
   return `<a class="tr" style="${cols}" href="/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
 function materialAccess(card: KnowledgeCard | undefined, club: boolean) {

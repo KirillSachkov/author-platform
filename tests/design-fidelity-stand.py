@@ -21,7 +21,7 @@ if "--prepare-profile" in sys.argv:
                                                                  ensure_ascii=False) + "'\n")
     sys.exit(0)
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import configure_purchase, account, expect, output, revision, sql, status, web
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
 from support_bank_fixture import attempt, notify, order_row, setup
@@ -45,6 +45,9 @@ output(*grant, "grant", data="author@example.test")
 
 
 def apply(request):
+    if "configureOffer" in request:
+        configure_purchase(request["configureOffer"],request["amount"],cookies["author"])
+        return True
     if "sql" in request:
         rows = sql(STATEMENTS[request["sql"]], **{k: str(v) for k, v in request["values"].items()})
         return [line.split("|") for line in rows.splitlines()]
@@ -88,11 +91,25 @@ try:
     run("compare.mjs", "admin", "--set", "admin")
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
+    run("owned-course.mjs", "owned-course")
     run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")
     facts["ids"]["edit"] = node("author", facts)
     fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
+    import hashlib
+    demo = expect(200, "materials", dict(action="create", title="Разметка двух учебных записей"), cookies["author"])[1]["id"]
+    for title in ("Первое наблюдение", "Второе наблюдение"):
+        expect(200, "materials", dict(action="append", materialId=demo, body=dict(kind="video", text=title)), cookies["author"])
+    sql(STATEMENTS["ready-video"], id=demo, project=project, seconds=5)
+    facts["annotationLesson"] = demo
+    fixture.write_text(json.dumps(facts))
+    movie = Path("tests/fixtures/chapters.webm").read_bytes()
+    fingerprint = hashlib.sha256(hashlib.sha256(movie).digest()).hexdigest()
+    sql("UPDATE materials_video_uploads SET fingerprint=:'hash',bytes=:'size' WHERE material=:'id'",
+        id=demo, hash=fingerprint, size=str(len(movie)))
+    run("video-annotations.mjs", "video-annotations")
+    run("purchase-acceptance.mjs", "purchase-acceptance")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
 finally:
     if "--seed-only" not in sys.argv:

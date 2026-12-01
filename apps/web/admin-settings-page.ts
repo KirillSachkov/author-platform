@@ -20,13 +20,16 @@ import { readOffers } from "./admin-sales-page.js";
 import { newsRoute } from "./announcements-page.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
+import { profilesEnabled } from "./profile-gateway.js";
 import { noticeSettings } from "./student-panel.js";
 
 export const settingsRoute = "/author/settings";
 const connected = '<span class="badge ok">Подключено</span>';
 const open = rowLink("Открыть");
 const group = (title: string, rows: AdminRow[], id = "") =>
-  `<section${id ? ` id="${id}"` : ""}>${adminTitle(title)}<div class="rows">${rows.map(adminRow).join("")}</div></section>`;
+  rows.length
+    ? `<section${id ? ` id="${id}"` : ""}>${adminTitle(title)}<div class="rows">${rows.map(adminRow).join("")}</div></section>`
+    : "";
 
 async function delegated(cookie: string) {
   const reply = await fetch(new URL(contextPath, process.env.API_URL), {
@@ -144,13 +147,17 @@ ${group("Команда", [
 ])}
 <section>${adminTitle("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes.map(([key, label]) => `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`).join("")}</div></section>
 ${group("Проверка", [
-  {
-    icon: "eye",
-    title: "Проверочные профили",
-    sub: "Кабинет глазами гостя, покупателя и участника",
-    route: profileMenu,
-    aside: open,
-  },
+  ...(profilesEnabled
+    ? [
+        {
+          icon: "eye",
+          title: "Проверочные профили",
+          sub: "Кабинет глазами гостя, покупателя и участника",
+          route: profileMenu,
+          aside: open,
+        },
+      ]
+    : []),
 ])}`,
     }),
   );

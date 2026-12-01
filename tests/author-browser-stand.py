@@ -62,10 +62,18 @@ try:
     def material(action, **fields):
         return expect(200, "materials", dict(action=action, materialId=lesson, **fields), author)[1]
     figure=material("upload",mime="image/png",data=waveform())["assetId"]
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"><rect width="10" height="20"/></svg>'
+    portrait=material("upload",mime="image/svg+xml",data=base64.b64encode(('\ufeff<?xml version="1.0"?>\n'+svg).encode()).decode())["assetId"]
     file=material("upload",mime="application/octet-stream",data=base64.b64encode(b"Synthetic audio checklist").decode())["assetId"]
+    pairs = {"mode":"groups","question": "Соедини сигнал с каналом",
+             "choices": [{"id":"a","text":"Левый"},{"id":"b","text":"Правый"}],
+             "rows": [{"id":"one","text":"Первый","answer":"a","explanation":"Левый канал."},
+                      {"id":"two","text":"Второй","answer":"b","explanation":"Правый канал."}]}
     for body in [
+        {"kind":"text","style":"markdown","text":"```match\n"+json.dumps(pairs,ensure_ascii=False)+"\n```"},
+        {"kind":"text","style":"markdown","text":"```match\n"+json.dumps({**pairs,"mode":"pairs"},ensure_ascii=False)+"\n```"},
         {"kind":"text","style":"formatted","text":"**Подготовка к записи**\n\n- Установи микрофон\n- Проверь уровень входного сигнала"},
-        {"kind":"image","text":"Форма звуковой волны","assetId":figure},
+        {"kind":"image","text":"Форма звуковой волны","assetId":figure,"portraitAssetId":portrait},
         {"kind":"diagram","text":"Микрофон → Звуковая карта → Запись"},
         {"kind":"file","text":"Памятка перед записью.txt","assetId":file}]:
         material("append", body=body)
@@ -101,6 +109,16 @@ try:
     browser("fill","form[data-rename] input","Запись голоса в студии")
     click_visible("form[data-rename] [data-when-dirty]")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
+    picture = next(b for b in material("read")["draft"]["blocks"] if b["body"]["kind"] == "image")
+    edit_picture = "form[data-block='" + picture["id"] + "'][data-version]"
+    browser("click", "button[data-toggle='edit-" + picture["id"] + "']")
+    replacement = folder / "replacement.svg"
+    replacement.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)
+    browser("upload", edit_picture+" input[name=file]", str(replacement.resolve()))
+    browser("click", edit_picture+" button")
+    browser("wait","--fn","document.querySelector("+json.dumps(edit_picture)+").dataset.asset !== "+json.dumps(figure))
+    saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
+    assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
     capture("AuthorLesson")
     browser("find","text","Добавить блок","click","--exact")
     form='form[data-block=""][data-material]'
@@ -117,6 +135,28 @@ try:
     browser("click", "main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."
+    unique = '[data-lesson-match="pairs"]'
+    first = unique+" fieldset:first-of-type"
+    second = unique+" fieldset:last-of-type"
+    browser("click",first+' input[value="0"]')
+    assert browser("get","count",second+' input[value="0"]:disabled') == "1"
+    browser("click",first+' input[value="1"]')
+    assert browser("get","count",second+' input[value="0"]:enabled') == "1"
+    browser("click",first+" [data-clear-match]")
+    assert browser("get","count",second+' input:disabled') == "0"
+    pair = '[data-lesson-match="groups"]'
+    first = pair+" fieldset:first-of-type"
+    second = pair+" fieldset:last-of-type"
+    browser("click",first+" input[data-expected=false]")
+    assert browser("get","count",pair+" button:disabled") == "1"
+    browser("click",second+" input[data-expected=true]")
+    assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
+    browser("click",pair+" button")
+    assert browser("get","text",pair+" [aria-live]") == "Верных пар: 1 из 2."
+    browser("click",first+" input[data-expected=true]")
+    assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
+    browser("click",pair+" button")
+    assert browser("get","text",pair+" [aria-live]") == "Верных пар: 2 из 2."
     capture("AuthorPreview")
     browser("open",web+"/author/materials/"+lesson)
     browser("wait","--text","Публикация урока")

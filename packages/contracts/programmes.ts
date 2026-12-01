@@ -121,3 +121,31 @@ export const lessonInfo = z.object({
   video: z.boolean().optional(),
 });
 export const courseSummary = z.object({ id, title });
+
+// A placed lesson is a draft while its saved edition is not published.
+export const isDraft = (lesson: z.infer<typeof lessonInfo>) =>
+  lesson.released !== lesson.version;
+// What the author's draft of a programme has that readers do not see yet.
+export function unpublished(
+  programme: z.infer<typeof course>,
+  materials: z.infer<typeof lessonInfo>[],
+) {
+  const facts = new Map(materials.map((m) => [m.id, m]));
+  const placed = new Set(
+    placements(programme.entries).map((p) => p.materialId),
+  );
+  const title = Boolean(programme.renamed);
+  const cover = Boolean(programme.coverChanged);
+  const structure =
+    JSON.stringify(programme.entries) !== JSON.stringify(programme.published);
+  return {
+    lessons: [...placed].flatMap((id) => {
+      const fact = facts.get(id);
+      return fact && isDraft(fact) ? [fact] : [];
+    }),
+    title,
+    cover,
+    structure,
+    programme: title || cover || structure,
+  };
+}

@@ -624,6 +624,39 @@ await test("a signed-in visitor of the entry page returns to the wanted place", 
   assert.equal(await go("https://elsewhere.example"), "/");
 });
 
+await test("the usual sign-in address leads to the entry page and keeps only a safe return", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 401, { error: "unauthorized" }),
+  );
+  t.after(web.close);
+  const lesson = "/lessons/11111111-1111-4111-8111-111111111111";
+  const offer = "/offers/11111111-1111-4111-8111-111111111111";
+  const back = (path: string) =>
+    "/account?returnTo=" + encodeURIComponent(path);
+  for (const [query, location] of [
+    ["", "/account"],
+    ["?returnTo=" + encodeURIComponent(lesson), back(lesson)],
+    ["?returnTo=" + encodeURIComponent(offer), back(offer)],
+    [
+      "?returnTo=" + encodeURIComponent("https://elsewhere.example"),
+      "/account",
+    ],
+    ["?returnTo=" + encodeURIComponent("//elsewhere.example"), "/account"],
+  ] as const) {
+    const reply = await fetch(web.url + "/login" + query, {
+      redirect: "manual",
+    });
+    assert.equal(reply.status, 303, query);
+    assert.equal(reply.headers.get("location"), location, query);
+    assert.equal(reply.headers.get("cache-control"), "no-store");
+  }
+  const slash = await fetch(web.url + "/login/", { redirect: "manual" });
+  assert.equal(slash.headers.get("location"), "/account");
+  const entry = await fetch(web.url + "/login");
+  assert.equal(entry.status, 200);
+  assert.match(await entry.text(), /Получить код/);
+});
+
 await test("isolated release entry names the test mailbox and omits Telegram sign-in", () => {
   const old = process.env.PLATFORM_LOCAL_DELIVERY;
   const oldTelegram = process.env.PLATFORM_LOCAL_TELEGRAM;

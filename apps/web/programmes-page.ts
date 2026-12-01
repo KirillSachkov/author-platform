@@ -6,7 +6,11 @@ import {
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { livePage, liveRoute, courseLives, readLives } from "./live-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
-import { previewProgramme, programmeDraft } from "./draft-programme.js";
+import {
+  changedParts,
+  previewProgramme,
+  programmeDraft,
+} from "./draft-programme.js";
 import {
   authorModes,
   editorBar,
@@ -61,7 +65,8 @@ import {
   courseSummary,
   cover,
   lessonInfo,
-  placements,
+  isDraft,
+  unpublished,
 } from "../../packages/contracts/programmes.js";
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
@@ -133,7 +138,7 @@ function edit(
     const state =
       m.released === null
         ? '<span class="badge draft">Черновик</span>'
-        : m.released !== m.version
+        : isDraft(m)
           ? '<span class="badge draft">Есть правки</span>'
           : "";
     return `<div class="erow" draggable="true" data-id="${p.id}" data-material="${m.id}">${handle(m.title)}<span class="pl" style="width: 34px; height: 34px">${workIcon(m.video ? "video" : "text", 17)}</span><a class="rt" href="${route}?edit=1"><span class="rtt" style="font-size: 14.5px">${h(m.title)}</span>${p.optional ? '<span class="rts">Дополнительный материал</span>' : ""}</a>${state}${menu(`Действия с уроком «${m.title}»`, `${order}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Вне модулей</option>${modules.join("")}</select></label><label><input type="checkbox" data-optional${p.optional ? " checked" : ""}> Дополнительный материал</label>${m.released === null ? "" : composeLink(courseRow.id, m.title, route)}${remove}`)}</div>`;
@@ -150,17 +155,9 @@ function edit(
           ),
     )
     .join("");
-  const placed = new Set(
-    placements(courseRow.entries).map((p) => p.materialId),
-  );
-  const changed = materials.filter(
-    (m) => placed.has(m.id) && m.released !== m.version,
-  );
-  const structure =
-    Boolean(courseRow.renamed) ||
-    Boolean(courseRow.coverChanged) ||
-    JSON.stringify(courseRow.entries) !== JSON.stringify(courseRow.published);
-  const count = changed.length + (structure ? 1 : 0);
+  const pending = unpublished(courseRow, materials);
+  const changed = pending.lessons;
+  const count = changed.length + (pending.programme ? 1 : 0);
   const state = count
     ? plural(count, ["изменение", "изменения", "изменений"]) + " · черновик"
     : "всё опубликовано";
@@ -201,7 +198,7 @@ function edit(
     dialog(
       "publication",
       "Публикация",
-      `<div class="row" style="border: 0; padding: 0; min-height: 0"><span class="rt"><span class="rtt">Структура программы</span><span class="rts">${structure ? "Есть изменения" : courseRow.published ? "Опубликована" : "Не опубликована"} · версия ${courseRow.version}</span></span><button type="button" class="btn sm acc" id="publish-programme">Опубликовать структуру</button></div>${
+      `<div class="row" style="border: 0; padding: 0; min-height: 0"><span class="rt"><span class="rtt">Структура программы</span><span class="rts">${pending.programme && courseRow.published ? "Есть изменения: " + changedParts(pending) : courseRow.published ? "Опубликована" : "Не опубликована"} · версия ${courseRow.version}</span></span><button type="button" class="btn sm acc" id="publish-programme">Опубликовать структуру</button></div>${
         changed.length
           ? `<div class="rows">${changed.map((m) => `<label class="row" data-material="${m.id}"><input type="checkbox" data-release data-changed data-version="${m.version}"><span class="rt"><span class="rtt">${h(m.title)}</span><span class="rts">${m.released === null ? "Черновик" : "Есть правки"}</span></span></label>`).join("")}</div><div class="edlgb"><button type="button" class="btn sm sec" id="select-drafts">Выбрать все черновики</button><button type="button" class="btn sm pri" id="publish-lessons">Выпустить выбранные уроки</button></div>`
           : '<p class="fine">Все размещённые уроки выпущены.</p>'
@@ -267,6 +264,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       "Content-Type",
       r.headers.get("content-type") ?? "application/json",
     );
+    const policy = r.headers.get("content-security-policy");
+    if (policy) res.setHeader("Content-Security-Policy", policy);
     const disposition = r.headers.get("content-disposition");
     if (disposition) res.setHeader("Content-Disposition", disposition);
     res.writeHead(r.status).end(Buffer.from(await r.arrayBuffer()));

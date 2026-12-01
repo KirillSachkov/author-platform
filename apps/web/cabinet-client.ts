@@ -165,6 +165,18 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeSheet();
 });
 
+// Finds a control of the filters again after it is drawn anew: a choice has its
+// own name, the opener has its sheet.
+function filterControl(element: Element | null) {
+  const choice = element?.closest<HTMLElement>(
+    ".sheet[data-filters] [data-choice]",
+  )?.dataset.choice;
+  if (choice)
+    return `.sheet[data-filters] [data-choice="${CSS.escape(choice)}"]`;
+  const sheet =
+    element?.closest<HTMLElement>("[data-open-sheet]")?.dataset.openSheet;
+  return sheet ? `[data-open-sheet="${CSS.escape(sheet)}"]` : null;
+}
 let filterTurn = 0;
 // A choice in the filter sheet changes the list behind it and keeps the sheet open.
 document.addEventListener("click", (event) => {
@@ -182,6 +194,14 @@ document.addEventListener("click", (event) => {
       const text = await reply.text();
       // A later choice has already asked for another list.
       if (turn !== filterTurn) return;
+      // The focus stays where the reader is by now. Some browsers leave it on the
+      // page after a tap.
+      const focused = document.activeElement;
+      const kept = filterControl(focused === document.body ? link : focused);
+      const typing =
+        focused instanceof HTMLInputElement && focused.closest(".view")
+          ? focused
+          : null;
       const fresh = new DOMParser().parseFromString(text, "text/html");
       for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
         const from = fresh.querySelector(selector);
@@ -189,13 +209,20 @@ document.addEventListener("click", (event) => {
         if (from && to) to.replaceChildren(...from.childNodes);
       }
       history.replaceState(null, "", href);
-      [
-        ...document.querySelectorAll<HTMLAnchorElement>(
-          ".sheet[data-filters] a",
-        ),
-      ]
-        .find((a) => a.href === href)
-        ?.focus({ preventScroll: true });
+      if (typing) {
+        const field = document.querySelector<HTMLInputElement>(
+          `.view input[name="${CSS.escape(typing.name)}"]`,
+        );
+        if (field) {
+          field.value = typing.value;
+          field.focus({ preventScroll: true });
+          field.setSelectionRange(typing.selectionStart, typing.selectionEnd);
+        }
+      }
+      if (kept)
+        document
+          .querySelector<HTMLElement>(kept)
+          ?.focus({ preventScroll: true });
     })
     .catch(() => location.assign(href));
 });
@@ -281,3 +308,88 @@ if (chips.length) {
       });
     });
 }
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const quiz = event.target
+    .closest("[data-check-quiz]")
+    ?.closest("[data-lesson-quiz]");
+  if (!quiz) return;
+  const answers = Array.from(
+    quiz.querySelectorAll<HTMLInputElement>("input[data-expected]"),
+  );
+  if (!answers.some((input) => input.checked)) return;
+  const correct = answers.every(
+    (input) => input.checked === (input.dataset.expected === "true"),
+  );
+  for (const explanation of quiz.querySelectorAll<HTMLElement>(
+    "[data-explanation]",
+  ))
+    explanation.hidden = false;
+  const result = quiz.querySelector('[aria-live="polite"]');
+  if (result) result.textContent = correct ? "Верно." : "Попробуй ещё раз.";
+});
+
+function matchAnswers(activity: Element) {
+  return Array.from(activity.querySelectorAll("fieldset"), (row) => ({
+    selected: row.querySelector<HTMLInputElement>("input:checked"),
+    feedback: row.querySelector<HTMLElement>("[data-explanation]")!,
+  }));
+}
+function updateMatch(activity: Element) {
+  const answers = matchAnswers(activity);
+  if (activity.getAttribute("data-lesson-match") === "pairs") {
+    const used = new Set(
+      answers.flatMap((a) => (a.selected ? [a.selected.value] : [])),
+    );
+    for (const input of activity.querySelectorAll<HTMLInputElement>(
+      "input[type=radio]",
+    )) {
+      input.disabled = !input.checked && used.has(input.value);
+    }
+    for (const row of activity.querySelectorAll("fieldset")) {
+      row.querySelector<HTMLButtonElement>("[data-clear-match]")!.disabled =
+        !row.querySelector("input:checked");
+    }
+  }
+  activity.querySelector<HTMLButtonElement>("[data-check-match]")!.disabled =
+    answers.some((a) => !a.selected);
+  for (const { feedback } of answers) feedback.hidden = true;
+  activity.querySelector('[aria-live="polite"]')!.textContent = "";
+}
+document.addEventListener("change", (event) => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const activity = event.target.closest("[data-lesson-match]");
+  if (activity) updateMatch(activity);
+});
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const clear = event.target.closest("[data-clear-match]");
+  if (clear) {
+    const input = clear
+      .closest("fieldset")
+      ?.querySelector<HTMLInputElement>("input:checked");
+    if (input) {
+      input.checked = false;
+      updateMatch(clear.closest("[data-lesson-match]")!);
+    }
+    return;
+  }
+  const activity = event.target
+    .closest("[data-check-match]")
+    ?.closest("[data-lesson-match]");
+  if (!activity) return;
+  const answers = matchAnswers(activity);
+  if (answers.some((a) => !a.selected)) return;
+  let correct = 0;
+  for (const { selected, feedback } of answers) {
+    const matches = selected!.dataset.expected === "true";
+    if (matches) correct++;
+    feedback.querySelector("strong")!.textContent = matches
+      ? "Верно."
+      : "Правильная пара:";
+    feedback.hidden = false;
+  }
+  activity.querySelector('[aria-live="polite"]')!.textContent =
+    `Верных пар: ${correct} из ${answers.length}.`;
+});

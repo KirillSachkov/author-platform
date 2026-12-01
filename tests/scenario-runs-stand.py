@@ -1,4 +1,6 @@
 """Exercise owner controls on a disposable stand and check both sides of cleanup."""
+from datetime import datetime, timezone
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -8,12 +10,15 @@ import json
 import re
 import runpy
 import subprocess
+import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
 parser = argparse.ArgumentParser()
+parser.add_argument("--video-dir", type=Path)
 parser.add_argument("--migration-only", action="store_true")
+parser.add_argument("--cutover", default=datetime.now(timezone.utc).date().isoformat())
 parser.add_argument("--light", action="store_true")
 parser.add_argument("--existing-owner", help="Existing synthetic owner on the task's light stand")
 args = parser.parse_args()
@@ -35,11 +40,11 @@ email = args.existing_owner or f"owner-{uuid4().hex}@example.test"
 owner = helpers["sign_in"](status, email)
 
 def request(host, path, cookie="", method="GET", data=None):
-    client = HTTPConnection("127.0.0.1", port, timeout=45)
+    client = HTTPConnection("127.0.0.1", port, timeout=100)
     headers = {"Host": host, "Origin": "http://" + host, "Cookie": cookie}
     if data is not None:
-        headers["Content-Type"] = "application/json"
-    client.request(method, path, json.dumps(data) if data is not None else None, headers)
+        headers["Content-Type"] = "application/x-www-form-urlencoded" if isinstance(data, str) else "application/json"
+    client.request(method, path, data if isinstance(data,str) else json.dumps(data) if data is not None else None, headers)
     try:
         reply = client.getresponse()
         body = reply.read()
@@ -52,7 +57,7 @@ def owner_request(path, method="GET", data=None):
     return request(owner_host, path, owner, method, data)
 
 def start(key):
-    code, _, page = owner_request(control + "/start/" + key, "POST")
+    code, _, page = owner_request(control + "/start/" + key, "POST", urlencode({"cutover": args.cutover}) if key.startswith("migration") else None)
     assert code == 200, (key, code)
     return urlsplit(re.search(rb'href="(http://[^"]+)"', page)[1].decode())
 
@@ -91,27 +96,89 @@ def fail_transition(event):
 def permit_transition():
     sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
 
+def restart_migration_child(run_id):
+    # The supervisor keeps the run and its isolated database. Stop only that run's child.
+    script = r"""
+const fs = require("node:fs");
+const path = "SCENARIO_ROOT=/var/lib/scenarios/" + process.argv[1];
+const matches = fs.readdirSync("/proc").filter(pid => {
+  if (!/^\d+$/.test(pid)) return false;
+  try {
+    return fs.readFileSync("/proc/" + pid + "/cmdline","utf8").split("\0").includes("tools/scenarios/runtime.mjs")
+      && fs.readFileSync("/proc/" + pid + "/environ","utf8").split("\0").includes(path);
+  } catch { return false; }
+});
+if (matches.length !== 1) throw Error("Expected one isolated migration process");
+process.kill(Number(matches[0]), "SIGTERM");
+"""
+    subprocess.run(["docker", "exec", project+"-api-1", "node", "-e", script, str(run_id)], check=True)
+
+def record_terms(link, cookie, key, phase):
+    from playwright.sync_api import sync_playwright
+    directory = args.video_dir.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    base = f"http://{link.netloc}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        context = browser.new_context(viewport={"width": 980, "height": 800}, record_video_dir=directory)
+        try:
+            context.add_cookies([{"name": name, "value": morsel.value, "url": base}
+                                 for name, morsel in SimpleCookie(cookie).items()])
+            page = context.new_page()
+            page.goto(base + "/materials/morning-light")
+            page.get_by_text("Утренний свет", exact=True).first.wait_for()
+            page.goto(base + "/account")
+            terms = page.get_by_text("Условия переноса", exact=True)
+            terms.scroll_into_view_if_needed()
+            page.get_by_text("Группа по прежним условиям", exact=True).first.wait_for()
+            if phase != "scheduled":
+                page.get_by_text("Закрытый канал", exact=True).first.wait_for()
+            page.screenshot(path=directory / (key + ".png"))
+            video = page.video
+        finally:
+            context.close()
+            browser.close()
+        Path(video.path()).rename(directory / (key + ".webm"))
+
 if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
     if args.migration_only:
-        link = start("migration")
-        cookie = enter(link)
-        try:
-            run_id = UUID(link.hostname.split(".")[0][4:])
-            code, headers, _ = request(link.netloc, "/materials/morning-light", cookie)
-            assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
-            code, _, page = request(link.netloc, headers["location"], cookie)
-            assert code == 200 and "Утренний свет" in page.decode()
-            assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
-            proof = json.loads(subprocess.check_output([
-                "docker", "exec", project+"-api-1", "node", "-e",
-                "console.log(JSON.stringify(require(process.argv[1]).proof))",
-                "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
-            ]))
-            assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
-        finally:
-            finish(link, cookie)
+        for key in ("migration", "migration-boundary"):
+            link = start(key)
+            cookie = enter(link)
+            try:
+                run_id = UUID(link.hostname.split(".")[0][4:])
+                code, headers, _ = request(link.netloc, "/materials/morning-light", cookie)
+                assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
+                code, _, page = request(link.netloc, headers["location"], cookie)
+                assert code == 200 and "Утренний свет" in page.decode()
+                assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
+                proof = json.loads(subprocess.check_output([
+                    "docker", "exec", project+"-api-1", "node", "-e",
+                    "console.log(JSON.stringify(require(process.argv[1]).proof))",
+                    "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
+                ]))
+                if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
+                    restart_migration_child(run_id)
+                    deadline = time.monotonic() + 10
+                    while request(link.netloc, "/account", cookie)[0] != 410:
+                        assert time.monotonic() < deadline, "Supervisor did not observe the stopped child"
+                        time.sleep(0.1)
+                    resumed = start(key)
+                    assert resumed.netloc == link.netloc
+                    cookie = enter(resumed)
+                    code, _, groups = request(link.netloc, "/api/v1/community/club", cookie)
+                    assert code == 200 and [g["state"] for g in json.loads(groups)["rows"]] == ["member"]
+                    proof["cohort"]["resumedLifetimeGroup"] = True
+                if args.video_dir:
+                    record_terms(link, cookie, key, proof["cohort"]["phase"])
+                assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
+            finally:
+                finish(link, cookie)
+        assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
+        if proof["cohort"]["phase"] == "active":
+            assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
         print(json.dumps({**proof, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
@@ -129,6 +196,15 @@ try:
     assert request(first.netloc, first.path)[0] == 403
     assert request(first.netloc,"/api/v1/author",session)[0] == 200
     assert request(first.netloc,"/api/v1/author")[0] == 403
+    # The profiles are off inside a run, so no page offers them.
+    for path in ("/","/account","/author/settings"):
+        code, _, body = request(first.netloc,path,session)
+        assert code == 200 and b"author/profiles" not in body, (path, code)
+    assert request(first.netloc,"/author/profiles",session)[0] == 404
+    assert b'href="/author/profiles"' in owner_request("/author/settings")[2]
+    assert owner_request("/author/profiles")[0] == 200
+    code, headers, _ = request(first.netloc,"/login",session)
+    assert code == 303 and headers["location"] == "/account"
     assert material(first.netloc,session,"search",query="Контрольный черновик")["matches"] == []
     local = material(first.netloc,session,"create",title="Черновик этого прогона")
     asset = material(first.netloc,session,"upload",materialId=local["id"],mime="application/octet-stream",data="Y29udHJvbA==")

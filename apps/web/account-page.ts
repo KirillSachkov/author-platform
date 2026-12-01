@@ -7,7 +7,7 @@ import {
   type AccountView,
 } from "../../packages/contracts/identity.js";
 import { telegramLinkResult } from "../../packages/contracts/telegram.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import { authorLinks } from "./author-links.js";
 import { buyerSupportLink, buyerSupportRow } from "./buyer-support.js";
 import {
   backBar,
@@ -240,9 +240,7 @@ function profilePage(profile: Profile) {
   const { account, cabinet, orders, telegram } = profile;
   const linked = typeof telegram === "string";
   const author =
-    account.role === "author"
-      ? `${sectionHead("Автору")}<div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}</div>`
-      : "";
+    account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
   const support = buyerSupportRow();
   const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
   const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
@@ -268,7 +266,16 @@ function profilePage(profile: Profile) {
         `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`,
     )
     .join("");
-  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
+  const terms = cabinet.transfer
+    ?.map(
+      (t) =>
+        `<div class="row"><span class="rt"><span class="rtitle">${h(t.title)}</span><span class="rsub">${t.active ? "" : "Доступ завершён · "}${t.expires ? "До " + longDate(t.expires, true) : "Бессрочно"}</span></span></div>`,
+    )
+    .join("");
+  const transfer = terms
+    ? sectionHead("Условия переноса") + '<div class="rows">' + terms + "</div>"
+    : "";
+  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
   const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
   const waiting = statusScreen({
     id: "contact-wait",
@@ -350,15 +357,28 @@ function entryBack(returnTo: string | undefined): EntryBack {
     ? { label: "Вернуться", route: returnTo }
     : { label: "Курсы", route: "/courses" };
 }
+const wantedPlace = (url: URL) => {
+  const wanted = url.searchParams.get("returnTo");
+  return learningDestination(wanted) ?? commerceDestination(wanted);
+};
+// People type or bookmark the usual sign-in address.
+export function redirectLogin(req: IncomingMessage, res: ServerResponse) {
+  const place = wantedPlace(new URL(req.url ?? "/login", "http://localhost"));
+  res
+    .writeHead(303, {
+      Location:
+        "/account" + (place ? "?returnTo=" + encodeURIComponent(place) : ""),
+      "Cache-Control": "no-store",
+    })
+    .end();
+}
 export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/account", "http://localhost");
   const { cookie } = req.headers;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy", pagePolicy);
-  const wanted = url.searchParams.get("returnTo");
-  const destination =
-    learningDestination(wanted) ?? commerceDestination(wanted) ?? undefined;
+  const destination = wantedPlace(url);
   const reply = await readAccount(cookie, "account").catch(() => null);
   if (reply?.status === 401) {
     res.end(entryPage(entryBack(destination)));

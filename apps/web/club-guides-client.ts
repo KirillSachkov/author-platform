@@ -3,6 +3,7 @@ import {
   type Guide,
   type TargetCard,
 } from "../../packages/contracts/club-guides.js";
+import { carryByTouch } from "./reorder.js";
 type Section = Guide["draft"]["sections"][number];
 const status = document.querySelector<HTMLElement>('[role="status"]')!;
 async function send(body: unknown) {
@@ -111,9 +112,68 @@ function edit(form: HTMLFormElement) {
     targets.find((t) => t.id === step.id && t.kind === step.kind);
   let sought = "";
 
-  // The handle drags its row, moves it with the arrow keys and offers the same
-  // steps as buttons where neither works.
-  let dragged: { array: unknown[]; index: number } | null = null;
+  // The handle drags its row by mouse or touch, moves it with the arrow keys and
+  // offers the same steps as buttons.
+  interface Place {
+    array: unknown[];
+    index: number;
+  }
+  let dragged: Place | null = null;
+  const places = new WeakMap<Element, Place>();
+  // Where the held row would come: the pointer passes the middle of a row of the
+  // same list to take its place.
+  function landing(target: Element | null, y: number) {
+    let row = target?.closest("[data-row]") ?? null;
+    while (row && places.get(row)?.array !== dragged?.array)
+      row = row.parentElement?.closest("[data-row]") ?? null;
+    const over = row && places.get(row);
+    if (!row || !over || !dragged) return null;
+    const box = row.getBoundingClientRect();
+    const after = over.index > dragged.index;
+    const half = y - (box.top + box.height / 2);
+    const passed = after ? half >= 0 : half <= 0;
+    const index = passed ? over.index : over.index + (after ? -1 : 1);
+    return index === dragged.index || over.index === dragged.index
+      ? null
+      : { array: over.array, index, after };
+  }
+  // The line is on the side of the row where the held one would come.
+  function mark(target: Element | null, y = 0) {
+    for (const over of list.querySelectorAll(".over"))
+      over.classList.remove("over", "end");
+    const to = landing(target, y);
+    if (!to) return;
+    for (const row of list.querySelectorAll("[data-row]")) {
+      const place = places.get(row);
+      if (place?.array !== to.array || place.index !== to.index) continue;
+      row.classList.add("over");
+      row.classList.toggle("end", to.after);
+    }
+  }
+  function release() {
+    mark(null);
+    dragged = null;
+    for (const row of list.querySelectorAll(".drag"))
+      row.classList.remove("drag");
+  }
+  function land(target: Element | null, y: number) {
+    const to = landing(target, y);
+    if (!dragged || !to) return;
+    to.array.splice(to.index, 0, ...to.array.splice(dragged.index, 1));
+    dragged = null;
+    render();
+  }
+  carryByTouch(list, ".menu.hdl summary", {
+    lift: (handle) => {
+      const row = handle.closest("[data-row]");
+      dragged = (row && places.get(row)) ?? null;
+      if (dragged) row?.classList.add("drag");
+      return dragged !== null;
+    },
+    over: mark,
+    drop: land,
+    release,
+  });
   function movable<T>(
     row: HTMLElement,
     array: T[],
@@ -130,37 +190,33 @@ function edit(form: HTMLFormElement) {
         [to]?.focus();
     };
     row.dataset.row = key;
+    places.set(row, { array, index });
     row.addEventListener("dragstart", (event) => {
       event.stopPropagation();
       event.dataTransfer?.setData("text/plain", label);
-      dragged = { array, index };
+      dragged = places.get(row) ?? null;
       row.classList.add("drag");
     });
     row.addEventListener("dragend", () => {
-      dragged = null;
       row.draggable = false;
-      row.classList.remove("drag");
-      for (const over of list.querySelectorAll(".over"))
-        over.classList.remove("over");
+      release();
     });
     row.addEventListener("dragover", (event) => {
       if (dragged?.array !== array) return;
       event.preventDefault();
-      row.classList.toggle("over", dragged.index !== index);
+      mark(row, event.clientY);
     });
-    row.addEventListener("dragleave", () => row.classList.remove("over"));
+    row.addEventListener("dragleave", () => mark(null));
     row.addEventListener("drop", (event) => {
       if (dragged?.array !== array) return;
       event.preventDefault();
       event.stopPropagation();
-      array.splice(index, 0, ...array.splice(dragged.index, 1));
-      dragged = null;
-      render();
+      land(row, event.clientY);
     });
     const summary = element("summary", "", icon("drag"));
     // Only the handle starts a drag, so the text inside stays selectable.
-    summary.addEventListener("pointerdown", () => {
-      row.draggable = true;
+    summary.addEventListener("pointerdown", (event) => {
+      row.draggable = event.pointerType === "mouse";
     });
     summary.setAttribute("aria-label", `Переместить «${label}»`);
     summary.addEventListener("keydown", (event) => {

@@ -1,4 +1,5 @@
-import type { Kinescope } from "@kinescope/player-iframe-api-loader/types/index.js";
+import { clock } from "./video-time.js";
+import { sdk } from "./kinescope-player.js";
 import {
   playbackReply,
   visitReply,
@@ -6,25 +7,6 @@ import {
 
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
-}
-let loading: Promise<Kinescope.IframePlayer> | undefined;
-function sdk() {
-  return (loading ??= new Promise<Kinescope.IframePlayer>((resolve, reject) => {
-    const script = document.createElement("script");
-    const deadline = setTimeout(() => reject(new Error("sdk_timeout")), 20000);
-    script.src = "https://player.kinescope.io/latest/iframe.player.js";
-    script.onload = () => {
-      clearTimeout(deadline);
-      const api = window.Kinescope?.IframePlayer;
-      if (api) resolve(api);
-      else reject(new Error("sdk_missing"));
-    };
-    script.onerror = () => {
-      clearTimeout(deadline);
-      reject(new Error("sdk_unavailable"));
-    };
-    document.head.append(script);
-  }));
 }
 const progress = "/api/v1" + location.pathname + "/progress";
 async function save(body: object) {
@@ -130,6 +112,21 @@ async function mount(section: HTMLElement, visitId: string | null) {
     }
     const session = playbackReply.parse(await response.json());
     const factory = await sdk();
+    const chapters = session.annotations?.chapters ?? [];
+    const tracks = session.annotations?.tracks ?? [];
+    const item = {
+      ...(session.drm ? { drm: session.drm } : {}),
+      ...(chapters.length ? { chapters } : {}),
+      ...(tracks.length
+        ? {
+            vtt: tracks.map((t) => ({
+              label: t.language,
+              srcLang: t.language,
+              src: "data:text/vtt;charset=utf-8," + encodeURIComponent(t.vtt),
+            })),
+          }
+        : {}),
+    };
     const player = await factory.create(target, {
       url: session.embed,
       size: { height: "100%", width: "100%" },
@@ -140,9 +137,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
         playsInline: true,
       },
       ui: { language: "ru" },
-      ...(session.drm?.auth.token
-        ? { playlist: [{ drm: { auth: { token: session.drm?.auth.token } } }] }
-        : {}),
+      ...(Object.keys(item).length ? { playlist: [item] } : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
     facade?.querySelector("button")?.addEventListener("click", () => {
@@ -154,6 +149,49 @@ async function mount(section: HTMLElement, visitId: string | null) {
     player.on(player.Events.Play, () => {
       if (facade) facade.hidden = true;
     });
+    if (chapters.length) {
+      const nav = document.createElement("nav");
+      nav.className = "chips";
+      nav.setAttribute("aria-label", "Главы видео");
+      for (const chapter of chapters) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn sm sec";
+        button.textContent = clock(chapter.position) + " · " + chapter.title;
+        button.onclick = async () => {
+          try {
+            await player.seekTo(chapter.position);
+            if (facade) facade.hidden = true;
+          } catch {
+            notify("Не удалось перейти к главе.");
+          }
+        };
+        nav.append(button);
+      }
+      section.append(nav);
+    }
+    if (tracks.length) {
+      const controls = document.createElement("div");
+      controls.className = "chips";
+      for (const language of [...tracks.map((t) => t.language), ""]) {
+        const button = document.createElement("button");
+        button.className = "btn sm sec";
+        button.type = "button";
+        button.textContent = language
+          ? "Субтитры: " + language
+          : "Выключить субтитры";
+        button.onclick = async () => {
+          try {
+            if (language) await player.enableTextTrack(language);
+            else await player.disableTextTrack();
+          } catch {
+            notify("Не удалось переключить субтитры.");
+          }
+        };
+        controls.append(button);
+      }
+      section.append(controls);
+    }
     if (!visitId) return;
     let latest = session.seconds;
     let sent = session.seconds;

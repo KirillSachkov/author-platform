@@ -2,6 +2,7 @@ import { z } from "zod";
 import { providerAddress } from "./video-result.js";
 import { cover, courseSummary, outline } from "./programmes.js";
 
+import { annotations } from "./video-annotations.js";
 const videoAnchor = z.templateLiteral(["#video-", z.uuid()]).optional();
 const directLesson = z.templateLiteral(["/lessons/", z.uuid(), videoAnchor]);
 const courseLesson = z.templateLiteral(["/courses/", z.uuid(), directLesson]);
@@ -81,6 +82,7 @@ export const libraryReply = z.object({
 });
 export const visitReply = z.strictObject({ visitId: z.uuid() });
 export const playbackReply = z.strictObject({
+  annotations: annotations.optional(),
   recording: z.uuid(),
   embed: z.string().refine((value) => {
     try {

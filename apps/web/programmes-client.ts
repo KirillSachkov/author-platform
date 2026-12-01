@@ -1,3 +1,4 @@
+import { saveAnnotationDrafts } from "./lesson-draft.js";
 import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
@@ -5,6 +6,7 @@ import type {
   Outline,
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
+import { carryByTouch } from "./reorder.js";
 const signInLink = document.querySelector<HTMLAnchorElement>(
   "[data-learning-sign-in]",
 );
@@ -25,7 +27,9 @@ const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
 const confirmed = root?.cloneNode(true);
 const courseId = editor?.dataset.course ?? "";
 const version = Number(editor?.dataset.version);
-const status = document.querySelector('[role="status"]');
+const status =
+  document.querySelector("[data-editor-status]") ??
+  document.querySelector('[role="status"]');
 let busy = false;
 const cover: Cover[] = ["first", "sound", "light", "free"];
 function submit(command: ProgrammeCommand) {
@@ -348,72 +352,121 @@ if (moved && root) {
     ?.focus();
 }
 let dragging: HTMLElement | null = null;
-root?.addEventListener("dragstart", (e) => {
-  if (e.target instanceof HTMLElement) {
-    dragging = e.target.closest("[draggable]");
-    dragging?.classList.add("drag");
-    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
-  }
-});
-root?.addEventListener("dragend", () => {
+function lift(row: HTMLElement | null) {
+  dragging = row;
+  row?.classList.add("drag");
+}
+function release() {
   dragging?.classList.remove("drag");
   mark(null);
   dragging = null;
-});
-function mark(target: Element | null) {
-  for (const over of document.querySelectorAll(".over"))
-    if (over !== target) over.classList.remove("over");
-  if (target !== dragging) target?.classList.add("over");
 }
+interface Place {
+  list: Element;
+  before: Element | null;
+}
+function beside(list: Element, y: number): Place {
+  const before = items(list).find((row) => {
+    const box = row.getBoundingClientRect();
+    return y < box.top + box.height / 2;
+  });
+  return { list, before: before ?? null };
+}
+// Where the held row lands: before the first row with its middle below the pointer.
+// A module stays among the modules; a lesson also enters a module below its heading.
+function place(target: Element | null, y: number): Place | null {
+  if (!root || !dragging || !target || !root.contains(target)) return null;
+  if (dragging.dataset.title) return beside(root, y);
+  const over = target.closest<HTMLElement>("[data-id]");
+  if (!over?.parentElement) return beside(root, y);
+  const inside = over.querySelector(":scope > [data-list]");
+  if (!inside) return beside(over.parentElement, y);
+  return y < inside.getBoundingClientRect().top
+    ? { list: over.parentElement, before: over }
+    : beside(inside, y);
+}
+// A line before the next row, after the last one, or at an empty list.
+function mark(to: Place | null) {
+  for (const over of document.querySelectorAll(".over"))
+    over.classList.remove("over", "end");
+  if (!to) return;
+  const row = to.before ?? to.list.lastElementChild ?? to.list;
+  if (row === dragging || to.before?.previousElementSibling === dragging)
+    return;
+  row.classList.add("over");
+  row.classList.toggle("end", !to.before && row !== to.list);
+}
+function drop(to: Place | null) {
+  if (busy || !dragging || !to || to.before === dragging) return;
+  if (
+    dragging.parentElement === to.list &&
+    dragging.nextElementSibling === to.before
+  )
+    return;
+  to.list.insertBefore(dragging, to.before);
+  save();
+}
+root?.addEventListener("dragstart", (e) => {
+  if (e.target instanceof HTMLElement) {
+    lift(e.target.closest<HTMLElement>("[draggable]"));
+    e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
+  }
+});
+root?.addEventListener("dragend", release);
 root?.addEventListener("dragover", (e) => {
   e.preventDefault();
-  if (e.target instanceof Element) mark(e.target.closest("[data-id]"));
+  mark(place(e.target instanceof Element ? e.target : null, e.clientY));
 });
 root?.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (
-    busy ||
-    !dragging ||
-    !(e.target instanceof Element) ||
-    dragging.contains(e.target)
-  )
-    return;
-  const target = e.target.closest<HTMLElement>("[data-id],[data-list]");
-  if (!target) return;
-  if (
-    dragging.dataset.title &&
-    target.parentElement !== root &&
-    target !== root
-  )
-    return;
-  if (target.hasAttribute("data-list")) target.append(dragging);
-  else target.before(dragging);
-  dragging = null;
-  save();
+  drop(place(e.target instanceof Element ? e.target : null, e.clientY));
 });
+if (root)
+  carryByTouch(root, "[data-handle]", {
+    lift: (handle) => {
+      if (busy) return false;
+      lift(handle.closest<HTMLElement>("[data-id]"));
+      return dragging !== null;
+    },
+    over: (target, y) => mark(place(target, y)),
+    drop: (target, y) => drop(place(target, y)),
+    release,
+  });
 
 const releaseForm = document.querySelector<HTMLFormElement>("#release-lesson");
 if (releaseForm)
-  form("release-lesson", (data) =>
-    submit({
-      ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
-      action: "publishLessons",
-      lessons: [
-        {
-          materialId: releaseForm.dataset.materialId ?? "",
-          version: Number(releaseForm.dataset.version),
-          ...(data.get("open") !== "1"
-            ? {}
-            : {
-                visibility: {
-                  open: true,
-                  expectedGeneration: Number(releaseForm.dataset.generation),
-                },
-              }),
-        },
-      ],
-    }),
-  );
+  form("release-lesson", (data) => {
+    void saveAnnotationDrafts()
+      .then(() =>
+        submit({
+          ...(data.has("notifyReaders") ? { notifyReaders: true } : {}),
+          action: "publishLessons",
+          lessons: [
+            {
+              materialId: releaseForm.dataset.materialId ?? "",
+              version: Number(releaseForm.dataset.version),
+              ...(data.get("open") !== "1"
+                ? {}
+                : {
+                    visibility: {
+                      open: true,
+                      expectedGeneration: Number(
+                        releaseForm.dataset.generation,
+                      ),
+                    },
+                  }),
+            },
+          ],
+        }),
+      )
+      .catch((error: unknown) => {
+        if (status)
+          status.textContent =
+            error instanceof Error
+              ? error.message
+              : "Не удалось сохранить разметку.";
+      });
+  });
 
 const syncForm = document.querySelector<HTMLFormElement>("#sync-video-privacy");
 if (syncForm)

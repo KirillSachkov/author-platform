@@ -1,6 +1,7 @@
 """Independent structure, selected lesson revisions and actual grants on the owned stand."""
 from datetime import date
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
@@ -100,6 +101,34 @@ def check():
     assert command("read",courseId=framed["id"])["course"]["renamed"]
     assert "всё опубликовано" not in page("/courses/"+framed["id"],author)
     expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
+
+    # The overview, the content and the editor agree on what readers do not see yet.
+    title="!Статус выпуска"
+    stated=command("create",title=title)
+    def told(badge,attention):
+        row=re.search(r'href="/courses/'+stated["id"]+r'">.*?</a>',page("/author/materials",author))[0]
+        assert 'badge '+badge in row, row
+        if attention:
+            assert attention in page("/author",author), attention
+        assert ("всё опубликовано" in page("/courses/"+stated["id"],author)) == (attention is None)
+    told('draft">Черновик',f"Курс «{title}» не опубликован")
+    def publish():
+        current=command("read",courseId=stated["id"])["course"]
+        command("publishProgramme",courseId=stated["id"],version=current["version"])
+        told('ok">Опубликован',None)
+    publish()
+    for action,fields,attention in (
+        ("rename",{"title":"!Новое имя выпуска"},"Название"),
+        ("cover",{"cover":"free"},"Обложка"),
+        ("save",{"entries":[{"id":str(uuid4()),"title":"Модуль","lessons":[]}]},"Структура"),
+    ):
+        current=command("read",courseId=stated["id"])["course"]
+        if action=="cover" and current["cover"]=="free":
+            fields={"cover":"light"}
+        command(action,courseId=stated["id"],version=current["version"],**fields)
+        title=fields.get("title",title)
+        told('draft">Есть изменения',f'Изменения в курсе «{title}»</span><span class="rts">{attention}<')
+        publish()
 
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
     assert not material("search",query="Лишний")["matches"]

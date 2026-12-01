@@ -1,3 +1,4 @@
+import { saveAnnotationDrafts } from "./lesson-draft.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Guide,
@@ -5,7 +6,9 @@ import type {
 } from "../../packages/contracts/club-guides.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 
-const note = document.querySelector('[role="status"]');
+const note =
+  document.querySelector("[data-editor-status]") ??
+  document.querySelector('[role="status"]');
 async function call(command: MaterialCommand) {
   const reply = await fetch("/api/v1/materials", {
     method: "POST",
@@ -86,9 +89,10 @@ async function save(form: HTMLFormElement, reload = true) {
           mime !== "image/png" &&
           mime !== "image/jpeg" &&
           mime !== "image/webp" &&
+          mime !== "image/svg+xml" &&
           mime !== "application/octet-stream"
         )
-          throw new Error("Выбери PNG, JPEG или WebP.");
+          throw new Error("Выбери PNG, JPEG, WebP или SVG.");
         const bytes = new Uint8Array(await file.arrayBuffer());
         const result = await call({
           action: "upload",
@@ -101,7 +105,10 @@ async function save(form: HTMLFormElement, reload = true) {
         assetId = result.assetId;
       }
       if (!assetId) throw new Error("Выбери файл.");
-      body = { kind, text, assetId };
+      body =
+        kind === "image" && form.dataset.portrait
+          ? { kind, text, assetId, portraitAssetId: form.dataset.portrait }
+          : { kind, text, assetId };
       break;
     }
     default: {
@@ -110,7 +117,11 @@ async function save(form: HTMLFormElement, reload = true) {
         kind: "text",
         text,
         style:
-          style === "formatted" || style === "heading" || style === "quote"
+          style === "step" ||
+          style === "markdown" ||
+          style === "formatted" ||
+          style === "heading" ||
+          style === "quote"
             ? style
             : "paragraph",
       };
@@ -209,6 +220,7 @@ draftButton?.addEventListener("click", () => {
       (done, form) => done.then(() => save(form, false)),
       Promise.resolve(),
     )
+    .then(saveAnnotationDrafts)
     .then(() => {
       if (changed.length) location.reload();
       else if (note) note.textContent = "Черновик сохранён.";

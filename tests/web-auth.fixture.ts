@@ -29,7 +29,15 @@ export async function startWebFixture(
   const address = api.address();
   assert(address && typeof address === "object");
 
-  const web = spawn(process.execPath, ["dist/apps/web/web.js"], {
+  // An isolated run listens through its supervisor (tools/scenarios/runtime.mjs).
+  const entry = env.SCENARIO_CHILD
+    ? [
+        "--input-type=module",
+        "-e",
+        'const {webServer}=await import("./dist/apps/web/web.js");webServer.listen(0,"127.0.0.1",()=>console.log("Web listening on "+webServer.address().port))',
+      ]
+    : ["dist/apps/web/web.js"];
+  const web = spawn(process.execPath, entry, {
     env: {
       ...process.env,
       API_URL: `http://127.0.0.1:${address.port}`,

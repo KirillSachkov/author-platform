@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { annotations } from "./video-annotations.js";
+
 export const materialPath = "/api/v1/materials";
 export const materialLimit = 3 * 1024 * 1024;
 const id = z.uuid();
@@ -8,7 +10,14 @@ export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("text"),
     text,
-    style: z.enum(["paragraph", "heading", "quote", "formatted"]),
+    style: z.enum([
+      "paragraph",
+      "heading",
+      "quote",
+      "formatted",
+      "markdown",
+      "step",
+    ]),
   }),
   z.strictObject({
     kind: z.literal("diagram"),
@@ -17,7 +26,12 @@ export const blockBody = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("video"), text }),
   z.strictObject({ kind: z.literal("interactive"), text, answer: text }),
   z.strictObject({ kind: z.literal("file"), text, assetId: id }),
-  z.strictObject({ kind: z.literal("image"), text, assetId: id }),
+  z.strictObject({
+    kind: z.literal("image"),
+    text,
+    assetId: id,
+    portraitAssetId: id.optional(),
+  }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);
 const fileCommand = {
@@ -28,6 +42,18 @@ const fileCommand = {
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 };
 export const materialCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("video_annotations"),
+    materialId: id,
+    blockId: id,
+  }),
+  annotations.extend({
+    action: z.literal("video_annotations_save"),
+    materialId: id,
+    blockId: id,
+    recordingId: id,
+    version: z.int().positive(),
+  }),
   z.strictObject({ action: z.literal("video_start"), ...fileCommand }),
   z.strictObject({
     action: z.literal("video_replace"),
@@ -101,6 +127,7 @@ export const materialCommand = z.discriminatedUnion("action", [
       "image/png",
       "image/jpeg",
       "image/webp",
+      "image/svg+xml",
       "application/octet-stream",
     ]),
     data: z.base64().min(4).max(2800000),

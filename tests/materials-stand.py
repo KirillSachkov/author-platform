@@ -79,6 +79,15 @@ async def check(directory, author, buyer):
             opened = await publish(initial,visibility={"open":True,"expectedGeneration":0})
             assert not opened.isError
             await tool("append", materialId=protected_id, body={"kind":"video","text":"Наблюдение"})
+            from design_fixture import STATEMENTS
+            sql(STATEMENTS["ready-video"], id=protected_id, project="00000000-0000-4000-8000-000000000034", seconds=90)
+            fields=dict(materialId=protected_id,blockId=(await tool("read",materialId=protected_id))["draft"]["blocks"][0]["id"])
+            notes=await tool("video_annotations",**fields)
+            caption=dict(language="ru",vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nНаблюдение")
+            saved=dict(**fields,recordingId=notes["recordingId"],version=notes["version"],chapters=[dict(position=2,title="Пример")],tracks=[caption])
+            await tool("video_annotations_save",**saved)
+            assert expect(200,"materials",dict(action="video_annotations",**fields),author)[1]["tracks"]==[caption]
+            expect(400,"materials",{**saved,"version":notes["version"]+1,"action":"video_annotations_save","chapters":[dict(position=90,title="За концом")]},author)
             current = (await tool("read",materialId=protected_id))["publication"]
             closed = await publish(current,visibility={"open":False,"expectedGeneration":current["generation"]})
             assert not closed.isError and closed.structuredContent == {"ok": True}
@@ -139,7 +148,17 @@ async def check(directory, author, buyer):
             path = "/api/v1/materials/" + mid + "/assets/" + asset
             assert direct(path, author)[0] == 404
             image = {"kind":"image","text":"Синтетическая точка","assetId":asset}
+            svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"/>'
+            for prefix in ("", "\ufeff", '<?xml version="1.0"?>\n', '\ufeff<?xml version="1.0" encoding="UTF-8"?>\n'):
+                raw_svg = (prefix+svg).encode()
+                portrait = command("upload", mime="image/svg+xml", data=base64.b64encode(raw_svg).decode())["assetId"]
+            image["portraitAssetId"] = portrait
             attached = command("append", body=image)["draft"]["blocks"][-1]
+            portrait_path = path.replace(asset, portrait)
+            with urlopen(Request(web+portrait_path,headers={"Cookie":author}),timeout=5) as response:
+                assert response.read() == raw_svg
+                assert response.headers["Content-Disposition"] == "attachment"
+                assert "sandbox" in response.headers["Content-Security-Policy"]
             assert direct(path, author) == (200, base64.b64decode(data))
             assert direct(path.replace(mid, linked["id"]), author)[0] == 404
             for session, code in [(None,401), (buyer,403), (author,200)]:

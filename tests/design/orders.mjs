@@ -22,10 +22,9 @@ export async function seedOrders({ sql, offers, accounts }) {
       await sql(revoked ? "order-refunded" : "order-paid", { order: id });
     orders[name] = id;
   };
-  await add("awaiting", offers.first, { attempt: "pending" });
+  await add("awaiting", offers.first);
   await add("unknown", offers.first, { attempt: "unknown" });
   await add("failed", offers.first, { attempt: "failed" });
-  await add("paid", offers.first, { attempt: "paid", purchase: true });
   await add("refunded", offers.first, {
     attempt: "refunded",
     purchase: true,
@@ -41,6 +40,8 @@ export async function seedOrders({ sql, offers, accounts }) {
     const rows = await sql("order-of", { account: accounts[role], offer });
     orders[name] = rows[0][0];
   }
+  orders.owned = randomUUID();
+  await sql("order", {id: orders.owned, account: accounts.bought, email: "bought@example.test", offer: offers.first});
   // A member who pays for the club every month.
   await sql("club-consent", {
     id: randomUUID(),

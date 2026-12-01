@@ -22,7 +22,14 @@ const paid = {
   refunded: false,
 };
 
-async function cabinet(refunded = false) {
+const drafted = {
+  version: 2,
+  entries: [{ id: live, materialId: draft }],
+  published: [],
+  released: 2,
+};
+async function cabinet(refunded = false, programme: object = {}, count = 1) {
+  const { released, ...state } = { ...drafted, ...programme };
   return startWebFixture(async (req, res) => {
     if (req.headers.cookie !== "session=author")
       return json(res, req.headers.cookie ? 403 : 401, { error: "closed" });
@@ -66,22 +73,25 @@ async function cabinet(refunded = false) {
       case "/api/v1/courses": {
         const command = (await readJson(req)) as { action: string };
         return command.action === "list"
-          ? json(res, 200, { courses: [{ id: course, title: "Звук" }] })
+          ? json(res, 200, {
+              courses: Array.from({ length: count }, () => ({
+                id: course,
+                title: "Звук",
+              })),
+            })
           : json(res, 200, {
               course: {
                 id: course,
                 title: "Звук",
-                version: 2,
-                entries: [{ id: live, materialId: draft }],
-                published: [],
                 cover: "sound",
+                ...state,
               },
               materials: [
                 {
                   id: draft,
                   title: "Чистый голос",
                   version: 3,
-                  released: 2,
+                  released,
                   generation: 1,
                   open: false,
                 },
@@ -166,6 +176,90 @@ await test("the overview shows real drafts, recordings and purchases", async (t)
   assert.match(page, /buyer@example\.test/);
   assert.match(page, /Курс &lt;звука&gt;/);
   assert.match(page, /Выручка<\/span><span class="kv">4\s900\s₽/);
+});
+
+const placed = [{ id: live, materialId: draft }];
+const states = [
+  {
+    name: "a title",
+    structure: "Есть изменения: название",
+    programme: { published: placed, released: 3, renamed: true },
+    row: /Изменения в курсе «Звук»<\/span><span class="rts">Название</,
+    badge: 'draft">Есть изменения',
+  },
+  {
+    name: "a cover",
+    structure: "Есть изменения: обложка",
+    programme: { published: placed, released: 3, coverChanged: true },
+    row: /Изменения в курсе «Звук»<\/span><span class="rts">Обложка</,
+    badge: 'draft">Есть изменения',
+  },
+  {
+    name: "the structure",
+    structure: "Есть изменения: структура",
+    programme: { published: [], released: 3 },
+    row: /Изменения в курсе «Звук»<\/span><span class="rts">Структура</,
+    badge: 'draft">Есть изменения',
+  },
+  {
+    name: "all three beside a lesson",
+    structure: "Есть изменения: название, обложка, структура",
+    programme: { published: [], renamed: true, coverChanged: true },
+    row: /1 черновик в курсе «Звук»<\/span><span class="rts">Чистый голос · Название, обложка, структура</,
+    badge: 'draft">Есть черновики',
+  },
+  {
+    name: "a programme that never came out",
+    structure: "Не опубликована",
+    programme: { published: null, entries: [], released: 3 },
+    row: /Курс «Звук» не опубликован/,
+    badge: 'draft">Черновик',
+  },
+];
+for (const state of states)
+  await test(`the author sees that ${state.name} is not published`, async (t) => {
+    const web = await cabinet(false, state.programme);
+    t.after(web.close);
+    const overview = await (await read(web.url + "/author")).text();
+    assert.match(overview, state.row);
+    assert.doesNotMatch(overview, /всё опубликовано/);
+    const content = await (await read(web.url + "/author/materials")).text();
+    assert.ok(content.includes("badge " + state.badge), state.badge);
+    assert.doesNotMatch(content, /badge ok">Опубликован/);
+    // The editor of the same programme agrees.
+    const editor = await (await read(web.url + "/courses/" + course)).text();
+    assert.match(editor, /изменени[а-я]* · черновик/);
+    assert.ok(editor.includes(state.structure), state.structure);
+  });
+
+await test("a fully published programme needs no attention", async (t) => {
+  const web = await cabinet(false, { published: placed, released: 3 });
+  t.after(web.close);
+  const overview = await (await read(web.url + "/author")).text();
+  assert.match(overview, /Эфир 27 ноября без записи/);
+  assert.doesNotMatch(overview, /курс[а-я]* «Звук»/i);
+  const content = await (await read(web.url + "/author/materials")).text();
+  assert.match(content, /badge ok">Опубликован/);
+  const editor = await (await read(web.url + "/courses/" + course)).text();
+  assert.match(editor, /всё опубликовано/);
+});
+
+await test("many changed programmes leave room for a missing recording", async (t) => {
+  const web = await cabinet(false, {}, 8);
+  t.after(web.close);
+  const overview = await (await read(web.url + "/author")).text();
+  assert.equal(overview.match(/1 черновик в курсе/g)?.length, 4);
+  assert.match(overview, /Эфир 27 ноября без записи/);
+});
+
+await test("a lesson placed twice is one draft everywhere", async (t) => {
+  const twice = [...placed, { id: order, materialId: draft }];
+  const web = await cabinet(false, { entries: twice, published: twice });
+  t.after(web.close);
+  const overview = await (await read(web.url + "/author")).text();
+  assert.match(overview, /1 черновик в курсе «Звук»/);
+  const editor = await (await read(web.url + "/courses/" + course)).text();
+  assert.match(editor, /1 изменение · черновик/);
 });
 
 await test("a refunded order leaves the revenue and is marked in the sales", async (t) => {

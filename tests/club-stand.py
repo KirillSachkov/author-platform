@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from cabinet_fixture import account, db, expect, output, revision, sql, status, web
+from cabinet_fixture import accepted_purchase, publish_test_offer, account, db, expect, output, revision, sql, status, web
 from community_purchase import wait
 
 profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
@@ -32,11 +32,11 @@ def new_course(title):
     course("publishProgramme",courseId=cid,version=2)
     return cid,mid
 def select(action,kind,id):return call("courses/club",author,dict(action=action,kind=kind,id=id))
-def publish(title,parts):return call("commerce/offers",author,dict(title=title,amount=40000,parts=parts))["id"]
+def publish(title,parts):return publish_test_offer(dict(title=title,amount=40000,parts=parts),author)["id"]
 def pay(offer,buyer):
     order=str(uuid4())
     call("commerce/orders",buyer,dict(id=order,offer=offer))
-    url=call("commerce/attempts",buyer,dict(order=order,connection="test"))["url"]
+    url=call("commerce/attempts",buyer,dict(order=order,connection="test",**accepted_purchase(order,buyer)))["url"]
     attempt,ref=url.split("/")[-2:]
     raw=json.dumps(dict(id=attempt,reference=ref,amount=40000,currency="RUB",state="paid")).encode()
     signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),raw,"sha256").hexdigest()
@@ -180,7 +180,10 @@ try:
     assert f'data-offer="{bundle}"' in page("/offers/"+bundle,early)[1]
     bundle_order=str(uuid4())
     call("commerce/orders",early,dict(id=bundle_order,offer=bundle))
-    assert call("commerce/attempts",early,dict(order=bundle_order,connection="test"))["url"]
+    assert call("commerce/attempts",early,dict(order=bundle_order,connection="test",**accepted_purchase(bundle_order,early)))["url"]
+    grouped_bundle=publish("Два курса и группа",[dict(kind="course",id=c,title="Курс",days=None) for c in (resource_course,cid)]+[dict(kind="community",id=group_id,title="Группа",days=None)])
+    assert page("/offers/"+grouped_bundle,early)[0].endswith("/courses/"+cid+"?published=1")
+    expect(409,"commerce/orders",dict(id=str(uuid4()),offer=grouped_bundle),early)
     pending_page=page("/orders/"+pending_course,early)[1]
     assert f'href="/courses/{cid}?published=1"' in pending_page
     assert "Перейти к оплате" not in pending_page and "/communities/"+group_id not in pending_page

@@ -1,3 +1,4 @@
+import { annotations } from "../../../../../packages/contracts/video-annotations.js";
 import { z } from "zod";
 import { database } from "./database.js";
 import {
@@ -159,7 +160,7 @@ export async function publicRecording(
 ) {
   const byExternal = "external" in selection;
   const result = await database.query(
-    "SELECT u.*, edition.generation FROM materials_video_uploads u " +
+    "SELECT u.*, p.annotations AS published_annotations, edition.generation FROM materials_video_uploads u " +
       "JOIN materials_published_videos p ON p.recording=u.id AND p.material=u.material AND p.block=u.block " +
       "JOIN materials_publications edition ON edition.id=p.material " +
       "WHERE edition.open AND NOT EXISTS (SELECT 1 FROM materials_video_uploads other WHERE other.external=u.external AND other.embed_privacy_state<>'original') AND u.state='ready' AND NOT u.deleting AND u.project=$1 AND " +
@@ -176,7 +177,12 @@ export async function publicRecording(
         ],
   );
   return result.rowCount
-    ? attempt.extend({ generation: z.int() }).parse(result.rows[0])
+    ? attempt
+        .extend({
+          generation: z.int(),
+          published_annotations: annotations.nullable(),
+        })
+        .parse(result.rows[0])
     : null;
 }
 export async function detach(

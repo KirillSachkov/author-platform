@@ -1,5 +1,10 @@
-import { profileSelection, serveProfile } from "./profile-gateway.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import {
+  isProfileRoute,
+  profileSelection,
+  profilesEnabled,
+  refuseProfiles,
+  serveProfile,
+} from "./profile-gateway.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -33,7 +38,7 @@ import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { serveHome } from "./home.js";
-import { serveAccount } from "./account-page.js";
+import { redirectLogin, serveAccount } from "./account-page.js";
 import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
@@ -62,10 +67,17 @@ const scripts = new Map(
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
     "/live.js": "./live-client.js",
+    "/reorder.js": "./reorder.js",
     "/home.js": "./home-client.js",
     "/edit.js": "./edit-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
+    "/annotation-editor.js": "./annotation-editor.js",
+    "/packages/contracts/video-annotations.js":
+      "../../browser/video-annotations.js",
+    "/kinescope-player.js": "./kinescope-player.js",
+    "/lesson-draft.js": "./lesson-draft.js",
+    "/video-time.js": "./video-time.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
     "/knowledge.js": "./knowledge-client.js",
@@ -136,11 +148,9 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    !process.env.SCENARIO_CHILD &&
+    profilesEnabled &&
     !runHost.test(req.headers.host ?? "") &&
-    (req.url === profileMenu ||
-      req.url?.startsWith(profileMenu + "/") ||
-      profileSelection(req) !== undefined)
+    (isProfileRoute(req) || profileSelection(req) !== undefined)
   ) {
     serveProfile(req, res).catch(() =>
       res.headersSent ? res.destroy() : res.writeHead(503).end(),
@@ -156,6 +166,10 @@ const handleRequest: RequestListener = (req, res) => {
       return;
     }
     serveRun(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (isProfileRoute(req)) {
+    refuseProfiles(res);
     return;
   }
   if (
@@ -215,7 +229,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/status|subscription\/cancel|offers\/[a-f0-9-]{36}|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/status|subscription\/cancel|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {
@@ -278,6 +292,10 @@ const handleRequest: RequestListener = (req, res) => {
     req.url === verificationRoute
   ) {
     serveFeatureChecks(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && /^\/login\/?(?:$|\?)/.test(req.url ?? "")) {
+    redirectLogin(req, res);
     return;
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/account") {
