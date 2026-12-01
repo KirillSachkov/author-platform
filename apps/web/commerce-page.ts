@@ -450,7 +450,7 @@ async function issuedOrder(
   });
 }
 function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
-  const course = coursesIn(o).find((p) => p.id === o.openCourse);
+  const course = coursesIn(o).find((p) => p.id.toLowerCase() === o.openCourse);
   const multiple = !o.singleCourse && coursesIn(o).length > 1;
   return checkoutPage({
     title: "Уже доступно",

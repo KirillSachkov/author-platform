@@ -4,7 +4,7 @@ export const offerBodyBytes = 96 * 1024;
 import { clubId } from "./club-id.js";
 const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
-  id: z.uuid().toLowerCase(),
+  id: z.uuid(),
   title: z.string().trim().min(1).max(200),
   days: z.int().positive().max(36500).nullable(),
 });
@@ -17,7 +17,7 @@ export const part = z.discriminatedUnion("kind", [
     months: z.union([z.literal(1), z.literal(6), z.literal(12)]),
   }),
 ]);
-export const offerInput = z.strictObject({
+const offerSnapshot = z.strictObject({
   title: z.string().trim().min(1).max(200),
   amount: z.int().positive().max(2147483647),
   parts: z
@@ -33,13 +33,22 @@ export const offerInput = z.strictObject({
         parts.every((p) => p.kind !== "course" && p.days === null),
     ),
 });
+// Read historical snapshots as recorded. For new offers a UUID denotes one target
+// regardless of its textual spelling.
+export const offerInput = offerSnapshot.extend({
+  parts: offerSnapshot.shape.parts.refine(
+    (parts) =>
+      new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
+      parts.length,
+  ),
+});
 export type Part = z.infer<typeof part>;
 export function monthlyClub(parts: Part[]) {
   return parts.some((p) => p.kind === "club" && p.months === 1);
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
-export const offer = offerInput.extend({
+export const offer = offerSnapshot.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),

@@ -88,6 +88,7 @@ try:
     run("compare.mjs", "admin", "--set", "admin")
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
+    run("owned-course.mjs", "owned-course")
     run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")
     facts["ids"]["edit"] = node("author", facts)

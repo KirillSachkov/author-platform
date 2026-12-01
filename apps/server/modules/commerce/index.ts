@@ -213,7 +213,7 @@ export async function handleCommerce(
       methods: enabledMethods(),
     });
   if (req.method === "GET" && route.startsWith("offers/")) {
-    const offerId = route.slice(7);
+    const offerId = route.slice(7).toLowerCase();
     const offer = (await catalog()).find((o) => o.id === offerId);
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
@@ -293,7 +293,9 @@ export async function handleCommerce(
       : fail(400);
   }
   if (route === "orders") {
-    const b = z.strictObject({ id: z.uuid(), offer: z.uuid() }).safeParse(body);
+    const b = z
+      .strictObject({ id: z.uuid(), offer: z.uuid().toLowerCase() })
+      .safeParse(body);
     if (!b.success) return fail(400);
     if ((await catalog()).find((o) => o.id === b.data.offer)?.openCourse)
       return Response.json({ existingAccess: true }, { status: 409 });

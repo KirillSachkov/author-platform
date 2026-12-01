@@ -140,6 +140,7 @@ def destination():
 # Legacy snapshots may preserve the original spelling of a UUID.
 sql("""UPDATE commerce_offers SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'id';
     UPDATE commerce_orders SET parts=jsonb_set(parts,'{0,id}',to_jsonb(upper(parts->0->>'id'))) WHERE id=:'o'""",id=offer,o=stale)
+expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer.upper()),buyer)
 assert destination()["openCourse"]==cid and not destination().get("groupSupport")
 expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),buyer)
 expect(409,"commerce/attempts",attempt("test",stale),buyer)
