@@ -1,3 +1,4 @@
+import { courseDestination } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
@@ -10,6 +11,7 @@ import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import {
   clubTerm,
+  offerRights,
   grantPurchase,
   setPurchaseRevocation,
 } from "../../access/index.js";
@@ -146,6 +148,30 @@ export async function orders(account: string, order?: string) {
     )
   ).rows;
 }
+async function courseCheckout(client: PoolClient, order: Order) {
+  const courses = order.parts
+    .filter((part) => part.kind === "course")
+    .map((part) => part.id);
+  if (!courses.length) return "pay";
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
+    order.account_id,
+  ]);
+  // Check in-flight money first: a worker may issue its rights between the two reads.
+  const pending = await client.query(
+    `SELECT FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id
+     WHERE o.account_id=$1 AND o.id<>$2
+       AND (SELECT array_agg(part->>'id') FROM jsonb_array_elements(o.parts) part WHERE part->>'kind'='course') @> $3::text[]
+       AND ((p.order_id IS NULL AND EXISTS (SELECT FROM commerce_attempts a WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order)))
+         OR (p.revoked_at IS NULL AND p.issued=false)) LIMIT 1`,
+    [order.account_id, order.id, courses],
+  );
+  if (
+    courseDestination(order.parts, await offerRights(order.account_id, client))
+  )
+    return "owned";
+  return pending.rowCount ? "pending" : "pay";
+}
+
 export async function startAttempt(
   order: string,
   account: string,
@@ -177,6 +203,9 @@ export async function startAttempt(
       ).rowCount
     )
       return null;
+    const checkout = await courseCheckout(c, o);
+    if (checkout === "owned") return { existingAccess: true } as const;
+    if (checkout === "pending") return null;
     const monthly = monthlyClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
     if (monthly) {
@@ -227,6 +256,8 @@ export async function startAttempt(
         },
         fresh: false,
       };
+    if (attempts.length && o.parts.some((part) => part.kind === "course"))
+      return null;
     if (
       monthly &&
       (
@@ -276,14 +307,24 @@ export async function initializeCheckout(
   init: () => Promise<{ external: string; url: string }>,
 ) {
   return transaction(async (c) => {
-    await c.query("SELECT FROM commerce_orders WHERE id=$1 FOR UPDATE", [
-      attempt.order_id,
-    ]);
+    const order = (
+      await c.query<Order>(
+        "SELECT * FROM commerce_orders WHERE id=$1 FOR UPDATE",
+        [attempt.order_id],
+      )
+    ).rows[0];
     const ready = await c.query(
       "SELECT FROM commerce_attempts WHERE id=$1 AND status='unknown' AND external_id IS NULL FOR UPDATE",
       [attempt.id],
     );
-    if (!ready.rowCount) return;
+    if (!ready.rowCount || !order) return;
+    if ((await courseCheckout(c, order)) !== "pay") {
+      await c.query(
+        "UPDATE commerce_attempts SET status='failed' WHERE id=$1",
+        [attempt.id],
+      );
+      return;
+    }
     const result = await init();
     if (
       await recordPayment(
@@ -1106,13 +1147,4 @@ export async function recordMissing(
       [attempt.id],
     );
   });
-}
-
-export async function orderOffer(id: string, account: string) {
-  return (
-    await db.query<{ offer_id: string }>(
-      "SELECT offer_id FROM commerce_orders WHERE id=$1 AND account_id=$2",
-      [id, account],
-    )
-  ).rows[0]?.offer_id;
 }

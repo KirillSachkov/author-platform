@@ -2,9 +2,12 @@ import { lockClub, registerPeriod, schedulePeriods } from "./club.js";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const db = new Pool({ allowExitOnIdle: true });
-export async function activeCourses(account: string) {
+export async function activeCourses(
+  account: string,
+  client: Pick<PoolClient, "query"> = db,
+) {
   return (
-    await db.query<{ course_id: string }>(
+    await client.query<{ course_id: string }>(
       "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>now()) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",
       [account],
     )
@@ -51,8 +54,14 @@ export async function grantPurchase(
     await registerPeriod(client, purchase, account, paidAt, club.months);
 }
 
-export async function communityRights(account: string) {
-  const result = await db.query<{ target_id: string; expires: number | null }>(
+export async function communityRights(
+  account: string,
+  client: Pick<PoolClient, "query"> = db,
+) {
+  const result = await client.query<{
+    target_id: string;
+    expires: number | null;
+  }>(
     `
     SELECT target_id, CASE WHEN count(expires_at)=count(*) THEN floor(extract(epoch from max(expires_at)))::float8 END AS expires
     FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) GROUP BY target_id`,

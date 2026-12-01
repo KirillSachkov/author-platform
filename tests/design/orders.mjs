@@ -41,6 +41,8 @@ export async function seedOrders({ sql, offers, accounts }) {
     const rows = await sql("order-of", { account: accounts[role], offer });
     orders[name] = rows[0][0];
   }
+  orders.owned = randomUUID();
+  await sql("order", {id: orders.owned, account: accounts.bought, email: "bought@example.test", offer: offers.first});
   // A member who pays for the club every month.
   await sql("club-consent", {
     id: randomUUID(),

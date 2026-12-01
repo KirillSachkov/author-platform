@@ -2,6 +2,22 @@ import * as club from "./adapters/club.js";
 export function clubRights(account: string) {
   return club.clubRights(account);
 }
+export async function offerRights(
+  account: string,
+  client?: Parameters<typeof activeCourses>[1],
+) {
+  const [direct, communities, membership] = await Promise.all([
+    activeCourses(account, client),
+    readRights(account, client),
+    club.clubRights(account, client),
+  ]);
+  const clubCourses = new Set(
+    membership.entries
+      .filter((entry) => entry.kind === "course")
+      .map((entry) => entry.id),
+  );
+  return { direct: new Set(direct), communities, membership, clubCourses };
+}
 export function clubSelections() {
   return club.clubSelections();
 }
