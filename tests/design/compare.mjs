@@ -86,6 +86,13 @@ for (const item of cases(fixture)) {
     );
   const ref = await openReference(refContext, item);
   const app = await appContext.newPage();
+  // Both sides are compared in a chosen theme.
+  await app.addInitScript(() =>
+    localStorage.setItem(
+      "cabinet-theme",
+      matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    ),
+  );
   // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
   await app.route(/kinescope\.io|\/playback\//, (route) =>
     item.videoFails ? route.abort() : new Promise(() => {}),

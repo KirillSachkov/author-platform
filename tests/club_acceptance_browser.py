@@ -37,6 +37,8 @@ def author_schedule(author, folder):
             for theme in ("light", "dark"):
                 page.emulate_media(color_scheme=theme)
                 page.goto(web+"/courses/live")
+                page.evaluate("theme => localStorage.setItem('cabinet-theme', theme)", theme)
+                page.reload()
                 for title in ("Запланированы", "Разбор выпусков участников", "Созвон группы курса", "Вопросы о монтаже", "Новый эфир"):
                     assert page.get_by_text(title).first.is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
