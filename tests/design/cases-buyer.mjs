@@ -164,6 +164,14 @@ export function cases(f) {
   const { offers, orders } = f;
   // The prototype's placeholders take the real prices, terms and titles.
   const payText = [
+    // The added checkout controls use the existing consent typography and retry form.
+    ["</style>", ` .payp ul.fine{margin:0}
+        .payp .pcons{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:var(--mfg)}
+        .payp .pcons input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accb)}
+        .dark .pcons input{color-scheme:dark}
+        .pagain{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;text-align:left}
+        .pagain>.pcons{width:100%;max-width:360px}
+        </style>`],
     [
       "<b>{{ o.label }}</b><span>[цена]</span>",
       "<b>{{ o.label }}</b><span>{{ o.price }}</span>",

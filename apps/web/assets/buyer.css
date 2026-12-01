@@ -321,6 +321,9 @@ select.inp {
 .app.app.app .clubp .ink .mut {
   color: var(--inkmut);
 }
+/* The edition is a native disclosure with no separate drawn chevron. */
+.purchase-terms > summary { list-style: revert; }
+.purchase-terms > summary::-webkit-details-marker { display: revert; }
 /* Choices of a real payment beside the drawn form. */
 .pcons {
   display: flex;

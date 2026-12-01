@@ -206,7 +206,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
-    ${attempt.acceptance ? `<details><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
+    ${attempt.acceptance ? `<details class="purchase-terms"><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,
     ),
     "Попыток оплаты пока нет.",

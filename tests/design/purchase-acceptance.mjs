@@ -125,6 +125,8 @@ try {
   await payment.click();
   await page.waitForURL("https://bank.example.test/**");
   await notify(page.url(), sale.amount, "paid");
+  const result = await api("orders/" + order.id + "/status", cookies.empty);
+  assert.ok(["paid", "issued"].includes(result.state), result.state);
   await page.goto(base + "/orders/" + order.id);
   for (const n of [1, 2])
     await page

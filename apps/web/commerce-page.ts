@@ -234,7 +234,7 @@ function orderNotes(o: OrderView, short: boolean) {
   return [
     ...(o.acceptedTerms ?? []).map(
       (q) =>
-        `<details><summary>Принятие оферты · редакция ${q.edition}</summary><p>${h(q.acceptedAt)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
+        `<details class="purchase-terms"><summary>Принятие оферты · редакция ${q.edition}</summary><p>${h(q.acceptedAt)} · ${h(q.label)}</p>${purchaseSummary(q)}</details>`,
     ),
     o.paid && coursesIn(o).length && !o.acceptedTerms?.length
       ? '<p class="fine">Сведения о принятии оферты не сохранены.</p>'
