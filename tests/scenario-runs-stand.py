@@ -138,7 +138,7 @@ def record_terms(link, cookie, key, phase):
         finally:
             context.close()
             browser.close()
-        video.path().rename(directory / (key + ".webm"))
+        Path(video.path()).rename(directory / (key + ".webm"))
 
 if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
