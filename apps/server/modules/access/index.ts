@@ -187,7 +187,12 @@ export async function accountAccessBases(account: string) {
   const rows = [
     ...courseAndPurchases.map((row) => ({
       ...row,
-      title: row.source === "direct" ? "Личная выдача курса" : "Покупка",
+      title:
+        row.source === "migration"
+          ? "Перенос курса"
+          : row.source === "direct"
+            ? "Личная выдача курса"
+            : "Покупка",
     })),
     ...received.map((row) => ({
       id: row.basis,
@@ -218,22 +223,22 @@ export async function accountAccessBases(account: string) {
       source: Row["source"];
       title: string;
       revoked: boolean;
-      rights: Pick<Row, "kind" | "target" | "expires" | "active">[];
+      rights: (Pick<Row, "kind" | "target" | "expires" | "active"> & {
+        label?: string;
+      })[];
     }
   >();
-  for (const {
-    id,
-    source,
-    title,
-    revoked,
-    kind,
-    target,
-    expires,
-    active,
-  } of rows) {
+  for (const row of rows) {
+    const { id, source, title, revoked, kind, target, expires, active } = row;
     const key = source === "direct" ? kind + "/" + id : source + "/" + id;
     const basis = bases.get(key) ?? { id, source, title, revoked, rights: [] };
-    basis.rights.push({ kind, target, expires, active });
+    basis.rights.push({
+      kind,
+      target,
+      expires,
+      active,
+      ...("label" in row && row.label ? { label: row.label } : {}),
+    });
     bases.set(key, basis);
   }
   return [...bases.values()];
@@ -256,4 +261,18 @@ export function grantSessionMaterials(
   ...args: Parameters<typeof saveSessionMaterials>
 ) {
   return saveSessionMaterials(...args);
+}
+
+export async function transferredTerms(account: string) {
+  return (await courseAndPurchaseRights(account)).flatMap((r) =>
+    r.label
+      ? [
+          {
+            title: r.label,
+            active: r.active,
+            expires: r.expires && new Date(r.expires).toISOString(),
+          },
+        ]
+      : [],
+  );
 }

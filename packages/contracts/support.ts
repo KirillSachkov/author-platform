@@ -73,11 +73,14 @@ export const student = z.strictObject({
     z.strictObject({
       id: z.uuid(),
       title: z.string(),
-      source: z.enum(["direct", "publication", "membership"]).optional(),
+      source: z
+        .enum(["direct", "publication", "membership", "migration"])
+        .optional(),
       manual: z.boolean(),
       revoked: z.boolean(),
       rights: z.array(
         z.strictObject({
+          label: z.string().optional(),
           kind: z.string(),
           target: z.uuid(),
           expires: z.string().nullable(),
