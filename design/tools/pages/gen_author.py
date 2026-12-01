@@ -7,8 +7,7 @@ BH = {k[:-8]: v['h'] for k, v in _j.load(open(OUT + '/canvas.json'))['boards'].i
 AUTH = ('Константин', 'автор · режим правки')
 
 def abar(changes='3 изменения', btn='Опубликовать'):
-    return f'''<div class="abar" style="border-radius: 0; padding: 8px 16px">{ic("edit", 16)}<span>Режим автора</span><span class="sp"></span><span class="seg" style="padding: 3px; flex: none"><span class="segb on" style="min-height: 30px; padding: 0 10px">Правка</span><span class="segb" style="min-height: 30px; padding: 0 10px">Как ученик</span></span></div>
-<div style="display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--bd); background: var(--card)"><span class="mono mut" style="flex: 1">{changes} · черновик</span><span class="btn sm acc">{btn}</span></div>'''
+    return f'''<div class="ebar"><span class="ebk">{ic("back", 18)}Курсы</span><span class="mono mut">{changes} · черновик</span><span class="seg"><span class="segb on">Правка</span><span class="segb">Как ученик</span></span><span class="btn sm acc">{btn}</span></div>'''
 
 def ed(label, inner, style=''):
     return f'<div class="ed" style="{style}"><span class="edl">{label}</span>{inner}</div>'
@@ -167,7 +166,7 @@ def material(dev):
     return f'''<div class="cbar"><span class="ib">{ic("close", 22)}</span><span class="tt">Новый материал</span><span class="mono mut">черновик</span></div><div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
 
 pages = [
- ('AuthorCourse', 'Курс в режиме правки', 'режим автора · правка на месте', 'Автор видит ту же страницу курса, что и ученик, но с золотой панелью «Режим автора»: переключатель «Правка / Как видит ученик», счётчик изменений и «Опубликовать». Обложка, название и описание правятся на месте (пунктир), программа — перетаскиванием, у каждого урока статус. Настройки курса — справа на компьютере и под программой на телефоне.', ['Изменения копятся черновиком и публикуются одной кнопкой', 'Метка только у черновиков и скрытых — опубликованные без метки'], course),
+ ('AuthorCourse', 'Курс в режиме правки', 'режим автора · правка на месте', 'Автор видит ту же страницу курса, что и ученик, но со строкой управления: возврат к курсам, счётчик изменений, переключатель «Правка / Как ученик» и «Опубликовать». Обложка, название и описание правятся на месте (пунктир), программа — перетаскиванием, у каждого урока статус. Настройки курса — справа на компьютере и под программой на телефоне.', ['Изменения копятся черновиком и публикуются одной кнопкой', 'Метка только у черновиков и скрытых — опубликованные без метки'], course),
  ('AuthorLesson', 'Редактор урока', 'режим автора · урок', 'Название, видео (загрузка, обложка, субтитры, главы), текст блоками (абзац, заголовок, список, «Важно», картинка, видео, файл) и файлы урока. Справа — модуль, доступ, «показать в Знаниях» с темой и кнопка «Обсудить».', ['Автосохранение черновика', 'Предпросмотр = вид ученика'], lesson),
  ('AuthorNavigation', 'Редактор навигации', 'режим автора · навигация клуба и курсов', 'Переключатель: навигация клуба или конкретного курса. Онбординг (первые шаги) включается отдельно. Разделы и ссылки перетаскиваются; ссылка может вести на материал, подборку, курс, эфир, тему в Знаниях или чат.', ['Публикуется сразу всем', 'Дата «обновлена» ставится сама'], navigation),
  ('AuthorCollection', 'Редактор подборки', 'режим автора · подборка', 'Название, описание, упорядоченный список материалов с твоим комментарием к каждому. Обложка — цвет из набора или своя картинка. Звёздочка * появляется сама, когда добавляешь материал.', [], collection),
@@ -175,9 +174,11 @@ pages = [
  ('AuthorAnnouncements', 'Доска объявлений', 'режим автора · Главная', 'Карточки, которые ученик видит лентой на Главной. Порядок меняется перетаскиванием, закреплённая всегда первая и не закрывается крестиком.', [], announcements),
  ('AuthorMaterial', 'Новый материал', 'режим автора · материал в Знания', 'Тип (видео, текст, файл), название, необязательная обложка, текст блоками. Справа — доступ, тема, подборка, «показать в Новом» и анонс в Telegram.', [], material),
 ]
+# The tab of a phone and the entry of a computer's menu.
+PLACE = {'AuthorCourse': (1, 1), 'AuthorLesson': (1, 1), 'AuthorMaterial': (1, 2), 'AuthorNavigation': (1, 3), 'AuthorCollection': (1, 3), 'AuthorLives': (1, 4), 'AuthorAnnouncements': (0, 0)}
 meta = []
 for fid, title, kicker, desc, notes, fn in pages:
-    body = board(title, kicker, desc, notes, fn, kind='student', active=1 if fid in ('AuthorCourse', 'AuthorLesson') else 0 if fid == 'AuthorAnnouncements' else 2, nav=fid == 'AuthorCourse', prof=AUTH)
+    body = board(title, kicker, desc, notes, fn, kind='admin', active=PLACE[fid], nav=fid == 'AuthorCourse', prof=AUTH)
     write(f'{OUT}/{fid}.dc.html', title, body, h=BH.get(fid, 2000))
     meta.append(fid)
 print(json.dumps(meta))

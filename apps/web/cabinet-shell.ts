@@ -3,7 +3,7 @@ import {
   type Cabinet,
   type CourseCard,
 } from "../../packages/contracts/cabinet.js";
-import { icon } from "./graphics.js";
+import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { skeletons } from "./skeleton.js";
 
@@ -177,6 +177,13 @@ export function cabinetPage(page: CabinetPage) {
     page.panelCourse && !publicPage
       ? `<a class="pch" href="${h(page.panelCourse.route)}"><b>${h(page.panelCourse.title)}</b><span class="chp"><span class="bar"><span style="width: ${page.panelCourse.pct}%"></span></span><span class="mono">${h(page.panelCourse.text)}</span></span></a>`
       : "";
+  const profile = cabinet
+    ? `<a class="sprof${page.profile ? " on" : ""}" href="/account">${avatar(cabinet, "sava")}<span class="stxt"><span>Кабинет</span><span class="ssub">${h(subtitle)}</span></span></a>`
+    : `<a class="sprof" href="/account"><span class="sava" style="background: var(--sidea)">${icon("person", 18)}</span><span class="stxt"><span>Войти</span><span class="ssub">почта или Telegram</span></span></a>`;
+  // The author leaves for the cabinet where content is edited.
+  const author = cabinet?.author
+    ? `<a class="sitem sauth" href="/author">${workIcon("edit", 22)}<span>Админка</span></a>`
+    : "";
   const side = solo
     ? ""
     : `<nav class="side" aria-label="Основная навигация"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a>${sections
@@ -186,11 +193,7 @@ export function cabinetPage(page: CabinetPage) {
         )
         .join(
           "",
-        )}${panel}${publicPage ? "" : contextMenu(menu)}${page.panelProgramme && !publicPage ? `<div class="pgm">${page.panelProgramme}</div>` : ""}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${
-        cabinet
-          ? `<a class="sprof${page.profile ? " on" : ""}" href="/account">${avatar(cabinet, "sava")}<span class="stxt"><span>Кабинет</span><span class="ssub">${h(subtitle)}</span></span></a>`
-          : `<a class="sprof" href="/account"><span class="sava" style="background: var(--sidea)">${icon("person", 18)}</span><span class="stxt"><span>Войти</span><span class="ssub">почта или Telegram</span></span></a>`
-      }</nav>`;
+        )}${profile}${author}${panel}${publicPage ? "" : contextMenu(menu)}${page.panelProgramme && !publicPage ? `<div class="pgm">${page.panelProgramme}</div>` : ""}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button></nav>`;
   const bottom = bare
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${sections

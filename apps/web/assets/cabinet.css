@@ -101,7 +101,18 @@ summary::-webkit-details-marker {
     display: none;
   }
 }
+@media (min-width: 1200px) {
+  .app.nv-mix .sauth {
+    order: 1;
+  }
+}
 @media (min-width: 700px) and (max-width: 1199.98px) {
+  .side .sgrow {
+    order: 1;
+  }
+  .side .sprof {
+    order: 2;
+  }
   .app:not(.solo) {
     --left: 104px;
   }
@@ -133,27 +144,6 @@ summary::-webkit-details-marker {
 /* A lone list does not stretch over a wide screen. */
 .hgrid.one > .hm > .sec:only-child > .rows {
   max-width: 720px;
-}
-/* What only the author sees inside a reader's page. */
-.azone {
-  margin-top: 32px;
-  padding: 16px 20px 20px;
-  border: 1px dashed var(--acc);
-  border-radius: 22px;
-}
-.azh {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 14px;
-  color: var(--mfg);
-}
-.azh :is(svg, b) {
-  color: var(--acct);
-}
-.azone .sechead {
-  margin-top: 16px;
 }
 @media (max-width: 1199.98px) {
   .lnav {

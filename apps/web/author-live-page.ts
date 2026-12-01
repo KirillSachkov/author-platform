@@ -12,7 +12,8 @@ import {
 } from "./author-page.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { date, liveRoute } from "./live-page.js";
+import { authorLive } from "./author-routes.js";
+import { date } from "./live-page.js";
 
 const part = (at: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", ...options })
@@ -54,7 +55,7 @@ function scope(e: LiveItem, targets: TargetCard[]) {
     : "Клуб";
 }
 function row(e: LiveItem, targets: TargetCard[]) {
-  const route = `${liveRoute}/${e.id}`;
+  const route = `${authorLive}/${e.id}`;
   const status = e.materials.length
     ? " · запись"
     : e.announced
@@ -64,7 +65,7 @@ function row(e: LiveItem, targets: TargetCard[]) {
 }
 function recordForm(e: LiveItem, targets: TargetCard[]) {
   const materials = targets.filter((t) => t.kind === "material");
-  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${liveRoute}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a>${menu("Дополнительные материалы", `<label>Дополнительные материалы<select name="extra" multiple>${options(materials, e.materials.slice(1))}</select></label><a href="/author/materials">Создать материал с видео или файлом</a>`)}</div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button></form>`;
+  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${authorLive}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a>${menu("Дополнительные материалы", `<label>Дополнительные материалы<select name="extra" multiple>${options(materials, e.materials.slice(1))}</select></label><a href="/author/materials">Создать материал с видео или файлом</a>`)}</div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button></form>`;
 }
 function schedule(items: LiveItem[], targets: TargetCard[]) {
   const planned = items.filter((e) => !e.started);
@@ -126,7 +127,7 @@ export function authorLivePage(
   return editPage({
     title: detail && event ? event.title : "Эфиры",
     active: "lives",
-    body: `${backBar("Эфиры", detail ? liveRoute : "/author")}<div class="pg">${detail && event ? "" : '<h1 class="sr">Эфиры</h1>'}${detail && event ? manage(event, targets) : schedule(items, targets)}</div>`,
+    body: `${backBar("Эфиры", detail ? authorLive : "/author")}<div class="pg">${detail && event ? "" : '<h1 class="sr">Эфиры</h1>'}${detail && event ? manage(event, targets) : schedule(items, targets)}</div>`,
     scripts: ["/live.js"],
   });
 }

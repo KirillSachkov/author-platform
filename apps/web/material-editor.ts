@@ -9,6 +9,7 @@ import type {
   lessonInfo,
 } from "../../packages/contracts/programmes.js";
 import type { z } from "zod";
+import { authorCourse } from "./author-routes.js";
 import { composeLink } from "./announcements-page.js";
 import {
   backBar,
@@ -332,7 +333,7 @@ export function materialEditor(page: MaterialEditor) {
   const top = programme
     ? backBar(
         "Программа",
-        "/courses/" + programme.id,
+        authorCourse(programme.id),
         `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${previewLink(page.route)}${publish("sm acc")}`,
       )
     : backBar(

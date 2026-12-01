@@ -47,7 +47,6 @@ export interface HomeData {
   files: { id: string; title: string; source: string | null }[];
   guides: ReaderGuide[];
   community: Community | null;
-  ownerLinks: string;
   payment?: string;
 }
 interface Part {
@@ -319,7 +318,6 @@ function parts(data: HomeData): Part[] {
   }
   if (!data.cards) out.push(part(failed("Не удалось загрузить материалы")));
   if (own) out.push(part(`<div class="rowsgrid">${own}</div>`, true));
-  if (data.ownerLinks) out.push(part(data.ownerLinks, true));
   return out.filter((p) => p.body);
 }
 export function homePage(data: HomeData) {

@@ -24,8 +24,12 @@
 }
 .app .abar .seg {
   margin: 0;
+  padding: 3px;
+  flex: none;
 }
 .app .abar .segb {
+  min-height: 34px;
+  padding: 0 10px;
   font-size: 13px;
   color: var(--mfg);
 }

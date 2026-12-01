@@ -106,6 +106,17 @@ input,textarea,select{font:inherit;color:inherit}
 .sideb .si{border-radius:14px;padding:0 14px;min-height:46px}
 .sideb .si.on{background:var(--ink);color:#fff}.sideb .si.on svg{color:var(--accd)}
 .sideb .sprof{color:var(--fg);position:sticky;bottom:10px}.sideb .ssub{color:var(--mfg)}
+.sback{display:flex;flex-direction:column;gap:2px;margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
+.ebar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 24px 8px 22px;background:var(--bg)}
+.ebar > .mono{flex:1;min-width:0}
+.ebar .seg{padding:3px;flex:none}
+.ebar .segb{min-height:34px;padding:0 10px;white-space:nowrap}
+.ebk{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:600}
+.ebar + .pg{padding-top:12px}
+.dev.p .ebar{flex-wrap:wrap;padding:6px 16px 6px 4px}
+.dev.p .ebar > .btn{order:1;margin-left:auto}
+.dev.p .ebar > .seg{order:2;margin-left:12px}
+.dev.p .ebar > .mono{order:3;text-align:right}
 .dev.d .cbar{border-bottom:0;padding:14px 24px 0 22px}
 .dev.d .abar{margin:20px 20px 0 34px;border-radius:16px !important}
 .logo{font-weight:800;font-size:19px;color:#fff;padding:0 10px 18px;letter-spacing:-0.02em}
@@ -293,6 +304,9 @@ ADMIN_TABS = [('chart', 'Обзор'), ('grid', 'Контент'), ('users', 'Л
 ADMIN_SIDE = [('chart', 'Обзор'), ('grid', 'Курсы'), ('book', 'Знания'), ('crown', 'Клуб'), ('live', 'Эфиры'), ('users', 'Ученики'), ('money', 'Продажи'), ('gear', 'Настройки')]
 
 def chrome(device, content, kind='student', active=0, bottom=None, nav=True, prof=('Войти', 'почта или Telegram')):
+    pair = active
+    if isinstance(active, tuple):
+        active = active[0]
     if kind == 'student':
         tabs, side = STUDENT_TABS, STUDENT_TABS
     else:
@@ -310,12 +324,15 @@ def chrome(device, content, kind='student', active=0, bottom=None, nav=True, pro
         bb = bottom if bottom is not None else ''
         return f'<div class="dev t"><div class="scr">{rail}<div class="vp">{content}{bb}</div></div></div>'
     act = active
-    if kind == 'admin':
+    if isinstance(pair, tuple):
+        act = pair[1]
+    elif kind == 'admin':
         act = {0: 0, 1: 1, 2: 5, 3: 6, 4: 7}.get(active, active) if isinstance(active, int) else active
     items = ''.join(f'<span class="si{" on" if i == act else ""}">{ic(n, 22)}{l}</span>' for i, (n, l) in enumerate(side))
     logo = '<div class="logo">sachkov<span>.dev</span></div>' if kind == 'student' else '<div class="logo">sachkov<span>.dev</span> · автор</div>'
+    leave = f'<div class="sback"><span class="si">{ic("back", 22)}Обучение</span><span class="si">{ic("users", 22)}Кабинет</span></div>' if kind == 'admin' else ''
     p = f'<div class="sprof"><span class="sava">{prof[0][0]}</span><span><span>{prof[0]}</span><span class="ssub">{prof[1]}</span></span></div>'
-    sideb = f'<div class="sideb">{logo}{items}<div class="sgrow"></div><span class="sthm"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path></svg></span>{p}</div>'
+    sideb = f'<div class="sideb">{logo}{items}{leave}<div class="sgrow"></div><span class="sthm"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path></svg></span></div>'
     return f'<div class="dev d"><div class="scr">{sideb}<div class="vp">{content}</div></div></div>'
 
 def board(title, kicker, desc, notes, render, kind='student', active=0, phone_bottom=None, nav=True, prof=('Войти', 'почта или Telegram'), tablet_bottom=None):

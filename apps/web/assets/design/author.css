@@ -30,6 +30,25 @@
 .work .sideb .si.on svg {color:var(--accd)}
 .work .sideb .sprof {color:var(--fg);position:sticky;bottom:10px}
 .work .sideb .ssub {color:var(--mfg)}
+.work .sback {display:flex;flex-direction:column;gap:2px;margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
+.work .ebar {position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 24px 8px 22px;background:var(--bg)}
+.work .ebar > .mono {flex:1;min-width:0}
+.work .ebar .seg {padding:3px;flex:none}
+.work .ebar .segb {min-height:34px;padding:0 10px;white-space:nowrap}
+.work .ebk {display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:600}
+.work .ebar + .pg {padding-top:12px}
+@media (max-width: 699.98px) {
+.work.work .ebar {flex-wrap:wrap;padding:6px 16px 6px 4px}
+}
+@media (max-width: 699.98px) {
+.work.work .ebar > .btn {order:1;margin-left:auto}
+}
+@media (max-width: 699.98px) {
+.work.work .ebar > .seg {order:2;margin-left:12px}
+}
+@media (max-width: 699.98px) {
+.work.work .ebar > .mono {order:3;text-align:right}
+}
 @media (min-width: 1200px) {
 .work.work .cbar {border-bottom:0;padding:14px 24px 0 22px}
 }

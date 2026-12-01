@@ -17,6 +17,7 @@ import {
   select,
   titleField,
 } from "./author-page.js";
+import { authorClub, authorGuides } from "./author-routes.js";
 import {
   cabinetOrNull,
   cabinetPage,
@@ -28,7 +29,7 @@ import { escapeHtml as h } from "./html.js";
 const path = "/api/v1/courses/club/guides";
 type Workspace = z.infer<typeof guideWorkspace>;
 const command = (action: GuideCommand["action"]) => JSON.stringify({ action });
-const route = (id: string) => "/club?edit=" + id;
+const route = (id: string) => `${authorGuides}/${id}`;
 
 // The list of targets stays at hand on a computer and opens as a sheet elsewhere.
 function picker(kind: Guide["kind"]) {
@@ -124,7 +125,7 @@ function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
         `<template data-icon="${name}">${workIcon(mark, name === "drag" || name === "plus" ? 18 : ["close", "edit", "add"].includes(name) ? 16 : 17)}</template>`,
     )
     .join("");
-  return `${backBar(navigation ? "Кабинет автора" : "Подборки", route("1"), actions)}<div class="pg"><form class="two" id="guide" data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div><section data-guide-preview class="card" style="margin-bottom: 16px" hidden></section>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;
+  return `${backBar(navigation ? "Кабинет автора" : "Подборки", authorGuides, actions)}<div class="pg"><form class="two" id="guide" data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div><section data-guide-preview class="card" style="margin-bottom: 16px" hidden></section>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;
 }
 function list(workspace: Workspace) {
   const group = (kind: Guide["kind"], title: string, mark: string) => {
@@ -146,7 +147,7 @@ function list(workspace: Workspace) {
     ],
     "collection",
   )}<div data-scope hidden>${field("Навигация для", select("scope", option("", "Клуб") + courses))}</div>${field("Название", '<input class="inp" name="title" maxlength="200" required>')}<button class="btn acc">Создать черновик</button></form>`;
-  return `${backBar("Клуб", "/club")}<div class="pg"><h1 class="h1">Подборки и навигация</h1><div class="two" style="margin-top: 18px"><div class="lists">${group("navigation", "Навигация", "sign") + group("collection", "Подборки", "stack") || '<p class="fine">Подборок пока нет.</p>'}</div><div class="aside">${form}</div></div></div>`;
+  return `${backBar("Клуб", authorClub)}<div class="pg"><h1 class="h1">Подборки и навигация</h1><div class="two" style="margin-top: 18px"><div class="lists">${group("navigation", "Навигация", "sign") + group("collection", "Подборки", "stack") || '<p class="fine">Подборок пока нет.</p>'}</div><div class="aside">${form}</div></div></div>`;
 }
 async function knowledge(cookie: string) {
   const reply = await fetch(
@@ -158,7 +159,7 @@ async function knowledge(cookie: string) {
   );
   return parsed.success ? parsed.data.cards : [];
 }
-// `page` is a complete document for `/club?edit=…`.
+// `page` is a complete document for the author's cabinet.
 export async function editorPage(cookie: string, id: string | null) {
   const notice = async (status: number, title: string) => ({
     status,

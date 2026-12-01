@@ -227,7 +227,9 @@ for (const state of states)
     assert.ok(content.includes("badge " + state.badge), state.badge);
     assert.doesNotMatch(content, /badge ok">Опубликован/);
     // The editor of the same programme agrees.
-    const editor = await (await read(web.url + "/courses/" + course)).text();
+    const editor = await (
+      await read(web.url + "/author/courses/" + course)
+    ).text();
     assert.match(editor, /изменени[а-я]* · черновик/);
     assert.ok(editor.includes(state.structure), state.structure);
   });
@@ -240,7 +242,9 @@ await test("a fully published programme needs no attention", async (t) => {
   assert.doesNotMatch(overview, /курс[а-я]* «Звук»/i);
   const content = await (await read(web.url + "/author/materials")).text();
   assert.match(content, /badge ok">Опубликован/);
-  const editor = await (await read(web.url + "/courses/" + course)).text();
+  const editor = await (
+    await read(web.url + "/author/courses/" + course)
+  ).text();
   assert.match(editor, /всё опубликовано/);
 });
 
@@ -258,7 +262,9 @@ await test("a lesson placed twice is one draft everywhere", async (t) => {
   t.after(web.close);
   const overview = await (await read(web.url + "/author")).text();
   assert.match(overview, /1 черновик в курсе «Звук»/);
-  const editor = await (await read(web.url + "/courses/" + course)).text();
+  const editor = await (
+    await read(web.url + "/author/courses/" + course)
+  ).text();
   assert.match(editor, /1 изменение · черновик/);
 });
 
@@ -294,8 +300,8 @@ await test("the settings lead to every working section of the author", async (t)
     "/author/clients",
     "/author/events",
     "/author/profiles",
-    "/courses/live",
-    "/courses/announcements/new",
+    "/author/live",
+    "/author/announcements/new",
     "/account",
   ])
     assert.ok(page.includes(`href="${route}"`), route);

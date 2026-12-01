@@ -6,7 +6,6 @@ import {
   recentKnowledgeView,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
-import { authorLinks } from "./author-links.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import {
   isMember,
@@ -100,9 +99,6 @@ export async function serveHome(
       part(communities(cabinet, cookie)),
     ]);
   const hidden = hiddenNews(cookie);
-  const ownerLinks = cabinet.author
-    ? `<div class="sechead"><h2 class="h2">Автору</h2></div>${authorLinks()}`
-    : "";
   res.end(
     homePage({
       cabinet,
@@ -114,7 +110,6 @@ export async function serveHome(
       guides: guides ?? [],
       community,
       payment: paymentStrip(await part(readOrders(cookie))),
-      ownerLinks,
     }),
   );
 }

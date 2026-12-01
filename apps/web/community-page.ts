@@ -1,3 +1,5 @@
+import { movedEditor } from "./author-routes.js";
+import { readAuthorAccess } from "./auth-proxy.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readPostBody } from "./auth-proxy.js";
 import {
@@ -70,6 +72,11 @@ async function servePage(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
   const edit = url.searchParams.get("edit");
+  const moved = movedEditor(url);
+  if (moved && (await readAuthorAccess(req.headers.cookie)) === 200) {
+    res.writeHead(303, { Location: moved }).end();
+    return;
+  }
   if (path === "/club" && edit) {
     const result = await editorPage(cookie, edit === "1" ? null : edit);
     res.setHeader("Content-Security-Policy", workPolicy);

@@ -32,8 +32,8 @@ export function editPage(page: {
 
 export function authorModes(route: string, preview: boolean) {
   const mode = (label: string, query: string, on: boolean) =>
-    `<a class="segb${on ? " on" : ""}" style="min-height: 30px; padding: 0 10px" href="${h(route)}?${query}=1"${on ? ' aria-current="page"' : ""}>${label}</a>`;
-  return `<nav class="seg" style="padding: 3px; flex: none" aria-label="Отображение черновика">${mode("Правка", "edit", !preview)}${mode("Как ученик", "preview", preview)}</nav>`;
+    `<a class="segb${on ? " on" : ""}" href="${h(route + query)}"${on ? ' aria-current="page"' : ""}>${label}</a>`;
+  return `<nav class="seg" aria-label="Отображение черновика">${mode("Правка", "", !preview)}${mode("Как ученик", "?preview=1", preview)}</nav>`;
 }
 // One line over an editor: the way back, the state of the draft and its actions.
 export function editorBar(

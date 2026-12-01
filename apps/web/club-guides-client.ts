@@ -56,7 +56,7 @@ if (create) {
       scope: kind === "navigation" ? data.get("scope") || null : null,
       title: data.get("title"),
     });
-    location.href = "/club?edit=" + guide.id;
+    location.href = "/author/guides/" + guide.id;
   });
 }
 function template<T>(name: string): T {

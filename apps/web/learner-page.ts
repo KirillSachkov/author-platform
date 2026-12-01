@@ -43,7 +43,7 @@ export function resumeAction(progress: Progress) {
     : "Начать курс";
 }
 function withPreview(route: string, preview: boolean) {
-  return h(route + (preview ? "?preview=1" : ""));
+  return h(preview ? "/author" + route + "?preview=1" : route);
 }
 // The place of a lesson in its programme, as the reader counts it.
 export function lessonPlace(
@@ -158,7 +158,6 @@ export function programmeRows(
 export interface ProgrammeView {
   course: LearnerProgramme;
   cabinet: Cabinet | null;
-  author: boolean;
   preview?: string;
   tab?: "programme" | "materials" | "lives";
   query?: string;
@@ -224,7 +223,7 @@ function courseMaterials(view: ProgrammeView) {
   return `<form class="searchw" role="search" action="/courses/${course.id}" style="margin-top: 14px"><input type="hidden" name="published" value="1"><input type="hidden" name="tab" value="materials">${icon("search")}<input class="search" type="search" name="q" value="${h(query)}" placeholder="Найти в курсе" aria-label="Поиск по материалам курса"></form><div class="scoperow"><span class="scope">Курс «${h(course.title)}»<a class="scx" aria-label="Искать во всех материалах" href="/courses/library${query ? "?q=" + encodeURIComponent(query) : ""}">${icon("cross", 14)}</a></span></div>${topics.length > 1 ? `<div class="ctrl">${link("", "Все темы")}${topics.map((t) => link(t, t)).join("")}</div>` : ""}<div class="count"><span class="mono">${plural(found.length, ["материал", "материала", "материалов"])}</span><span class="mono mutc">По программе</span></div><div class="feed">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось</p>'}`;
 }
 export function programmePage(view: ProgrammeView) {
-  const { course, cabinet, author, preview = "", tab = "programme" } = view;
+  const { course, cabinet, preview = "", tab = "programme" } = view;
   const p = course.progress;
   const resume = p?.resume;
   const previewing = Boolean(preview);
@@ -254,7 +253,7 @@ export function programmePage(view: ProgrammeView) {
       key: "programme",
       label: "Программа",
       count: p?.total ?? course.materials.length,
-      route: previewing ? `/courses/${course.id}?preview=1` : base,
+      route: previewing ? `/author/courses/${course.id}?preview=1` : base,
     },
     ...(previewing
       ? []
@@ -314,7 +313,7 @@ export function programmePage(view: ProgrammeView) {
       ),
     menu: cabinet ? menu : [],
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
-    body: `<div class="page cpage"><div class="cgrid"><div class="ch">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}<div class="chead"><h1 class="h1${course.title.length > 40 ? " long" : ""}">${h(course.title)}</h1><div class="badges"><span class="mono mutc" style="align-self: center">${meta}</span></div></div></div><div class="ca">${action}${course.full && !previewing ? onboarding(course.id) : ""}${author ? `<a class="btn btn-line" style="margin-top: 14px" href="/courses/${course.id}">${workIcon("edit", 18)}Редактировать программу</a>` : ""}</div><div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
+    body: `<div class="page cpage"><div class="cgrid"><div class="ch">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}<div class="chead"><h1 class="h1${course.title.length > 40 ? " long" : ""}">${h(course.title)}</h1><div class="badges"><span class="mono mutc" style="align-self: center">${meta}</span></div></div></div><div class="ca">${action}${course.full && !previewing ? onboarding(course.id) : ""}</div><div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
     scripts: ["/programmes.js"],
   });
 }
@@ -334,7 +333,6 @@ export interface LessonView {
   club?: boolean;
   received?: { at: string; personal: boolean } | undefined;
   markable?: boolean;
-  author: boolean;
   preview?: string;
   guide?: { title: string; route: string };
   related?: string;
@@ -392,7 +390,7 @@ function materialPage(view: LessonView) {
         view.preview ? "" : share(view.id),
       ),
     menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
-    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
@@ -406,7 +404,7 @@ export function lessonPage(view: LessonView) {
   const previewing = Boolean(preview);
   const back = routeCourse
     ? previewing
-      ? "/courses/" + routeCourse + "?preview=1"
+      ? "/author/courses/" + routeCourse + "?preview=1"
       : courseRoute(routeCourse)
     : "/courses";
   const ordered = programme?.materials ?? [];
@@ -465,7 +463,7 @@ export function lessonPage(view: LessonView) {
     sheets: programme
       ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">${h(programme.title)}</span><span class="mono mutc">${progress}</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shbody"><div class="prog">${programmeRows(programme, { here: id, preview: previewing, scope: "sheet" })}</div></div></div>`
       : "",
-    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать урок</a>` : ""}</article></div>`,
+    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}</article></div>`,
     scripts: [
       previewing ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

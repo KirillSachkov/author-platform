@@ -61,7 +61,7 @@ function courseRow(course: Programme, access: string) {
   const drafts = course.drafts.length;
   const lessons = lessonsCount(course.lessons);
   const badge = badges[publicationState(course)];
-  return `<a class="tr" style="${cols}" href="/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
+  return `<a class="tr" style="${cols}" href="/author/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
 function materialAccess(card: KnowledgeCard | undefined, club: boolean) {
   if (card?.open) return "Всем";
@@ -140,7 +140,7 @@ export async function contentPage(
     active: "content",
     scripts: ["/materials.js", "/programmes.js"],
     body: `${adminHead("Контент", `<a class="btn sm acc" href="#create">${workIcon("plus", 16)}Создать</a>`)}
-<div class="chips" style="margin-top: 14px"><a class="chip on" href="#courses" aria-current="true">Курсы${count(programmes?.length)}</a><a class="chip" href="#materials">Знания · ${matches.length}</a><a class="chip" href="/club?edit=1">Подборки${count(collections?.length)}</a><a class="chip" href="/club?edit=1">Навигация</a><a class="chip" href="${newsRoute}/new">Объявления</a></div>
+<div class="chips" style="margin-top: 14px"><a class="chip on" href="#courses" aria-current="true">Курсы${count(programmes?.length)}</a><a class="chip" href="#materials">Знания · ${matches.length}</a><a class="chip" href="/author/guides">Подборки${count(collections?.length)}</a><a class="chip" href="/author/guides">Навигация</a><a class="chip" href="${newsRoute}/new">Объявления</a></div>
 <p class="fine adm-note" role="status" aria-live="polite"></p>
 <section class="adm-create" id="create" aria-label="Создать"><div class="g2"><form class="card adm-form" id="create-course"><h2 class="h2">Новый курс</h2><label class="field"><span class="flab">Название курса</span><input class="inp" name="title" required maxlength="200"></label><button class="btn acc">Создать программу</button></form><form class="card adm-form" data-create><h2 class="h2">Новый материал</h2><label class="field"><span class="flab">Название нового материала</span><input class="inp" type="text" required maxlength="200" name="title"></label><button class="btn acc">Создать черновик</button></form></div></section>
 <div class="sh" id="courses"><h2 class="h2">Курсы</h2></div>

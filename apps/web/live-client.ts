@@ -84,7 +84,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
             ? "Расписание изменилось. Обнови страницу и проверь время и версию эфира."
             : "Действие недоступно. Проверь данные и доступ.",
         );
-      location.assign("/courses/live/" + id);
+      location.assign("/author/live/" + id);
     } catch (error) {
       const status = document.querySelector('[role="status"]');
       if (status)

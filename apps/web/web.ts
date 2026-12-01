@@ -1,3 +1,4 @@
+import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
 import {
   isProfileRoute,
   profileSelection,
@@ -265,6 +266,16 @@ const handleRequest: RequestListener = (req, res) => {
     upstream.on("error", () => res.writeHead(503).end());
     req.on("error", () => upstream.destroy());
     req.pipe(upstream);
+    return;
+  }
+  if (isAuthoringRoute(req)) {
+    serveAuthoring(req, res).catch(() =>
+      res.headersSent
+        ? res.destroy()
+        : res
+            .writeHead(503, { "Cache-Control": "no-store" })
+            .end("Кабинет автора временно недоступен"),
+    );
     return;
   }
   if (isMaterialRoute(req)) {

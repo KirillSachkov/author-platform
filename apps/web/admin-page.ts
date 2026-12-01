@@ -12,7 +12,8 @@ import { changedParts } from "./draft-programme.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { plural } from "./cabinet-shell.js";
 import { escapeHtml as h } from "./html.js";
-import { liveRoute, readLives } from "./live-page.js";
+import { authorLive } from "./author-routes.js";
+import { readLives } from "./live-page.js";
 import {
   clubTitles,
   inPeriod,
@@ -127,7 +128,7 @@ function attention(
         tone: "gold",
         title: h(attentionTitle(p)),
         sub: h(attentionDetails(p)),
-        route: "/courses/" + p.id,
+        route: "/author/courses/" + p.id,
         aside: rowLink("Открыть"),
       }),
     );
@@ -139,7 +140,7 @@ function attention(
         tone: "ink",
         title: `Эфир ${adminDate(e.at)} без записи`,
         sub: h(e.title),
-        route: `${liveRoute}/${e.id}`,
+        route: `${authorLive}/${e.id}`,
         aside: rowLink("Прикрепить"),
       }),
     );
@@ -214,7 +215,7 @@ export async function serveAuthor(req: IncomingMessage, res: ServerResponse) {
         const scope = e.courseId
           ? (programmes?.find((p) => p.id === e.courseId)?.title ?? "Курс")
           : "Клуб";
-        return `<a class="row" href="${liveRoute}/${e.id}"><span style="width: 44px; height: 48px; border-radius: 12px; background: var(--goldbg); display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none"><b style="font-size: 18px">${adminDate(e.at, { day: "numeric" })}</b><span class="mono" style="color: var(--goldink)">${adminDate(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${h(scope)} · ${adminDate(e.at, { hour: "2-digit", minute: "2-digit" })}</span></span></a>`;
+        return `<a class="row" href="${authorLive}/${e.id}"><span style="width: 44px; height: 48px; border-radius: 12px; background: var(--goldbg); display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none"><b style="font-size: 18px">${adminDate(e.at, { day: "numeric" })}</b><span class="mono" style="color: var(--goldink)">${adminDate(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${h(scope)} · ${adminDate(e.at, { hour: "2-digit", minute: "2-digit" })}</span></span></a>`;
       })
       .join("") ?? emptyRow("Не удалось загрузить расписание.");
   const chart =
@@ -231,7 +232,7 @@ export async function serveAuthor(req: IncomingMessage, res: ServerResponse) {
 ${kpis(tiles)}
 <div class="g2" style="margin-top: 16px; align-items: start">${chart}
 <div><div class="sh" style="margin-top: 0"><h2 class="h2">Требует внимания</h2></div><div class="rows">${programmes && lives ? attention(programmes, lives) : emptyRow("Не удалось загрузить программы и эфиры.")}</div></div></div>
-<div class="g2" style="margin-top: 8px; align-items: start"><div>${adminTitle("Последние покупки", '<a class="link" href="/author/payments">Все</a>')}<div class="rows">${sales || emptyRow("Покупок пока нет.")}</div></div><div>${adminTitle("Ближайшие эфиры", `<a class="link" href="${liveRoute}">Расписание</a>`)}<div class="rows">${schedule || emptyRow("Эфиры пока не запланированы.")}</div></div></div>`,
+<div class="g2" style="margin-top: 8px; align-items: start"><div>${adminTitle("Последние покупки", '<a class="link" href="/author/payments">Все</a>')}<div class="rows">${sales || emptyRow("Покупок пока нет.")}</div></div><div>${adminTitle("Ближайшие эфиры", `<a class="link" href="${authorLive}">Расписание</a>`)}<div class="rows">${schedule || emptyRow("Эфиры пока не запланированы.")}</div></div></div>`,
     }),
   );
 }

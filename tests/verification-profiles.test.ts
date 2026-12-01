@@ -77,7 +77,7 @@ const owner: Parameters<typeof startWebFixture>[0] = (req, res) =>
           })
         : json(res, 503, { error: "unavailable" })
     : json(res, 401, { error: "unauthorized" });
-const pages = ["/", "/account", "/author/settings"];
+const pages = ["/account", "/author/settings"];
 
 await test("every link to the profiles leads to their page", async (t) => {
   const web = await startWebFixture(owner);

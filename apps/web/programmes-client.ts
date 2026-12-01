@@ -132,11 +132,10 @@ async function send(command: ProgrammeCommand) {
       typeof result.materialId === "string"
     ) {
       location.assign(
-        "/courses/" +
+        "/author/courses/" +
           encodeURIComponent(courseId) +
           "/lessons/" +
-          encodeURIComponent(result.materialId) +
-          "?edit=1",
+          encodeURIComponent(result.materialId),
       );
       return;
     }
@@ -152,7 +151,7 @@ async function send(command: ProgrammeCommand) {
       return;
     }
     if (command.action === "create" && typeof result.id === "string")
-      location.assign("/courses/" + encodeURIComponent(result.id));
+      location.assign("/author/courses/" + encodeURIComponent(result.id));
     else location.reload();
   } catch (e) {
     busy = command.action === "save";

@@ -874,9 +874,13 @@ p,h1,h2{margin:0}
 .app.Ld.nv-mix .sitem.on svg{color:var(--accd)}
 .app.Ld.nv-mix .sthm{position:absolute;right:12px;top:12px;color:var(--mfg)}
 .app.Ld.nv-mix .sgrow{flex:1 1 0;min-height:0}
-.app.Ld.nv-mix .sprof{color:var(--fg);margin-top:8px;flex:none}
-.app.Ld.nv-mix .sprof.on{background:var(--sec)}
-.app.Ld.nv-mix .ssub{color:var(--mfg)}
+.app.Ld.nv-mix .sprof{order:1;color:var(--mfg);min-height:46px;padding:0 14px;gap:12px;border-radius:14px;font-size:15px;flex:none}
+.app.Ld.nv-mix .sprof.on{background:var(--ink);color:#fff}
+.app.Ld.nv-mix .sprof .ssub{display:none}
+.app.Ld.nv-mix .sava{width:24px;height:24px;font-size:11px;margin:0 -1px}
+.app.Ld.nv-mix .sava .crown{scale:.6;transform-origin:100% 100%}
+.app.Ld.nv-mix :is(.pch,.fmenu,.pgm){order:2}
+.app.Ld.nv-mix .sgrow{order:3}
 .app.Ld.nv-mix.fm .fmenu{display:flex;flex-direction:column;gap:2px;flex:none}
 .app.Ld.nv-mix .fmenu,.app.Ld.nv-mix .pch{margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)}
 .app.Ld.nv-mix .pch + .fmenu,.app.Ld.nv-mix .pch + sc-if .fmenu{margin-top:4px;padding-top:0;border-top:0}

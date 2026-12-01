@@ -1,4 +1,9 @@
-import { authorLivePage } from "./author-live-page.js";
+import {
+  authorCourse,
+  authorGuides,
+  authorLive,
+  movedEditor,
+} from "./author-routes.js";
 import {
   guideWorkspace,
   type Guide,
@@ -6,27 +11,20 @@ import {
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 import { livePage, liveRoute, courseLives, readLives } from "./live-page.js";
 import { liveFeed } from "../../packages/contracts/live.js";
-import {
-  changedParts,
-  previewProgramme,
-  programmeDraft,
-} from "./draft-programme.js";
+import { changedParts } from "./draft-programme.js";
 import {
   authorModes,
   editorBar,
   dialog,
-  editPage,
   field,
   handle,
   menu,
   opener,
   option,
-  previewBar,
   saveTitle,
   select,
   titleField,
 } from "./author-page.js";
-import { composeNews } from "./author-news-page.js";
 import {
   composeLink,
   newsCard,
@@ -72,7 +70,7 @@ import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
-const summaries = z.array(courseSummary);
+export const summaries = z.array(courseSummary);
 // A state without its own screen in the design: the nearest approved card.
 function noticePage(
   cabinet: Cabinet | null,
@@ -101,7 +99,7 @@ async function knowledgeCards(cookie: string) {
 }
 const retry = '<a class="btn btn-pri" href="">Повторить</a>';
 const byId = (cards: KnowledgeCard[]) => new Map(cards.map((c) => [c.id, c]));
-async function readWorkspace(
+export async function readWorkspace(
   request: (path: string, body: string) => Promise<Response>,
 ) {
   const reply = await request(
@@ -113,13 +111,14 @@ async function readWorkspace(
   );
   return parsed.success ? parsed.data : null;
 }
-function edit(
+export function programmeEditor(
   courseRow: z.infer<typeof course>,
   materials: z.infer<typeof lessonInfo>[],
   guides: Guide[],
   planned: number,
 ) {
-  const base = "/courses/" + courseRow.id;
+  const base = authorCourse(courseRow.id);
+  const reader = "/courses/" + courseRow.id;
   const facts = new Map(materials.map((m) => [m.id, m]));
   const modules = courseRow.entries.flatMap((e) =>
     "title" in e ? [option(e.id, e.title)] : [],
@@ -141,14 +140,14 @@ function edit(
         : isDraft(m)
           ? '<span class="badge draft">Есть правки</span>'
           : "";
-    return `<div class="erow" draggable="true" data-id="${p.id}" data-material="${m.id}">${handle(m.title)}<span class="pl" style="width: 34px; height: 34px">${workIcon(m.video ? "video" : "text", 17)}</span><a class="rt" href="${route}?edit=1"><span class="rtt" style="font-size: 14.5px">${h(m.title)}</span>${p.optional ? '<span class="rts">Дополнительный материал</span>' : ""}</a>${state}${menu(`Действия с уроком «${m.title}»`, `${order}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Вне модулей</option>${modules.join("")}</select></label><label><input type="checkbox" data-optional${p.optional ? " checked" : ""}> Дополнительный материал</label>${m.released === null ? "" : composeLink(courseRow.id, m.title, route)}${remove}`)}</div>`;
+    return `<div class="erow" draggable="true" data-id="${p.id}" data-material="${m.id}">${handle(m.title)}<span class="pl" style="width: 34px; height: 34px">${workIcon(m.video ? "video" : "text", 17)}</span><a class="rt" href="${route}"><span class="rtt" style="font-size: 14.5px">${h(m.title)}</span>${p.optional ? '<span class="rts">Дополнительный материал</span>' : ""}</a>${state}${menu(`Действия с уроком «${m.title}»`, `${order}<label>Перенести в <select data-move><option value="">Выбери уровень</option><option value="root">Вне модулей</option>${modules.join("")}</select></label><label><input type="checkbox" data-optional${p.optional ? " checked" : ""}> Дополнительный материал</label>${m.released === null ? "" : composeLink(courseRow.id, m.title, `${reader}/lessons/${m.id}`)}${remove}`)}</div>`;
   };
   const cardStyle = 'class="card" style="padding: 10px 14px; margin-top: 10px"';
   let number = 0;
   const programme = courseRow.entries
     .map((e) =>
       "lessons" in e
-        ? `<div ${cardStyle} draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><div class="erow" style="border: 0">${handle(e.title)}<span class="mnum">${++number}</span><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${lessonsCount(e.lessons.length)}</span></span>${menu(`Действия с модулем «${e.title}»`, order + composeLink(courseRow.id, e.title, base) + remove)}</div><div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div><button type="button" class="addb" style="margin: 8px 0 4px" data-open-dialog="add-item" data-destination="${e.id}">${workIcon("plus", 16)}Урок или материал</button></div>`
+        ? `<div ${cardStyle} draggable="true" data-id="${e.id}" data-title="${h(e.title)}"><div class="erow" style="border: 0">${handle(e.title)}<span class="mnum">${++number}</span><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${lessonsCount(e.lessons.length)}</span></span>${menu(`Действия с модулем «${e.title}»`, order + composeLink(courseRow.id, e.title, reader) + remove)}</div><div data-list="${e.id}">${e.lessons.map(lesson).join("")}</div><button type="button" class="addb" style="margin: 8px 0 4px" data-open-dialog="add-item" data-destination="${e.id}">${workIcon("plus", 16)}Урок или материал</button></div>`
         : lesson(e).replace(
             '<div class="erow"',
             `<div ${cardStyle.replace('class="card"', 'class="card erow"')}`,
@@ -170,7 +169,7 @@ function edit(
     link: string,
   ) =>
     `<div class="row" style="padding: 10px 0 0"><span class="pl${tone}">${workIcon(mark, 18)}</span><span class="rt"><span class="rtt">${title}</span><span class="rts">${note}</span></span>${link}</div>`;
-  const settings = `<div class="card" style="display: flex; flex-direction: column; gap: 14px"><h2 class="h2">Настройки курса</h2>${settingsRow(" gold", "sign", "Навигация по курсу", navigation ? plural(navigation.draft.sections.length, ["раздел", "раздела", "разделов"]) : "Нет", `<a class="link" href="/club?edit=${navigation?.id ?? "1"}">${navigation ? "Изменить" : "Создать"}</a>`)}${settingsRow("", "live", "Эфиры курса", plural(planned, ["запланирован", "запланировано", "запланировано"]), '<a class="link" href="/courses/live">Открыть</a>')}${settingsRow("", "eye", "Страница ученика", courseRow.published ? "Опубликована" : "Не опубликована", `<a class="link" href="${base}?published=1">Открыть</a>`)}${settingsRow("", "bell", "Объявление о курсе", "На главной и в Telegram", composeLink(courseRow.id, courseRow.title, base, "Объявить"))}</div>`;
+  const settings = `<div class="card" style="display: flex; flex-direction: column; gap: 14px"><h2 class="h2">Настройки курса</h2>${settingsRow(" gold", "sign", "Навигация по курсу", navigation ? plural(navigation.draft.sections.length, ["раздел", "раздела", "разделов"]) : "Нет", `<a class="link" href="${authorGuides}${navigation ? "/" + navigation.id : ""}">${navigation ? "Изменить" : "Создать"}</a>`)}${settingsRow("", "live", "Эфиры курса", plural(planned, ["запланирован", "запланировано", "запланировано"]), `<a class="link" href="${authorLive}">Открыть</a>`)}${settingsRow("", "eye", "Страница ученика", courseRow.published ? "Опубликована" : "Не опубликована", `<a class="link" href="${reader}?published=1">Открыть</a>`)}${settingsRow("", "bell", "Объявление о курсе", "На главной и в Telegram", composeLink(courseRow.id, courseRow.title, reader, "Объявить"))}</div>`;
   const coverNames = {
     first: "Микрофон",
     sound: "Звук",
@@ -278,6 +277,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cookie = req.headers.cookie ?? "";
+  const isAuthor = async () =>
+    (await readAuthorAccess(req.headers.cookie)) === 200;
+  const moved = movedEditor(url);
+  if (moved && (await isAuthor())) {
+    res.writeHead(303, { Location: moved }).end();
+    return;
+  }
   const cabinet = await cabinetOrNull(req.headers.cookie);
   const signIn =
     "/account?returnTo=" +
@@ -313,14 +319,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const items = liveFeed.parse(await r.json()).items;
     const detail = url.pathname !== liveRoute;
-    if (
-      !url.searchParams.has("preview") &&
-      (await readAuthorAccess(req.headers.cookie)) === 200
-    ) {
-      const workspace = await readWorkspace(request);
-      res.end(authorLivePage(items, detail, workspace?.targets ?? []));
-      return;
-    }
     const recorded = items.some((e) => e.materials.length);
     res.end(
       livePage(
@@ -328,31 +326,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         cabinet,
         byId(recorded ? await knowledgeCards(cookie) : []),
         detail,
-      ),
-    );
-    return;
-  }
-  if (url.pathname === newsRoute + "/new") {
-    const author = await readAuthorAccess(req.headers.cookie);
-    if (author !== 200) {
-      notice(author, "Доступ закрыт", "", "home");
-      return;
-    }
-    const [r, feed] = await Promise.all([
-      request(api + "?published=1"),
-      request("/api/v1" + newsRoute),
-    ]);
-    if (!r.ok) {
-      res.writeHead(r.status).end();
-      return;
-    }
-    const { courses } = z.object({ courses: summaries }).parse(await r.json());
-    res.end(
-      composeNews(
-        courses,
-        url.searchParams,
-        feed.ok ? newsList(await feed.json()) : [],
-        await readWorkspace(request).then((w) => w?.targets ?? []),
       ),
     );
     return;
@@ -410,16 +383,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const isCourse = id && z.uuid().safeParse(id).success;
   const navigation = isCourse && url.pathname === `/courses/${id}/navigation`;
-  const editing =
-    isCourse &&
-    url.pathname === "/courses/" + id &&
-    !url.searchParams.has("published") &&
-    (await readAuthorAccess(req.headers.cookie)) === 200;
-  const r = editing
-    ? await request(api, JSON.stringify({ action: "read", courseId: id }))
-    : await request(
-        "/api/v1" + (navigation ? `/courses/${id}` : url.pathname),
-      ).catch(() => new Response(null, { status: 503 }));
+  const r = await request(
+    "/api/v1" + (navigation ? `/courses/${id}` : url.pathname),
+  ).catch(() => new Response(null, { status: 503 }));
+  // An author's link to a programme that is not published yet opens its editor.
+  if (r.status === 404 && isCourse && (await isAuthor())) {
+    res.writeHead(303, { Location: authorCourse(id) }).end();
+    return;
+  }
   if (
     !r.ok &&
     url.pathname === "/courses/library" &&
@@ -460,19 +431,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const data: unknown = await r.json();
   if (!id) {
-    const index = z
-      .object({ courses: summaries, author: z.boolean() })
-      .parse(data);
     if (cabinet?.unavailable) {
       notice(503, "Курсы временно недоступны", retry);
       return;
     }
     const mine = url.searchParams.get("mine") === "1";
-    // The author sees unpublished programmes beside the published cards.
-    const published = new Set(cabinet?.courses.map((c) => c.id));
     const all = cabinet?.courses ?? [];
     const cards = mine ? ownCourses(all) : all;
-    const drafts = index.courses.filter((c) => !published.has(c.id));
     const segment = (label: string, route: string, on: boolean) =>
       `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}</a>`;
     const menu = [
@@ -489,10 +454,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
             : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${mine ? "Пока нет своих курсов" : "Опубликованных курсов пока нет"}</div>${mine ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
-        }${
-          index.author
-            ? `<section class="azone" aria-label="Область автора"><div class="azh">${workIcon("edit", 16)}<b>Область автора</b><span>Ученики этого не видят</span></div>${drafts.length ? `<div class="sechead"><h2 class="h2">Черновики программ</h2></div><div class="rows">${drafts.map((c) => `<a class="row" href="/courses/${c.id}"><span class="ic ic-mut">${workIcon("edit")}</span><span class="rt"><span class="rtitle">${h(c.title)}</span><span class="rsub">Не опубликована</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}<div class="sechead"><h2 class="h2">Новая программа</h2></div><form id="create-course" class="srow"><input class="inp" name="title" required maxlength="200" placeholder="Название курса" aria-label="Название курса"><button class="btn btn-pri" style="width: auto; min-height: 52px">Создать</button></form></section>`
-            : ""
         }</div>`,
         scripts: ["/programmes.js"],
       }),
@@ -534,37 +495,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         guides,
         lives,
       }),
-    );
-    return;
-  }
-  if (editing) {
-    const result = programmeDraft.parse(data);
-    res.end(
-      url.searchParams.get("preview") === "1"
-        ? programmePage({
-            course: previewProgramme(result),
-            cabinet,
-            author: false,
-            preview: previewBar(url.pathname),
-          })
-        : editPage({
-            title: result.course.title,
-            active: "content",
-            tabs: true,
-            body: edit(
-              result.course,
-              result.materials,
-              await readWorkspace(request).then((w) => w?.guides ?? []),
-              await readLives(cookie)
-                .then(
-                  (lives) =>
-                    lives.filter(
-                      (e) => e.courseId === result.course.id && !e.started,
-                    ).length,
-                )
-                .catch(() => 0),
-            ),
-          }),
     );
     return;
   }
@@ -633,7 +563,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         fact,
         club: reply.club,
         received: reply.received[0],
-        author: reply.author,
         related,
         discuss: group
           ? `<a class="discuss" href="${h(group.url ?? `/courses/${id}?published=1#community`)}"${group.url ? ' rel="noreferrer"' : ""}>${icon("discuss", 18)}Обсудить урок в группе курса</a>`
@@ -683,7 +612,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     programmePage({
       course: result,
       cabinet,
-      author: result.author,
       tab: tab === "materials" || tab === "lives" ? tab : "programme",
       query: url.searchParams.get("q")?.trim() ?? "",
       topic: url.searchParams.get("topic") ?? "",

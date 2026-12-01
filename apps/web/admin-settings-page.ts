@@ -17,7 +17,7 @@ import {
 } from "./admin-shell.js";
 import { readAuthor } from "./admin-page.js";
 import { readOffers } from "./admin-sales-page.js";
-import { newsRoute } from "./announcements-page.js";
+import { authorLive, authorNews } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
 import { profilesEnabled } from "./profile-gateway.js";
@@ -75,14 +75,14 @@ ${group("Школа", [
     icon: "bell",
     title: "Объявления",
     sub: "На главной и в Telegram",
-    route: newsRoute + "/new",
+    route: authorNews,
     aside: rowLink("Создать"),
   },
   {
     icon: "live",
     title: "Эфиры",
     sub: "Расписание, начало и записи",
-    route: "/courses/live",
+    route: authorLive,
     aside: open,
   },
   ...(terms.success
