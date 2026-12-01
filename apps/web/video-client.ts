@@ -1,4 +1,5 @@
 import { parseVideoResponse } from "../../packages/contracts/video-result.js";
+import { annotationEditor } from "./annotation-editor.js";
 import { fingerprint, transfer } from "./video-transfer.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 const states: Record<string, string> = {
@@ -100,6 +101,7 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     materialId: section.dataset.lesson ?? "",
     blockId: section.dataset.video ?? "",
   };
+  annotationEditor(section, ids);
   let active: AbortController | undefined;
   function describe(result: Result) {
     const row = result.attempt;
@@ -131,6 +133,9 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     preview.disabled = result.attempt?.state !== "ready";
     const ready = section.querySelector<HTMLElement>("[data-video-ready]");
     if (ready) ready.hidden = preview.disabled;
+    const sourceLabel = file.closest("label");
+    if (sourceLabel) sourceLabel.hidden = !preview.disabled;
+    start.hidden = pause.hidden = !preview.disabled;
     // The badge already says that a recording is ready.
     status.textContent =
       result.attempt?.state === "ready" && !result.warning
@@ -174,6 +179,7 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     }
     active = new AbortController();
     start.disabled = check.disabled = replace.disabled = detach.disabled = true;
+    pause.hidden = false;
     pause.disabled = false;
     void upload(selected, active.signal, prior)
       .catch((e: unknown) => {

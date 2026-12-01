@@ -130,6 +130,21 @@ async function mount(section: HTMLElement, visitId: string | null) {
     }
     const session = playbackReply.parse(await response.json());
     const factory = await sdk();
+    const chapters = session.annotations?.chapters ?? [];
+    const tracks = session.annotations?.tracks ?? [];
+    const item = {
+      ...(session.drm ? { drm: session.drm } : {}),
+      ...(chapters.length ? { chapters } : {}),
+      ...(tracks.length
+        ? {
+            vtt: tracks.map((t) => ({
+              label: t.language,
+              srcLang: t.language,
+              src: "data:text/vtt;charset=utf-8," + encodeURIComponent(t.vtt),
+            })),
+          }
+        : {}),
+    };
     const player = await factory.create(target, {
       url: session.embed,
       size: { height: "100%", width: "100%" },
@@ -140,9 +155,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
         playsInline: true,
       },
       ui: { language: "ru" },
-      ...(session.drm?.auth.token
-        ? { playlist: [{ drm: { auth: { token: session.drm?.auth.token } } }] }
-        : {}),
+      ...(Object.keys(item).length ? { playlist: [item] } : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
     facade?.querySelector("button")?.addEventListener("click", () => {
@@ -154,6 +167,54 @@ async function mount(section: HTMLElement, visitId: string | null) {
     player.on(player.Events.Play, () => {
       if (facade) facade.hidden = true;
     });
+    if (chapters.length) {
+      const nav = document.createElement("nav");
+      nav.className = "chips";
+      nav.setAttribute("aria-label", "Главы видео");
+      for (const chapter of chapters) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn sm sec";
+        button.textContent =
+          Math.floor(chapter.position / 60) +
+          ":" +
+          String(chapter.position % 60).padStart(2, "0") +
+          " · " +
+          chapter.title;
+        button.onclick = async () => {
+          try {
+            await player.seekTo(chapter.position);
+            if (facade) facade.hidden = true;
+          } catch {
+            notify("Не удалось перейти к главе.");
+          }
+        };
+        nav.append(button);
+      }
+      section.append(nav);
+    }
+    if (tracks.length) {
+      const label = document.createElement("label"),
+        select = document.createElement("select");
+      label.textContent = "Субтитры ";
+      select.className = "inp";
+      select.add(new Option("Выключены", ""));
+      for (const track of tracks)
+        select.add(new Option(track.language, track.language));
+      select.onchange = async () => {
+        try {
+          if (select.value) await player.enableTextTrack(select.value);
+          else await player.disableTextTrack();
+        } catch {
+          notify("Не удалось переключить субтитры.");
+        }
+      };
+      player.on(player.Events.CurrentTrackChanged, ({ data }) => {
+        select.value = data.item?.id ?? "";
+      });
+      label.append(select);
+      section.append(label);
+    }
     if (!visitId) return;
     let latest = session.seconds;
     let sent = session.seconds;

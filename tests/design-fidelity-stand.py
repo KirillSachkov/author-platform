@@ -93,6 +93,12 @@ try:
     facts["ids"]["edit"] = node("author", facts)
     fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
+    import hashlib
+    movie = Path("tests/fixtures/chapters.webm").read_bytes()
+    fingerprint = hashlib.sha256(hashlib.sha256(movie).digest()).hexdigest()
+    sql("UPDATE materials_video_uploads SET fingerprint=:'hash',bytes=:'size' WHERE material=:'id'",
+        id=facts["ids"]["edit"]["lesson"], hash=fingerprint, size=str(len(movie)))
+    run("video-annotations.mjs", "video-annotations")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
 finally:
     if "--seed-only" not in sys.argv:
