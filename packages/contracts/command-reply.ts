@@ -12,7 +12,7 @@ import {
   lessonInfo,
   type ProgrammeCommand,
 } from "./programmes.js";
-import { annotationDraft } from "./video-annotations.js";
+import { annotationDraft, annotationSaved } from "./video-annotations.js";
 import { parseVideoResponse } from "./video-result.js";
 
 const route = z.string().regex(/^\/(?!\/)[a-zA-Z0-9/#_-]+$/);
@@ -27,7 +27,7 @@ const fragment = z.strictObject({
 const edited = z.strictObject({ draft });
 const materialResults = {
   video_annotations: annotationDraft,
-  video_annotations_save: z.strictObject({ ok: z.literal(true) }),
+  video_annotations_save: annotationSaved,
   create: summary.extend({ draft }),
   search: z.strictObject({
     matches: z.array(summary.extend({ fragments: z.array(fragment) })),

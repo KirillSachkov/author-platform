@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+const storableText = (text: string) =>
+  !text.includes("\0") && !/[\uD800-\uDFFF]/u.test(text);
+export const annotationSaved = z.strictObject({
+  materialVersion: z.int().positive(),
+});
+
 function cueTime(value: string) {
   if (!/^(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}$/.test(value)) return NaN;
   return value
@@ -14,12 +20,17 @@ function validVtt(source: string) {
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
     .split(/\n[ \t]*\n/);
-  if (!/^WEBVTT(?:[ \t][^\n]*)?$/.test(header ?? "") || source.includes("\0"))
-    return false;
+  if (!/^WEBVTT(?:[ \t][^\n]*)?$/.test(header ?? "")) return false;
   let cues = 0;
   let previous = 0;
   for (const block of blocks) {
     if (/^NOTE(?:\s|$)/.test(block)) continue;
+    if (
+      !cues &&
+      /^(?:STYLE|REGION)[ \t]*\n/.test(block) &&
+      !block.includes("-->")
+    )
+      continue;
     const lines = block.split("\n");
     if (!lines[0]?.includes("-->")) lines.shift();
     const timing = /^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t].*)?$/.exec(
@@ -39,7 +50,7 @@ export const annotations = z.strictObject({
     .array(
       z.strictObject({
         position: z.int().min(0).max(31536000),
-        title: z.string().trim().min(1).max(200),
+        title: z.string().trim().min(1).max(200).refine(storableText),
       }),
     )
     .max(250)
@@ -56,9 +67,7 @@ export const annotations = z.strictObject({
         vtt: z
           .string()
           .max(120000)
-          .refine(
-            (value) => !/[\uD800-\uDFFF]/u.test(value) && validVtt(value),
-          ),
+          .refine((value) => storableText(value) && validVtt(value)),
       }),
     )
     .max(4)

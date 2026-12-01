@@ -15,7 +15,21 @@ await test("author edits timecodes and a language track on one recording revisio
     ],
   };
   assert.ok(materialCommand.safeParse(command).success);
+  for (const block of ["STYLE\n::cue {color:lime}", "REGION\nid:main"])
+    assert.ok(
+      materialCommand.safeParse({
+        ...command,
+        tracks: [
+          {
+            language: "ru",
+            vtt: command.tracks[0]!.vtt.replace("WEBVTT", "WEBVTT\n\n" + block),
+          },
+        ],
+      }).success,
+    );
   for (const changes of [
+    { chapters: [{ position: 0, title: "Название\0" }] },
+    { chapters: [{ position: 0, title: "Название\udc01" }] },
     { chapters: [{ position: -1, title: "Начало" }] },
     { chapters: [...command.chapters, ...command.chapters] },
     { tracks: [...command.tracks, ...command.tracks] },
@@ -63,9 +77,9 @@ await test("MCP reads the recording revision and confirms a saved annotation dra
     parseCommandReply(
       "material",
       { ...save, chapters: [], tracks: [] },
-      { status: 200, view: { ok: true } },
+      { status: 200, view: { materialVersion: 4 } },
     ).view,
-    { ok: true },
+    { materialVersion: 4 },
   );
   assert.equal(
     materialCommand.safeParse({

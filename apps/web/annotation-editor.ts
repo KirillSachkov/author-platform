@@ -1,5 +1,6 @@
 import {
   annotationDraft,
+  annotationSaved,
   annotations,
 } from "../../packages/contracts/video-annotations.js";
 import { fingerprint } from "./video-transfer.js";
@@ -121,6 +122,15 @@ export function annotationEditor(
     "[data-annotation]",
   )) {
     button.onclick = async () => {
+      const showFields = () => {
+        el("annotation-title").textContent = button.textContent;
+        el("chapter-fields").hidden = button.dataset.annotation !== "chapters";
+        el("track-fields").hidden = !el("chapter-fields").hidden;
+      };
+      if (draft) {
+        showFields();
+        return;
+      }
       close();
       const token = revision;
       panel.hidden = false;
@@ -139,8 +149,7 @@ export function annotationEditor(
         renderTracks();
         status.textContent = "";
         save.disabled = false;
-        el("chapter-fields").hidden = button.dataset.annotation !== "chapters";
-        el("track-fields").hidden = !el("chapter-fields").hidden;
+        showFields();
       } catch (error) {
         if (token === revision)
           status.textContent =
@@ -280,13 +289,31 @@ export function annotationEditor(
     }
     save.disabled = true;
     try {
-      await command({
-        action: "video_annotations_save",
-        recordingId: draft.recordingId,
-        version: draft.version,
-        ...data.data,
-      });
-      location.reload();
+      const { materialVersion } = annotationSaved.parse(
+        await command({
+          action: "video_annotations_save",
+          recordingId: draft.recordingId,
+          version: draft.version,
+          ...data.data,
+        }),
+      );
+      // Advance the publication form only if this edit follows the version on screen.
+      for (const field of document.querySelectorAll<HTMLElement>(
+        "#release-lesson,#rename-material,[data-choice]",
+      )) {
+        if (Number(field.dataset.version) === materialVersion - 1)
+          field.dataset.version = String(materialVersion);
+      }
+      const version = document.querySelector("[data-draft-version]");
+      if (version) version.textContent = String(materialVersion);
+      const state = document.querySelector("[data-draft-state]");
+      if (state) state.textContent = "сохранено · черновик";
+      close();
+      document.dispatchEvent(
+        new CustomEvent("cabinet-toast", {
+          detail: "Разметка сохранена в черновике.",
+        }),
+      );
     } catch (error) {
       status.textContent =
         error instanceof Error

@@ -20,6 +20,46 @@ const { cookies, annotationLesson } = JSON.parse(
 const source = await readFile(
   new URL("../fixtures/chapters.webm", import.meta.url),
 );
+async function provider(reader) {
+  await reader.route(
+    "https://player.kinescope.io/latest/iframe.player.js",
+    (r) =>
+      r.fulfill({
+        contentType: "application/javascript",
+        body: `
+      window.Kinescope={IframePlayer:{async create(target,options){
+        const frame=document.createElement("iframe");target.replaceChildren(frame);
+        frame.src=options.url;
+        await new Promise(resolve=>frame.onload=resolve);
+        const item=options.playlist?.[0] ?? {};
+        if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
+        return {Events:{},on(){},async destroy(){frame.remove()},getCurrentTime(){
+            const port=new MessageChannel();frame.contentWindow.postMessage({read:true},"*",[port.port2]);
+            return new Promise(resolve=>port.port1.onmessage=e=>{port.port1.close();resolve(e.data)});
+          },seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
+          enableTextTrack(lang){frame.contentWindow.postMessage({lang},"*")},
+          disableTextTrack(){frame.contentWindow.postMessage({lang:""},"*")}};
+      }}};`,
+      }),
+  );
+  await reader.route("https://kinescope.io/embed/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: `<video controls playsinline style="width:100%" src="/synthetic.webm"></video><script>
+      const video=document.querySelector("video");onmessage=e=>{
+        if(e.source!==parent)return; if(e.data.read)e.ports[0].postMessage(video.currentTime);
+        if(e.data.tracks) for(const t of e.data.tracks){
+          const track=document.createElement("track");track.kind="subtitles";track.srclang=t.srcLang;track.src=t.src;video.append(track);
+        }
+        if("seconds" in e.data)video.currentTime=e.data.seconds;
+        if("lang" in e.data)for(const track of video.textTracks)track.mode=track.language===e.data.lang?"showing":"disabled";
+      }</script>`,
+    }),
+  );
+  await reader.route("https://kinescope.io/synthetic.webm", (r) =>
+    r.fulfill({ contentType: "video/webm", body: source }),
+  );
+}
 const browser = await chromium.launch();
 await mkdir(values.out, { recursive: true });
 try {
@@ -62,11 +102,9 @@ try {
   assert.equal(await section.getByLabel("Начало главы").inputValue(), "00:02");
   await section.getByLabel("Название главы").fill("Второй пример");
   await page.screenshot({ path: join(values.out, "author.png") });
-  async function save() {
-    await Promise.all([
-      page.waitForNavigation(),
-      section.getByRole("button", { name: "Сохранить черновик" }).click(),
-    ]);
+  async function save(block = section) {
+    await block.getByRole("button", { name: "Сохранить черновик" }).click();
+    await block.locator("[data-annotations]").waitFor({ state: "hidden" });
   }
   await save();
   await section.getByRole("button", { name: "Субтитры", exact: true }).click();
@@ -92,10 +130,15 @@ try {
   await second.getByRole("button", { name: "Добавить главу" }).click();
   await second.getByLabel("Начало главы").fill("0:01");
   await second.getByLabel("Название главы").fill("Отдельное наблюдение");
-  await Promise.all([
-    page.waitForNavigation(),
-    second.getByRole("button", { name: "Сохранить черновик" }).click(),
-  ]);
+  await section.getByRole("button", { name: "Главы", exact: true }).click();
+  await section.locator("[data-chapter-fields]").waitFor();
+  await section.getByLabel("Название главы").fill("Второй пример после правки");
+  await save(second);
+  assert.equal(
+    await section.getByLabel("Название главы").inputValue(),
+    "Второй пример после правки",
+  );
+  await save();
   async function command(path, body) {
     const reply = await author.request.post(values.app + "/api/v1/" + path, {
       data: body,
@@ -117,6 +160,30 @@ try {
       },
     ],
   });
+  await provider(page);
+  await section.getByRole("button", { name: "Главы", exact: true }).click();
+  await section
+    .getByRole("button", { name: "Открыть опубликованную запись" })
+    .click();
+  const published = section.locator("[data-published-frame] iframe");
+  await published.waitFor();
+  const player = await (await published.elementHandle()).contentFrame();
+  await player.waitForFunction(
+    () => document.querySelector("video")?.readyState >= 1,
+  );
+  await player.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const video = document.querySelector("video");
+        video.onseeked = resolve;
+        video.currentTime = 3;
+      }),
+  );
+  await section.locator("[data-current-chapter]").click();
+  assert.equal(
+    await section.getByLabel("Начало главы").last().inputValue(),
+    "00:03",
+  );
   await author.close();
   for (const width of [390, 1280]) {
     const context = await browser.newContext({
@@ -124,43 +191,11 @@ try {
       recordVideo: { dir: values.out },
     });
     const reader = await context.newPage();
-    await reader.route(
-      "https://player.kinescope.io/latest/iframe.player.js",
-      (r) =>
-        r.fulfill({
-          contentType: "application/javascript",
-          body: `
-      window.Kinescope={IframePlayer:{async create(target,options){
-        const frame=document.createElement("iframe");target.replaceChildren(frame);
-        frame.src=options.url;
-        await new Promise(resolve=>frame.onload=resolve);
-        const item=options.playlist[0];
-        if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
-        return {Events:{},on(){},seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
-          enableTextTrack(lang){frame.contentWindow.postMessage({lang},"*")},
-          disableTextTrack(){frame.contentWindow.postMessage({lang:""},"*")}};
-      }}};`,
-        }),
-    );
-    await reader.route("https://kinescope.io/embed/**", (r) =>
-      r.fulfill({
-        contentType: "text/html",
-        body: `<video controls playsinline style="width:100%" src="/synthetic.webm"></video><script>
-      const video=document.querySelector("video");onmessage=e=>{
-        if(e.source!==parent)return;
-        if(e.data.tracks) for(const t of e.data.tracks){
-          const track=document.createElement("track");track.kind="subtitles";track.srclang=t.srcLang;track.src=t.src;video.append(track);
-        }
-        if("seconds" in e.data)video.currentTime=e.data.seconds;
-        if("lang" in e.data)for(const track of video.textTracks)track.mode=track.language===e.data.lang?"showing":"disabled";
-      }</script>`,
-      }),
-    );
-    await reader.route("https://kinescope.io/synthetic.webm", (r) =>
-      r.fulfill({ contentType: "video/webm", body: source }),
-    );
+    await provider(reader);
     await reader.goto(values.app + "/lessons/" + annotationLesson);
-    await reader.getByRole("button", { name: "00:02 · Второй пример" }).click();
+    await reader
+      .getByRole("button", { name: "00:02 · Второй пример после правки" })
+      .click();
     await reader
       .getByRole("button", { name: "00:01 · Отдельное наблюдение" })
       .waitFor();

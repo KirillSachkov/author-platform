@@ -33,6 +33,7 @@ export async function editAnnotations(command: Command) {
       );
     }
     const row = annotationDraft.parse(current.rows[0]);
+    let result: unknown = row;
     if (command.action === "video_annotations_save") {
       if (
         command.recordingId !== row.recordingId ||
@@ -65,16 +66,14 @@ export async function editAnnotations(command: Command) {
           }),
         ],
       );
-      await client.query(
-        "UPDATE materials_drafts SET version=version+1 WHERE id=$1",
+      const updated = await client.query<{ version: number }>(
+        "UPDATE materials_drafts SET version=version+1 WHERE id=$1 RETURNING version",
         [command.materialId],
       );
+      result = { materialVersion: updated.rows[0]!.version };
     }
     await client.query("COMMIT");
-    return Response.json(
-      command.action === "video_annotations" ? row : { ok: true },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
