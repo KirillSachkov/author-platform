@@ -190,7 +190,7 @@ function ownMaterials(data: HomeData) {
     ...data.files.map((f) =>
       row({
         title: h(f.title),
-        sub: "Получен в боте",
+        sub: "Получен в боте" + (f.source ? " · " + h(f.source) : ""),
         route: "/courses/library#file-" + f.id,
         lead: lead("clip"),
       }),

@@ -1,0 +1,86 @@
+"""Compare the running stand with the design on one exact revision.
+
+Needs a fresh stand with the controlled bank, the controlled Telegram targets of
+tests/design/seed.mjs and one synthetic Kinescope project. Node packages playwright,
+pixelmatch and pngjs are taken from DESIGN_TOOLS and stay outside the product.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from community_purchase import start_provider_state, wait
+from design_fixture import STATEMENTS
+from support_bank_fixture import attempt, notify, order_row, setup
+
+project = "00000000-0000-4000-8000-000000000034"
+club = "00000000-0000-4000-8000-000000000040"
+folder = Path(".evidence") / ("stand-" + revision) / "design"
+folder.mkdir(parents=True, exist_ok=True)
+tools = os.environ["DESIGN_TOOLS"]
+setup()
+prices = {}
+members = {f"{chat}:{person}": "member" for chat in ("-1003801", "-1003802") for person in range(7001, 7005)}
+members["-1003801:7005"] = "outside"
+members["-1003802:7005"] = "outside"
+start_provider_state(dict(members=members, events=[]))
+cookies = {}
+for role in ("author", "new", "bought", "learner", "member", "joined"):
+    cookies[role] = account(role + "@example.test")[1]
+grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+output(*grant, "grant", data="author@example.test")
+
+
+def apply(request):
+    if "sql" in request:
+        rows = sql(STATEMENTS[request["sql"]], **{k: str(v) for k, v in request["values"].items()})
+        return [line.split("|") for line in rows.splitlines()]
+    from uuid import uuid4
+    order = str(uuid4())
+    buyer = cookies[request["role"]]
+    expect(200, "commerce/orders", dict(id=order, offer=request["purchase"]), buyer)
+    amount = next(o["amount"] for o in expect(200, "commerce/orders", session=buyer)[1] if o["id"] == order)
+    assert notify(attempt(buyer, order, amount, "test")) == (200, "OK")
+    wait(lambda: order_row(buyer, order)["issued"])
+    return order
+
+
+def node(stage, **known):
+    config = dict(web=web, cookies=cookies, clubId=club, project=project, stage=stage, **known)
+    with subprocess.Popen(["node", "tests/design/stand.mjs", json.dumps(config)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        for line in child.stdout:
+            message = json.loads(line)
+            if "result" in message:
+                return message["result"]
+            child.stdin.write(json.dumps(apply(message)) + "\n")
+            child.stdin.flush()
+    raise AssertionError("The fixture stopped before its result")
+
+
+def run(script, name, *args):
+    subprocess.run(["node", "tests/design/" + script, "--app", web, "--fixture", str(fixture),
+                    "--out", str(folder / name), "--tools", tools, *args], check=True)
+
+
+# Session cookies stay in a private file outside the evidence.
+fixture = Path(os.environ.get("DESIGN_FIXTURE", "/tmp/design-fixture-" + revision + ".json"))
+facts = dict(node("readers"), cookies=cookies)
+fixture.touch(mode=0o600, exist_ok=True)
+fixture.write_text(json.dumps(facts))
+try:
+    if "--seed-only" in sys.argv:
+        sys.exit(0)
+    run("compare.mjs", "learner", "--set", "learner")
+    run("motion.mjs", "motion")
+    run("compare.mjs", "buyer", "--set", "buyer")
+    facts["ids"]["edit"] = node("author", ids=facts["ids"])
+    fixture.write_text(json.dumps(facts))
+    run("compare.mjs", "author", "--set", "edit")
+    run("compare.mjs", "admin", "--set", "admin")
+    run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
+finally:
+    if "--seed-only" not in sys.argv:
+        fixture.unlink(missing_ok=True)

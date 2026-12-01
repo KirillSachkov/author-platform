@@ -114,8 +114,20 @@ export const groups = {
   club: "00000000-0000-4000-8000-000000000040",
 };
 export const communityTargets = [
-  { id: groups.course, chat: "-1003801", title: "Группа «Первый выпуск»", kind: "group", scope: "course" },
-  { id: groups.club, chat: "-1003802", title: "Клубный чат", kind: "group", scope: "club" },
+  {
+    id: groups.course,
+    chat: "-1003801",
+    title: "Группа «Первый выпуск»",
+    kind: "group",
+    scope: "course",
+  },
+  {
+    id: groups.club,
+    chat: "-1003802",
+    title: "Клубный чат",
+    kind: "group",
+    scope: "club",
+  },
 ];
 export const standalone = [
   {
@@ -218,12 +230,15 @@ export const collections = [
   },
 ];
 
-// `call` posts JSON as the author; `sql` runs a statement in the synthetic database.
+// `call` posts JSON as the author; `sql` applies a named statement of tests/design_fixture.py.
 export async function seed({ call, sql, project }) {
   const ids = {};
   const command = (action, fields = {}) =>
     call("courses", { action, ...fields });
-  async function material(title, { text, file, video, files = [], open = true }) {
+  async function material(
+    title,
+    { text, file, video, files = [], open = true },
+  ) {
     const { draft } = {
       draft: await call("materials", { action: "create", title }),
     };
@@ -235,16 +250,32 @@ export async function seed({ call, sql, project }) {
         body: { kind: "video", text: title },
       });
     const attach = async (name) => {
-      const { assetId } = await call("materials", { action: "upload", materialId: id, mime: "application/octet-stream", data: Buffer.from(title + name).toString("base64") });
-      await call("materials", { action: "append", materialId: id, body: { kind: "file", text: name, assetId } });
+      const { assetId } = await call("materials", {
+        action: "upload",
+        materialId: id,
+        mime: "application/octet-stream",
+        data: Buffer.from(title + name).toString("base64"),
+      });
+      await call("materials", {
+        action: "append",
+        materialId: id,
+        body: { kind: "file", text: name, assetId },
+      });
     };
     if (file) await attach(file);
-    if (text) await call("materials", { action: "append", materialId: id, body: { kind: "text", text, style: "paragraph" } });
+    if (text)
+      await call("materials", {
+        action: "append",
+        materialId: id,
+        body: { kind: "text", text, style: "paragraph" },
+      });
     for (const name of files) await attach(name);
     if (video)
-      await sql(`INSERT INTO materials_video_uploads(id,material,block,project,filename,bytes,fingerprint,state,external,embed,init_sent,duration_seconds)
-      SELECT gen_random_uuid(),id,(b->>'id')::uuid,'${project}','${title}.mp4',1,repeat('a',64),'ready',gen_random_uuid(),'https://kinescope.io/embed/'||gen_random_uuid(),true,${video === true ? 600 : video}
-      FROM materials_drafts, jsonb_array_elements(blocks) b WHERE id='${id}' AND b->'body'->>'kind'='video'`);
+      await sql("ready-video", {
+        id,
+        project,
+        seconds: video === true ? 600 : video,
+      });
     const view = await call("materials", { action: "read", materialId: id });
     await command("publishLessons", {
       lessons: [
@@ -269,7 +300,8 @@ export async function seed({ call, sql, project }) {
           text:
             bodies[title] ??
             "Первые строки текста — чтобы было понятно, о чём материал.",
-          files: attachments[title], video: videos.has(title) ? 600 : 0,
+          files: attachments[title],
+          video: videos.has(title) ? 600 : 0,
           open: videos.has(title) || course.key === "free",
         }));
       return {
@@ -304,8 +336,15 @@ export async function seed({ call, sql, project }) {
   }
   // Course lessons precede the standalone feed, in their programme order.
   let minute = 0;
-  for (const title of courses.flatMap((c) => c.entries.flatMap((e) => (e.lessons ? e.lessons : [e.optional ?? e]))))
-    await sql(`UPDATE materials_publications SET published_at=timestamptz '2026-10-01T12:00:00+03' - interval '${minute++} minutes' WHERE id='${ids[title]}'`);
+  for (const title of courses.flatMap((c) =>
+    c.entries.flatMap((e) => (e.lessons ? e.lessons : [e.optional ?? e])),
+  ))
+    await sql("published-at", {
+      id: ids[title],
+      at: new Date(
+        Date.parse("2026-10-01T12:00:00+03:00") - 60000 * minute++,
+      ).toISOString(),
+    });
   for (const item of standalone) {
     const id = await material(item.title, {
       text: item.text,
@@ -314,9 +353,7 @@ export async function seed({ call, sql, project }) {
       open: Boolean(item.open) || videos.has(item.title),
     });
     ids[item.key] = id;
-    await sql(
-      `UPDATE materials_publications SET published_at='${item.date}T12:00:00+03' WHERE id='${id}'`,
-    );
+    await sql("published-at", { id, at: item.date + "T12:00:00+03" });
     if (item.club)
       await call("courses/club", { action: "include", kind: "material", id });
     await call("courses/club/guides", {
@@ -412,24 +449,87 @@ export async function seed({ call, sql, project }) {
     await live("Звук: ответы на вопросы", at("2026-12-11", 19), { club: true }),
   ];
   // The product does not start a session in the past: only its date is moved afterwards.
-  for (const [title, date, recording] of [["Вопросы о монтаже", "2026-11-27", ids.montage], ["Разбор первых выпусков", "2026-11-20", ids.review]]) {
+  for (const [title, date, recording] of [
+    ["Вопросы о монтаже", "2026-11-27", ids.montage],
+    ["Разбор первых выпусков", "2026-11-20", ids.review],
+  ]) {
     const id = await live(title, at("2026-12-30", 19), { club: true });
-    await command("live", { command: { action: "start", id, version: 1, notify: false } });
-    await command("live", { command: { action: "record", id, version: 2, materials: [recording] } });
-    await sql(`UPDATE funnels.live_session SET scheduled_at='${date}T19:00:00+03' WHERE id='${id}'`);
+    await command("live", {
+      command: { action: "start", id, version: 1, notify: false },
+    });
+    await command("live", {
+      command: { action: "record", id, version: 2, materials: [recording] },
+    });
+    await sql("live-at", { id, at: date + "T19:00:00+03" });
   }
-  await guide("navigation", "Навигация по курсу", [{ title: "Как устроен курс", steps: [{ kind: "material", id: ids["Что слышит слушатель"] }] }], ids.courses.sound);
-  await guide("navigation", "Навигация по курсу", [
-    { title: "Как устроен курс", steps: [{ kind: "material", id: ids["Как устроен курс"] }] },
-    { title: "Главное в курсе", steps: ["Шаблоны для записи", "Чек-лист перед публикацией"].map((t) => ({ kind: "material", id: ids[t] })) },
-  ], ids.courses.first);
+  await guide(
+    "navigation",
+    "Навигация по курсу",
+    [
+      {
+        title: "Как устроен курс",
+        steps: [{ kind: "material", id: ids["Что слышит слушатель"] }],
+      },
+    ],
+    ids.courses.sound,
+  );
+  await guide(
+    "navigation",
+    "Навигация по курсу",
+    [
+      {
+        title: "Как устроен курс",
+        steps: [{ kind: "material", id: ids["Как устроен курс"] }],
+      },
+      {
+        title: "Главное в курсе",
+        steps: ["Шаблоны для записи", "Чек-лист перед публикацией"].map(
+          (t) => ({ kind: "material", id: ids[t] }),
+        ),
+      },
+    ],
+    ids.courses.first,
+  );
   const announce = (title, text, link, audience) =>
-    command("announce", { operationId: randomUUID(), audience, title, text, ...(link ? { link } : {}), publish: true, notify: false });
-  await announce("Созвон группы курса", "В пятницу созвон: разбираем задания к урокам 7–8.", `/courses/live/${ids.lives[1]}`, { courseId: ids.courses.first });
-  await announce("Задание к уроку 8", "Опубликуй выпуск и пришли ссылку в группу — разберём в пятницу.", "", { courseId: ids.courses.first });
-  await announce("Свет и кадр", "В курсе про свет новый урок.", `/courses/${ids.courses.light}/lessons/${ids["Свет из окна"]}`, { club: true });
-  await announce("Разбор выпусков участников", "В четверг разбираю ваши выпуски.", `/courses/live/${ids.lives[0]}`, { club: true });
-  await announce("Как выбрать микрофон", "Собрал всё о микрофонах в одну подборку.", `/club/collections/${mics}`, { club: true });
+    command("announce", {
+      operationId: randomUUID(),
+      audience,
+      title,
+      text,
+      ...(link ? { link } : {}),
+      publish: true,
+      notify: false,
+    });
+  await announce(
+    "Созвон группы курса",
+    "В пятницу созвон: разбираем задания к урокам 7–8.",
+    `/courses/live/${ids.lives[1]}`,
+    { courseId: ids.courses.first },
+  );
+  await announce(
+    "Задание к уроку 8",
+    "Опубликуй выпуск и пришли ссылку в группу — разберём в пятницу.",
+    "",
+    { courseId: ids.courses.first },
+  );
+  await announce(
+    "Свет и кадр",
+    "В курсе про свет новый урок.",
+    `/courses/${ids.courses.light}/lessons/${ids["Свет из окна"]}`,
+    { club: true },
+  );
+  await announce(
+    "Разбор выпусков участников",
+    "В четверг разбираю ваши выпуски.",
+    `/courses/live/${ids.lives[0]}`,
+    { club: true },
+  );
+  await announce(
+    "Как выбрать микрофон",
+    "Собрал всё о микрофонах в одну подборку.",
+    `/club/collections/${mics}`,
+    { club: true },
+  );
   return ids;
 }
 
@@ -439,9 +539,21 @@ export async function people({ ids, as, sql, purchase, offer }) {
   const course = (key, title) =>
     offer(title, 490000, [
       { kind: "course", id: ids.courses[key], title, days: null },
-      ...(key === "first" ? [{ kind: "community", id: groups.course, title: communityTargets[0].title, days: null }] : []),
+      ...(key === "first"
+        ? [
+            {
+              kind: "community",
+              id: groups.course,
+              title: communityTargets[0].title,
+              days: null,
+            },
+          ]
+        : []),
     ]);
-  const club = (title, amount, months) => offer(title, amount, [{ kind: "club", id: ids.clubId, title: "Клуб", days: null, months }]);
+  const club = (title, amount, months) =>
+    offer(title, amount, [
+      { kind: "club", id: ids.clubId, title: "Клуб", days: null, months },
+    ]);
   const offers = {
     club6: await club("Клуб", 600000, 6),
     club12: await club("Клуб · год", 990000, 12),
@@ -452,27 +564,58 @@ export async function people({ ids, as, sql, purchase, offer }) {
   for (const [i, role] of roles.entries()) {
     accounts[role] = (await as(role, "account")).accountId;
     if (role !== "new" && role !== "bought")
-      await sql(`INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES('${accounts[role]}','${7001 + i}','controlled')`);
+      await sql("telegram-link", {
+        account: accounts[role],
+        telegram: 7001 + i,
+      });
   }
-  for (const role of ["bought", "learner", "member"]) await purchase(role, offers.first);
+  for (const role of ["bought", "learner", "member"])
+    await purchase(role, offers.first);
   await purchase("learner", offers.free);
   for (const role of ["member", "joined"]) await purchase(role, offers.club6);
-  const lesson = (key, title) => `courses/${ids.courses[key]}/lessons/${ids[title]}/progress`;
-  await as("member", `lessons/${ids["Чистый голос без студии"]}/bookmark`, { saved: true });
+  const lesson = (key, title) =>
+    `courses/${ids.courses[key]}/lessons/${ids[title]}/progress`;
+  await as("member", `lessons/${ids["Чистый голос без студии"]}/bookmark`, {
+    saved: true,
+  });
   for (const role of ["learner", "member"]) {
-    for (const title of courses[3].entries) await as(role, lesson("free", title), { completed: true });
-    for (const title of ["Как устроен курс", "Идея и формат", "Кто твой слушатель", "План выпуска", "Шаблоны для записи", "Сценарий без бумажки"])
+    for (const title of courses[3].entries)
+      await as(role, lesson("free", title), { completed: true });
+    for (const title of [
+      "Как устроен курс",
+      "Идея и формат",
+      "Кто твой слушатель",
+      "План выпуска",
+      "Шаблоны для записи",
+      "Сценарий без бумажки",
+    ])
       await as(role, lesson("first", title), { completed: true });
     await as(role, lesson("first", "Первый дубль"), { visit: true });
     await as(role, `lessons/${ids.guide}/bookmark`, { saved: true });
   }
-  await as("member", lesson("sound", "Что слышит слушатель"), { completed: true });
-  await as("member", lesson("sound", "Чистый голос без студии"), { visit: true });
-  for (const key of ["howclub", "publish", "car", "guide", "review", "plan"]) await as("member", `lessons/${ids[key]}/progress`, { visit: true });
-  for (const [role, title, seconds] of [["learner", "Первый дубль", 220], ["member", "Первый дубль", 220], ["member", "Чистый голос без студии", 252]])
-    await sql(`INSERT INTO learning_positions(account_id,recording,seconds) SELECT '${accounts[role]}',recording,${seconds} FROM materials_published_videos WHERE material='${ids[title]}'`);
+  await as("member", lesson("sound", "Что слышит слушатель"), {
+    completed: true,
+  });
+  await as("member", lesson("sound", "Чистый голос без студии"), {
+    visit: true,
+  });
+  for (const key of ["howclub", "publish", "car", "guide", "review", "plan"])
+    await as("member", `lessons/${ids[key]}/progress`, { visit: true });
+  for (const [role, title, seconds] of [
+    ["learner", "Первый дубль", 220],
+    ["member", "Первый дубль", 220],
+    ["member", "Чистый голос без студии", 252],
+  ])
+    await sql("stopped-at", {
+      account: accounts[role],
+      seconds,
+      material: ids[title],
+    });
   // The bot file is received before the bookmarks, as in the prototype's history.
   for (const role of ["bought", "learner", "member"])
-    await sql(`INSERT INTO access_material_grants(account_id,material_id,received_at) VALUES('${accounts[role]}','${ids.plan}',now()+interval '1 second')`);
+    await sql("personal-material", {
+      account: accounts[role],
+      material: ids.plan,
+    });
   return { offers, accounts };
 }

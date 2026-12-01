@@ -35,7 +35,10 @@ export async function openReference(context, item) {
         contentType: "font/ttf",
         body: await readFile(join(root, "apps/web/assets", path)),
       });
-    return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: html,
+    });
   });
   await page.goto(origin + "/", { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);

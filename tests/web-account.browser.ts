@@ -588,14 +588,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     browser("find", "role", "button", "click", "--name", name);
 
   await browser("open", web.url + path + anchor);
-  await browser(
-    "find",
-    "role",
-    "link",
-    "click",
-    "--name",
-    "Войти и продолжить",
-  );
+  await browser("click", "[data-learning-sign-in]");
   await browser("wait", "#email");
   await browser("find", "label", "Почта", "fill", "buyer@example.test");
   await click("Войти через Telegram");

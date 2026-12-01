@@ -128,6 +128,10 @@ const methodNames = {
   tbank: "Карта · Т-Банк",
   test: "Тестовая разовая оплата",
 };
+const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
+  o.clubExpiry
+    ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
+    : "";
 type Payable = Pick<Offer, "amount" | "parts" | "methods" | "nextDate">;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
@@ -168,9 +172,6 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const email = `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value="${h(cabinet?.email ?? "")}"${cabinet ? " readonly" : ""}></label>`;
-  const expiry = o.clubExpiry
-    ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
-    : "";
   const course = courses[0];
   return checkoutPage({
     title,
@@ -185,7 +186,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     step: "Шаг 1 из 3: заказ",
     main: `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
       o.methods.length
-        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${expiry}${offerTerms()}`
+        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${offerTerms()}`
         : '<p class="empty">Способы оплаты пока недоступны.</p>'
     }</form>`,
     aside: saleCard(o, cabinet),
@@ -240,7 +241,7 @@ function statusView(s: Status, name = "", hidden = false) {
 function payAgain(o: OrderView, label: string) {
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
-  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button></form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
+  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;

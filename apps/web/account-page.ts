@@ -8,7 +8,7 @@ import {
 } from "../../packages/contracts/identity.js";
 import { telegramLinkResult } from "../../packages/contracts/telegram.js";
 import { profileMenu } from "../../packages/contracts/verification-profiles.js";
-import { buyerSupportRow } from "./buyer-support.js";
+import { buyerSupportLink, buyerSupportRow } from "./buyer-support.js";
 import {
   backBar,
   cabinetOrNull,
@@ -279,7 +279,9 @@ function profilePage(profile: Profile) {
     text: statusText(
       "Не удалось привязать этот Telegram. Обратись в поддержку.",
     ),
-    actions: accent("", "Вернуться в кабинет", "data-leave", "btn-line"),
+    actions:
+      accent("", "Вернуться в кабинет", "data-leave", "btn-line") +
+      buyerSupportLink(),
   });
   return cabinetPage({
     title: "Кабинет",

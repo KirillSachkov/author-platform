@@ -246,3 +246,9 @@ summary::-webkit-details-marker {
   flex-direction: column;
   gap: 8px;
 }
+.expired .fine a {
+  color: var(--acct);
+}
+.expired > :is(.mcard, .fcard) {
+  flex: 1;
+}

@@ -17,9 +17,7 @@ export async function prepareAuthor({ call, sql, project, ids }) {
     materialId: draft,
     body: { kind: "video", text: "Первый дубль" },
   });
-  await sql(`INSERT INTO materials_video_uploads(id,material,block,project,filename,bytes,fingerprint,state,external,embed,init_sent,duration_seconds)
-    SELECT gen_random_uuid(),id,(b->>'id')::uuid,'${project}','video.mp4',1,repeat('a',64),'ready',gen_random_uuid(),'https://kinescope.io/embed/'||gen_random_uuid(),true,750
-    FROM materials_drafts, jsonb_array_elements(blocks) b WHERE id='${draft}' AND b->'body'->>'kind'='video'`);
+  await sql("ready-video", { id: draft, project, seconds: 750 });
   const text = (style, value) =>
     call("materials", {
       action: "append",
@@ -105,9 +103,7 @@ export async function prepareAuthor({ call, sql, project, ids }) {
     link: "https://meet.example.test/room",
   });
   await live({ action: "start", version: 1, notify: false });
-  await sql(
-    `UPDATE funnels.live_session SET scheduled_at='2026-11-27T19:00:00+03' WHERE id='${past}'`,
-  );
+  await sql("live-at", { id: past, at: "2026-11-27T19:00:00+03" });
   const workspace = await call("courses/club/guides", { action: "list" });
   const nav = workspace.guides.find((g) => g.kind === "navigation" && !g.scope);
   out.navigation = nav.id;
@@ -129,9 +125,7 @@ export async function prepareAuthor({ call, sql, project, ids }) {
     },
   });
   // The board shows three cards.
-  await sql(
-    `UPDATE funnels.announcement SET published=false WHERE id NOT IN (SELECT DISTINCT ON (command->>'title') id FROM funnels.announcement WHERE command->>'title' IN ('Как выбрать микрофон','Разбор выпусков участников','Свет и кадр') ORDER BY command->>'title', created_at DESC)`,
-  );
+  await sql("board-announcements");
   return out;
 }
 

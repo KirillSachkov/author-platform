@@ -45,7 +45,7 @@ try:
             return response.read().decode()
     assert read()["progress"]["total"] == 8
     assert "Черновой план" not in html("/"+route+"?published=1")
-    assert "Начать обучение" in html("/")
+    assert "Начать</a>" in html("/")
     eighth = route+"/lessons/"+lessons[7]["materialId"]
     expect(200, eighth+"/progress", {"visit":True}, buyer)
     for i in [0,1,3,4,5,6,7]:
@@ -54,8 +54,8 @@ try:
     assert progress["done"] == 7 and progress["completedAt"] is None
     assert progress["resume"]["id"] == lessons[2]["materialId"]
     last_page = html("/"+eighth)
-    assert "К пропущенному уроку · Урок 3" in last_page and "Изучено 7 из 8" in last_page
-    assert "Продолжить обучение" in html("/")
+    assert "К пропущенному уроку · Урок 3" in last_page and "7 из 8 пройдено" in last_page
+    assert "Продолжить</a>" in html("/")
     mark(2)
     first = read()["progress"]
     assert first["done"] == 8 and first["completedAt"] and not first["newLessons"]

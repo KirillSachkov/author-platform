@@ -24,9 +24,20 @@ await test("author can issue a publication indefinitely or for a repeatable term
 });
 
 import { startWebFixture, json } from "./web-auth.fixture.js";
+const cabinet = {
+  email: "reader@example.test",
+  author: false,
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+};
+const session = { headers: { Cookie: "session=reader" } };
 await test("knowledge reports an interrupted request and keeps prior bot files out of saved and unrelated search results", async (t) => {
   let offline = true;
   const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
     if (req.url === "/api/v1/courses/library") {
       if (offline) {
         res.destroy();
@@ -43,8 +54,8 @@ await test("knowledge reports an interrupted request and keeps prior bot files o
   });
   t.after(web.close);
   const page = async (query: string) =>
-    (await fetch(web.url + "/courses/library" + query)).text();
-  assert.match(await page(""), /Попробовать снова/);
+    (await fetch(web.url + "/courses/library" + query, session)).text();
+  assert.match(await page(""), /Повторить/);
   offline = false;
   assert.doesNotMatch(await page("?filter=saved"), /Старый шаблон/);
   assert.doesNotMatch(await page("?q=nonexistent"), /Старый шаблон/);
@@ -54,12 +65,7 @@ await test("knowledge reports an interrupted request and keeps prior bot files o
 await test("Home links a delivered file to its private library entry and shows its source", async (t) => {
   const id = "a".repeat(64);
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/account")
-      return json(res, 200, {
-        accountId: "reader",
-        email: "reader@example.test",
-        role: "buyer",
-      });
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
     if (req.url?.startsWith("/api/v1/courses/knowledge?"))
       return json(res, 200, {
         cards: [
@@ -75,12 +81,10 @@ await test("Home links a delivered file to its private library entry and shows i
     return json(res, 404, {});
   });
   t.after(web.close);
-  const html = await (
-    await fetch(web.url + "/", { headers: { Cookie: "session=reader" } })
-  ).text();
-  assert.match(html, /Недавние материалы<\/h2>/);
+  const html = await (await fetch(web.url + "/", session)).text();
+  assert.match(html, /Мои материалы<\/h2>/);
   assert.ok(html.includes('href="/courses/library#file-' + id + '"'));
-  assert.match(html, /Получено в боте · video_demo/);
+  assert.match(html, /Получен в боте · video_demo/);
 });
 
 await test("one knowledge card links to both permitted course placements", async (t) => {
@@ -93,28 +97,32 @@ await test("one knowledge card links to both permitted course placements", async
     json(
       res,
       200,
-      req.url?.includes("/knowledge")
-        ? {
-            cards: [
-              {
-                id,
-                title: "Свет и тень",
-                route: "/lessons/" + id,
-                saved: false,
-                course: courses[0]!.title,
-                courses,
-                open: false,
-                recent: null,
-                received: [],
-                repeat: null,
-              },
-            ],
-          }
-        : { courses: [], materials: [], purchases: [] },
+      req.url?.includes("/cabinet")
+        ? cabinet
+        : req.url?.includes("/knowledge")
+          ? {
+              cards: [
+                {
+                  id,
+                  title: "Свет и тень",
+                  route: "/lessons/" + id,
+                  saved: false,
+                  course: courses[0]!.title,
+                  courses,
+                  open: false,
+                  recent: null,
+                  received: [],
+                  repeat: null,
+                },
+              ],
+            }
+          : { courses: [], materials: [], purchases: [] },
     ),
   );
   t.after(web.close);
-  const html = await (await fetch(web.url + "/courses/library")).text();
+  const html = await (
+    await fetch(web.url + "/courses/library", session)
+  ).text();
   assert.equal(html.split("Свет и тень").length, 2);
   for (const course of courses) {
     assert.ok(

@@ -78,7 +78,7 @@ def capture(name):
             browser("set", "viewport", str(width), str(height))
             if name in ("payment", "order"):
                 dock_colors[theme,width] = evaluate("""(() => {
-                    const dock = document.querySelector('.course-dock');
+                    const dock = document.querySelector('.cbar');
                     return [getComputedStyle(dock).backgroundColor, getComputedStyle(dock.querySelector('a')).color];
                 })()""")
             browser("screenshot", str((evidence / f"{name}-{theme}-{width}.png").resolve()))
@@ -121,23 +121,23 @@ try:
     browser("set", "viewport", "390", "844")
     browser("open", offer_url)
     browser("network", "route", "https://bank.example.test/**", "--body", '{"synthetic":true}')
-    browser("wait", "--text", "бессрочно")
-    browser("wait", "--text", "30 дн.")
+    browser("wait", "--text", "навсегда")
+    browser("wait", "--text", "30 дней")
     if terms_url := os.environ.get("BUYER_OFFER_TERMS_URL"):
-        assert evaluate("Array.from(document.links).find(link => link.textContent === 'Условия оферты')?.href") == terms_url
+        assert evaluate("Array.from(document.links).find(link => link.textContent === 'оферту')?.href") == terms_url
     capture("payment")
-    click("Перейти к оплате")
+    browser("fill", "input[name=email]", buyer_email)
+    browser("click", "form[data-offer] .v4")
     browser("wait", "--text", "Получить код")
     capture("auth")
     browser("fill", "#email", buyer_email)
     click("Получить код")
-    browser("wait", "--text", "Введи код из письма")
+    browser("wait", "--text", "Введи код")
     browser("fill", "#code", wait(code_for_buyer))
-    click("Войти")
     browser("wait", "--url", offer_url)
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
     browser("select", "form[data-offer] select", "test")
-    click("Перейти к оплате")
+    browser("click", "form[data-offer] .v4")
     browser("wait", "--url", "https://bank.example.test/form/**")
     payment = payment_on_form()
     browser("open", web + "/orders")
@@ -146,7 +146,7 @@ try:
     order = orders[0]["id"]
     returning = web + "/orders/" + order + "?return=payment"
     browser("open", returning)
-    browser("wait", "--text", "Ожидает оплаты")
+    browser("wait", "--text", "Ждём оплату")
     assert notify(payment, state="failed") == (200, "OK")
     browser("wait", "--text", "Попробовать ещё раз")
     browser("select", "form[data-order] select", "test")
@@ -156,12 +156,12 @@ try:
     assert retry["attempt"] != payment["attempt"]
     browser("open", returning)
     assert notify(retry) == notify(retry) == (200, "OK")
-    browser("wait", "--text", "Оплачен, выдача в очереди")
+    browser("wait", "--text", "Открываем доступ")
     output("docker", "exec", container, "node", "--input-type=module", "-e",
            "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();")
     browser("wait", "--url", web + "/courses/" + course_id + "?published=1")
     browser("wait", "--text", "Как устроен курс")
-    browser("wait", "--text", "Подключить Telegram")
+    browser("wait", "--text", "Подключить")
     confirmed_marked_order(author, buyer_id, source, offer, order)
     browser("open", web + "/orders/" + order)
     browser("wait", "--text", "Чек формируется")
@@ -176,7 +176,7 @@ try:
     # The bot's actual offer link and the email order link are portable to a clean browser.
     desktop("set", "viewport", "1440", "900")
     desktop("open", offer_url)
-    desktop("wait", "--text", "30 дн.")
+    desktop("wait", "--text", "30 дней")
     assert desktop("get", "url") == offer_url
     output("docker", "exec", container, "node", "--input-type=module", "-e",
            "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();")
@@ -189,9 +189,8 @@ try:
     previous, _ = buyer_message("Код входа в кабинет")
     desktop("fill", "#email", buyer_email)
     desktop("find", "role", "button", "click", "--name", "Получить код")
-    desktop("wait", "--text", "Введи код из письма")
+    desktop("wait", "--text", "Введи код")
     desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
-    desktop("find", "role", "button", "click", "--name", "Войти")
     desktop("wait", "--url", order_url)
     desktop("wait", "--text", "Чек готов")
     desktop("click", 'a[href="/courses/' + course_id + '?published=1"]')

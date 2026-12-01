@@ -77,7 +77,12 @@ function chatStep(row: Row, linked: boolean): Step {
         `<button type="button" class="${cls}" data-need-telegram>Вступить</button>`,
     };
   return row.state === "preparing"
-    ? { ...base, status: "Готовим доступ" }
+    ? {
+        ...base,
+        status: "Готовим доступ",
+        button: (cls) =>
+          `<button type="button" class="${cls}" data-check>Проверить</button>`,
+      }
     : {
         ...base,
         status: channel ? "Новости и анонсы" : "Вопросы, разборы и анонсы",

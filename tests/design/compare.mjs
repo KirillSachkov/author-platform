@@ -35,14 +35,23 @@ const browser = await chromium.launch();
 await mkdir(args.out, { recursive: true });
 for (const item of cases(fixture)) {
   if (args.only && !new RegExp(args.only).test(item.name)) continue;
-  const settings = { deviceScaleFactor: 1, reducedMotion: "no-preference", locale: "ru-RU", timezoneId: "Europe/Moscow" };
+  const settings = {
+    deviceScaleFactor: 1,
+    reducedMotion: "no-preference",
+    locale: "ru-RU",
+    timezoneId: "Europe/Moscow",
+  };
   const refContext = await browser.newContext(settings);
   const appContext = await browser.newContext(settings);
   if (item.role && fixture.cookies[item.role])
     await appContext.addCookies(
       fixture.cookies[item.role].split("; ").map((pair) => {
         const at = pair.indexOf("=");
-        return { name: pair.slice(0, at), value: pair.slice(at + 1), url: args.app };
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: args.app,
+        };
       }),
     );
   const ref = await openReference(refContext, item);
@@ -53,39 +62,91 @@ for (const item of cases(fixture)) {
   );
   for (const width of item.widths)
     for (const theme of item.themes ?? ["light", "dark"]) {
-      const base = width < 700 ? 844 : width < 1200 ? (width === 844 ? 390 : width === 1024 ? 768 : 1024) : width >= 1800 ? 1000 : width >= 1400 ? 900 : 800;
+      const base =
+        width < 700
+          ? 844
+          : width < 1200
+            ? width === 844
+              ? 390
+              : width === 1024
+                ? 768
+                : 1024
+            : width >= 1800
+              ? 1000
+              : width >= 1400
+                ? 900
+                : 800;
       const name = `${item.name}-${width}-${theme}`;
       try {
         const size = await reference(ref, item, width, base, theme);
         // The low landscape layout depends on the window height itself.
-        const height = width === 844 ? base : Math.max(base, size?.height ?? base);
+        const height =
+          width === 844 ? base : Math.max(base, size?.height ?? base);
         await ref.setViewportSize({ width, height });
         await reference(ref, item, width, height, theme);
         await ref.waitForTimeout(60);
         await app.setViewportSize({ width, height });
         await app.emulateMedia({ colorScheme: theme });
-        const reply = await app.goto(args.app + item.route, { waitUntil: "load" });
+        const reply = await app.goto(args.app + item.route, {
+          waitUntil: "load",
+        });
         await app.evaluate(() => document.fonts.ready);
         if (item.act) await item.act(app, fixture);
         await app.waitForTimeout(item.wait ?? 120);
         const box = { x: 0, y: 0, width, height };
-        const expected = PNG.sync.read(await ref.screenshot({ clip: box, ...shot }));
-        const actual = PNG.sync.read(await app.screenshot({ clip: box, ...shot }));
+        const expected = PNG.sync.read(
+          await ref.screenshot({ clip: box, ...shot }),
+        );
+        const actual = PNG.sync.read(
+          await app.screenshot({ clip: box, ...shot }),
+        );
         const diff = new PNG({ width, height });
-        const changed = pixelmatch(expected.data, actual.data, diff.data, width, height, { threshold: 0.1 });
+        const changed = pixelmatch(
+          expected.data,
+          actual.data,
+          diff.data,
+          width,
+          height,
+          { threshold: 0.1 },
+        );
         const trio = new PNG({ width: width * 3, height });
         for (const [i, png] of [expected, actual, diff].entries())
           PNG.bitblt(png, trio, 0, 0, width, height, i * width, 0);
         await writeFile(join(args.out, name + ".png"), PNG.sync.write(trio));
-        summary.push({ name, screen: item.name, width, theme, role: item.role ?? "guest", route: item.route, status: reply.status(), height, changed, percent: Number(((100 * changed) / (width * height)).toFixed(3)), difference: item.difference ?? null });
+        summary.push({
+          name,
+          screen: item.name,
+          width,
+          theme,
+          role: item.role ?? "guest",
+          route: item.route,
+          status: reply.status(),
+          height,
+          changed,
+          percent: Number(((100 * changed) / (width * height)).toFixed(3)),
+          difference: item.difference ?? null,
+        });
       } catch (error) {
-        summary.push({ name, screen: item.name, width, theme, error: String(error).slice(0, 160) });
+        summary.push({
+          name,
+          screen: item.name,
+          width,
+          theme,
+          error: String(error).slice(0, 160),
+        });
       }
       const last = summary.at(-1);
-      console.log(last.error ? `${name} ERROR ${last.error}` : `${name} ${last.percent}% ${last.changed}px h${last.height}`);
+      console.log(
+        last.error
+          ? `${name} ERROR ${last.error}`
+          : `${name} ${last.percent}% ${last.changed}px h${last.height}`,
+      );
     }
   await refContext.close();
   await appContext.close();
 }
 await browser.close();
-await writeFile(join(args.out, "summary.json"), JSON.stringify(summary, null, 1));
+await writeFile(
+  join(args.out, "summary.json"),
+  JSON.stringify(summary, null, 1),
+);
