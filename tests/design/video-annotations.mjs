@@ -21,6 +21,7 @@ const source = await readFile(
   new URL("../fixtures/chapters.webm", import.meta.url),
 );
 async function provider(reader) {
+  reader.setDefaultTimeout(20000);
   await reader.route(
     "https://player.kinescope.io/latest/iframe.player.js",
     (r) =>
@@ -45,7 +46,7 @@ async function provider(reader) {
   await reader.route("https://kinescope.io/embed/**", (r) =>
     r.fulfill({
       contentType: "text/html",
-      body: `<video controls playsinline style="width:100%" src="/synthetic.webm"></video><script>
+      body: `<video controls playsinline style="width:100%" src="data:video/webm;base64,${source.toString("base64")}"></video><script>
       const video=document.querySelector("video");onmessage=e=>{
         if(e.source!==parent)return; if(e.data.read)e.ports[0].postMessage(video.currentTime);
         if(e.data.tracks) for(const t of e.data.tracks){
@@ -55,9 +56,6 @@ async function provider(reader) {
         if("lang" in e.data)for(const track of video.textTracks)track.mode=track.language===e.data.lang?"showing":"disabled";
       }</script>`,
     }),
-  );
-  await reader.route("https://kinescope.io/synthetic.webm", (r) =>
-    r.fulfill({ contentType: "video/webm", body: source }),
   );
 }
 const browser = await chromium.launch();
@@ -78,6 +76,7 @@ try {
     }),
   );
   const page = await author.newPage();
+  page.setDefaultTimeout(20000);
   const url = values.app + "/author/materials/" + annotationLesson;
   await page.goto(url);
   const videos = page.locator("[data-video]");
@@ -179,6 +178,9 @@ try {
         video.onseeked = resolve;
         video.currentTime = 3;
       }),
+  );
+  await player.waitForFunction(
+    () => document.querySelector("video").currentTime === 3,
   );
   await section.locator("[data-current-chapter]").click();
   assert.equal(
