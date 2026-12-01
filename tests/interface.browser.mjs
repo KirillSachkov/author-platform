@@ -504,6 +504,19 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
   await released(page);
   await page.evaluate(() => window.clicked);
   assert.equal(await page.locator("details.menu[open]").count(), 0);
+  // A longer carry leaves no click behind, and the next tap is a tap.
+  await setup.touch("touchStart", shortX, shortY);
+  for (const shift of [10, 24])
+    await setup.touch("touchMove", shortX, shortY + shift);
+  await page.waitForSelector(".drag");
+  await setup.touch("touchEnd");
+  await setup.touch("touchStart", shortX, shortY);
+  await setup.touch("touchEnd");
+  await page.locator("details.menu[open]").waitFor({ timeout: 5000 });
+  await page.locator("details.menu[open] summary").tap();
+  await page.waitForFunction(
+    () => !document.querySelector("details.menu[open]"),
+  );
   // The line shows the side where the row comes.
   for (const [from, to, side, part] of [
     [1, 2, "over end", 0.8],

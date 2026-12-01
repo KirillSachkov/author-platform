@@ -128,6 +128,15 @@ export function carryByTouch(
     },
     { capture: true },
   );
+  // A new touch, press or key is no longer that carry.
+  for (const type of ["pointerdown", "keydown"])
+    root.addEventListener(
+      type,
+      () => {
+        carriedAt = -Infinity;
+      },
+      { capture: true },
+    );
   // A long press does not open the system menu.
   root.addEventListener("contextmenu", (event) => {
     if (held) event.preventDefault();
