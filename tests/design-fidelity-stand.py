@@ -15,6 +15,8 @@ if "--prepare-profile" in sys.argv:
         ["node", "--input-type=module", "-e",
          "import('./tests/design/seed.mjs').then(s=>console.log(JSON.stringify(s.communityTargets)))"], text=True)
     with Path(sys.argv[sys.argv.index("--prepare-profile") + 1]).open("a") as profile_file:
+        # The board shows one way to pay.
+        profile_file.write("BANK_DISABLED_METHODS=tbank\n")
         profile_file.write("COMMUNITY_SETTINGS='" + json.dumps(dict(targets=json.loads(targets), introductions={}),
                                                                  ensure_ascii=False) + "'\n")
     sys.exit(0)
