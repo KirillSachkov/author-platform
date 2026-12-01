@@ -118,6 +118,42 @@ await test("author edits and previews an unpublished lesson in its programme; th
   assert.match(editor, /Черновик/);
 });
 
+await test("an unpublished cover counts as one change of the programme", async (t) => {
+  let coverChanged = true;
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses")
+      return json(res, 200, {
+        course: {
+          id: course,
+          title: "Практикум",
+          version: 2,
+          published: [],
+          entries: [],
+          cover: "free",
+          coverChanged,
+        },
+        materials: [],
+      });
+    return json(
+      res,
+      req.url === "/api/v1/author" ? 200 : 404,
+      req.url === "/api/v1/author"
+        ? { accountId: course, email: "author@example.test", role: "author" }
+        : { error: "not_found" },
+    );
+  });
+  t.after(web.close);
+  const editor = async () =>
+    (
+      await fetch(web.url + "/courses/" + course, {
+        headers: { cookie: "author=1" },
+      })
+    ).text();
+  assert.match(await editor(), /1 изменение · черновик/);
+  coverChanged = false;
+  assert.match(await editor(), /всё опубликовано/);
+});
+
 await test("formatted text keeps the same lists and emphasis in the learner's lesson and the author's draft preview", async (t) => {
   const material = {
     id: lesson,
