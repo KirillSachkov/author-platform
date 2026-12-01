@@ -70,18 +70,27 @@ def check():
     command("cover",409,courseId=framed["id"],version=outline["version"],cover="free")
 
     # A chosen cover waits for the publication of its programme, like the title.
+    _, reader = account()
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'uid',:'cid')",
+        uid=expect(200,"account",session=reader)[1]["accountId"],cid=framed["id"])
     def shown():
-        return expect(200,"courses/"+framed["id"],session=author)[1]["cover"]
+        listed=[c["cover"] for c in expect(200,"courses/cabinet",session=reader)[1]["courses"] if c["id"]==framed["id"]]
+        assert listed==[expect(200,"courses/"+framed["id"],session=reader)[1]["cover"]]
+        return listed[0]
+    def pending(changes):
+        assert changes+" · черновик" in page("/courses/"+framed["id"],author)
     first=command("publishProgramme",courseId=framed["id"],version=covered["version"])
     assert first["cover"]==shown()=="light"
+    pending("1 изменение")  # the unreleased lesson
     chosen=command("cover",courseId=framed["id"],version=first["version"],cover="free")
     assert chosen["cover"]=="free" and shown()=="light"
     draft=command("read",courseId=framed["id"])["course"]
     assert draft["cover"]=="free" and draft["coverChanged"]
-    assert "всё опубликовано" not in page("/courses/"+framed["id"],author)
+    pending("2 изменения")
     assert command("save",courseId=framed["id"],version=chosen["version"],entries=draft["entries"])["cover"]=="free"
     returned=command("cover",courseId=framed["id"],version=chosen["version"]+1,cover="light")
     assert not command("read",courseId=framed["id"])["course"]["coverChanged"]
+    pending("1 изменение")
     chosen=command("cover",courseId=framed["id"],version=returned["version"],cover="sound")
     covered=command("publishProgramme",courseId=framed["id"],version=chosen["version"])
     assert covered["cover"]==shown()=="sound"

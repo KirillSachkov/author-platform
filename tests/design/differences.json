@@ -200,7 +200,7 @@
   {
    "screen": "Автор · объявления",
    "element": "Закрепление, порядок, «До», «Подпись», выбор рисунка, «Все»",
-   "reason": "Правила объявлений ([#60](https://github.com/KirillSachkov/author-platform/issues/60)); срок и закрепление — позже ([#86](https://github.com/KirillSachkov/author-platform/issues/86))"
+   "reason": "Действуют правила [#60](https://github.com/KirillSachkov/author-platform/issues/60); элементы реализуются позже ([#86](https://github.com/KirillSachkov/author-platform/issues/86))"
   },
   {
    "screen": "Управление · обзор",
