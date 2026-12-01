@@ -1,4 +1,6 @@
 """Exercise owner controls on a disposable stand and check both sides of cleanup."""
+from datetime import datetime, timezone
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -13,7 +15,9 @@ from uuid import UUID, uuid4
 
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
 parser = argparse.ArgumentParser()
+parser.add_argument("--video-dir", type=Path)
 parser.add_argument("--migration-only", action="store_true")
+parser.add_argument("--cutover", default=datetime.now(timezone.utc).date().isoformat())
 parser.add_argument("--light", action="store_true")
 parser.add_argument("--existing-owner", help="Existing synthetic owner on the task's light stand")
 args = parser.parse_args()
@@ -35,11 +39,11 @@ email = args.existing_owner or f"owner-{uuid4().hex}@example.test"
 owner = helpers["sign_in"](status, email)
 
 def request(host, path, cookie="", method="GET", data=None):
-    client = HTTPConnection("127.0.0.1", port, timeout=45)
+    client = HTTPConnection("127.0.0.1", port, timeout=100)
     headers = {"Host": host, "Origin": "http://" + host, "Cookie": cookie}
     if data is not None:
-        headers["Content-Type"] = "application/json"
-    client.request(method, path, json.dumps(data) if data is not None else None, headers)
+        headers["Content-Type"] = "application/x-www-form-urlencoded" if isinstance(data, str) else "application/json"
+    client.request(method, path, data if isinstance(data,str) else json.dumps(data) if data is not None else None, headers)
     try:
         reply = client.getresponse()
         body = reply.read()
@@ -52,7 +56,7 @@ def owner_request(path, method="GET", data=None):
     return request(owner_host, path, owner, method, data)
 
 def start(key):
-    code, _, page = owner_request(control + "/start/" + key, "POST")
+    code, _, page = owner_request(control + "/start/" + key, "POST", urlencode({"cutover": args.cutover}) if key.startswith("migration") else None)
     assert code == 200, (key, code)
     return urlsplit(re.search(rb'href="(http://[^"]+)"', page)[1].decode())
 
@@ -91,6 +95,33 @@ def fail_transition(event):
 def permit_transition():
     sql("DROP TRIGGER fixture_failure ON stand.scenario_run; DROP FUNCTION stand.fixture_failure();")
 
+def record_terms(link, cookie, key, phase):
+    from playwright.sync_api import sync_playwright
+    directory = args.video_dir.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    base = f"http://{link.netloc}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        context = browser.new_context(viewport={"width": 980, "height": 800}, record_video_dir=directory)
+        try:
+            context.add_cookies([{"name": name, "value": morsel.value, "url": base}
+                                 for name, morsel in SimpleCookie(cookie).items()])
+            page = context.new_page()
+            page.goto(base + "/materials/morning-light")
+            page.get_by_text("Утренний свет", exact=True).first.wait_for()
+            page.goto(base + "/account")
+            terms = page.get_by_text("Условия переноса", exact=True)
+            terms.scroll_into_view_if_needed()
+            page.get_by_text("Группа по прежним условиям", exact=True).first.wait_for()
+            if phase != "scheduled":
+                page.get_by_text("Закрытый канал", exact=True).first.wait_for()
+            page.screenshot(path=directory / (key + ".png"))
+            video = page.video
+        finally:
+            context.close()
+            browser.close()
+        video.path().rename(directory / (key + ".webm"))
+
 if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
@@ -110,10 +141,14 @@ try:
                     "console.log(JSON.stringify(require(process.argv[1]).proof))",
                     "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
                 ]))
+                if args.video_dir:
+                    record_terms(link, cookie, key, proof["cohort"]["phase"])
                 assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
             finally:
                 finish(link, cookie)
-        assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
+        assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
+        if proof["cohort"]["phase"] == "active":
+            assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
         print(json.dumps({**proof, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")

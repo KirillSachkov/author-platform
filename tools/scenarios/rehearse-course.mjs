@@ -220,7 +220,6 @@ export async function rehearse({
     author,
     origin,
     preparePurchase,
-    editCourse,
     login,
     cookie,
     db,
@@ -229,7 +228,7 @@ export async function rehearse({
     lesson,
     material: extra.materialId,
     cutover: new Date(
-      Date.UTC(new Date().getUTCFullYear(), 0, 1),
+      process.env.SCENARIO_CUTOVER + "T00:00:00Z",
     ).toISOString(),
     boundary: process.argv[3] === "migration-boundary",
   });

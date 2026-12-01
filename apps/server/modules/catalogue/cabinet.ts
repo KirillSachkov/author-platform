@@ -73,10 +73,7 @@ export async function cabinet(account: {
       expires: access.club?.expires?.toISOString() ?? null,
       previous: access.club?.previous?.toISOString() ?? null,
     },
-    transfer: transfer.map((t) => ({
-      ...t,
-      expires: t.expires?.toISOString() ?? null,
-    })),
+    transfer,
     mine: own.cards.length,
     lives: sessions.items.length > 0,
     navigator: guides.some((g) => g.kind === "navigation"),

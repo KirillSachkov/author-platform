@@ -90,3 +90,13 @@ test("поздняя партия получает тот же календар�
     false,
   );
 });
+
+test("будущий отзыв ограничивает прежний курс и группу", () => {
+  const snapshot = syntheticSnapshot();
+  snapshot.grants[0].revokedAt = "2026-03-01T00:00:00.000Z";
+  const result = planSnapshot(snapshot, target, Date.parse("2026-02-01"));
+  assert.deepEqual(
+    result.rights.map((r) => r.expires),
+    Array(2).fill(snapshot.grants[0].revokedAt),
+  );
+});

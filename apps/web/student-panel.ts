@@ -62,9 +62,12 @@ type Basis = NonNullable<SupportDetail["student"]>["bases"][number];
 const origin = (b: Basis) =>
   b.source ? label(b.source) : b.manual ? "Ручная выдача" : "Покупка";
 function basisRow(b: Basis) {
-  const club = b.rights.some((r) => r.kind === "club");
-  const until = b.rights.find((r) => r.active && r.expires)?.expires;
-  return `<div class="row"><span class="pl${club ? " gold" : ""}">${workIcon(club ? "crown" : "grid", 16)}</span><span class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${until ? "до " + date(until) : "бессрочно"}</span></span></div>`;
+  const club = b.rights.some((r) => r.kind === "club" && r.active);
+  const terms = new Set(b.rights.filter((r) => r.active).map((r) => r.expires));
+  const [until] = terms;
+  const term =
+    terms.size > 1 ? "Разные сроки" : until ? "до " + date(until) : "бессрочно";
+  return `<div class="row"><span class="pl${club ? " gold" : ""}">${workIcon(club ? "crown" : "grid", 16)}</span><span class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${term}</span></span></div>`;
 }
 function basisDetails(b: Basis, account: string) {
   return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.rights.map((r) => `<span class="rts">${r.label ? h(r.label) : label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : " · бессрочно"}</span>`).join("")}${
@@ -91,7 +94,9 @@ export function studentPanel(
   const active = s.bases.filter(
     (b) => !b.revoked && b.rights.some((r) => r.active),
   );
-  const member = active.some((b) => b.rights.some((r) => r.kind === "club"));
+  const member = active.some((b) =>
+    b.rights.some((r) => r.kind === "club" && r.active),
+  );
   const purchase = s.purchases[0];
   const actions = [
     s.offers.length

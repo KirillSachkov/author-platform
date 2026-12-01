@@ -50,6 +50,15 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       );
     for (const r of plan?.reads ?? [])
       desired.set(JSON.stringify(["read", r.account, r.id]), r);
+    // Serialize these accounts with purchases and the bot's final removal check.
+    const accounts = new Set([
+      ...Array.from(rows.values(), (r) => r.payload.account),
+      ...Array.from(desired.values(), (r) => r.account),
+    ]);
+    for (const account of [...accounts].sort())
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
+        account,
+      ]);
     const tally = { inserted: 0, removed: 0, preserved: [], unchanged: 0 };
     for (const [key, old] of rows) {
       const want = desired.get(key);
@@ -106,8 +115,8 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       const inserted =
         "kind" in r
           ? await db.query(
-              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title)
-          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover)
+          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
               [
                 basis,
                 r.account,
@@ -118,6 +127,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
                   (r.kind === "course"
                     ? "Курс по прежним условиям"
                     : "Группа по прежним условиям"),
+                r.transfer ? cutover : null,
               ],
             )
           : await db.query(

@@ -133,16 +133,3 @@ export async function saveSessionMaterials(
     [event, course, materials],
   );
 }
-
-export async function transferredTerms(account: string) {
-  return (
-    await db.query<{ title: string; expires: Date | null; active: boolean }>(
-      `
-    SELECT migration_title AS title, expires_at AS expires,
-      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
-    FROM access_purchase_rights WHERE account_id=$1 AND migration_title IS NOT NULL
-    ORDER BY purchase_id,kind,target_id`,
-      [account],
-    )
-  ).rows;
-}

@@ -114,6 +114,7 @@ async function runtime(run: Run) {
     PGDATABASE: databaseName(run.id),
     REVISION: process.env.REVISION,
     SCENARIO_CHILD: "1",
+    SCENARIO_CUTOVER: run.cutover ?? undefined,
     SCENARIO_ROOT: directory,
     SCENARIO_SITUATION:
       run.situation === "migration-boundary" ? "migration" : run.situation,
@@ -188,8 +189,33 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
   await exclusive(async () => {
     let run = await currentRun();
     const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
-    if (!run && req.method === "POST" && key && isSituation(key))
-      run = await reserveRun(auth.account.accountId, key);
+    if (!run && req.method === "POST" && key && isSituation(key)) {
+      let cutover: string | null = null;
+      if (key === "migration" || key === "migration-boundary") {
+        let form = "";
+        for await (const chunk of req as AsyncIterable<Buffer>) {
+          if (form.length + chunk.length > 128) {
+            res.writeHead(413).end();
+            return;
+          }
+          form += chunk.toString();
+        }
+        cutover = new URLSearchParams(form).get("cutover");
+        if (
+          !cutover ||
+          !z.iso.date().safeParse(cutover).success ||
+          cutover < "2020-01-01"
+        ) {
+          res
+            .writeHead(400)
+            .end(
+              "Для синтетического курса укажи дату перехода с 2020-01-01 в формате ГГГГ-ММ-ДД.",
+            );
+          return;
+        }
+      }
+      run = await reserveRun(auth.account.accountId, key, cutover);
+    }
     if (run && run.owner_id !== auth.account.accountId) {
       res.writeHead(403).end();
       return;

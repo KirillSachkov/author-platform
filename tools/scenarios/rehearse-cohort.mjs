@@ -60,7 +60,7 @@ export async function rehearseCohort({
   source.revision++;
   await sync();
   const first = await read("courses/club", cookie);
-  assert.ok(first.expires);
+
   const late = await login("late@example.test");
   const overlap = await login("overlap@example.test");
   for (const [id, session] of [
@@ -85,9 +85,6 @@ export async function rehearseCohort({
   assert.equal(replay.inserted + replay.removed, 0);
   const lateClub = await read("courses/club", late);
   assert.equal(lateClub.expires, first.expires);
-  assert.ok(lateClub.items.some((i) => i.id === material));
-  assert.equal(await status("lessons/" + material, late), 200);
-  assert.equal(await read("commerce/subscription", late), null);
   const rights = async (id) =>
     (
       await read("support", author, {
@@ -97,6 +94,33 @@ export async function rehearseCohort({
     ).bases
       .filter((b) => b.source === "migration")
       .flatMap((b) => b.rights);
+  if (!first.expires) {
+    // A rehearsal before cutover or after the anniversary cannot admit the late learner to the club.
+    const terms = await rights("late");
+    assert.equal(await status("lessons/" + material, late), 403);
+    assert.deepEqual((await read("community/club", late)).rows, []);
+    assert.equal(await read("commerce/subscription", late), null);
+    const before = Date.now() < Date.parse(cutover);
+    const course = terms.find((t) => t.label === "Курс");
+    assert.equal(course?.active ?? false, !before);
+    assert.equal(first.previous, lateClub.previous);
+    if (!before) {
+      assert.equal(course.expires, null);
+      const included = terms.find((t) => t.label === "Клуб");
+      assert.equal(included.active, false);
+      assert.equal(new Date(included.expires).toISOString(), first.previous);
+    }
+    return {
+      cutover,
+      expires: first.previous,
+      lateExpiry: lateClub.previous,
+      replay,
+      phase: before ? "scheduled" : "expired",
+    };
+  }
+  assert.ok(lateClub.items.some((i) => i.id === material));
+  assert.equal(await status("lessons/" + material, late), 200);
+  assert.equal(await read("commerce/subscription", late), null);
   const verifyTerms = async (id, session) => {
     const entries = await rights(id);
     const page = await screen("/account", session);
@@ -128,17 +152,23 @@ export async function rehearseCohort({
     amount: 6000,
     parts: [{ kind: "club", id: clubId, title: "Клуб", days: null, months: 6 }],
   });
+  const quote = (await read("commerce/offers", overlap)).offers.find(
+    (o) => o.id === paid.id,
+  ).clubExpiry;
   await preparePurchase(overlap, paid.id);
+  assert.equal((await read("courses/club", overlap)).expires, quote);
   const undo = await rollback();
   assert.ok(undo.removed >= 12);
   assert.equal((await rights("late")).length, 0);
   assert.equal(await status(lesson, late), 403);
-  assert.ok((await read("courses/club", overlap)).expires);
+  assert.equal((await read("courses/club", overlap)).expires, quote);
   assert.equal((await read(lesson, cookie)).completed, false);
   assert.equal((await rollback()).removed, 0);
   await sync();
   await verifyTerms("late", late);
+  await read(lesson + "/progress", late, { completed: true });
   const proof = {
+    phase: "active",
     cutover: pinned,
     expires: first.expires,
     lateExpiry: lateClub.expires,
@@ -182,10 +212,20 @@ export async function rehearseCohort({
   assert.equal((await read("courses/club", late)).expires, null);
   assert.equal(await status("lessons/" + material, late), 403);
   assert.equal(await status("lessons/" + material, overlap), 200);
-  assert.equal(await status(lesson, late), 200);
+  assert.equal((await read(lesson, late)).completed, true);
   assert.equal((await read(lesson, cookie)).completed, false);
-  assert.equal((await rights("late")).filter((r) => r.active).length, 1);
+  assert.equal(
+    (await rights("late")).filter((r) => r.active && r.label === "Курс").length,
+    1,
+  );
   assert.ok((await screen("/account", late)).includes("Доступ завершён"));
+  const endedCard = await screen(
+    "/author/support/students/" + encodeURIComponent(target.accounts.late),
+    author,
+  );
+  assert.ok(
+    endedCard.includes("Срок истёк") && endedCard.includes("Закрытый канал"),
+  );
   assert.deepEqual(
     (await read("community/club", cookie)).rows.map((r) => r.id),
     [group.id],

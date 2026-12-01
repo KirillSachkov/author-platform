@@ -152,7 +152,11 @@ function planLegacy(source, target, now) {
       review.push("scope:" + g.id);
       continue;
     }
-    const add = (kind, id, expires = g.validUntil) =>
+    const grantEnd =
+      [g.validUntil, g.revokedAt]
+        .filter(Boolean)
+        .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+    const add = (kind, id, expires = grantEnd) =>
       rights.push({ source: g.id, account, kind, id, expires });
     if (g.capabilities.includes("materials")) add("course", target.course);
     if (g.capabilities.includes("community")) {
@@ -176,7 +180,7 @@ function planLegacy(source, target, now) {
             instant(desired.access.validUntil) &&
             Date.parse(desired.access.validUntil) > now))
       ) {
-        const ends = [g.validUntil, desired.access.validUntil]
+        const ends = [grantEnd, desired.access.validUntil]
           .filter(Boolean)
           .sort((a, b) => Date.parse(a) - Date.parse(b));
         add("community", target.group, ends[0] ?? null);

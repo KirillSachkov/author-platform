@@ -20,8 +20,8 @@ export async function schedulePeriods(client: Transaction, account: string) {
     JOIN access_purchase_rights r ON r.purchase_id=p.purchase_id AND r.kind='club'
     WHERE p.account_id=$1 AND r.revoked_at IS NULL
   ), periods AS (
-    SELECT n,purchase_id,paid_at+make_interval(months=>months) AS ending FROM ordered WHERE n=1
-    UNION ALL SELECT o.n,o.purchase_id,greatest(o.paid_at,p.ending)+make_interval(months=>o.months)
+    SELECT n,purchase_id,greatest(paid_at,included_until)+make_interval(months=>months) AS ending FROM ordered WHERE n=1
+    UNION ALL SELECT o.n,o.purchase_id,greatest(o.paid_at,o.included_until,p.ending)+make_interval(months=>o.months)
     FROM periods p JOIN ordered o ON o.n=p.n+1
   ) UPDATE access_purchase_rights r SET expires_at=p.ending FROM periods p
     WHERE r.purchase_id=p.purchase_id AND r.expires_at IS DISTINCT FROM p.ending`,
@@ -36,7 +36,10 @@ export async function registerPeriod(
   months: number,
 ) {
   await client.query(
-    "INSERT INTO access_club_periods VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+    `INSERT INTO access_club_periods(purchase_id,account_id,paid_at,months,included_until)
+    SELECT $1,$2,$3,$4,max(expires_at) FROM access_purchase_rights
+    WHERE account_id=$2 AND kind='club' AND cohort_cutover <= $3::timestamptz AND revoked_at IS NULL
+      AND expires_at>$3::timestamptz ON CONFLICT DO NOTHING`,
     [purchase, account, paidAt, months],
   );
   await schedulePeriods(client, account);

@@ -42,12 +42,17 @@ jobs:
       - name: Проверить перенос действующего курса в отдельной базе
         run: |
           mkdir -p .evidence/stand
-          python3 tests/scenario-runs-stand.py --migration-only > .evidence/stand/course-migration.json
+          python3 -m venv "$RUNNER_TEMP/migration-browser"
+          "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
+          "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
+          "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir .evidence/stand/migration > .evidence/stand/course-migration.json
           cat .evidence/stand/course-migration.json
       - uses: actions/upload-artifact@v4
         with:
           name: course-migration-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .evidence/stand/course-migration.json
+          path: |
+            .evidence/stand/course-migration.json
+            .evidence/stand/migration/
           include-hidden-files: true
       - name: Проверить обновление ранее опубликованных видео
         run: python3 tests/video-privacy-upgrade.py --stand

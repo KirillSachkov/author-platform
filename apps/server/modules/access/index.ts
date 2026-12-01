@@ -247,7 +247,16 @@ export function grantSessionMaterials(
   return saveSessionMaterials(...args);
 }
 
-import { transferredTerms as readTransferredTerms } from "./adapters/database.js";
-export function transferredTerms(account: string) {
-  return readTransferredTerms(account);
+export async function transferredTerms(account: string) {
+  return (await courseAndPurchaseRights(account)).flatMap((r) =>
+    r.label
+      ? [
+          {
+            title: r.label,
+            active: r.active,
+            expires: r.expires && new Date(r.expires).toISOString(),
+          },
+        ]
+      : [],
+  );
 }

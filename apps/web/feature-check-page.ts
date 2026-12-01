@@ -26,9 +26,10 @@ import {
 } from "../../packages/contracts/scenarios.js";
 
 function launchMenu() {
+  const today = new Date().toISOString().slice(0, 10);
   const cards = Object.entries(situations).map(
     ([key, row]) =>
-      `<article><h3 class="rtt">${row.title}</h3><p class="rts">${row.role} · ${row.initial}</p><p class="rts">${row.steps}</p><form method="post" action="${scenarioControl}/start/${key}"><button class="btn sm pri">Начать</button></form></article>`,
+      `<article><h3 class="rtt">${row.title}</h3><p class="rts">${row.role} · ${row.initial}</p><p class="rts">${row.steps}</p><form method="post" action="${scenarioControl}/start/${key}">${key.startsWith("migration") ? `<label class="field">Общая дата перехода (UTC)<input type="date" name="cutover" min="2020-01-01" required value="${today}"></label>` : ""}<button class="btn sm pri">Начать</button></form></article>`,
   );
   return `<section>${adminTitle("Готовые ситуации", `<a class="link" href="${scenarioControl}">Открыть незаконченный прогон</a>`)}<div class="g2 adm-checks">${cards.join("")}</div></section>`;
 }
