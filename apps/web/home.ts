@@ -6,6 +6,7 @@ import {
   recentKnowledgeView,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
+import { authorLinks } from "./author-links.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import {
   isMember,
@@ -13,17 +14,12 @@ import {
   progressOf,
   readCabinet,
 } from "./cabinet-shell.js";
-import { ownCourses, row } from "./course-cards.js";
+import { ownCourses } from "./course-cards.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { readGuides } from "./guides-page.js";
 import { homePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
 import { readLives } from "./live-page.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 
 async function api(path: string, cookie: string): Promise<unknown> {
   const reply = await fetch(new URL("/api/v1/" + path, process.env.API_URL), {
@@ -105,7 +101,7 @@ export async function serveHome(
     ]);
   const hidden = hiddenNews(cookie);
   const ownerLinks = cabinet.author
-    ? `<div class="sechead"><h2 class="h2">Автору</h2></div><div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}${verificationEnabled ? row({ title: "Проверка платформы", route: verificationRoute }) : ""}</div>`
+    ? `<div class="sechead"><h2 class="h2">Автору</h2></div>${authorLinks()}`
     : "";
   res.end(
     homePage({

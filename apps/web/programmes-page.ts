@@ -60,7 +60,7 @@ import {
   courseSummary,
   cover,
   lessonInfo,
-  placements,
+  unpublished,
 } from "../../packages/contracts/programmes.js";
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
@@ -149,16 +149,10 @@ function edit(
           ),
     )
     .join("");
-  const placed = new Set(
-    placements(courseRow.entries).map((p) => p.materialId),
+  const { lessons: changed, programme: structure } = unpublished(
+    courseRow,
+    materials,
   );
-  const changed = materials.filter(
-    (m) => placed.has(m.id) && m.released !== m.version,
-  );
-  const structure =
-    Boolean(courseRow.renamed) ||
-    Boolean(courseRow.coverChanged) ||
-    JSON.stringify(courseRow.entries) !== JSON.stringify(courseRow.published);
   const count = changed.length + (structure ? 1 : 0);
   const state = count
     ? plural(count, ["изменение", "изменения", "изменений"]) + " · черновик"

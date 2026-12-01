@@ -7,7 +7,7 @@ import {
   type AccountView,
 } from "../../packages/contracts/identity.js";
 import { telegramLinkResult } from "../../packages/contracts/telegram.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import { authorLinks } from "./author-links.js";
 import { buyerSupportLink, buyerSupportRow } from "./buyer-support.js";
 import {
   backBar,
@@ -20,10 +20,6 @@ import {
 } from "./cabinet-shell.js";
 import { row } from "./course-cards.js";
 import { commerceDestination, learningDestination } from "./entry-route.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import {
@@ -235,9 +231,7 @@ function profilePage(profile: Profile) {
   const { account, cabinet, orders, telegram } = profile;
   const linked = typeof telegram === "string";
   const author =
-    account.role === "author"
-      ? `${sectionHead("Автору")}<div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}${verificationEnabled ? row({ title: "Проверка платформы", route: verificationRoute }) : ""}</div>`
-      : "";
+    account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
   const support = buyerSupportRow();
   const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
   const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
@@ -344,15 +338,28 @@ function entryBack(returnTo: string | undefined): EntryBack {
     ? { label: "Вернуться", route: returnTo }
     : { label: "Курсы", route: "/courses" };
 }
+const wantedPlace = (url: URL) => {
+  const wanted = url.searchParams.get("returnTo");
+  return learningDestination(wanted) ?? commerceDestination(wanted);
+};
+// People type or bookmark the usual sign-in address.
+export function redirectLogin(req: IncomingMessage, res: ServerResponse) {
+  const place = wantedPlace(new URL(req.url ?? "/login", "http://localhost"));
+  res
+    .writeHead(303, {
+      Location:
+        "/account" + (place ? "?returnTo=" + encodeURIComponent(place) : ""),
+      "Cache-Control": "no-store",
+    })
+    .end();
+}
 export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/account", "http://localhost");
   const { cookie } = req.headers;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy", pagePolicy);
-  const wanted = url.searchParams.get("returnTo");
-  const destination =
-    learningDestination(wanted) ?? commerceDestination(wanted) ?? undefined;
+  const destination = wantedPlace(url);
   const reply = await readAccount(cookie, "account").catch(() => null);
   if (reply?.status === 401) {
     res.end(entryPage(entryBack(destination)));

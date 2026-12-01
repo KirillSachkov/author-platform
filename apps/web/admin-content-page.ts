@@ -53,7 +53,9 @@ function courseRow(course: Programme, access: string) {
     ? '<span class="badge draft">Черновик</span>'
     : drafts
       ? '<span class="badge draft">Есть черновики</span>'
-      : '<span class="badge ok">Опубликован</span>';
+      : course.pending.programme
+        ? '<span class="badge draft">Есть изменения</span>'
+        : '<span class="badge ok">Опубликован</span>';
   return `<a class="tr" style="${cols}" href="/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
 function materialAccess(card: KnowledgeCard | undefined, club: boolean) {

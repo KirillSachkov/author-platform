@@ -6,6 +6,7 @@ import {
   courseSummary,
   lessonInfo,
   placements,
+  unpublished,
 } from "../../packages/contracts/programmes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { plural } from "./cabinet-shell.js";
@@ -59,7 +60,6 @@ async function programmeCommand(cookie: string, body: unknown) {
   return (await reply.json()) as unknown;
 }
 const programme = z.object({ course, materials: z.array(lessonInfo) });
-// A draft is a lesson of the programme whose saved edition is not published.
 export async function readProgrammes(cookie: string) {
   const { courses } = z
     .object({ courses: z.array(courseSummary) })
@@ -70,16 +70,13 @@ export async function readProgrammes(cookie: string) {
     const view = programme.parse(
       await programmeCommand(cookie, { action: "read", courseId: id }),
     );
-    const facts = new Map(view.materials.map((m) => [m.id, m]));
-    const lessons = placements(view.course.entries);
-    const drafts = lessons.flatMap((l) => {
-      const fact = facts.get(l.materialId);
-      return fact && fact.released !== fact.version ? [fact.title] : [];
-    });
+    const pending = unpublished(view.course, view.materials);
     programmes.push({
       ...view.course,
-      lessons: lessons.filter((l) => !l.optional).length,
-      drafts,
+      lessons: placements(view.course.entries).filter((l) => !l.optional)
+        .length,
+      drafts: pending.lessons.map((m) => m.title),
+      pending,
     });
   }
   return programmes;
@@ -88,20 +85,41 @@ export type Programme = Awaited<ReturnType<typeof readProgrammes>>[number];
 export const draftsCount = (n: number) =>
   plural(n, ["черновик", "черновика", "черновиков"]);
 
+function changes({ published, pending }: Programme) {
+  if (!published) return "Не опубликован";
+  const names = [
+    ...(pending.title ? ["название"] : []),
+    ...(pending.cover ? ["обложка"] : []),
+    ...(pending.structure ? ["структура"] : []),
+  ].join(", ");
+  return names.charAt(0).toUpperCase() + names.slice(1);
+}
 function attention(
   programmes: Programme[],
   lives: Awaited<ReturnType<typeof readLives>>,
 ) {
   const rows = [
     ...programmes
-      .filter((p) => p.drafts.length)
+      .filter((p) => p.drafts.length || p.pending.programme)
       .map((p) =>
         adminRow({
           icon: "edit",
           tone: "gold",
-          title: h(`${draftsCount(p.drafts.length)} в курсе «${p.title}»`),
+          title: h(
+            p.drafts.length
+              ? `${draftsCount(p.drafts.length)} в курсе «${p.title}»`
+              : p.published
+                ? `Изменения в курсе «${p.title}»`
+                : `Курс «${p.title}» не опубликован`,
+          ),
           sub: h(
-            p.drafts.slice(0, 2).join(", ") + (p.drafts.length > 2 ? "…" : ""),
+            [
+              p.drafts.slice(0, 2).join(", ") +
+                (p.drafts.length > 2 ? "…" : ""),
+              p.drafts.length || p.published ? changes(p) : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
           ),
           route: "/courses/" + p.id,
           aside: rowLink("Открыть"),
@@ -120,7 +138,7 @@ function attention(
         }),
       ),
   ];
-  return rows.slice(0, 5).join("") || emptyRow("Сейчас всё опубликовано.");
+  return rows.slice(0, 5).join("") || emptyRow("В курсах всё опубликовано.");
 }
 function purchaseTime(at: string | undefined, now: Date) {
   if (!at) return "";

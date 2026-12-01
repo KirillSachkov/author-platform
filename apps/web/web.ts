@@ -1,5 +1,10 @@
-import { profileSelection, serveProfile } from "./profile-gateway.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import {
+  isProfileRoute,
+  profileSelection,
+  profilesEnabled,
+  refuseProfiles,
+  serveProfile,
+} from "./profile-gateway.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -33,7 +38,7 @@ import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { serveHome } from "./home.js";
-import { serveAccount } from "./account-page.js";
+import { redirectLogin, serveAccount } from "./account-page.js";
 import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
@@ -134,11 +139,9 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    !process.env.SCENARIO_CHILD &&
+    profilesEnabled &&
     !runHost.test(req.headers.host ?? "") &&
-    (req.url === profileMenu ||
-      req.url?.startsWith(profileMenu + "/") ||
-      profileSelection(req) !== undefined)
+    (isProfileRoute(req) || profileSelection(req) !== undefined)
   ) {
     serveProfile(req, res).catch(() =>
       res.headersSent ? res.destroy() : res.writeHead(503).end(),
@@ -154,6 +157,10 @@ const handleRequest: RequestListener = (req, res) => {
       return;
     }
     serveRun(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (isProfileRoute(req)) {
+    refuseProfiles(res);
     return;
   }
   if (
@@ -276,6 +283,10 @@ const handleRequest: RequestListener = (req, res) => {
     req.url === verificationRoute
   ) {
     serveFeatureChecks(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && req.url?.split("?")[0] === "/login") {
+    redirectLogin(req, res);
     return;
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/account") {
