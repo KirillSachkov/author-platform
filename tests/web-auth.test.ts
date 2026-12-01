@@ -626,8 +626,10 @@ await test("a signed-in visitor of the entry page returns to the wanted place", 
 
 await test("isolated release entry names the test mailbox and omits Telegram sign-in", () => {
   const old = process.env.PLATFORM_LOCAL_DELIVERY;
+  const oldTelegram = process.env.PLATFORM_LOCAL_TELEGRAM;
   try {
     process.env.PLATFORM_LOCAL_DELIVERY = "1";
+    process.env.PLATFORM_LOCAL_TELEGRAM = "1";
     const html = accountPage();
     assert.match(html, /Mailpit/);
     assert.doesNotMatch(
@@ -636,8 +638,12 @@ await test("isolated release entry names the test mailbox and omits Telegram sig
     );
     assert.match(html, /id="code-form"/);
     delete process.env.PLATFORM_LOCAL_DELIVERY;
+    assert.doesNotMatch(accountPage(), /id="telegram-login"|Mailpit/);
+    delete process.env.PLATFORM_LOCAL_TELEGRAM;
     assert.match(accountPage(), /id="telegram-login"/);
   } finally {
+    if (oldTelegram === undefined) delete process.env.PLATFORM_LOCAL_TELEGRAM;
+    else process.env.PLATFORM_LOCAL_TELEGRAM = oldTelegram;
     if (old === undefined) delete process.env.PLATFORM_LOCAL_DELIVERY;
     else process.env.PLATFORM_LOCAL_DELIVERY = old;
   }

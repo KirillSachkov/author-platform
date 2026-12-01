@@ -144,6 +144,11 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
     if binding := state.get("kinescope"):
         env["KINESCOPE_PRIVATE_FILE"] = binding["path"]
         command.extend(["-f", "compose.kinescope.yaml"])
+    if state.get("release") and state.get("kinescope"):
+        command.extend(["-f", "compose.preview-video.yaml"])
+    if binding := state.get("postbox"):
+        env["POSTBOX_PRIVATE_FILE"] = binding["path"]
+        command.extend(["-f", "compose.preview-mail.yaml"])
     if binding := state.get("smtp"):
         env.update(SMTP_PRIVATE_FILE=binding["path"], SMTP_FILE_OWNER=binding["owner"],
                    SMTP_FILE_REVISION=binding["version"])
@@ -174,7 +179,7 @@ def publish_scenario_port(state, status, lock):
 def describe(state):
     status = {k: state[k] for k in ("owner", "worktree", "revision", "project", "since")}
     status["telegramMode"] = "external" if state.get("telegram") else "controlled"
-    status["mailMode"] = "external" if state.get("smtp") else "local"
+    status["mailMode"] = "external" if state.get("smtp") or state.get("postbox") else "local"
     status.update(owned=owns(state), url=None, health="unavailable", services={})
     if state.get("pendingRestore"):
         status["reason"] = "Импорт резервной копии ещё не завершён"
@@ -531,8 +536,10 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
                 raise SystemExit("Для этой ревизии в проекте сохранён другой манифест")
     if state and releasing != bool(state.get("release")):
         raise SystemExit("Для смены режима нужен отдельный проект с собственным томом")
+    preview = releasing and os.environ.get("STAND_SERVER_PREVIEW") == "1"
     if releasing:
-        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in ("SMTP", "TELEGRAM", "KINESCOPE", "BANK")):
+        forbidden = ("SMTP", "TELEGRAM", "BANK") if preview else ("SMTP", "TELEGRAM", "KINESCOPE", "POSTBOX", "BANK")
+        if any(os.environ.get(f"STAND_{name}_CONFIG_FILE") for name in forbidden):
             raise SystemExit("Для изолированного выпуска нужны локальные провайдеры")
         if state and subprocess.run(["git", "merge-base", "--is-ancestor", state["revision"], revision],
                                     cwd=ROOT).returncode:
@@ -542,9 +549,12 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         raise SystemExit("Некорректный отпечаток ключа чтения истории")
     bank = private_binding("BANK")
     kinescope = private_binding("KINESCOPE")
+    postbox = private_binding("POSTBOX")
+    if postbox and not preview:
+        raise SystemExit("Профиль Postbox требует STAND_SERVER_PREVIEW=1 и --release")
     binding = private_binding("SMTP")
     telegram = private_binding("TELEGRAM")
-    if (restoring or (state and state.get("recovery"))) and (binding or telegram or bank):
+    if (restoring or (state and state.get("recovery"))) and (binding or telegram or bank or postbox):
         raise SystemExit("Восстановление использует только локальную почту, банк и Telegram")
     if telegram:
         try:
@@ -561,7 +571,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
-    if state and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("smtp") == binding and state.get("telegram") == telegram:
+    if state and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
             publish_scenario_port(state, status, lock)
@@ -584,7 +594,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
     state.update(recovery=restoring or state.get("recovery", False), transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
-                 release=releasing, crmReader=reader, bank=bank, kinescope=kinescope, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
+                 release=releasing, crmReader=reader, bank=bank, kinescope=kinescope, postbox=postbox, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     if restoring:
         state.update(pendingRestore=str(bundle), recoveryPoint=point)

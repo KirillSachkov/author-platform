@@ -1,0 +1,5 @@
+networks:
+  providers: {}
+services:
+  api:
+    networks: [default, providers]

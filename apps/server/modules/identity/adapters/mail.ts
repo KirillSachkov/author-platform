@@ -2,6 +2,7 @@ import { writeFile, rename } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
+import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { createTransport } from "nodemailer";
 import { z } from "zod";
 
@@ -41,6 +42,28 @@ function createMailer() {
   });
   return { transport, from: settings?.from ?? "platform@example.test" };
 }
+function createPostbox() {
+  if (process.env.PLATFORM_POSTBOX !== "1") return;
+  const settings = z
+    .object({
+      POSTBOX_FROM: z.email(),
+      POSTBOX_RECIPIENT: z.email(),
+      POSTBOX_ACCESS_KEY_ID: z.string().min(1),
+      POSTBOX_SECRET_ACCESS_KEY: z.string().min(1),
+    })
+    .parse(process.env);
+  const client = new SESv2Client({
+    endpoint: "https://postbox.cloud.yandex.net",
+    region: "ru-central1",
+    maxAttempts: 1,
+    credentials: {
+      accessKeyId: settings.POSTBOX_ACCESS_KEY_ID,
+      secretAccessKey: settings.POSTBOX_SECRET_ACCESS_KEY,
+    },
+  });
+  return { client, settings };
+}
+const postbox = createPostbox();
 const mail = createMailer();
 export const codeLifetimeMinutes = 5;
 export async function deliverCode({
@@ -77,6 +100,26 @@ async function sendMail(
       mode: 0o600,
     });
     await rename(file, file + ".json");
+    return;
+  }
+  if (postbox && !email.toLowerCase().endsWith(".test")) {
+    if (
+      email.toLowerCase() !== postbox.settings.POSTBOX_RECIPIENT.toLowerCase()
+    ) {
+      throw new Error("Адресат отсутствует в почтовом профиле стенда");
+    }
+    await postbox.client.send(
+      new SendEmailCommand({
+        FromEmailAddress: postbox.settings.POSTBOX_FROM,
+        Destination: { ToAddresses: [postbox.settings.POSTBOX_RECIPIENT] },
+        Content: {
+          Simple: {
+            Subject: { Data: subject, Charset: "UTF-8" },
+            Body: { Text: { Data: text, Charset: "UTF-8" } },
+          },
+        },
+      }),
+    );
     return;
   }
   await mail.transport.sendMail({ from, to: email, subject, text });
