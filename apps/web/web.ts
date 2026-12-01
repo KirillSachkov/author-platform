@@ -127,6 +127,7 @@ const assets = new Map([
       "cabinet.css",
       "buyer.css",
       "edit-preview.css",
+      "top.css",
     ),
   ],
   [

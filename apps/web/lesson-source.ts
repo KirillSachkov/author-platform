@@ -1,0 +1,63 @@
+// Where a reader came to a lesson from. The address keeps it, so a refresh and the
+// browser history do not lose it. Only known pages of this site are accepted.
+export interface LessonSource {
+  route: string;
+  label: string;
+}
+const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const libraryKeys = new Set([
+  "q",
+  "filter",
+  "topic",
+  "type",
+  "course",
+  "access",
+  "order",
+  "pages",
+]);
+const pages: [RegExp, string][] = [
+  [/^\/$/, "К главной"],
+  [/^\/courses$/, "К курсам"],
+  [/^\/account$/, "В кабинет"],
+  [/^\/club\/navigation$/, "К навигации"],
+  [new RegExp(`^/courses/${uuid}/navigation$`), "К навигации"],
+  [new RegExp(`^/club/collections/${uuid}$`), "К подборке"],
+  [new RegExp(`^/courses/live(?:/${uuid})?$`), "К эфирам"],
+  [new RegExp(`^/courses/announcements(?:/${uuid})?$`), "К объявлениям"],
+];
+export function lessonSource(
+  value: string | null,
+  courseId: string | null,
+): LessonSource | null {
+  if (!value || value.length > 512 || !/^\/(?![/\\])/.test(value)) return null;
+  let url: URL;
+  try {
+    url = new URL(value, "https://site.local");
+  } catch {
+    return null;
+  }
+  if (url.origin !== "https://site.local" || url.hash) return null;
+  const route = url.pathname + url.search;
+  const keys = [...url.searchParams.keys()];
+  if (new Set(keys).size !== keys.length) return null;
+  if (url.pathname === "/courses/library") {
+    if (keys.some((key) => !libraryKeys.has(key))) return null;
+    const own = ["mine", "saved"].includes(
+      url.searchParams.get("filter") ?? "",
+    );
+    return { route, label: own ? "К сохранённому" : "К знаниям" };
+  }
+  // The programme itself is reached by the link to the course.
+  if (courseId && url.pathname === "/courses/" + courseId) {
+    const tab = url.searchParams.get("tab");
+    if (
+      tab !== "materials" ||
+      keys.some((key) => !["published", "tab", "q", "topic"].includes(key))
+    )
+      return null;
+    return { route, label: "К материалам курса" };
+  }
+  if (keys.length) return null;
+  const label = pages.find(([pattern]) => pattern.test(url.pathname))?.[1];
+  return label ? { route, label } : null;
+}

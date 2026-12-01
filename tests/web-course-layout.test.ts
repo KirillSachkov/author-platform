@@ -115,11 +115,13 @@ const panels = (html: string) => [
   part(html, 'aria-label="Действия в конце урока"', "</nav>"),
 ];
 const states = (panel: string) => ({
-  back: /<a class="ab[^"]*" data-back href="([^"]+)"/.exec(panel)?.[1],
   saved: /data-bookmark="[^"]+" aria-pressed="(\w+)"/.exec(panel)?.[1],
   done: /data-completed="(\w+)"/.exec(panel)?.[1],
   shared: /data-share="([^"]+)"/.exec(panel)?.[1],
   next: /<a class="ab go"[^>]* href="([^"]+)"/.exec(panel)?.[1],
+  order: [
+    ...panel.matchAll(/data-(bookmark|completed|share|next|back)\b/g),
+  ].map(([, name]) => name),
 });
 
 await test("both action panels of a lesson show the same state", async (t) => {
@@ -128,19 +130,18 @@ await test("both action panels of a lesson show the same state", async (t) => {
     const [top, end] = panels(await open(route(n))).map(states);
     assert.deepEqual(top, end);
     assert.deepEqual(top, {
-      back: n === 1 ? undefined : route(n - 1),
       saved: String(n === 4),
       done: String(n === 2),
       shared: "/lessons/" + id(200 + n),
       next: n === 6 ? `/courses/${course}?published=1` : route(n + 1),
+      order: ["bookmark", "completed", "share", n === 6 ? "back" : "next"],
     });
   }
-  const [first] = panels(await open(route(1)));
-  assert.match(first ?? "", /<button[^>]* disabled[^>]*>[\s\S]*?Назад/);
-  const last = await open(route(6));
-  for (const panel of panels(last)) assert.match(panel, /К программе/);
+  for (const panel of panels(await open(route(6))))
+    assert.match(panel, /К курсу/);
   // The border of a module is named before the reader crosses it.
-  assert.match(await open(route(3)), /Дальше · модуль «Запись»/);
+  for (const panel of panels(await open(route(3))))
+    assert.match(panel, /aria-label="Дальше · модуль «Запись»: Первый дубль"/);
 });
 
 await test("the programme of a lesson keeps the module choice and its lessons in one block", async (t) => {
@@ -157,16 +158,65 @@ await test("the programme of a lesson keeps the module choice and its lessons in
     assert.equal([...block.matchAll(/aria-current="page"/g)].length, 1);
     assert.equal([...block.matchAll(/class="les[ "]/g)].length, 6);
   }
-  // Every section of the menu stays where it was.
-  const menu = part(html, '<nav class="side"', "data-chapters");
+  // The sections stand in the common header, the left column holds the module only.
+  const header = part(html, '<header class="ghead"', "</header>");
   for (const label of ["Главная", "Курсы", "Знания", "Кабинет"])
-    assert.ok(menu.includes(label), label);
+    assert.ok(header.includes(label), label);
+  const column = part(html, '<nav class="side"', "<!--/chapters-->");
+  assert.doesNotMatch(column, /Программа<|Подкаст с нуля|1 из 6|Дальше/);
   assert.match(
-    html,
+    part(html, '<div class="lhead"', "</div>"),
     new RegExp(
-      `<a class="pch back"[^>]* href="/courses/${course}\\?published=1"`,
+      `<a class="tocourse"[^>]* href="/courses/${course}\\?published=1">.*К курсу</a>`,
     ),
   );
+});
+
+await test("a lesson keeps the page it was opened from through its steps", async (t) => {
+  const open = await pages(t);
+  const library = "/courses/library?topic=%D0%97%D0%B2%D1%83%D0%BA&type=text";
+  for (const [from, label] of [
+    ["/", "К главной"],
+    ["/courses", "К курсам"],
+    [library, "К знаниям"],
+    ["/courses/library?filter=mine", "К сохранённому"],
+    ["/club/collections/" + id(7), "К подборке"],
+    ["/courses/live", "К эфирам"],
+    [`/courses/${course}?published=1&tab=materials`, "К материалам курса"],
+  ] as const) {
+    const query = "?" + new URLSearchParams({ from }).toString();
+    const html = await open(route(3) + query);
+    const head = part(html, '<div class="lhead"', "</div>");
+    assert.match(head, /К курсу/);
+    assert.ok(head.includes(label), from);
+    assert.ok(
+      head.includes(`href="${from.replaceAll("&", "&amp;")}"`),
+      from + " " + head,
+    );
+    const link = (n: number) => (route(n) + query).replaceAll("&", "&amp;");
+    for (const panel of panels(html))
+      assert.ok(panel.includes(`href="${link(4)}"`), panel);
+    assert.ok(html.includes(`class="les" href="${link(5)}"`));
+  }
+  for (const from of [
+    "https://other.example.test/",
+    "//other.example.test",
+    "/\\other.example.test",
+    "javascript:alert(1)",
+    "/author",
+    "/courses/library?next=1",
+    "/courses/library?topic=a&topic=b",
+    `/courses/${id(9)}?published=1`,
+    `/courses/${course}?published=1`,
+    "/#hash",
+    "/" + "a".repeat(600),
+  ]) {
+    const html = await open(
+      route(3) + "?" + new URLSearchParams({ from }).toString(),
+    );
+    assert.doesNotMatch(html, /class="tosrc"/, from);
+    assert.ok(html.includes(`href="${route(4)}"`), from);
+  }
 });
 
 await test("a programme without modules shows its lessons at once", async (t) => {
@@ -187,6 +237,7 @@ await test("a programme without modules shows its lessons at once", async (t) =>
 await test("a guest of an open lesson has neither marks nor bookmarks", async (t) => {
   const open = await pages(t, { guest: true });
   const html = await open(route(2));
+  assert.match(part(html, '<header class="ghead"', "</header>"), /Войти/);
   for (const panel of panels(html)) {
     assert.doesNotMatch(panel, /data-bookmark|data-completed/);
     assert.match(panel, /data-share/);

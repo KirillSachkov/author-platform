@@ -30,7 +30,7 @@ export interface BotFile {
   id?: string | undefined;
   source?: string | null | undefined;
 }
-const route = (params: URLSearchParams, changes: Record<string, string>) => {
+const address = (params: URLSearchParams, changes: Record<string, string>) => {
   const url = new URLSearchParams();
   for (const key of filters) {
     const value = changes[key] ?? params.get(key) ?? "";
@@ -38,8 +38,10 @@ const route = (params: URLSearchParams, changes: Record<string, string>) => {
   }
   if (changes.pages) url.set("pages", changes.pages);
   const query = url.toString();
-  return h("/courses/library" + (query ? "?" + query : ""));
+  return "/courses/library" + (query ? "?" + query : "");
 };
+const route = (params: URLSearchParams, changes: Record<string, string>) =>
+  h(address(params, changes));
 export const collectionCovers = ["mics", "start", "mont"] as const;
 export function collectionCover(index: number) {
   return artwork("colcov-" + collectionCovers[index % collectionCovers.length]);
@@ -173,6 +175,22 @@ export function knowledgePage(data: KnowledgeData) {
     cls: string,
   ) =>
     `<a class="${cls}${current === value ? " on" : ""}" data-choice="${h(key + ":" + value)}" href="${route(params, { [key]: value })}"${current === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
+  // The same choices as in the filters of a phone, with what they would show.
+  const group = (
+    head: string,
+    key: string,
+    current: string,
+    values: [string, string, number][],
+  ) =>
+    values.length > 1
+      ? values.map(([value, label, n], i) => ({
+          ...(i ? {} : { head }),
+          label,
+          route: address(params, { [key]: value }),
+          on: current === value && Boolean(value),
+          count: n || "",
+        }))
+      : [];
   const hidden = filters
     .filter((key) => key !== "q" && get(key))
     .map((key) => `<input type="hidden" name="${key}" value="${h(get(key))}">`)
@@ -201,10 +219,44 @@ export function knowledgePage(data: KnowledgeData) {
     title: "Знания",
     cabinet,
     section: "knowledge",
-    menu: knowledgeMenu(
-      cabinet,
-      ["saved", "mine"].includes(filter) ? "saved" : "all",
-    ),
+    menu: [
+      ...knowledgeMenu(
+        cabinet,
+        ["saved", "mine"].includes(filter) ? "saved" : "all",
+      ),
+      ...group("Темы", "topic", topic, [
+        ["", "Все темы", 0],
+        ...topics.map((t): [string, string, number] => [
+          t,
+          t,
+          all.filter((c) => c.fact?.topic === t).length,
+        ]),
+      ]),
+      ...group(
+        "Формат",
+        "type",
+        type,
+        types.map(([key, label]): [string, string, number] => [
+          key,
+          key ? label : "Любой",
+          key ? all.filter((c) => c.fact?.kind === key).length : 0,
+        ]),
+      ),
+      ...group("Курсы", "course", course, [
+        ["", "Все курсы", 0],
+        ...courses.map(([key, label]): [string, string, number] => [
+          key,
+          label,
+          all.filter((c) => c.courses.some((item) => item.id === key)).length,
+        ]),
+      ]),
+      ...collections.map((g, i) => ({
+        ...(i ? {} : { head: "Подборки" }),
+        label: g.title,
+        route: "/club/collections/" + g.id,
+        count: collectionSize(g),
+      })),
+    ],
     body: `<div class="page">${hero("Знания", cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
     sheets: sheet,
     scripts: ["/knowledge.js"],

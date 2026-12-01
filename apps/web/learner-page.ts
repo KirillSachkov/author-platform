@@ -23,14 +23,17 @@ import {
   moduleNumber,
   type Place,
 } from "./chapter-block.js";
-import { artwork, icon, workIcon } from "./graphics.js";
+import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import type { LessonSource } from "./lesson-source.js";
 import type {
   LearnerProgramme,
   PublicationFact,
 } from "../../packages/contracts/learning.js";
 import { onboarding } from "./onboarding.js";
 
+const linkIcon =
+  '<svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1.2 1.2"></path><path d="M14 10.5a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1.2-1.2"></path></svg>';
 type Progress = NonNullable<LearnerProgramme["progress"]>;
 type Lesson = LearnerProgramme["materials"][number];
 type Entry = LearnerProgramme["entries"][number];
@@ -156,13 +159,11 @@ export interface ProgrammeView {
   lives?: { count: number; body: string };
   guide?: boolean;
 }
-function coursePanel(course: LearnerProgramme, preview = false) {
+function coursePanel(course: LearnerProgramme) {
   const { pct, text } = progressOf(course);
   return {
     title: course.title,
-    route: preview
-      ? "/author/courses/" + course.id + "?preview=1"
-      : courseRoute(course.id),
+    route: courseRoute(course.id),
     pct,
     text: course.progress ? text : "",
   };
@@ -328,6 +329,11 @@ export interface LessonView {
   markable?: boolean;
   preview?: string;
   guide?: { title: string; route: string };
+  // The page the reader came from, and how the steps of the course keep it.
+  source?: LessonSource | null;
+  sourceQuery?: string;
+  // The only course of a material opened by its own address.
+  course?: { id: string; title: string } | undefined;
   related?: string;
   discuss?: string;
 }
@@ -353,7 +359,7 @@ function signInCard(view: LessonView) {
 const visits = (view: LessonView) =>
   view.completed === null ? "" : " data-visit";
 const share = (id: string) =>
-  `<button type="button" class="iconbtn" data-share="/lessons/${id}" aria-label="Поделиться">${workIcon("upload", 18)}</button>`;
+  `<button type="button" class="iconbtn" data-share="/lessons/${id}" aria-label="Поделиться">${linkIcon}</button>`;
 
 function materialPage(view: LessonView) {
   const { fact } = view;
@@ -378,9 +384,13 @@ function materialPage(view: LessonView) {
     bars:
       (view.preview ?? "") +
       backBar(
-        view.guide?.title ?? "Знания",
-        view.guide?.route ?? (view.cabinet ? "/courses/library" : "/"),
-        view.preview ? "" : share(view.id),
+        view.guide?.title ?? view.source?.label ?? "Знания",
+        view.guide?.route ??
+          view.source?.route ??
+          (view.cabinet ? "/courses/library" : "/"),
+        (view.course && !view.preview
+          ? `<a class="cbnav" href="${courseRoute(view.course.id)}">${icon("grid", 18)}К курсу</a>`
+          : "") + (view.preview ? "" : share(view.id)),
       ),
     menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
     body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
@@ -401,25 +411,15 @@ export function lessonPage(view: LessonView) {
   const ordered = programme?.materials ?? [];
   const index = ordered.findIndex((m) => m.id === id);
   const next = ordered[index + 1];
-  const previous = index > 0 ? ordered[index - 1] : undefined;
   const p = programme?.progress;
   const skipped = ordered.find((m) => m.id === p?.missing && m.id !== id);
-  const to = (m: Lesson | undefined) =>
-    m
-      ? withPreview(
-          m.route ?? `/courses/${routeCourse}/lessons/${m.id}`,
-          previewing,
-        )
-      : "";
-  const step = (
-    cls: string,
-    m: Lesson | undefined,
-    mark: string,
-    label: string,
-  ) =>
-    m
-      ? `<a class="${cls}" href="${to(m)}" aria-label="${label}">${mark}</a>`
-      : `<button type="button" class="${cls}" aria-label="${label}" disabled>${mark}</button>`;
+  // Steps inside the course keep the page the reader came from.
+  const source = view.guide ?? view.source ?? null;
+  const origin = view.sourceQuery ?? "";
+  const address = (m: Lesson) => {
+    const route = m.route ?? `/courses/${routeCourse}/lessons/${m.id}`;
+    return previewing ? "/author" + route + "?preview=1" : route + origin;
+  };
   const here = programme && moduleOf(programme, id);
   const nextModule = next && programme && moduleOf(programme, next.id);
   const optional =
@@ -432,11 +432,8 @@ export function lessonPage(view: LessonView) {
     : nextModule && nextModule !== here && "title" in nextModule
       ? `Дальше · модуль «${h(nextModule.title)}»`
       : "Дальше";
-  // Both panels are drawn by one function, so their states cannot differ.
+  // Both panels are drawn by one function, so their actions and states cannot differ.
   function actions(end: boolean) {
-    const back = previous
-      ? `<a class="ab ico" data-back href="${to(previous)}" aria-label="Назад: ${h(previous.title)}">${icon("arrow", 18)}<span class="abl">Назад</span></a>`
-      : `<button type="button" class="ab ico" disabled>${icon("arrow", 18)}<span class="abl">Назад</span></button>`;
     const save =
       view.saved === null
         ? ""
@@ -447,44 +444,31 @@ export function lessonPage(view: LessonView) {
         : `<button type="button" class="ab st${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}"><span class="abm">${icon("check", 14, { style: "stroke-width: 2.6" })}</span><span class="abl" data-label>${view.completed ? "Изучено" : "Отметить изученным"}</span><span class="abq" aria-hidden="true" data-short>${view.completed ? "Изучено" : "Отметить"}</span></button>`;
     const shared = previewing
       ? ""
-      : `<button type="button" class="ab ico" data-share="/lessons/${id}">${workIcon("upload", 18)}<span class="abl">Поделиться</span></button>`;
+      : `<button type="button" class="ab ico" data-share="/lessons/${id}">${linkIcon}<span class="abl" data-label>Поделиться</span></button>`;
     const forward = next
-      ? `<a class="ab go" data-next href="${to(next)}" aria-label="${h(`${nextKicker}: ${next.title}`)}"><span class="abl">Дальше</span>${icon("next", 18)}</a>`
-      : `<a class="ab go" data-back href="${programmeRoute}"><span class="abl">К программе</span>${icon("next", 18)}</a>`;
-    return `<nav class="acts${end ? " end" : ""}" aria-label="${end ? "Действия в конце урока" : "Действия урока"}"><div class="acl">${back}${save}${done}${shared}</div>${forward}</nav>`;
+      ? `<a class="ab go" data-next href="${h(address(next))}" aria-label="${h(nextKicker + ": " + next.title)}" title="${h(nextKicker + ": " + next.title)}"><span>Дальше</span>${icon("next", 18)}</a>`
+      : `<a class="ab go" data-back href="${programmeRoute}"><span>К курсу</span>${icon("next", 18)}</a>`;
+    return `<nav class="acts${end ? " end" : ""}" aria-label="${end ? "Действия в конце урока" : "Действия урока"}"><div class="acl">${save}${done}${shared}</div>${forward}</nav>`;
   }
-  const nextLine = next
-    ? `<p class="ncap"><span class="mono mutc">${nextKicker}</span><b>${h(next.title)}</b></p>`
-    : "";
   const block = (scope: string) =>
     programme
-      ? chapterBlock(programme, {
-          here: id,
-          scope,
-          route: (m) =>
-            (previewing ? "/author" : "") +
-            (m.route ?? `/courses/${routeCourse}/lessons/${m.id}`) +
-            (previewing ? "?preview=1" : ""),
-        })
+      ? chapterBlock(programme, { here: id, scope, route: address })
       : "";
   const place = programme ? lessonPlace(programme, id) : "";
+  const back = source
+    ? `<a class="tosrc" data-back data-return href="${h(source.route)}">${icon("return", 16)}<span class="rett">${h("label" in source ? source.label : source.title)}</span></a>`
+    : "";
   return cabinetPage({
     title: view.title,
     cabinet,
     section: "courses",
     screen: "lesson",
-    bars: `<div class="rprog" role="progressbar" aria-label="Прочитано" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width: 0%"></i></div><div class="lbar"><a class="iconbtn" data-back aria-label="К программе" href="${programmeRoute}">${icon("arrow", 22)}</a><a class="lct" data-back tabindex="-1" href="${programmeRoute}">Программа</a></div>${preview}`,
-    ...(programme
-      ? {
-          panelCourse: { ...coursePanel(programme, previewing), back: true },
-          panelProgramme: block("panel"),
-        }
-      : {}),
-    dock: `<nav class="bbar" aria-label="Переходы между уроками">${step("bb sq", previous, icon("prev", 20), "Предыдущий урок")}${programme ? `<button type="button" class="bb mid" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span class="bbt"><b>Программа</b><small>${h(place)}</small></span>${icon("down", 16, { cls: "bbu" })}</button>` : `<a class="bb mid" href="${programmeRoute}">${icon("list", 18)}Программа</a>`}${step("bb sq", next, icon("forward", 20), "Следующий урок")}</nav>`,
+    bars: `<div class="rprog" role="progressbar" aria-label="Прочитано" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width: 0%"></i></div><div class="lbar"><a class="tocourse" data-back data-return href="${programmeRoute}">${icon("arrow", 20)}К курсу</a>${programme ? `<button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}Программа</button>` : ""}</div>${preview}`,
+    ...(programme ? { panelProgramme: block("panel") } : {}),
     sheets: programme
-      ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">Программа</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shch">${block("sheet")}</div><a class="shall" data-back href="${programmeRoute}">${icon("arrow", 18)}Вся программа курса</a></div>`
+      ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">Программа</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shch">${block("sheet")}</div></div>`
       : "",
-    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${actions(false)}${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc lplace">${programme ? h(place) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}">${h(view.title)}</h1><div class="prose">${view.content}</div>${signInCard(view)}${view.discuss ?? ""}${nextLine}${actions(true)}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}</article></div>`,
+    body: `<div class="lwrap"><article class="lpad"${visits(view)}><div class="lhead"><a class="tocourse" data-back data-return href="${programmeRoute}">${icon("arrow", 20)}К курсу</a>${back}</div>${actions(false)}<div class="mono mutc lplace">${programme ? h(place) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}">${h(view.title)}</h1><div class="prose">${view.content}</div>${actions(true)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}</article></div>`,
     scripts: [
       previewing ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

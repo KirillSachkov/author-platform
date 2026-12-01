@@ -13,7 +13,6 @@ import {
   cabinetPage,
   clock,
   hero,
-  homeMenu,
   isMember,
   longDate,
   progressOf,
@@ -340,7 +339,6 @@ export function homePage(data: HomeData) {
     title: "Главная",
     cabinet,
     section: "home",
-    menu: homeMenu(cabinet),
     body: `<div class="page">${hero("Главная", cabinet)}${quiet}${
       all.length
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`

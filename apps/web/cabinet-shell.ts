@@ -104,6 +104,8 @@ export interface PanelItem {
   route: string;
   on?: boolean;
   count?: string | number;
+  // The first item of a group carries its heading.
+  head?: string;
 }
 export function progressOf(course: { progress?: CourseCard["progress"] }): {
   pct: number;
@@ -122,7 +124,7 @@ export const progressBar = (percent: number) =>
   `<span class="bar"><span style="width: ${Math.round(percent)}%"></span></span>`;
 function contextMenu(items: PanelItem[]) {
   return items.length
-    ? `<div class="fmenu">${items.map((i) => `<a class="fmi${i.on ? " on" : ""}" href="${h(i.route)}"${i.on ? ' aria-current="true"' : ""}><span>${h(i.label)}</span><span class="fmc">${i.count ?? ""}</span></a>`).join("")}</div>`
+    ? `<div class="fmenu">${items.map((i) => `${i.head ? `<div class="fmh">${h(i.head)}</div>` : ""}<a class="fmi${i.on ? " on" : ""}" href="${h(i.route)}"${i.on ? ' aria-current="true"' : ""}><span>${h(i.label)}</span><span class="fmc">${i.count ?? ""}</span></a>`).join("")}</div>`
     : "";
 }
 
@@ -136,15 +138,8 @@ export interface CabinetPage {
   dock?: string;
   sheets?: string;
   menu?: PanelItem[];
-  // The programme shown in the desktop panel.
-  panelCourse?: {
-    title: string;
-    route: string;
-    pct: number;
-    text: string;
-    // Inside a lesson the same place leads back to the programme.
-    back?: boolean;
-  };
+  // The course beside its own page, and the module beside a lesson.
+  panelCourse?: { title: string; route: string; pct: number; text: string };
   panelProgramme?: string;
   screen?: "page" | "lesson" | "solo" | "immersive";
   profile?: boolean;
@@ -165,14 +160,25 @@ export function cabinetPage(page: CabinetPage) {
   const solo = screen === "solo";
   const bare = screen !== "page";
   const publicPage = isPublic(cabinet);
+  const panel =
+    page.panelCourse && !publicPage
+      ? `<a class="pch" href="${h(page.panelCourse.route)}"><b>${h(page.panelCourse.title)}</b><span class="chp">${progressBar(page.panelCourse.pct)}<span class="mono">${h(page.panelCourse.text)}</span></span></a>`
+      : "";
+  const programme = publicPage ? "" : (page.panelProgramme ?? "");
+  const context =
+    panel +
+    (publicPage ? "" : contextMenu(menu)) +
+    (programme ? `<div class="pgm">${programme}</div>` : "");
   const cls = [
     "app",
     "nv-mix",
+    "nv-top",
     menu.length && !publicPage ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
-    // The menu holds the programme, so the lesson needs no bar of its own.
-    page.panelCourse && page.panelProgramme && !publicPage ? "pgmd" : "",
+    // A page without its own navigation gives the whole width to its content.
+    context && !solo ? "ctx" : "",
+    programme ? "pgmd" : "",
     bare ? "" : "withnav",
   ]
     .filter(Boolean)
@@ -181,33 +187,27 @@ export function cabinetPage(page: CabinetPage) {
     key === section && !page.profile ? " on" : "";
   const mark = (key: Section) =>
     key === section ? ' aria-current="page"' : "";
-  const subtitle = isMember(cabinet)
-    ? "Участник клуба"
-    : (cabinet?.email ?? "");
-  const course = publicPage ? undefined : page.panelCourse;
-  // The whole course is counted on its own page; a lesson counts its module.
-  const panel = !course
-    ? ""
-    : course.back
-      ? `<a class="pch back" data-back href="${h(course.route)}"><span class="pbk">${icon("arrow", 18)}Программа</span><b>${h(course.title)}</b></a>`
-      : `<a class="pch" href="${h(course.route)}"><b>${h(course.title)}</b><span class="chp">${progressBar(course.pct)}<span class="mono">${h(course.text)}</span></span></a>`;
   const profile = cabinet
-    ? `<a class="sprof${page.profile ? " on" : ""}" href="/account">${avatar(cabinet, "sava")}<span class="stxt"><span>Кабинет</span><span class="ssub">${h(subtitle)}</span></span></a>`
-    : `<a class="sprof" href="/account"><span class="sava" style="background: var(--sidea)">${icon("person", 18)}</span><span class="stxt"><span>Войти</span><span class="ssub">почта или Telegram</span></span></a>`;
+    ? `<a class="gcab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}>${avatar(cabinet, "sava")}<span>Кабинет</span></a>`
+    : `<a class="gcab" href="/account">${icon("person", 18)}<span>Войти</span></a>`;
   // The author leaves for the cabinet where content is edited.
   const author = cabinet?.author
-    ? `<a class="sitem sauth" href="/author">${workIcon("edit", 22)}<span>Админка</span></a>`
+    ? `<a class="gadm" href="/author">${workIcon("edit", 18)}<span>Админка</span></a>`
     : "";
-  const side = solo
+  const header = solo
     ? ""
-    : `<nav class="side" aria-label="Основная навигация"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a>${sections
+    : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${sections
         .map(
           (s) =>
-            `<a class="sitem${current(s.key)}" href="${s.route}"${mark(s.key)}>${icon(s.icon, 22)}<span>${s.label}</span></a>`,
+            `<a class="gitem${current(s.key)}" href="${s.route}"${mark(s.key)}>${s.label}</a>`,
         )
         .join(
           "",
-        )}${profile}${author}${panel}${publicPage ? "" : contextMenu(menu)}${page.panelProgramme && !publicPage ? `<div class="pgm">${page.panelProgramme}</div>` : ""}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button></nav>`;
+        )}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
+  const side =
+    solo || !context
+      ? ""
+      : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
   const bottom = bare
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${sections
@@ -219,7 +219,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

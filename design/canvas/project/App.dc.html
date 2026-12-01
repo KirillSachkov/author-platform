@@ -353,39 +353,11 @@ p,h1,h2{margin:0}
 .cpn{display:flex;align-items:center;gap:8px;min-height:44px;width:100%;margin-top:4px;padding:8px;border-radius:12px;color:var(--acct);font-size:.8125rem;font-weight:600;line-height:1.35}
 .cps.fwd .cpl{animation:chin .2s ease-out;--cx:14px}.cps.bwd .cpl{animation:chin .2s ease-out;--cx:-14px}
 @keyframes chin{from{translate:var(--cx) 0;opacity:0}}
-/* actions of a lesson above and below its text */
-.acts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px;padding:0 4px;border:1px solid var(--bd);border-radius:16px;background:var(--card);container-type:inline-size}
-.acl{display:flex;flex-wrap:wrap;gap:2px}
-.ab{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:44px;min-height:44px;padding:6px 11px;border-radius:12px;font-size:.875rem;font-weight:600;line-height:1.25}
-.ab.ico{color:var(--mfg)}
-.ab.on{background:var(--sec);color:var(--fg)}
-.ab.sv.on svg{fill:currentColor}
-.abm{width:18px;height:18px;border-radius:50%;border:1.8px solid currentColor;display:grid;place-items:center;flex:none}
-.abm svg{visibility:hidden}
-.ab.on .abm{color:var(--acct)}.ab.on .abm svg{visibility:visible}
-.ab.go{position:relative;isolation:isolate;color:#fff;margin-left:auto;padding:6px 12px 6px 15px}
-/* the button looks lower than the area it is pressed by */
-.ab.go::before{content:'';position:absolute;z-index:-1;left:0;right:0;top:5px;bottom:5px;border-radius:11px;background:var(--accb)}
-.ncap{display:flex;flex-direction:column;gap:2px;margin:26px 0 10px}
-.ncap b{font-size:.9375rem;line-height:1.35}
-.acts.end{margin-bottom:8px}
-.abq{display:none}
-.app.Lm .acts:not(.end) .abq{display:inline}
-.app.Lm .ab.ico .abl,.app.Lm .acts:not(.end) .st .abl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.app.Lm .ab.ico{padding:0}
-.app.Lm .acts .acl{gap:0}
-.app.Lm .acts .st{padding:6px;gap:5px;font-size:.8125rem}
-.app.Lm .acts .go{padding:6px 9px 6px 11px;gap:5px}
-.app.Lm .acts.end .acl{flex:1 1 100%}
-.app.Lm .acts.end .st{flex:1 1 9rem;border:1px solid var(--bd);font-size:.875rem}
-.app.Lm .acts.end .go{flex:1 1 100%}
+.lplace{margin-top:14px}
+.app.Ld .lplace{margin-top:22px}
 .app.Lm .lbar{min-height:48px;padding:2px 6px}
 .app.Lm .lpad{padding-top:56px}
 .app.Lm .lplace{margin-top:10px}
-@container (max-width:43rem){.ab{padding-left:8px;padding-right:8px;gap:5px}}
-@container (max-width:21.5rem){.acts:not(.end) .go .abl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
-.lplace{margin-top:14px}
-.app.Ld .lplace{margin-top:22px}
 /* lesson */
 .rprog{position:absolute;left:0;right:0;top:0;height:3px;background:var(--mut);z-index:8}
 .rprog i{display:block;height:100%;background:var(--acc);transition:width .1s}

@@ -295,37 +295,61 @@ for (const share of document.querySelectorAll<HTMLButtonElement>(
       notify("Не удалось подготовить ссылку.");
     });
   });
+// Plain HTTP pages have no clipboard of their own; a selected text can still be copied.
+function copySelected(text: string) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  area.style.fontSize = "16px";
+  document.body.append(area);
+  area.focus({ preventScroll: true });
+  area.select();
+  area.setSelectionRange(0, text.length);
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+}
+async function copy(text: string) {
+  if (!window.isSecureContext) return copySelected(text);
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copySelected(text);
+  }
+}
+let copied = 0;
 async function shareLesson(share: HTMLButtonElement) {
   const url = new URL(share.dataset.share ?? location.pathname, location.origin)
     .href;
   document.querySelector(".sharelink")?.remove();
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: document.title, url });
-      return;
-    }
-  } catch (error) {
-    // A closed system window is the reader's choice. Another failure leaves the copy.
-    if (error instanceof DOMException && error.name === "AbortError") return;
-  }
-  try {
-    await navigator.clipboard.writeText(url);
+  const done = await copy(url);
+  share.focus({ preventScroll: true });
+  if (done) {
     notify("Ссылка скопирована");
-  } catch {
-    const panel = share.closest(".acts");
-    if (!panel) {
-      notify("Скопируй ссылку: " + url);
-      return;
-    }
-    const field = document.createElement("label");
-    field.className = "sharelink";
-    field.textContent = "Скопируй ссылку";
-    const input = document.createElement("input");
-    input.readOnly = true;
-    input.value = url;
-    field.append(input);
-    panel.after(field);
-    input.focus();
-    input.select();
+    window.clearTimeout(copied);
+    share.classList.add("copied");
+    copied = window.setTimeout(() => {
+      share.classList.remove("copied");
+    }, 2500);
+    return;
   }
+  notify("Браузер не дал скопировать. Ссылка ниже.");
+  const panel = share.closest(".acts");
+  const field = document.createElement("label");
+  field.className = "sharelink";
+  field.textContent = "Скопируй ссылку";
+  const input = document.createElement("input");
+  input.readOnly = true;
+  input.value = url;
+  field.append(input);
+  (panel ?? document.querySelector(".view > *"))?.after(field);
+  input.focus();
+  input.select();
 }

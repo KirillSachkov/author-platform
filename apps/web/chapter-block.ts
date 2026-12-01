@@ -95,8 +95,7 @@ export function chapterBlock(
     const isHere = m.id === here;
     return `<a class="les${isHere ? " here" : ""}" href="${h(route(m))}"${isHere ? ' aria-current="page"' : ""}><span class="stc" data-live="${scope}-mark-${m.id}">${lessonMark({ completed: m.completed, current: isHere || m.id === resume, optional: Boolean(p.optional) })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span class="lt"><span class="ltt">${h(m.title)}</span>${isHere ? '<span class="mono curm">ты здесь</span>' : ""}</span></a>`;
   }
-  function list(chapter: Chapter, index: number) {
-    const next = chapters[index + 1];
+  function list(chapter: Chapter) {
     const open = chapter === current;
     const progress = only
       ? ""
@@ -109,10 +108,10 @@ export function chapterBlock(
                   .toLowerCase(),
               )}</span><button type="button" data-choose-chapter="${h(reading.id)}">К текущему уроку</button></p>`
         }`;
-    return `<div class="cps" data-chapter="${h(chapter.id)}"${open ? "" : " hidden"} data-place="${h(placeOf(chapter))}" data-title="${h(titleOf(chapter))}">${progress}<nav class="cpl" aria-label="${only ? "Уроки курса" : "Уроки модуля"}">${chapter.lessons.map(row).join("")}${next ? `<button type="button" class="cpn" data-choose-chapter="${h(next.id)}"><span>${h(next.number ? `Дальше: модуль ${next.number}. ${titleOf(next)}` : `Дальше: ${titleOf(next)}`)}</span>${icon("forward", 16)}</button>` : ""}</nav></div>`;
+    return `<div class="cps" data-chapter="${h(chapter.id)}"${open ? "" : " hidden"} data-place="${h(placeOf(chapter))}" data-title="${h(titleOf(chapter))}">${progress}<nav class="cpl" aria-label="${only ? "Уроки курса" : "Уроки модуля"}">${chapter.lessons.map(row).join("")}</nav></div>`;
   }
   if (only)
-    return `<div class="cpb" data-chapters="${scope}">${list(current, 0)}</div><!--/chapters-->`;
+    return `<div class="cpb" data-chapters="${scope}">${list(current)}</div><!--/chapters-->`;
   const pick = chapters
     .map(
       (c) =>

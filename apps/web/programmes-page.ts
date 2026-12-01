@@ -40,6 +40,7 @@ import {
   cabinetPage,
   hero,
   homeMenu,
+  progressOf,
   longDate,
   lessonPolicy,
   plural,
@@ -47,7 +48,12 @@ import {
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { programmePage, lessonPage } from "./learner-page.js";
-import { courseCard, lessonsCount, ownCourses } from "./course-cards.js";
+import {
+  courseRoute,
+  courseCard,
+  lessonsCount,
+  ownCourses,
+} from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
@@ -68,6 +74,7 @@ import {
 } from "../../packages/contracts/programmes.js";
 import { draft } from "../../packages/contracts/materials.js";
 import { escapeHtml as h } from "./html.js";
+import { lessonSource } from "./lesson-source.js";
 import { readPostBody, readAuthorAccess } from "./auth-proxy.js";
 import { lessonContent, serveMaterials } from "./materials-page.js";
 export const summaries = z.array(courseSummary);
@@ -441,15 +448,26 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const segment = (label: string, route: string, on: boolean) =>
       `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}</a>`;
     const menu = [
-      { label: "Все курсы", route: "/courses", on: !mine },
-      { label: "Мои", route: "/courses?mine=1", on: mine },
+      { label: "Все курсы", route: "/courses", on: !mine, count: all.length },
+      {
+        label: "Мои",
+        route: "/courses?mine=1",
+        on: mine,
+        count: ownCourses(all).length,
+      },
     ];
+    const own = all.map((c, i) => ({
+      ...(i ? {} : { head: "Курсы" }),
+      label: c.title,
+      route: courseRoute(c.id),
+      count: progressOf(c).started ? progressOf(c).text : "",
+    }));
     res.end(
       cabinetPage({
         title: "Курсы",
         cabinet,
         section: "courses",
-        menu: cabinet ? menu : [],
+        menu: cabinet ? [...menu, ...own] : [],
         body: `<div class="page">${hero("Курсы", cabinet)}${cabinet ? `<div class="seg" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
@@ -518,6 +536,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       .parse(data);
     const { material, fact } = reply;
     const standalone = url.pathname.startsWith("/lessons/");
+    const source = lessonSource(
+      url.searchParams.get("from"),
+      url.pathname.startsWith("/lessons/") ? null : (id ?? null),
+    );
     const fromGuide = z.uuid().safeParse(url.searchParams.get("fromGuide"));
     const guideCourse = z.uuid().safeParse(url.searchParams.get("guideCourse"));
     const guide = fromGuide.success
@@ -537,9 +559,21 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             .catch(() => null)
         : null;
     const group = community?.rows.find((c) => c.kind === "group");
-    const related =
-      standalone && cabinet && fact?.topic
-        ? relatedRows(await knowledgeCards(cookie), material.id, fact.topic)
+    const cards =
+      standalone && cabinet ? await knowledgeCards(cookie).catch(() => []) : [];
+    const related = fact?.topic
+      ? relatedRows(cards, material.id, fact.topic)
+      : "";
+    // A material of several courses does not guess one of them.
+    const courses = cards.find((c) => c.id === material.id)?.courses ?? [];
+    const sourceQuery = guide
+      ? "?" +
+        new URLSearchParams({
+          fromGuide: guide.id,
+          ...(guideCourse.success ? { guideCourse: guideCourse.data } : {}),
+        }).toString()
+      : source
+        ? "?" + new URLSearchParams({ from: source.route }).toString()
         : "";
     res.end(
       lessonPage({
@@ -564,6 +598,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         club: reply.club,
         received: reply.received[0],
         related,
+        source,
+        sourceQuery,
+        course: courses.length === 1 ? courses[0] : undefined,
         discuss: group
           ? `<a class="discuss" href="${h(group.url ?? `/courses/${id}?published=1#community`)}"${group.url ? ' rel="noreferrer"' : ""}>${icon("discuss", 18)}Обсудить урок в группе курса</a>`
           : "",

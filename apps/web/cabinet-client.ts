@@ -223,8 +223,60 @@ function showChapter(block: HTMLElement, chapter: string) {
   if (list) list.scrollTop = 0;
   seat(list, shown.querySelector<HTMLElement>(".here"));
 }
+// The module looked at and the place in its list belong to the history entry: a refresh
+// and the browser's back and forward show them again.
+interface ChapterState {
+  chapter: string;
+  top: number;
+}
+function keptChapter(scope: string): ChapterState | null {
+  const state: unknown = history.state;
+  if (!state || typeof state !== "object" || !("chapters" in state))
+    return null;
+  const kept = (state.chapters as Record<string, ChapterState>)[scope];
+  return kept ?? null;
+}
+function keepChapter(block: HTMLElement) {
+  const scope = block.dataset.chapters ?? "";
+  const list = block.querySelector<HTMLElement>(
+    "[data-chapter]:not([hidden]) .cpl",
+  );
+  if (!list) return;
+  const state = (history.state ?? {}) as {
+    chapters?: Record<string, ChapterState>;
+  };
+  history.replaceState(
+    {
+      ...state,
+      chapters: {
+        ...state.chapters,
+        [scope]: {
+          chapter: block.dataset.shown ?? "",
+          top: Math.round(list.scrollTop),
+        },
+      },
+    },
+    "",
+  );
+}
 for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]")) {
-  showChapter(block, block.dataset.current ?? "");
+  const kept = keptChapter(block.dataset.chapters ?? "");
+  showChapter(block, kept?.chapter ?? block.dataset.current ?? "");
+  const list = block.querySelector<HTMLElement>(
+    "[data-chapter]:not([hidden]) .cpl",
+  );
+  if (kept && list) list.scrollTop = kept.top;
+  let settle = 0;
+  block.addEventListener(
+    "scroll",
+    () => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        keepChapter(block);
+      }, 120);
+    },
+    { capture: true, passive: true },
+  );
   block.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
     const toggle = target?.closest("[data-chapter-toggle]");
@@ -236,66 +288,86 @@ for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]")) {
       block
         .querySelector<HTMLElement>("[data-chapter-toggle]")
         ?.focus({ preventScroll: true });
+      keepChapter(block);
     }
   });
 }
-// A lesson opened from the programme of another one keeps the way back to it.
-const returnKey = "cabinet-lesson-return";
-const lessonTitle = document.querySelector<HTMLElement>(".lpad > .h1");
-if (lessonTitle) {
-  try {
-    const kept: unknown = JSON.parse(
-      sessionStorage.getItem(returnKey) ?? "null",
-    );
+// A lesson remembers the page it was opened from. The address keeps it through a refresh
+// and the history; the steps of a course pass it on from the server.
+const lessonPath = /^\/(?:courses\/[0-9a-f-]{36}\/)?lessons\/[0-9a-f-]{36}$/;
+const inLesson = Boolean(document.querySelector(".lpad,.page.narrow .prose"));
+document.addEventListener(
+  "click",
+  (event) => {
+    const link =
+      event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>("a[href]")
+        : null;
     if (
-      kept &&
-      typeof kept === "object" &&
-      "to" in kept &&
-      "from" in kept &&
-      "title" in kept &&
-      kept.to === location.pathname &&
-      typeof kept.from === "string" &&
-      kept.from.startsWith("/") &&
-      typeof kept.title === "string"
-    ) {
-      const link = document.createElement("a");
-      link.className = "ret";
-      link.href = kept.from;
-      const text = document.createElement("span");
-      text.className = "rett";
-      text.textContent = "Вернуться: " + kept.title;
-      link.append(text);
-      link.dataset.back = "";
-      document.querySelector(".lplace")?.before(link);
-    } else sessionStorage.removeItem(returnKey);
+      !link ||
+      inLesson ||
+      link.origin !== location.origin ||
+      !lessonPath.test(link.pathname) ||
+      link.search
+    )
+      return;
+    link.search = new URLSearchParams({
+      from: location.pathname + location.search,
+    }).toString();
+  },
+  true,
+);
+// A return to a list finds it where it was left.
+const placesKey = "cabinet-places";
+const returnKey = "cabinet-return";
+function places(): Record<string, number> {
+  try {
+    const kept: unknown = JSON.parse(sessionStorage.getItem(placesKey) ?? "{}");
+    return kept && typeof kept === "object"
+      ? (kept as Record<string, number>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+const thisPage = location.pathname + location.search;
+window.addEventListener("pagehide", () => {
+  if (inLesson) return;
+  try {
+    const kept = Object.entries({
+      ...places(),
+      [thisPage]: Math.round(window.scrollY),
+    }).slice(-30);
+    sessionStorage.setItem(placesKey, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // Browser storage may be disabled.
   }
-  for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]"))
-    block.addEventListener("click", (event) => {
-      const row =
-        event.target instanceof Element
-          ? event.target.closest<HTMLAnchorElement>("a.les")
-          : null;
-      if (!row || row.pathname === location.pathname) return;
-      const rows = [...block.querySelectorAll("a.les")];
-      const here = rows.findIndex((r) => r.hasAttribute("aria-current"));
-      try {
-        // Neighbours are one step away in any case.
-        if (Math.abs(rows.indexOf(row) - here) > 1)
-          sessionStorage.setItem(
-            returnKey,
-            JSON.stringify({
-              from: location.pathname + location.search,
-              title: lessonTitle.textContent,
-              to: row.pathname,
-            }),
-          );
-        else sessionStorage.removeItem(returnKey);
-      } catch {
-        // Browser storage may be disabled.
-      }
-    });
+});
+document.addEventListener("click", (event) => {
+  const link =
+    event.target instanceof Element
+      ? event.target.closest<HTMLAnchorElement>("a[data-return]")
+      : null;
+  if (!link) return;
+  try {
+    sessionStorage.setItem(returnKey, link.pathname + link.search);
+  } catch {
+    // Browser storage may be disabled.
+  }
+});
+try {
+  if (sessionStorage.getItem(returnKey) === thisPage) {
+    const y = places()[thisPage];
+    const current = document.querySelector(".prog .les.cur");
+    if (y) window.scrollTo({ top: y, behavior: "instant" });
+    // The current lesson of a programme is in sight whatever was left there.
+    const box = current?.getBoundingClientRect();
+    if (box && (box.top < 130 || box.bottom > window.innerHeight - 90))
+      current?.scrollIntoView({ block: "center", behavior: "instant" });
+  }
+  sessionStorage.removeItem(returnKey);
+} catch {
+  // Browser storage may be disabled.
 }
 
 // The chosen tab of a course and the one in focus stay in sight; the page keeps its place.
