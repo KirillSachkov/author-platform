@@ -10,6 +10,7 @@ import json
 import re
 import runpy
 import subprocess
+import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -160,6 +161,10 @@ try:
                 ]))
                 if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
                     restart_migration_child(run_id)
+                    deadline = time.monotonic() + 10
+                    while request(link.netloc, "/account", cookie)[0] != 410:
+                        assert time.monotonic() < deadline, "Supervisor did not observe the stopped child"
+                        time.sleep(0.1)
                     resumed = start(key)
                     assert resumed.netloc == link.netloc
                     cookie = enter(resumed)
