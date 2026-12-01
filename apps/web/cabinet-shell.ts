@@ -150,7 +150,7 @@ export function backBar(
   aside = "",
   compact = "",
 ) {
-  return `<div class="cbar"><a class="iconbtn" data-back aria-label="Назад" href="${h(route)}">${icon("arrow", 22)}</a><span class="tbt"${compact ? ` data-compact="${h(compact)}"` : ""}>${h(label)}</span>${aside}</div>`;
+  return `<div class="cbar"><a class="iconbtn" data-back aria-label="Назад" href="${h(route)}">${icon("arrow", 22)}</a><span class="tbt"><a class="bkl" data-back tabindex="-1" href="${h(route)}"${compact ? ` data-compact="${h(compact)}"` : ""}>${h(label)}</a></span>${aside}</div>`;
 }
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;

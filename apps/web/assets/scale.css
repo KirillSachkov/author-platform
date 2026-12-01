@@ -63,3 +63,22 @@ body {
     bottom: 86px;
   }
 }
+/* The caption beside the arrow is the same way back; the arrow keeps the keyboard focus. */
+.bkl {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 10px 0 4px;
+  border-radius: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  line-height: 44px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .cbar :is(.iconbtn, .ib):has(+ * > .bkl:hover),
+  .cbar :is(.iconbtn, .ib):hover + * > .bkl,
+  .cbar .bkl:hover {
+    background: var(--mut);
+  }
+}

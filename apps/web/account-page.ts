@@ -42,7 +42,7 @@ const codeField = (id: string) =>
 const fieldError = (id: string) =>
   `<span class="ferr" id="${id}-error" role="alert" hidden></span>`;
 const sideBar = (name: string, label: string) =>
-  `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt">${label}</span></div>`;
+  `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt"><button type="button" class="bkl" data-leave tabindex="-1">${label}</button></span></div>`;
 
 // Waiting for the bot and its answers look the same when signing in and linking.
 function telegramScreens(entry: boolean, localTelegram = false) {
