@@ -53,13 +53,17 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         if (action === "schedule") {
           const scope = data.get("scope");
           command.audience =
-            scope === "club" ? { club: true } : { courseId: scope };
+            scope === "club"
+              ? { club: true }
+              : { courseId: data.get("course") };
         } else command.version = Number(form.dataset.version);
         if (action === "schedule" || action === "reschedule") {
           command.title = data.get("title");
-          const at = data.get("at");
-          if (typeof at !== "string") throw new Error("Укажи время встречи.");
-          command.at = new Date(at + ":00+03:00").toISOString();
+          const day = data.get("day");
+          const time = data.get("time");
+          if (typeof day !== "string" || typeof time !== "string")
+            throw new Error("Укажи время встречи.");
+          command.at = new Date(`${day}T${time}:00+03:00`).toISOString();
           command.link = data.get("link");
         }
         if (action === "announce" || action === "start")

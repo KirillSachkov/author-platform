@@ -1,101 +1,202 @@
-import { publishedGuides } from "./club-guides-page.js";
-import { onboarding } from "./onboarding.js";
-import { clubView } from "../../packages/contracts/club.js";
-import { offer, subscriptionView } from "../../packages/contracts/commerce.js";
 import { z } from "zod";
+import { clubView } from "../../packages/contracts/club.js";
+import {
+  monthlyClub,
+  offer,
+  subscriptionView,
+  type OrderView,
+} from "../../packages/contracts/commerce.js";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
+import {
+  backBar,
+  cabinetOrNull,
+  cabinetPage,
+  isMember,
+  longDate,
+} from "./cabinet-shell.js";
+import { row } from "./course-cards.js";
+import { artwork, icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { onboarding } from "./onboarding.js";
+import {
+  clubPart,
+  clubTerm,
+  orderDate,
+  orderStates,
+  orderTitle,
+  partTerm,
+  price,
+  readOrders,
+  type Offer,
+} from "./orders.js";
 
-export async function clubContent(cookie: string, home = false) {
+type Club = z.infer<typeof clubView>;
+type Subscription = z.infer<typeof subscriptionView>;
+const head = (title: string) =>
+  `<div class="sh"><h2 class="h2">${title}</h2></div>`;
+const chevron = workIcon("chev", 16);
+
+// A payment leads to its order.
+export function paymentRow(order: OrderView) {
+  const club = Boolean(clubPart(order.parts));
+  const date = orderDate(order);
+  const state = order.state === "issued" ? "" : orderStates[order.state];
+  return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
+}
+
+function renewal(sub: Subscription) {
+  if (!sub) return "";
+  const text = {
+    binding_missing:
+      "Клуб оплачен. Банк пока не подтвердил привязку карты. Для ручной оплаты следующего периода отключи автопродление и выбери тариф",
+    pending: "Ждём подтверждения оплаты и привязки карты",
+    active: "",
+    cancelled: "Отключено",
+    declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
+    prepaid: "Клуб оплачен разово",
+    refunded: "Отключено после возврата",
+  }[sub.state];
+  const next = sub.reconciling
+    ? "Уточняем результат списания в банке. Здесь появится итог проверки."
+    : sub.state === "active" && sub.next_due
+      ? `Следующее списание ${price(sub.amount)} · ${longDate(sub.next_due)}`
+      : "";
+  const on = ["pending", "binding_missing", "active"].includes(sub.state);
+  const status = [text, next].filter(Boolean).join(". ");
+  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>`;
+}
+function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
+  if (!data) return "";
+  const until = data.expires ?? data.previous;
+  if (!until)
+    return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
+  const year = new Date(until).getFullYear() !== new Date().getFullYear();
+  const active = sub && ["active", "pending"].includes(sub.state);
+  const plan = active ? price(sub.amount) + " в месяц" : "";
+  const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
+  const monthly = tariffs.find((t) => monthlyClub(t.parts));
+  const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
+  const buttons = [
+    data.expires && annual
+      ? `<a class="btn sm" style="${dark}" href="/offers/${annual.id}">Перейти на год</a>`
+      : "",
+    !data.expires && (monthly ?? annual)
+      ? `<a class="btn sm" style="${dark}" href="#tariffs">Вернуться в клуб</a>`
+      : "",
+  ].join("");
+  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, year)}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
+}
+function ownCourses(orders: OrderView[], cabinet: Cabinet | null) {
+  const seen = new Set<string>();
+  const rows = orders
+    .filter((o) => o.issued)
+    .flatMap((o) => o.parts)
+    .filter((p) => p.kind === "course" && !seen.has(p.id) && seen.add(p.id))
+    .map((p) => {
+      const cover =
+        cabinet?.courses.find((c) => c.id === p.id)?.cover ?? "first";
+      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
+    });
+  return rows.length
+    ? head("Мои курсы") + `<div class="rows">${rows.join("")}</div>`
+    : "";
+}
+function payments(orders: OrderView[]) {
+  const paid = orders.filter((o) => o.paid);
+  return paid.length
+    ? head("Платежи") +
+        `<div class="rows">${paid.map(paymentRow).join("")}</div>`
+    : "";
+}
+function tariffList(tariffs: Offer[], data: Club | null) {
+  const list = tariffs
+    .map(
+      (o) =>
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${monthlyClub(o.parts) ? "С автопродлением" : "Разовая оплата"}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+    )
+    .join("");
+  const publish = data?.author
+    ? `<form data-club-tariff class="card" style="margin-top: 12px; display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label><label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label><button class="btn pri">Опубликовать предложение</button></form>`
+    : "";
+  return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}${publish}</div>`;
+}
+function selection(data: Club) {
+  const badge = { archived: "В архиве", included: "По клубу", available: "" };
+  const action = {
+    included: "В архив",
+    archived: "Восстановить",
+    available: "Добавить",
+  };
+  const entries = (kind: "course" | "material") => {
+    const items = data.items.filter((e) => e.kind === kind);
+    const categories =
+      kind === "material"
+        ? [...new Set(items.map((e) => e.category ?? null))]
+        : [null];
+    return categories
+      .map((category) => {
+        const rows = items
+          .filter((e) => kind === "course" || (e.category ?? null) === category)
+          .map((e) => {
+            const route =
+              kind === "course"
+                ? `/courses/${e.id}?published=1`
+                : "/lessons/" + e.id;
+            return data.author
+              ? `<div class="row"><input type="checkbox" data-include-kind="${kind}" value="${e.id}" aria-label="Выбрать ${h(e.title)}"><a class="rt" href="${route}"><span class="rtt">${h(e.title)}</span><span class="rts">${badge[e.state]}</span></a><button type="button" class="btn sm sec" data-club-action="${e.state === "included" ? "archive" : "include"}" data-kind="${kind}" data-id="${e.id}">${action[e.state]}</button></div>`
+              : `<a class="row" href="${route}"><span class="rt"><span class="rtt">${h(e.title)}</span><span class="rts">${badge[e.state]}</span></span>${chevron}</a>`;
+          })
+          .join("");
+        const label =
+          kind === "material" && categories.length > 1
+            ? `<p class="lead" style="margin: 14px 0 8px">${h(category ?? "Без категории")}</p>`
+            : "";
+        return rows ? `${label}<div class="rows">${rows}</div>` : "";
+      })
+      .join("");
+  };
+  const tools = data.author
+    ? `<div class="card" style="margin-top: 12px; display: flex; flex-direction: column; gap: 12px"><button type="button" class="btn pri" data-include-selected>Добавить выбранные в клуб</button><form data-category style="display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Категория выбранных материалов</span><input class="inp" name="category" maxlength="200" placeholder="Например, Звук"></label><button class="btn sec">Применить категорию</button></form></div>`
+    : "";
+  return `${head("Курсы клуба")}${entries("course") || '<p class="empty">В подборке пока нет курсов</p>'}${head("Материалы клуба")}${entries("material") || '<p class="empty">В подборке пока нет материалов</p>'}${tools}`;
+}
+
+export async function clubPage(cookie: string) {
   const get = (path: string) =>
     fetch(new URL("/api/v1/" + path, process.env.API_URL), {
       headers: { cookie },
       redirect: "error",
     });
-  const membership = await get("courses/club");
-  const data = membership.ok ? clubView.parse(await membership.json()) : null;
-  if (!membership.ok && membership.status !== 401)
-    throw new Error("Club unavailable");
-  if (home && !data?.expires)
-    return data?.author || data?.previous
-      ? '<section class="panel"><h2>Клуб</h2><a href="/club">' +
-          (data.author ? "Управлять клубом" : "Возобновить участие") +
-          "</a></section>"
-      : "";
-  const [catalog, recurring] = home
-    ? [null, null]
-    : await Promise.all([get("commerce/offers"), get("commerce/subscription")]);
-  const sub = recurring?.ok
+  const [club, catalog, recurring, cabinet, orders] = await Promise.all([
+    get("courses/club"),
+    get("commerce/offers"),
+    get("commerce/subscription"),
+    cabinetOrNull(cookie),
+    readOrders(cookie).catch(() => []),
+  ]);
+  if (!club.ok && club.status !== 401) throw new Error("Club unavailable");
+  const data = club.ok ? clubView.parse(await club.json()) : null;
+  const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
-  const stateText = {
-    binding_missing:
-      "Клуб оплачен. Банк пока не подтвердил привязку карты. Для ручной оплаты следующего периода отключи автопродление и выбери тариф",
-    pending: "Ожидаем подтверждения оплаты и привязки карты",
-    active: "Автопродление включено",
-    cancelled: "Автопродление отключено",
-    declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
-    prepaid: "Клуб оплачен разово",
-    refunded: "Автопродление отключено после возврата",
-  };
-  const recurringView = sub
-    ? `<section><h2>Ежемесячная оплата</h2><p>${stateText[sub.state]}.</p>${sub.reconciling ? "<p>Уточняем результат списания в банке. Здесь появится итог проверки.</p>" : sub.state === "active" && sub.next_due ? `<p>Следующее списание ${(sub.amount / 100).toLocaleString("ru-RU")} ₽ · ${new Date(sub.next_due).toLocaleDateString("ru-RU", { timeZone: "UTC" })} (UTC)</p>` : ""}${["pending", "binding_missing", "active"].includes(sub.state) ? `<button data-stop-renewal="${sub.id}">Отключить автопродление</button>` : ""}</section>`
-    : "";
   const tariffs = z
     .object({ offers: z.array(offer) })
-    .parse(catalog ? await catalog.json() : { offers: [] })
-    .offers.filter((o) => o.parts.some((p) => p.kind === "club"));
-  const offers = tariffs
-    .map(
-      (o) =>
-        `<p><a href="/offers/${o.id}">${h(o.title)}</a> · ${new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(o.amount / 100)}</p>`,
-    )
-    .join("");
-  const section = (kind: "course" | "material", category?: string | null) =>
-    (data?.items ?? [])
-      .filter(
-        (e) =>
-          e.kind === kind &&
-          (category === undefined || (e.category ?? null) === category) &&
-          (!home || e.state !== "available"),
-      )
-      .map((e) => {
-        const route =
-          kind === "course"
-            ? "/courses/" + e.id + "?published=1"
-            : "/lessons/" + e.id;
-        const badge =
-          e.state === "archived"
-            ? " · В архиве"
-            : e.state === "included"
-              ? " · По клубу"
-              : "";
-        const label =
-          e.state === "included"
-            ? "В архив"
-            : e.state === "archived"
-              ? "Восстановить"
-              : "Добавить";
-        return `<article>${!home && data?.author ? `<input type="checkbox" data-include-kind="${kind}" value="${e.id}" aria-label="Добавить ${h(e.title)}">` : ""}<a href="${route}">${h(e.title)}</a>${badge}${!home && data?.author ? ` <button data-club-action="${e.state === "included" ? "archive" : "include"}" data-kind="${kind}" data-id="${e.id}">${label}</button>` : ""}</article>`;
-      })
-      .join("");
-  const categories = [
-    ...new Set(
-      (data?.items ?? [])
-        .filter((i) => i.kind === "material")
-        .map((i) => i.category ?? null),
-    ),
-  ];
-  const materials = categories
-    .map(
-      (c) =>
-        (c
-          ? "<h3>" + h(c) + "</h3>"
-          : categories.length > 1
-            ? "<h3>Без категории</h3>"
-            : "") + section("material", c),
-    )
-    .join("");
-  if (home)
-    return `<section class="panel"><h2>Клуб</h2><p>Оплачено до ${h(new Date(data!.expires!).toLocaleDateString("ru-RU", { timeZone: "UTC" }))} (UTC)</p><a href="/club">Участие и оплата</a>${onboarding("club")}<h3>Курсы по клубу</h3>${section("course")}<h3>Материалы по клубу</h3>${materials}</section>${await publishedGuides(cookie)}`;
-  return `${data?.author ? '<p><a href="/club?edit=1">Подборки и навигация</a></p>' : ""}<p>${data?.expires ? "Оплачено до " + new Date(data.expires).toLocaleString("ru-RU", { timeZone: "UTC" }) + " UTC" : data?.previous ? "Участие закончилось " + new Date(data.previous).toLocaleDateString("ru-RU", { timeZone: "UTC" }) + ". Выбери тариф, чтобы вернуться." : data ? "Активного оплаченного периода нет." : '<a href="/account">Войти в кабинет</a>'}</p>${data?.expires || data?.author ? `<section><h2>Курсы</h2>${section("course") || "<p>В подборке пока нет курсов.</p>"}</section><section><h2>Материалы</h2>${materials || "<p>В подборке пока нет материалов.</p>"}</section>` : ""}${data?.author ? `<button data-include-selected>Добавить выбранные в клуб</button><form data-category><label>Категория выбранных материалов <input name="category" maxlength="200" placeholder="Например, Звук"></label><button>Применить категорию</button></form>` : ""}${recurringView}<section><h2>Тарифы клуба</h2>${offers || "<p>Предоплата пока недоступна.</p>"}${data?.author ? '<form data-club-tariff><label>Срок <select name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label> <label>Цена, ₽ <input name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label> <button>Опубликовать предложение</button></form>' : ""}</section><p data-club-status role="status"></p><script type="module" src="/club.js"></script>`;
+    .parse(await catalog.json())
+    .offers.filter((o) => clubPart(o.parts));
+  const opened = data && (data.expires ?? data.previous);
+  const manage = data?.author
+    ? `<div class="rows" style="margin-top: 12px">${row({ title: "Подборки и навигация", route: "/club?edit=1" })}</div>`
+    : "";
+  const signIn = data
+    ? ""
+    : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>';
+  return cabinetPage({
+    title: "Подписка",
+    cabinet,
+    section: "home",
+    profile: Boolean(cabinet),
+    bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, sub, tariffs)}${renewal(sub)}${ownCourses(orders, cabinet)}${payments(orders)}${manage}${tariffList(tariffs, data)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.expires || data.author) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    scripts: ["/club.js"],
+  });
 }

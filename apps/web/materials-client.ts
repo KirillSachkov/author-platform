@@ -1,4 +1,5 @@
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
+import type { Guide, GuideCommand } from "../../packages/contracts/club-guides.js";
 import type { MaterialCommand } from "../../packages/contracts/materials.js";
 
 const note = document.querySelector('[role="status"]');
@@ -24,7 +25,7 @@ async function call(command: MaterialCommand) {
     );
   return parseCommandSuccess("material", command.action, await reply.json());
 }
-async function save(form: HTMLFormElement) {
+async function save(form: HTMLFormElement, reload = true) {
   const data = new FormData(form);
   const field = (name: string) => {
     const value = data.get(name);
@@ -44,7 +45,7 @@ async function save(form: HTMLFormElement) {
       title: field("title"),
       version: Number(form.dataset.version),
     });
-    location.reload();
+    if (reload) location.reload();
     return;
   }
   if (form.dataset.before !== undefined) {
@@ -124,7 +125,7 @@ async function save(form: HTMLFormElement) {
         }
       : { action: "append", materialId, body },
   );
-  location.reload();
+  if (reload) location.reload();
 }
 for (const form of document.querySelectorAll<HTMLFormElement>(
   "form[data-material],form[data-create]",
@@ -154,3 +155,122 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
     });
   });
 }
+
+function report(error: unknown) {
+  if (note)
+    note.textContent =
+      error instanceof Error ? error.message : "Не удалось сохранить.";
+}
+// The toolbar opens the new block's form with its kind already chosen.
+const added = document.getElementById("new-block");
+for (const tool of document.querySelectorAll<HTMLElement>("[data-add-block]"))
+  tool.addEventListener("click", () => {
+    const form = added?.querySelector("form");
+    const kind = form?.querySelector<HTMLSelectElement>('[name="kind"]');
+    if (!added || !form || !kind) return;
+    const [value = "text", style] = (tool.dataset.addBlock ?? "").split(":");
+    kind.value = value;
+    const styles = form.querySelector<HTMLSelectElement>('[name="style"]');
+    if (styles && style) styles.value = style;
+    kind.dispatchEvent(new Event("change", { bubbles: true }));
+    added.hidden = false;
+    for (const button of document.querySelectorAll('[data-toggle="new-block"]'))
+      button.setAttribute("aria-expanded", "true");
+    added.scrollIntoView({ block: "nearest" });
+    form.querySelector<HTMLTextAreaElement>('[name="text"]')?.focus();
+  });
+// Saves every changed form of the draft before one reload.
+const draftButton = document.querySelector<HTMLButtonElement>(
+  "[data-save-draft]",
+);
+draftButton?.addEventListener("click", () => {
+  const changed = [
+    ...document.querySelectorAll<HTMLFormElement>(
+      "form[data-rename],form.blockform",
+    ),
+  ].filter((form) =>
+    [...form.elements].some((e) =>
+      e instanceof HTMLTextAreaElement
+        ? e.value !== e.defaultValue
+        : e instanceof HTMLInputElement
+          ? e.value !== e.defaultValue
+          : e instanceof HTMLSelectElement &&
+            form.dataset.block !== "" &&
+            [...e.options].some((o) => o.selected !== o.defaultSelected),
+    ),
+  );
+  if (changed.some((form) => !form.reportValidity())) return;
+  draftButton.disabled = true;
+  // The name carries the edition's version, so it goes before the blocks.
+  changed
+    .reduce((done, form) => done.then(() => save(form, false)), Promise.resolve())
+    .then(() => {
+      if (changed.length) location.reload();
+      else if (note) note.textContent = "Черновик сохранён.";
+    })
+    .catch(report)
+    .finally(() => {
+      draftButton.disabled = false;
+    });
+});
+async function guides(command: GuideCommand): Promise<unknown> {
+  const reply = await fetch("/api/v1/courses/club/guides", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  if (!reply.ok) throw new Error("Не удалось сохранить изменение.");
+  return reply.json();
+}
+const chips = [
+  ...document.querySelectorAll<HTMLButtonElement>("[data-topic]"),
+];
+for (const chip of chips)
+  chip.addEventListener("click", () => {
+    const on = chip.getAttribute("aria-pressed") !== "true";
+    guides({
+      action: "categorize",
+      ids: [chip.dataset.material ?? ""],
+      category: on ? (chip.dataset.topic ?? null) : null,
+    })
+      .then(() => {
+        for (const other of chips) {
+          const pressed = other === chip && on;
+          other.classList.toggle("on", pressed);
+          other.setAttribute("aria-pressed", String(pressed));
+        }
+        if (note) note.textContent = on ? "Тема сохранена." : "Тема снята.";
+      })
+      .catch(report);
+  });
+const collection = document.querySelector<HTMLSelectElement>(
+  "[data-add-collection]",
+);
+collection?.addEventListener("change", () => {
+  const id = collection.value;
+  const material = collection.dataset.addCollection ?? "";
+  if (!id) return;
+  void guides({ action: "list" })
+    .then(async (workspace) => {
+      const guide = (workspace as { guides: Guide[] }).guides.find(
+        (g) => g.id === id,
+      );
+      if (!guide) throw new Error("Подборка не найдена.");
+      const { title, sections } = guide.draft;
+      if (sections.some((s) => s.steps.some((t) => t.id === material)))
+        return "Материал уже в подборке.";
+      if (!sections.length) sections.push({ title, steps: [] });
+      sections.at(-1)!.steps.push({ kind: "material", id: material });
+      await guides({
+        action: "save",
+        id,
+        version: guide.version,
+        draft: { title, sections },
+      });
+      return "Материал добавлен в черновик подборки.";
+    })
+    .then((text) => {
+      if (note) note.textContent = text;
+    })
+    .catch(report);
+});

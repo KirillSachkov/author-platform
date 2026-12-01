@@ -1,7 +1,3 @@
-import { commerceDestination } from "./entry-route.js";
-import { buyerSupportLink } from "./buyer-support.js";
-import { cabinetHead } from "./cabinet-shell.js";
-import { courseNavigation } from "./course-navigation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -10,89 +6,487 @@ import {
   offerBodyBytes,
   orderView,
   methods,
+  type OrderView,
+  type Part,
 } from "../../packages/contracts/commerce.js";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
+import { serveSales } from "./admin-sales-page.js";
 import { readPostBody } from "./auth-proxy.js";
+import { buyerSupportLink } from "./buyer-support.js";
+import {
+  backBar,
+  cabinetOrNull,
+  cabinetPage,
+  isMember,
+  longDate,
+  pagePolicy,
+  progressOf,
+} from "./cabinet-shell.js";
+import { paymentRow } from "./club-page.js";
+import { commerceDestination } from "./entry-route.js";
+import { artwork, icon } from "./graphics.js";
+import { readGuides } from "./guides-page.js";
+import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
-const labels = {
-  awaiting: "Ожидает оплаты",
-  unknown: "Банк уточняет результат",
-  failed: "Оплата отклонена",
-  paid: "Оплачен, выдача в очереди",
-  issued: "Покупка доступна",
-  refunded: "Полный возврат подтверждён",
-};
-const price = (value: number) =>
-  new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(
-    value / 100,
-  );
-function layout(title: string, body: string) {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title>${cabinetHead}<body class="commerce"><main><nav aria-label="Покупки"><a href="/offers">Предложения</a><a href="/orders">Мои покупки</a><a href="/account">Кабинет</a></nav><h1>${h(title)}</h1>${body}<p id="commerce-feedback" role="status" aria-live="polite"></p></main><script type="module" src="/commerce.js"></script></body></html>`;
-}
-function coursesIn(item: z.infer<typeof offer>) {
-  return item.parts.filter((part) => part.kind === "course");
-}
-function checkoutNavigation(items: z.infer<typeof offer>[]) {
-  if (items.length !== 1 || !items[0]) return "";
-  const courses = coursesIn(items[0]);
-  if (courses.length > 1)
-    return `<nav aria-label="Выбери программу курса"><h2>Выбери программу</h2><ul>${courses.map((part) => `<li><a href="/courses/${part.id}?published=1">${h(part.title)}</a></li>`).join("")}</ul></nav>`;
-  return courses[0] ? courseNavigation(courses[0].id) : "";
-}
-function availableCourseLink(item: z.infer<typeof offer>, detailPath: string) {
-  if (coursesIn(item).length > 1)
-    return `<a href="${detailPath}/${item.id}">Выбрать программу «${h(item.title)}»</a>`;
-  const course = item.parts.find((part) => part.id === item.openCourse);
-  return `<a href="/courses/${item.openCourse}?published=1">Открыть курс «${h(course?.title ?? item.title)}»</a>`;
-}
-function summary(o: z.infer<typeof offer>) {
-  const club = o.parts.find((p) => p.kind === "club");
-  const term = (p: (typeof o.parts)[number]) =>
-    club
-      ? club.months + " мес."
-      : p.days === null
-        ? "бессрочно"
-        : p.days + " дн.";
-  return `<h2>${h(o.title)}</h2><p>${price(o.amount)} · ${club?.months === 1 ? "ежемесячная оплата картой" : "разовая оплата"}</p><ul>${o.parts.map((p) => `<li>${{ course: "Курс", community: "Сообщество", club: "Клуб" }[p.kind]} «${h(p.title)}» · ${term(p)}</li>`).join("")}</ul>${o.clubExpiry ? `<p>При оплате сегодня клуб будет доступен до ${new Date(o.clubExpiry).toLocaleDateString("ru-RU", { timeZone: "UTC" })}.</p>` : ""}`;
-}
-function pendingPayment(o: z.infer<typeof orderView>) {
-  return (
-    !o.openCourse &&
-    (o.state === "awaiting" || o.state === "unknown" || o.state === "paid")
-  );
-}
-function receiptStatus(o: z.infer<typeof orderView>) {
-  if (!o.receipt) return "";
-  const status = {
-    pending: "Чек формируется",
-    issued: "Чек готов",
-    unavailable: "Чек пока недоступен",
-  }[o.receipt];
-  return `<p class="muted">${status}</p>`;
-}
+import {
+  clubPart,
+  clubTerm,
+  coursesIn,
+  partKind,
+  partRoute,
+  partTerm,
+  price,
+  type Offer,
+} from "./orders.js";
+
+type Tile = Parameters<typeof tiles>[0][number];
+type Sale = { title: string; amount: number; parts: Part[] };
+const scripts = ["/commerce.js"];
 const offerTermsUrl = z.url({ protocol: /^https$/ });
-function offerTermsLink() {
+function offerTerms() {
   const url = offerTermsUrl.safeParse(process.env.BUYER_OFFER_TERMS_URL);
-  return url.success ? `<a href="${h(url.data)}">Условия оферты</a>` : "";
+  return url.success
+    ? `<p class="fine">Оплачивая, ты принимаешь <a href="${h(url.data)}"><u>оферту</u></a></p>`
+    : "";
 }
 
-function choice(o: z.infer<typeof offer>, signIn: string, retry = false) {
-  const club = o.parts.find((p) => p.kind === "club");
+// What is bought, beside the form and under the payment's state.
+function cover(sale: Sale, cabinet: Cabinet | null) {
+  if (clubPart(sale.parts)) return artwork("pcov-club");
+  const course = coursesIn(sale)[0];
+  const own = cabinet?.courses.find((c) => c.id === course?.id);
+  return own ? artwork("cover-" + own.cover) : artwork("pcov-first");
+}
+function saleSummary(sale: Sale) {
+  const club = clubPart(sale.parts);
+  if (club) return clubTerm(club.months);
+  const [only] = sale.parts;
+  return sale.parts.length === 1 && only
+    ? partKind(only) + " · " + partTerm(only).toLowerCase()
+    : "Разовая оплата";
+}
+function saleCard(sale: Sale, cabinet: Cabinet | null) {
+  const club = clubPart(sale.parts);
+  const contents =
+    !club && sale.parts.length > 1
+      ? `<div class="rows" style="margin-top: 12px">${sale.parts.map((p) => `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>`
+      : "";
+  return `<div class="paya"><div class="pord"><span class="pcov">${cover(sale, cabinet)}</span><div class="pot"><span class="rt"><b>${h(club ? "Клуб" : sale.title)}</b><span>${saleSummary(sale)}</span></span><span class="ppr">${price(sale.amount)}</span></div></div>${contents}</div>`;
+}
+type Steps = [string, string, string];
+function steps([first, second, third]: Steps, label: string) {
+  return `<div class="pstp" role="img" aria-label="${label}"><span class="${first}"></span><span class="${second}"></span><span class="${third}"></span></div>`;
+}
+interface Checkout {
+  title: string;
+  cabinet: Cabinet | null;
+  back: { label: string; route: string };
+  grid: "one" | "two" | "two st";
+  steps: Steps;
+  step: string;
+  main: string;
+  aside?: string;
+  status?: number;
+}
+function checkoutPage(page: Checkout) {
+  return cabinetPage({
+    title: page.title,
+    cabinet: page.cabinet,
+    screen: "solo",
+    bars: backBar(page.back.label, page.back.route),
+    body: `<div class="page cpage"><div class="payp ${page.grid}">${steps(page.steps, page.step)}<div class="paygrid ${page.grid}"><div class="paym">${page.main}</div>${page.aside ?? ""}</div></div></div>`,
+    scripts,
+  });
+}
+function listPage(
+  title: string,
+  cabinet: Cabinet | null,
+  body: string,
+  profile = false,
+) {
+  return cabinetPage({
+    title,
+    cabinet,
+    section: "home",
+    profile,
+    bars: backBar(profile ? "Кабинет" : "Главная", profile ? "/account" : "/"),
+    body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${body}</div>`,
+  });
+}
+
+const methodNames = {
+  tbank: "Карта · Т-Банк",
+  test: "Тестовая разовая оплата",
+};
+type Payable = Pick<Offer, "amount" | "parts" | "methods" | "nextDate">;
+// The choices a payment needs besides the order itself.
+function terms(o: Payable) {
+  const club = clubPart(o.parts);
   const monthly = monthlyClub(o.parts);
-  if (monthly && !o.nextDate) return `<a href="${signIn}">Войти для оплаты</a>`;
-  const date = o.nextDate;
+  const [only] = o.methods;
+  const method =
+    o.methods.length > 1
+      ? `<label class="field"><span class="flab">Способ оплаты</span><select class="inp" name="method">${o.methods.map((m) => `<option value="${m}">${methodNames[m]}</option>`).join("")}</select></label>`
+      : only
+        ? `<input type="hidden" name="method" value="${only}">`
+        : "";
   const consent =
-    monthly && date
-      ? `<label><input type="checkbox" required name="consent" data-date="${h(date)}" data-amount="${o.amount}"> Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${h(date)} (UTC). Отключить автопродление можно в клубе.</label><br>`
+    monthly && o.nextDate
+      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.amount}"><span>Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${longDate(o.nextDate + "T00:00:00Z", true)} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
-  const switchTerms =
+  const switching =
     club && !monthly
-      ? "<p>После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>"
+      ? '<p class="fine">После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
       : "";
-
-  return o.methods.length
-    ? `${switchTerms}${consent}<label>Способ оплаты <select>${o.methods.map((m) => `<option value="${m}">${m === "tbank" ? "Карта · Т-Банк" : "Тестовая разовая оплата"}</option>`).join("")}</select></label><button class="primary">${retry ? "Попробовать ещё раз" : "Перейти к оплате"}</button>`
-    : "<p>Способы оплаты пока недоступны.</p>";
+  return method + consent + switching;
 }
+const payButton = (label: string) =>
+  `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
+
+function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
+  const club = clubPart(o.parts);
+  const courses = coursesIn(o);
+  const title = club
+    ? isMember(cabinet)
+      ? "Продлить клуб"
+      : "Вступить в клуб"
+    : courses.length === 1 && o.parts.length === 1
+      ? "Купить курс"
+      : "Оформление заказа";
+  const periods =
+    club && clubOffers.length > 1
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      : "";
+  const email = `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value="${h(cabinet?.email ?? "")}"${cabinet ? " readonly" : ""}></label>`;
+  const expiry = o.clubExpiry
+    ? `<p class="fine">При оплате сегодня клуб будет доступен до ${longDate(o.clubExpiry, true)}.</p>`
+    : "";
+  const course = courses[0];
+  return checkoutPage({
+    title,
+    cabinet,
+    back: club
+      ? { label: "Клуб", route: "/club" }
+      : courses.length === 1 && course
+        ? { label: course.title, route: partRoute(course) }
+        : { label: "Предложения", route: "/offers" },
+    grid: "two",
+    steps: ["cur", "", ""],
+    step: "Шаг 1 из 3: заказ",
+    main: `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
+      o.methods.length
+        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${expiry}${offerTerms()}`
+        : '<p class="empty">Способы оплаты пока недоступны.</p>'
+    }</form>`,
+    aside: saleCard(o, cabinet),
+  });
+}
+function ownedPage(o: Offer, cabinet: Cabinet | null) {
+  return checkoutPage({
+    title: "Уже доступно",
+    cabinet,
+    back: { label: "Предложения", route: "/offers" },
+    grid: "one",
+    steps: ["good", "good", "good"],
+    step: "Шаг 3 из 3: доступ",
+    main: `<div class="pstat" role="status"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">Курсы уже твои</h1></div>${contents(o.parts)}`,
+  });
+}
+// Everything an order opens, each with its own place.
+function contents(parts: Part[]) {
+  return `<div class="rows" style="margin-top: 16px">${parts
+    .filter((p) => p.kind !== "club")
+    .map(
+      (p) =>
+        `<a class="row" href="${partRoute(p)}"><span class="rt"><span class="rtitle">${h(p.title)}</span><span class="rsub">${partKind(p)} · ${partTerm(p).toLowerCase()}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`,
+    )
+    .join("")}</div>`;
+}
+
+const receiptNames = {
+  pending: "Чек формируется",
+  issued: "Чек готов",
+  unavailable: "Чек пока недоступен",
+};
+function orderNotes(o: OrderView, short: boolean) {
+  return [
+    o.receipt ? `<p class="fine">${receiptNames[o.receipt]}</p>` : "",
+    short ? "" : `<p class="fine">Заказ ${o.id}</p>`,
+    buyerSupportLink(),
+  ].join("");
+}
+interface Status {
+  ring: string;
+  mark: string;
+  title: string;
+  text?: string;
+  actions?: string;
+}
+const ringIcon = (name: string) =>
+  icon(name, 34, name === "cross" ? { style: "stroke-width: 2.4" } : {});
+function statusView(s: Status, name = "", hidden = false) {
+  return `<div class="pstat" role="status" aria-live="polite"${name ? ` data-payment-view="${name}"` : ""}${hidden ? " hidden" : ""}><span class="pring ${s.ring}">${s.mark}</span><h1 class="h1">${s.title}</h1>${s.text ? `<p class="psub">${s.text}</p>` : ""}${s.actions ?? ""}</div>`;
+}
+function payAgain(o: OrderView, label: string) {
+  if (!o.methods.length)
+    return '<p class="empty">Способы оплаты пока недоступны.</p>';
+  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${offerTerms()}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
+}
+const homeButton = (cls = "btn-line") =>
+  `<a class="btn ${cls}" href="/">На Главную</a>`;
+function orderSteps(o: OrderView): { steps: Steps; label: string } {
+  const payment = "Шаг 2 из 3: оплата";
+  const access = "Шаг 3 из 3: доступ";
+  switch (o.state) {
+    case "failed":
+      return { steps: ["done", "bad", ""], label: payment };
+    case "paid":
+      return { steps: ["good", "good", "cur run"], label: access };
+    case "issued":
+      return { steps: ["good", "good", "good"], label: access };
+    case "refunded":
+      return { steps: ["good", "good", "bad"], label: access };
+    default:
+      return { steps: ["done", "cur run", ""], label: payment };
+  }
+}
+function unfinishedOrder(
+  o: OrderView,
+  cabinet: Cabinet | null,
+  returning: boolean,
+) {
+  const watched = ["awaiting", "unknown", "paid"].includes(o.state);
+  const path = `/orders/${o.id}?return=payment`;
+  const check = (link: string) =>
+    watched
+      ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}">Проверить статус</a>`
+      : "";
+  const notes = orderNotes(o, returning);
+  const views = {
+    awaiting: () =>
+      statusView(
+        {
+          ring: "wait",
+          mark: ringIcon("card"),
+          title: "Ждём оплату",
+          actions:
+            (o.automatic
+              ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
+              : payAgain(o, "Перейти к оплате")) +
+            check("link") +
+            notes,
+        },
+        "state",
+      ),
+    unknown: () =>
+      statusView(
+        {
+          ring: "spin",
+          mark: ringIcon("bank"),
+          title: "Проверяем оплату",
+          actions: check("link") + notes,
+        },
+        "state",
+      ) +
+      statusView(
+        {
+          ring: "spin",
+          mark: ringIcon("bank"),
+          title: "Банк ещё думает",
+          text: cabinet ? "Напишем на " + h(cabinet.email) : "",
+          actions: homeButton(),
+        },
+        "slow",
+        true,
+      ),
+    paid: () =>
+      statusView(
+        {
+          ring: "spin",
+          mark: ringIcon("bank"),
+          title: "Оплачено",
+          text: "Открываем доступ",
+          actions: check("link") + notes,
+        },
+        "state",
+      ) +
+      statusView(
+        {
+          ring: "spin",
+          mark: ringIcon("bank"),
+          title: "Оплачено",
+          text: cabinet
+            ? "Открываем доступ. Напишем на " + h(cabinet.email)
+            : "Открываем доступ",
+          actions: homeButton(),
+        },
+        "slow",
+        true,
+      ),
+    failed: () =>
+      statusView({
+        ring: "bad",
+        mark: ringIcon("cross"),
+        title: "Оплата не прошла",
+        text: "Банк отклонил платёж",
+        actions:
+          (o.automatic
+            ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
+            : payAgain(o, "Попробовать ещё раз")) + notes,
+      }),
+    refunded: () =>
+      statusView({
+        ring: "mutr",
+        mark: ringIcon("card"),
+        title: "Возврат подтверждён",
+        text: "Доступ по этому заказу закрыт",
+        actions: homeButton() + notes,
+      }),
+  };
+  const offline = watched
+    ? statusView(
+        {
+          ring: "mutr",
+          mark: ringIcon("offline"),
+          title: "Нет связи",
+          text: "Статус обновится сам",
+        },
+        "offline",
+        true,
+      )
+    : "";
+  const view = o.state === "issued" ? "" : views[o.state]();
+  const progress = orderSteps(o);
+  return checkoutPage({
+    title: returning ? "Статус оплаты" : "Заказ",
+    cabinet,
+    back: { label: "Мои покупки", route: "/orders" },
+    grid: "two st",
+    steps: progress.steps,
+    step: progress.label,
+    main: view + offline,
+    aside: saleCard(o, cabinet),
+  });
+}
+async function issuedOrder(
+  o: OrderView,
+  cabinet: Cabinet | null,
+  cookie: string,
+  returning: boolean,
+) {
+  const club = clubPart(o.parts);
+  const courses = coursesIn(o);
+  const course = courses.length === 1 ? courses[0] : undefined;
+  const own = cabinet?.courses.find((c) => c.id === course?.id);
+  const resume = own?.progress?.resume;
+  const chats = o.parts.filter((p) => p.kind === "community");
+  const guides = await readGuides(cookie, club ? undefined : course?.id).catch(
+    () => [],
+  );
+  const navigation = guides.some((g) => g.kind === "navigation");
+  const next: Tile[] = [
+    ...(club
+      ? [{ label: "Клуб", icon: "doc", route: "/", cls: "cur" }]
+      : course
+        ? [{ label: "Курс", icon: "doc", route: partRoute(course) }]
+        : []),
+    ...(club
+      ? [{ label: "Чат", icon: "chat", route: "/club#community" }]
+      : chats.length === 1 && chats[0]
+        ? [{ label: "Группа", icon: "chat", route: partRoute(chats[0]) }]
+        : []),
+    ...(navigation && (club ?? course)
+      ? [
+          {
+            label: club ? "Старт" : "Навигация",
+            icon: "first",
+            route: club
+              ? "/club/navigation"
+              : `/courses/${course?.id ?? ""}/navigation`,
+          },
+        ]
+      : []),
+    ...(club
+      ? cabinet?.lives
+        ? [{ label: "Эфир", icon: "radio", route: "/courses/live" }]
+        : []
+      : [{ label: "Знания", icon: "book", route: "/courses/library" }]),
+  ];
+  const start =
+    course && resume && own
+      ? `<a class="pstart" href="${h(resume.route)}"><span class="pcov">${artwork("cover-" + own.cover)}<span class="pplay">${icon("play", 22)}</span></span><span class="pot"><span class="rt"><span class="mono">${progressOf(own).started ? "Продолжить" : "Урок 1"}</span><b>${h(resume.title)}</b></span>${icon("chevron", 18)}</span></a>`
+      : "";
+  const title = club
+    ? "Ты в клубе"
+    : course
+      ? "Курс твой"
+      : courses.length
+        ? "Курсы твои"
+        : "Доступ открыт";
+  // A single course and its group already have their own tiles.
+  const listed =
+    course && chats.length < 2 ? "" : club ? "" : contents(o.parts);
+  return checkoutPage({
+    title,
+    cabinet,
+    back: { label: "Мои покупки", route: "/orders" },
+    grid: "one",
+    steps: ["good", "good", "good"],
+    step: "Шаг 3 из 3: доступ",
+    main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}${next.length ? `<div class="navc"><div class="pnh">${club ? "Первые шаги" : "Дальше"}</div>${tiles(next)}</div>` : ""}${club ? `<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a>` : ""}<a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}`,
+  });
+}
+function openedOrder(o: OrderView, cabinet: Cabinet | null) {
+  const course = o.parts.find((p) => p.id === o.openCourse);
+  return checkoutPage({
+    title: "Уже доступно",
+    cabinet,
+    back: { label: "Мои покупки", route: "/orders" },
+    grid: "one",
+    steps: ["good", "good", "good"],
+    step: "Шаг 3 из 3: доступ",
+    main:
+      statusView({
+        ring: "okr",
+        mark: icon("okay", 40, { style: "stroke-width: 2.6" }),
+        title: coursesIn(o).length > 1 ? "Курсы уже твои" : "Курс уже твой",
+        actions:
+          course && coursesIn(o).length === 1
+            ? `<a class="btn btn-pri" href="${partRoute(course)}">Открыть курс</a>`
+            : "",
+      }) + (coursesIn(o).length > 1 ? contents(o.parts) : ""),
+  });
+}
+function ordersPage(orders: OrderView[], cabinet: Cabinet | null) {
+  return cabinetPage({
+    title: "Мои покупки",
+    cabinet,
+    section: "home",
+    profile: true,
+    bars: backBar("Кабинет", "/account"),
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">Мои покупки</h1>${orders.length ? `<div class="rows" style="margin-top: 18px">${orders.map(paymentRow).join("")}</div>` : '<p class="empty">Пока пусто</p>'}<a class="link" href="/offers">Предложения${icon("arrowsmall", 16)}</a></div>`,
+  });
+}
+function offersPage(offers: Offer[], cabinet: Cabinet | null) {
+  const cards = offers
+    .map((o) => {
+      const opened = o.openCourse
+        ? coursesIn(o).length > 1
+          ? `/offers/${o.id}`
+          : `/courses/${o.openCourse}?published=1`
+        : "";
+      return `<a class="pord" href="${opened || "/offers/" + o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${opened ? "Уже доступно" : saleSummary(o)}</span></span>${opened ? icon("chevron", 18, { cls: "mutc" }) : `<span class="ppr">${price(o.amount)}</span>`}</span></a>`;
+    })
+    .join("");
+  return listPage(
+    "Предложения",
+    cabinet,
+    cards
+      ? `<div class="offers">${cards}</div>`
+      : '<p class="empty">Доступных предложений пока нет.</p>',
+  );
+}
+
 export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
   const path = url.pathname;
@@ -163,152 +557,117 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(405).end();
     return;
   }
+  const cookie = req.headers.cookie ?? "";
   res.setHeader("content-type", "text/html; charset=utf-8");
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
-  );
+  res.setHeader("Content-Security-Policy", pagePolicy);
+  const cabinet = await cabinetOrNull(cookie);
   if (path === "/author/payments") {
-    const r = await get("payments");
-    if (!r.ok) {
-      res
-        .writeHead(r.status)
-        .end(layout("Платежи", "Требуется доступ автора."));
-      return;
-    }
-    const facts = z
-      .array(
-        z.object({
-          order_id: z.uuid(),
-          connection: methods,
-          external_id: z.string(),
-          amount: z.int(),
-        }),
-      )
-      .parse(await r.json());
-    res.end(
-      layout(
-        "Подтверждённые платежи",
-        facts
-          .map(
-            (f) =>
-              `<article>Заказ ${h(f.order_id)}<p>${price(f.amount)} · ${f.connection} · ${h(f.external_id)}</p></article>`,
-          )
-          .join("") || "Платежей пока нет.",
-      ),
-    );
+    await serveSales(req, res);
     return;
   }
   if (path === "/orders" || path.startsWith("/orders/")) {
-    const r = await get("orders");
-    if (!r.ok) {
-      res
-        .writeHead(r.status)
-        .end(
-          layout(
-            "Мои покупки",
-            r.status === 401
-              ? `<a href="${signIn}">Войти в кабинет</a>`
-              : "Заказы временно недоступны.",
-          ),
-        );
-      return;
-    }
-    const id = path.split("/")[2];
-    const paymentReturn = !!id && url.searchParams.get("return") === "payment";
-    const rows = z
-      .array(orderView)
-      .parse(await r.json())
-      .filter((o) => !id || o.id === id);
-    const order = rows[0];
-    if (id && !order) res.statusCode = 404;
-    if (
-      paymentReturn &&
-      order?.state === "issued" &&
-      order.paid &&
-      order.issued
-    ) {
-      const courses = coursesIn(order);
-      if (courses.length === 1 && courses[0]) {
-        res
-          .writeHead(303, { location: `/courses/${courses[0].id}?published=1` })
-          .end();
-        return;
-      }
-    }
-    res.end(
-      layout(
-        paymentReturn ? "Статус оплаты" : "Мои покупки",
-        (rows
-          .map(
-            (o) =>
-              `<article class="panel">${paymentReturn ? `<p class="commerce-status">${labels[o.state]}</p>` : `<a href="/orders/${o.id}">Заказ ${o.id}</a>`}${summary(o)}${paymentReturn ? "" : `<p class="commerce-status">${labels[o.state]}</p>`}${receiptStatus(o)}${
-                o.issued
-                  ? o.parts
-                      .filter((p) => !id || p.kind !== "course")
-                      .map((p) =>
-                        p.kind === "club"
-                          ? ""
-                          : p.kind === "community"
-                            ? `<a href="/communities/${p.id}">Открыть сообщество «${h(p.title)}»</a>`
-                            : `<a href="/courses/${p.id}?published=1">Открыть программу «${h(p.title)}»</a>`,
-                      )
-                      .join(" ") +
-                    (o.club ? ' <a href="/club">Открыть клуб</a>' : "")
-                  : o.openCourse
-                    ? id && coursesIn(o).length > 1
-                      ? ""
-                      : availableCourseLink(o, "/orders")
-                    : o.paid || o.state === "unknown"
-                      ? ""
-                      : o.automatic
-                        ? '<a href="/club">Выбрать тариф клуба</a>'
-                        : `<form data-order="${o.id}">${choice(o, signIn, o.state === "failed")}</form>${offerTermsLink()}`
-              }${paymentReturn && pendingPayment(o) ? `<a href="${h(path)}?return=payment" data-payment-order="${o.id}" data-payment-state="${o.state}">Проверить статус</a>` : ""}</article>`,
-          )
-          .join("") || "Покупок пока нет.") +
-          (id ? checkoutNavigation(rows) + buyerSupportLink() : ""),
-      ),
-    );
+    await serveOrders(path, url, cookie, cabinet, res, signIn);
     return;
   }
   const singleOffer = /^\/offers\/[\da-f-]{36}$/.test(path);
-  const response = await get(
+  const catalogOf = async (route: string) => {
+    const response = await get(route);
+    if (response.status === 404) return null;
+    return z
+      .object({ offers: z.array(offer), methods: z.array(methods) })
+      .parse(await response.json()).offers;
+  };
+  const items = await catalogOf(
     singleOffer ? path.slice(1) + url.search : "offers",
   );
-  if (response.status === 404) {
-    res.writeHead(404).end(layout("Предложение не найдено", ""));
+  const item = items?.[0];
+  if (!singleOffer) {
+    res.end(offersPage(items ?? [], cabinet));
     return;
   }
-  const catalog = z
-    .object({ offers: z.array(offer), methods: z.array(methods) })
-    .parse(await response.json());
-  const id = path.split("/")[2];
-  const items = catalog.offers.filter((o) => !id || o.id === id);
-  if (singleOffer && items[0]?.openCourse && coursesIn(items[0]).length === 1) {
+  if (!item) {
     res
-      .writeHead(303, {
-        location: "/courses/" + items[0].openCourse + "?published=1",
-      })
-      .end();
+      .writeHead(404)
+      .end(
+        listPage(
+          "Предложение не найдено",
+          cabinet,
+          '<p class="empty">Проверь ссылку или выбери другое предложение.</p><a class="link" href="/offers">Предложения</a>',
+        ),
+      );
     return;
   }
-  if (id && !items.length) res.statusCode = 404;
-  res.end(
-    layout(
-      singleOffer && !items[0]?.openCourse
-        ? "Оформление заказа"
-        : "Предложения",
-      (items
-        .map((o) =>
-          o.openCourse
-            ? singleOffer
-              ? summary(o)
-              : `<article>${availableCourseLink(o, "/offers")}</article>`
-            : `<article class="commerce-checkout"><section class="panel">${summary(o)}</section><section class="panel"><h2>Оплата</h2><form data-offer="${o.id}">${choice(o, signIn)}</form>${offerTermsLink()}</section></article>`,
+  if (item.openCourse) {
+    if (coursesIn(item).length === 1)
+      res
+        .writeHead(303, {
+          location: "/courses/" + item.openCourse + "?published=1",
+        })
+        .end();
+    else res.end(ownedPage(item, cabinet));
+    return;
+  }
+  const clubOffers = clubPart(item.parts)
+    ? ((await catalogOf("offers").catch(() => null)) ?? [])
+        .filter((o) => clubPart(o.parts))
+        .sort(
+          (a, b) =>
+            (clubPart(a.parts)?.months ?? 0) - (clubPart(b.parts)?.months ?? 0),
         )
-        .join("") || "Доступных предложений пока нет.") +
-        (singleOffer ? checkoutNavigation(items) : ""),
-    ),
+    : [];
+  res.end(offerPage(item, clubOffers, cabinet));
+}
+async function serveOrders(
+  path: string,
+  url: URL,
+  cookie: string,
+  cabinet: Cabinet | null,
+  res: ServerResponse,
+  signIn: string,
+) {
+  const reply = await fetch(
+    new URL("/api/v1/commerce/orders", process.env.API_URL),
+    { headers: { cookie }, redirect: "error" },
   );
+  if (!reply.ok) {
+    res
+      .writeHead(reply.status)
+      .end(
+        listPage(
+          "Мои покупки",
+          cabinet,
+          reply.status === 401
+            ? `<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть покупки</div><a class="btn btn-acc" href="${signIn}" style="margin-top: 6px">Войти в кабинет</a></div>`
+            : '<p class="empty">Заказы временно недоступны.</p>',
+        ),
+      );
+    return;
+  }
+  const orders = orderView.array().parse(await reply.json());
+  const id = path.split("/")[2];
+  if (!id) {
+    res.end(ordersPage(orders, cabinet));
+    return;
+  }
+  const order = orders.find((o) => o.id === id);
+  if (!order) {
+    res
+      .writeHead(404)
+      .end(
+        listPage(
+          "Заказ не найден",
+          cabinet,
+          '<a class="link" href="/orders">Мои покупки</a>',
+        ),
+      );
+    return;
+  }
+  const returning = url.searchParams.get("return") === "payment";
+  if (order.issued) {
+    const courses = coursesIn(order);
+    if (returning && order.paid && courses.length === 1 && courses[0])
+      res.writeHead(303, { location: partRoute(courses[0]) }).end();
+    else res.end(await issuedOrder(order, cabinet, cookie, returning));
+  } else if (order.openCourse) res.end(openedOrder(order, cabinet));
+  else res.end(unfinishedOrder(order, cabinet, returning));
 }

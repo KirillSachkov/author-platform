@@ -1,132 +1,369 @@
-import { buyerSupportLink } from "./buyer-support.js";
-import { cabinetHead } from "./cabinet-shell.js";
-export function accountPage(authorPage: boolean, entry = false) {
-  const title = authorPage
-    ? "Раздел автора"
-    : entry
-      ? "Вход"
-      : "Личный кабинет";
-  return `<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title} · Авторская платформа</title>
-  ${cabinetHead}
-  <script type="module" src="/account.js"></script>
-</head>
-<body class="${entry ? "entry" : "account"}">
-  ${entry ? '<header class="brand">sachkov<span>.dev</span></header>' : ""}
-  <main>
-    <nav aria-label="Навигация" ${entry ? "hidden" : ""}><a href="${authorPage ? "/account" : "/"}">${authorPage ? "Личный кабинет" : "На главную"}</a></nav>
-    ${entry ? '<span class="auth-mark" aria-hidden="true">s.</span>' : ""}
-    <h1>${title}</h1>
-    <div class="panel">
-      <section id="loading"><p role="status">Загружаем…</p></section>
-      <section id="unavailable" hidden>
-        <h2 tabindex="-1">Не удалось загрузить страницу</h2>
-        <button id="retry" class="secondary" type="button">Попробовать снова</button>
-      </section>
-      <section id="denied" hidden>
-        <h2 id="denied-title" tabindex="-1">Доступ закрыт</h2>
-        <p id="denied-detail"></p>
-      </section>
-      <section id="email-step" hidden>
-        <h2 tabindex="-1" ${entry ? "hidden" : ""}>Вход по почте</h2>
-        <p class="muted email-intro" ${entry ? "hidden" : ""}>Пришлём код на твой адрес. Для входа через Telegram укажи почту связанного кабинета.</p>
-        <form id="email-form" method="post">
-          <label for="email">Адрес почты</label>
-          <input id="email" name="email" placeholder="name@example.com" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
-          <button class="primary" type="submit">Получить код</button>
-          ${entry ? '<span class="separator">или</span>' : ""}
-          <button id="telegram-login" class="secondary" title="Укажи почту кабинета, связанного с Telegram" type="submit"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 4.2L2.9 11.4c-1.3.5-1.3 1.2-.2 1.6l4.8 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.7-.8 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.6z"/></svg>Войти через Telegram</button>
-          ${entry ? '<small class="muted">Для входа через бота укажи почту связанного кабинета.</small>' : ""}
-        </form>
-      </section>
-      <section id="code-step" hidden>
-        <h2 tabindex="-1">Введи код из письма</h2>
-        <p class="muted">Код отправлен на <strong id="recipient"></strong>.</p>
-        <form id="code-form" method="post">
-          <label for="code">Код из письма</label>
-          <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]+" required>
-          <button class="primary" type="submit">Войти</button>
-        </form>
-        <div class="actions">
-          <button id="resend" class="secondary" type="button">Отправить код ещё раз</button>
-          <button id="edit-email" class="secondary" type="button">Изменить адрес</button>
-        </div>
-      </section>
-      <section id="signed-in" hidden>
-        <h2 tabindex="-1">${authorPage ? "Доступ автора подтверждён" : "Ты вошёл в кабинет"}</h2>
-        <dl>
-          <dt>Почта</dt><dd id="account-email"></dd>
-          <dt>Роль</dt><dd id="account-role"></dd>
-          <div id="account-telegram" hidden>
-            <dt>Telegram подключён</dt><dd id="account-telegram-id"></dd>
-          </div>
-        </dl>
-        ${authorPage ? '<p><a href="/author/materials">Материалы</a></p><p><a href="/author/funnels">Цепочки бота</a></p><p><a href="/author/clients">Агентские клиенты</a></p><p><a href="/courses/live">Расписание эфиров</a></p><p><a href="/courses/announcements/new">Создать объявление</a></p><p><a href="/author/support">Поддержка покупателей</a></p>' : ""}
-        ${authorPage ? "" : '<nav aria-label="Моё обучение"><a href="/courses/library#courses">Мои курсы</a> · <a href="/courses/library#materials">Мои материалы</a> · <a href="/orders">Покупки</a> · <a href="/club">Клуб</a></nav>'}
-        ${authorPage ? "" : '<fieldset><legend>Уведомления в Telegram</legend><label><input id="news-preference" type="checkbox" disabled aria-describedby="news-help">Новости и новые материалы</label><p id="news-help">Бот присылает объявления автора и обновления содержания твоих курсов и клуба. Объявления на главной, коды входа и сообщения о покупках доступны при любом выборе.</p><p id="news-feedback" role="status"></p><label><input id="announcements-preference" type="checkbox" disabled aria-describedby="announcements-help">Анонсы и начало эфиров</label><p id="announcements-help">Бот пришлёт анонс или сообщение о фактическом начале, когда автор выберет отправку для доступного тебе эфира.</p><p id="announcements-feedback" role="status"></p><label><input id="reminders-preference" type="checkbox" disabled aria-describedby="reminders-help">Напоминания о выбранных эфирах</label><p id="reminders-help">За час до эфира бот напомнит только о встречах, где ты нажал «Напомнить». Общие анонсы можно выключить отдельно.</p><p id="reminders-feedback" role="status"></p></fieldset>'}
-        <label class="appearance" for="cabinet-theme">Оформление<select id="cabinet-theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
-        <p><a href="/courses">Программы курсов</a></p>
-        <p id="author-link" hidden><a href="/author">Раздел автора</a></p>
-        <div class="actions">
-          <button id="change-email" type="button" class="secondary" ${authorPage ? "hidden" : ""}>Сменить почту</button>
-          <button id="telegram-link" type="button" class="secondary" hidden>Подключить Telegram</button>
-          <button id="replace-telegram" type="button" class="secondary" hidden>Заменить Telegram</button>
-          <button id="unlink-telegram" type="button" class="secondary" hidden>Отвязать Telegram</button>
-          <p id="telegram-link-error" role="status" hidden>Не удалось проверить привязку Telegram.</p>
-          <button id="telegram-link-retry" type="button" class="secondary" hidden>Проверить привязку ещё раз</button>
-          <button id="sign-out" type="button" class="secondary">Выйти</button>
-        </div>
-      </section>
-      <section id="contact-step" hidden>
-        <h2 id="contact-title" tabindex="-1">Смена почты</h2>
-        <p id="contact-detail" class="muted" hidden></p>
-        <p id="contact-number" hidden>Сверь номер запроса <strong id="contact-confirmation"></strong> в личном чате с ботом. Подтверди запрос кнопкой в боте и вернись в эту вкладку.</p>
-        <p id="contact-controlled" hidden>Тестовый режим. Передай синтетическому боту команду <code id="contact-command"></code></p>
-        <form id="contact-form" method="post">
-          <div id="contact-address">
-            <label for="contact-email">Новая почта</label>
-            <input id="contact-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
-          </div>
-          <div id="contact-method-field" hidden>
-            <label for="contact-method">Подтвердить смену через</label>
-            <select id="contact-method" disabled>
-              <option value="email">Текущую почту</option>
-              <option value="telegram">Привязанный Telegram</option>
-            </select>
-          </div>
-          <div id="contact-code-field" hidden>
-            <label for="contact-code">Код из письма</label>
-            <input id="contact-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" disabled required>
-          </div>
-          <a id="contact-bot" class="primary" target="_blank" rel="noopener noreferrer" hidden>Открыть бота в Telegram</a>
-          <button id="contact-submit" class="primary" type="submit">Продолжить</button>
-        </form>
-        <div class="actions">
-          <button id="contact-status" class="secondary" type="button" hidden>Проверить состояние запроса</button>
-          <button id="contact-cancel" class="secondary" type="button">Отменить</button>
-        </div>
-      </section>
-      <section id="telegram-step" hidden>
-        <h2 id="telegram-title" tabindex="-1">Подтверждение через Telegram</h2>
-        <p id="telegram-wait">В личном чате с ботом сверь номер запроса <strong id="telegram-attempt"></strong>, подтверди запрос и вернись в эту вкладку.</p>
-        <p id="telegram-controlled" hidden>Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code></p>
-        <p id="telegram-approved" tabindex="-1" hidden>Сверь Telegram ID <strong id="telegram-id"></strong> со своим аккаунтом. Если ID совпадает, подтверди действие в этой вкладке.</p>
-        <div class="actions">
-          <a id="telegram-bot" class="primary" target="_blank" rel="noopener noreferrer" hidden>Открыть бота в Telegram</a>
-          <button id="telegram-check" type="button" class="secondary">Проверить подтверждение</button>
-          <button id="telegram-complete" type="button" class="primary" hidden>Подтвердить</button>
-          <button id="telegram-cancel" type="button" class="secondary">Отменить</button>
-        </div>
-      </section>
-      <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-      ${authorPage ? "" : buyerSupportLink()}
-      <noscript><p>Для входа включи JavaScript в браузере.</p></noscript>
-    </div>
-  </main>
-</body>
-</html>`;
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
+import type { OrderView } from "../../packages/contracts/commerce.js";
+import {
+  accountView,
+  type AccountView,
+} from "../../packages/contracts/identity.js";
+import { telegramLinkResult } from "../../packages/contracts/telegram.js";
+import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import { buyerSupportRow } from "./buyer-support.js";
+import {
+  backBar,
+  cabinetOrNull,
+  cabinetPage,
+  longDate,
+  pagePolicy,
+  profileAvatar,
+  sectionHead,
+} from "./cabinet-shell.js";
+import { row } from "./course-cards.js";
+import { commerceDestination, learningDestination } from "./entry-route.js";
+import {
+  verificationEnabled,
+  verificationRoute,
+} from "./feature-check-page.js";
+import { icon } from "./graphics.js";
+import { escapeHtml as h } from "./html.js";
+import { partKind, partRoute, partTerm, readOrders } from "./orders.js";
+import { marks, statusScreen, statusText } from "./status.js";
+
+const link = (id: string, label: string, attributes = "") =>
+  `<button type="button" class="link"${id ? ` id="${id}"` : ""}${attributes ? " " + attributes : ""}>${label}</button>`;
+const accent = (id: string, label: string, attributes = "", cls = "btn-acc") =>
+  `<button type="button" class="btn ${cls}"${id ? ` id="${id}"` : ""}${attributes ? " " + attributes : ""}>${label}</button>`;
+const emailInput = (id: string) =>
+  `<input id="${id}" class="inp" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="name@example.com" aria-describedby="${id}-error">`;
+const codeField = (id: string) =>
+  `<label class="field"><span class="flab">Код из письма</span><input id="${id}" class="inp codeinp" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······" aria-describedby="${id}-error"></label>`;
+const fieldError = (id: string) =>
+  `<span class="ferr" id="${id}-error" role="alert" hidden></span>`;
+const sideBar = (name: string, label: string) =>
+  `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt">${label}</span></div>`;
+
+// Waiting for the bot and its answers look the same when signing in and linking.
+function telegramScreens(leave: string) {
+  return [
+    statusScreen({
+      id: "telegram-step",
+      ring: "spin",
+      mark: marks.telegram,
+      title: "Ждём Telegram",
+      text:
+        statusText(
+          'Сверь номер запроса <b id="telegram-attempt"></b> в чате с ботом и подтверди его',
+        ) +
+        statusText(
+          'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
+          'id="telegram-controlled" hidden',
+        ),
+      actions: `<a id="telegram-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
+    }),
+    statusScreen({
+      id: "telegram-approved",
+      ring: "mutr",
+      mark: marks.device,
+      title: "Вход через Telegram",
+      titleId: "telegram-title",
+      text: statusText('Telegram ID <b id="telegram-id"></b>. Это ты?'),
+      actions:
+        accent("telegram-complete", "Подтвердить вход") +
+        accent("", "Нет, отменить", "data-cancel-telegram", "btn-line"),
+    }),
+    statusScreen({
+      id: "telegram-expired",
+      ring: "mutr",
+      mark: marks.clock,
+      title: "Запрос устарел",
+      actions:
+        accent("", "Начать заново", "data-again") +
+        link("", leave, "data-leave"),
+    }),
+    statusScreen({
+      id: "telegram-rejected",
+      ring: "bad",
+      mark: marks.telegram,
+      title: "Запрос отклонён",
+      actions:
+        accent("", "Попробовать ещё раз", "data-again") +
+        link("", leave, "data-leave"),
+    }),
+    statusScreen({
+      id: "limited",
+      ring: "mutr",
+      mark: marks.lock,
+      title: "Слишком много попыток",
+      text: statusText("Попробуй через минуту"),
+      actions: accent("", "Вернуться", "data-leave", "btn-line"),
+    }),
+    statusScreen({
+      id: "offline",
+      ring: "mutr",
+      mark: marks.offline,
+      title: "Нет связи",
+      actions: accent("retry", "Повторить", "", "btn-line"),
+    }),
+  ].join("");
+}
+
+export interface EntryBack {
+  label: string;
+  route: string;
+}
+function entryPage(back: EntryBack | null = null, unavailable = false) {
+  const email = `<section id="email-step" data-view="email"${unavailable ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><span class="authmark" aria-hidden="true">s.</span><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}<button class="btn btn-acc" type="submit">Получить код</button><div class="or">или</div><button class="btn tgbtn" id="telegram-login" type="submit" title="Укажи почту кабинета, связанного с Telegram">${icon("tg", 18)}Войти через Telegram</button><noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
+  const code = `<section id="code-step" data-view="code" hidden><form class="authw" id="code-form" method="post" novalidate><h1 class="h1" tabindex="-1">Введи код</h1><p class="psub" id="recipient" style="margin: -4px 0 4px; max-width: none"></p>${codeField("code")}${fieldError("code")}${link("resend", "Отправить ещё раз")}${link("edit-email", "Изменить почту")}</form></section>`;
+  const states = [
+    statusScreen({
+      id: "code-expired",
+      ring: "mutr",
+      mark: marks.clock,
+      title: "Код устарел",
+      actions:
+        accent("", "Прислать новый", "data-resend") +
+        link("", "Изменить почту", "data-leave"),
+    }),
+    statusScreen({
+      id: "telegram-conflict",
+      ring: "mutr",
+      mark: marks.telegram,
+      title: "Telegram не подключён",
+      text: statusText("Войди по почте и подключи его в кабинете"),
+      actions:
+        accent("", "Войти по коду", "data-email-code") +
+        link("", "Другая почта", "data-leave"),
+    }),
+    statusScreen({
+      id: "unavailable",
+      ring: "mutr",
+      mark: marks.offline,
+      title: "Не удалось загрузить страницу",
+      actions: accent("", "Попробовать снова", "data-reload", "btn-line"),
+      hidden: !unavailable,
+    }),
+  ].join("");
+  return cabinetPage({
+    title: "Вход",
+    cabinet: null,
+    screen: "solo",
+    bars:
+      (back
+        ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
+        : "") + sideBar("code", "Вход"),
+    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens("Войти по почте")}`,
+    scripts: ["/account.js"],
+  });
+}
+
+interface Profile {
+  account: AccountView;
+  cabinet: Cabinet;
+  orders: OrderView[] | null;
+  telegram: string | null | undefined;
+  choices: Record<string, boolean | null>;
+}
+function purchases(orders: OrderView[] | null) {
+  if (!orders) return '<p class="empty">Покупки пока не загрузились</p>';
+  const seen = new Set<string>();
+  const rows = orders
+    .filter((o) => o.issued)
+    .flatMap((o) => o.parts.filter((part) => part.kind !== "club"))
+    .filter((part) => !seen.has(part.id) && seen.add(part.id))
+    .map((part) =>
+      row({
+        title: h(part.title),
+        sub:
+          part.kind === "course"
+            ? partTerm(part)
+            : partKind(part) + " · " + partTerm(part).toLowerCase(),
+        route: partRoute(part),
+      }),
+    );
+  return rows.length
+    ? `<div class="rows">${rows.join("")}</div>`
+    : '<p class="empty">Пока пусто</p>';
+}
+const preferences = [
+  {
+    key: "news",
+    route: "news-preference",
+    title: "Новости и новые материалы",
+    help: "Бот присылает объявления автора и обновления содержания твоих курсов и клуба. Объявления на главной, коды входа и сообщения о покупках доступны при любом выборе.",
+  },
+  {
+    key: "announcements",
+    route: "live/preferences/announcements",
+    title: "Анонсы и начало эфиров",
+    help: "Бот пришлёт анонс или сообщение о фактическом начале, когда автор выберет отправку для доступного тебе эфира.",
+  },
+  {
+    key: "reminders",
+    route: "live/preferences/reminders",
+    title: "Напоминания о выбранных эфирах",
+    help: "За час до эфира бот напомнит только о встречах, где ты нажал «Напомнить». Общие анонсы можно выключить отдельно.",
+  },
+];
+function clubCard(cabinet: Cabinet) {
+  const { expires, previous } = cabinet.club;
+  const date = expires ?? previous;
+  return date
+    ? `<a class="memb" href="/club"><span class="mbt">${icon("crown", 14)}Клуб</span><span class="mbs">${expires ? "До " + longDate(date) : "Закончился " + longDate(date)}</span></a>`
+    : "";
+}
+function profilePage(profile: Profile) {
+  const { account, cabinet, orders, telegram } = profile;
+  const linked = typeof telegram === "string";
+  const author =
+    account.role === "author"
+      ? `${sectionHead("Автору")}<div class="rows">${row({ title: "Раздел автора", route: "/author" })}${row({ title: "Проверочные профили", route: profileMenu })}${verificationEnabled ? row({ title: "Проверка платформы", route: verificationRoute }) : ""}</div>`
+      : "";
+  const support = buyerSupportRow();
+  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
+  const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
+    linked
+      ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
+      : telegram === null
+        ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
+        : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
+  }</div>`;
+  const switches = preferences
+    .map((p) => {
+      const choice = profile.choices[p.key] ?? null;
+      return `<div class="row"><span class="rt"><span class="rtitle" id="${p.key}-name">${p.title}</span><span class="rsub" id="${p.key}-help">${p.help}</span><span class="ferr" id="${p.key}-feedback" role="alert"${choice === null ? "" : " hidden"}>Не удалось проверить настройку. Обнови страницу.</span></span><button type="button" class="sw${choice ? " on" : ""}" role="switch" aria-checked="${choice ?? false}" id="${p.key}-preference" data-preference="${p.route}" aria-labelledby="${p.key}-name" aria-describedby="${p.key}-help"${choice === null ? " disabled" : ""}><span></span></button></div>`;
+    })
+    .join("");
+  const themes = [
+    ["system", "Как в системе"],
+    ["light", "Светлая"],
+    ["dark", "Тёмная"],
+  ]
+    .map(
+      ([key, label]) =>
+        `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`,
+    )
+    .join("");
+  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows">${switches}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
+  const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
+  const waiting = statusScreen({
+    id: "contact-wait",
+    ring: "spin",
+    mark: marks.telegram,
+    title: "Ждём Telegram",
+    text:
+      statusText("", 'id="contact-wait-detail"') +
+      statusText(
+        'Номер запроса <b id="contact-confirmation"></b>',
+        'id="contact-number"',
+      ) +
+      statusText(
+        'Тестовый режим. Передай синтетическому боту команду <code id="contact-command"></code>',
+        'id="contact-controlled" hidden',
+      ) +
+      '<span class="ferr" id="contact-wait-error" role="alert" style="text-align: center" hidden></span>',
+    actions: `<a id="contact-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${accent("contact-approved", "Я подтвердил в Telegram", "", "btn-line")}${link("contact-wait-status", "Проверить состояние запроса", "hidden")}${link("", "Отменить", "data-leave")}`,
+  });
+  const conflict = statusScreen({
+    id: "telegram-conflict",
+    ring: "mutr",
+    mark: marks.telegram,
+    title: "Этот Telegram занят",
+    text: statusText(
+      "Не удалось привязать этот Telegram. Обратись в поддержку.",
+    ),
+    actions: accent("", "Вернуться в кабинет", "data-leave", "btn-line"),
+  });
+  return cabinetPage({
+    title: "Кабинет",
+    cabinet,
+    section: "home",
+    profile: true,
+    bars: `<div data-bar="profile">${backBar("Главная", "/")}</div>${sideBar("contact", "Кабинет")}`,
+    body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens("Отменить")}`,
+    scripts: ["/account.js"],
+  });
+}
+
+const bareCabinet = (account: AccountView): Cabinet => ({
+  email: account.email,
+  author: account.role === "author",
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+});
+// The guest entry of the site root.
+export function accountPage() {
+  return entryPage();
+}
+async function readAccount(cookie: string | undefined, path: string) {
+  return fetch(new URL("/api/v1/" + path, process.env.API_URL), {
+    headers: { cookie: cookie ?? "" },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+}
+async function readTelegram(cookie: string) {
+  const reply = await readAccount(cookie, "auth/telegram/link");
+  if (!reply.ok) throw new Error("Telegram linkage unavailable");
+  return telegramLinkResult.parse(await reply.json()).telegramId;
+}
+const preference = z.object({ enabled: z.boolean() });
+async function readPreference(cookie: string, route: string) {
+  const reply = await readAccount(cookie, "courses/" + route);
+  return preference.parse(await reply.json()).enabled;
+}
+function entryBack(returnTo: string | undefined): EntryBack {
+  if (returnTo?.startsWith("/orders")) return { label: "Главная", route: "/" };
+  if (returnTo?.startsWith("/offers"))
+    return { label: "Предложение", route: returnTo };
+  return returnTo
+    ? { label: "Вернуться", route: returnTo }
+    : { label: "Курсы", route: "/courses" };
+}
+export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? "/account", "http://localhost");
+  const { cookie } = req.headers;
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Security-Policy", pagePolicy);
+  const wanted = url.searchParams.get("returnTo");
+  const destination =
+    learningDestination(wanted) ?? commerceDestination(wanted) ?? undefined;
+  const reply = await readAccount(cookie, "account").catch(() => null);
+  if (reply?.status === 401) {
+    res.end(entryPage(entryBack(destination)));
+    return;
+  }
+  const account = reply?.ok
+    ? accountView.safeParse(await reply.json().catch(() => null))
+    : null;
+  if (!account?.success) {
+    res.end(entryPage(null, true));
+    return;
+  }
+  if (url.searchParams.has("returnTo")) {
+    res.writeHead(303, { Location: destination ?? "/" }).end();
+    return;
+  }
+  const [cabinet, orders, telegram, ...choices] = await Promise.all([
+    cabinetOrNull(cookie),
+    readOrders(cookie ?? "").catch(() => null),
+    readTelegram(cookie ?? "").catch(() => undefined),
+    ...preferences.map((p) =>
+      readPreference(cookie ?? "", p.route).catch(() => null),
+    ),
+  ]);
+  res.end(
+    profilePage({
+      account: account.data,
+      cabinet: cabinet ?? bareCabinet(account.data),
+      orders,
+      telegram,
+      choices: Object.fromEntries(
+        preferences.map((p, i) => [p.key, choices[i] ?? null]),
+      ),
+    }),
+  );
 }

@@ -3,12 +3,18 @@ import {
   cabinetPage,
   clock,
   knowledgeMenu,
+  longDate,
   plural,
   progressOf,
   type PanelItem,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { courseMeta, courseRoute, materialCard } from "./course-cards.js";
+import {
+  courseMeta,
+  courseRoute,
+  kindLabel,
+  materialCard,
+} from "./course-cards.js";
 import { artwork, icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import type {
@@ -64,7 +70,7 @@ export function lessonPlace(
 }
 function typeMark(lesson: Lesson) {
   const fact = lesson.fact;
-  if (fact?.files.length) return icon("clip", 15, { label: "Есть файлы" });
+  if (fact?.files.length) return icon("files", 15, { label: "Есть файлы" });
   return lesson.video || fact?.kind === "video"
     ? icon("play", 13, { label: "Видео" })
     : icon("text", 15, { label: "Текст" });
@@ -310,7 +316,8 @@ export interface LessonView {
   needsTelegramLink?: boolean;
   fact?: PublicationFact | undefined;
   club?: boolean;
-  received?: string | undefined;
+  received?: { at: string; personal: boolean } | undefined;
+  markable?: boolean;
   author: boolean;
   preview?: string;
   guide?: { title: string; route: string };
@@ -322,7 +329,7 @@ function saveButton(view: LessonView) {
   return `<button type="button" class="savebtn${view.saved ? " on" : ""}" data-bookmark="${view.id}" aria-pressed="${view.saved}">${icon("mark", 18)}<span data-label>${view.saved ? "Сохранено" : "Сохранить"}</span></button>`;
 }
 function doneButton(view: LessonView) {
-  if (view.completed === null) return "";
+  if (view.completed === null || view.markable === false) return "";
   return `<button type="button" class="donebtn${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}">${icon("check", 18, { style: "stroke-width: 2.2" })}<span data-label>${view.completed ? "Изучено" : "Отметить изученным"}</span></button>`;
 }
 function signInCard(view: LessonView) {
@@ -332,30 +339,16 @@ function signInCard(view: LessonView) {
       : "";
   return `<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Прогресс сохранится после входа</div></div><a class="btn btn-pri" data-learning-sign-in href="${h(view.signIn)}">Войти</a></div>`;
 }
+// A signed-in reader's visit keeps the place to return to.
+const visits = (view: LessonView) =>
+  view.completed === null ? "" : " data-visit";
 const share = (id: string) =>
   `<button type="button" class="iconbtn" data-share="/lessons/${id}" aria-label="Поделиться">${workIcon("upload", 18)}</button>`;
 
 function materialPage(view: LessonView) {
   const { fact } = view;
-  const date = fact?.publishedAt
-    ? new Intl.DateTimeFormat("ru", {
-        timeZone: "Europe/Moscow",
-        day: "numeric",
-        month: "long",
-      }).format(new Date(fact.publishedAt))
-    : "";
-  const kind =
-    fact?.kind === "video"
-      ? "Видео" + (fact.seconds ? " · " + clock(fact.seconds) : "")
-      : fact?.kind === "file"
-        ? "Шаблон"
-        : "Текст" + (fact?.minutes ? ` · ${fact.minutes} мин` : "");
-  const day = (value: string) =>
-    new Intl.DateTimeFormat("ru", {
-      timeZone: "Europe/Moscow",
-      day: "numeric",
-      month: "long",
-    }).format(new Date(value));
+  const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
+  const kind = kindLabel(fact);
   const badges = [
     saveButton(view),
     fact?.topic
@@ -365,7 +358,7 @@ function materialPage(view: LessonView) {
       ? `<span class="badge big club">${icon("crown", 12, { cls: "dia" })}Клуб</span>`
       : "",
     view.received
-      ? `<span class="badge big">Получен в боте ${day(view.received)}</span>`
+      ? `<span class="badge big">${view.received.personal ? "Личная выдача" : "Получен в боте"} ${longDate(view.received.at)}</span>`
       : "",
   ].join("");
   return cabinetPage({
@@ -380,7 +373,7 @@ function materialPage(view: LessonView) {
         view.preview ? "" : share(view.id),
       ),
     menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
-    body: `<article class="page narrow cpage"><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать материал</a>` : ""}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
@@ -453,7 +446,7 @@ export function lessonPage(view: LessonView) {
     sheets: programme
       ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">${h(programme.title)}</span><span class="mono mutc">${progress}</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shbody"><div class="prog">${programmeRows(programme, { here: id, preview: previewing, scope: "sheet" })}</div></div></div>`
       : "",
-    body: `<div class="lwrap"><article class="lpad">${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать урок</a>` : ""}</article></div>`,
+    body: `<div class="lwrap"><article class="lpad"${visits(view)}>${view.guide ? `<a class="ret" href="${h(view.guide.route)}">${icon("return", 16)}<span class="rett">${h(view.guide.title)}</span></a>` : ""}<div class="mono mutc">${programme ? h(lessonPlace(programme, id)) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}" style="margin-top: 6px">${h(view.title)}</h1><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.discuss ?? ""}${next ? `<a class="nextb" href="${to(next)}"><span class="nbt"><span class="nbk">${nextKicker}</span><span class="nbn">${h(next.title)}</span></span><span class="nba">${icon("next", 18, { style: "stroke-width: 2.2" })}</span></a>` : ""}${skipped?.route && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}${view.author ? `<a class="btn btn-line" style="margin-top: 14px" href="?edit=1">${workIcon("edit", 18)}Редактировать урок</a>` : ""}</article></div>`,
     scripts: [
       previewing ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

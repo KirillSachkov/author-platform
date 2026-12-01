@@ -1,1 +1,711 @@
-/* edit */
+/* Controls of the author's mode around the derived board rules. */
+.work .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
+}
+.work .estat {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 92px;
+  z-index: 50;
+  background: var(--pri);
+  color: var(--card);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.work .estat:empty {
+  display: none;
+}
+@media (min-width: 700px) {
+  .work .estat {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: 380px;
+  }
+}
+/* A native control takes the place of the drawn one. */
+.work .btn {
+  white-space: nowrap;
+}
+.work label.btn {
+  cursor: pointer;
+}
+.work label.btn:focus-within,
+.work .inp:focus-within:has(input, select),
+.work .segb:focus-within:has(input) {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.work .inp :is(input, select) {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  outline: none;
+}
+.work .inp select {
+  appearance: none;
+  align-self: stretch;
+  text-overflow: ellipsis;
+}
+.work .inp select ~ svg {
+  margin-left: auto;
+  pointer-events: none;
+}
+.work input.inp,
+.work textarea.inp,
+.work select.inp {
+  width: 100%;
+  min-width: 0;
+}
+.work textarea.inp {
+  resize: vertical;
+}
+.work .inp.file {
+  padding-top: 12px;
+}
+.work .inp.ph input::placeholder {
+  color: var(--mfg);
+  opacity: 1;
+}
+.work .inp input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  opacity: 0;
+}
+.work .inp:has(input[type="date"], input[type="time"]) {
+  position: relative;
+}
+.work .inp input::-webkit-calendar-picker-indicator {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.work .segb:has(input:checked) {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgba(20, 20, 10, 0.1);
+}
+.work .segb {
+  cursor: pointer;
+}
+.work button.segb {
+  text-align: center;
+}
+.work legend.flab {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.work input.sw {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+}
+.work input.sw:checked {
+  background: var(--pri);
+}
+.work input.sw::after {
+  transition: left 0.18s ease;
+}
+.work input.sw:checked::after {
+  left: 21px;
+}
+:root[data-scheme="dark"] .work input.sw:checked::after {
+  background: var(--card);
+}
+.work .badge.draft {
+  flex: none;
+}
+:root[data-scheme="dark"] .work .badge.draft {
+  background: oklch(0.32 0.05 75);
+  color: oklch(0.85 0.1 75);
+}
+/* The name of a page is edited inside its heading. */
+.work h1:has(> textarea) {
+  position: relative;
+}
+.work h1[data-value]::before {
+  content: attr(data-value) / "";
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.work h1 > textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  letter-spacing: inherit;
+  outline: none;
+}
+.work h1:focus-within {
+  outline: 2px solid var(--acc);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+/* Rows, handles and their menus. */
+.work .hdl {
+  display: block;
+  cursor: grab;
+}
+.work .hdl,
+.work .menu.hdl summary {
+  touch-action: manipulation;
+}
+.work [data-pause]:disabled {
+  display: none;
+}
+.work [data-video] > .fine:empty {
+  display: none;
+}
+.work .drag {
+  opacity: 0.5;
+}
+.work .over {
+  box-shadow: 0 -2px 0 var(--acc);
+}
+.work [data-list]:not([data-list="root"]):empty {
+  min-height: 32px;
+}
+.work [data-list] > .erow:first-child {
+  border-top: 1px solid var(--bd);
+}
+.work [data-list] > .card.erow {
+  border: 1px solid var(--bd);
+}
+.work .addb {
+  text-align: left;
+}
+.work .card > .addb,
+.work .addb.wide {
+  width: 100%;
+}
+.work button.row {
+  width: 100%;
+}
+.work .menu {
+  position: relative;
+  flex: none;
+}
+.work .menu > summary {
+  list-style: none;
+}
+.work .menu > summary::-webkit-details-marker {
+  display: none;
+}
+.work .menub {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 6;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 48px));
+  padding: 6px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(20, 20, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  animation: editin 0.16s ease;
+}
+.work .menu.hdl .menub {
+  right: auto;
+  left: 0;
+  min-width: 140px;
+}
+.work .menub > :is(button, label, a) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.work .menub > :is(button, a, label):hover {
+  background: var(--sec);
+}
+.work .menub > button:disabled {
+  color: var(--mfg);
+  opacity: 0.6;
+}
+.work .menub select {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--card);
+}
+.work .pl.small {
+  width: 34px;
+  height: 34px;
+}
+.work .ib.small {
+  width: 32px;
+}
+/* The programme's cover is one of the approved pictures. */
+.work .cvbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.work .cvb {
+  width: 64px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.work .cvb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.work .cvb[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--pri);
+}
+@container pg (max-width: 999.98px) {
+  .work .edside {
+    margin-top: 8px;
+  }
+}
+/* Dialogs take the movement of the reader's sheets. */
+.work .edlg {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 86dvh;
+  margin: 0;
+  padding: 8px 16px 24px;
+  border: 0;
+  border-radius: 26px 26px 0 0;
+  background: var(--bg);
+  color: var(--fg);
+  overflow: auto;
+}
+.work .edlg[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: editup 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.work .edlg.out {
+  animation: editdown 0.19s ease both;
+}
+.work .edlg::backdrop {
+  background: rgba(15, 15, 10, 0.45);
+  animation: editin 0.2s ease;
+}
+@media (min-width: 700px) {
+  .work .edlg {
+    inset: 0;
+    width: 520px;
+    height: fit-content;
+    margin: auto;
+    border-radius: 22px;
+  }
+}
+.work .edlgh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.work .edlg form,
+.work .sideform,
+.work .blockform {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.work .edlg form + form {
+  border-top: 1px solid var(--bd);
+  padding-top: 14px;
+}
+.work .edlgb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.work .edlg input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--pri);
+}
+@keyframes editup {
+  from {
+    translate: 0 60px;
+    opacity: 0;
+  }
+}
+@keyframes editdown {
+  to {
+    translate: 0 60px;
+    opacity: 0;
+  }
+}
+@keyframes editin {
+  from {
+    opacity: 0;
+  }
+}
+/* Blocks of a lesson. */
+.work .tool > button > span {
+  cursor: pointer;
+}
+.work .tool > button:hover > span:not(.on) {
+  background: var(--mut);
+}
+.work .part.on {
+  border-color: var(--pri);
+}
+.work .drop select {
+  appearance: none;
+  border: 0;
+  background: none;
+  max-width: 100%;
+  text-align: center;
+  text-align-last: center;
+  text-overflow: ellipsis;
+}
+.work .drop:focus-within {
+  outline: 2px solid var(--acc);
+}
+.work .more > summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mfg);
+  min-height: 32px;
+}
+.work .edc {
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.work .edc :is(h2, h3) {
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.work .edc p + p,
+.work .edc :is(ul, ol) + p {
+  margin-top: 12px;
+}
+.work .edc ul {
+  padding-left: 1.4em;
+}
+.work .edc a {
+  color: var(--acct);
+  font-weight: 600;
+}
+.work .edc blockquote {
+  margin: 0;
+}
+.work .edc.imp {
+  border-radius: 12px;
+  background: oklch(0.95 0.03 60);
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: normal;
+}
+:root[data-scheme="dark"] .work .edc.imp {
+  background: oklch(0.3 0.04 60);
+}
+.work .edc pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.work .edc img {
+  display: block;
+  max-width: 100%;
+  border-radius: 12px;
+}
+.work .edc figcaption {
+  font-size: 13px;
+  color: var(--mfg);
+}
+.work .edp {
+  position: absolute;
+  top: -14px;
+  right: 10px;
+  width: 32px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--goldink);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.work .ed:hover > .edp,
+.work .edp:focus-visible,
+.work .edp[aria-expanded="true"] {
+  opacity: 1;
+}
+.work .edpanel {
+  margin: 12px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: editin 0.2s ease;
+}
+.work .vbox {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: oklch(0.2 0.012 128);
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.work .vbox iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.work .vplayb {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  display: grid;
+  place-items: center;
+}
+.work .vlen {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: rgba(10, 10, 8, 0.72);
+  border-radius: 8px;
+  padding: 3px 7px;
+}
+.work .vst {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+}
+.work .btn:disabled,
+.work .link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.work .facts2 {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.work .facts2 .h2 {
+  font-size: 15px;
+}
+.work .facts2 .row:first-child {
+  border-top: 0;
+}
+/* Guides. */
+.work .card.step {
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+.work .card.step > .inp {
+  min-height: 44px;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.work .card.part {
+  padding: 10px 14px;
+  margin-top: 10px;
+}
+.work .part:not(.card) {
+  margin-top: 16px;
+}
+.work .bare {
+  border: 0;
+  padding: 0;
+  width: 100%;
+  background: none;
+  text-overflow: ellipsis;
+}
+.work .gsteps {
+  margin: 8px 0 0;
+  padding-left: 1.4em;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.work .gsteps .rts {
+  display: block;
+}
+.work .lists > .sh:first-child {
+  margin-top: 0;
+}
+.work .ib.plus {
+  width: 32px;
+  color: var(--acct);
+}
+.work .picker [data-choices]:empty {
+  display: none;
+}
+@media (max-width: 1199.98px) {
+  .work .pickside {
+    position: static;
+    height: 0;
+    margin-top: -16px;
+  }
+}
+@media (min-width: 1200px) {
+  .work .picker {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: auto;
+    max-height: none;
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--bd);
+    border-radius: 20px;
+    background: var(--card);
+    overflow: visible;
+  }
+  .work .pickx {
+    display: none;
+  }
+  .work .picker [data-choices] {
+    max-height: 420px;
+    overflow: auto;
+  }
+}
+/* Live sessions and announcements. */
+.work .ldt {
+  width: 48px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--goldbg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.work .ldt .mono {
+  color: var(--goldink);
+}
+.work .aud {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.work .aud:has(input[value="club"]:checked) .audc {
+  display: none;
+}
+.work .audc > .inp {
+  width: 100%;
+}
+.work .card.rec + .card.rec,
+.work .stacked > * + * {
+  margin-top: 12px;
+}
+.work .ncard {
+  position: relative;
+  border-radius: 22px;
+  color: #1d1f1a;
+  padding: 14px;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: oklch(0.9 0.085 88);
+}
+.work .ncard > svg {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: -4px 0 0 -6px;
+}
+.work .ncard > .mono {
+  margin-top: auto;
+}
+.work .nct {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.work .ncard.anTask {
+  background: oklch(0.89 0.055 150);
+}
+.work .ncard.anLive {
+  background: oklch(0.8 0.115 48);
+}
+.work .ncard.anLes {
+  background: oklch(0.88 0.045 230);
+}
+.work .nadd {
+  border: 1.5px dashed var(--bd);
+  border-radius: 22px;
+  min-height: 200px;
+  display: grid;
+  place-items: center;
+  color: var(--mfg);
+}
+.work [data-video] .menu > .ib {
+  height: 38px;
+}
+.work .card.step > .inp textarea {
+  display: block;
+  field-sizing: content;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+.work .card.step > .inp:focus-within {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.work .saving {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.work .saving > .btn {
+  flex: 1 1 200px;
+}

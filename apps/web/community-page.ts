@@ -1,33 +1,92 @@
-import { onboarding } from "./onboarding.js";
-import { cabinetHead } from "./cabinet-shell.js";
-import { editorPage, publishedGuides } from "./club-guides-page.js";
-import { buyerSupportLink } from "./buyer-support.js";
-import { clubContent } from "./club-page.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { communityView } from "../../packages/contracts/community.js";
 import { readPostBody } from "./auth-proxy.js";
-import { escapeHtml as h } from "./html.js";
-export function renderSteps(raw: unknown) {
-  const { linked, rows, introduction } = communityView.parse(raw);
-  if (!introduction && !rows.length) return "";
-  const welcome = introduction
-    ? `<section aria-label="Приветствие автора">${introduction.text ? `<p>${h(introduction.text)}</p>` : ""}${introduction.video ? `<a href="${h(introduction.video)}">Посмотреть приветствие автора</a>` : ""}</section>`
-    : "";
-  const steps = rows
-    .map((row) => {
-      const channel = row.kind === "channel";
-      const label = {
-        preparing: "Готовим доступ",
-        outside: channel ? "Вступить в канал" : "Вступить в группу",
-        member: channel ? "Вы в канале" : "Вы в группе",
-        requested: "Заявка отправлена",
-        restricted: "Вступление ограничено. Обратись в поддержку.",
-        unavailable: "Пока не удалось проверить",
-      }[row.state];
-      return `<article><h3>${h(row.title)}</h3>${row.state === "outside" ? `<button data-invite="${row.id}">${label}</button>` : `<p>${label}</p>`}${row.state === "restricted" ? buyerSupportLink() : ""}${row.state === "member" ? (row.url ? `<a href="${h(row.url)}">Открыть</a>` : `<button data-invite="${row.id}">Открыть</button>`) : ""}</article>`;
-    })
-    .join("");
-  return `<h2>С чего начать</h2>${welcome}${rows.length ? `<section aria-label="Подключение сообществ">${linked ? "<p>Telegram подключён</p>" : '<a href="/account#connect-telegram" target="_blank" rel="noopener">Подключить Telegram</a>'}${steps}<button data-check>Проверить ещё раз</button></section>` : ""}`;
+import {
+  backBar,
+  cabinetOrNull,
+  cabinetPage,
+  pagePolicy,
+  readCabinet,
+} from "./cabinet-shell.js";
+import { editorPage } from "./club-guides-page.js";
+import { clubPage } from "./club-page.js";
+import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
+import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
+import { workPolicy } from "./work-shell.js";
+
+export { renderSteps } from "./onboarding.js";
+const id = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
+const collectionRoute = new RegExp(`^/club/collections/(${id})$`);
+
+function messagePage(title: string, text: string, signIn = false) {
+  return cabinetPage({
+    title,
+    cabinet: null,
+    bars: backBar("Главная", "/"),
+    body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
+  });
+}
+// The club's navigation and collections, for those who have them.
+async function serveGuides(path: string, cookie: string, res: ServerResponse) {
+  const cabinet = await readCabinet(cookie);
+  if (!cabinet) {
+    res
+      .writeHead(401)
+      .end(messagePage("Клуб", "Войди, чтобы открыть раздел клуба", true));
+    return;
+  }
+  const guides = await readGuides(cookie);
+  if (path === "/club/navigation") {
+    res.end(navigatorPage(guides, cabinet));
+    return;
+  }
+  const wanted = collectionRoute.exec(path)?.[1];
+  const collections = guides.filter((g) => g.kind === "collection");
+  const at = collections.findIndex((g) => g.id === wanted);
+  const found = collections[at];
+  if (found) res.end(collectionPage(found, at, cabinet));
+  else
+    res
+      .writeHead(404)
+      .end(messagePage("Подборка не найдена", "Её нет среди доступных тебе."));
+}
+async function servePage(
+  path: string,
+  url: URL,
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  const cookie = req.headers.cookie ?? "";
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", pagePolicy);
+  const edit = url.searchParams.get("edit");
+  if (path === "/club" && edit) {
+    const result = await editorPage(cookie, edit === "1" ? null : edit);
+    res.setHeader("Content-Security-Policy", workPolicy);
+    res.writeHead(result.status).end(result.page);
+    return;
+  }
+  if (path === "/club") {
+    res.end(await clubPage(cookie));
+    return;
+  }
+  const target = path.slice("/communities/".length);
+  const cabinet = await cabinetOrNull(cookie);
+  res.end(
+    cabinetPage({
+      title: "Сообщество",
+      cabinet,
+      section: "home",
+      bars: backBar("Главная", "/"),
+      body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
+    }),
+  );
+}
+async function stepsNavigation(scope: string, cookie: string) {
+  if (scope.startsWith("target-")) return null;
+  const course = scope === "club" ? undefined : scope;
+  const guides = await readGuides(cookie, course).catch(() => []);
+  if (!guides.some((g) => g.kind === "navigation")) return null;
+  return course ? `/courses/${course}/navigation` : "/club/navigation";
 }
 export async function serveCommunity(
   req: IncomingMessage,
@@ -35,41 +94,34 @@ export async function serveCommunity(
 ) {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  const target = /^\/communities\/([a-f0-9-]{36})$/.exec(req.url ?? "")?.[1];
   const url = new URL(req.url ?? "/", "http://localhost");
-  if ((target || url.pathname === "/club") && req.method === "GET") {
-    const title = target ? "Сообщество" : "Клуб";
+  const path = url.pathname;
+  if (
+    req.method === "GET" &&
+    (path === "/club/navigation" || collectionRoute.test(path))
+  ) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
-    );
-    const cookie = req.headers.cookie ?? "";
-    const edit = url.searchParams.get("edit");
-    const result =
-      !target && edit
-        ? await editorPage(cookie, edit === "1" ? null : edit)
-        : {
-            status: 200,
-            content: `<h1>${title}</h1>${target ? "" : await clubContent(cookie)}${onboarding(target ? "target-" + target : "club")}${target ? "" : await publishedGuides(cookie)}`,
-          };
-    res
-      .writeHead(result.status)
-      .end(
-        `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${cabinetHead}<body class="cabinet-home"><main class="club-space">${result.content}</main></body></html>`,
-      );
+    res.setHeader("Content-Security-Policy", pagePolicy);
+    await serveGuides(path, req.headers.cookie ?? "", res);
     return;
   }
-  const path = req.url ?? "";
-  const fragment = path.endsWith("/steps");
   if (
-    !/^\/api\/v1\/community\/(?:club|(?:target-)?[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.test(
-      path,
-    )
+    req.method === "GET" &&
+    (path === "/club" || /^\/communities\/[a-f0-9-]{36}$/.test(path))
   ) {
+    await servePage(path, url, req, res);
+    return;
+  }
+  const route =
+    /^\/api\/v1\/community\/(club|(?:target-)?[a-f0-9-]{36})(?:\/(?:steps|[a-f0-9-]{36}))?$/.exec(
+      req.url ?? "",
+    );
+  const scope = route?.[1];
+  if (!scope) {
     res.writeHead(404).end();
     return;
   }
+  const fragment = path.endsWith("/steps");
   let body;
   if (req.method === "POST" && !fragment) {
     body = await readPostBody(req, res);
@@ -94,7 +146,19 @@ export async function serveCommunity(
     fragment ? "text/html; charset=utf-8" : "application/json",
   );
   if (fragment && response.ok) {
-    res.end(renderSteps(await response.json()));
+    const { cookie } = req.headers;
+    res.end(
+      renderSteps(await response.json(), {
+        scope:
+          scope === "club"
+            ? "club"
+            : scope.startsWith("target-")
+              ? "target"
+              : "course",
+        seen: welcomeSeen(cookie, scope),
+        navigation: await stepsNavigation(scope, cookie ?? ""),
+      }),
+    );
     return;
   }
   res.writeHead(response.status).end(await response.text());

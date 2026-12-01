@@ -66,54 +66,106 @@ function bindForm(
   });
 }
 
+function part(cls: string, text: string, tag = "span") {
+  const element = document.createElement(tag);
+  element.className = cls;
+  element.textContent = text;
+  return element;
+}
+function tableRow(columns: string, href?: string) {
+  const row = document.createElement(href ? "a" : "div");
+  row.className = href ? "tr" : "tr th";
+  row.style.setProperty("--cols", columns);
+  if (row instanceof HTMLAnchorElement && href) row.href = href;
+  return row;
+}
+function cell(...children: HTMLElement[]) {
+  const element = part("tcell", "");
+  element.append(...children);
+  return element;
+}
+function lines(title: string, ...details: HTMLElement[]) {
+  const element = part("rt", "");
+  element.append(part("rtt adm-cut", title), ...details);
+  return element;
+}
+const orderColumns = "1.8fr 1.4fr 1fr auto";
+function orderHead() {
+  const head = tableRow(orderColumns);
+  for (const name of ["Заказ", "Покупатель", "Сумма", "Состояние"])
+    head.append(part("", name));
+  return head;
+}
 function orderCard(order: SupportList["orders"][number]) {
-  const article = document.createElement("article");
-  article.className = "panel";
-  const link = document.createElement("a");
-  link.className = "order-link";
-  link.href = "/author/support/" + order.id;
-  link.textContent = order.title;
-  const customer = document.createElement("p");
-  customer.className = "metadata";
-  customer.textContent = order.email;
-  const number = document.createElement("p");
-  number.className = "metadata";
-  number.textContent = order.id;
-  const details = document.createElement("p");
+  const row = tableRow(orderColumns, "/author/support/" + order.id);
   const money = new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency: order.currency,
   }).format(order.amount / 100);
-  const status = order.refunded
-    ? "Доступ по покупке отозван"
+  const [tone, status] = order.refunded
+    ? ["err", "Доступ по покупке отозван"]
     : order.issued
-      ? "Доступ выдан"
+      ? ["ok", "Доступ выдан"]
       : order.paid
-        ? "Оплата подтверждена, выдача ожидается"
-        : "Ожидается оплата";
-  details.textContent = `${money} · ${status}`;
-  article.append(link, customer, number, details);
-  return article;
+        ? ["draft", "Выдача ожидается"]
+        : ["line", "Ожидается оплата"];
+  row.append(
+    cell(
+      lines(
+        order.title,
+        part("rts only-m", `${order.email} · ${money}`),
+        part("rts adm-cut", order.id),
+      ),
+    ),
+    part("c2 hide-m adm-cut", order.email),
+    part("c3 hide-m", money),
+    part("badge " + tone, status),
+  );
+  return row;
 }
 
-function studentLink(student: StudentDirectory["students"][number]) {
-  const article = document.createElement("article");
-  article.className = "panel";
-  const link = document.createElement("a");
-  link.className = "order-link";
-  link.href =
-    "/author/support/students/" + encodeURIComponent(student.accountId);
-  link.textContent = student.email ?? "Telegram " + student.telegram;
-  article.append(link);
-  const identity = document.createElement("p");
-  identity.textContent = student.accountId;
-  article.append(identity);
-  return article;
+const studentColumns = "1.8fr 1fr";
+function studentHead() {
+  const head = tableRow(studentColumns);
+  head.append(part("", "Ученик"), part("", "Telegram"));
+  return head;
+}
+function studentLink(
+  student: StudentDirectory["students"][number],
+  selected: string,
+  query: string,
+) {
+  const title = student.email ?? "Telegram " + student.telegram;
+  const row = tableRow(
+    studentColumns,
+    "/author/support/students/" +
+      encodeURIComponent(student.accountId) +
+      (query ? "?q=" + encodeURIComponent(query) : ""),
+  );
+  if (student.accountId === selected) {
+    row.style.background = "var(--sec)";
+    row.setAttribute("aria-current", "true");
+  }
+  const state = part("c2", "");
+  state.append(
+    student.telegram
+      ? part("badge", "Привязан")
+      : part("badge line", "Не подключён"),
+  );
+  row.append(
+    cell(
+      part("av", title.charAt(0).toUpperCase()),
+      lines(title, part("rts adm-cut", student.accountId)),
+    ),
+    state,
+  );
+  return row;
 }
 function startSearch(form: HTMLFormElement) {
   const action = form.dataset.list === "students" ? "students" : "list";
   const noun = action === "students" ? "учеников" : "заказов";
   const results = byId("support-orders");
+  const selected = results.dataset.selected ?? "";
   const feedback = byId("search-status");
   const nextButton = byId<HTMLButtonElement>("next-orders");
   const previousButton = byId<HTMLButtonElement>("previous-orders");
@@ -128,6 +180,7 @@ function startSearch(form: HTMLFormElement) {
     if (searchButton?.disabled) return;
     if (searchButton) searchButton.disabled = true;
     previousButton.disabled = nextButton.disabled = true;
+    feedback.classList.remove("adm-sr");
     showStatus(feedback, `Загружаем список ${noun}…`);
     try {
       const reply = await post("/api/v1/support", command);
@@ -149,9 +202,18 @@ function startSearch(form: HTMLFormElement) {
       nextCursor = result.nextCursor;
       const cards =
         "students" in result
-          ? result.students.map(studentLink)
+          ? result.students.map((s) =>
+              studentLink(s, selected, command.query ?? ""),
+            )
           : result.orders.map(orderCard);
-      results.replaceChildren(...cards);
+      const table = part("tbl", "", "div");
+      table.append(
+        "students" in result ? studentHead() : orderHead(),
+        ...cards,
+      );
+      results.replaceChildren(...(cards.length ? [table] : []));
+      // The table speaks for itself; its size is announced, not drawn.
+      feedback.classList.toggle("adm-sr", cards.length > 0);
       previousButton.hidden = history.length === 0;
       nextButton.hidden = nextCursor === null;
       showStatus(
@@ -203,7 +265,11 @@ function startSearch(form: HTMLFormElement) {
     const previous = history.at(-1);
     if (previous) requestPage(previous, history.slice(0, -1));
   });
-  requestPage(current, []);
+  for (const field of form.elements)
+    if (field instanceof HTMLInputElement && field.type === "radio")
+      field.addEventListener("change", () => form.requestSubmit());
+  const initial = readField(new FormData(form), "query").trim();
+  requestPage(initial ? { ...current, query: initial } : current, []);
 }
 
 const search = document.querySelector<HTMLFormElement>("#support-search");
@@ -394,7 +460,7 @@ if (notices) {
   const sales = form.elements.namedItem("sales") as HTMLInputElement;
   const renewals = form.elements.namedItem("renewals") as HTMLInputElement;
   const feedback = form.querySelector<HTMLElement>("[role=status]")!;
-  const button = form.querySelector<HTMLButtonElement>("button")!;
+  const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   post("/api/v1/support", { action: "preferences" })
     .then(async (response) => {
       if (!response.ok) throw Error();

@@ -128,9 +128,12 @@ export async function orders(account: string, order?: string) {
         payments: number;
         receipt: "pending" | "issued" | "unavailable" | null;
         state: string;
+        offer: string;
+        placed: Date;
+        paidAt: Date | null;
       }
     >(
-      `SELECT o.id,o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
+      `SELECT o.id,o.offer_id AS offer,o.created_at AS placed,p.paid_at AS "paidAt",o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
  (SELECT CASE WHEN bool_or(r.status='issued') THEN 'issued'
  WHEN bool_or(r.status IN ('unknown','pending')) THEN 'pending'
  WHEN count(*)>0 THEN 'unavailable' END

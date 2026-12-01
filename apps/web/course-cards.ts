@@ -1,5 +1,8 @@
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
-import type { KnowledgeCard } from "../../packages/contracts/learning.js";
+import type {
+  KnowledgeCard,
+  PublicationFact,
+} from "../../packages/contracts/learning.js";
 import { clock, plural, progressOf } from "./cabinet-shell.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -28,6 +31,18 @@ export function courseCard(course: CourseCard) {
   return `<a class="ccard" href="${courseRoute(course.id)}"><span class="cover">${artwork("cover-" + course.cover)}</span><span class="cbody"><span class="badges"></span><span class="ctitle">${h(course.title)}${course.updated ? asterisk("обновлён") : ""}</span><span class="mono mutc">${courseMeta(course)}${started ? "" : " · не начат"}</span>${started ? `<span class="prog2"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono${stopped ? " accm" : ""}">${stopped || text}</span></span>` : ""}</span></a>`;
 }
 
+export function kindLabel(fact?: PublicationFact) {
+  if (fact?.kind === "video")
+    return "Видео" + (fact.seconds ? " · " + clock(fact.seconds) : "");
+  if (fact?.kind === "file") {
+    const extension = fileExtension(fact);
+    return "Шаблон" + (extension ? " · " + extension : "");
+  }
+  return "Текст" + (fact?.minutes ? ` · ${fact.minutes} мин` : "");
+}
+export function fileExtension(fact?: PublicationFact) {
+  return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
+}
 export function materialSource(card: KnowledgeCard) {
   const received = card.received[0];
   if (card.live) return { text: "Клуб · запись эфира", club: true };
@@ -58,10 +73,9 @@ export function materialCard(card: KnowledgeCard, href = card.route) {
       ? `<a class="${cls}" href="${h(href)}">${body}</a>`
       : `<div class="${cls}">${body}</div>`;
   if (kind === "file") {
-    const extension = /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1];
     return open(
       "fcard",
-      `<span class="fth">${icon("template", 22)}<span class="fext">${h((extension ?? "Файл").toUpperCase())}</span></span><span class="fbody">${title}<span class="mmeta"><span>Шаблон</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
+      `<span class="fth">${icon("template", 22)}<span class="fext">${h(fileExtension(fact) ?? "Файл")}</span></span><span class="fbody">${title}<span class="mmeta"><span>${h(kindLabel(fact))}</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
     );
   }
   if (kind === "video")
@@ -72,8 +86,15 @@ export function materialCard(card: KnowledgeCard, href = card.route) {
   const files = fact?.files ?? [];
   return open(
     "mcard",
-    `<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
+    `${fact?.image ? `<span class="tcov" aria-hidden="true"><img src="/api/v1/lessons/${card.id}/assets/${fact.image}" alt="" loading="lazy"></span>` : ""}<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
   );
+}
+// The courses a reader is taking; before the first one starts, all of them.
+export function ownCourses(courses: CourseCard[]) {
+  const taken = courses.filter(
+    (c) => progressOf(c).started && !c.progress?.completedAt,
+  );
+  return taken.length ? taken : courses;
 }
 export interface Row {
   title: string;

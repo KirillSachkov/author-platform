@@ -23,6 +23,8 @@ import {
   courseCard,
   courseMeta,
   courseRoute,
+  ownCourses,
+  kindLabel,
   lead,
   materialCard,
   row,
@@ -32,7 +34,10 @@ import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
-type Community = z.infer<typeof communityView>;
+type Community = z.infer<typeof communityView> & {
+  // The first steps concern only the club's own chats.
+  club: z.infer<typeof communityView>["rows"];
+};
 export interface HomeData {
   cabinet: Cabinet;
   programme: LearnerProgramme | null;
@@ -65,7 +70,7 @@ export function tiles(items: Tile[]) {
 function navigationCard(data: HomeData) {
   const { guides, community, lives } = data;
   const guide = guides.find((g) => g.kind === "navigation");
-  const steps = community?.rows ?? [];
+  const steps = community?.club ?? [];
   const unfinished =
     community && steps.length
       ? !community.linked || steps.some((s) => s.state !== "member")
@@ -93,10 +98,12 @@ function navigationCard(data: HomeData) {
     const current = all.find((s) => !s.done);
     return `<div class="navc"><a class="navch" href="/club#community"><span class="navct">Первые шаги</span><span class="mono navcn">${all.filter((s) => s.done).length} из ${all.length}</span>${icon("chevron", 18)}</a>${tiles(all.map((s) => ({ label: s.label, route: s.route, icon: s.done ? "done" : s.icon, cls: s.done ? "done" : s === current ? "cur" : "" })))}${current ? `<span class="navnext">Дальше: ${h(current.next)}</span>` : ""}</div>`;
   }
-  const sections = (guide?.sections ?? []).slice(0, 2);
-  const items: Tile[] = sections.map((s, i) => ({
+  // The opening section explains the club itself; the shortcuts lead further.
+  const all = guide?.sections ?? [];
+  const first = all.length > 2 ? 1 : 0;
+  const items: Tile[] = all.slice(first, first + 2).map((s, i) => ({
     label: (s.title.split(":")[0] ?? s.title).trim(),
-    route: "/club/navigation#nv-" + i,
+    route: "/club/navigation#nv-" + (first + i),
     icon: i ? "star" : "first",
   }));
   if (lives?.length)
@@ -194,10 +201,13 @@ function ownMaterials(data: HomeData) {
       return row({
         title: h(c.title),
         sub: received
-          ? received.source === "Личная выдача"
-            ? received.source
-            : "Получен в боте"
-          : "Сохранено",
+          ? (received.source === "Личная выдача"
+              ? received.source
+              : "Получен в боте") + (c.recent ? " · " + longDate(c.recent) : "")
+          : "Сохранено · " +
+            (c.courses[0]
+              ? `Курс «${h(c.courses[0].title)}»`
+              : kindLabel(c.fact)),
         route,
         lead: received ? lead("clip") : lead("mark", "ic-gold", 18),
       });
@@ -231,7 +241,7 @@ function parts(data: HomeData): Part[] {
   const started = cabinet.courses.find((c) => progressOf(c).started);
   const next = nextSession(lives ?? []);
   const board = data.news
-    ? newsBoard(data.news)
+    ? newsBoard(data.news, lives ?? [])
     : failed("Не удалось загрузить объявления");
   const schedule = !lives
     ? failed("Не удалось загрузить эфиры")
@@ -264,7 +274,7 @@ function parts(data: HomeData): Part[] {
       out.push(
         part(
           sectionHead("Мои курсы", { label: "Все", route: "/courses?mine=1" }) +
-            `<div class="cshelf">${cabinet.courses.map(courseCard).join("")}</div>`,
+            `<div class="cshelf">${ownCourses(cabinet.courses).map(courseCard).join("")}</div>`,
         ),
       );
     const fresh = standalone.slice(0, 3);

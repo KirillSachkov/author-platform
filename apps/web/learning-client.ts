@@ -224,7 +224,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
 }
 async function startLesson() {
   let visitId: string | null = null;
-  if (completion) {
+  if (document.querySelector("[data-visit]")) {
     try {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;

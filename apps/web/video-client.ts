@@ -48,13 +48,14 @@ async function showPreview(
 ) {
   const result = await call({ action: "video_preview", materialId, blockId });
   if (!result.embed) throw new Error("Запись пока недоступна.");
-  section.querySelector("iframe")?.remove();
+  const place = section.querySelector("[data-frame]") ?? section;
+  place.querySelector("iframe")?.remove();
   const frame = document.createElement("iframe");
   frame.title = "Предпросмотр записи";
   frame.src = result.embed;
   frame.allow = "encrypted-media; fullscreen";
   frame.style.width = "100%";
-  section.append(frame);
+  place.append(frame);
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>(
   "[data-draft-player]",
@@ -116,7 +117,13 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
     previous = result.attempt?.id;
     replace.disabled = detach.disabled = !previous;
     preview.disabled = result.attempt?.state !== "ready";
-    status.textContent = describe(result);
+    const ready = section.querySelector<HTMLElement>("[data-video-ready]");
+    if (ready) ready.hidden = preview.disabled;
+    // The badge already says that a recording is ready.
+    status.textContent =
+      result.attempt?.state === "ready" && !result.warning
+        ? ""
+        : describe(result);
   };
   const report = (e: unknown) => {
     status.textContent =
@@ -171,8 +178,21 @@ for (const section of document.querySelectorAll<HTMLElement>("[data-video]")) {
       });
   };
   start.onclick = () => begin();
+  // The replacement asks for its file first.
+  let replacing = false;
+  file.addEventListener("change", () => {
+    if (replacing && previous && file.files?.length) begin(previous);
+    else if (file.files?.[0])
+      status.textContent = "Выбран файл «" + file.files[0].name + "».";
+    replacing = false;
+  });
   replace.onclick = () => {
-    if (previous) begin(previous);
+    if (!previous) return;
+    if (file.files?.length) begin(previous);
+    else {
+      replacing = true;
+      file.click();
+    }
   };
   detach.onclick = () => {
     if (previous)

@@ -15,6 +15,8 @@ export const publicationFact = z.object({
   seconds: z.int().nullable(),
   position: z.number().nonnegative(),
   topic: z.string().nullable(),
+  // The first picture of the publication illustrates its card.
+  image: z.uuid().nullable().default(null),
 });
 export type PublicationFact = z.infer<typeof publicationFact>;
 const programmeLesson = courseSummary.extend({

@@ -8,7 +8,7 @@ import {
   sectionHead,
 } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
-import { row, lead } from "./course-cards.js";
+import { asterisk, row, lead } from "./course-cards.js";
 import { escapeHtml as h } from "./html.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
@@ -63,13 +63,13 @@ export function recordingRow(
   if (!recording) return "";
   const card = materials.get(recording);
   const seconds = card?.fact?.seconds;
-  return row({
-    title: h(card?.title ?? event.title),
-    sub: `Запись эфира · ${piece(event.at, { day: "numeric", month: "long" })}${seconds ? " · " + clock(seconds) : ""}`,
-    route: "/lessons/" + recording,
-    lead: lead("video", "ic-ink"),
-  });
+  return `<a class="row" href="/lessons/${recording}">${lead("video", "ic-ink")}<span class="rt"><span class="rtitle">${h(card?.title ?? event.title)}${card?.fresh ? asterisk("новое") : ""}</span><span class="rsub">Запись эфира · ${piece(event.at, { day: "numeric", month: "long" })}${seconds ? " · " + clock(seconds) : ""}</span></span>${icon("chevron", 18)}</a>`;
 }
+// Newest recordings lead.
+const recordings = (items: LiveItem[]) =>
+  items
+    .filter((e) => e.materials.length)
+    .sort((a, b) => b.at.localeCompare(a.at));
 // The programme's own schedule tab.
 export function courseLives(
   items: LiveItem[],
@@ -78,7 +78,7 @@ export function courseLives(
 ) {
   const own = items.filter((e) => e.courseId === course);
   const soon = own.filter(upcoming);
-  const recorded = own.filter((e) => e.materials.length);
+  const recorded = recordings(own);
   return {
     count: own.length,
     body:
@@ -113,14 +113,14 @@ export function livePage(
 ) {
   const [event] = items;
   const soon = items.filter(upcoming);
-  const recorded = items.filter((e) => e.materials.length);
-  const recordings = recorded.length
+  const recorded = recordings(items);
+  const list = recorded.length
     ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials)).join("")}</div>`
     : '<p class="empty">Записей пока нет</p>';
   const body =
     detail && event
       ? `<h1 class="h1">${h(event.title)}</h1>${card(event, true)}${event.materials.length ? sectionHead("Запись и материалы") + `<div class="rows">${event.materials.map((id, i) => row({ title: i ? h(materials.get(id)?.title ?? "Материал") : "Смотреть запись", route: "/lessons/" + id, lead: lead(i ? "doc" : "video", i ? "ic-mut" : "ic-ink") })).join("")}</div>` : ""}`
-      : `<h1 class="h1">Эфиры</h1>${sectionHead("Ближайшие")}${soon.length ? soon.map((e) => card(e, false)).join("") : '<div class="emptycard"><div class="bt">Эфиров пока не запланировано</div></div>'}${sectionHead("Записи", recorded.length ? { label: "В Знаниях", route: "/courses/library?filter=live" } : undefined)}${recordings}`;
+      : `<h1 class="h1">Эфиры</h1>${sectionHead("Ближайшие")}${soon.length ? soon.map((e) => card(e, false)).join("") : '<div class="emptycard"><div class="bt">Эфиров пока не запланировано</div></div>'}${sectionHead("Записи", recorded.length ? { label: "В Знаниях", route: "/courses/library?filter=live" } : undefined)}${list}`;
   return cabinetPage({
     title: detail && event ? event.title : "Эфиры",
     cabinet,

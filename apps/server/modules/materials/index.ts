@@ -40,6 +40,7 @@ import {
 import {
   storeObject,
   readObject,
+  objectSize,
   objectExists,
   imageType,
 } from "./adapters/objects.js";
@@ -304,6 +305,16 @@ export async function publishLessons(
 }
 export function publishedMaterial(id: string, generation: number) {
   return readPublication(id, generation);
+}
+export async function attachmentSizes(row: Draft) {
+  const files = row.blocks.flatMap(({ body }) =>
+    body.kind === "file" ? [body.assetId] : [],
+  );
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(async (id) => [id, await objectSize(row.id, id)] as const),
+    ),
+  );
 }
 export async function publicationAsset(row: Draft, key: string) {
   return serveAsset(

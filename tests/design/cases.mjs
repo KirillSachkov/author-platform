@@ -15,10 +15,54 @@ export function appScreen({ width, theme, data }) {
     K.first.meta = "4 модуля · 14 уроков";
     K.sound.meta = "9 уроков";
     K.light.meta = "7 уроков";
-    for (const l of Object.values(D.L)) if (l.kind === "video") l.dur = "10:00";
-    for (const s of Object.values(D.S)) if (s.kind === "video") s.dur = "58:10";
+    // The platform has lessons and additional materials; a required material counts as a lesson.
+    for (const l of Object.values(D.L)) {
+      if (l.kind === "material" && !l.optional) l.kind = "text";
+      if (l.kind === "video") l.dur = "10:00";
+      else l.dur = l.optional ? "Текст · 1 мин" : "1 мин";
+    }
+    for (const m of Object.values(D.S)) {
+      if (m.kind === "video") { m.dur = "58:10"; m.type = "Видео · 58:10"; }
+      if (m.kind === "text") m.type = "Текст · 1 мин";
+      m.cover = false;
+    }
     D.CUPD = {};
     for (const c of Object.values(D.COLS)) c.upd = "";
+    D.TOPICS = ["Звук", "Монтаж", "Подготовка", "Публикация"];
+    const ann = comp.annItems.bind(comp);
+    comp.annItems = () => ann().map((n) => (n.isTask ? { ...n, kicker: "Объявление" } : n));
+    // Only the sections an author publishes; the prototype derives some of its own.
+    const out = comp.navOut.bind(comp);
+    comp.navOut = (title, sub, secs) => {
+      const kept = secs.filter((x) => x.key !== "lives" && x.key !== "comm" && x.key !== "steps");
+      const tidy = kept.map((x) => ({
+        ...x,
+        label: title === "Навигация" ? { how: "Как устроен клуб", path: "Путь", key: "Самое важное" }[x.key] : x.title,
+        rows: x.rows.filter((r) => !r.iBook).map((r) => {
+          if (r.iPlay) return { ...r, iPlay: false, iDoc: true, sub: "Материал" };
+          if (r.iDoc) return { ...r, sub: "Материал" };
+          if (r.iCol) return { ...r, sub: "Подборка", hasUpd: false };
+          return r;
+        }),
+      }));
+      return out(title, sub, tidy);
+    };
+    const mat = comp.matVals.bind(comp);
+    comp.matVals = (t) => { const m = mat(t); m.related = m.related.filter((r) => !r.sub.startsWith("Из курса")); m.hasRelated = m.related.length > 0; return m; };
+    const courseView = comp.courseVals.bind(comp);
+    comp.courseVals = (id) => { const v = courseView(id); if (v.topics) v.topics = v.topics.filter((t) => t.label !== "Старт"); return v; };
+    // This synthetic course has no author's greeting.
+    const about = comp.aboutVals.bind(comp);
+    comp.aboutVals = (id) => {
+      const v = about(id);
+      const rows = v.aboutRows.filter((r) => r.title !== "Приветствие автора").map((r) => (r.title === "Группа курса" ? { ...r, title: "Группа «Первый выпуск»" } : r));
+      return { ...v, aboutRows: rows, moreText: v.moreText.replace("ещё 3", "ещё 2") };
+    };
+    const base = comp.homeBase.bind(comp);
+    // The free course is not granted to this buyer on either side.
+    comp.homeBase = () => base().filter((x) => !(x.isShelf && comp.state.viewer === "bought"));
+    const card = comp.navCard.bind(comp);
+    comp.navCard = () => { const c = card(); if (c.tiles[1]?.label === "Важное") c.tiles[1].label = "Самое важное"; return c; };
     (window.patch ?? (() => {}))(comp);
   }
   const screen = data.screen;
@@ -42,6 +86,8 @@ export function appScreen({ width, theme, data }) {
   dev.querySelectorAll(".safe,.island,.punch").forEach((n) => n.remove());
   const app = dev.querySelector(".app");
   app.classList.remove("s54", "s32", "s24");
+  // Grey lines and captions stand for a lesson's text; the compared lesson has its own blocks only.
+  dev.querySelectorAll(".lpad > .sk, .lpad > .fig, .lpad > .callout, .page > .sk").forEach((n) => n.remove());
   const scroll = dev.querySelector(".scroll");
   const main = dev.querySelector(".main");
   const extra = scr.clientHeight - main.clientHeight;
@@ -52,16 +98,32 @@ const tablets = [768, 844, 1024];
 const desktops = [1280, 1440, 1920];
 const everywhere = [...phones, ...tablets, ...desktops];
 const main = [360, 390, 768, 1280, 1440, 1920];
-const letter = (role) => [
+const day = (iso) => new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", day: "numeric", month: "long" }).format(new Date(iso));
+// The same synthetic facts on both sides: the account, dates of this calendar, the source of the file.
+const facts = (role, f) => [
   [">А<sc-if", `>${role[0].toUpperCase()}<sc-if`],
   ["student@example.com", `${role}@example.test`],
+  ["до 12 декабря", "до " + day(f.expires)],
+  ["До 12 декабря", "До " + day(f.expires)],
+  ["чт 4 декабря", "пт 4 декабря"],
+  ["пт 5 декабря", "сб 5 декабря"],
+  ["чт 11 декабря", "пт 11 декабря"],
+  ["'Получен в боте · 24 ноября'", `'Личная выдача · ${day(Date.now())}'`],
+  ["'Получен в боте 24 ноября'", `'Личная выдача ${day(Date.now())}'`],
+  ["'Получен в боте'", "'Личная выдача'"],
+  ["pct: p.pos ? 37 : 0", "pct: p.pos ? 42 : 0"],
+  ["vpct: resume ? 32 : 0", "vpct: resume ? 37 : 0"],
+  ["2 страницы · 180 КБ", "1 КБ"],
+  ["'bought', 'learner', 'member'].indexOf(v) !== -1) badges", "'bought', 'learner', 'member'].indexOf(v) !== -1) badges"],
+  ["v === 'learner' ? ['task', 'clive'] : []", "v === 'learner' || v === 'bought' ? ['task', 'clive'] : []"],
+  ["[Первые строки текста — чтобы было понятно, о чём материал]", "Первые строки текста — чтобы было понятно, о чём материал."],
 ];
 export function cases(f) {
   const { ids } = f;
   const course = (key, query = "?published=1") => `/courses/${ids.courses[key]}${query}`;
   const lesson = (key, title) => `/courses/${ids.courses[key]}/lessons/${ids[title]}`;
   const screen = (name, role, viewer, route, design, more = {}) => ({
-    name, role, route, board: "App", prepare: appScreen, widths: main, text: letter(role ?? "guest"),
+    name, role, route, board: "App", prepare: appScreen, widths: main, text: facts(role ?? "guest", f),
     data: { screen: { viewer, ...design } }, ...more,
   });
   return [
@@ -69,6 +131,7 @@ export function cases(f) {
     screen("course-first", "learner", "learner", course("first"), { tab: "courses", stack: [{ s: "course", id: "first" }] }, { widths: everywhere }),
     screen("course-materials", "learner", "learner", course("first") + "&tab=materials", { tab: "courses", stack: [{ s: "course", id: "first" }], state: { cseg: { first: "mats" } } }),
     screen("lesson-video", "learner", "learner", lesson("first", "Первый дубль"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "lesson", id: "l5" }] }, { widths: everywhere }),
+    screen("lesson-video-error", "learner", "learner", lesson("first", "Первый дубль"), { tab: "courses", stack: [{ s: "course", id: "first" }, { s: "lesson", id: "l5" }], state: { net: "err" } }, { videoFails: true, wait: 600 }),
     screen("home-member", "member", "member", "/", { tab: "home" }, { widths: everywhere }),
     screen("home-learner", "learner", "learner", "/", { tab: "home" }, { widths: everywhere }),
     screen("home-bought", "bought", "bought", "/", { tab: "home" }),

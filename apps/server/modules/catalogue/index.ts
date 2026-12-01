@@ -40,6 +40,7 @@ import {
   publishLessons,
   syncVideoPrivacy,
   publicationAsset,
+  attachmentSizes,
 } from "../materials/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
@@ -414,6 +415,7 @@ async function editionAccess(
     info,
     access,
     allowed,
+    courses,
     clubCourses: context.filter((id) => access.clubCourses.has(id)),
     purchasedCourses: courses.filter((id) => access.grants.has(id)),
   };
@@ -530,8 +532,13 @@ async function readLesson(
     club: edition.access.clubMaterials.has(mid),
     received: edition.access.received
       .filter((r) => r.material_id === mid)
-      .map((r) => r.received_at.toISOString())
+      .map((r) => ({
+        at: r.received_at.toISOString(),
+        personal: r.source === "Личная выдача",
+      }))
       .slice(0, 1),
+    sizes: await attachmentSizes(material),
+    inCourse: edition.courses.length > 0,
     author: account?.role === "author",
     needsTelegramLink: !edition.allowed,
     saved:

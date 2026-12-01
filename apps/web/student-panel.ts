@@ -1,4 +1,6 @@
 import type { SupportDetail } from "../../packages/contracts/support.js";
+import { adminDate, adminTitle, emptyRow } from "./admin-shell.js";
+import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { eventLabels } from "./event-page.js";
 
@@ -33,24 +35,94 @@ const labels: Record<string, string> = {
 };
 const label = (s: string) => h(labels[s] ?? eventLabels[s] ?? s);
 
+const date = (value: string, time = false) => {
+  const at = new Date(value);
+  return Number.isNaN(at.getTime())
+    ? h(value)
+    : `<time datetime="${h(at.toISOString())}">${adminDate(at.toISOString(), { day: "numeric", month: "long", year: "numeric", ...(time ? { hour: "2-digit" as const, minute: "2-digit" as const } : {}) })}</time>`;
+};
+
 function actionForm(
   account: string,
   action: string,
   fields: string,
   button: string,
+  tone = "sec",
 ) {
-  return `<form data-student-action="${action}" data-account="${h(account)}" method="post">${fields}<button type="submit">${button}</button><p role="status"></p></form>`;
+  return `<form class="adm-form" data-student-action="${action}" data-account="${h(account)}" method="post">${fields}<button class="btn sm ${tone}" type="submit">${button}</button><p class="fine" role="status"></p></form>`;
 }
 const field = (key: string, value: string) =>
   `<input type="hidden" name="${key}" value="${h(value)}">`;
-export const noticeSettings = `<section class="panel" id="notice-settings"><h2>Личные сообщения о продажах</h2><form id="owner-notices" method="post"><label class="checkbox"><input type="checkbox" name="sales" disabled>Новые покупки курса и клуба</label><label class="checkbox"><input type="checkbox" name="renewals" disabled>Успешные продления клуба</label><button type="submit" disabled>Сохранить</button><p role="status"></p></form></section>`;
-export function studentPanel(s: SupportDetail["student"], account: string) {
+const notice = (name: string, title: string, sub: string) =>
+  `<label class="row"><span class="pl">${workIcon("bell", 18)}</span><span class="rt"><span class="rtt">${title}</span><span class="rts">${sub}</span></span><input class="sw" type="checkbox" role="switch" name="${name}" disabled></label>`;
+export const noticeSettings = `<section id="notice-settings">${adminTitle("Письма и уведомления")}<form id="owner-notices" method="post"><div class="rows">${notice("sales", "Новые покупки", "Личные сообщения о продажах, в Telegram")}${notice("renewals", "Продления клуба", "Личные сообщения о продажах, в Telegram")}</div><button class="btn sec" style="margin-top: 10px" type="submit" disabled>Сохранить</button><p class="fine" role="status"></p></form></section>`;
+
+type Basis = NonNullable<SupportDetail["student"]>["bases"][number];
+const origin = (b: Basis) =>
+  b.source ? label(b.source) : b.manual ? "Ручная выдача" : "Покупка";
+function basisRow(b: Basis) {
+  const club = b.rights.some((r) => r.kind === "club");
+  const until = b.rights.find((r) => r.active && r.expires)?.expires;
+  return `<div class="row"><span class="pl${club ? " gold" : ""}">${workIcon(club ? "crown" : "grid", 16)}</span><span class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${until ? "до " + date(until) : "бессрочно"}</span></span></div>`;
+}
+function basisDetails(b: Basis, account: string) {
+  return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.rights.map((r) => `<span class="rts">${label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : ""}</span>`).join("")}${
+    b.manual && !b.revoked
+      ? actionForm(
+          account,
+          "revoke",
+          field("basis", b.id) +
+            '<label class="adm-check"><input type="checkbox" required>Подтверждаю отзыв этого основания</label>',
+          "Отозвать основание",
+          "line",
+        )
+      : ""
+  }</div></div>`;
+}
+export function studentPanel(
+  s: SupportDetail["student"],
+  account: string,
+  // The order's own page already holds its refund.
+  withOrder = false,
+) {
   if (!s) return "";
-  return `<section class="panel" id="student"><h2>Ученик</h2>
- ${s.telegram ? `<a href="tg://user?id=${h(s.telegram)}">Написать в Telegram</a>` : `<p>Telegram не подключён.</p>${s.email && s.bases.some((b) => b.rights.some((r) => r.active)) ? actionForm(account, "remind", `<p>Напоминание о подключении на ${h(s.email)}</p>`, "Напомнить по почте") : s.email ? "" : "<p>Подтверждённой почты нет.</p>"}`}
- <h3>Сообщества</h3>${s.groups.length ? `<ul>${s.groups.map((g) => `<li>${h(g.title)} · ${label(g.state)}${s.telegram && g.state === "outside" ? actionForm(account, "remind", field("group", g.id), "Напомнить о вступлении") : ""}</li>`).join("")}</ul>` : "<p>Сообществ с действующим доступом нет.</p>"}
- <h3>Покупки ученика</h3><ul>${s.purchases.map((p) => `<li><a href="/author/support/${p.id}">${h(p.title)}</a></li>`).join("")}</ul></section>
- <section class="panel" id="basis"><h2>Основания доступа</h2><ul class="records">${s.bases.map((b) => `<li><h3>${h(b.title)}</h3><p>${b.source ? label(b.source) : b.manual ? "Ручная выдача" : "Покупка"} · ${h(b.id)}</p>${b.rights.map((r) => `<p>${label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + h(r.expires) : ""}</p>`).join("")}${b.manual && !b.revoked ? actionForm(account, "revoke", field("basis", b.id) + '<label class="checkbox"><input type="checkbox" required>Подтверждаю отзыв этого основания</label>', "Отозвать основание") : ""}</li>`).join("")}</ul>
- ${s.offers.length ? actionForm(account, "grant", `<label>Продукт и условия доступа<select name="offer">${s.offers.map((o) => `<option value="${o.id}">${h(o.title)}</option>`).join("")}</select></label>`, "Выдать доступ") : ""}</section>
- <section class="panel" id="history"><h2>История ученика</h2><ul>${s.history.map((e) => `<li>${h(e.at)} · ${label(e.kind)}${e.state ? " · " + label(e.state) : ""}</li>`).join("")}</ul></section>`;
+  const identity = s.email ?? "Telegram " + s.telegram;
+  const active = s.bases.filter(
+    (b) => !b.revoked && b.rights.some((r) => r.active),
+  );
+  const member = active.some((b) => b.rights.some((r) => r.kind === "club"));
+  const purchase = s.purchases[0];
+  const actions = [
+    s.offers.length
+      ? '<a class="btn sm sec" href="#grant">Выдать доступ</a>'
+      : "",
+    s.telegram
+      ? `<a class="btn sm sec" href="tg://user?id=${h(s.telegram)}">Написать в Telegram</a>`
+      : "",
+    withOrder
+      ? '<a class="btn sm line" href="#payments">Вернуть платёж</a>'
+      : purchase
+        ? `<a class="btn sm line" href="/author/support/${purchase.id}#payments">Вернуть платёж</a>`
+        : "",
+  ].join("");
+  const remind = s.telegram
+    ? ""
+    : s.email && active.length
+      ? actionForm(
+          account,
+          "remind",
+          `<p class="rts">Напоминание о подключении на ${h(s.email)}</p>`,
+          "Напомнить по почте",
+        )
+      : s.email
+        ? ""
+        : '<p class="rts">Подтверждённой почты нет.</p>';
+  return `<section class="card adm-stack" id="student" aria-label="Ученик"><div style="display: flex; gap: 12px; align-items: center"><span class="av${member ? " gold" : ""}" style="width: 52px; height: 52px">${h(identity.charAt(0).toUpperCase())}</span><span class="rt"><h2 class="h2 adm-cut">${h(identity)}</h2><span class="rts">${s.telegram ? "Telegram привязан" : "Telegram не подключён"}</span></span></div>
+<div class="rows">${active.map(basisRow).join("") || emptyRow("Действующего доступа нет.")}</div>
+${actions ? `<div style="display: flex; gap: 8px; flex-wrap: wrap">${actions}</div>` : ""}${remind}</section>
+<section id="basis">${adminTitle("Основания доступа")}<div class="rows">${s.bases.map((b) => basisDetails(b, account)).join("") || emptyRow("Оснований пока нет.")}</div></section>
+${s.offers.length ? `<section class="card adm-after" id="grant">${actionForm(account, "grant", `<label class="field"><span class="flab">Продукт и условия доступа</span><select class="inp" name="offer">${s.offers.map((o) => `<option value="${o.id}">${h(o.title)}</option>`).join("")}</select></label>`, "Выдать доступ", "pri")}</section>` : ""}
+<section>${adminTitle("Сообщества")}<div class="rows">${s.groups.map((g) => `<div class="row"><span class="pl tg">${workIcon("chat", 16)}</span><div class="rt"><span class="rtt">${h(g.title)}</span><span class="rts">${label(g.state)}</span>${s.telegram && g.state === "outside" ? actionForm(account, "remind", field("group", g.id), "Напомнить о вступлении") : ""}</div></div>`).join("") || emptyRow("Сообществ с действующим доступом нет.")}</div></section>
+<section>${adminTitle("Покупки ученика")}<div class="rows">${s.purchases.map((p) => `<a class="row" href="/author/support/${p.id}"><span class="rt"><span class="rtt">${h(p.title)}</span></span><span class="link">Открыть</span></a>`).join("") || emptyRow("Покупок пока нет.")}</div></section>
+<section id="history">${adminTitle("История ученика")}<div class="rows">${s.history.map((e) => `<div class="row"><span class="rt"><span class="rtt">${label(e.kind)}${e.state ? " · " + label(e.state) : ""}</span><span class="rts">${date(e.at, true)}</span></span></div>`).join("") || emptyRow("Записей пока нет.")}</div></section>`;
 }

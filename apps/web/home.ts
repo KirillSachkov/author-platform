@@ -13,13 +13,15 @@ import {
   progressOf,
   readCabinet,
 } from "./cabinet-shell.js";
-import { row } from "./course-cards.js";
+import { ownCourses, row } from "./course-cards.js";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   verificationEnabled,
   verificationRoute,
 } from "./feature-check-page.js";
 import { readGuides } from "./guides-page.js";
 import { homePage } from "./home-page.js";
+import { paymentStrip, readOrders } from "./orders.js";
 import { readLives } from "./live-page.js";
 import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 
@@ -32,6 +34,36 @@ async function api(path: string, cookie: string): Promise<unknown> {
   if (!reply.ok) throw new Error("Unavailable");
   return reply.json();
 }
+// The club comes first, then the groups of the courses the reader takes.
+async function communities(cabinet: Cabinet, cookie: string) {
+  const scopes = [
+    ...(isMember(cabinet) ? ["club"] : []),
+    ...ownCourses(cabinet.courses)
+      .slice(0, 4)
+      .map((c) => c.id),
+  ];
+  const views = await Promise.all(
+    scopes.map((scope) =>
+      api("community/" + scope, cookie)
+        .then((v) => communityView.parse(v))
+        .catch(() => null),
+    ),
+  );
+  const found = views.filter((v) => v !== null);
+  const [first] = found;
+  return first
+    ? {
+        ...first,
+        // A chat bundled with several purchases is listed once.
+        rows: [
+          ...new Map(
+            found.flatMap((v) => v.rows).map((r) => [r.id, r]),
+          ).values(),
+        ],
+        club: isMember(cabinet) ? (views[0]?.rows ?? []) : [],
+      }
+    : null;
+}
 export async function serveHome(
   cookie: string | undefined,
   res: ServerResponse,
@@ -41,7 +73,7 @@ export async function serveHome(
   res.setHeader("Content-Security-Policy", pagePolicy);
   const cabinet = await readCabinet(cookie);
   if (!cabinet || !cookie) {
-    res.end(accountPage(false, true));
+    res.end(accountPage());
     return;
   }
   // One unavailable part never hides the rest of the page.
@@ -69,14 +101,7 @@ export async function serveHome(
         ),
       ),
       member ? part(readGuides(cookie)) : null,
-      member || course
-        ? part(
-            api(
-              "community/" + (member ? "club" : (course?.id ?? "")),
-              cookie,
-            ).then((v) => communityView.parse(v)),
-          )
-        : null,
+      part(communities(cabinet, cookie)),
     ]);
   const hidden = hiddenNews(cookie);
   const ownerLinks = cabinet.author
@@ -92,6 +117,7 @@ export async function serveHome(
       files: (recent?.cards ?? []).flatMap((c) => ("file" in c ? [c] : [])),
       guides: guides ?? [],
       community,
+      payment: paymentStrip(await part(readOrders(cookie))),
       ownerLinks,
     }),
   );

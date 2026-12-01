@@ -1,73 +1,184 @@
 import {
   guideWorkspace,
-  readerGuide,
+  type Guide,
+  type GuideCommand,
 } from "../../packages/contracts/club-guides.js";
+import {
+  knowledgeView,
+  type KnowledgeCard,
+} from "../../packages/contracts/learning.js";
+import type { z } from "zod";
+import {
+  backBar,
+  editPage,
+  field,
+  option,
+  segment,
+  select,
+  titleField,
+} from "./author-page.js";
+import { cabinetOrNull, cabinetPage, backBar as readerBar } from "./cabinet-shell.js";
+import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+
 const path = "/api/v1/courses/club/guides";
-export async function publishedGuides(cookie: string, course?: string) {
-  const response = await fetch(
-    new URL(
-      path + (course ? "?course=" + encodeURIComponent(course) : ""),
-      process.env.API_URL,
-    ),
-    {
-      headers: { cookie },
-    },
+type Workspace = z.infer<typeof guideWorkspace>;
+const command = (action: GuideCommand["action"]) => JSON.stringify({ action });
+const route = (id: string) => "/club?edit=" + id;
+
+// The list of targets stays at hand on a computer and opens as a sheet elsewhere.
+function picker(kind: Guide["kind"]) {
+  const kinds = [
+    ["", "Всё"],
+    ["material", "Материалы"],
+    ["collection", "Подборки"],
+    ["course", "Курсы"],
+    ["community", "Чат"],
+  ] as const;
+  const navigation = kind === "navigation";
+  return `<dialog class="edlg picker" id="picker" aria-labelledby="picker-title"><div class="edlgh"><h2 class="h2" id="picker-title">${navigation ? "Добавить ссылку" : "Добавить материал или урок"}</h2><button type="button" class="ib pickx" data-close-dialog aria-label="Закрыть">${workIcon("close")}</button></div><span class="inp ph">${workIcon("search", 18)}<input type="search" form="no-form" data-search aria-label="Найти публикацию" placeholder="${navigation ? "Найти материал, курс, подборку" : "Найти материал или урок"}"></span>${navigation ? `<div class="chips" role="group" aria-label="Что искать">${kinds.map(([value, label], i) => `<button type="button" class="chip${i ? "" : " on"}" aria-pressed="${!i}" data-target-kind="${value}">${label}</button>`).join("")}</div>` : ""}<div class="rows" data-choices></div></dialog>`;
+}
+// How a row of each target looks: its icon and what it is.
+function looks(workspace: Workspace, cards: KnowledgeCard[]) {
+  const facts = new Map(cards.map((c) => [c.id, c]));
+  return Object.fromEntries(
+    workspace.targets.map((t): [string, { icon: string; note: string }] => {
+      const key = t.kind + t.id;
+      if (t.kind === "course") return [key, { icon: "course", note: "Курс" }];
+      if (t.kind === "community")
+        return [key, { icon: "community", note: "Чат" }];
+      if (t.kind === "collection") {
+        const guide = workspace.guides.find((g) => g.id === t.id);
+        const count = guide?.published?.sections.flatMap((s) => s.steps).length;
+        return [
+          key,
+          { icon: "collection", note: `Подборка${count ? " · " + count : ""}` },
+        ];
+      }
+      const card = facts.get(t.id);
+      const fact = card?.fact;
+      return [
+        key,
+        {
+          icon:
+            fact?.kind === "file" ? "clip" : fact?.kind === "video" ? "video" : "text",
+          note: card?.live
+            ? "Запись эфира"
+            : `Материал${fact?.kind === "text" && fact.minutes ? ` · ${fact.minutes} мин` : ""}`,
+        },
+      ];
+    }),
   );
-  if (response.status === 401) return "";
-  if (!response.ok) throw new Error("Club guides unavailable");
-  const guides = readerGuide
-    .array()
-    .parse(((await response.json()) as { guides: unknown }).guides);
-  return guides
+}
+function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
+  const navigation = current.kind === "navigation";
+  const eye = (cls: string, label = "") =>
+    `<button type="button" class="btn ${cls}" data-preview aria-label="Предпросмотр" aria-expanded="false">${workIcon("eye", 16)}${label}</button>`;
+  const actions = `${navigation ? "" : eye('sm sec" style="margin-right: 6px')}<button class="btn sm acc" form="guide" name="publish">Опубликовать</button>`;
+  const saving = `<div class="saving"><button class="btn line" data-save>Сохранить черновик</button>${navigation ? eye("line", "Предпросмотр") : ""}</div>`;
+  const scopes = workspace.guides
+    .filter((g) => g.kind === "navigation")
+    .sort((a, b) => Number(Boolean(a.scope)) - Number(Boolean(b.scope)))
+    .map((g) => {
+      const label = g.scope
+        ? (workspace.targets.find((t) => t.kind === "course" && t.id === g.scope)
+            ?.title ?? g.draft.title)
+        : "Клуб";
+      return `<a class="segb${g.id === current.id ? " on" : ""}" href="${route(g.id)}"${g.id === current.id ? ' aria-current="page"' : ""}>${h(label)}</a>`;
+    });
+  const head = navigation
+    ? `<div style="display: flex; align-items: center; gap: 12px"><span class="pl gold">${workIcon("sign")}</span><span class="rt">${titleField(current.draft.title, "font-size: 26px")}<span class="rts"></span></span></div><nav class="seg" style="margin-top: 16px; max-width: 420px" aria-label="Навигация">${scopes.join("")}</nav><div class="sh"><h2 class="h2">Разделы</h2></div>`
+    : `<h1 class="sr">${h(current.draft.title)}</h1>${field("Название", `<input class="inp" style="font-size: 18px; font-weight: 700" name="title" value="${h(current.draft.title)}" maxlength="200" required>`)}<div class="sh"><h2 class="h2">Материалы · <span data-count></span></h2></div>`;
+  const add = navigation
+    ? `<button type="button" class="addb wide" style="margin-top: 12px" data-add-section>${workIcon("plus", 16)}Раздел</button>`
+    : `<button type="button" class="addb wide" style="margin-top: 12px" data-add-step>${workIcon("plus", 16)}Добавить материал или урок</button><button type="button" class="addb wide" style="margin-top: 8px" data-add-section>${workIcon("plus", 16)}Раздел</button>`;
+  const targets = workspace.targets.filter(
+    (t) => navigation || t.kind === "material",
+  );
+  // Icons of every kind, for the rows the client draws.
+  const icons = {
+    text: "text",
+    video: "video",
+    clip: "clip",
+    course: "grid",
+    collection: "stack",
+    community: "chat",
+    drag: "drag",
+    close: "close",
+    edit: "edit",
+    plus: "plus",
+    add: "plus",
+  };
+  const graphics = Object.entries(icons)
     .map(
-      (g) =>
-        `<section class="panel club-guide" id="guide-${g.id}"><small>${g.kind === "collection" ? "Подборка" : "Навигатор клуба"}</small><h2>${h(g.title)}</h2>${g.sections
-          .map(
-            (s) =>
-              `<h3>${h(s.title)}</h3><ol>${s.steps
-                .map((t) => {
-                  const route =
-                    t.kind === "material"
-                      ? t.route +
-                        "?fromGuide=" +
-                        g.id +
-                        (course ? "&guideCourse=" + course : "")
-                      : t.route;
-                  return `<li><a href="${h(route)}">${h(t.title)}</a></li>`;
-                })
-                .join("")}</ol>`,
-          )
-          .join("")}</section>`,
+      ([name, mark]) =>
+        `<template data-icon="${name}">${workIcon(mark, name === "drag" || name === "plus" ? 18 : name === "close" || name === "edit" ? 16 : 17)}</template>`,
     )
     .join("");
+  return `${backBar(navigation ? "Кабинет автора" : "Подборки", route("1"), actions)}<div class="pg"><form class="two" id="guide" data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div><section data-guide-preview class="card" style="margin-bottom: 16px" hidden></section>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;
 }
+function list(workspace: Workspace) {
+  const group = (kind: Guide["kind"], title: string, mark: string) => {
+    const guides = workspace.guides.filter((g) => g.kind === kind);
+    return guides.length
+      ? `<div class="sh"><h2 class="h2">${title}</h2></div><div class="rows">${guides.map((g) => `<a class="row" href="${route(g.id)}"><span class="pl${kind === "navigation" ? " gold" : ""}">${workIcon(mark, 18)}</span><span class="rt"><span class="rtt">${h(g.draft.title)}</span><span class="rts">${kind === "collection" ? "Подборка" : h(workspace.targets.find((t) => t.kind === "course" && t.id === g.scope)?.title ?? "Клуб")}</span></span>${g.published ? "" : '<span class="badge draft">Черновик</span>'}${workIcon("chev", 18)}</a>`).join("")}</div>`
+      : "";
+  };
+  const courses = workspace.targets
+    .filter((t) => t.kind === "course")
+    .map((t) => option(t.id, t.title))
+    .join("");
+  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" data-new-guide><h2 class="h2">Новый черновик</h2>${segment(
+    "kind",
+    "Тип",
+    [
+      ["collection", "Подборка"],
+      ["navigation", "Навигация"],
+    ],
+    "collection",
+  )}<div data-scope hidden>${field("Навигация для", select("scope", option("", "Клуб") + courses))}</div>${field("Название", '<input class="inp" name="title" maxlength="200" required>')}<button class="btn acc">Создать черновик</button></form>`;
+  return `${backBar("Клуб", "/club")}<div class="pg"><h1 class="h1">Подборки и навигация</h1><div class="two" style="margin-top: 18px"><div class="lists">${group("navigation", "Навигация", "sign") + group("collection", "Подборки", "stack") || '<p class="fine">Подборок пока нет.</p>'}</div><div class="aside">${form}</div></div></div>`;
+}
+async function knowledge(cookie: string) {
+  const reply = await fetch(
+    new URL("/api/v1/courses/knowledge", process.env.API_URL),
+    { headers: { cookie }, signal: AbortSignal.timeout(5000) },
+  ).catch(() => null);
+  const parsed = knowledgeView.safeParse(
+    reply?.ok ? await reply.json().catch(() => null) : null,
+  );
+  return parsed.success ? parsed.data.cards : [];
+}
+// `page` is a complete document for `/club?edit=…`.
 export async function editorPage(cookie: string, id: string | null) {
+  const notice = async (status: number, title: string) => ({
+    status,
+    page: cabinetPage({
+      title,
+      cabinet: await cabinetOrNull(cookie),
+      section: "home",
+      bars: readerBar("Главная", "/"),
+      body: `<div class="page narrow cpage"><div class="emptycard"><h1 class="bt">${title}</h1>${status === 401 ? '<a class="btn btn-pri" href="/account">Войти</a>' : ""}</div></div>`,
+    }),
+  });
   const r = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: { cookie, "content-type": "application/json" },
-    body: JSON.stringify({ action: "list" }),
+    body: command("list"),
   });
-  if (!r.ok)
-    return { status: r.status, content: "<h1>Доступ к редактору закрыт</h1>" };
+  if (!r.ok) return notice(r.status, "Доступ к редактору закрыт");
   const workspace = guideWorkspace.parse(await r.json());
   const current = workspace.guides.find((g) => g.id === id);
-  if (id && !current)
-    return { status: 404, content: "<h1>Черновик не найден</h1>" };
-  const caption =
-    current?.kind === "collection" ? "Редактор подборки" : "Редактор навигации";
-  const content = current
-    ? `<a href="/club?edit=1">Все подборки и навигаторы</a><h1>${caption}</h1><p>${current.published ? "Есть опубликованная версия" : "Черновик"}</p><form data-guide-editor data-version="${current.version}" data-id="${current.id}"><header class="guide-head"><label>Название <input name="title" value="${h(current.draft.title)}" maxlength="200" required></label><div class="guide-actions"><button>Сохранить черновик</button><button type="button" data-preview>Предпросмотр</button><button name="publish">Опубликовать</button></div></header><section data-guide-preview class="panel" hidden></section><div class="guide-layout"><div><div data-sections></div><button type="button" data-add-section>Добавить раздел</button></div><aside class="panel guide-picker"><h2>${current.kind === "collection" ? "Добавить материал или урок" : "Добавить ссылку"}</h2><label>Найти публикацию <input type="search" data-search placeholder="Название"></label><label>Раздел <select data-destination></select></label><div data-choices></div></aside></div></form><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(workspace.targets.filter((t) => current.kind === "navigation" || t.kind === "material")))}</template>`
-    : `<a href="/club">Клуб</a><h1>Подборки и навигация</h1>${workspace.guides.map((g) => `<p><a href="/club?edit=${g.id}">${h(g.draft.title)}</a> · ${g.kind === "collection" ? "Подборка" : "Навигатор"} · ${g.published ? "Опубликовано" : "Черновик"}</p>`).join("")}<form data-new-guide><label>Тип <select name="kind"><option value="collection">Подборка</option><option value="navigation">Навигатор клуба</option></select></label><label data-scope hidden>Навигатор для <select name="scope"><option value="">Клуб</option>${workspace.targets
-        .filter((t) => t.kind === "course")
-        .map((t) => `<option value="${t.id}">${h(t.title)}</option>`)
-        .join(
-          "",
-        )}</select></label><label>Название <input name="title" maxlength="200" required></label><button>Создать черновик</button></form>`;
+  if (id && !current) return notice(404, "Черновик не найден");
   return {
     status: 200,
-    content:
-      content +
-      '<p role="status" data-editor-status></p><script type="module" src="/club-guides.js"></script>',
+    page: editPage({
+      title: current?.draft.title ?? "Подборки и навигация",
+      active: "library",
+      body: current
+        ? editor(workspace, current, await knowledge(cookie))
+        : list(workspace),
+      scripts: ["/club-guides.js"],
+    }),
   };
 }

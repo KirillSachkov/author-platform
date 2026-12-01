@@ -3,6 +3,7 @@ import {
   announcementFeed,
   type announcement,
 } from "../../packages/contracts/announcements.js";
+import type { LiveItem } from "../../packages/contracts/live.js";
 import { longDate } from "./cabinet-shell.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -26,13 +27,18 @@ export function hiddenNews(cookie: string) {
   const value = /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(cookie)?.[1] ?? "";
   return new Set(value.split(".").filter(Boolean));
 }
-export function newsCard(item: Announcement, pinned: boolean) {
+export function newsCard(
+  item: Announcement,
+  pinned: boolean,
+  lives: LiveItem[] = [],
+) {
   const { cls, art, kicker } = newsKind(item);
-  return `<div class="anDc ${cls}" data-news="${item.id}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker} · ${longDate(item.publishedAt)}</span><span class="anDt">${h(item.title)}</span>${pinned ? `<span class="anpin" aria-label="Закреплено" role="img">${icon("pin", 16)}</span>` : `<button type="button" class="anx" data-hide-news="${item.id}" aria-label="Скрыть объявление">${icon("cross", 16)}</button>`}</div>`;
+  const event = lives.find((e) => item.link === "/courses/live/" + e.id);
+  return `<div class="anDc ${cls}" data-news="${item.id}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}${event ? " · " + longDate(event.at) : ""}</span><span class="anDt">${h(item.title)}</span>${pinned ? `<span class="anpin" aria-label="Закреплено" role="img">${icon("pin", 16)}</span>` : `<button type="button" class="anx" data-hide-news="${item.id}" aria-label="Скрыть объявление">${icon("cross", 16)}</button>`}</div>`;
 }
-export function newsBoard(items: Announcement[]) {
+export function newsBoard(items: Announcement[], lives: LiveItem[] = []) {
   return items.length
-    ? `<div class="anw"><div class="anD">${items.map((item, i) => newsCard(item, i === 0)).join("")}</div></div>`
+    ? `<div class="anw"><div class="anD">${items.map((item, i) => newsCard(item, i === 0, lives)).join("")}</div></div>`
     : "";
 }
 export function newsList(data: unknown) {
@@ -47,6 +53,11 @@ export async function readNews(cookie: string) {
   return newsList(await response.json());
 }
 
-export function composeLink(course: string, title: string, path: string) {
-  return `<a href="${newsRoute}/new?${h(new URLSearchParams({ course, title, link: path }).toString())}">Объявить на главной</a>`;
+export function composeLink(
+  course: string,
+  title: string,
+  path: string,
+  label = "Объявить на главной",
+) {
+  return `<a class="link" href="${newsRoute}/new?${h(new URLSearchParams({ course, title, link: path }).toString())}">${label}</a>`;
 }

@@ -7,12 +7,7 @@ import {
 } from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
-import {
-  recoveryRoute,
-  serveRecovery,
-  serveSupport,
-  supportRoute,
-} from "./support-page.js";
+import { recoveryRoute, serveRecovery, serveSupport } from "./support-page.js";
 import {
   proxyRecoveryConfirmation,
   proxySupport,
@@ -29,14 +24,16 @@ import {
 } from "../../packages/contracts/video.js";
 import { request as httpRequest } from "node:http";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
-import { delegationPage } from "./delegation-page.js";
+import { serveAuthor } from "./admin-page.js";
+import { serveSettings, settingsRoute } from "./admin-settings-page.js";
+import { serveDelegation } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
 import { serveHome } from "./home.js";
-import { accountPage } from "./account-page.js";
+import { serveAccount } from "./account-page.js";
 import { isAccountApiRoute, proxyAccountApi } from "./auth-proxy.js";
 
 import {
@@ -66,6 +63,7 @@ const scripts = new Map(
     "/commerce.js": "./commerce-client.js",
     "/live.js": "./live-client.js",
     "/home.js": "./home-client.js",
+    "/edit.js": "./edit-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
     "/video-transfer.js": "./video-transfer.js",
@@ -85,7 +83,15 @@ const scripts = new Map(
       "../../packages/contracts/contact-result.js",
   }).map(([route, file]) => [
     route,
-    readFileSync(new URL(file, import.meta.url)),
+    // A blocking script runs before the first paint and cannot be a module.
+    route === "/cabinet-theme.js"
+      ? Buffer.from(
+          readFileSync(new URL(file, import.meta.url), "utf8").replace(
+            /\nexport \{\};\s*$/,
+            "\n",
+          ),
+        )
+      : readFileSync(new URL(file, import.meta.url)),
   ]),
 );
 const asset = (name: string) =>
@@ -99,8 +105,26 @@ const assets = new Map([
     (name) =>
       ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
   ),
-  ["/cabinet.css", style("fonts.css", "design/learner.css", "cabinet.css", "buyer.css")],
-  ["/author.css", style("fonts.css", "design/author.css", "author.css", "edit.css", "admin.css")],
+  [
+    "/cabinet.css",
+    style(
+      "fonts.css",
+      "design/learner.css",
+      "cabinet.css",
+      "buyer.css",
+      "edit-preview.css",
+    ),
+  ],
+  [
+    "/author.css",
+    style(
+      "fonts.css",
+      "design/author.css",
+      "author.css",
+      "edit.css",
+      "admin.css",
+    ),
+  ],
 ]);
 
 const handleRequest: RequestListener = (req, res) => {
@@ -152,14 +176,26 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     req.method === "GET" &&
-    (req.url === supportRoute || req.url?.startsWith(supportRoute + "/"))
+    /^\/author\/support(?:$|[/?])/.test(req.url ?? "")
   ) {
     serveSupport(req, res).catch(() => res.destroy());
     return;
   }
+  if (req.method === "GET" && req.url?.split("?")[0] === "/author") {
+    serveAuthor(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && req.url === settingsRoute) {
+    serveSettings(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.method === "GET" && req.url === "/author/clients") {
+    serveDelegation(req, res).catch(() => res.destroy());
+    return;
+  }
   if (
     req.url?.startsWith("/communities/") ||
-    req.url?.split("?")[0] === "/club" ||
+    /^\/club(?:[/?]|$)/.test(req.url ?? "") ||
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
@@ -242,29 +278,8 @@ const handleRequest: RequestListener = (req, res) => {
     serveFeatureChecks(req, res).catch(() => res.destroy());
     return;
   }
-  if (
-    req.method === "GET" &&
-    (req.url?.split("?")[0] === "/account" ||
-      req.url === "/author" ||
-      req.url === "/author/clients")
-  ) {
-    res
-      .writeHead(200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-        "Content-Security-Policy":
-          req.url === "/author/clients"
-            ? "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-            : "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-      })
-      .end(
-        req.url === "/author/clients"
-          ? delegationPage
-          : accountPage(
-              req.url === "/author",
-              req.url?.startsWith("/account?returnTo="),
-            ),
-      );
+  if (req.method === "GET" && req.url?.split("?")[0] === "/account") {
+    serveAccount(req, res).catch(() => res.destroy());
     return;
   }
   const script = req.method === "GET" && scripts.get(req.url ?? "");

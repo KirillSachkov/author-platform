@@ -1,0 +1,172 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import {
+  authorContext,
+  contextPath,
+} from "../../packages/contracts/delegation.js";
+import { profileMenu } from "../../packages/contracts/verification-profiles.js";
+import {
+  adminHead,
+  adminRow,
+  adminShell,
+  adminTitle,
+  rowLink,
+  sendAdmin,
+  sendClosed,
+  type AdminRow,
+} from "./admin-shell.js";
+import { readAuthor } from "./admin-page.js";
+import { readOffers } from "./admin-sales-page.js";
+import { newsRoute } from "./announcements-page.js";
+import { readAuthorAccess } from "./auth-proxy.js";
+import {
+  verificationEnabled,
+  verificationRoute,
+} from "./feature-check-page.js";
+import { escapeHtml as h } from "./html.js";
+import { noticeSettings } from "./student-panel.js";
+
+export const settingsRoute = "/author/settings";
+const connected = '<span class="badge ok">Подключено</span>';
+const open = rowLink("Открыть");
+const group = (title: string, rows: AdminRow[], id = "") =>
+  `<section${id ? ` id="${id}"` : ""}>${adminTitle(title)}<div class="rows">${rows.map(adminRow).join("")}</div></section>`;
+
+async function delegated(cookie: string) {
+  const reply = await fetch(new URL(contextPath, process.env.API_URL), {
+    headers: { cookie },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  return reply.ok ? authorContext.parse(await reply.json()).connected : false;
+}
+
+export async function serveSettings(req: IncomingMessage, res: ServerResponse) {
+  const access = await readAuthorAccess(req.headers.cookie);
+  if (access !== 200) {
+    sendClosed(res, access);
+    return;
+  }
+  const cookie = req.headers.cookie ?? "";
+  const [author, offers, clients] = await Promise.all([
+    readAuthor(cookie).catch(() => null),
+    readOffers(cookie).catch(() => null),
+    delegated(cookie).catch(() => false),
+  ]);
+  const terms = z
+    .url({ protocol: /^https$/ })
+    .safeParse(process.env.BUYER_OFFER_TERMS_URL);
+  const payments = offers?.methods ?? [];
+  const themes = [
+    ["system", "Как в системе"],
+    ["light", "Светлая"],
+    ["dark", "Тёмная"],
+  ] as const;
+  sendAdmin(
+    res,
+    200,
+    adminShell({
+      title: "Настройки",
+      active: "settings",
+      narrow: true,
+      scripts: ["/support.js"],
+      body: `${adminHead("Настройки")}
+${group("Школа", [
+  {
+    icon: "bell",
+    title: "Объявления",
+    sub: "На главной и в Telegram",
+    route: newsRoute + "/new",
+    aside: rowLink("Создать"),
+  },
+  {
+    icon: "live",
+    title: "Эфиры",
+    sub: "Расписание, начало и записи",
+    route: "/courses/live",
+    aside: open,
+  },
+  ...(terms.success
+    ? [
+        {
+          icon: "text",
+          title: "Оферта",
+          sub: h(new URL(terms.data).host),
+          route: terms.data,
+          aside: open,
+        },
+      ]
+    : []),
+])}
+${group("Telegram", [
+  {
+    icon: "tg",
+    tone: "tg",
+    title: "Бот платформы",
+    sub: "Цепочки, рассылки и выдача материалов",
+    route: "/author/funnels",
+    aside: open,
+  },
+])}
+${group("Оплата", [
+  {
+    icon: "card",
+    title: "Платёжный сервис",
+    sub: payments.length
+      ? payments
+          .map((m) => (m === "tbank" ? "Карты · Т-Банк" : "Тестовая оплата"))
+          .join(", ")
+      : offers
+        ? "Способы оплаты не подключены"
+        : "Не удалось проверить",
+    ...(payments.length ? { aside: connected } : {}),
+  },
+  {
+    icon: "chart",
+    title: "История событий",
+    sub: "Оплаты, выдачи, доставки и посещения",
+    route: "/author/events",
+    aside: open,
+  },
+])}
+${noticeSettings}
+${group("Команда", [
+  {
+    icon: "users",
+    title: author ? h(author.email) : "Автор",
+    sub: "Владелец",
+    route: "/account",
+    aside: rowLink("Аккаунт"),
+  },
+  {
+    icon: "users",
+    title: "Агентские клиенты",
+    sub: "Рабочая среда с правами автора",
+    route: "/author/clients",
+    aside: clients ? connected : rowLink("Подключить"),
+  },
+])}
+<section>${adminTitle("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes.map(([key, label]) => `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`).join("")}</div></section>
+${group("Проверка", [
+  {
+    icon: "eye",
+    title: "Проверочные профили",
+    sub: "Кабинет глазами гостя, покупателя и участника",
+    route: profileMenu,
+    aside: open,
+  },
+  ...(verificationEnabled
+    ? [
+        {
+          icon: "shield",
+          title: "Проверка платформы",
+          sub: "Реестр функций и готовые ситуации",
+          route: verificationRoute,
+          aside: open,
+        },
+      ]
+    : []),
+])}`,
+    }),
+  );
+}

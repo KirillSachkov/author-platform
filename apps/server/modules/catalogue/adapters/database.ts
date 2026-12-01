@@ -162,7 +162,11 @@ export async function clubGuides() {
   return guide
     .array()
     .parse(
-      (await db.query("SELECT * FROM catalogue_club_guides ORDER BY id")).rows,
+      (
+        await db.query(
+          "SELECT id,kind,scope,version,draft,published FROM catalogue_club_guides ORDER BY position",
+        )
+      ).rows,
     );
 }
 export async function writeClubGuide(
@@ -171,7 +175,7 @@ export async function writeClubGuide(
   const result =
     command.action === "create"
       ? await db.query(
-          "INSERT INTO catalogue_club_guides(kind,draft,scope) VALUES($1,$2,$3) RETURNING *",
+          "INSERT INTO catalogue_club_guides(kind,draft,scope) VALUES($1,$2,$3) RETURNING id,kind,scope,version,draft,published",
           [
             command.kind,
             JSON.stringify({ title: command.title, sections: [] }),
@@ -180,11 +184,11 @@ export async function writeClubGuide(
         )
       : command.action === "save"
         ? await db.query(
-            "UPDATE catalogue_club_guides SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            "UPDATE catalogue_club_guides SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,kind,scope,version,draft,published",
             [command.id, command.version, JSON.stringify(command.draft)],
           )
         : await db.query(
-            "UPDATE catalogue_club_guides SET published=draft,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            "UPDATE catalogue_club_guides SET published=draft,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,kind,scope,version,draft,published",
             [command.id, command.version],
           );
   return result.rowCount ? guide.parse(result.rows[0]) : null;

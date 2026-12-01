@@ -1,5 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  adminHead,
+  adminShell,
+  adminTitle,
+  sendAdmin,
+  sendClosed,
+} from "./admin-shell.js";
 import { readAuthorAccess } from "./auth-proxy.js";
+import { workIcon } from "./graphics.js";
 import {
   forRevision,
   readFeatureChecks,
@@ -20,10 +28,9 @@ import {
 function launchMenu() {
   const cards = Object.entries(situations).map(
     ([key, row]) =>
-      `<article><h2>${row.title}</h2><p>${row.role} · ${row.initial}</p><p>${row.steps}</p>
-    <form method="post" action="${scenarioControl}/start/${key}"><button>Начать</button></form></article>`,
+      `<article><h3 class="rtt">${row.title}</h3><p class="rts">${row.role} · ${row.initial}</p><p class="rts">${row.steps}</p><form method="post" action="${scenarioControl}/start/${key}"><button class="btn sm pri">Начать</button></form></article>`,
   );
-  return `<section><h2>Готовые ситуации</h2><p><a href="${scenarioControl}">Открыть незаконченный прогон</a></p>${cards.join("")}</section>`;
+  return `<section>${adminTitle("Готовые ситуации", `<a class="link" href="${scenarioControl}">Открыть незаконченный прогон</a>`)}<div class="g2 adm-checks">${cards.join("")}</div></section>`;
 }
 
 const statuses = {
@@ -43,45 +50,18 @@ const decisions = {
   "changes-requested": "Владелец запросил изменения",
 };
 
-function layout(title: string, content: string) {
-  return `<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Авторская платформа</title>
-<style>
-  :root { color-scheme: light; font: 16px/1.55 system-ui,sans-serif; color: #202c28; background: #f7f8f4 }
-  body { margin: 0 }
-  main { max-width: 58rem; margin: auto; padding: 1rem clamp(1rem,4vw,2.5rem) 3rem; overflow-wrap: anywhere }
-  nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem }
-  a { color: #23583f; text-underline-offset: .2em }
-  nav a, summary { min-height: 44px; align-content: center }
-  summary { cursor: pointer }
-  :focus-visible { outline: 3px solid #286747; outline-offset: 3px }
-  h1 { font: normal clamp(2rem,6vw,3.5rem)/1.1 Georgia,serif }
-  h2 { font-size: 1.25rem; margin: 0 }
-  h3 { font-size: 1rem; margin-bottom: .25rem }
-  p, ol, ul { margin-block: .35rem .75rem }
-  article { border: 1px solid #d9dfd5; background: #fff; border-radius: .8rem; padding: clamp(1rem,4vw,1.6rem); margin-top: .9rem }
-  article header { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: baseline; margin-bottom: .8rem }
-  .status { font-weight: 650; color: #4c5d53 }
-  [data-status="passed"] { color: #23583f }
-  [data-status="failed"], .warning { color: #943028 }
-  li + li { margin-top: .3rem }
-</style>
-</head>
-<body><main>
-<nav aria-label="Навигация"><a href="/">На главную</a><a href="/account">Личный кабинет</a></nav>
-<h1>${title}</h1>
-${content}
-</main></body></html>`;
-}
+const tones: Record<string, string> = {
+  passed: "ok",
+  failed: "err",
+  available: "gold",
+  "in-progress": "draft",
+  planned: "line",
+};
 
 function renderTarget(row: Scenario) {
   const value = escapeHtml(row.target.value);
   if (row.target.kind === "route" && row.status === "available") {
-    return `<a href="${value}"><code>${value}</code></a>`;
+    return `<a class="link" href="${value}"><code>${value}</code></a>`;
   }
   const label = { route: "Маршрут", command: "Команда", mcp: "Действие MCP" }[
     row.target.kind
@@ -91,7 +71,9 @@ function renderTarget(row: Scenario) {
 
 function renderReference(reference: Scenario["evidence"][number]["reference"]) {
   const safe = escapeHtml(reference.value);
-  return reference.kind === "link" ? `<a href="${safe}">${safe}</a>` : safe;
+  return reference.kind === "link"
+    ? `<a class="link" href="${safe}">${safe}</a>`
+    : safe;
 }
 
 function renderEvidence(entry: Scenario["evidence"][number]) {
@@ -123,19 +105,19 @@ export function renderScenario(
   }
 
   return `<article id="check-${row.issue}">
-<header><h2>${escapeHtml(row.title)}</h2><a href="https://github.com/KirillSachkov/author-platform/issues/${row.issue}">#${row.issue}</a>
-<span class="status" data-status="${status}">${statuses[status]}</span></header>
+<header><h2 class="h2">${escapeHtml(row.title)}</h2><a class="link" href="https://github.com/KirillSachkov/author-platform/issues/${row.issue}">#${row.issue}</a>
+<span class="badge ${tones[status]}" data-status="${status}">${statuses[status]}</span></header>
 <p><strong>Роль</strong> ${escapeHtml(row.role)}</p>
 <p>${renderTarget(row)}</p>
 <ol>${row.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
 <p><strong>Ожидаемый результат</strong> ${escapeHtml(row.expected)}</p>
-<h3>Техническая проверка</h3>
-${unreadable ? '<p class="warning">Не удалось прочитать локальное доказательство.</p>' : ""}
+<h3 class="rtt">Техническая проверка</h3>
+${unreadable ? '<p class="adm-err">Не удалось прочитать локальное доказательство.</p>' : ""}
 ${technical.current.length ? `<ul>${technical.current.map(renderEvidence).join("")}</ul>` : "<p>Для этой ревизии доказательств пока нет.</p>"}
-${technical.historical.length ? `<details><summary>${technical.current.length ? "Проверки прежних сборок" : "Нужна повторная проверка · прежние сборки"}</summary><ul>${technical.historical.map(renderEvidence).join("")}</ul></details>` : ""}
-<h3>Личная приёмка</h3>
+${technical.historical.length ? `<details><summary class="link">${technical.current.length ? "Проверки прежних сборок" : "Нужна повторная проверка · прежние сборки"}</summary><ul>${technical.historical.map(renderEvidence).join("")}</ul></details>` : ""}
+<h3 class="rtt">Личная приёмка</h3>
 ${owner.current.length ? `<ul>${owner.current.map(renderAcceptance).join("")}</ul>` : "<p>Личная приёмка ожидается.</p>"}
-${owner.historical.length ? `<details><summary>Отметки владельца для прежних сборок</summary><ul>${owner.historical.map(renderAcceptance).join("")}</ul></details>` : ""}
+${owner.historical.length ? `<details><summary class="link">Отметки владельца для прежних сборок</summary><ul>${owner.historical.map(renderAcceptance).join("")}</ul></details>` : ""}
 </article>`;
 }
 
@@ -144,36 +126,32 @@ export async function serveFeatureChecks(
   res: ServerResponse,
 ) {
   const access = await readAuthorAccess(req.headers.cookie);
-  let status: number = access;
-  let content: string;
-  if (access === 200) {
-    try {
-      const revision = revisionSchema.parse(process.env.REVISION);
-      const scenarios = await readFeatureChecks(
-        process.env.PLATFORM_VERIFICATION_EVIDENCE,
-      );
-      content = `<p>Ревизия стенда<br><code>${revision}</code></p>
-      ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
-      ${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}`;
-    } catch {
-      status = 503;
-      content = "<p>Реестр временно недоступен. Обнови страницу позже.</p>";
-    }
-  } else {
-    const message = {
-      401: "Войди в личный кабинет по почте.",
-      403: "Эта страница доступна автору.",
-      503: "Не удалось проверить доступ. Обнови страницу позже.",
-    }[access];
-    content = `<p>${message}</p>`;
+  if (access !== 200) {
+    sendClosed(res, access, "Эта страница доступна автору.");
+    return;
   }
-
-  res
-    .writeHead(status, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-    })
-    .end(layout("Проверка платформы", content));
+  let status = 200;
+  let content: string;
+  try {
+    const revision = revisionSchema.parse(process.env.REVISION);
+    const scenarios = await readFeatureChecks(
+      process.env.PLATFORM_VERIFICATION_EVIDENCE,
+    );
+    content = `<p class="rts">Ревизия стенда <code>${revision}</code></p>
+    ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
+    ${adminTitle("Реестр функций")}<div class="adm-checks">${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}</div>`;
+  } catch {
+    status = 503;
+    content =
+      '<p class="lead">Реестр временно недоступен. Обнови страницу позже.</p>';
+  }
+  sendAdmin(
+    res,
+    status,
+    adminShell({
+      title: "Проверка платформы",
+      active: "settings",
+      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Проверка платформы")}${content}`,
+    }),
+  );
 }

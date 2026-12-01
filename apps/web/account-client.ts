@@ -4,11 +4,9 @@ import {
   parseContactResponse,
   type ContactResult,
 } from "../../packages/contracts/contact-result.js";
-import type { AccountView } from "../../packages/contracts/identity.js";
 import type {
   telegramBegin,
   telegramBeginResult,
-  telegramLinkResult,
   telegramProof,
   telegramStatusResult,
 } from "../../packages/contracts/telegram.js";
@@ -16,7 +14,6 @@ import type { z } from "zod";
 
 type TelegramBegin = z.infer<typeof telegramBegin>;
 type TelegramBeginResult = z.infer<typeof telegramBeginResult>;
-type TelegramLink = z.infer<typeof telegramLinkResult>;
 type TelegramStatus = z.infer<typeof telegramStatusResult>;
 type TelegramAttempt = {
   purpose: TelegramBegin["purpose"];
@@ -25,58 +22,126 @@ type TelegramAttempt = {
   approved: boolean;
 };
 
-function element<T extends HTMLElement = HTMLElement>(id: string) {
-  return document.getElementById(id) as T;
+// The page carries either the sign-in steps or the signed-in account.
+function find<T extends HTMLElement = HTMLElement>(id: string) {
+  return document.getElementById(id) as T | null;
 }
-
-const screens = {
-  loading: element("loading"),
-  unavailable: element("unavailable"),
-  denied: element("denied"),
-  email: element("email-step"),
-  code: element("code-step"),
-  account: element("signed-in"),
-  telegram: element("telegram-step"),
-  contact: element("contact-step"),
-};
-const email = element<HTMLInputElement>("email");
-const code = element<HTMLInputElement>("code");
-const recipient = element("recipient");
-const accountEmail = element("account-email");
-const accountRole = element("account-role");
-const feedback = element("feedback");
-const telegramBot = element<HTMLAnchorElement>("telegram-bot");
-const telegramCheck = element<HTMLButtonElement>("telegram-check");
-const telegramComplete = element<HTMLButtonElement>("telegram-complete");
-const telegramControlled = element("telegram-controlled");
-const telegramCommand = element("telegram-command");
-const authorPage = window.location.pathname === "/author";
+function element<T extends HTMLElement = HTMLElement>(id: string) {
+  return find<T>(id) as T;
+}
+const profile = find("signed-in");
+const start = profile ? "signed-in" : "email-step";
+const steps = document.querySelector<HTMLElement>("[data-steps]");
+const pageView = document.querySelector<HTMLElement>(".view");
+const bars = [...document.querySelectorAll<HTMLElement>("[data-bar]")];
+const screens = [
+  ...document.querySelectorAll<HTMLElement>("[data-view],.statw"),
+];
+const codeLifetime = 5 * 60 * 1000;
+const resendPause = 60;
+let screen = screens.find((s) => !s.hidden)?.id ?? start;
 let deliveryAddress = "";
+let codeSentAt = 0;
 let submitting = false;
 let telegramAttempt: TelegramAttempt | undefined;
 let telegramPoll: number | undefined;
-let telegramLinkRequest: AbortController | undefined;
+let lastTelegram: TelegramBegin | undefined;
+let retry: (() => void) | undefined;
 
+function toast(text: string) {
+  document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
+}
+function setError(name: string, message = "") {
+  const error = find(name + "-error");
+  if (error) {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+  for (const id of name === "contact"
+    ? ["contact-email", "contact-code"]
+    : [name]) {
+    const field = find(id);
+    const invalid = Boolean(message) && !field?.closest("[hidden]");
+    field?.classList.toggle("err", invalid);
+    field?.setAttribute("aria-invalid", String(invalid));
+  }
+}
+const errorOf = () =>
+  ({
+    "email-step": "email",
+    "code-step": "code",
+    "contact-step": "contact",
+    "contact-wait": "contact-wait",
+  })[screen];
 function announce(message = "", error = false) {
-  feedback.toggleAttribute("data-error", error);
-  feedback.textContent = message;
+  const name = errorOf();
+  if (name) setError(name, error ? message : "");
+  if (message && !(error && name)) toast(message);
 }
-
-function showConnectionError() {
-  announce(
-    "Не удалось связаться с сервером. Проверь подключение к интернету и попробуй ещё раз.",
-    true,
-  );
+function showConnectionError(again?: () => void) {
+  retry = again;
+  if (again && screen !== "signed-in") show("offline");
+  else
+    announce(
+      "Не удалось связаться с сервером. Проверь подключение к интернету и попробуй ещё раз.",
+      true,
+    );
 }
+const connectionError = () => showConnectionError();
 
-function show(screen: keyof typeof screens, focus = true) {
-  for (const section of Object.values(screens)) {
-    section.hidden = section !== screens[screen];
+const order = ["email-step", "signed-in", "code-step", "contact-step"];
+function show(next: string, focus = true) {
+  const previous = screen;
+  screen = next;
+  for (const part of screens) part.hidden = part.id !== next;
+  const step = find(next)?.hasAttribute("data-view") ?? false;
+  if (steps) steps.hidden = !step;
+  const bar = find(next)?.dataset.view;
+  for (const part of bars) part.hidden = part.dataset.bar !== bar;
+  if (profile) document.body.classList.toggle("solo", next !== "signed-in");
+  if (previous !== next && pageView) {
+    const back =
+      next === start ||
+      (order.includes(next) && order.indexOf(next) < order.indexOf(previous));
+    pageView.classList.remove("enA", "fwd", "bwd");
+    void pageView.offsetWidth;
+    pageView.classList.add("enA", back ? "bwd" : "fwd");
+    window.scrollTo(0, 0);
   }
   if (focus)
-    screens[screen]
-      .querySelector<HTMLElement>("h2:not([hidden]),input")
-      ?.focus();
+    (
+      find(next)?.querySelector<HTMLElement>("input:not([hidden])") ??
+      find(next)?.querySelector<HTMLElement>("h1")
+    )?.focus({ preventScroll: true });
+}
+const reloaded = "account-notice";
+function reloadWith(message: string) {
+  try {
+    sessionStorage.setItem(reloaded, message);
+  } catch {
+    // Browser storage may be disabled.
+  }
+  location.reload();
+}
+function showNotice() {
+  try {
+    const message = sessionStorage.getItem(reloaded);
+    sessionStorage.removeItem(reloaded);
+    if (message) toast(message);
+  } catch {
+    // Browser storage may be disabled.
+  }
+}
+// The server chooses what a signed-in visitor sees next.
+function enterCabinet() {
+  const query = new URLSearchParams(location.search);
+  const wanted = query.get("returnTo");
+  if (query.has("returnTo"))
+    location.replace(
+      learningDestination(wanted) ?? commerceDestination(wanted) ?? "/",
+    );
+  else if (location.pathname === "/") location.replace("/");
+  else location.reload();
 }
 
 type ContactKind = "email" | "telegram" | "unlink";
@@ -84,15 +149,16 @@ type ContactStep = ContactResult & { state: "current" | "next" };
 type ContactFlow = {
   kind: ContactKind;
   current: "email" | "telegram";
+  address: string;
   step?: ContactStep;
 };
 const contactCopy = {
-  email: { title: "Смена почты", success: "Почта изменена." },
-  telegram: { title: "Замена Telegram", success: "Telegram заменён." },
-  unlink: { title: "Отвязка Telegram", success: "Telegram отвязан." },
+  email: { title: "Новая почта", success: "Почта изменена." },
+  telegram: { title: "Другой Telegram", success: "Telegram заменён." },
+  unlink: { title: "Отвязать Telegram", success: "Telegram отвязан." },
 };
 const contactErrors = {
-  invalid_code: "Неверный код. Проверь письмо и попробуй ещё раз.",
+  invalid_code: "Код не подошёл. Проверь письмо и попробуй ещё раз.",
   delivery_failed: "Не удалось отправить письмо. Попробуй ещё раз.",
   rate_limited: "Слишком много попыток. Попробуй чуть позже.",
   pending:
@@ -103,18 +169,14 @@ const contactErrors = {
     "Не удалось изменить контакт. Проверь данные. Если контакт уже связан с другим кабинетом, обратись в поддержку.",
   invalid_request: "Проверь данные и попробуй ещё раз.",
 };
-
 function isContactError(error: string): error is keyof typeof contactErrors {
   return Object.hasOwn(contactErrors, error);
 }
 
 let contactFlow: ContactFlow | undefined;
-const contactAddress = element<HTMLInputElement>("contact-email");
-const contactCode = element<HTMLInputElement>("contact-code");
-const contactBot = element<HTMLAnchorElement>("contact-bot");
-const contactMethod = element<HTMLSelectElement>("contact-method");
-const contactMethodField = element("contact-method-field");
-const contactStatus = element("contact-status");
+const contactAddress = find<HTMLInputElement>("contact-email");
+const contactCode = find<HTMLInputElement>("contact-code");
+const contactMethod = find<HTMLSelectElement>("contact-method");
 
 function telegramDestination(botUrl: string) {
   const url = new URL(botUrl);
@@ -129,101 +191,88 @@ function telegramDestination(botUrl: string) {
   }
   return undefined;
 }
-
 function contactUsesTelegram(flow: ContactFlow, state: ContactStep["state"]) {
   return state === "current"
     ? flow.current === "telegram"
     : flow.kind === "telegram";
 }
-
-function updateContactMethod() {
-  contactMethodField.hidden =
-    contactFlow?.kind !== "email" ||
-    contactFlow.step !== undefined ||
-    !element("account-telegram-id").textContent;
-  contactMethod.disabled = contactMethodField.hidden || submitting;
+function setHidden(id: string, hidden: boolean) {
+  const target = find(id);
+  if (target) target.hidden = hidden;
+}
+function showContactStatus(visible: boolean) {
+  setHidden("contact-status", !visible);
+  setHidden("contact-wait-status", !visible);
 }
 
 function renderContact(flow: ContactFlow) {
   const { kind, step } = flow;
   const viaBot = step !== undefined && contactUsesTelegram(flow, step.state);
+  showContactStatus(false);
+  setError("contact");
+  setError("contact-wait");
+  if (viaBot) {
+    renderContactWait(step);
+    return;
+  }
+  const showAddress = !step && kind === "email";
+  setHidden("contact-address", !showAddress);
+  setHidden("contact-code-field", !step);
+  setHidden("contact-method-field", !showAddress);
+  setHidden("replace-telegram", Boolean(step) || kind !== "unlink");
+  if (contactCode) contactCode.value = "";
+  element("contact-title").textContent = step
+    ? "Введи код"
+    : contactCopy[kind].title;
+  const detail = element("contact-detail");
+  detail.textContent = step
+    ? step.state === "current"
+      ? (element("account-email").textContent ?? "")
+      : flow.address
+    : kind === "email"
+      ? ""
+      : "Прежний Telegram потеряет доступ к кабинету и будет удалён из закрытых чатов, открытых через этот кабинет.";
+  detail.hidden = !detail.textContent;
+  element("contact-submit").textContent = step ? "Подтвердить" : "Продолжить";
+  show("contact-step");
+}
+function renderContactWait(step: ContactStep) {
   const destination =
-    viaBot && step.botUrl && step.confirmationCode
+    step.botUrl && step.confirmationCode
       ? telegramDestination(step.botUrl)
       : undefined;
-  const showAddress = !step && kind === "email";
-  const showCode = step !== undefined && !viaBot;
-  contactAddress.disabled = !showAddress;
-  contactCode.disabled = !showCode;
-  contactCode.value = "";
-  element("contact-address").hidden = !showAddress;
-  element("contact-code-field").hidden = !showCode;
-  element("contact-title").textContent = contactCopy[kind].title;
-  updateContactMethod();
-  contactStatus.hidden = true;
-
-  const detail = element("contact-detail");
-  if (!step) {
-    detail.textContent =
-      kind === "email"
-        ? ""
-        : "Прежний Telegram потеряет доступ к кабинету и будет удалён из закрытых чатов, открытых через этот кабинет.";
-  } else if (showCode) {
-    const recipient =
-      step.state === "current"
-        ? accountEmail.textContent
-        : contactAddress.value.trim();
-    detail.textContent = `Код отправлен на ${recipient}.`;
-  } else if (destination && step.state === "next") {
-    detail.textContent = "Открой бота из нового аккаунта Telegram.";
-  } else if (!destination) {
-    detail.textContent =
-      "Не удалось получить ссылку на бота. Отмени запрос и начни заново.";
-  } else {
-    detail.textContent = "Открой бота из привязанного аккаунта Telegram.";
-  }
-  detail.hidden = !detail.textContent;
-
-  element("contact-number").hidden = !destination;
+  element("contact-wait-detail").textContent = !destination
+    ? "Не удалось получить ссылку на бота. Отмени запрос и начни заново."
+    : step.state === "next"
+      ? "Открой бота из нового аккаунта Telegram"
+      : "Открой бота из привязанного аккаунта Telegram";
   element("contact-confirmation").textContent = destination
-    ? (step?.confirmationCode ?? "")
+    ? (step.confirmationCode ?? "")
     : "";
+  setHidden("contact-number", !destination);
   element("contact-command").textContent = destination?.command ?? "";
-  element("contact-controlled").hidden = !destination?.command;
-  contactBot.removeAttribute("href");
-  contactBot.hidden = !destination?.href;
-  if (destination?.href) contactBot.href = destination.href;
-
-  const submit = element("contact-submit");
-  submit.hidden = viaBot && !destination;
-  submit.textContent = viaBot
-    ? "Я подтвердил в Telegram"
-    : step
-      ? "Подтвердить"
-      : "Продолжить";
-  show("contact");
+  setHidden("contact-controlled", !destination?.command);
+  const bot = element<HTMLAnchorElement>("contact-bot");
+  bot.removeAttribute("href");
+  bot.hidden = !destination?.href;
+  if (destination?.href) bot.href = destination.href;
+  setHidden("contact-approved", !destination);
+  show("contact-wait");
 }
-
 function openContact(kind: ContactKind) {
   if (submitting) return;
-  contactFlow = { kind, current: "email" };
-  contactAddress.value = "";
-  contactMethod.value = "email";
-  announce();
+  contactFlow = { kind, current: "email", address: "" };
+  if (contactAddress) contactAddress.value = "";
+  if (contactMethod) contactMethod.value = "email";
   renderContact(contactFlow);
 }
-
-async function closeContact(message: string, error = false) {
+function closeContact(message: string, error = false) {
   contactFlow = undefined;
-  contactCode.value = "";
-  contactAddress.value = "";
-  contactBot.removeAttribute("href");
-  element("contact-command").textContent = "";
-  element("contact-confirmation").textContent = "";
-  await loadPage();
-  announce(message, error);
+  if (error) {
+    show("signed-in");
+    toast(message);
+  } else reloadWith(message);
 }
-
 async function submitContact(action?: "cancel" | "status") {
   const flow = contactFlow;
   if (submitting || !flow) return;
@@ -231,16 +280,19 @@ async function submitContact(action?: "cancel" | "status") {
   if (!step && action) {
     if (action === "cancel") {
       contactFlow = undefined;
-      contactAddress.value = "";
-      show("account");
-      announce();
+      show("signed-in");
     }
     return;
   }
-
   if (!step) {
+    flow.address = contactAddress?.value.trim() ?? "";
+    if (kind === "email" && !validEmail(flow.address)) {
+      setError("contact", emailProblem);
+      contactAddress?.focus();
+      return;
+    }
     flow.current =
-      !contactMethod.disabled && contactMethod.value === "telegram"
+      kind === "email" && contactMethod?.value === "telegram"
         ? "telegram"
         : "email";
   }
@@ -248,19 +300,16 @@ async function submitContact(action?: "cancel" | "status") {
     ? {
         id: step.id,
         ...(!action && !contactUsesTelegram(flow, step.state)
-          ? { code: contactCode.value.trim() }
+          ? { code: contactCode?.value.trim() ?? "" }
           : {}),
       }
     : {
         kind,
         current: flow.current,
-        ...(kind === "email" ? { email: contactAddress.value.trim() } : {}),
+        ...(kind === "email" ? { email: flow.address } : {}),
       };
-  submitting = true;
   lockActions(true);
-  contactMethod.disabled = true;
-  contactAddress.readOnly = contactCode.readOnly = true;
-  announce(action === "cancel" ? "Отменяем запрос…" : "Проверяем запрос…");
+  announce();
   try {
     const operation = action ?? step?.state;
     const path = operation ? contactPaths[operation] : contactPaths.begin;
@@ -276,7 +325,7 @@ async function submitContact(action?: "cancel" | "status") {
     );
     if (contactFlow !== flow) return;
     if (response.status === 401) {
-      await closeContact("Войди снова, чтобы изменить контакты.", true);
+      location.reload();
       return;
     }
     if (!parsed.ok) {
@@ -286,13 +335,13 @@ async function submitContact(action?: "cancel" | "status") {
         error === "cancelled" ||
         (step && error === "conflict")
       ) {
-        await closeContact(contactErrors[error], error !== "cancelled");
+        closeContact(contactErrors[error], true);
       } else if (
         error === "pending" &&
         step &&
         !contactUsesTelegram(flow, step.state)
       ) {
-        contactStatus.hidden = false;
+        showContactStatus(true);
         announce("Шаг ещё не подтверждён. Проверь состояние запроса.", true);
       } else if (isContactError(error)) {
         announce(contactErrors[error], true);
@@ -306,14 +355,11 @@ async function submitContact(action?: "cancel" | "status") {
       throw new Error("Unexpected contact request");
     switch (result.state) {
       case "done":
-        await closeContact(contactCopy[kind].success);
+        closeContact(contactCopy[kind].success);
         break;
       case "cancelled":
       case "conflict":
-        await closeContact(
-          contactErrors[result.state],
-          result.state === "conflict",
-        );
+        closeContact(contactErrors[result.state], true);
         break;
       case "current":
       case "next":
@@ -322,12 +368,12 @@ async function submitContact(action?: "cancel" | "status") {
             ? step
             : { ...result, state: result.state };
         renderContact(flow);
-        announce(action === "status" ? "Запрос ещё открыт." : "");
+        if (action === "status") announce("Запрос ещё открыт.");
         break;
     }
   } catch {
     if (contactFlow !== flow) return;
-    contactStatus.hidden = !step;
+    showContactStatus(Boolean(step));
     announce(
       step
         ? "Не удалось получить результат. Проверь состояние запроса."
@@ -335,140 +381,22 @@ async function submitContact(action?: "cancel" | "status") {
       true,
     );
   } finally {
-    contactAddress.readOnly = contactCode.readOnly = false;
     lockActions(false);
-    submitting = false;
-    updateContactMethod();
   }
 }
 
-function showEmailForm(focus = true) {
-  resetTelegramLink();
-  deliveryAddress = "";
-  recipient.textContent = "";
-  code.value = "";
-  accountEmail.textContent = "";
-  accountRole.textContent = "";
-  element("author-link").hidden = true;
-  show("email", focus);
-}
-
-function showDenied(signedOut: boolean, focus: boolean) {
-  element("denied-title").textContent = signedOut
-    ? "Войди в кабинет"
-    : "Доступ закрыт";
-  element("denied-detail").textContent = signedOut
-    ? "Войди по почте, чтобы открыть раздел автора."
-    : authorPage
-      ? "Этот раздел доступен автору."
-      : "Для этой сессии кабинет недоступен.";
-  show("denied", focus);
-}
-
-function resetTelegramLink() {
-  telegramLinkRequest?.abort();
-  telegramLinkRequest = undefined;
-  element("account-telegram").hidden = true;
-  element("account-telegram-id").textContent = "";
-  element("telegram-link").hidden = true;
-  element("replace-telegram").hidden = true;
-  element("unlink-telegram").hidden = true;
-  element("telegram-link-error").hidden = true;
-  element("telegram-link-retry").hidden = true;
-}
-
-async function loadTelegramLink() {
-  resetTelegramLink();
-  const request = new AbortController();
-  telegramLinkRequest = request;
-  try {
-    const response = await fetch("/api/v1/auth/telegram/link", {
-      signal: request.signal,
-    });
-    if (response.status !== 200)
-      throw new Error("Telegram linkage unavailable");
-    const { telegramId } = (await response.json()) as TelegramLink;
-    if (request.signal.aborted) return;
-    element("account-telegram").hidden = telegramId === null;
-    element("account-telegram-id").textContent = telegramId ?? "";
-    element("telegram-link").hidden = telegramId !== null;
-    if (telegramId === null && location.hash === "#connect-telegram") {
-      history.replaceState(null, "", location.pathname);
-      await beginTelegram({ purpose: "link" });
-    }
-    element("replace-telegram").hidden = telegramId === null;
-    element("unlink-telegram").hidden = telegramId === null;
-    updateContactMethod();
-  } catch {
-    if (request.signal.aborted) return;
-    element("telegram-link-error").hidden = false;
-    element("telegram-link-retry").hidden = false;
-  } finally {
-    if (telegramLinkRequest === request) telegramLinkRequest = undefined;
-  }
-}
-
-async function loadPage(focus = true) {
-  resetTelegramLink();
-  announce();
-  show("loading", false);
-  try {
-    const response = await fetch(
-      authorPage ? "/api/v1/author" : "/api/v1/account",
-    );
-    if (response.status === 401 && !authorPage) {
-      showEmailForm(focus);
-      return;
-    }
-    if (response.status === 401 || response.status === 403) {
-      showDenied(response.status === 401, focus);
-      return;
-    }
-    if (response.status !== 200) throw new Error("Account unavailable");
-    const account = (await response.json()) as AccountView;
-    if (authorPage && account.role !== "author") {
-      showDenied(false, focus);
-      return;
-    }
-    const query = new URLSearchParams(location.search);
-    if (!authorPage && query.has("returnTo")) {
-      const returnTo = query.get("returnTo");
-      const destination =
-        learningDestination(returnTo) ?? commerceDestination(returnTo);
-      location.replace(destination ?? "/");
-      return;
-    }
-    const returnTo = sessionStorage.getItem("commerce-return");
-    const checkout = commerceDestination(returnTo);
-    if (!authorPage && checkout) {
-      sessionStorage.removeItem("commerce-return");
-      location.replace(checkout);
-      return;
-    }
-    if (location.pathname === "/") {
-      location.replace("/");
-      return;
-    }
-    accountEmail.textContent = account.email;
-    accountRole.textContent =
-      account.role === "author" ? "Автор" : "Покупатель";
-    element("author-link").hidden = authorPage || account.role !== "author";
-    show("account", focus);
-    if (!authorPage) loadNewsPreference().catch(showConnectionError);
-    if (!authorPage) loadTelegramLink().catch(showConnectionError);
-  } catch {
-    show("unavailable", focus);
-  }
-}
-
+const emailProblem = "Проверь адрес: в нём нет «@» или домена.";
+const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+// Only the pressed control fades; the rest keep their look while waiting.
 function lockActions(locked: boolean) {
-  for (const button of document.querySelectorAll("button")) {
-    button.disabled = locked;
-  }
-  email.readOnly = locked;
-  code.readOnly = locked;
+  submitting = locked;
+  for (const field of document.querySelectorAll<
+    HTMLButtonElement | HTMLInputElement
+  >("#email-form button,#contact-form button,#sign-out"))
+    field.disabled = locked;
+  for (const field of document.querySelectorAll<HTMLInputElement>("input"))
+    field.readOnly = locked;
 }
-
 function postAuth(
   operation: string,
   body: Record<string, string>,
@@ -481,7 +409,6 @@ function postAuth(
     ...(signal ? { signal } : {}),
   });
 }
-
 function hasSuccess(result: unknown) {
   return (
     result !== null &&
@@ -491,18 +418,15 @@ function hasSuccess(result: unknown) {
     Object.keys(result).length === 1
   );
 }
-
 async function submit(
   operation: "request-code" | "sign-in" | "sign-out",
   body: Record<string, string>,
-  pending: string,
   rejected: string,
-  success: () => void | Promise<void>,
+  success: () => void,
 ) {
   if (submitting) return;
-  submitting = true;
   lockActions(true);
-  announce(pending);
+  announce();
   try {
     const response = await postAuth(operation, body);
     const result: unknown =
@@ -511,22 +435,28 @@ async function submit(
       hasSuccess(result) ||
       (operation === "sign-out" && response.status === 401)
     ) {
-      announce();
-      await success();
+      success();
+    } else if (response.status === 429) {
+      show("limited");
     } else {
-      const message =
-        response.status === 429
-          ? "Слишком много попыток. Попробуй чуть позже."
-          : response.status === 200 || response.status >= 500
-            ? "Сервис временно недоступен. Попробуй ещё раз."
-            : rejected;
-      announce(message, true);
+      announce(
+        response.status === 200 || response.status >= 500
+          ? "Сервис временно недоступен. Попробуй ещё раз."
+          : rejected,
+        true,
+      );
     }
   } catch {
-    showConnectionError();
+    showConnectionError(
+      operation === "sign-out"
+        ? undefined
+        : () => {
+            show(operation === "sign-in" ? "code-step" : start, false);
+            submit(operation, body, rejected, success).catch(connectionError);
+          },
+    );
   } finally {
     lockActions(false);
-    submitting = false;
   }
 }
 
@@ -534,41 +464,24 @@ function clearTelegramAttempt() {
   window.clearTimeout(telegramPoll);
   telegramAttempt?.statusRequest?.abort();
   telegramAttempt = undefined;
-  telegramBot.removeAttribute("href");
-  telegramCommand.textContent = "";
+  element("telegram-bot").removeAttribute("href");
+  element("telegram-command").textContent = "";
   element("telegram-attempt").textContent = "";
   element("telegram-id").textContent = "";
 }
-
 function showTelegramPending(attempt: TelegramAttempt) {
   attempt.approved = false;
   element("telegram-id").textContent = "";
-  element("telegram-approved").hidden = true;
-  element("telegram-wait").hidden = false;
-  telegramBot.hidden = !telegramBot.hasAttribute("href");
-  telegramControlled.hidden = !telegramCommand.textContent;
-  telegramCheck.hidden = false;
-  telegramComplete.hidden = true;
+  const bot = element("telegram-bot");
+  bot.hidden = !bot.hasAttribute("href");
+  setHidden("telegram-controlled", !element("telegram-command").textContent);
+  show("telegram-step");
 }
-
 function showTelegramApproval(attempt: TelegramAttempt, telegramId: string) {
   attempt.approved = true;
   element("telegram-id").textContent = telegramId;
-  element("telegram-approved").hidden = false;
-  element("telegram-wait").hidden = true;
-  telegramBot.hidden = true;
-  telegramControlled.hidden = true;
-  telegramCheck.hidden = true;
-  telegramComplete.hidden = false;
-  element("telegram-approved").focus();
+  show("telegram-approved");
 }
-
-function returnFromTelegram(attempt: TelegramAttempt, message: string) {
-  clearTelegramAttempt();
-  show(attempt.purpose === "link" ? "account" : "email");
-  announce(message);
-}
-
 async function checkTelegramStatus() {
   const attempt = telegramAttempt;
   if (!attempt || attempt.approved || attempt.statusRequest || submitting)
@@ -585,70 +498,66 @@ async function checkTelegramStatus() {
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
     if (request.signal.aborted || attempt !== telegramAttempt) return;
-
     switch (status.state) {
       case "pending":
-        announce();
+        if (screen === "offline") show("telegram-step");
         telegramPoll = window.setTimeout(() => {
-          checkTelegramStatus().catch(showConnectionError);
+          checkTelegramStatus().catch(connectionError);
         }, 2000);
         break;
       case "approved":
-        announce();
         showTelegramApproval(attempt, status.telegramId);
         break;
       case "cancelled":
-        returnFromTelegram(attempt, "Запрос отменён. Можно начать заново.");
-        break;
       case "expired":
-        returnFromTelegram(attempt, "Срок запроса истёк. Начни заново.");
-        break;
       case "conflict":
-        returnFromTelegram(
-          attempt,
-          attempt.purpose === "link"
-            ? "Не удалось привязать этот Telegram. Обратись в поддержку."
-            : "Этот Telegram не связан с указанной почтой. Попробуй войти по почте.",
+        clearTelegramAttempt();
+        show(
+          {
+            cancelled: "telegram-rejected",
+            expired: "telegram-expired",
+            conflict: "telegram-conflict",
+          }[status.state],
         );
         break;
       case "consumed":
         clearTelegramAttempt();
-        await loadPage();
-        announce("Запрос уже использован. При необходимости начни заново.");
+        enterCabinet();
         break;
     }
   } catch {
-    if (!request.signal.aborted && attempt === telegramAttempt) {
-      announce("Не удалось проверить запрос. Попробуй ещё раз.", true);
-    }
+    if (!request.signal.aborted && attempt === telegramAttempt)
+      showConnectionError(() => {
+        checkTelegramStatus().catch(connectionError);
+      });
   } finally {
     if (attempt.statusRequest === request) delete attempt.statusRequest;
   }
 }
-
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
-  submitting = true;
+  lastTelegram = body;
   lockActions(true);
-  announce("Готовим запрос для Telegram…");
+  announce();
   try {
     const response = await postAuth("telegram/begin", body);
     if (response.status !== 200) {
-      announce(
-        response.status === 429
-          ? "Слишком много попыток. Попробуй чуть позже."
-          : "Не удалось начать подтверждение через Telegram. Попробуй ещё раз.",
-        true,
-      );
+      if (response.status === 429) show("limited");
+      else
+        announce(
+          "Не удалось начать подтверждение через Telegram. Попробуй ещё раз.",
+          true,
+        );
       return;
     }
     const { attemptId, browserSecret, botUrl, confirmationCode } =
       (await response.json()) as TelegramBeginResult;
     const destination = telegramDestination(botUrl);
     if (!destination) throw new Error("Invalid bot link");
-    if (destination.command) telegramCommand.textContent = destination.command;
-    if (destination.href) telegramBot.href = destination.href;
-
+    if (destination.command)
+      element("telegram-command").textContent = destination.command;
+    if (destination.href)
+      element<HTMLAnchorElement>("telegram-bot").href = destination.href;
     telegramAttempt = {
       purpose: body.purpose,
       proof: { attemptId, browserSecret },
@@ -656,21 +565,17 @@ async function beginTelegram(body: TelegramBegin) {
     };
     element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =
-      body.purpose === "link" ? "Подключение Telegram" : "Вход через Telegram";
-    telegramComplete.textContent =
+      body.purpose === "link" ? "Подключить Telegram" : "Вход через Telegram";
+    element("telegram-complete").textContent =
       body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
-    announce();
-    show("telegram");
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
     lockActions(false);
-    submitting = false;
   }
   await checkTelegramStatus();
 }
-
 async function finishTelegram(operation: "cancel" | "complete") {
   const attempt = telegramAttempt;
   if (!attempt || submitting || (operation === "complete" && !attempt.approved))
@@ -678,176 +583,222 @@ async function finishTelegram(operation: "cancel" | "complete") {
   window.clearTimeout(telegramPoll);
   attempt.statusRequest?.abort();
   delete attempt.statusRequest;
-  submitting = true;
   lockActions(true);
-  announce(
-    operation === "cancel" ? "Отменяем запрос…" : "Подтверждаем запрос…",
-  );
   try {
     const response = await postAuth(`telegram/${operation}`, attempt.proof);
     if (attempt !== telegramAttempt) return;
     if (response.status !== 200 || !hasSuccess(await response.json())) {
       throw new Error("Telegram request unavailable");
     }
+    clearTelegramAttempt();
     if (operation === "cancel") {
-      returnFromTelegram(attempt, "Запрос отменён. Можно начать заново.");
-    } else {
-      clearTelegramAttempt();
-      await loadPage();
-    }
+      show(start);
+      toast("Запрос отменён. Можно начать заново.");
+    } else if (attempt.purpose === "link") reloadWith("Telegram подключён");
+    else enterCabinet();
     return;
   } catch {
     if (attempt !== telegramAttempt) return;
     showTelegramPending(attempt);
-    announce(
-      "Не удалось завершить действие. Проверяем состояние запроса.",
-      true,
-    );
+    toast("Не удалось завершить действие. Проверяем состояние запроса.");
   } finally {
     lockActions(false);
-    submitting = false;
   }
   await checkTelegramStatus();
 }
 
+// A new code can be requested again once the minute is over.
+let resendTimer = 0;
+function countDown() {
+  const button = find("resend");
+  if (!button) return;
+  window.clearInterval(resendTimer);
+  const tick = () => {
+    const left = Math.ceil(resendPause - (Date.now() - codeSentAt) / 1000);
+    button.setAttribute("aria-disabled", String(left > 0));
+    button.textContent =
+      "Отправить ещё раз" +
+      (left > 0
+        ? ` · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+        : "");
+    if (left <= 0) window.clearInterval(resendTimer);
+  };
+  resendTimer = window.setInterval(tick, 1000);
+  tick();
+}
 function requestCode(address: string, resend: boolean) {
   submit(
     "request-code",
     { email: address },
-    "Отправляем код…",
     "Не удалось отправить код. Проверь адрес и попробуй ещё раз.",
     () => {
       deliveryAddress = address;
-      recipient.textContent = address;
-      code.value = "";
-      show("code", !resend);
-      if (resend) announce("Отправили новый код.");
+      codeSentAt = Date.now();
+      element("recipient").textContent = address;
+      element<HTMLInputElement>("code").value = "";
+      setError("code");
+      show("code-step");
+      countDown();
+      if (resend) toast("Новый код отправлен");
     },
-  ).catch(showConnectionError);
+  ).catch(connectionError);
 }
-
-element("email-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const address = email.value.trim();
-  if (event.submitter === element("telegram-login")) {
-    beginTelegram({ purpose: "login", email: address }).catch(
-      showConnectionError,
-    );
-  } else {
-    requestCode(address, false);
+function leave() {
+  if (screen === "telegram-step" || screen === "telegram-approved")
+    finishTelegram("cancel").catch(connectionError);
+  else if (contactFlow) submitContact("cancel").catch(connectionError);
+  else if (telegramAttempt) finishTelegram("cancel").catch(connectionError);
+  else {
+    show(start, false);
+    find("email")?.focus();
   }
+}
+const on = (target: string | Element | null, action: () => void) => {
+  const button = typeof target === "string" ? find(target) : target;
+  button?.addEventListener("click", action);
+};
+function onAll(selector: string, action: () => void) {
+  for (const button of document.querySelectorAll(selector)) on(button, action);
+}
+onAll("[data-leave]", leave);
+onAll("[data-reload]", () => location.reload());
+onAll("[data-cancel-telegram]", leave);
+onAll("[data-again]", () => {
+  if (lastTelegram) beginTelegram(lastTelegram).catch(connectionError);
 });
-
-element("telegram-link").addEventListener("click", () => {
-  beginTelegram({ purpose: "link" }).catch(showConnectionError);
+on("retry", () => {
+  const again = retry;
+  retry = undefined;
+  if (again) again();
+  else location.reload();
 });
-element("change-email").addEventListener("click", () => openContact("email"));
-element("replace-telegram").addEventListener("click", () =>
-  openContact("telegram"),
-);
-element("unlink-telegram").addEventListener("click", () =>
-  openContact("unlink"),
-);
-element("contact-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  submitContact().catch(showConnectionError);
-});
-element("contact-cancel").addEventListener("click", () => {
-  submitContact("cancel").catch(showConnectionError);
-});
-contactStatus.addEventListener("click", () => {
-  submitContact("status").catch(showConnectionError);
-});
-element("telegram-link-retry").addEventListener("click", () => {
-  loadTelegramLink().catch(showConnectionError);
-});
-telegramCheck.addEventListener("click", () => {
-  checkTelegramStatus().catch(showConnectionError);
-});
-telegramComplete.addEventListener("click", () => {
-  finishTelegram("complete").catch(showConnectionError);
-});
-element("telegram-cancel").addEventListener("click", () => {
-  finishTelegram("cancel").catch(showConnectionError);
+on("telegram-complete", () => {
+  finishTelegram("complete").catch(connectionError);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    checkTelegramStatus().catch(showConnectionError);
+    checkTelegramStatus().catch(connectionError);
   }
 });
-
-element("code-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  submit(
-    "sign-in",
-    { email: deliveryAddress, code: code.value.trim() },
-    "Проверяем код…",
-    "Код неверный или больше не действует. Проверь его или запроси новый.",
-    () => loadPage(),
-  ).catch(showConnectionError);
-});
-
-element("resend").addEventListener("click", () =>
-  requestCode(deliveryAddress, true),
-);
-element("edit-email").addEventListener("click", () => {
-  announce();
-  showEmailForm(false);
-  email.focus();
-});
-
-element("sign-out").addEventListener("click", () => {
-  submit(
-    "sign-out",
-    {},
-    "Выходим…",
-    "Не удалось выйти. Попробуй ещё раз.",
-    () => {
-      email.value = "";
-      showEmailForm(!authorPage);
-      if (authorPage) showDenied(true, true);
-    },
-  ).catch(showConnectionError);
-});
-element("retry").addEventListener("click", () => {
-  loadPage().catch(showConnectionError);
-});
-
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) {
-    contactFlow = undefined;
-    clearTelegramAttempt();
-    loadPage(false).catch(showConnectionError);
-  }
+  if (event.persisted) location.reload();
 });
-await loadPage(false);
 
-async function loadNewsPreference() {
-  await Promise.all(["news", "announcements", "reminders"].map(loadPreference));
-}
-async function loadPreference(category: string) {
-  const checkbox = document.querySelector<HTMLInputElement>(
-    "#" + category + "-preference",
-  );
-  const feedback = document.getElementById(category + "-feedback");
-  if (!checkbox || !feedback) return;
-  const sync = async (save: boolean) => {
-    checkbox.disabled = true;
-    try {
-      const r = await fetch(
-        category === "news"
-          ? "/api/v1/courses/news-preference"
-          : "/api/v1/courses/live/preferences/" + category,
-        save
-          ? {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ enabled: checkbox.checked }),
-            }
-          : {},
+const email = find<HTMLInputElement>("email");
+const code = find<HTMLInputElement>("code");
+if (email && code) {
+  try {
+    email.value = sessionStorage.getItem("checkout-email") ?? "";
+    sessionStorage.removeItem("checkout-email");
+  } catch {
+    // Browser storage may be disabled.
+  }
+  email.addEventListener("input", () => setError("email"));
+  find("email-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const address = email.value.trim();
+    if (!validEmail(address)) {
+      setError("email", emailProblem);
+      email.focus();
+    } else if (
+      event instanceof SubmitEvent &&
+      event.submitter === find("telegram-login")
+    ) {
+      beginTelegram({ purpose: "login", email: address }).catch(
+        connectionError,
       );
-      if (!r.ok) throw new Error();
-      const result: unknown = await r.json();
+    } else requestCode(address, false);
+  });
+  const signIn = () => {
+    if (Date.now() - codeSentAt > codeLifetime) {
+      show("code-expired");
+      return;
+    }
+    submit(
+      "sign-in",
+      { email: deliveryAddress, code: code.value },
+      "Код не подошёл. Проверь письмо или запроси новый.",
+      enterCabinet,
+    ).catch(connectionError);
+  };
+  let entered = 0;
+  code.addEventListener("input", () => {
+    code.value = code.value.replace(/\D/g, "").slice(0, 6);
+    setError("code");
+    window.clearTimeout(entered);
+    if (code.value.length === 6) entered = window.setTimeout(signIn, 250);
+  });
+  find("code-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    window.clearTimeout(entered);
+    if (code.value.length === 6) signIn();
+    else setError("code", "В коде шесть цифр.");
+  });
+  on("resend", () => {
+    if (find("resend")?.getAttribute("aria-disabled") !== "true")
+      requestCode(deliveryAddress, true);
+  });
+  onAll("[data-resend]", () => requestCode(deliveryAddress, true));
+  onAll("[data-email-code]", () => requestCode(email.value.trim(), false));
+  on("edit-email", leave);
+}
+if (profile) {
+  showNotice();
+  on("change-email", () => openContact("email"));
+  on("unlink-telegram", () => openContact("unlink"));
+  on("replace-telegram", () => openContact("telegram"));
+  on("telegram-link", () => {
+    beginTelegram({ purpose: "link" }).catch(connectionError);
+  });
+  find("contact-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitContact().catch(connectionError);
+  });
+  for (const id of ["contact-status", "contact-wait-status"])
+    on(id, () => {
+      submitContact("status").catch(connectionError);
+    });
+  on("contact-approved", () => {
+    submitContact().catch(connectionError);
+  });
+  on("sign-out", () => {
+    submit("sign-out", {}, "Не удалось выйти. Попробуй ещё раз.", () =>
+      location.replace(
+        location.pathname === "/account" ? "/account" : location.pathname,
+      ),
+    ).catch(connectionError);
+  });
+  for (const button of document.querySelectorAll<HTMLElement>(
+    "[data-preference]",
+  ))
+    savePreference(button);
+  if (location.hash === "#connect-telegram") {
+    history.replaceState(null, "", location.pathname);
+    if (find("telegram-link"))
+      beginTelegram({ purpose: "link" }).catch(connectionError);
+  }
+}
+
+function savePreference(button: HTMLElement) {
+  const feedback = find(button.id.replace("-preference", "-feedback"));
+  let saving = false;
+  const render = (enabled: boolean) => {
+    button.classList.toggle("on", enabled);
+    button.setAttribute("aria-checked", String(enabled));
+  };
+  const save = async (wanted: boolean) => {
+    saving = true;
+    render(wanted);
+    try {
+      const reply = await fetch(
+        "/api/v1/courses/" + button.dataset.preference,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: wanted }),
+        },
+      );
+      const result: unknown = reply.ok ? await reply.json() : null;
       if (
         !result ||
         typeof result !== "object" ||
@@ -855,13 +806,22 @@ async function loadPreference(category: string) {
         typeof result.enabled !== "boolean"
       )
         throw new Error();
-      checkbox.checked = result.enabled;
-      feedback.textContent = save ? "Настройка сохранена." : "";
-      checkbox.disabled = false;
+      render(result.enabled);
+      if (feedback) feedback.hidden = true;
     } catch {
-      feedback.textContent = "Не удалось проверить настройку. Обнови страницу.";
+      render(!wanted);
+      if (feedback) {
+        feedback.textContent = "Не удалось сохранить настройку. Повтори.";
+        feedback.hidden = false;
+      }
+    } finally {
+      saving = false;
     }
   };
-  checkbox.onchange = () => sync(true).catch(showConnectionError);
-  await sync(false);
+  button.addEventListener("click", () => {
+    if (!saving)
+      save(button.getAttribute("aria-checked") !== "true").catch(
+        connectionError,
+      );
+  });
 }

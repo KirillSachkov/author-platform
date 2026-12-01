@@ -35,6 +35,7 @@ export async function factCards(ids: string[], account?: string) {
           publishedAt: f.publishedAt?.toISOString() ?? null,
           seconds: recording?.seconds ?? null,
           position: recording ? (stopped.get(recording.id) ?? 0) : 0,
+          image: f.image,
           topic: topics.get(f.id) ?? null,
         },
       ];

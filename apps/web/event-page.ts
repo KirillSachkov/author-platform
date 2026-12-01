@@ -1,6 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { feedPath } from "../../packages/contracts/event-feed.js";
+import {
+  adminHead,
+  adminShell,
+  emptyRow,
+  sendAdmin,
+  sendClosed,
+} from "./admin-shell.js";
+import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const eventLabels: Record<string, string> = {
@@ -92,40 +100,43 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
       .end(await result.text());
     return;
   }
-  let body: string;
-  if (result.ok) {
-    const page = reply.parse(await result.json());
-    body =
-      page.events
-        .map(({ type, occurredAt, objects }) => {
-          const details = Object.entries(objects)
-            .filter(([key]) => fields[key])
-            .map(
-              ([key, value]) =>
-                `<dt>${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => ({ course: "Курс ", club: "Клуб ", community: "Сообщество " })[v.kind] + v.id).join(", ") : String(value))}</dd>`,
-            )
-            .join("");
-          const money =
-            typeof objects.amount === "number"
-              ? `<p>${h(new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(objects.amount / 100))}</p>`
-              : "";
-          return `<article><time datetime="${h(occurredAt)}">${objects.timeBasis === "platformConfirmation" ? "Подтверждено платформой · " : ""}${h(new Date(occurredAt).toLocaleString("ru-RU", { timeZone: "UTC" }))} UTC</time><h2>${h(eventLabels[type] ?? type)}</h2>${money}<dl>${details}</dl></article>`;
-        })
-        .join("") || "<p>Новых событий пока нет.</p>";
-    if (page.events.length)
-      body += `<a href="/author/events?after=${page.nextCursor}">Продолжить чтение</a>`;
-  } else
-    body =
-      result.status === 401
-        ? '<a href="/account">Войти в кабинет автора</a>'
-        : "<p>История недоступна.</p>";
-  res
-    .writeHead(result.status, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-    })
-    .end(
-      `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>История событий</title><style>*{box-sizing:border-box}body{margin:0;background:#faf8f3;color:#21352b;font:1rem/1.5 system-ui}main{max-width:46rem;margin:auto;padding:1rem}article{border-top:1px solid #adbab3;padding:1rem 0}h1,h2{font-family:Georgia,serif}h2{margin:.3rem 0}dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem 1rem}dd{margin:0;overflow-wrap:anywhere}a{color:#19543e}time{font-size:.85rem}</style><main><a href="/account">Кабинет</a><h1>История событий</h1>${body}</main></html>`,
+  if (!result.ok) {
+    sendClosed(
+      res,
+      result.status === 401 || result.status === 403 ? result.status : 503,
     );
+    return;
+  }
+  const page = reply.parse(await result.json());
+  const body =
+    page.events
+      .map(({ type, occurredAt, objects }) => {
+        const details = Object.entries(objects)
+          .filter(([key]) => fields[key])
+          .map(
+            ([key, value]) =>
+              `<div class="sum"><dt class="mut">${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => ({ course: "Курс ", club: "Клуб ", community: "Сообщество " })[v.kind] + v.id).join(", ") : String(value))}</dd></div>`,
+          )
+          .join("");
+        const money =
+          typeof objects.amount === "number"
+            ? `<span class="badge ok">${h(new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" }).format(objects.amount / 100))}</span>`
+            : "";
+        return `<article class="card adm-record"><div style="display: flex; gap: 12px; align-items: center"><span class="rt"><h2 class="rtt">${h(eventLabels[type] ?? type)}</h2><time class="rts" datetime="${h(occurredAt)}">${objects.timeBasis === "platformConfirmation" ? "Подтверждено платформой · " : ""}${h(new Date(occurredAt).toLocaleString("ru-RU", { timeZone: "UTC" }))} UTC</time></span>${money}</div><dl>${details}</dl></article>`;
+      })
+      .join("") ||
+    `<div class="rows">${emptyRow("Новых событий пока нет.")}</div>`;
+  const next = page.events.length
+    ? `<a class="btn sec adm-after" href="/author/events?after=${page.nextCursor}">Продолжить чтение</a>`
+    : "";
+  sendAdmin(
+    res,
+    200,
+    adminShell({
+      title: "История событий",
+      active: "settings",
+      narrow: true,
+      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("История событий")}<div class="adm-after">${body}</div>${next}`,
+    }),
+  );
 }

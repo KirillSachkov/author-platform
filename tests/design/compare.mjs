@@ -92,7 +92,10 @@ for (const item of cases(fixture)) {
     );
   const ref = await referencePage(refContext, item);
   const app = await appContext.newPage();
-  await app.route(/kinescope\.io/, (route) => route.abort());
+  // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
+  await app.route(/kinescope\.io|\/playback\//, (route) =>
+    item.videoFails ? route.abort() : new Promise(() => {}),
+  );
   for (const width of item.widths)
     for (const theme of item.themes ?? ["light", "dark"]) {
       const base = width < 700 ? 844 : width < 1200 ? (width === 844 ? 390 : width === 1024 ? 768 : 1024) : width >= 1800 ? 1000 : width >= 1400 ? 900 : 800;

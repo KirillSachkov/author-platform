@@ -99,7 +99,7 @@ function learnerRule(selector, body) {
   if (!text) return [];
   selector = selector
     .replace(/(^|\s)button(?=[:\s]|$)/g, "$1:is(button,a)")
-    .replace(/^a(?=:|$)/, ".prose a");
+    .replace(/^a(?=:|$)/, ".prose p a");
   if (selector === "body") return [];
   const dark = /^\.app((?:\.app)*)\.dark(?![\w-])/.exec(selector);
   if (!dark) return [{ media, selector, text }];
@@ -254,6 +254,7 @@ const learnerIcons = {
   video: /r\.vid }}"[^>]*><svg[^>]*>([\s\S]*?)<\/svg>/,
   text: /r\.txt }}"[^>]*><svg[^>]*>([\s\S]*?)<\/svg>/,
   clip: /r\.isFile }}"[^>]*><svg[^>]*>([\s\S]*?)<\/svg>/,
+  files: /aria-label="Есть файлы" role="img">([\s\S]*?)<\/svg>/,
   mark: /r\.isMark }}"[^>]*><svg[^>]*>([\s\S]*?)<\/svg>/,
   lock: /aria-label="Закрыт" role="img">([\s\S]*?)<\/svg>/,
   template: /class="fth"><svg[^>]*>([\s\S]*?)<\/svg>/,

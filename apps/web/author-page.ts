@@ -1,24 +1,112 @@
-import { cabinetHead } from "./cabinet-shell.js";
+import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
+import { workPage } from "./work-shell.js";
 
-export function authorPage(title: string, content: string, controls = "") {
-  return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)}</title>${cabinetHead}<body class="cabinet-home author-workspace"><main><nav class="author-links" aria-label="Раздел автора"><a href="/author">Раздел автора</a><a href="/author/materials">Контент</a><a href="/courses">Программы</a></nav><header class="author-bar"><strong>Режим автора</strong>${controls}</header><h1>${h(title)}</h1>${content}<p role="status" aria-live="polite"></p></main><script type="module" src="/materials.js"></script><script type="module" src="/programmes.js"></script><script type="module" src="/video-client.js"></script></body></html>`;
+// Every page of the author's mode shares the same scripts and menu.
+export function editPage(page: {
+  title: string;
+  active: "home" | "courses" | "library";
+  body: string;
+  scripts?: string[];
+  // Only the programme keeps the tabs on a phone.
+  tabs?: boolean;
+}) {
+  return workPage({
+    title: page.title,
+    kind: "edit",
+    active: page.active,
+    body: page.body + '<p class="estat" role="status" aria-live="polite"></p>',
+    ...(page.tabs ? {} : { bottom: "" }),
+    scripts: [
+      "/edit.js",
+      ...(page.scripts ?? [
+        "/materials.js",
+        "/programmes.js",
+        "/video-client.js",
+      ]),
+    ],
+  });
 }
 
 export function authorModes(route: string, preview: boolean) {
-  return `<nav aria-label="Отображение черновика"><a href="${h(route)}?edit=1" ${preview ? "" : 'aria-current="page"'}>Правка</a><a href="${h(route)}?preview=1" ${preview ? 'aria-current="page"' : ""}>Как ученик</a></nav>`;
+  const mode = (label: string, query: string, on: boolean) =>
+    `<a class="segb${on ? " on" : ""}" style="min-height: 30px; padding: 0 10px" href="${h(route)}?${query}=1"${on ? ' aria-current="page"' : ""}>${label}</a>`;
+  return `<nav class="seg" style="padding: 3px; flex: none" aria-label="Отображение черновика">${mode("Правка", "edit", !preview)}${mode("Как ученик", "preview", preview)}</nav>`;
 }
-
-export function renameForm(
-  title: string,
-  material?: { id: string; version: number },
-) {
-  const attributes = material
-    ? `data-rename data-material="${material.id}" data-version="${material.version}"`
-    : 'id="rename-programme"';
-  return `<details><summary>Изменить название</summary><form ${attributes}><label>Название <input required maxlength="200" name="title" value="${h(title)}"></label><button>Сохранить название</button></form></details>`;
+export function authorBar(route: string, preview: boolean, note = "") {
+  return `<div class="abar" style="border-radius: 0; padding: 8px 16px">${workIcon("edit", 16)}<span>Режим автора</span>${note}<span class="sp"></span>${authorModes(route, preview)}</div>`;
 }
-
+// The reader's own page under the author's bar.
 export function previewBar(route: string) {
-  return `<header class="author-bar"><strong>Режим автора</strong><span>Предпросмотр черновика</span>${authorModes(route, true)}</header>`;
+  return authorBar(
+    route,
+    true,
+    '<span class="sr">Предпросмотр черновика</span>',
+  );
 }
+export function backBar(
+  label: string,
+  route: string,
+  aside = "",
+  mark: "back" | "close" = "back",
+) {
+  return `<div class="cbar"><a class="ib" href="${h(route)}" aria-label="${mark === "back" ? "Назад" : "Закрыть"}">${workIcon(mark, 22)}</a><span class="tt">${h(label)}</span>${aside}</div>`;
+}
+export function previewLink(route: string) {
+  return `<a class="btn sm sec" style="margin-right: 6px" href="${h(route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 16)}<span class="hide-m">Предпросмотр</span></a>`;
+}
+
+export function field(label: string, control: string, style = "") {
+  return `<label class="field"${style ? ` style="${style}"` : ""}><span class="flab">${label}</span>${control}</label>`;
+}
+export function select(name: string, options: string, attributes = "") {
+  return `<span class="inp"><select name="${name}" ${attributes}>${options}</select>${workIcon("down", 16)}</span>`;
+}
+export function option(value: string, label: string, selected = false) {
+  return `<option value="${value}"${selected ? " selected" : ""}>${h(label)}</option>`;
+}
+export function toggle(
+  name: string,
+  title: string,
+  options: { note?: string; checked?: boolean; attributes?: string } = {},
+) {
+  return `<label class="row" style="border: 0; padding: 0; min-height: 0"><span class="rt"><span class="rtt">${title}</span>${options.note ? `<span class="rts">${options.note}</span>` : ""}</span><input class="sw" type="checkbox" role="switch" name="${name}"${options.checked ? " checked" : ""} ${options.attributes ?? ""}></label>`;
+}
+// A choice between a few values; `choices` holds value and caption.
+export function segment(
+  name: string,
+  label: string,
+  choices: [string, string][],
+  current: string,
+) {
+  return `<fieldset class="field"><legend class="flab">${label}</legend><div class="seg">${choices
+    .map(
+      ([value, caption]) =>
+        `<label class="segb"><input class="sr" type="radio" name="${name}" value="${value}"${value === current ? " checked" : ""}>${caption}</label>`,
+    )
+    .join("")}</div></fieldset>`;
+}
+export function menu(label: string, items: string) {
+  return `<details class="menu"><summary class="ib" style="width: 32px" aria-label="${h(label)}">${workIcon("more", 18)}</summary><div class="menub">${items}</div></details>`;
+}
+export function handle(label: string) {
+  return `<span class="hdl" role="button" tabindex="0" data-handle aria-label="${h(`Переместить «${label}» стрелками вверх и вниз`)}">${workIcon("drag", 18)}</span>`;
+}
+export function dialog(id: string, title: string, body: string) {
+  return `<dialog class="edlg" id="${id}" aria-labelledby="${id}-title"><div class="edlgh"><h2 class="h2" id="${id}-title">${title}</h2><button type="button" class="ib" data-close-dialog aria-label="Закрыть">${workIcon("close")}</button></div>${body}</dialog>`;
+}
+export function opener(
+  id: string,
+  icon: string,
+  label: string,
+  attributes = "",
+) {
+  return `<button type="button" class="addb" data-open-dialog="${id}" ${attributes}>${workIcon(icon, 16)}${label}</button>`;
+}
+
+// The name of a programme or a guide is edited where the reader sees it.
+export function titleField(title: string, style = "") {
+  return `<h1 class="h1" data-value="${h(title)}"${style ? ` style="${style}"` : ""}><textarea name="title" rows="1" maxlength="200" required aria-label="Название" data-dirty>${h(title)}</textarea></h1>`;
+}
+export const saveTitle =
+  '<button class="btn sm sec" style="margin-top: 8px" data-when-dirty hidden>Сохранить название</button>';
