@@ -62,7 +62,12 @@ export async function issuePlayback(
     };
   }
   return Response.json(
-    { embed: url.href, recording: row.id, drm },
+    {
+      embed: url.href,
+      recording: row.id,
+      drm,
+      annotations: row.published_annotations ?? undefined,
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

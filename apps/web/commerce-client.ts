@@ -14,11 +14,22 @@ async function post(route: string, body: unknown) {
     location.assign("/account?returnTo=" + encodeURIComponent(destination));
     throw new CheckoutError("Войди в кабинет.");
   }
+  const result: unknown = await r.json();
+  if (
+    r.status === 409 &&
+    result &&
+    typeof result === "object" &&
+    "existingAccess" in result &&
+    result.existingAccess === true
+  ) {
+    location.reload();
+    throw new CheckoutError("Курс уже доступен.");
+  }
   if (!r.ok)
     throw new CheckoutError(
       "Проверь состояние заказа в разделе «Мои покупки».",
     );
-  return (await r.json()) as Record<string, unknown>;
+  return result as Record<string, unknown>;
 }
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 

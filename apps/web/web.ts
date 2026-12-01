@@ -72,6 +72,12 @@ const scripts = new Map(
     "/edit.js": "./edit-client.js",
     "/programmes.js": "./programmes-client.js",
     "/video-client.js": "./video-client.js",
+    "/annotation-editor.js": "./annotation-editor.js",
+    "/packages/contracts/video-annotations.js":
+      "../../browser/video-annotations.js",
+    "/kinescope-player.js": "./kinescope-player.js",
+    "/lesson-draft.js": "./lesson-draft.js",
+    "/video-time.js": "./video-time.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
     "/knowledge.js": "./knowledge-client.js",

@@ -111,9 +111,8 @@ def step(id, text, *, offer=None, next_step=None):
 
 
 def check(owner, buyer, later_buyer):
-    course = expect(200, "courses", {"action": "create", "title": "Курс для проверки отправки"}, owner)[1]["id"]
-
     def offer():
+        course = expect(200, "courses", {"action": "create", "title": "Курс для проверки отправки"}, owner)[1]["id"]
         return expect(200, "commerce/offers", {
             "title": "Предложение для проверки отправки", "amount": AMOUNT,
             "parts": [{"kind": "course", "id": course, "title": "Курс", "days": None}],
@@ -157,6 +156,7 @@ def check(owner, buyer, later_buyer):
     target, other = offer(), offer()
     complete_link(approve_link(user, buyer), buyer)
     payment = checkout(buyer, target, "tbank")
+    sql("UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=:'id'", id=payment["attempt"])
     second = attempt(buyer, payment["order"], AMOUNT, "test")
     assert notify(payment, "AUTHORIZED") == (200, "OK")
     enter(user, [step("reminder", "Покупка ещё не подтверждена", offer=target)])

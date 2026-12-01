@@ -114,8 +114,10 @@ async function runtime(run: Run) {
     PGDATABASE: databaseName(run.id),
     REVISION: process.env.REVISION,
     SCENARIO_CHILD: "1",
+    SCENARIO_CUTOVER: run.cutover ?? undefined,
     SCENARIO_ROOT: directory,
-    SCENARIO_SITUATION: run.situation,
+    SCENARIO_SITUATION:
+      run.situation === "migration-boundary" ? "migration" : run.situation,
     SCENARIO_INBOX: join(directory, "mail"),
     MATERIAL_OBJECT_ROOT: join(directory, "objects"),
     BETTER_AUTH_SECRET: key,
@@ -125,14 +127,17 @@ async function runtime(run: Run) {
   };
   const child = fork(
     "tools/scenarios/runtime.mjs",
-    [fresh ? "create" : "resume"],
+    [fresh ? "create" : "resume", run.situation],
     { env, stdio: ["ignore", "ignore", "inherit", "ipc"] },
   );
   child.once("exit", () => {
     if (live?.child === child) live = undefined;
   });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    run.situation === "migration-boundary" ? 90000 : 30000,
+  );
   try {
     const options = { signal: controller.signal };
     const messages: unknown[] = await Promise.race([
@@ -183,9 +188,34 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
   }
   await exclusive(async () => {
     let run = await currentRun();
-    const key = path.match(/^\/start\/([a-z]+)$/)?.[1];
-    if (!run && req.method === "POST" && key && isSituation(key))
-      run = await reserveRun(auth.account.accountId, key);
+    const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
+    if (!run && req.method === "POST" && key && isSituation(key)) {
+      let cutover: string | null = null;
+      if (key === "migration" || key === "migration-boundary") {
+        let form = "";
+        for await (const chunk of req as AsyncIterable<Buffer>) {
+          if (form.length + chunk.length > 128) {
+            res.writeHead(413).end();
+            return;
+          }
+          form += chunk.toString();
+        }
+        cutover = new URLSearchParams(form).get("cutover");
+        if (
+          !cutover ||
+          !z.iso.date().safeParse(cutover).success ||
+          cutover < "2020-01-01"
+        ) {
+          res
+            .writeHead(400)
+            .end(
+              "Для синтетического курса укажи дату перехода с 2020-01-01 в формате ГГГГ-ММ-ДД.",
+            );
+          return;
+        }
+      }
+      run = await reserveRun(auth.account.accountId, key, cutover);
+    }
     if (run && run.owner_id !== auth.account.accountId) {
       res.writeHead(403).end();
       return;
@@ -330,7 +360,7 @@ async function view(
     return;
   }
   if (
-    run.situation === "migration" &&
+    (run.situation === "migration" || run.situation === "migration-boundary") &&
     req.method === "GET" &&
     path.startsWith("/materials/")
   ) {

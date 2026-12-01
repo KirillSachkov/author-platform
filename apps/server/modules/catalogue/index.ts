@@ -1,3 +1,4 @@
+import { playbackReply } from "../../../../packages/contracts/learning.js";
 import { handleLive, authorLive } from "./live.js";
 import {
   announcementsFor,
@@ -446,13 +447,7 @@ async function readLesson(
     if (!edition.info.open) return error(409, "viewer_session_unverified");
     const playback = await issuePlayback(mid, key, edition.info.generation);
     if (!account || !playback.ok) return playback;
-    const data = z
-      .object({
-        embed: z.url(),
-        recording: z.uuid(),
-        drm: z.object({ auth: z.object({ token: z.string() }) }).optional(),
-      })
-      .parse(await playback.json());
+    const data = playbackReply.parse(await playback.json());
     return Response.json(
       { ...data, seconds: await position(account.accountId, data.recording) },
       { headers: { "Cache-Control": "private, no-store" } },

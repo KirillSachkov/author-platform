@@ -1,4 +1,4 @@
-import { lessonAccess } from "../access/index.js";
+import { lessonAccess, transferredTerms } from "../access/index.js";
 import { courseHistory } from "../learning/index.js";
 import { liveSessions } from "../funnels/index.js";
 import { publishedLessonSummaries } from "../materials/index.js";
@@ -19,7 +19,7 @@ export async function cabinet(account: {
   email: string;
   role: "author" | "buyer";
 }): Promise<Cabinet> {
-  const [access, programmes, history, own, sessions, guides] =
+  const [access, programmes, history, own, sessions, guides, transfer] =
     await Promise.all([
       lessonAccess(account),
       publishedProgrammes(),
@@ -27,6 +27,7 @@ export async function cabinet(account: {
       knowledge(account, new URLSearchParams("filter=mine")),
       liveSessions(account),
       readerGuides(account, null),
+      transferredTerms(account.accountId),
     ]);
   const visible = programmes.filter((c) => access.allowsCourse(c.id));
   const summaries = await publishedLessonSummaries(
@@ -72,6 +73,7 @@ export async function cabinet(account: {
       expires: access.club?.expires?.toISOString() ?? null,
       previous: access.club?.previous?.toISOString() ?? null,
     },
+    transfer,
     mine: own.cards.length,
     lives: sessions.items.length > 0,
     navigator: guides.some((g) => g.kind === "navigation"),
