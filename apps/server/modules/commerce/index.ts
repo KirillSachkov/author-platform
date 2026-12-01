@@ -12,7 +12,7 @@ import {
   offerInput,
   renewalConsent,
   type Part,
-  offerBodyBytes,
+  commerceBodyBytes,
   purchaseTerms,
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase, offerRights } from "../access/index.js";
@@ -277,12 +277,7 @@ export async function handleCommerce(
       ? Response.json(await db.paymentFacts())
       : fail(403);
   if (req.method !== "POST") return fail(404);
-  const body: unknown = await readJson(
-    req,
-    route === "offers" || route.endsWith("/purchase-terms")
-      ? offerBodyBytes
-      : 32768,
-  );
+  const body: unknown = await readJson(req, commerceBodyBytes(route));
   if (route === "subscription/cancel") {
     const parsed = z.strictObject({ id: z.uuid() }).safeParse(body);
     return parsed.success &&
@@ -297,7 +292,10 @@ export async function handleCommerce(
   if (editionOffer) {
     if (account.role !== "author") return fail(403);
     const input = z
-      .strictObject({ edition: z.int().positive(), terms: purchaseTerms })
+      .strictObject({
+        edition: z.int().positive().max(2147483647),
+        terms: purchaseTerms,
+      })
       .safeParse(body);
     if (!z.uuid().safeParse(editionOffer).success || !input.success)
       return fail(400);
@@ -355,6 +353,8 @@ export async function handleCommerce(
     if (!start) return fail(409);
     if ("existingAccess" in start)
       return Response.json({ existingAccess: true }, { status: 409 });
+    if ("termsChanged" in start)
+      return Response.json({ termsChanged: true }, { status: 409 });
     if (!start.fresh)
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })

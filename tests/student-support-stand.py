@@ -1,4 +1,5 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
+from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -26,7 +27,7 @@ def browser(*args):
 def support(action,**fields):
     return expect(200,"support",dict(action=action,**fields),owner)[1]
 def offer(title,parts):
-    return expect(200,"commerce/offers",dict(title=title,amount=12345,parts=parts),owner)[1]["id"]
+    return publish_test_offer(dict(title=title,amount=12345,parts=parts),owner)["id"]
 def purchase(product):
     order=str(uuid4())
     expect(200,"commerce/orders",dict(id=order,offer=product),buyer)

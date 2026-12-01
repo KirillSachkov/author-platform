@@ -1,4 +1,5 @@
 """Check the marked browser purchase on an owned light stand with a synthetic bank."""
+from cabinet_fixture import publish_test_offer
 from pathlib import Path
 import json
 import os
@@ -27,10 +28,10 @@ def course(action, **fields):
 course_id = course("create", title="Первый выпуск")["id"]
 course("addLesson", courseId=course_id, version=1, title="Как устроен курс", text="Знакомство", publish=True)
 course("publishProgramme", courseId=course_id, version=2)
-offer = expect(200, "commerce/offers", {"title": "Первый выпуск", "amount": 38000, "parts": [
+offer = publish_test_offer({"title": "Первый выпуск", "amount": 38000, "parts": [
     {"kind": "course", "id": course_id, "title": "Первый выпуск", "days": None},
     {"kind": "community", "id": "00000000-0000-4000-8000-000000000039", "title": "Практикум", "days": 30}
-]}, author)[1]["id"]
+]}, author)["id"]
 source = "video_" + uuid4().hex[:10]
 
 def controlled(*args, event=None):
@@ -126,6 +127,8 @@ try:
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
     capture("payment")
     browser("fill", "input[name=email]", buyer_email)
+    browser("click", "form[data-offer] .v4")
+    browser("wait", "--text", "Подтверди принятие оферты")
     browser("check", "[name=purchaseAcceptance]")
     browser("click", "form[data-offer] .v4")
     browser("wait", "--text", "Получить код")
@@ -150,6 +153,18 @@ try:
     browser("wait", "--text", "Ждём оплату")
     assert notify(payment, state="failed") == (200, "OK")
     browser("wait", "--text", "Попробовать ещё раз")
+    edition = json.loads((Path(__file__).parents[1] / "tools/scenarios/purchase-terms.json").read_text())
+    edition["terms"].update(baseAmount=38000,materialsAmount=19000,supportAmount=19000,
+                            text="Синтетическая редакция 2 для проверки повтора.",url="https://example.test/legal/purchase/v2",
+                            summary="В тестовом предложении помощь по курсу доступна три календарных месяца после подтверждения оплаты.",
+                            label="Принимаю тестовую редакцию 2")
+    expect(200, f"commerce/offers/{offer}/purchase-terms", dict(edition=2,terms=edition["terms"]),author)
+    browser("check", "[name=purchaseAcceptance]")
+    click("Попробовать ещё раз")
+    browser("wait", "--text", "Условия заказа обновились")
+    browser("wait", "--text", "три календарных месяца")
+    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
+    capture("terms-changed")
     browser("select", "form[data-order] select", "test")
     browser("check", "[name=purchaseAcceptance]")
     click("Попробовать ещё раз")

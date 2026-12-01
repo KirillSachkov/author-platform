@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import accepted_purchase
+from cabinet_fixture import publish_test_offer, accepted_purchase
 from identity_fixture import expect, output, status, web
 
 container = status["project"] + "-api-1"
@@ -80,7 +80,7 @@ def attempt(buyer, order, amount, connection):
 
 
 def checkout(author, buyer, course, amount, connection="test", *, communities=(), additional_course=None):
-    _, offer = expect(200, "commerce/offers",
+    offer = publish_test_offer(
                       dict(title="Практика поддержки", amount=amount,
                            parts=[dict(kind="course", title="Курс", id=course, days=None),
                                   *([dict(kind="course",title="Отдельный курс",id=additional_course,days=None)] if additional_course else []),

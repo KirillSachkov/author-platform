@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from cabinet_fixture import accepted_purchase, account, db, expect, output, revision, sql, status, web
+from cabinet_fixture import accepted_purchase, publish_test_offer, account, db, expect, output, revision, sql, status, web
 from community_purchase import wait
 
 profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG_FILE"]).read_text().splitlines())
@@ -32,7 +32,7 @@ def new_course(title):
     course("publishProgramme",courseId=cid,version=2)
     return cid,mid
 def select(action,kind,id):return call("courses/club",author,dict(action=action,kind=kind,id=id))
-def publish(title,parts):return call("commerce/offers",author,dict(title=title,amount=40000,parts=parts))["id"]
+def publish(title,parts):return publish_test_offer(dict(title=title,amount=40000,parts=parts),author)["id"]
 def pay(offer,buyer):
     order=str(uuid4())
     call("commerce/orders",buyer,dict(id=order,offer=offer))

@@ -1,10 +1,10 @@
-import { purchaseSummary } from "./purchase-terms.js";
+import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   monthlyClub,
   offer,
-  offerBodyBytes,
+  commerceBodyBytes,
   orderView,
   methods,
   type OrderView,
@@ -170,7 +170,7 @@ function terms(o: Payable) {
       : "";
   const q = o.purchaseQuote;
   const purchase = q
-    ? `<ul class="fine">${o.parts.map((p) => `<li>${h(p.title)} · ${partKind(p)} · ${partTerm(p).toLowerCase()}</li>`).join("")}</ul>` +
+    ? purchaseComponents(o.parts) +
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
     : "";
@@ -208,7 +208,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     step: "Шаг 1 из 3: заказ",
     main: `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
       o.methods.length
-        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${club ? offerTerms() : ""}`
+        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
         : '<p class="empty">Способы оплаты пока недоступны.</p>'
     }</form>`,
     aside: saleCard(o, cabinet),
@@ -283,6 +283,7 @@ function unfinishedOrder(
   o: OrderView,
   cabinet: Cabinet | null,
   returning: boolean,
+  termsChanged = false,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
   const path = `/orders/${o.id}?return=payment`;
@@ -290,7 +291,10 @@ function unfinishedOrder(
     watched
       ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
       : "";
-  const notes = orderNotes(o, returning);
+  const notes =
+    (termsChanged
+      ? '<p role="status">Условия заказа обновились. Проверь показанную редакцию перед оплатой.</p>'
+      : "") + orderNotes(o, returning);
   const views = {
     awaiting: () =>
       statusView(
@@ -559,13 +563,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         }
         body = Buffer.concat(chunks).toString("utf8");
       } else {
-        body = await readPostBody(
-          req,
-          res,
-          path === "/api/v1/commerce/offers" || path.endsWith("/purchase-terms")
-            ? offerBodyBytes
-            : 32768,
-        );
+        body = await readPostBody(req, res, commerceBodyBytes(path));
         if (body === undefined) return;
       }
     }
@@ -711,5 +709,13 @@ async function serveOrders(
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
     else res.end(await issuedOrder(order, cabinet, cookie, returning));
   } else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
-  else res.end(unfinishedOrder(order, cabinet, returning));
+  else
+    res.end(
+      unfinishedOrder(
+        order,
+        cabinet,
+        returning,
+        url.searchParams.get("terms") === "changed",
+      ),
+    );
 }

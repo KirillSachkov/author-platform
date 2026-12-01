@@ -39,9 +39,13 @@ def api(path, body=None, session=None):
 def expect(code, path, body=None, session=None):
     actual, headers, result = api(path, body, session)
     assert actual == code, (path, actual, code, result.get("error"))
-    if path == "commerce/offers" and body and code == 200 and any(p["kind"] == "course" for p in body["parts"]):
-        configure_purchase(result["id"], body["amount"], session)
     return headers, result
+
+def publish_test_offer(body, author):
+    offer = expect(200, "commerce/offers", body, author)[1]
+    if any(p["kind"] == "course" for p in body["parts"]):
+        configure_purchase(offer["id"], body["amount"], author)
+    return offer
 
 def configure_purchase(offer, amount, author):
     fixture = json.loads((Path(__file__).parents[1] / "tools/scenarios/purchase-terms.json").read_text())

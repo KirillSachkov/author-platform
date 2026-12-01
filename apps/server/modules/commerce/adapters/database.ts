@@ -7,6 +7,7 @@ import {
   type RenewalConsent,
   offerInput,
   type purchaseTerms,
+  type PurchaseQuote,
   monthlyClub,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
@@ -168,6 +169,7 @@ export async function orders(account: string, order?: string) {
       Order &
         Edition & {
           acceptedTerms: unknown;
+          pendingQuote: PurchaseQuote | null;
           issued: boolean;
           paid: boolean;
           payments: number;
@@ -179,6 +181,8 @@ export async function orders(account: string, order?: string) {
         }
     >(
       `SELECT e.edition,e.terms,
+ (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
+ WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
  FROM commerce_purchase_acceptances s WHERE s.order_id=o.id),'[]'::jsonb) AS "acceptedTerms",
  o.id,o.offer_id AS offer,o.created_at AS placed,p.paid_at AS "paidAt",o.title,o.amount,o.currency,o.parts,EXISTS(SELECT FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.order_id=o.id) AS automatic,p.order_id IS NOT NULL AS paid,(coalesce(p.issued,false) AND p.revoked_at IS NULL) AS issued,
@@ -192,11 +196,11 @@ export async function orders(account: string, order?: string) {
  FROM commerce_orders o ${editionJoin("o.offer_id")} LEFT JOIN commerce_purchases p ON p.order_id=o.id WHERE o.account_id=$1 AND ($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC`,
       [account, blockingStates, order ?? null],
     )
-  ).rows.map(({ edition, terms, ...o }) => ({
+  ).rows.map(({ edition, terms, pendingQuote, ...o }) => ({
     ...o,
     purchaseQuote: o.paid
       ? undefined
-      : quotePurchase(o.offer, o, edition, terms),
+      : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
 async function courseCheckout(client: PoolClient, order: Order) {
@@ -266,12 +270,7 @@ export async function startAttempt(
     const quote = course
       ? quotePurchase(o.offer_id, o, o.edition, o.terms)
       : undefined;
-    if (
-      course
-        ? !quote || purchaseAcceptance !== quote.token
-        : purchaseAcceptance !== undefined
-    )
-      return null;
+    if (!course && purchaseAcceptance !== undefined) return null;
     const monthly = monthlyClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
     if (monthly) {
@@ -314,15 +313,15 @@ export async function startAttempt(
       return null;
     if (
       previous &&
-      quote &&
+      course &&
       !(
         await c.query(
           "SELECT FROM commerce_purchase_acceptances s JOIN commerce_attempts a ON a.acceptance_id=s.id WHERE a.id=$1 AND s.token=$2",
-          [previous.id, quote.token],
+          [previous.id, purchaseAcceptance ?? null],
         )
       ).rowCount
     )
-      return null;
+      return { termsChanged: true } as const;
     if (previous)
       return {
         attempt: {
@@ -333,6 +332,8 @@ export async function startAttempt(
         },
         fresh: false,
       };
+    if (course && (!quote || quote.token !== purchaseAcceptance))
+      return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
     if (

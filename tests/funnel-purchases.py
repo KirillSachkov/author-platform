@@ -1,4 +1,5 @@
 """Check dispatch ordering on the owned controlled history stand."""
+from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
@@ -113,10 +114,10 @@ def step(id, text, *, offer=None, next_step=None):
 def check(owner, buyer, later_buyer):
     def offer():
         course = expect(200, "courses", {"action": "create", "title": "Курс для проверки отправки"}, owner)[1]["id"]
-        return expect(200, "commerce/offers", {
+        return publish_test_offer({
             "title": "Предложение для проверки отправки", "amount": AMOUNT,
             "parts": [{"kind": "course", "id": course, "title": "Курс", "days": None}],
-        }, owner)[1]["id"]
+        }, owner)["id"]
 
     def checkout(buyer, offer_id, connection="test"):
         order = str(uuid4())

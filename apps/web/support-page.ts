@@ -1,4 +1,4 @@
-import { purchaseSummary } from "./purchase-terms.js";
+import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -206,7 +206,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
-    ${attempt.acceptance ? `<details><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseSummary(attempt.acceptance)}</details>` : ""}
+    ${attempt.acceptance ? `<details><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,
     ),
     "Попыток оплаты пока нет.",
@@ -280,7 +280,7 @@ function detailPage(detail: SupportDetail) {
       ["Оплата", order.paid ? "Оплата подтверждена" : "Ожидается оплата"],
       ["Выдача по заказу", delivery],
     ],
-  )}</section>${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
+  )}</section>${order.paid && order.parts?.some((p) => p.kind === "course") && !attempts.some((a) => a.acceptance) ? "<p>Сведения о принятии оферты не сохранены.</p>" : ""}${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
 }
 
 export async function serveSupport(req: IncomingMessage, res: ServerResponse) {

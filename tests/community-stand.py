@@ -1,4 +1,5 @@
 """Exercise admission, rights expiry and provider failures on an isolated, controlled stand."""
+from cabinet_fixture import publish_test_offer
 from pathlib import Path
 import time
 import json
@@ -160,7 +161,7 @@ try:
     group_part = dict(kind="community", id=targets[1]["id"], title="Практикум", days=None)
 
     def paid_bundle(parts, amount):
-        offer = expect(200, "commerce/offers", dict(title="Участие в курсе", amount=amount, parts=parts), support_owner)[1]
+        offer = publish_test_offer(dict(title="Участие в курсе", amount=amount, parts=parts), support_owner)
         oid = str(uuid4())
         expect(200, "commerce/orders", dict(id=oid, offer=offer["id"]), buyer)
         payment = bank_attempt(buyer, oid, amount, "test")

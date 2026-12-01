@@ -1,6 +1,10 @@
 import { z } from "zod";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
 export const offerBodyBytes = 96 * 1024;
+export function commerceBodyBytes(route: string) {
+  if (route.endsWith("/purchase-terms")) return 640 * 1024;
+  return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
+}
 import { clubId } from "./club-id.js";
 const regularPart = z.strictObject({
   kind: z.enum(["course", "community"]),
@@ -50,8 +54,8 @@ export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
 // Approved copy and amounts are supplied per offer. The platform never divides a price.
 export const purchaseTerms = z.strictObject({
-  url: z.url({ protocol: /^https$/ }),
-  text: z.string().min(1).max(100000),
+  url: z.url({ protocol: /^https$/ }).max(2048),
+  text: z.string().max(100000).regex(/\S/u),
   label: z.string().trim().min(1).max(300),
   summary: z.string().trim().min(1).max(4000),
   baseAmount: z.int().positive(),
@@ -59,7 +63,7 @@ export const purchaseTerms = z.strictObject({
   supportAmount: z.int().nonnegative(),
 });
 export const purchaseQuote = purchaseTerms.extend({
-  edition: z.int().positive(),
+  edition: z.int().positive().max(2147483647),
   digest: z.hash("sha256"),
   token: z.hash("sha256"),
 });
