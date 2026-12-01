@@ -49,7 +49,7 @@ const sideBar = (name: string, label: string) =>
   `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt">${label}</span></div>`;
 
 // Waiting for the bot and its answers look the same when signing in and linking.
-function telegramScreens(entry: boolean) {
+function telegramScreens(entry: boolean, localDelivery = false) {
   const leave = entry ? "Войти по почте" : "Отменить";
   return [
     statusScreen({
@@ -102,14 +102,15 @@ function telegramScreens(entry: boolean) {
       mark: marks.lock,
       title: "Слишком много попыток",
       text: statusText("Попробуй через минуту"),
-      actions: entry
-        ? accent(
-            "",
-            marks.telegramSmall + "Войти через Telegram",
-            "data-telegram-login",
-            "btn-line",
-          ) + link("", leave, "data-leave")
-        : accent("", "Вернуться", "data-leave", "btn-line"),
+      actions:
+        entry && !localDelivery
+          ? accent(
+              "",
+              marks.telegramSmall + "Войти через Telegram",
+              "data-telegram-login",
+              "btn-line",
+            ) + link("", leave, "data-leave")
+          : accent("", "Вернуться", "data-leave", "btn-line"),
     }),
     statusScreen({
       id: "offline",
@@ -126,7 +127,14 @@ export interface EntryBack {
   route: string;
 }
 function entryPage(back: EntryBack | null = null, unavailable = false) {
-  const email = `<section id="email-step" data-view="email"${unavailable ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><span class="authmark" aria-hidden="true">s.</span><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}<button class="btn btn-acc" type="submit">Получить код</button><div class="or">или</div><button class="btn tgbtn" id="telegram-login" type="submit" title="Укажи почту кабинета, связанного с Telegram">${icon("tg", 18)}Войти через Telegram</button><noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
+  const localDelivery = process.env.PLATFORM_LOCAL_DELIVERY === "1";
+  const mailHint = localDelivery
+    ? '<p class="fine">Код придёт в тестовую почту стенда (Mailpit).</p>'
+    : "";
+  const telegramButton = localDelivery
+    ? '<p class="fine">Вход через Telegram будет доступен после подключения бота стенда.</p>'
+    : `<button class="btn tgbtn" id="telegram-login" type="submit" title="Укажи почту кабинета, связанного с Telegram">${icon("tg", 18)}Войти через Telegram</button>`;
+  const email = `<section id="email-step" data-view="email"${unavailable ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${localDelivery ? "" : '<div class="or">или</div>'}${telegramButton}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
   const code = `<section id="code-step" data-view="code" hidden><form class="authw" id="code-form" method="post" novalidate><h1 class="h1" tabindex="-1">Введи код</h1><p class="psub" id="recipient" style="margin: -4px 0 4px; max-width: none"></p>${codeField("code")}${fieldError("code")}${link("resend", "Отправить ещё раз")}${link("edit-email", "Изменить почту")}</form></section>`;
   const states = [
     statusScreen({
@@ -165,7 +173,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens(true)}`,
+    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens(true, localDelivery)}`,
     scripts: ["/account.js"],
   });
 }

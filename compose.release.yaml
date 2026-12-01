@@ -21,6 +21,7 @@ services:
     user: "${RELEASE_UID:?}:${RELEASE_GID:?}"
     environment:
       STAND_TLS: "1"
+      PLATFORM_LOCAL_DELIVERY: "1"
       NODE_EXTRA_CA_CERTS: /stand-tls/cert.pem
     volumes:
       - "${RELEASE_TLS:?}:/stand-tls:ro"
