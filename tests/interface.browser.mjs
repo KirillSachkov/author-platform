@@ -7,13 +7,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
+import { json, readJson, startWebFixture } from "./web-auth.fixture.ts";
 
 const { values: args } = parseArgs({
   options: { out: { type: "string", default: ".evidence/interface" } },
 });
-// The build output does not exist yet while the sources are checked.
-const built = new URL("../dist/tests/web-auth.fixture.js", import.meta.url);
-const { json, readJson, startWebFixture } = await import(built.href);
 const need = createRequire(
   join(process.env.DESIGN_TOOLS ?? ".", "package.json"),
 );
