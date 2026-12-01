@@ -108,21 +108,31 @@ for (const item of cases(fixture)) {
                 : 800;
       const name = `${item.name}-${width}-${theme}`;
       try {
+        const load = async () => {
+          const reply = await app.goto(args.app + item.route, {
+            waitUntil: "load",
+          });
+          await app.evaluate(() => document.fonts.ready);
+          if (item.act) await item.act(app, fixture);
+          await settled(app, item);
+          return reply;
+        };
         const size = await reference(ref, item, width, base, theme);
+        await app.setViewportSize({ width, height: base });
+        await app.emulateMedia({ colorScheme: theme });
+        await load();
+        const own = await app.evaluate(
+          () => document.documentElement.scrollHeight,
+        );
+        // The picture is as tall as the taller side, so no tail of a page is left out.
         // The low landscape layout depends on the window height itself.
         const height =
-          width === 844 ? base : Math.max(base, size?.height ?? base);
+          width === 844 ? base : Math.max(base, size?.height ?? base, own);
         await ref.setViewportSize({ width, height });
         await reference(ref, item, width, height, theme);
         await painted(ref);
         await app.setViewportSize({ width, height });
-        await app.emulateMedia({ colorScheme: theme });
-        const reply = await app.goto(args.app + item.route, {
-          waitUntil: "load",
-        });
-        await app.evaluate(() => document.fonts.ready);
-        if (item.act) await item.act(app, fixture);
-        await settled(app, item);
+        const reply = await load();
         const box = { x: 0, y: 0, width, height };
         const expected = PNG.sync.read(
           await ref.screenshot({ clip: box, ...shot }),

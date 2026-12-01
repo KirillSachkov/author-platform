@@ -380,7 +380,8 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
   res.end(
     profilePage({
       account: account.data,
-      cabinet: cabinet ?? bareCabinet(account.data),
+      cabinet:
+        cabinet && !cabinet.unavailable ? cabinet : bareCabinet(account.data),
       orders,
       telegram,
       choices: Object.fromEntries(

@@ -15,7 +15,7 @@ import { readPostBody } from "./auth-proxy.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import {
   backBar,
-  cabinetOrNull,
+  readCabinet,
   cabinetPage,
   isMember,
   longDate,
@@ -584,11 +584,12 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie ?? "";
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
-  const cabinet = await cabinetOrNull(cookie);
   if (path === "/author/payments") {
     await serveSales(req, res);
     return;
   }
+  // An order needs to know whose it is; the caller answers 503 when it cannot.
+  const cabinet = await readCabinet(cookie);
   if (path === "/orders" || path.startsWith("/orders/")) {
     await serveOrders(path, url, cookie, cabinet, res, signIn);
     return;

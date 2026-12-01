@@ -97,6 +97,18 @@ for (const m of motion) {
 }
 lines.push(
   "",
+  "Направление входа экрана после действия читателя:",
+  "",
+  ...journeys.map(
+    (j) =>
+      `- ${j.action}: ${j.actual}${j.equal ? "" : ", ожидалось " + j.expected}`,
+  ),
+);
+if (!journeys.length) failures.push("направления входа не проверены");
+for (const j of journeys)
+  if (!j.equal) failures.push("направление входа: " + j.action);
+lines.push(
+  "",
   "## Функции макета без действующей функции платформы",
   "",
   "| Экран | Элемент | Основание |",

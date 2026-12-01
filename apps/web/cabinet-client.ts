@@ -146,6 +146,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeSheet();
 });
 
+let filterTurn = 0;
 // A choice in the filter sheet changes the list behind it and keeps the sheet open.
 document.addEventListener("click", (event) => {
   const link =
@@ -154,21 +155,30 @@ document.addEventListener("click", (event) => {
       : null;
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
-  fetch(link.href)
+  const turn = ++filterTurn;
+  const { href } = link;
+  fetch(href)
     .then(async (reply) => {
       if (!reply.ok) throw new Error();
-      const fresh = new DOMParser().parseFromString(
-        await reply.text(),
-        "text/html",
-      );
+      const text = await reply.text();
+      // A later choice has already asked for another list.
+      if (turn !== filterTurn) return;
+      const fresh = new DOMParser().parseFromString(text, "text/html");
       for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
         const from = fresh.querySelector(selector);
         const to = document.querySelector(selector);
         if (from && to) to.replaceChildren(...from.childNodes);
       }
-      history.replaceState(null, "", link.href);
+      history.replaceState(null, "", href);
+      [
+        ...document.querySelectorAll<HTMLAnchorElement>(
+          ".sheet[data-filters] a",
+        ),
+      ]
+        .find((a) => a.href === href)
+        ?.focus({ preventScroll: true });
     })
-    .catch(() => location.assign(link.href));
+    .catch(() => location.assign(href));
 });
 
 // A module's lessons appear and the chevron turns.

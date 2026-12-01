@@ -1,7 +1,8 @@
 // Each kind of movement in the prototype, its screen and the action that starts it.
-// The application is moved by its own handlers: a click, a scroll, a press, a server's answer.
-// The design runtime redraws whole screens on every change, so there the state's class is
-// switched on the drawn element, which is what its handler draws.
+// Where a click, a scroll, a press or a server's answer starts the movement, the application
+// is moved by that action. Entering a screen, closing a sheet, the loading skeleton and the
+// endless payment parts are started again on the drawn element of both sides: the moment they
+// start is checked by the steps at the end of motion.mjs and by the journeys.
 import { appScreen, facts } from "./cases.mjs";
 
 const set =

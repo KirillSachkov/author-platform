@@ -325,13 +325,22 @@ root?.addEventListener("keydown", (e) => {
     item.nextElementSibling.after(item);
   else return;
   e.preventDefault();
-  sessionStorage.setItem("moved-handle", item.dataset.id ?? "");
+  try {
+    sessionStorage.setItem("moved-handle", item.dataset.id ?? "");
+  } catch {
+    // Browser storage may be disabled.
+  }
   save();
 });
 // The page is drawn again after a move; the keyboard stays on the moved row.
-const moved = sessionStorage.getItem("moved-handle");
-if (moved && root) {
+let moved: string | null = null;
+try {
+  moved = sessionStorage.getItem("moved-handle");
   sessionStorage.removeItem("moved-handle");
+} catch {
+  // Browser storage may be disabled.
+}
+if (moved && root) {
   root
     .querySelector<HTMLElement>(
       `[data-id="${CSS.escape(moved)}"] [data-handle]`,
