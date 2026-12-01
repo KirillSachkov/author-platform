@@ -68,6 +68,10 @@ def check():
     covered=command("cover",courseId=framed["id"],version=outline["version"],cover="light")
     assert covered["cover"]=="light"
     command("cover",409,courseId=framed["id"],version=outline["version"],cover="free")
+    assert not command("read",courseId=framed["id"])["course"]["renamed"]
+    command("rename",courseId=framed["id"],version=covered["version"],title="Новое имя программы")
+    assert command("read",courseId=framed["id"])["course"]["renamed"]
+    assert "всё опубликовано" not in page("/courses/"+framed["id"],author)
     expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
 
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)

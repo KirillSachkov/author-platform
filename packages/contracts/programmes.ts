@@ -105,6 +105,8 @@ export const course = z.object({
   entries: outline,
   published: outline.nullable(),
   cover: cover.default("first"),
+  // The author's draft has another title than readers see.
+  renamed: z.boolean().optional(),
 });
 export const lessonInfo = z.object({
   id,

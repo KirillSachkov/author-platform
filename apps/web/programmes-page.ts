@@ -156,6 +156,7 @@ function edit(
     (m) => placed.has(m.id) && m.released !== m.version,
   );
   const structure =
+    Boolean(courseRow.renamed) ||
     JSON.stringify(courseRow.entries) !== JSON.stringify(courseRow.published);
   const count = changed.length + (structure ? 1 : 0);
   const state = count

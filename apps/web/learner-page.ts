@@ -240,8 +240,9 @@ export function programmePage(view: ProgrammeView) {
       .filter((l) => !l.optional)
       .map((l) => l.materialId),
   ).size;
+  // A preview counts the draft it shows.
   const meta = courseMeta(
-    card ?? {
+    (previewing ? undefined : card) ?? {
       modules: course.entries.filter((e) => "lessons" in e).length,
       lessons: required,
     },

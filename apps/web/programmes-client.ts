@@ -325,8 +325,19 @@ root?.addEventListener("keydown", (e) => {
     item.nextElementSibling.after(item);
   else return;
   e.preventDefault();
+  sessionStorage.setItem("moved-handle", item.dataset.id ?? "");
   save();
 });
+// The page is drawn again after a move; the keyboard stays on the moved row.
+const moved = sessionStorage.getItem("moved-handle");
+if (moved && root) {
+  sessionStorage.removeItem("moved-handle");
+  root
+    .querySelector<HTMLElement>(
+      `[data-id="${CSS.escape(moved)}"] [data-handle]`,
+    )
+    ?.focus();
+}
 let dragging: HTMLElement | null = null;
 root?.addEventListener("dragstart", (e) => {
   if (e.target instanceof HTMLElement) {

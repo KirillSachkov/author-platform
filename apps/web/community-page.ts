@@ -11,15 +11,21 @@ import { editorPage } from "./club-guides-page.js";
 import { clubPage } from "./club-page.js";
 import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
 import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
+import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { workPolicy } from "./work-shell.js";
 
 const id = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
 const collectionRoute = new RegExp(`^/club/collections/(${id})$`);
 
-function messagePage(title: string, text: string, signIn = false) {
+function messagePage(
+  title: string,
+  text: string,
+  cabinet: Cabinet | null = null,
+) {
+  const signIn = !cabinet;
   return cabinetPage({
     title,
-    cabinet: null,
+    cabinet,
     bars: backBar("Главная", "/"),
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
@@ -30,7 +36,7 @@ async function serveGuides(path: string, cookie: string, res: ServerResponse) {
   if (!cabinet) {
     res
       .writeHead(401)
-      .end(messagePage("Клуб", "Войди, чтобы открыть раздел клуба", true));
+      .end(messagePage("Клуб", "Войди, чтобы открыть раздел клуба"));
     return;
   }
   const guides = await readGuides(cookie);
@@ -46,7 +52,13 @@ async function serveGuides(path: string, cookie: string, res: ServerResponse) {
   else
     res
       .writeHead(404)
-      .end(messagePage("Подборка не найдена", "Её нет среди доступных тебе."));
+      .end(
+        messagePage(
+          "Подборка не найдена",
+          "Её нет среди доступных тебе.",
+          cabinet,
+        ),
+      );
 }
 async function servePage(
   path: string,

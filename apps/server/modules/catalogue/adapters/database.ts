@@ -24,7 +24,7 @@ export async function courses(author: boolean) {
 }
 export async function getCourse(id: string, authorDraft = false) {
   const r = await db.query(
-    "SELECT id, entries, published, version, cover, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
+    "SELECT id, entries, published, version, cover, $2 AND coalesce(draft_title<>title,false) AS renamed, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
     [id, authorDraft],
   );
   return r.rowCount ? course.parse(r.rows[0]) : null;
