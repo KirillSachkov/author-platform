@@ -93,17 +93,18 @@ export async function courseAndPurchaseRights(account: string) {
   return (
     await db.query<{
       id: string;
-      source: "direct" | "purchase";
+      source: "direct" | "purchase" | "migration";
+      label: string | null;
       revoked: boolean;
       kind: string;
       target: string;
       expires: string | null;
       active: boolean;
     }>(
-      `SELECT purchase_id AS id,'purchase' AS source, revoked_at IS NOT NULL AS revoked,kind,target_id AS target,expires_at::text AS expires,
+      `SELECT purchase_id AS id,CASE WHEN migration_title IS NULL THEN 'purchase' ELSE 'migration' END AS source,migration_title AS label, revoked_at IS NOT NULL AS revoked,kind,target_id AS target,expires_at::text AS expires,
       revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
       FROM access_purchase_rights WHERE account_id=$1
-      UNION ALL SELECT course_id,'direct',false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>now())
+      UNION ALL SELECT course_id,'direct',NULL,false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>now())
       FROM access_course_grants WHERE account_id=$1 ORDER BY id,source,kind,target`,
       [account],
     )
@@ -131,4 +132,17 @@ export async function saveSessionMaterials(
     "INSERT INTO access_session_materials(event_id,course_id,material_id) SELECT $1,$2,unnest($3::uuid[])",
     [event, course, materials],
   );
+}
+
+export async function transferredTerms(account: string) {
+  return (
+    await db.query<{ title: string; expires: Date | null; active: boolean }>(
+      `
+    SELECT migration_title AS title, expires_at AS expires,
+      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AS active
+    FROM access_purchase_rights WHERE account_id=$1 AND migration_title IS NOT NULL
+    ORDER BY purchase_id,kind,target_id`,
+      [account],
+    )
+  ).rows;
 }

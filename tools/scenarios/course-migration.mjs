@@ -71,7 +71,7 @@ const unique = (rows, predicate) => {
   return matches.length === 1 ? matches[0] : undefined;
 };
 const instant = (s) => typeof s === "string" && Number.isFinite(Date.parse(s));
-export function planSnapshot(source, target, now) {
+function planLegacy(source, target, now) {
   const review = [],
     rights = [],
     reads = [],
@@ -136,7 +136,7 @@ export function planSnapshot(source, target, now) {
       continue;
     }
     if (
-      g.revokedAt ||
+      Date.parse(g.revokedAt) <= now ||
       Date.parse(g.startsAt) > now ||
       Date.parse(g.validUntil) <= now
     )
@@ -202,4 +202,55 @@ export function planSnapshot(source, target, now) {
     if (r.isRead) reads.push({ account, id, readAt: r.readAt });
   }
   return { rights, reads, aliases, review };
+}
+
+export function planSnapshot(source, target, now) {
+  const plan = planLegacy(source, target, now);
+  if (!source.transfer) return plan;
+  const { cutover, participants } = source.transfer;
+  if (
+    !instant(cutover) ||
+    new Date(cutover).toISOString() !== cutover ||
+    !Array.isArray(participants) ||
+    !participants.every((id) => typeof id === "string") ||
+    !target.club ||
+    !target.channel ||
+    !target.group ||
+    target.channel === target.group
+  )
+    throw Error("Incomplete cohort transfer settings");
+  const start = Date.parse(cutover);
+  if (now < start) return plan;
+  const end = new Date(start);
+  end.setUTCFullYear(end.getUTCFullYear() + 1);
+  // A leap-day anniversary falls on the final day of February.
+  if (end.getUTCMonth() !== new Date(start).getUTCMonth()) end.setUTCDate(0);
+  const expires = end.toISOString();
+  const eligible = new Set(
+    planLegacy(source, target, start)
+      .rights.filter((r) => r.kind === "course")
+      .map((r) => r.account),
+  );
+  for (const id of new Set(participants)) {
+    const account = target.accounts[id];
+    if (!eligible.has(account)) {
+      plan.review.push("participant:" + id);
+      continue;
+    }
+    const add = (kind, targetId, term, title) =>
+      plan.rights.push({
+        source: id,
+        transfer: true,
+        account,
+        kind,
+        id: targetId,
+        expires: term,
+        title,
+      });
+    add("course", target.course, null, "Курс");
+    add("club", target.club, expires, "Клуб");
+    add("community", target.group, expires, "Общая группа");
+    add("community", target.channel, expires, "Закрытый канал");
+  }
+  return plan;
 }

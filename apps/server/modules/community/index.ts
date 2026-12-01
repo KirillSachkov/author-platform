@@ -58,12 +58,18 @@ const bot = () => process.env.TELEGRAM_BOT_ID ?? "controlled";
 const fail = (status: number) =>
   Response.json({ error: "request_rejected" }, { status });
 async function telegram(command: z.infer<typeof communityCommand>) {
+  let origin = "http://telegram:8081";
   if (
     process.env.SCENARIO_CHILD === "1" &&
     process.env.SCENARIO_SITUATION === "migration"
-  )
-    return communityResult.parse({ state: "unavailable" });
-  const response = await fetch("http://telegram:8081/community", {
+  ) {
+    const port = process.env.SCENARIO_COMMUNITY_PORT;
+    if (!port) return communityResult.parse({ state: "unavailable" });
+    origin =
+      "http://127.0.0.1:" +
+      z.coerce.number().int().min(1).max(65535).parse(port);
+  }
+  const response = await fetch(origin + "/community", {
     method: "POST",
     headers: {
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,

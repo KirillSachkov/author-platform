@@ -199,6 +199,8 @@ async function seed() {
     const { rehearse } = await import("./rehearse-course.mjs");
     const result = await rehearse({
       db,
+      author,
+      origin,
       login,
       operation,
       preparePurchase,

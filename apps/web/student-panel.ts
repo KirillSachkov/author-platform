@@ -27,6 +27,7 @@ const labels: Record<string, string> = {
   requested: "Заявка на рассмотрении",
   direct: "Личная выдача",
   publication: "Выдача через бот",
+  migration: "Перенос курса",
   membership: "Членство в клубе",
   material: "Материал",
   course: "Курс",
@@ -66,7 +67,7 @@ function basisRow(b: Basis) {
   return `<div class="row"><span class="pl${club ? " gold" : ""}">${workIcon(club ? "crown" : "grid", 16)}</span><span class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${until ? "до " + date(until) : "бессрочно"}</span></span></div>`;
 }
 function basisDetails(b: Basis, account: string) {
-  return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.rights.map((r) => `<span class="rts">${label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : ""}</span>`).join("")}${
+  return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.rights.map((r) => `<span class="rts">${r.label ? h(r.label) : label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : " · бессрочно"}</span>`).join("")}${
     b.manual && !b.revoked
       ? actionForm(
           account,

@@ -95,23 +95,25 @@ if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
     if args.migration_only:
-        link = start("migration")
-        cookie = enter(link)
-        try:
-            run_id = UUID(link.hostname.split(".")[0][4:])
-            code, headers, _ = request(link.netloc, "/materials/morning-light", cookie)
-            assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
-            code, _, page = request(link.netloc, headers["location"], cookie)
-            assert code == 200 and "Утренний свет" in page.decode()
-            assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
-            proof = json.loads(subprocess.check_output([
-                "docker", "exec", project+"-api-1", "node", "-e",
-                "console.log(JSON.stringify(require(process.argv[1]).proof))",
-                "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
-            ]))
-            assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
-        finally:
-            finish(link, cookie)
+        for key in ("migration", "migration-boundary"):
+            link = start(key)
+            cookie = enter(link)
+            try:
+                run_id = UUID(link.hostname.split(".")[0][4:])
+                code, headers, _ = request(link.netloc, "/materials/morning-light", cookie)
+                assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
+                code, _, page = request(link.netloc, headers["location"], cookie)
+                assert code == 200 and "Утренний свет" in page.decode()
+                assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
+                proof = json.loads(subprocess.check_output([
+                    "docker", "exec", project+"-api-1", "node", "-e",
+                    "console.log(JSON.stringify(require(process.argv[1]).proof))",
+                    "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
+                ]))
+                assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
+            finally:
+                finish(link, cookie)
+        assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
         print(json.dumps({**proof, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")

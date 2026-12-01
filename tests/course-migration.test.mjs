@@ -59,3 +59,34 @@ test("спорная связь, узкое покрытие и снятая о�
   assert.deepEqual(result.aliases, {});
   assert.ok(result.review.includes("publication:light"));
 });
+
+test("поздняя партия получает тот же календарный год и бессрочный курс", () => {
+  const snapshot = syntheticSnapshot();
+  snapshot.transfer = {
+    cutover: "2024-02-29T10:00:00.000Z",
+    participants: ["reader"],
+  };
+  snapshot.grants[0].validUntil = "2024-04-01T00:00:00.000Z";
+  const config = { ...target, club: "club", channel: "channel" };
+  const expected = [
+    ["course", "course", null],
+    ["club", "club", "2025-02-28T10:00:00.000Z"],
+    ["community", "group", "2025-02-28T10:00:00.000Z"],
+    ["community", "channel", "2025-02-28T10:00:00.000Z"],
+  ];
+  for (const date of ["2024-03-01", "2025-06-01"]) {
+    const plan = planSnapshot(snapshot, config, Date.parse(date));
+    assert.deepEqual(
+      plan.rights
+        .filter((r) => r.transfer)
+        .map((r) => [r.kind, r.id, r.expires]),
+      expected,
+    );
+  }
+  assert.equal(
+    planSnapshot(snapshot, config, Date.parse("2024-02-28")).rights.some(
+      (r) => r.transfer,
+    ),
+    false,
+  );
+});

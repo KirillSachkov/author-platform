@@ -115,7 +115,8 @@ async function runtime(run: Run) {
     REVISION: process.env.REVISION,
     SCENARIO_CHILD: "1",
     SCENARIO_ROOT: directory,
-    SCENARIO_SITUATION: run.situation,
+    SCENARIO_SITUATION:
+      run.situation === "migration-boundary" ? "migration" : run.situation,
     SCENARIO_INBOX: join(directory, "mail"),
     MATERIAL_OBJECT_ROOT: join(directory, "objects"),
     BETTER_AUTH_SECRET: key,
@@ -125,14 +126,17 @@ async function runtime(run: Run) {
   };
   const child = fork(
     "tools/scenarios/runtime.mjs",
-    [fresh ? "create" : "resume"],
+    [fresh ? "create" : "resume", run.situation],
     { env, stdio: ["ignore", "ignore", "inherit", "ipc"] },
   );
   child.once("exit", () => {
     if (live?.child === child) live = undefined;
   });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    run.situation === "migration-boundary" ? 90000 : 30000,
+  );
   try {
     const options = { signal: controller.signal };
     const messages: unknown[] = await Promise.race([
@@ -183,7 +187,7 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
   }
   await exclusive(async () => {
     let run = await currentRun();
-    const key = path.match(/^\/start\/([a-z]+)$/)?.[1];
+    const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
     if (!run && req.method === "POST" && key && isSituation(key))
       run = await reserveRun(auth.account.accountId, key);
     if (run && run.owner_id !== auth.account.accountId) {
@@ -330,7 +334,7 @@ async function view(
     return;
   }
   if (
-    run.situation === "migration" &&
+    (run.situation === "migration" || run.situation === "migration-boundary") &&
     req.method === "GET" &&
     path.startsWith("/materials/")
   ) {
