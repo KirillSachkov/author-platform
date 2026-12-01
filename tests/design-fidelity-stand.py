@@ -21,7 +21,7 @@ if "--prepare-profile" in sys.argv:
                                                                  ensure_ascii=False) + "'\n")
     sys.exit(0)
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import configure_purchase, account, expect, output, revision, sql, status, web
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
 from support_bank_fixture import attempt, notify, order_row, setup
@@ -45,6 +45,9 @@ output(*grant, "grant", data="author@example.test")
 
 
 def apply(request):
+    if "configureOffer" in request:
+        configure_purchase(request["configureOffer"],request["amount"],cookies["author"])
+        return True
     if "sql" in request:
         rows = sql(STATEMENTS[request["sql"]], **{k: str(v) for k, v in request["values"].items()})
         return [line.split("|") for line in rows.splitlines()]

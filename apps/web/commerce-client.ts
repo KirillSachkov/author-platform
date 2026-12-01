@@ -40,6 +40,9 @@ function prepare(form: HTMLFormElement) {
   const error = form.querySelector<HTMLElement>("[data-error]");
   const email = form.querySelector<HTMLInputElement>('input[name="email"]');
   const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
+  const purchase = form.querySelector<HTMLInputElement>(
+    'input[name="purchaseAcceptance"]',
+  );
   if (!button || !label || !spinner) return;
   const caption = label.textContent;
   const wait = (busy: boolean) => {
@@ -53,7 +56,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, consent]) {
+    for (const input of [email, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -63,6 +66,7 @@ function prepare(form: HTMLFormElement) {
     if (message) field?.focus();
   };
   email?.addEventListener("input", () => fail(""));
+  purchase?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
   const pay = async () => {
     let order = form.dataset.order;
@@ -74,6 +78,7 @@ function prepare(form: HTMLFormElement) {
       await post("orders", { id: order, offer: id });
     }
     const r = await post("attempts", {
+      ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
       ...(consent?.checked
         ? {
             consent: {
@@ -99,6 +104,10 @@ function prepare(form: HTMLFormElement) {
     const address = email?.value.trim() ?? "";
     if (email && !email.readOnly && !validEmail(address)) {
       fail("Проверь почту", email);
+      return;
+    }
+    if (purchase && !purchase.checked) {
+      fail("Подтверди принятие оферты", purchase);
       return;
     }
     if (consent && !consent.checked) {

@@ -113,7 +113,9 @@ async function preparePurchase(cookie, offer) {
   process.env.COMMERCE_ORIGIN = "http://localhost";
   try {
     await operation("commerce/orders", { id: order, offer }, cookie);
-    await operation("commerce/attempts", { order, connection: "test" }, cookie);
+    const {offers} = await (await operation("commerce/offers/"+offer, undefined, cookie)).json();
+    const quote = offers[0].purchaseQuote;
+    await operation("commerce/attempts", { order, connection: "test", ...(quote && {purchaseAcceptance:quote.token}) }, cookie);
     const body = JSON.stringify(payment);
     const notice = await fetch(
       process.env.API_URL + "/integrations/payments/test",
@@ -193,6 +195,10 @@ async function seed() {
   const offer = await (
     await operation("commerce/offers", { title, amount: 12000, parts }, author)
   ).json();
+  const syntheticTerms = JSON.parse(await readFile(new URL("./purchase-terms.json", import.meta.url), "utf8"));
+  await operation("commerce/offers/"+offer.id+"/purchase-terms", {
+    ...syntheticTerms, terms: {...syntheticTerms.terms, baseAmount:12000, materialsAmount:12000},
+  }, author);
   if (situation === "author")
     return { start: "/courses/" + id, cookie: author };
   if (situation === "migration") {

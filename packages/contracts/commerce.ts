@@ -48,10 +48,27 @@ export function monthlyClub(parts: Part[]) {
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
+// Approved copy and amounts are supplied per offer. The platform never divides a price.
+export const purchaseTerms = z.strictObject({
+  url: z.url({ protocol: /^https$/ }),
+  text: z.string().min(1).max(100000),
+  label: z.string().trim().min(1).max(300),
+  summary: z.string().trim().min(1).max(4000),
+  baseAmount: z.int().positive(),
+  materialsAmount: z.int().nonnegative(),
+  supportAmount: z.int().nonnegative(),
+});
+export const purchaseQuote = purchaseTerms.extend({
+  edition: z.int().positive(),
+  digest: z.hash("sha256"),
+  token: z.hash("sha256"),
+});
+export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 export const offer = offerSnapshot.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
+  purchaseQuote: purchaseQuote.optional(),
   singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),
   openCourse: z.uuid().optional(),
@@ -69,6 +86,9 @@ export const paymentStatus = z.strictObject({
   ]),
 });
 export const orderView = offer.extend({
+  acceptedTerms: z
+    .array(purchaseQuote.extend({ acceptedAt: z.string() }))
+    .optional(),
   club: z.boolean().optional(),
   automatic: z.boolean().optional(),
   paid: z.boolean(),

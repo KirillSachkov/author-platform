@@ -1,3 +1,4 @@
+import { purchaseSummary } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
@@ -205,6 +206,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
+    ${attempt.acceptance ? `<details><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,
     ),
     "Попыток оплаты пока нет.",

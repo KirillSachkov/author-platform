@@ -1,4 +1,5 @@
 """One-time purchase through the public site on an isolated PostgreSQL stand."""
+from cabinet_fixture import accepted_purchase
 from identity_fixture import account, expect, web
 from urllib.request import urlopen
 
@@ -75,7 +76,10 @@ offer=call("offers",conditions,author)["id"]
 order=str(uuid4())
 reserve=dict(id=order,offer=offer)
 assert call("orders",reserve,buyer)==call("orders",reserve,buyer)=={"id":order}
-def attempt(connection, target=None): return dict(order=target or order,connection=connection)
+def attempt(connection, target=None):
+    return dict(order=target or order,connection=connection,**accepted_purchase(target or order,buyer))
+expect(409,"commerce/attempts",dict(order=order,connection="test"),buyer)
+assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=order)=="0"
 expect(409,"commerce/attempts",attempt("test"),other)
 # Two tabs have distinct order IDs for the same course. Exactly one reaches the bank.
 tab=str(uuid4())
@@ -89,8 +93,18 @@ a,ref=call("attempts",attempt("tbank"),buyer)["url"].split("/")[-2:]
 expect(409,"commerce/attempts",attempt("test",order),buyer)
 # A late callback on a previously declined form can still record a second monetary fact.
 sql("UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=:'id'",id=a)
+prior=attempt("test")
+original=call("offers/"+offer,None,buyer)["offers"][0]["purchaseQuote"]
+terms={k:v for k,v in original.items() if k not in ("edition","digest","token")}
+terms.update(url="https://example.test/legal/purchase/v2",text="Синтетическая редакция 2",label="Принимаю тестовую редакцию 2")
+call("offers/"+offer+"/purchase-terms",dict(edition=2,terms=terms),author)
+expect(409,"commerce/attempts",prior,buyer)
+assert sql("SELECT count(*) FROM commerce_purchase_acceptances WHERE order_id=:'o'",o=order)=="1"
 b,second_ref=call("attempts",attempt("test"),buyer)["url"].split("/")[-2:]
 assert ref==second_ref
+assert sql("""SELECT string_agg(s.snapshot->'quote'->>'edition',',' ORDER BY a.created_at)
+  FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
+  WHERE a.order_id=:'o'""",o=order)=="1,2"
 confirm=dict(OrderId=a,Amount=36000,PaymentId=ref,TerminalKey=profile["TBANK_TERMINAL"],Success=True,Status="CONFIRMED")
 assert notify("tbank",confirm,invalid=True)[0]==400
 assert notify("tbank",{**confirm,"Amount":1})[0]==400
@@ -232,6 +246,13 @@ entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provi
            reference=reference)
 report=Path(".evidence")/reference
 report.parent.mkdir(parents=True,exist_ok=True)
+accepted = json.loads(sql("""SELECT jsonb_agg(jsonb_build_object('edition',s.snapshot->'quote'->'edition',
+ 'text',s.snapshot->'quote'->'text','label',s.snapshot->'quote'->'label','digest',s.snapshot->'quote'->'digest',
+ 'action',s.action,'acceptedAt',s.accepted_at,'method',a.method) ORDER BY a.created_at)
+ FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=:'o'""",o=order))
+assert [r['edition'] for r in accepted] == [1,2]
+assert all(r['digest']==sha256(r['text'].encode()).hexdigest() and r['action']=='checkout-checkbox' for r in accepted)
+(report.parent/'purchase-acceptance-101.json').write_text(json.dumps(dict(revision=revision,attempts=accepted,missingAcceptance=409,staleEdition=409),ensure_ascii=False,indent=2))
 report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
 
 # Publish only the commercial terms of this controlled fixture.

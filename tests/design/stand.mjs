@@ -47,8 +47,11 @@ else {
     as: call,
     sql,
     purchase: (role, offer) => ask({ purchase: offer, role }),
-    offer: async (title, amount, parts) =>
-      (await author("commerce/offers", { title, amount, parts })).id,
+    offer: async (title, amount, parts) => {
+      const {id} = await author("commerce/offers", {title,amount,parts});
+      if (parts.some(p => p.kind === "course")) await ask({configureOffer:id,amount});
+      return id;
+    },
   });
   const { expires } = await call("member", "courses/club");
   result = { ids, offers, accounts, expires };

@@ -123,10 +123,10 @@ try:
     browser("network", "route", "https://bank.example.test/**", "--body", '{"synthetic":true}')
     browser("wait", "--text", "навсегда")
     browser("wait", "--text", "30 дней")
-    if terms_url := os.environ.get("BUYER_OFFER_TERMS_URL"):
-        assert evaluate("Array.from(document.links).find(link => link.textContent === 'оферту')?.href") == terms_url
+    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
     capture("payment")
     browser("fill", "input[name=email]", buyer_email)
+    browser("check", "[name=purchaseAcceptance]")
     browser("click", "form[data-offer] .v4")
     browser("wait", "--text", "Получить код")
     capture("auth")
@@ -137,6 +137,7 @@ try:
     browser("wait", "--url", offer_url)
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
     browser("select", "form[data-offer] select", "test")
+    browser("check", "[name=purchaseAcceptance]")
     browser("click", "form[data-offer] .v4")
     browser("wait", "--url", "https://bank.example.test/form/**")
     payment = payment_on_form()
@@ -150,6 +151,7 @@ try:
     assert notify(payment, state="failed") == (200, "OK")
     browser("wait", "--text", "Попробовать ещё раз")
     browser("select", "form[data-order] select", "test")
+    browser("check", "[name=purchaseAcceptance]")
     click("Попробовать ещё раз")
     browser("wait", "--url", "https://bank.example.test/form/**")
     retry = payment_on_form()

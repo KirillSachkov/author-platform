@@ -60,7 +60,7 @@ export async function readSupport(id: string) {
       return null;
     }
     const attempts = await client.query(
-      `SELECT id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status FROM commerce_attempts WHERE order_id=$1 ORDER BY created_at,id`,
+      `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) AS acceptance FROM commerce_attempts a LEFT JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=$1 ORDER BY created_at,a.id`,
       [id],
     );
     const payments = await client.query(

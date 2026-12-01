@@ -1,6 +1,7 @@
 """Synthetic sessions on a task-owned stand with local email."""
 from http.cookies import SimpleCookie
 from itertools import count
+from pathlib import Path
 import os
 import json
 import re
@@ -38,7 +39,19 @@ def api(path, body=None, session=None):
 def expect(code, path, body=None, session=None):
     actual, headers, result = api(path, body, session)
     assert actual == code, (path, actual, code, result.get("error"))
+    if path == "commerce/offers" and body and code == 200 and any(p["kind"] == "course" for p in body["parts"]):
+        configure_purchase(result["id"], body["amount"], session)
     return headers, result
+
+def configure_purchase(offer, amount, author):
+    fixture = json.loads((Path(__file__).parents[1] / "tools/scenarios/purchase-terms.json").read_text())
+    fixture["terms"].update(baseAmount=amount, materialsAmount=amount)
+    expect(200, f"commerce/offers/{offer}/purchase-terms", fixture, author)
+
+def accepted_purchase(order, buyer):
+    rows = expect(200, "commerce/orders", session=buyer)[1]
+    quote = next(row for row in rows if row["id"] == order).get("purchaseQuote")
+    return {"purchaseAcceptance": quote["token"]} if quote else {}
 
 def cookie(headers):
     jar = SimpleCookie()

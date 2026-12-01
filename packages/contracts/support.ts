@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { methods } from "./commerce.js";
+import { methods, purchaseQuote } from "./commerce.js";
 
 // Read may observe Telegram membership for 12 seconds. A reminder then waits up to 38 seconds for delivery.
 export function supportTimeout(action: string | undefined) {
@@ -168,6 +168,7 @@ export const supportDetail = z.strictObject({
       method: z.string(),
       createdAt: z.iso.datetime(),
       connection: methods,
+      acceptance: purchaseQuote.extend({ acceptedAt: z.string() }).nullish(),
       externalId: z.string().nullable(),
       status: z.string(),
     }),
