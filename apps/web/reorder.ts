@@ -12,9 +12,9 @@ export interface Carrying {
 // A tap trembles less than this, in CSS pixels.
 const slop = 6;
 // The strip at the edge of the window that scrolls the page reaches past the bars
-// and leaves most of a low window alone. The page goes this far per frame.
+// and leaves most of a low window alone. The page goes this far per millisecond.
 const edge = () => Math.min(128, window.innerHeight * 0.18);
-const pace = 12;
+const pace = 0.7;
 
 export function carryByTouch(
   root: Element,
@@ -31,11 +31,20 @@ export function carryByTouch(
   let at = { x: 0, y: 0 };
   let frame = 0;
   const under = () => document.elementFromPoint(at.x, at.y);
-  function scroll() {
-    const step =
-      at.y < edge() ? -pace : at.y > window.innerHeight - edge() ? pace : 0;
-    if (step) {
-      window.scrollBy(0, step);
+  let last = 0;
+  function scroll(now: number) {
+    const passed = last ? Math.min(now - last, 50) : 0;
+    last = now;
+    // A row lifted near an edge waits until the finger goes towards it.
+    const start = held?.y ?? at.y;
+    const way =
+      at.y < edge() && at.y < start - slop
+        ? -1
+        : at.y > window.innerHeight - edge() && at.y > start + slop
+          ? 1
+          : 0;
+    if (way) {
+      window.scrollBy(0, way * pace * passed);
       carrying.over(under(), at.y);
     }
     frame = requestAnimationFrame(scroll);
@@ -86,6 +95,7 @@ export function carryByTouch(
         return;
       }
       lifted = true;
+      last = 0;
       frame = requestAnimationFrame(scroll);
     }
     carrying.over(under(), at.y);

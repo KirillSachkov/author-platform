@@ -383,6 +383,26 @@ await test("the page scrolls under a finger beside the handle and at the edge wh
   const order = numbers(state.entries)[0].slice(1);
   assert.ok(order.indexOf(1) > 8, String(order));
   assert.equal(order.length, 30);
+
+  // A row taken at the edge keeps the page still on its way back from there.
+  await page.locator(row(20)).evaluate((el) => {
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 715);
+  });
+  const [edgeX, edgeY] = middle(
+    await page.locator(handle(row(20))).boundingBox(),
+  );
+  assert.ok(edgeY > 725 && edgeY < 767, String(edgeY));
+  const still = await page.evaluate(() => scrollY);
+  await touch("touchStart", edgeX, edgeY);
+  await touch("touchMove", edgeX, edgeY - 10);
+  await page.waitForSelector(".drag");
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 20; frame++)
+      await new Promise(requestAnimationFrame);
+  });
+  assert.equal(await page.evaluate(() => scrollY), still);
+  await touch("touchCancel");
+  await released(page);
 });
 
 await test("a refused move returns the confirmed order", async (t) => {
