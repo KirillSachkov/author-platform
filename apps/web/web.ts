@@ -69,6 +69,8 @@ const scripts = new Map(
     "/annotation-editor.js": "./annotation-editor.js",
     "/packages/contracts/video-annotations.js":
       "../../browser/video-annotations.js",
+    "/kinescope-player.js": "./kinescope-player.js",
+    "/video-time.js": "./video-time.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
     "/knowledge.js": "./knowledge-client.js",

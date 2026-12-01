@@ -1,4 +1,5 @@
-import type { Kinescope } from "@kinescope/player-iframe-api-loader/types/index.js";
+import { clock } from "./video-time.js";
+import { sdk } from "./kinescope-player.js";
 import {
   playbackReply,
   visitReply,
@@ -6,25 +7,6 @@ import {
 
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
-}
-let loading: Promise<Kinescope.IframePlayer> | undefined;
-function sdk() {
-  return (loading ??= new Promise<Kinescope.IframePlayer>((resolve, reject) => {
-    const script = document.createElement("script");
-    const deadline = setTimeout(() => reject(new Error("sdk_timeout")), 20000);
-    script.src = "https://player.kinescope.io/latest/iframe.player.js";
-    script.onload = () => {
-      clearTimeout(deadline);
-      const api = window.Kinescope?.IframePlayer;
-      if (api) resolve(api);
-      else reject(new Error("sdk_missing"));
-    };
-    script.onerror = () => {
-      clearTimeout(deadline);
-      reject(new Error("sdk_unavailable"));
-    };
-    document.head.append(script);
-  }));
 }
 const progress = "/api/v1" + location.pathname + "/progress";
 async function save(body: object) {
@@ -175,12 +157,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "btn sm sec";
-        button.textContent =
-          Math.floor(chapter.position / 60) +
-          ":" +
-          String(chapter.position % 60).padStart(2, "0") +
-          " · " +
-          chapter.title;
+        button.textContent = clock(chapter.position) + " · " + chapter.title;
         button.onclick = async () => {
           try {
             await player.seekTo(chapter.position);
@@ -194,26 +171,26 @@ async function mount(section: HTMLElement, visitId: string | null) {
       section.append(nav);
     }
     if (tracks.length) {
-      const label = document.createElement("label"),
-        select = document.createElement("select");
-      label.textContent = "Субтитры ";
-      select.className = "inp";
-      select.add(new Option("Выключены", ""));
-      for (const track of tracks)
-        select.add(new Option(track.language, track.language));
-      select.onchange = async () => {
-        try {
-          if (select.value) await player.enableTextTrack(select.value);
-          else await player.disableTextTrack();
-        } catch {
-          notify("Не удалось переключить субтитры.");
-        }
-      };
-      player.on(player.Events.CurrentTrackChanged, ({ data }) => {
-        select.value = data.item?.id ?? "";
-      });
-      label.append(select);
-      section.append(label);
+      const controls = document.createElement("div");
+      controls.className = "chips";
+      for (const language of [...tracks.map((t) => t.language), ""]) {
+        const button = document.createElement("button");
+        button.className = "btn sm sec";
+        button.type = "button";
+        button.textContent = language
+          ? "Субтитры: " + language
+          : "Выключить субтитры";
+        button.onclick = async () => {
+          try {
+            if (language) await player.enableTextTrack(language);
+            else await player.disableTextTrack();
+          } catch {
+            notify("Не удалось переключить субтитры.");
+          }
+        };
+        controls.append(button);
+      }
+      section.append(controls);
     }
     if (!visitId) return;
     let latest = session.seconds;

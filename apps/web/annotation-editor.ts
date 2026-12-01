@@ -4,9 +4,10 @@ import {
 } from "../../packages/contracts/video-annotations.js";
 import { fingerprint } from "./video-transfer.js";
 
-function timestamp(seconds: number) {
-  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-}
+import { sdk } from "./kinescope-player.js";
+import { playbackReply } from "../../packages/contracts/learning.js";
+import type { Kinescope } from "@kinescope/player-iframe-api-loader/types/index.js";
+import { clock } from "./video-time.js";
 function readTime(value: string) {
   const match = /^(?:(\d+):)?([0-5]?\d):(\d{2})$/.exec(value);
   if (match && Number(match[3]) < 60)
@@ -34,7 +35,14 @@ export function annotationEditor(
   let draft: ReturnType<typeof annotationDraft.parse> | undefined;
   let revision = 0,
     localUrl = "";
+  let player: Kinescope.IframePlayer.Player | undefined;
+  function clearPublished() {
+    if (player) void player.destroy().catch(() => {});
+    player = undefined;
+    el("published-frame").replaceChildren();
+  }
   function release() {
+    clearPublished();
     revision++;
     video.pause();
     video.removeAttribute("src");
@@ -79,7 +87,7 @@ export function annotationEditor(
       name = document.createElement("input");
     row.className = "edlgb";
     time.className = name.className = "inp";
-    time.value = timestamp(position);
+    time.value = clock(position);
     time.setAttribute("aria-label", "Начало главы");
     time.placeholder = "мм:сс";
     name.value = title;
@@ -144,13 +152,58 @@ export function annotationEditor(
   }
   el("cancel-annotations").onclick = close;
   el("add-chapter").onclick = () => addChapter(0, "").focus();
-  el("current-chapter").onclick = () =>
-    addChapter(Math.floor(video.currentTime), "").focus();
+  el("current-chapter").onclick = async () => {
+    const active = revision;
+    try {
+      const seconds = player
+        ? await player.getCurrentTime()
+        : video.currentTime;
+      if (active === revision && Number.isFinite(seconds))
+        addChapter(Math.floor(seconds), "").focus();
+    } catch {
+      status.textContent = "Не удалось прочитать позицию видео.";
+    }
+  };
+  el("published-source").onclick = async () => {
+    if (!draft) return;
+    release();
+    const token = revision;
+    try {
+      const response = await fetch(
+        "/api/v1/lessons/" + ids.materialId + "/playback/" + ids.blockId,
+      );
+      if (!response.ok) throw new Error();
+      const session = playbackReply.parse(await response.json());
+      if (session.recording !== draft?.recordingId) throw new Error();
+      const factory = await sdk();
+      if (token !== revision) return;
+      const frame = document.createElement("div");
+      el("published-frame").append(frame);
+      const opened = await factory.create(frame, {
+        url: session.embed,
+        size: { width: "100%", height: 240 },
+        behavior: { autoPlay: false, playsInline: true, localStorage: false },
+        ...(session.drm ? { playlist: [{ drm: session.drm }] } : {}),
+      });
+      if (token !== revision) {
+        await opened.destroy();
+        return;
+      }
+      player = opened;
+      el("current-chapter").hidden = false;
+      status.textContent = "";
+    } catch {
+      if (token === revision)
+        status.textContent =
+          "У этой записи нет доступного опубликованного плеера. Выбери исходник или введи время вручную.";
+    }
+  };
   const source = el<HTMLInputElement>("local-source");
   source.onchange = async () => {
     const file = source.files?.[0],
       token = ++revision;
     if (!file || !draft) return;
+    clearPublished();
     video.hidden = el("current-chapter").hidden = true;
     try {
       if (

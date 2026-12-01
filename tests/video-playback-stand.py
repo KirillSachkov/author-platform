@@ -192,6 +192,7 @@ def verify():
     publish(True)
     callback(original,initial,403)
     callback(replacement,play(),200)
+    assert "annotations" not in expect(200,path)[1]
     blocks=expect(200,"lessons/"+mid,session=buyer)[1]["material"]["blocks"]
     assert [b["id"] for b in blocks]==[first,block,last,file]
     provider(deletion(row["id"]),original,503,mode="missing")

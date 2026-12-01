@@ -94,10 +94,16 @@ try:
     fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
     import hashlib
+    demo = expect(200, "materials", dict(action="create", title="Разметка двух учебных записей"), cookies["author"])[1]["id"]
+    for title in ("Первое наблюдение", "Второе наблюдение"):
+        expect(200, "materials", dict(action="append", materialId=demo, body=dict(kind="video", text=title)), cookies["author"])
+    sql(STATEMENTS["ready-video"], id=demo, project=project, seconds=5)
+    facts["annotationLesson"] = demo
+    fixture.write_text(json.dumps(facts))
     movie = Path("tests/fixtures/chapters.webm").read_bytes()
     fingerprint = hashlib.sha256(hashlib.sha256(movie).digest()).hexdigest()
     sql("UPDATE materials_video_uploads SET fingerprint=:'hash',bytes=:'size' WHERE material=:'id'",
-        id=facts["ids"]["edit"]["lesson"], hash=fingerprint, size=str(len(movie)))
+        id=demo, hash=fingerprint, size=str(len(movie)))
     run("video-annotations.mjs", "video-annotations")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
 finally:

@@ -10,7 +10,7 @@ function cueTime(value: string) {
 // A caption file contains timed cues, optionally with identifiers and cue settings.
 function validVtt(source: string) {
   const [header, ...blocks] = source
-    .trim()
+    .trimEnd()
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
     .split(/\n[ \t]*\n/);
@@ -53,7 +53,12 @@ export const annotations = z.strictObject({
           .string()
           .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
           .max(35),
-        vtt: z.string().max(120000).refine(validVtt),
+        vtt: z
+          .string()
+          .max(120000)
+          .refine(
+            (value) => !/[\uD800-\uDFFF]/u.test(value) && validVtt(value),
+          ),
       }),
     )
     .max(4)

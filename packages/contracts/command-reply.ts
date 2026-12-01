@@ -12,6 +12,7 @@ import {
   lessonInfo,
   type ProgrammeCommand,
 } from "./programmes.js";
+import { annotationDraft } from "./video-annotations.js";
 import { parseVideoResponse } from "./video-result.js";
 
 const route = z.string().regex(/^\/(?!\/)[a-zA-Z0-9/#_-]+$/);
@@ -25,6 +26,8 @@ const fragment = z.strictObject({
 });
 const edited = z.strictObject({ draft });
 const materialResults = {
+  video_annotations: annotationDraft,
+  video_annotations_save: z.strictObject({ ok: z.literal(true) }),
   create: summary.extend({ draft }),
   search: z.strictObject({
     matches: z.array(summary.extend({ fragments: z.array(fragment) })),
@@ -105,7 +108,11 @@ export function parseCommandReply(
         .strictObject({ error: z.string().regex(/^[a-z_]{1,64}$/) })
         .parse(view),
     };
-  if (operation === "material" && action.startsWith("video_")) {
+  if (
+    operation === "material" &&
+    action.startsWith("video_") &&
+    (status !== 200 || !(action in materialResults))
+  ) {
     return { status, view: parseVideoResponse(status, view, action) };
   }
   if (

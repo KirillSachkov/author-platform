@@ -14,10 +14,9 @@ const { values } = parseArgs({
 const { chromium } = createRequire(join(values.tools, "package.json"))(
   "playwright",
 );
-const {
-  cookies,
-  ids: { edit },
-} = JSON.parse(await readFile(values.fixture, "utf8"));
+const { cookies, annotationLesson } = JSON.parse(
+  await readFile(values.fixture, "utf8"),
+);
 const source = await readFile(
   new URL("../fixtures/chapters.webm", import.meta.url),
 );
@@ -39,17 +38,18 @@ try {
     }),
   );
   const page = await author.newPage();
-  const url = values.app + "/author/materials/" + edit.lesson;
+  const url = values.app + "/author/materials/" + annotationLesson;
   await page.goto(url);
-  const section = page.locator("[data-video]").first();
+  const videos = page.locator("[data-video]");
+  assert.equal(await videos.count(), 2);
+  const section = videos.first();
   await section.getByRole("button", { name: "Главы", exact: true }).click();
-  await section
-    .locator("[data-local-source]")
-    .setInputFiles({
-      name: "synthetic.webm",
-      mimeType: "video/webm",
-      buffer: source,
-    });
+  await section.locator("[data-chapter-fields]").waitFor();
+  await section.locator("[data-local-source]").setInputFiles({
+    name: "synthetic.webm",
+    mimeType: "video/webm",
+    buffer: source,
+  });
   await section.locator("[data-current-chapter]").waitFor();
   await section.locator("video").evaluate(
     (v) =>
@@ -59,7 +59,7 @@ try {
       }),
   );
   await section.locator("[data-current-chapter]").click();
-  assert.equal(await section.getByLabel("Начало главы").inputValue(), "0:02");
+  assert.equal(await section.getByLabel("Начало главы").inputValue(), "00:02");
   await section.getByLabel("Название главы").fill("Второй пример");
   await page.screenshot({ path: join(values.out, "author.png") });
   async function save() {
@@ -70,6 +70,7 @@ try {
   }
   await save();
   await section.getByRole("button", { name: "Субтитры", exact: true }).click();
+  await section.locator("[data-track-fields]").waitFor();
   const upload = section.locator("[data-track-file]");
   async function track(text) {
     await upload.setInputFiles({
@@ -84,6 +85,17 @@ try {
   await track(caption);
   await section.getByText("Дорожка готова к сохранению.").waitFor();
   await save();
+  const second = videos.nth(1);
+  await second.getByRole("button", { name: "Главы", exact: true }).click();
+  await second.locator("[data-chapter-fields]").waitFor();
+  assert.equal(await second.getByLabel("Начало главы").count(), 0);
+  await second.getByRole("button", { name: "Добавить главу" }).click();
+  await second.getByLabel("Начало главы").fill("0:01");
+  await second.getByLabel("Название главы").fill("Отдельное наблюдение");
+  await Promise.all([
+    page.waitForNavigation(),
+    second.getByRole("button", { name: "Сохранить черновик" }).click(),
+  ]);
   async function command(path, body) {
     const reply = await author.request.post(values.app + "/api/v1/" + path, {
       data: body,
@@ -93,13 +105,13 @@ try {
     return reply.json();
   }
   const publication = (
-    await command("materials", { action: "read", materialId: edit.lesson })
+    await command("materials", { action: "read", materialId: annotationLesson })
   ).publication;
   await command("courses", {
     action: "publishLessons",
     lessons: [
       {
-        materialId: edit.lesson,
+        materialId: annotationLesson,
         version: publication.version,
         visibility: { open: true, expectedGeneration: publication.generation },
       },
@@ -123,7 +135,7 @@ try {
         frame.src=options.url;
         await new Promise(resolve=>frame.onload=resolve);
         const item=options.playlist[0];
-        frame.contentWindow.postMessage({tracks:item.vtt},"*");
+        if(item.vtt)frame.contentWindow.postMessage({tracks:item.vtt},"*");
         return {Events:{},on(){},seekTo(seconds){frame.contentWindow.postMessage({seconds},"*")},
           enableTextTrack(lang){frame.contentWindow.postMessage({lang},"*")},
           disableTextTrack(){frame.contentWindow.postMessage({lang:""},"*")}};
@@ -147,16 +159,21 @@ try {
     await reader.route("https://kinescope.io/synthetic.webm", (r) =>
       r.fulfill({ contentType: "video/webm", body: source }),
     );
-    await reader.goto(values.app + "/lessons/" + edit.lesson);
-    await reader.getByRole("button", { name: "0:02 · Второй пример" }).click();
-    const media = reader
-      .frames()
-      .find((f) => f.url().startsWith("https://kinescope.io/embed/"));
+    await reader.goto(values.app + "/lessons/" + annotationLesson);
+    await reader.getByRole("button", { name: "00:02 · Второй пример" }).click();
+    await reader
+      .getByRole("button", { name: "00:01 · Отдельное наблюдение" })
+      .waitFor();
+    const frameElement = await reader
+      .locator("[data-recording-player]")
+      .first()
+      .locator("iframe")
+      .elementHandle();
+    const media = await frameElement.contentFrame();
     await media.waitForFunction(
       () => document.querySelector("video").currentTime === 2,
     );
-    const select = reader.getByLabel("Субтитры");
-    await select.selectOption("ru");
+    await reader.getByRole("button", { name: "Субтитры: ru" }).click();
     await media.waitForFunction(
       () =>
         document.querySelector("video").textTracks[0].activeCues?.[0]?.text ===
@@ -165,7 +182,7 @@ try {
     await reader.screenshot({
       path: join(values.out, "learner-" + width + ".png"),
     });
-    await select.selectOption("");
+    await reader.getByRole("button", { name: "Выключить субтитры" }).click();
     await media.waitForFunction(
       () => document.querySelector("video").textTracks[0].mode === "disabled",
     );

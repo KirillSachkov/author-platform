@@ -30,3 +30,50 @@ await test("author edits timecodes and a language track on one recording revisio
       false,
     );
 });
+
+await test("MCP reads the recording revision and confirms a saved annotation draft", async () => {
+  const { parseCommandReply } =
+    await import("../packages/contracts/command-reply.js");
+  const materialId = crypto.randomUUID(),
+    blockId = crypto.randomUUID(),
+    recordingId = crypto.randomUUID();
+  const view = {
+    recordingId,
+    version: 1,
+    duration: null,
+    fingerprint: "a".repeat(64),
+    chapters: [],
+    tracks: [],
+  };
+  const command = { materialId, blockId, action: "video_annotations" } as const;
+  assert.deepEqual(
+    parseCommandReply("material", command, { status: 200, view }).view,
+    view,
+  );
+  const save = {
+    materialId,
+    blockId,
+    recordingId,
+    version: 1,
+    chapters: [],
+    tracks: [],
+    action: "video_annotations_save",
+  } as const;
+  assert.deepEqual(
+    parseCommandReply(
+      "material",
+      { ...save, chapters: [], tracks: [] },
+      { status: 200, view: { ok: true } },
+    ).view,
+    { ok: true },
+  );
+  assert.equal(
+    materialCommand.safeParse({
+      ...save,
+      tracks: [
+        { language: "ru", vtt: "\nWEBVTT\n\n00:00.000 --> 00:01.000\nПример" },
+      ],
+    }).success,
+    false,
+  );
+});

@@ -8,6 +8,8 @@ function annotationPanel() {
   <div data-chapter-fields hidden>
     <div data-chapter-list></div>
     <button type="button" class="btn sm sec" data-add-chapter>Добавить главу</button>
+    <button type="button" class="btn sm sec" data-published-source>Открыть опубликованную запись</button>
+    <div data-published-frame></div>
     <label class="btn sm sec">Открыть исходник для разметки<input class="sr" type="file" accept="video/*" data-local-source></label>
     <video controls playsinline hidden style="width:100%" data-local-video></video>
     <button type="button" class="btn sm sec" hidden data-current-chapter>Глава на текущей позиции</button>
