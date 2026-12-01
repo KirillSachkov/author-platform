@@ -1,12 +1,26 @@
 import { z } from "zod";
 import { providerAddress } from "./video-result.js";
-import { courseSummary, outline } from "./programmes.js";
+import { cover, courseSummary, outline } from "./programmes.js";
 
 const videoAnchor = z.templateLiteral(["#video-", z.uuid()]).optional();
 const directLesson = z.templateLiteral(["/lessons/", z.uuid(), videoAnchor]);
 const courseLesson = z.templateLiteral(["/courses/", z.uuid(), directLesson]);
 const lessonRoute = z.union([directLesson, courseLesson]);
+export const publicationFact = z.object({
+  kind: z.enum(["video", "text", "file"]),
+  excerpt: z.string().nullable(),
+  files: z.array(z.string()),
+  minutes: z.int().nonnegative(),
+  publishedAt: z.iso.datetime().nullable(),
+  seconds: z.int().nullable(),
+  position: z.number().nonnegative(),
+  topic: z.string().nullable(),
+  // The first picture of the publication illustrates its card.
+  image: z.uuid().nullable().default(null),
+});
+export type PublicationFact = z.infer<typeof publicationFact>;
 const programmeLesson = courseSummary.extend({
+  fact: publicationFact.optional(),
   open: z.boolean(),
   completed: z.boolean().optional(),
   video: z.boolean().optional(),
@@ -27,6 +41,7 @@ export const learnerProgrammeReply = z.object({
   entries: outline,
   materials: z.array(programmeLesson),
   full: z.boolean(),
+  cover: cover.optional(),
   progress: courseProgress.optional(),
 });
 export type LearnerProgramme = z.infer<typeof learnerProgrammeReply>;
@@ -81,6 +96,9 @@ export const playbackReply = z.strictObject({
 });
 
 export const knowledgeView = z.object({
+  // Filters offer everything the reader may open, whatever is selected now.
+  topics: z.array(z.string()).default([]),
+  programmes: z.array(courseSummary).default([]),
   cards: z.array(
     z.object({
       id: z.uuid(),
@@ -91,6 +109,10 @@ export const knowledgeView = z.object({
       courses: z.array(courseSummary).default([]),
       open: z.boolean(),
       recent: z.string().nullable(),
+      club: z.boolean().default(false),
+      live: z.boolean().default(false),
+      fresh: z.boolean().default(false),
+      fact: publicationFact.optional(),
       received: z.array(
         z.object({
           source: z.string(),

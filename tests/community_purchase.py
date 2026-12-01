@@ -61,7 +61,7 @@ def marked_offer(author, person, offer, buyer):
     path = destination.path + "?" + destination.query
     with urlopen(Request(web + path, headers={"Cookie": buyer})) as response:
         page = response.read().decode()
-    assert "Курс и сообщества" in page and "бессрочно" in page and "30 дн." in page
+    assert "Курс и сообщества" in page and "навсегда" in page and "30 дней" in page
     command("stop", versionId=published["versionId"])
     return source
 
@@ -113,7 +113,7 @@ def purchase(targets, *, standalone=False, entry_contact=None):
         expect(401, status_path)
         assert expect(200, status_path, session=buyer)[1] == {"state": "awaiting"}
         with order_page() as response:
-            assert "Ожидает оплаты" in response.read().decode()
+            assert "Ждём оплату" in response.read().decode()
         assert notify(payment, state="failed") == (200, "OK")
         assert expect(200, status_path, session=buyer)[1] == {"state": "failed"}
         with order_page() as response:

@@ -1,6 +1,6 @@
 import { commerceDestination } from "./entry-route.js";
 
-const feedback = document.querySelector<HTMLElement>("#commerce-feedback");
+class CheckoutError extends Error {}
 async function post(route: string, body: unknown) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
@@ -12,64 +12,131 @@ async function post(route: string, body: unknown) {
       commerceDestination(location.pathname + location.search) ??
       location.pathname;
     location.assign("/account?returnTo=" + encodeURIComponent(destination));
-    throw Error("Войди в кабинет.");
+    throw new CheckoutError("Войди в кабинет.");
   }
-  if (!r.ok) throw Error("Проверь состояние заказа в разделе «Мои покупки».");
+  if (!r.ok)
+    throw new CheckoutError(
+      "Проверь состояние заказа в разделе «Мои покупки».",
+    );
   return (await r.json()) as Record<string, unknown>;
+}
+const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+function prepare(form: HTMLFormElement) {
+  const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
+  const label = button?.querySelector<HTMLElement>("[data-label]");
+  const spinner = button?.querySelector<HTMLElement>(".pspin");
+  const error = form.querySelector<HTMLElement>("[data-error]");
+  const email = form.querySelector<HTMLInputElement>('input[name="email"]');
+  const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
+  if (!button || !label || !spinner) return;
+  const caption = label.textContent;
+  const wait = (busy: boolean) => {
+    button.classList.toggle("busy", busy);
+    button.setAttribute("aria-busy", String(busy));
+    spinner.hidden = !busy;
+    label.textContent = busy ? "Открываем оплату" : caption;
+  };
+  const fail = (message: string, field?: HTMLInputElement | null) => {
+    if (error) {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+    for (const input of [email, consent]) {
+      input?.classList.toggle("err", Boolean(message) && input === field);
+      input?.setAttribute(
+        "aria-invalid",
+        String(Boolean(message) && input === field),
+      );
+    }
+    if (message) field?.focus();
+  };
+  email?.addEventListener("input", () => fail(""));
+  consent?.addEventListener("change", () => fail(""));
+  const pay = async () => {
+    let order = form.dataset.order;
+    const id = form.dataset.offer;
+    if (!order && id) {
+      const key = "checkout-" + id;
+      order = sessionStorage.getItem(key) ?? crypto.randomUUID();
+      sessionStorage.setItem(key, order);
+      await post("orders", { id: order, offer: id });
+    }
+    const r = await post("attempts", {
+      ...(consent?.checked
+        ? {
+            consent: {
+              mode: "monthly-card",
+              amount: Number(consent.dataset.amount),
+              nextDate: consent.dataset.date,
+            },
+          }
+        : {}),
+      order,
+      connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
+        '[name="method"]',
+      )?.value,
+    });
+    if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
+      throw new CheckoutError("Адрес банка недоступен.");
+    if (id) sessionStorage.removeItem("checkout-" + id);
+    location.assign(r.url);
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (button.classList.contains("busy")) return;
+    const address = email?.value.trim() ?? "";
+    if (email && !email.readOnly && !validEmail(address)) {
+      fail("Проверь почту", email);
+      return;
+    }
+    if (consent && !consent.checked) {
+      fail("Подтверди ежемесячное списание", consent);
+      return;
+    }
+    fail("");
+    // The sign-in step that follows a guest's order starts from this address.
+    if (email && !email.readOnly)
+      try {
+        sessionStorage.setItem("checkout-email", address);
+      } catch {
+        // Browser storage may be disabled.
+      }
+    wait(true);
+    pay().catch((e: unknown) => {
+      wait(false);
+      fail(
+        e instanceof CheckoutError
+          ? e.message
+          : "Нет связи. Проверь подключение и попробуй ещё раз.",
+      );
+    });
+  });
+  window.addEventListener("pageshow", () => wait(false));
 }
 for (const form of document.querySelectorAll<HTMLFormElement>(
   "form[data-offer],form[data-order]",
-)) {
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const button = form.querySelector("button");
-    if (!button || button.disabled) return;
-    button.disabled = true;
-    void (async () => {
-      let order = form.dataset.order;
-      const id = form.dataset.offer;
-      if (!order && id) {
-        const key = "checkout-" + id;
-        order = sessionStorage.getItem(key) ?? crypto.randomUUID();
-        sessionStorage.setItem(key, order);
-        await post("orders", { id: order, offer: id });
-      }
-      const consent = form.querySelector<HTMLInputElement>(
-        'input[name="consent"]',
-      );
-      const r = await post("attempts", {
-        ...(consent?.checked
-          ? {
-              consent: {
-                mode: "monthly-card",
-                amount: Number(consent.dataset.amount),
-                nextDate: consent.dataset.date,
-              },
-            }
-          : {}),
-        order,
-        connection: form.querySelector("select")?.value,
-      });
-      if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
-        throw Error("Адрес банка недоступен.");
-      if (id) sessionStorage.removeItem("checkout-" + id);
-      location.assign(r.url);
-    })().catch((e: unknown) => {
-      if (feedback)
-        feedback.textContent =
-          e instanceof Error ? e.message : "Оплата временно недоступна.";
-      button.disabled = false;
-    });
-  });
-}
+))
+  prepare(form);
 
+// A payment in progress moves on by itself.
 const check = document.querySelector<HTMLAnchorElement>("[data-payment-order]");
 if (check) {
   const started = Date.now();
   const maxDuration = 120000;
+  const slowAfter = 12000;
   let checking = false;
   const timer = window.setInterval(refresh, 3000);
   document.addEventListener("visibilitychange", refresh);
+  const views = [
+    ...document.querySelectorAll<HTMLElement>("[data-payment-view]"),
+  ];
+  const view = (name: string) => {
+    const wanted = views.some((v) => v.dataset.paymentView === name)
+      ? name
+      : "state";
+    for (const part of views) part.hidden = part.dataset.paymentView !== wanted;
+  };
 
   function stop() {
     window.clearInterval(timer);
@@ -79,6 +146,7 @@ if (check) {
   function refresh() {
     if (Date.now() - started >= maxDuration) {
       stop();
+      if (check) check.hidden = false;
       return;
     }
     if (!checking && !document.hidden && check) {
@@ -118,13 +186,9 @@ if (check) {
       if (status.state !== link.dataset.paymentState) {
         stop();
         location.replace(link.href);
-      } else if (feedback) {
-        feedback.textContent = "";
-      }
+      } else view(Date.now() - started > slowAfter ? "slow" : "state");
     } catch {
-      if (feedback)
-        feedback.textContent =
-          "Не удалось проверить статус. Попробуй проверить вручную.";
+      view("offline");
     } finally {
       checking = false;
     }

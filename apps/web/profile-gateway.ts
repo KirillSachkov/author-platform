@@ -5,6 +5,8 @@ import {
   profileMenu,
   profiles,
 } from "../../packages/contracts/verification-profiles.js";
+import { adminHead, adminShell, sendAdmin } from "./admin-shell.js";
+import { workIcon } from "./graphics.js";
 import { hasSameOrigin, readAuthorAccess } from "./auth-proxy.js";
 
 export function profileSelection(req: IncomingMessage) {
@@ -13,8 +15,6 @@ export function profileSelection(req: IncomingMessage) {
     .find((s) => s.startsWith("platform_profile="))
     ?.slice("platform_profile=".length);
 }
-export const profileLink =
-  '<a href="' + profileMenu + '">Проверочные профили</a>';
 
 export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
   const path = req.url ?? "/";
@@ -34,28 +34,23 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   if (path === profileMenu && req.method === "GET") {
-    res
-      .writeHead(200, {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy":
-          "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'",
-      })
-      .end(
-        '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/cabinet.css"><title>Проверочные профили</title><main><h1>Проверочные профили</h1><p>У каждого профиля свои учебные данные. Прогресс сохраняется после выхода.</p>' +
-          Object.entries(profiles)
-            .map(
-              ([key, title]) =>
-                '<form method="post" action="' +
-                profileMenu +
-                "/" +
-                key +
-                '"><button>' +
-                title +
-                "</button></form>",
-            )
-            .join("") +
-          '<a href="/">На главную</a></main></html>',
-      );
+    sendAdmin(
+      res,
+      200,
+      adminShell({
+        title: "Проверочные профили",
+        active: "settings",
+        narrow: true,
+        body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Проверочные профили")}<p class="lead adm-after">У каждого профиля свои учебные данные. Прогресс сохраняется после выхода.</p><div class="rows adm-after">${Object.entries(
+          profiles,
+        )
+          .map(
+            ([key, title]) =>
+              `<form class="row" method="post" action="${profileMenu}/${key}"><span class="pl">${workIcon(key === "member" ? "crown" : "users", 18)}</span><span class="rt"><span class="rtt">${title}</span></span><button class="btn sm sec" aria-label="Открыть профиль «${title}»">Открыть</button></form>`,
+          )
+          .join("")}</div>`,
+      }),
+    );
     return;
   }
   if (path.startsWith(profileMenu + "/")) {

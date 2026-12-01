@@ -50,12 +50,29 @@ def check():
     draft_route=f"/courses/{side}/lessons/{new['materialId']}"
     for mode in ("edit", "preview"):
         preview=page(draft_route+"?"+mode+"=1",author)
-        assert "Старт" in preview and "Режим автора" in preview
+        assert "Старт" in preview and ("Режим автора" if mode=="preview" else "режим правки") in preview
         assert ("Сохранить блок" in preview)==(mode=="edit")
         page(draft_route+"?"+mode+"=1",buyer,403)
     assert draft_route+"?edit=1" in page("/courses/"+side,author)
     assert draft_route+"?preview=1" in page("/courses/"+side+"?preview=1",author)
     page(draft_route,buyer,404)
+
+    framed=command("create",title="Программа с модулем")
+    module={"id":str(uuid4()),"title":"Первый модуль","lessons":[]}
+    framed=command("save",courseId=framed["id"],version=framed["version"],entries=[module])
+    inside=command("addLesson",courseId=framed["id"],version=framed["version"],title="Внутри модуля",text="",publish=False,moduleId=module["id"])
+    outline=command("read",courseId=framed["id"])["course"]
+    assert [l["materialId"] for l in outline["entries"][0]["lessons"]]==[inside["materialId"]]
+    command("addLesson",409,courseId=framed["id"],version=outline["version"],title="В удалённый модуль",text="",publish=False,moduleId=str(uuid4()))
+    assert command("read",courseId=framed["id"])["course"]["entries"]==outline["entries"]
+    covered=command("cover",courseId=framed["id"],version=outline["version"],cover="light")
+    assert covered["cover"]=="light"
+    command("cover",409,courseId=framed["id"],version=outline["version"],cover="free")
+    assert not command("read",courseId=framed["id"])["course"]["renamed"]
+    command("rename",courseId=framed["id"],version=covered["version"],title="Новое имя программы")
+    assert command("read",courseId=framed["id"])["course"]["renamed"]
+    assert "всё опубликовано" not in page("/courses/"+framed["id"],author)
+    expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
 
     command("addLesson",409,courseId=side,version=1,title="Лишний",text="",publish=True)
     assert not material("search",query="Лишний")["matches"]
@@ -114,7 +131,7 @@ def check():
     page(file,buyer,403)
     page(route,buyer,403)
     sql("UPDATE access_course_grants SET expires_at=NULL WHERE account_id=:'uid' AND course_id=:'cid'",uid=uid,cid=a)
-    assert "Опубликовать эту редакцию" in page(route+"?edit=1",author)
+    assert 'form="release-lesson"' in page(route+"?edit=1",author)
     page(route+"?edit=1",buyer,403)
     page(route.replace(a,b),buyer,403)
     page("/author/materials/"+common,buyer,403)

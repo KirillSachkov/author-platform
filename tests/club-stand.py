@@ -177,7 +177,7 @@ try:
     standalone=pay(single,dual)
     early_order=pay(half,early)
     bundle=publish("Два курса",[dict(kind="course",id=c,title="Курс",days=None) for c in (cid,resource_course)])
-    assert "Перейти к оплате" in page("/offers/"+bundle,early)[1]
+    assert f'data-offer="{bundle}"' in page("/offers/"+bundle,early)[1]
     bundle_order=str(uuid4())
     call("commerce/orders",early,dict(id=bundle_order,offer=bundle))
     assert call("commerce/attempts",early,dict(order=bundle_order,connection="test"))["url"]
@@ -190,7 +190,9 @@ try:
     expiry=sql("""SELECT to_char((expires_at+interval '12 months') AT TIME ZONE 'UTC','DD.MM.YYYY')
         FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'""",o=early_order)
     renewal_page=page("/orders/"+pending_renewal,early)[1]
-    assert expiry in renewal_page and "Перейти к оплате" in renewal_page
+    day,month,year_=expiry.split(".")
+    month=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"][int(month)-1]
+    assert f"клуб будет доступен до {int(day)} {month} {year_}" in renewal_page and "Перейти к оплате" in renewal_page
     dual_order=pay(year,dual)
     later_order=pay(half,later)
     assert has_group(dual) and not has_group(early)

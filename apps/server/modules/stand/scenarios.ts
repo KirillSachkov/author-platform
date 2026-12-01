@@ -69,12 +69,12 @@ function page(res: ServerResponse, body: string) {
     .writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'",
     })
     .end(
-      '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Проверка платформы</title><style>body{max-width:48rem;margin:2rem auto;padding:1rem;font:18px/1.5 system-ui}button{font:inherit;padding:.5rem}a{color:#23583f}</style><main>' +
+      '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Проверка платформы</title><link rel="stylesheet" href="/author.css"><script src="/cabinet-theme.js"></script><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm adm-scenario">' +
         body +
-        "</main></html>",
+        "</div></main></div></body></html>",
     );
 }
 function navigate(res: ServerResponse, location: string, label: string) {

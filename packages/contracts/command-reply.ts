@@ -51,6 +51,7 @@ const programmeResults = {
   announce: z.strictObject({ id: z.uuid() }),
   create: course,
   rename: course,
+  cover: course,
   save: course,
   publishProgramme: course,
   list: z.strictObject({ courses: z.array(courseSummary) }),

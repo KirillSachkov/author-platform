@@ -1,25 +1,35 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   contextPath,
   connectPath,
   revokePath,
 } from "../../packages/contracts/delegation.js";
-export const delegationPage = `<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Агентские клиенты · Раздел автора</title>
-<style>
-*{box-sizing:border-box}body{margin:0;color:#202c28;background:#f7f8f4;font:1rem/1.5 system-ui,sans-serif}
-main{max-width:34rem;margin:auto;padding:1rem}section{background:white;padding:1.25rem;border:1px solid #d9dfd5;border-radius:1rem}
-h1{font:normal 2.2rem/1.15 Georgia,serif}label,input{display:block}input,button{font:inherit;padding:.65rem;min-height:44px}
-input{width:100%;margin:.5rem 0}a{color:#23583f}code,output{overflow-wrap:anywhere}button{cursor:pointer}
-</style><script type="module" src="/delegation.js"></script></head><body><main>
-<nav><a href="/author">Раздел автора</a></nav><h1>Агентские клиенты</h1>
-<p id="status" role="status">Загружаем…</p>
-<section id="context" data-route="${contextPath}" hidden><p>Кабинет автора<br><output id="account"></output></p>
-<form id="register" method="post" action="${connectPath}" hidden><p>В рабочей среде выполни <code id="command"></code> и введи полученный отпечаток.</p>
-<label for="fingerprint">Отпечаток подключения</label><input id="fingerprint" required pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false">
-<button>Подключить среду</button></form>
-<div id="active" hidden><p>В каждом клиенте выбери транспорт stdio и укажи полный путь к команде <code>author-mcp</code> из этой рабочей копии.</p>
-<button id="revoke" data-route="${revokePath}" type="button">Отозвать доступ клиентов</button></div></section>
-<a id="signin" href="/account" hidden>Войти в кабинет</a>
-<button id="refresh" type="button">Обновить состояние</button>
-</main></body></html>`;
+import { adminHead, adminShell, sendAdmin, sendClosed } from "./admin-shell.js";
+import { readAuthorAccess } from "./auth-proxy.js";
+import { workIcon } from "./graphics.js";
+
+export const delegationPage = adminShell({
+  title: "Агентские клиенты",
+  active: "settings",
+  narrow: true,
+  scripts: ["/delegation.js"],
+  body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Агентские клиенты")}
+<p class="fine adm-note" id="status" role="status">Загружаем…</p>
+<section class="card adm-stack" id="context" data-route="${contextPath}" hidden><div class="field"><span class="flab">Кабинет автора</span><output class="mono" id="account"></output></div>
+<form class="adm-form" id="register" method="post" action="${connectPath}" hidden><p class="rts">В рабочей среде выполни <code class="mono" id="command"></code> и введи полученный отпечаток.</p>
+<label class="field" for="fingerprint"><span class="flab">Отпечаток подключения</span><input class="inp" id="fingerprint" required pattern="[0-9a-f]{64}" maxlength="64" autocomplete="off" spellcheck="false"></label>
+<button class="btn acc">Подключить среду</button></form>
+<div class="adm-form" id="active" hidden><p class="rts">В каждом клиенте выбери транспорт stdio и укажи полный путь к команде <code class="mono">author-mcp</code> из этой рабочей копии.</p>
+<button class="btn line" id="revoke" data-route="${revokePath}" type="button">Отозвать доступ клиентов</button></div></section>
+<a class="btn pri adm-after" id="signin" href="/account" hidden>Войти в кабинет</a>
+<button class="btn sec adm-after" id="refresh" type="button">Обновить состояние</button>`,
+});
+
+export async function serveDelegation(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  const access = await readAuthorAccess(req.headers.cookie);
+  if (access === 401 || access === 403) sendClosed(res, access);
+  else sendAdmin(res, 200, delegationPage);
+}

@@ -65,7 +65,12 @@ export const orderView = offer.extend({
   payments: z.int(),
   receipt: z.enum(["pending", "issued", "unavailable"]).nullish(),
   state: paymentStatus.shape.state,
+  offer: z.uuid().optional(),
+  // When the order was placed and, once confirmed, paid.
+  placed: z.iso.datetime().optional(),
+  paidAt: z.iso.datetime().nullish(),
 });
+export type OrderView = z.infer<typeof orderView>;
 
 export const renewalConsent = z.strictObject({
   mode: z.literal("monthly-card"),

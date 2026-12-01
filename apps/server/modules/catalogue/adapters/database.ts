@@ -24,7 +24,7 @@ export async function courses(author: boolean) {
 }
 export async function getCourse(id: string, authorDraft = false) {
   const r = await db.query(
-    "SELECT id, entries, published, version, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
+    "SELECT id, entries, published, version, cover, $2 AND coalesce(draft_title<>title,false) AS renamed, CASE WHEN $2 THEN coalesce(draft_title,title) ELSE title END AS title FROM catalogue_programmes WHERE id=$1",
     [id, authorDraft],
   );
   return r.rowCount ? course.parse(r.rows[0]) : null;
@@ -33,7 +33,7 @@ export async function createCourse(title: string) {
   return course.parse(
     (
       await db.query(
-        "INSERT INTO catalogue_programmes(title) VALUES($1) RETURNING *",
+        "INSERT INTO catalogue_programmes(title,cover) VALUES($1,(ARRAY['first','sound','light','free'])[1+(SELECT count(*) FROM catalogue_programmes)%4]) RETURNING *",
         [title],
       )
     ).rows[0],
@@ -42,12 +42,19 @@ export async function createCourse(title: string) {
 export async function changeCourse(
   c: Extract<
     ProgrammeCommand,
-    { action: "save" | "publishProgramme" | "rename" }
+    { action: "save" | "publishProgramme" | "rename" | "cover" }
   >,
 ) {
+  if (c.action === "cover") {
+    const result = await db.query(
+      "UPDATE catalogue_programmes SET cover=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,coalesce(draft_title,title) AS title",
+      [c.courseId, c.version, c.cover],
+    );
+    return result.rowCount ? course.parse(result.rows[0]) : null;
+  }
   if (c.action === "rename") {
     const result = await db.query(
-      "UPDATE catalogue_programmes SET draft_title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,draft_title AS title",
+      "UPDATE catalogue_programmes SET draft_title=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,draft_title AS title",
       [c.courseId, c.version, c.title],
     );
     return result.rowCount ? course.parse(result.rows[0]) : null;
@@ -55,7 +62,7 @@ export async function changeCourse(
   const r =
     c.action === "save"
       ? await db.query(
-          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,coalesce(draft_title,title) AS title",
+          "UPDATE catalogue_programmes SET entries=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,entries,published,version,cover,coalesce(draft_title,title) AS title",
           [c.courseId, c.version, JSON.stringify(c.entries)],
         )
       : await db.query(
@@ -67,7 +74,7 @@ export async function changeCourse(
 export async function courseUsages(materialId: string) {
   return (
     await db.query(
-      "SELECT id,entries,published,version,coalesce(draft_title,title) AS title FROM catalogue_programmes ORDER BY title,id",
+      "SELECT id,entries,published,version,cover,coalesce(draft_title,title) AS title FROM catalogue_programmes ORDER BY title,id",
     )
   ).rows
     .map((r) => course.parse(r))
@@ -96,11 +103,20 @@ export async function addLesson(
     }
     const row = course.parse(result.rows[0]);
     const materialId = await create(client);
-    const entries = outline.safeParse([
-      ...row.entries,
-      { id: randomUUID(), materialId },
-    ]);
-    if (!entries.success) {
+    const placed = { id: randomUUID(), materialId };
+    const module = row.entries.find(
+      (e) => "lessons" in e && e.id === c.moduleId,
+    );
+    const entries = outline.safeParse(
+      module
+        ? row.entries.map((e) =>
+            e === module && "lessons" in e
+              ? { ...e, lessons: [...e.lessons, placed] }
+              : e,
+          )
+        : [...row.entries, placed],
+    );
+    if (!entries.success || (c.moduleId && !module)) {
       await client.query("ROLLBACK");
       return null;
     }
@@ -155,7 +171,11 @@ export async function clubGuides() {
   return guide
     .array()
     .parse(
-      (await db.query("SELECT * FROM catalogue_club_guides ORDER BY id")).rows,
+      (
+        await db.query(
+          "SELECT id,kind,scope,version,draft,published FROM catalogue_club_guides ORDER BY position",
+        )
+      ).rows,
     );
 }
 export async function writeClubGuide(
@@ -164,7 +184,7 @@ export async function writeClubGuide(
   const result =
     command.action === "create"
       ? await db.query(
-          "INSERT INTO catalogue_club_guides(kind,draft,scope) VALUES($1,$2,$3) RETURNING *",
+          "INSERT INTO catalogue_club_guides(kind,draft,scope) VALUES($1,$2,$3) RETURNING id,kind,scope,version,draft,published",
           [
             command.kind,
             JSON.stringify({ title: command.title, sections: [] }),
@@ -173,11 +193,11 @@ export async function writeClubGuide(
         )
       : command.action === "save"
         ? await db.query(
-            "UPDATE catalogue_club_guides SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            "UPDATE catalogue_club_guides SET draft=$3,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,kind,scope,version,draft,published",
             [command.id, command.version, JSON.stringify(command.draft)],
           )
         : await db.query(
-            "UPDATE catalogue_club_guides SET published=draft,version=version+1 WHERE id=$1 AND version=$2 RETURNING *",
+            "UPDATE catalogue_club_guides SET published=draft,version=version+1 WHERE id=$1 AND version=$2 RETURNING id,kind,scope,version,draft,published",
             [command.id, command.version],
           );
   return result.rowCount ? guide.parse(result.rows[0]) : null;

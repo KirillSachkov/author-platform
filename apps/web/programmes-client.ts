@@ -1,6 +1,7 @@
 import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
+  Cover,
   Outline,
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
@@ -26,9 +27,60 @@ const courseId = editor?.dataset.course ?? "";
 const version = Number(editor?.dataset.version);
 const status = document.querySelector('[role="status"]');
 let busy = false;
+const cover: Cover[] = ["first", "sound", "light", "free"];
 function submit(command: ProgrammeCommand) {
   send(command).catch(() => {
     if (status) status.textContent = "Не удалось сохранить.";
+  });
+}
+async function post(command: ProgrammeCommand): Promise<unknown> {
+  const reply = await fetch("/api/v1/courses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  if (!reply.ok) throw new Error("Не удалось сохранить изменение.");
+  return reply.json();
+}
+// Puts a lesson into a module of the current draft. A page without the outline
+// reads it first.
+async function settle(material: string, module: string, owner = courseId) {
+  const { course } = (await post({ action: "read", courseId: owner })) as {
+    course: { version: number; entries: Outline };
+  };
+  let moved: Extract<Outline[number], { materialId: string }> | undefined;
+  const rest = course.entries.flatMap((entry): Outline => {
+    if ("lessons" in entry) {
+      const lessons = entry.lessons.filter((l) => {
+        if (moved || l.materialId !== material) return true;
+        moved = l;
+        return false;
+      });
+      return [{ ...entry, lessons }];
+    }
+    if (moved || entry.materialId !== material) return [entry];
+    moved = entry;
+    return [];
+  });
+  if (!moved) throw new Error("Урок не найден в программе.");
+  if (
+    module !== "root" &&
+    !rest.some((entry) => "lessons" in entry && entry.id === module)
+  )
+    throw new Error("Модуль удалён. Обнови страницу.");
+  const lesson = moved;
+  await post({
+    action: "save",
+    courseId: owner,
+    version: course.version,
+    entries:
+      module === "root"
+        ? [...rest, lesson]
+        : rest.map((entry) =>
+            "lessons" in entry && entry.id === module
+              ? { ...entry, lessons: [...entry.lessons, lesson] }
+              : entry,
+          ),
   });
 }
 async function send(command: ProgrammeCommand) {
@@ -162,12 +214,47 @@ form("add-module", (d) =>
     { id: crypto.randomUUID(), title: field(d, "title"), lessons: [] },
   ]),
 );
-form("add-lesson", (d) =>
-  save([
-    ...entries(),
-    { id: crypto.randomUUID(), materialId: field(d, "materialId") },
-  ]),
+form("add-lesson", (d) => {
+  const lesson = {
+    id: crypto.randomUUID(),
+    materialId: field(d, "materialId"),
+  };
+  const module = field(d, "destination");
+  const outline = entries();
+  const inside = outline.find((e) => "lessons" in e && e.id === module);
+  if (inside && "lessons" in inside) inside.lessons.push(lesson);
+  else outline.push(lesson);
+  save(outline);
+});
+for (const button of document.querySelectorAll<HTMLElement>("[data-cover]"))
+  button.addEventListener("click", () => {
+    const picked = cover.find((name) => name === button.dataset.cover);
+    if (!busy && picked)
+      submit({ action: "cover", courseId, version, cover: picked });
+  });
+const moduleSelect = document.querySelector<HTMLSelectElement>(
+  "[data-lesson-module]",
 );
+moduleSelect?.addEventListener("change", () => {
+  if (busy) return;
+  busy = true;
+  settle(
+    moduleSelect.dataset.lessonModule ?? "",
+    moduleSelect.value,
+    moduleSelect.dataset.course,
+  )
+    .then(() => {
+      if (status) status.textContent = "Модуль изменён.";
+    })
+    .catch((e: unknown) => {
+      if (status)
+        status.textContent =
+          e instanceof Error ? e.message : "Не удалось сохранить.";
+    })
+    .finally(() => {
+      busy = false;
+    });
+});
 document
   .querySelector("#publish-programme")
   ?.addEventListener("click", () =>
@@ -228,17 +315,60 @@ root?.addEventListener("change", (e) => {
     save();
   }
 });
+root?.addEventListener("keydown", (e) => {
+  if (busy || !(e.target instanceof HTMLElement)) return;
+  if (!e.target.hasAttribute("data-handle")) return;
+  const item = e.target.closest<HTMLElement>("[data-id]");
+  if (e.key === "ArrowUp" && item?.previousElementSibling)
+    item.previousElementSibling.before(item);
+  else if (e.key === "ArrowDown" && item?.nextElementSibling)
+    item.nextElementSibling.after(item);
+  else return;
+  e.preventDefault();
+  try {
+    sessionStorage.setItem("moved-handle", item.dataset.id ?? "");
+  } catch {
+    // Browser storage may be disabled.
+  }
+  save();
+});
+// The page is drawn again after a move; the keyboard stays on the moved row.
+let moved: string | null = null;
+try {
+  moved = sessionStorage.getItem("moved-handle");
+  sessionStorage.removeItem("moved-handle");
+} catch {
+  // Browser storage may be disabled.
+}
+if (moved && root) {
+  root
+    .querySelector<HTMLElement>(
+      `[data-id="${CSS.escape(moved)}"] [data-handle]`,
+    )
+    ?.focus();
+}
 let dragging: HTMLElement | null = null;
 root?.addEventListener("dragstart", (e) => {
   if (e.target instanceof HTMLElement) {
     dragging = e.target.closest("[draggable]");
+    dragging?.classList.add("drag");
     e.dataTransfer?.setData("text/plain", dragging?.dataset.id ?? "");
   }
 });
 root?.addEventListener("dragend", () => {
+  dragging?.classList.remove("drag");
+  mark(null);
   dragging = null;
 });
-root?.addEventListener("dragover", (e) => e.preventDefault());
+function mark(target: Element | null) {
+  for (const over of document.querySelectorAll(".over"))
+    if (over !== target) over.classList.remove("over");
+  if (target !== dragging) target?.classList.add("over");
+}
+root?.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  if (e.target instanceof Element) mark(e.target.closest("[data-id]"));
+});
 root?.addEventListener("drop", (e) => {
   e.preventDefault();
   if (
@@ -272,7 +402,7 @@ if (releaseForm)
         {
           materialId: releaseForm.dataset.materialId ?? "",
           version: Number(releaseForm.dataset.version),
-          ...(!data.has("open")
+          ...(data.get("open") !== "1"
             ? {}
             : {
                 visibility: {
@@ -323,6 +453,7 @@ document
     event.preventDefault();
     if (!(event.currentTarget instanceof HTMLFormElement)) return;
     const data = new FormData(event.currentTarget);
+    const destination = field(data, "destination");
     submit({
       action: "addLesson",
       courseId,
@@ -330,6 +461,9 @@ document
       title: field(data, "title"),
       text: field(data, "text"),
       publish: event.submitter?.hasAttribute("data-publish") ?? false,
+      ...(destination && destination !== "root"
+        ? { moduleId: destination }
+        : {}),
     });
   });
 
@@ -353,7 +487,10 @@ announcementForm?.addEventListener("submit", (event) => {
   submit({
     action: "announce",
     operationId,
-    audience: audience === "club" ? { club: true } : { courseId: audience },
+    audience:
+      audience === "club"
+        ? { club: true }
+        : { courseId: field(data, "course") },
     title: field(data, "title"),
     text: field(data, "text"),
     publish,
@@ -361,3 +498,56 @@ announcementForm?.addEventListener("submit", (event) => {
     ...(link ? { link } : {}),
   });
 });
+
+// The card on the board shows what the form will publish.
+const newsPreview = document.querySelector<HTMLElement>("[data-news-preview]");
+if (announcementForm && newsPreview) {
+  const kinds = [
+    ...document.querySelectorAll<HTMLTemplateElement>("[data-news-kind]"),
+  ];
+  const draw = () => {
+    const data = new FormData(announcementForm);
+    const link = field(data, "link").trim();
+    const kind = link.startsWith("/courses/live")
+      ? "/courses/live"
+      : link.startsWith("/club/")
+        ? "/club/collections"
+        : link.startsWith("/") && link.includes("/lessons/")
+          ? "/courses/id/lessons/id"
+          : link.startsWith("/courses/")
+            ? "/courses/id"
+            : "";
+    const template = kinds.find((k) => k.dataset.link === kind);
+    if (!template) return;
+    newsPreview.className = "ncard " + (template.dataset.newsKind ?? "");
+    const kicker = document.createElement("span");
+    kicker.className = "mono";
+    kicker.textContent = template.dataset.kicker ?? "";
+    const title = document.createElement("span");
+    title.className = "nct";
+    title.textContent = field(data, "title");
+    newsPreview.replaceChildren(
+      template.content.cloneNode(true),
+      kicker,
+      title,
+    );
+  };
+  const target =
+    announcementForm.querySelector<HTMLSelectElement>("[data-news-target]");
+  const address =
+    announcementForm.querySelector<HTMLInputElement>('[name="link"]');
+  target?.addEventListener("change", () => {
+    if (!address) return;
+    address.hidden = target.value !== "other";
+    address.value = target.value === "other" ? "" : target.value;
+    draw();
+  });
+  announcementForm.addEventListener("input", draw);
+  document
+    .querySelector("[data-new-news]")
+    ?.addEventListener("click", () =>
+      announcementForm
+        .querySelector<HTMLInputElement>('[name="title"]')
+        ?.focus(),
+    );
+}

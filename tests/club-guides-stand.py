@@ -60,19 +60,19 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
         login(author)
         for name,doc in (("AuthorCollection",coll),("AuthorNavigation",nav)):
             browser("open",web+"/club?edit="+doc["id"])
-            browser("wait","[data-sections] fieldset")
+            browser("wait","[data-sections] .card")
             capture(browser,name)
             if name=="AuthorCollection":
                 browser("set", "viewport", "390", "844")
                 browser("set", "media", "light")
                 click_visible("[data-add-section]")
                 section = "Дополнительная практика"
-                browser("fill", "fieldset:last-child input", section)
+                browser("fill", "fieldset:last-of-type .bare", section)
                 browser("focus", "[data-preview]")
                 browser("press", "Enter")
                 browser("wait", "[data-guide-preview]:not([hidden])")
                 assert section in browser("get", "text", "[data-guide-preview]")
-                save = ".guide-actions button:first-child"
+                save = "[data-save]"
                 browser("network", "route", "**/api/v1/" + endpoint, "--abort")
                 try:
                     click_visible(save)
@@ -99,27 +99,29 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
                 updated = next(g for g in operate("list")["guides"] if g["id"] == doc["id"])
                 assert updated["draft"]["sections"][-1]["title"] == section
         login(member)
-        browser("open",web+"/")
+        collection = "/club/collections/" + coll["id"]
+        browser("open",web+"/courses/library")
         browser("wait","--text",coll["draft"]["title"])
+        click_visible(f'a[href="{collection}"]')
+        browser("wait",".colist")
         capture(browser,"ClubHome")
-        click_visible(f'#guide-{coll["id"]} a[href*="{manual}"]')
-        browser("wait","--text","Вернуться в подборку или навигатор")
-        click_visible(f'a[href="/club#guide-{coll["id"]}"]')
-        browser("wait",f'#guide-{coll["id"]}')
+        click_visible(f'.colist a[href*="{manual}"]')
+        browser("wait",f'a[href="{collection}"]')
+        click_visible(f'a[href="{collection}"]')
+        browser("wait",".colist")
         root = f"/courses/{course_id}"
-        guide = "guide-" + course_nav["id"]
-        course_page = root + "?published=1"
-        browser("open", web + course_page)
-        browser("wait", "#" + guide)
+        navigator = root + "/navigation"
+        browser("open", web + navigator)
+        browser("wait", ".nsec")
         capture(browser, "CourseNavigation")
-        click_visible(f'#{guide} a[href*="{shared}"]')
-        browser("wait", "main.lp-reading h1")
+        click_visible(f'.nsec a[href*="{shared}"]')
+        browser("wait", ".lpad h1")
         assert browser("get", "url").startswith(web + root + "/lessons/" + shared + "?")
-        assert browser("get", "attr", "main.lp-reading .lp-cta", "href") == root + "/lessons/" + next_lesson
+        assert browser("get", "attr", ".nextb", "href") == root + "/lessons/" + next_lesson
         capture(browser, "ScopedLesson")
-        click_visible(f'a[href="{course_page}#{guide}"]')
-        browser("wait", "#" + guide)
-        assert browser("get", "url") == web + course_page + "#" + guide
+        click_visible(f'a.ret[href="{navigator}"]')
+        browser("wait", ".nsec")
+        assert browser("get", "url") == web + navigator
     finally:
         browser("close")
 

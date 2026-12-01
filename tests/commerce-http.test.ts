@@ -103,8 +103,8 @@ await test("checkout shows only methods available for that offer", async (t) => 
   );
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
-  assert.match(html, /option value="test"/);
-  assert.doesNotMatch(html, /option value="tbank"/);
+  assert.match(html, /name="method" value="test"/);
+  assert.doesNotMatch(html, /value="tbank"/);
 });
 
 await test("the club explains a renewal under reconciliation", async (t) => {
@@ -162,7 +162,7 @@ await test("payment return opens one issued course and keeps its order in purcha
   const unknown = await load();
   assert.equal(unknown.status, 200);
   const checking = await unknown.text();
-  assert.match(checking, /Банк уточняет результат/);
+  assert.match(checking, /Проверяем оплату/);
   assert.match(checking, /Проверить статус/);
   assert.doesNotMatch(checking, /data-order=/);
   state = "failed";
@@ -172,7 +172,7 @@ await test("payment return opens one issued course and keeps its order in purcha
   state = "paid";
   const preparing = await load();
   assert.equal(preparing.status, 200);
-  assert.match(await preparing.text(), /Оплачен, выдача в очереди/);
+  assert.match(await preparing.text(), /Открываем доступ/);
   state = "issued";
   const issued = await load();
   assert.equal(issued.status, 303);
@@ -185,7 +185,7 @@ await test("payment return opens one issued course and keeps its order in purcha
   parts.push({ kind: "course", id: randomUUID(), title: "Цвет", days: null });
   const bundle = await load();
   assert.equal(bundle.status, 200);
-  assert.match(await bundle.text(), /Выбери программу/);
+  assert.match(await bundle.text(), /Курсы твои/);
   state = "refunded";
   assert.equal((await load()).status, 200);
 });
@@ -231,7 +231,7 @@ await test("course onboarding offers Telegram connection and support in the appl
   assert.doesNotMatch(unlinked, /data-invite/);
   linked = true;
   const restricted = await (await fetch(steps)).text();
-  assert.match(restricted, /Telegram подключён/);
+  assert.match(restricted, /Подключён/);
   assert.match(restricted, /href="https:\/\/example\.test\/help"/);
 });
 
@@ -282,8 +282,46 @@ await test("checkout links to offer terms only at the configured public HTTPS ad
     });
     t.after(web.close);
     const html = await (await fetch(web.url + "/offers/" + id)).text();
-    assert.match(html, /бессрочно/);
+    assert.match(html, /навсегда/);
     assert.equal(html.includes('href="https://example.test/terms"'), expected);
-    assert.equal(html.includes("Условия оферты"), expected);
+    assert.equal(html.includes("<u>оферту</u>"), expected);
   }
+});
+
+await test("Home reminds only about a recent purchase without a result", async () => {
+  const { paymentStrip } = await import("../apps/web/orders.js");
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const order = {
+    id: randomUUID(),
+    offer: randomUUID(),
+    title: "Свет",
+    amount: 100,
+    currency: "RUB" as const,
+    parts: [],
+    methods: [],
+    paid: false,
+    issued: false,
+    payments: 0,
+    state: "awaiting" as const,
+    placed: "2026-12-01T11:00:00.000Z",
+  };
+  assert.match(paymentStrip([order], now), /Ждём оплату/);
+  assert.match(
+    paymentStrip([{ ...order, state: "failed" }], now),
+    /pstrip bad.*Оплата не прошла/,
+  );
+  assert.equal(
+    paymentStrip([{ ...order, placed: "2026-11-01T11:00:00.000Z" }], now),
+    "",
+  );
+  const paid = {
+    ...order,
+    id: randomUUID(),
+    paid: true,
+    issued: true,
+    state: "issued" as const,
+    paidAt: "2026-12-01T11:30:00.000Z",
+  };
+  assert.equal(paymentStrip([paid, order], now), "");
+  assert.equal(paymentStrip(null, now), "");
 });

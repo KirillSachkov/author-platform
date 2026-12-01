@@ -1,0 +1,278 @@
+/* The owner's cabinet: real controls in the place of the board's drawn ones. */
+.work .adm :is(a.card, a.row, a.tr):hover {
+  color: inherit;
+}
+.adm [id] {
+  scroll-margin-top: 24px;
+}
+.adm .adm-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adm :is(.tr, .tcell, .tr > *) {
+  min-width: 0;
+}
+.adm .rts {
+  overflow-wrap: anywhere;
+}
+.adm .adm-note:empty {
+  display: none;
+}
+.adm .adm-note {
+  margin-top: 10px;
+}
+.adm .adm-after {
+  margin-top: 12px;
+}
+.adm :is(.adm-stack, .adm-form) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.adm .adm-form :is(p, output):empty {
+  display: none;
+}
+.adm .rt > .adm-form {
+  margin-top: 8px;
+  align-items: flex-start;
+}
+.adm .adm-actions,
+.adm .adm-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm .adm-pages {
+  margin-top: 12px;
+}
+.adm .adm-back {
+  margin-bottom: 10px;
+}
+.adm :is(input, select, textarea).inp {
+  width: 100%;
+  min-width: 0;
+}
+.adm textarea.inp {
+  resize: vertical;
+}
+.adm select.inp {
+  padding-right: 8px;
+}
+.adm .adm-in {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  outline: 0;
+  color: var(--fg);
+}
+.adm .adm-in::placeholder {
+  color: var(--mfg);
+  opacity: 1;
+}
+.adm .adm-in::-webkit-search-cancel-button {
+  display: none;
+}
+.adm .inp:focus-within {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.adm .adm-check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.adm .adm-check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--pri);
+}
+.adm .adm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.adm :is(label.chip) {
+  position: relative;
+  cursor: pointer;
+}
+.adm .chip:has(input:checked) {
+  background: var(--pri);
+  color: var(--card);
+}
+.adm .chip:has(input:focus-visible) {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.adm input.sw {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+}
+.adm input.sw:checked {
+  background: var(--pri);
+}
+.adm input.sw:checked::after {
+  left: 21px;
+}
+.adm button:disabled,
+.adm input.sw:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.adm button.segb {
+  text-align: center;
+}
+.adm :is(.adm-create, #tariff):not(:target, :focus-within) {
+  display: none;
+}
+.adm .adm-create {
+  margin-top: 16px;
+}
+.adm #tariff {
+  margin-top: 12px;
+}
+.adm .adm-hit {
+  display: block;
+}
+.adm .adm-record {
+  margin-bottom: 12px;
+}
+.adm :is(.adm-record, .card) dl {
+  margin: 6px 0 0;
+}
+.adm .sum dt {
+  flex: none;
+}
+.adm .sum dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.adm summary {
+  list-style: none;
+}
+.adm summary::-webkit-details-marker {
+  display: none;
+}
+.adm details[open] > summary + * {
+  margin-top: 12px;
+}
+.adm .two > .aside:has(#student) {
+  position: static;
+}
+.adm .adm-list {
+  list-style: none;
+  margin: 0;
+}
+.adm .adm-list:empty {
+  display: none;
+}
+.adm .adm-set {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  padding: 10px 14px 14px;
+}
+.adm [data-error],
+.adm .adm-err {
+  color: var(--err);
+}
+.adm .adm-checks {
+  display: grid;
+  gap: 12px;
+}
+.adm .adm-checks > article {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm .adm-checks header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.adm .adm-checks :is(p, ol, ul) {
+  margin: 6px 0;
+}
+.adm .adm-checks :is(ol, ul) {
+  padding-left: 20px;
+}
+.adm .adm-checks h3:not(:first-child) {
+  margin-top: 12px;
+}
+.adm .adm-checks .btn {
+  margin-top: 6px;
+}
+.adm code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+/* Twelve month names do not fit the narrowest phone. */
+@container pg (max-width: 359.98px) {
+  .adm .blbl > span {
+    min-width: 0;
+  }
+  .adm .blbl > span:nth-child(odd) {
+    visibility: hidden;
+  }
+}
+@container pg (max-width: 599.98px) {
+  .adm .adm-back.only-m {
+    display: inline-flex;
+  }
+}
+.adm .adm-pages:not(:has(button:not([hidden]))) {
+  display: none;
+}
+.adm-scenario {
+  display: grid;
+  gap: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.adm-scenario h1 {
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.adm-scenario a {
+  color: var(--acct);
+  font-weight: 600;
+}
+.adm-scenario button {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--sec);
+  font-weight: 700;
+}
+.adm-scenario article {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  padding: 16px;
+}

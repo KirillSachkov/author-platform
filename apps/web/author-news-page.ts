@@ -1,0 +1,74 @@
+import {
+  backBar,
+  chevron,
+  editPage,
+  field,
+  growing,
+  option,
+  segment,
+  select,
+  toggle,
+} from "./author-page.js";
+import type { TargetCard } from "../../packages/contracts/club-guides.js";
+import { newsKind, newsRoute, type newsList } from "./announcements-page.js";
+import { artwork, workIcon } from "./graphics.js";
+import { escapeHtml as h } from "./html.js";
+
+// `[data-news-preview]` is redrawn by the form as the author types.
+function card(title: string, link: string | null, href: string | null) {
+  const { cls, art, kicker } = newsKind({ link });
+  const tag = href ? "a" : "div";
+  return `<${tag} class="ncard ${cls}"${href ? ` href="${href}"` : " data-news-preview"}>${artwork("anDart-" + art)}<span class="mono">${kicker}</span><span class="nct">${h(title)}</span></${tag}>`;
+}
+export function composeNews(
+  courses: { id: string; title: string }[],
+  params: URLSearchParams,
+  published: ReturnType<typeof newsList>,
+  targets: TargetCard[],
+) {
+  const courseId = params.get("course");
+  const title = params.get("title") ?? "";
+  const link = params.get("link") ?? "";
+  const known = new Map([
+    ["", "Ничего"],
+    ["/courses/live", "Эфиры"],
+    ...targets
+      .filter((t) => !t.route.includes("?"))
+      .map((t): [string, string] => [t.route, t.title]),
+  ]);
+  const opens =
+    [...known]
+      .map(([route, name]) => option(route, name, route === link))
+      .join("") + option("other", "Другая ссылка", !known.has(link));
+  const chosen = courses.some((c) => c.id === courseId);
+  const board = published
+    .map((n) => card(n.title, n.link, `${newsRoute}/${n.id}`))
+    .join("");
+  const kinds = [
+    "/club/collections",
+    "",
+    "/courses/live",
+    "/courses/id/lessons/id",
+    "/courses/id",
+  ]
+    .map((path) => {
+      const { cls, art, kicker } = newsKind({ link: path });
+      return `<template data-news-kind="${cls}" data-kicker="${kicker}" data-link="${path}">${artwork("anDart-" + art)}</template>`;
+    })
+    .join("");
+  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement"><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
+    "audience",
+    "Кому",
+    [
+      ["club", "Клуб"],
+      ["course", "Курс"],
+    ],
+    chosen ? "course" : "",
+  )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<button class="btn acc">Опубликовать</button></form>`;
+  return editPage({
+    title: "Доска объявлений",
+    active: "home",
+    body: `${backBar("Главная", "/")}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}</div></div>${kinds}</div>`,
+    scripts: ["/programmes.js"],
+  });
+}

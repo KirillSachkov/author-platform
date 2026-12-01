@@ -1,39 +1,63 @@
-import { announcementFeed } from "../../packages/contracts/announcements.js";
+import { z } from "zod";
+import {
+  announcementFeed,
+  type announcement,
+} from "../../packages/contracts/announcements.js";
+import type { LiveItem } from "../../packages/contracts/live.js";
+import { longDate } from "./cabinet-shell.js";
+import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const newsRoute = "/courses/announcements";
-export function newsItems(data: unknown, detail = false) {
-  const { items } = announcementFeed.parse(data);
-  return items
-    .map(
-      (item) =>
-        `<article class="news-card"><h2>${detail ? h(item.title) : `<a href="${newsRoute}/${item.id}">${h(item.title)}</a>`}</h2><p>${h(item.text)}</p>${item.link ? `<a href="${h(item.link)}" rel="noreferrer">Перейти по ссылке</a>` : ""}</article>`,
-    )
-    .join("");
+type Announcement = z.infer<typeof announcement>;
+// The card takes its colour and drawing from what it opens.
+export function newsKind(item: Pick<Announcement, "link">) {
+  const path = item.link?.startsWith("/") ? item.link : "";
+  if (path.startsWith("/courses/live"))
+    return { cls: "anLive", art: "live", kicker: "Эфир" };
+  if (path.startsWith("/club/"))
+    return { cls: "anCol", art: "col", kicker: "Новая подборка" };
+  if (path.includes("/lessons/"))
+    return { cls: "anLes", art: "les", kicker: "Новый урок" };
+  if (path.startsWith("/courses/"))
+    return { cls: "anCol", art: "col", kicker: "Курс" };
+  return { cls: "anTask", art: "task", kicker: "Объявление" };
 }
-
-export async function homeAnnouncements(cookie: string) {
+export function hiddenNews(cookie: string) {
+  const value = /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(cookie)?.[1] ?? "";
+  return new Set(value.split(".").filter(Boolean));
+}
+export function newsCard(
+  item: Announcement,
+  pinned: boolean,
+  lives: LiveItem[] = [],
+) {
+  const { cls, art, kicker } = newsKind(item);
+  const event = lives.find((e) => item.link === "/courses/live/" + e.id);
+  return `<div class="anDc ${cls}" data-news="${item.id}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}${event ? " · " + longDate(event.at) : ""}</span><span class="anDt">${h(item.title)}</span>${pinned ? `<span class="anpin" aria-label="Закреплено" role="img">${icon("pin", 16)}</span>` : `<button type="button" class="anx" data-hide-news="${item.id}" aria-label="Скрыть объявление">${icon("cross", 16)}</button>`}</div>`;
+}
+export function newsBoard(items: Announcement[], lives: LiveItem[] = []) {
+  return items.length
+    ? `<div class="anw"><div class="anD">${items.map((item, i) => newsCard(item, i === 0, lives)).join("")}</div></div>`
+    : "";
+}
+export function newsList(data: unknown) {
+  return announcementFeed.parse(data).items;
+}
+export async function readNews(cookie: string) {
   const response = await fetch(
     new URL("/api/v1" + newsRoute, process.env.API_URL),
     { headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000) },
   );
-  if (!response.ok) return "<p>Объявления временно недоступны.</p>";
-  const items = newsItems(await response.json());
-  return items
-    ? `<section class="news-section"><h2>Объявления</h2><div class="news-cards">${items}</div><a href="${newsRoute}">Все объявления</a></section>`
-    : "";
+  if (!response.ok) throw new Error("Announcements unavailable");
+  return newsList(await response.json());
 }
 
-export function composeNews(
-  courses: { id: string; title: string }[],
-  params: URLSearchParams,
+export function composeLink(
+  course: string,
+  title: string,
+  path: string,
+  label = "Объявить на главной",
 ) {
-  const courseId = params.get("course");
-  const title = params.get("title") ?? "";
-  const link = params.get("link") ?? "";
-  return `<form id="announcement"><label>Аудитория <select required name="audience"><option value="">Выбери аудиторию</option>${courses.map((c) => `<option value="${c.id}" ${c.id === courseId ? "selected" : ""}>${h(c.title)}</option>`).join("")}<option value="club">Клуб</option></select></label><p><label>Заголовок <input required maxlength="200" name="title" value="${h(title)}"></label></p><p><label>Текст <textarea required name="text" maxlength="1500"></textarea></label></p><p><label>Ссылка <input name="link" maxlength="2048" value="${h(link)}"></label></p><label><input type="checkbox" name="publish" checked>Опубликовать на главной</label><label><input type="checkbox" name="notify">Отправить через Telegram</label><p><button>Подтвердить</button></p></form>`;
-}
-
-export function composeLink(course: string, title: string, path: string) {
-  return `<a href="${newsRoute}/new?${h(new URLSearchParams({ course, title, link: path }).toString())}">Объявить на главной</a>`;
+  return `<a class="link" href="${newsRoute}/new?${h(new URLSearchParams({ course, title, link: path }).toString())}">${label}</a>`;
 }

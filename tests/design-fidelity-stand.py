@@ -1,0 +1,99 @@
+"""Compare the running stand with the design on one exact revision.
+
+Needs a fresh stand with the controlled bank, the controlled Telegram targets of
+tests/design/seed.mjs and one synthetic Kinescope project. Node packages playwright,
+pixelmatch and pngjs are taken from DESIGN_TOOLS and stay outside the product.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+if "--prepare-profile" in sys.argv:
+    targets = subprocess.check_output(
+        ["node", "--input-type=module", "-e",
+         "import('./tests/design/seed.mjs').then(s=>console.log(JSON.stringify(s.communityTargets)))"], text=True)
+    with Path(sys.argv[sys.argv.index("--prepare-profile") + 1]).open("a") as profile_file:
+        # The board shows one way to pay.
+        profile_file.write("BANK_DISABLED_METHODS=tbank\n")
+        profile_file.write("COMMUNITY_SETTINGS='" + json.dumps(dict(targets=json.loads(targets), introductions={}),
+                                                                 ensure_ascii=False) + "'\n")
+    sys.exit(0)
+
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from community_purchase import start_provider_state, wait
+from design_fixture import STATEMENTS
+from support_bank_fixture import attempt, notify, order_row, setup
+
+project = "00000000-0000-4000-8000-000000000034"
+club = "00000000-0000-4000-8000-000000000040"
+folder = Path(".evidence") / ("stand-" + revision) / "design"
+folder.mkdir(parents=True, exist_ok=True)
+tools = os.environ["DESIGN_TOOLS"]
+setup()
+prices = {}
+members = {f"{chat}:{person}": "member" for chat in ("-1003801", "-1003802") for person in (7001, 7002, 7003, 7004, 7006)}
+members["-1003801:7005"] = "outside"
+members["-1003802:7005"] = "outside"
+start_provider_state(dict(members=members, events=[]))
+cookies = {}
+for role in ("author", "new", "empty", "bought", "learner", "member", "joined", "lapsed"):
+    cookies[role] = account(role + "@example.test")[1]
+grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+output(*grant, "grant", data="author@example.test")
+
+
+def apply(request):
+    if "sql" in request:
+        rows = sql(STATEMENTS[request["sql"]], **{k: str(v) for k, v in request["values"].items()})
+        return [line.split("|") for line in rows.splitlines()]
+    from uuid import uuid4
+    order = str(uuid4())
+    buyer = cookies[request["role"]]
+    expect(200, "commerce/orders", dict(id=order, offer=request["purchase"]), buyer)
+    amount = next(o["amount"] for o in expect(200, "commerce/orders", session=buyer)[1] if o["id"] == order)
+    assert notify(attempt(buyer, order, amount, "test")) == (200, "OK")
+    wait(lambda: order_row(buyer, order)["issued"])
+    return order
+
+
+def node(stage, facts=None):
+    config = dict(web=web, cookies=cookies, clubId=club, project=project, stage=stage, facts=facts)
+    with subprocess.Popen(["node", "tests/design/stand.mjs", json.dumps(config)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        for line in child.stdout:
+            message = json.loads(line)
+            if "result" in message:
+                return message["result"]
+            child.stdin.write(json.dumps(apply(message)) + "\n")
+            child.stdin.flush()
+    raise AssertionError("The fixture stopped before its result")
+
+
+def run(script, name, *args):
+    subprocess.run(["node", "tests/design/" + script, "--app", web, "--fixture", str(fixture),
+                    "--out", str(folder / name), "--tools", tools, *args], check=True)
+
+
+# Session cookies stay in a private file outside the evidence.
+fixture = Path(os.environ.get("DESIGN_FIXTURE", "/tmp/design-fixture-" + revision + ".json"))
+facts = dict(node("readers"), cookies=cookies)
+fixture.touch(mode=0o600, exist_ok=True)
+fixture.write_text(json.dumps(facts))
+try:
+    if "--seed-only" in sys.argv:
+        sys.exit(0)
+    run("compare.mjs", "learner", "--set", "learner")
+    run("compare.mjs", "admin", "--set", "admin")
+    facts["orders"] = node("orders", facts)
+    fixture.write_text(json.dumps(facts))
+    run("motion.mjs", "motion")
+    run("compare.mjs", "buyer", "--set", "buyer")
+    facts["ids"]["edit"] = node("author", facts)
+    fixture.write_text(json.dumps(facts))
+    run("compare.mjs", "author", "--set", "edit")
+    run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
+finally:
+    if "--seed-only" not in sys.argv:
+        fixture.unlink(missing_ok=True)

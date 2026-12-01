@@ -45,7 +45,7 @@ if options.browser:
         chrome = [options.browser, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
                   "--user-data-dir=" + profile, "--window-size=1280,800"]
         document = subprocess.check_output([*chrome, "--dump-dom", url], text=True)
-        assert "<h1>Вход</h1>" in document and "Получить код" in document
+        assert ">Вход</h1>" in document and "Получить код" in document
         screenshot = directory.resolve() / "browser-home.png"
         subprocess.run([*chrome, "--screenshot=" + str(screenshot), url], check=True)
         assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")

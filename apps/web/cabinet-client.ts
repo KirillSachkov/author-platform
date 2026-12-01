@@ -1,0 +1,264 @@
+// Interface behaviour shared by every cabinet page: theme, steps, sheets, toasts.
+const toastTime = 2600;
+const sheetTime = 190;
+export function toast(text: string) {
+  const host = document.querySelector("[data-toasts]");
+  if (!host) return;
+  const element = document.createElement("div");
+  element.className = "toast";
+  element.textContent = text;
+  host.replaceChildren(element);
+  window.setTimeout(() => element.remove(), toastTime);
+}
+document.addEventListener("cabinet-toast", (event) =>
+  toast((event as CustomEvent<string>).detail),
+);
+
+function setTheme(theme: string) {
+  document.dispatchEvent(new CustomEvent("cabinet-theme", { detail: theme }));
+  markThemes();
+}
+function markThemes() {
+  for (const button of document.querySelectorAll<HTMLElement>(
+    "[data-theme-choice]",
+  )) {
+    const on =
+      button.dataset.themeChoice === document.documentElement.dataset.theme;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+}
+markThemes();
+
+// Page steps. A tab click has no direction; a deeper step and a return do.
+function remember(direction: "fwd" | "bwd" | "") {
+  try {
+    sessionStorage.setItem("cabinet-direction", direction);
+  } catch {
+    // Browser storage may be disabled.
+  }
+}
+const view = document.querySelector<HTMLElement>(".view");
+function enter(direction: string) {
+  if (!view) return;
+  view.classList.remove("enA", "fwd", "bwd");
+  // A restored page has played this animation already.
+  void view.offsetWidth;
+  if (direction) view.classList.add(direction);
+  view.classList.add("enA");
+}
+enter(document.documentElement.dataset.enter ?? "");
+let skeleton = 0;
+const slow = document.querySelector<HTMLElement>("[data-skeleton]");
+window.addEventListener("pageshow", (event) => {
+  window.clearTimeout(skeleton);
+  if (slow) slow.hidden = true;
+  if (event.persisted) {
+    enter("bwd");
+    markThemes();
+  }
+});
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest("[data-theme-flip]"))
+    setTheme(
+      document.documentElement.dataset.scheme === "dark" ? "light" : "dark",
+    );
+  const choice = target.closest<HTMLElement>("[data-theme-choice]");
+  if (choice?.dataset.themeChoice) setTheme(choice.dataset.themeChoice);
+  const opener = target.closest<HTMLElement>("[data-open-sheet]");
+  if (opener?.dataset.openSheet) openSheet(opener.dataset.openSheet, opener);
+  if (target.closest("[data-close-sheet]")) closeSheet();
+  const anchor = target.closest<HTMLAnchorElement>("a[href]");
+  if (
+    !anchor ||
+    anchor.closest(".sheet[data-filters]") ||
+    event.defaultPrevented ||
+    event.button ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    anchor.target ||
+    anchor.hasAttribute("download") ||
+    anchor.origin !== location.origin ||
+    (anchor.pathname === location.pathname &&
+      anchor.search === location.search &&
+      anchor.hash)
+  )
+    return;
+  remember(
+    anchor.hasAttribute("data-back")
+      ? "bwd"
+      : anchor.closest(".nav,.side,.ctabs,.ctrl,[data-filters]")
+        ? ""
+        : "fwd",
+  );
+  if (slow)
+    skeleton = window.setTimeout(() => {
+      slow.hidden = false;
+    }, 250);
+});
+
+// Sheets open over the page and give focus back to their opener.
+let opened: {
+  sheet: HTMLElement;
+  scrim: HTMLElement;
+  opener: HTMLElement;
+} | null = null;
+let closing = 0;
+function openSheet(id: string, opener: HTMLElement) {
+  const sheet = document.getElementById(id);
+  const scrim = document.querySelector<HTMLElement>(`[data-scrim="${id}"]`);
+  if (!sheet || !scrim || opened) return;
+  for (const element of [sheet, scrim]) {
+    element.classList.remove("out");
+    element.hidden = false;
+  }
+  opened = { sheet, scrim, opener };
+  document.documentElement.style.overflow = "hidden";
+  for (const part of document.querySelectorAll<HTMLElement>(".main,.side,.nav"))
+    part.inert = true;
+  sheet
+    .querySelector<HTMLElement>("button,a,input")
+    ?.focus({ preventScroll: true });
+}
+function closeSheet() {
+  if (!opened || closing) return;
+  const { sheet, scrim, opener } = opened;
+  for (const element of [sheet, scrim]) element.classList.add("out");
+  closing = window.setTimeout(() => {
+    for (const element of [sheet, scrim]) element.hidden = true;
+    closing = 0;
+    opened = null;
+    document.documentElement.style.overflow = "";
+    for (const part of document.querySelectorAll<HTMLElement>(
+      ".main,.side,.nav",
+    ))
+      part.inert = false;
+    (opener.isConnected
+      ? opener
+      : document.querySelector<HTMLElement>(`[data-open-sheet="${sheet.id}"]`)
+    )?.focus({ preventScroll: true });
+  }, sheetTime);
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSheet();
+});
+
+let filterTurn = 0;
+// A choice in the filter sheet changes the list behind it and keeps the sheet open.
+document.addEventListener("click", (event) => {
+  const link =
+    event.target instanceof Element
+      ? event.target.closest<HTMLAnchorElement>(".sheet[data-filters] a")
+      : null;
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  const turn = ++filterTurn;
+  const { href } = link;
+  fetch(href)
+    .then(async (reply) => {
+      if (!reply.ok) throw new Error();
+      const text = await reply.text();
+      // A later choice has already asked for another list.
+      if (turn !== filterTurn) return;
+      const fresh = new DOMParser().parseFromString(text, "text/html");
+      for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
+        const from = fresh.querySelector(selector);
+        const to = document.querySelector(selector);
+        if (from && to) to.replaceChildren(...from.childNodes);
+      }
+      history.replaceState(null, "", href);
+      [
+        ...document.querySelectorAll<HTMLAnchorElement>(
+          ".sheet[data-filters] a",
+        ),
+      ]
+        .find((a) => a.href === href)
+        ?.focus({ preventScroll: true });
+    })
+    .catch(() => location.assign(href));
+});
+
+// A module's lessons appear and the chevron turns.
+for (const head of document.querySelectorAll<HTMLButtonElement>(
+  ".mhead[aria-controls]",
+))
+  head.addEventListener("click", () => {
+    const open = head.getAttribute("aria-expanded") !== "true";
+    head.setAttribute("aria-expanded", String(open));
+    head.querySelector(".chev")?.classList.toggle("open", open);
+    const list = document.getElementById(
+      head.getAttribute("aria-controls") ?? "",
+    );
+    if (list) list.hidden = !open;
+  });
+
+// The course bar takes the course title once its heading has left the screen.
+const compact = document.querySelector<HTMLElement>("[data-compact]");
+if (compact) {
+  const title = compact.textContent;
+  window.addEventListener(
+    "scroll",
+    () => {
+      compact.textContent =
+        window.scrollY > 240 ? (compact.dataset.compact ?? title) : title;
+    },
+    { passive: true },
+  );
+}
+
+// A lesson shows how much is read and leaves the screen to the text.
+const reading = document.querySelector<HTMLElement>(".rprog");
+if (reading) {
+  const bar = document.querySelector<HTMLElement>(".lbar");
+  const line = reading.querySelector<HTMLElement>("i");
+  let last = window.scrollY;
+  const update = () => {
+    const y = window.scrollY;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const percent = max > 0 ? Math.min(100, Math.round((y * 100) / max)) : 0;
+    reading.setAttribute("aria-valuenow", String(percent));
+    if (line) line.style.width = percent + "%";
+    if (y > last + 6 && y > 80) bar?.classList.add("hid");
+    else if (y < last - 6 || y < 40) bar?.classList.remove("hid");
+    last = y;
+  };
+  window.addEventListener("scroll", update, { passive: true });
+  update();
+}
+
+// Navigator sections follow the scroll and scroll to their chip.
+const chips = [...document.querySelectorAll<HTMLAnchorElement>(".anb")];
+if (chips.length) {
+  const parts = [...document.querySelectorAll<HTMLElement>(".nsec")];
+  const choose = (id: string) => {
+    for (const chip of chips)
+      chip.classList.toggle("on", chip.hash === "#" + id);
+  };
+  const follow = () => {
+    let current = parts[0];
+    for (const part of parts)
+      if (part.getBoundingClientRect().top < 90) current = part;
+    if (current) choose(current.id);
+  };
+  window.addEventListener("scroll", follow, { passive: true });
+  for (const chip of chips)
+    chip.addEventListener("click", (event) => {
+      const part = document.getElementById(chip.hash.slice(1));
+      if (!part) return;
+      event.preventDefault();
+      choose(part.id);
+      history.replaceState(null, "", chip.hash);
+      window.scrollTo({
+        top: Math.max(
+          0,
+          part.getBoundingClientRect().top + window.scrollY - 60,
+        ),
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+      });
+    });
+}

@@ -1,6 +1,6 @@
 const id = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
 const learningRoute = new RegExp(
-  `^/(?:courses(?:/live(?:/${id})?|/library|/${id}(?:/lessons/${id})?)?|lessons/${id})(?:\\?published=1)?(?:#(?:materials|courses|video-${id}))?$`,
+  `^/(?:courses(?:/(?:live|announcements)(?:/${id})?|/library|/${id}(?:/lessons/${id}|/navigation)?)?|club(?:/navigation|/collections/${id})?|lessons/${id})(?:\\?published=1)?(?:#(?:materials|courses|video-${id}))?$`,
   "i",
 );
 

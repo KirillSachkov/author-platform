@@ -110,12 +110,17 @@ async function refresh() {
   for (const version of catalog.versions) {
     const label = version.slug + " · редакция " + version.revision;
     const row = document.createElement("li");
-    row.textContent =
-      label + (version.stopped ? " · остановлена" : " · действует ");
+    row.className = "row";
+    const name = document.createElement("span");
+    name.className = "rt rtt";
+    name.textContent =
+      label + (version.stopped ? " · остановлена" : " · действует");
+    row.append(name);
     if (!version.stopped) {
       versionSelect.add(option(label, version.versionId));
       const stop = document.createElement("button");
       stop.type = "button";
+      stop.className = "btn sm line";
       stop.textContent = "Остановить";
       stop.setAttribute("aria-label", "Остановить " + label);
       stop.onclick = () =>
@@ -137,6 +142,7 @@ async function refresh() {
   required("#sources").replaceChildren(
     ...catalog.sources.map(({ source, versionId }) => {
       const row = document.createElement("li");
+      row.className = "row";
       const version = catalog.versions.find(
         (record) => record.versionId === versionId,
       );
@@ -372,6 +378,7 @@ entry.onsubmit = (event) => {
     )
       throw new Error("Бот временно недоступен.");
     const link = document.createElement("a");
+    link.className = "link";
     link.href = view.botUrl;
     link.textContent = view.botUrl;
     required("#entry-result").replaceChildren(link);

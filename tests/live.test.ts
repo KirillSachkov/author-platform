@@ -25,7 +25,7 @@ await test("an author schedules one course or club session with a zoned time and
   assert.equal(accepts({ link: "javascript:alert(1)" }), false);
 });
 
-import { nearestSession } from "../apps/web/live-page.js";
+import { liveRow, nextSession } from "../apps/web/live-page.js";
 import type { LiveItem } from "../packages/contracts/live.js";
 await test("Home links to the nearest available session, including after a schedule change", () => {
   const base: LiveItem = {
@@ -50,7 +50,9 @@ await test("Home links to the nearest available session, including after a sched
       title: "Второй эфир",
     },
   ];
-  const html = nearestSession(items, Date.parse("2027-01-02T10:00:00Z"));
+  const next = nextSession(items, Date.parse("2027-01-02T10:00:00Z"));
+  assert(next);
+  const html = liveRow(next);
   assert.match(html, /Следующий эфир/);
   assert.doesNotMatch(html, /Прошедший эфир|Второй эфир|meet.example/);
 });

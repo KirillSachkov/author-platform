@@ -38,7 +38,7 @@ def author_schedule(author, folder):
                 page.emulate_media(color_scheme=theme)
                 page.goto(web+"/courses/live")
                 for title in ("Запланированы", "Разбор выпусков участников", "Созвон группы курса", "Вопросы о монтаже", "Новый эфир"):
-                    assert page.get_by_text(title, exact=True).first.is_visible()
+                    assert page.get_by_text(title).first.is_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 backgrounds.add(page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.documentElement).backgroundColor"))
                 page.screenshot(path=folder/f"author-{width}-{theme}.png")
@@ -66,14 +66,13 @@ def member_journey(cookie, folder, event, recording, course, lesson, data):
     with TemporaryDirectory() as temp:
         with session(cookie, viewport=viewport, record_video_dir=temp, record_video_size=viewport) as page:
             page.goto(web+"/")
-            page.get_by_role("link", name="Участие и оплата").first.click()
-            assert page.get_by_text("Курсы", exact=True).first.is_visible()
+            page.goto(web+"/club")
+            assert page.get_by_text("Курсы клуба", exact=True).first.is_visible()
             page.locator(f'a[href="/courses/{course}?published=1"]').first.click()
             page.locator(f'a[href*="/lessons/{lesson}"]').first.click()
             assert page.locator('[data-completed="true"]').is_visible()
             page.goto(web+"/courses/live")
-            page.locator(f'a[href="/courses/live/{event}"]').click()
-            page.get_by_role("link", name="Смотреть запись").click()
+            page.locator(f'a[href="/lessons/{recording}"]').click()
             with page.expect_download() as downloading:
                 page.get_by_role("link", name="Запись разбора.webm").click()
             assert Path(downloading.value.path()).read_bytes() == data

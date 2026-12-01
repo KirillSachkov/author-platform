@@ -58,6 +58,7 @@ async function reconcile(initial: Attempt) {
         current.embed,
         expired,
         current.encrypted,
+        current.duration,
       )
     )
       return;

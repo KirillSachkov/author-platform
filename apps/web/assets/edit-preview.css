@@ -1,0 +1,48 @@
+/* The author's bar over the reader's own page. */
+.app .abar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 9;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--goldbg);
+  color: var(--goldink);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.app .abar > svg {
+  flex: none;
+}
+.app .abar .sp {
+  flex: 1;
+}
+.app .abar .seg {
+  margin: 0;
+}
+.app .abar .segb {
+  font-size: 14px;
+  color: var(--mfg);
+}
+.app .abar .segb.on {
+  color: var(--fg);
+}
+.app .bars:has(.abar) > :is(.cbar, .lbar, .rprog) {
+  top: 52px;
+}
+.app .bars:has(.abar) ~ .view {
+  padding-top: 52px;
+}
+@media (max-width: 359.98px) {
+  .app .abar {
+    padding: 8px 10px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .app .abar .segb {
+    font-size: 13px;
+  }
+}

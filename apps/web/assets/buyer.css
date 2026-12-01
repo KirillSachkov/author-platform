@@ -1,0 +1,372 @@
+/* Sign-in, the account, purchases and the club. */
+.app.solo:has(#signed-in) :is(.side, .nav) {
+  display: none;
+}
+/* The sign-in messages of the Auth board. */
+.statw {
+  position: relative;
+}
+.abk {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.apad {
+  min-height: 100dvh;
+  padding: 64px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.apad.center {
+  justify-content: center;
+  padding-top: 24px;
+}
+.apad.cardw {
+  max-width: 420px;
+  margin: 0 auto;
+}
+.apad .link {
+  justify-content: center;
+}
+.apad .psub {
+  margin: -6px 0 2px;
+}
+.hdr {
+  display: none;
+  position: absolute;
+  left: 40px;
+  top: 26px;
+  z-index: 1;
+}
+.hdr .logo {
+  padding: 0;
+  color: var(--fg);
+  font-size: 22px;
+}
+.hdr .logo span {
+  color: var(--acct);
+}
+@media (max-width: 699.98px) {
+  .apad.cardw {
+    max-width: none;
+  }
+}
+@media (min-width: 700px) {
+  .abk {
+    display: none;
+  }
+}
+@media (min-width: 1200px) {
+  .hdr {
+    display: block;
+  }
+  .statw {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+  }
+  .apad.center.cardw {
+    min-height: 0;
+    width: 420px;
+    background: var(--card);
+    border: 1px solid var(--bd);
+    border-radius: 28px;
+    padding: 32px;
+    margin: 0;
+  }
+}
+select.inp {
+  appearance: none;
+  padding-right: 44px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--mfg) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--mfg) 50%);
+  background-position:
+    right 22px center,
+    right 16px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* The subscription board shows the owner set of primitives in the learner's page. */
+.app.app.app .view:has(.clubp) {
+  container: pg / inline-size;
+}
+.app.app.app .page.clubp {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 66px 16px 32px;
+}
+.app.app.app .clubp a.row:hover,
+.app.app.app .clubp .row {
+  width: auto;
+}
+@container pg (min-width: 600px) {
+  .app.app.app .page.clubp {
+    padding: 80px 32px 48px;
+  }
+}
+@container pg (min-width: 1000px) {
+  .app.app.app .page.clubp {
+    padding: 88px 48px 64px;
+  }
+}
+.app.app.app .clubp .h1 {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+@container pg (min-width: 1000px) {
+  .app.app.app .clubp .h1 {
+    font-size: 36px;
+  }
+}
+.app.app.app .clubp .h2 {
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.app.app.app .clubp .lead {
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--mfg);
+}
+.app.app.app .clubp .sh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 28px 0 10px;
+}
+.app.app.app .clubp .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 0 20px;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 15.5px;
+  width: 100%;
+  text-align: center;
+}
+.app.app.app .clubp .btn.acc {
+  background: var(--accb);
+  color: #fff;
+}
+.app.app.app .clubp .btn.pri {
+  background: var(--pri);
+  color: var(--card);
+}
+.app.app.app .clubp .btn.sec {
+  background: var(--sec);
+}
+.app.app.app .clubp .btn.line {
+  background: var(--card);
+  border: 1px solid var(--bd);
+}
+.app.app.app .clubp .btn.gold {
+  background: var(--gold);
+  color: oklch(0.25 0.04 75);
+}
+.app.app.app .clubp .btn.sm {
+  min-height: 38px;
+  width: auto;
+  padding: 0 14px;
+  font-size: 14px;
+  border-radius: 11px;
+}
+.app.app.app .clubp .btn.auto {
+  width: auto;
+}
+.app.app.app .clubp .card {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  padding: 16px;
+}
+.app.app.app .clubp .ink {
+  background: var(--ink);
+  color: var(--inkfg);
+}
+.app.app.app .clubp .ink .mut,
+.app.app.app .clubp .ink .lead {
+  color: var(--inkmut);
+}
+.app.app.app .clubp .rows {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 18px;
+  padding: 0 14px;
+}
+.app.app.app .clubp .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 0;
+  border-top: 1px solid var(--bd);
+}
+.app.app.app .clubp .rows > .row:first-child {
+  border-top: 0;
+}
+.app.app.app .clubp .rt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.app.app.app .clubp .rtt {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.app.app.app .clubp .rts {
+  font-size: 13px;
+  color: var(--mfg);
+  line-height: 1.4;
+}
+.app.app.app .clubp .pl {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--sec);
+  color: var(--fg);
+}
+.app.app.app .clubp .pl.ink {
+  background: var(--ink);
+  color: var(--accd);
+}
+.app.app.app .clubp .pl.gold {
+  background: var(--goldbg);
+  color: var(--goldink);
+}
+.app.app.app .clubp .pl.tg {
+  background: var(--sec);
+  color: var(--fg);
+}
+.app.app.app .clubp .pl.ok {
+  background: var(--okbg);
+  color: var(--ok);
+}
+.app.app.app .clubp .sw {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--mut);
+  position: relative;
+  flex: none;
+}
+.app.app.app .clubp .sw::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.app.app.app .clubp .sw.on {
+  background: var(--pri);
+}
+.app.app.app .clubp .sw.on::after {
+  left: 21px;
+}
+.app.app.app .clubp .thumb {
+  width: 56px;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.app.app.app .clubp .thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.app.app.app .clubp .ink .tile {
+  background: oklch(0.31 0.013 128);
+  border-color: transparent;
+}
+.app.app.app .clubp .sw {
+  border: 0;
+}
+.app.app.app .clubp .sw::after {
+  inset: auto;
+  left: 3px;
+  top: 3px;
+  transition: left 0.15s;
+}
+.app.app.app .clubp .sw.on::after {
+  left: 21px;
+}
+.app.app.app .clubp .ink .mut {
+  color: var(--inkmut);
+}
+/* Choices of a real payment beside the drawn form. */
+.pcons {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mfg);
+}
+.pcons input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accb);
+}
+.pagain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.pagain > :is(.field, .pcons) {
+  width: 100%;
+  max-width: 360px;
+}
+.pagain .btn {
+  margin-top: 8px;
+}
+.btn.busy {
+  opacity: 0.75;
+  pointer-events: none;
+}
+.offers {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  margin-top: 18px;
+}
+.authw .steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#recovery-status:empty {
+  display: none;
+}

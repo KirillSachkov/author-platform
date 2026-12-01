@@ -128,6 +128,45 @@ export async function publishedLessonSummaries(
     .parse(result.rows);
 }
 
+export async function publicationFacts(ids: string[]) {
+  const result = await database.query(
+    `SELECT p.id, p.published_at AS "publishedAt",
+       coalesce((SELECT jsonb_agg(b->'body'->>'kind') FROM jsonb_array_elements(p.blocks) b),'[]') AS kinds,
+       (SELECT left(b->'body'->>'text',400) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
+         WHERE b->'body'->>'kind'='text' AND b->'body'->>'style'<>'heading' ORDER BY n LIMIT 1) AS excerpt,
+       (SELECT b->'body'->>'assetId' FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
+         WHERE b->'body'->>'kind'='image' ORDER BY n LIMIT 1) AS image,
+       coalesce((SELECT jsonb_agg(b->'body'->>'text' ORDER BY n) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
+         WHERE b->'body'->>'kind'='file'),'[]') AS files,
+       coalesce((SELECT sum(array_length(regexp_split_to_array(btrim(b->'body'->>'text'),'\\s+'),1)) FROM jsonb_array_elements(p.blocks) b
+         WHERE b->'body'->>'kind'='text'),0)::int AS words,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('block',v.block,'id',u.id,'seconds',u.duration_seconds))
+         FROM materials_published_videos v JOIN materials_video_uploads u ON u.id=v.recording WHERE v.material=p.id),'[]') AS recordings
+     FROM materials_publications p WHERE p.id=ANY($1::uuid[])`,
+    [ids],
+  );
+  return z
+    .array(
+      z.object({
+        id: z.uuid(),
+        publishedAt: z.date().nullable(),
+        kinds: z.array(z.string()),
+        excerpt: z.string().nullable(),
+        image: z.uuid().nullable(),
+        files: z.array(z.string()),
+        words: z.int(),
+        recordings: z.array(
+          z.object({
+            block: z.uuid(),
+            id: z.uuid(),
+            seconds: z.int().nullable(),
+          }),
+        ),
+      }),
+    )
+    .parse(result.rows);
+}
+
 export async function materialFacts(ids?: string[]) {
   const result = await database.query(
     "SELECT d.id,d.title,d.version,p.version AS released,coalesce(p.generation,0) AS generation,coalesce(p.open,false) AS open, EXISTS (SELECT 1 FROM jsonb_array_elements(d.blocks) b WHERE b->'body'->>'kind'='video') AS video FROM materials_drafts d LEFT JOIN materials_publications p ON d.id=p.id WHERE ($1::uuid[] IS NULL OR d.id=ANY($1)) ORDER BY d.title,d.id",

@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { json, readJson, startWebFixture } from "./web-auth.fixture.js";
+
+const course = "00000000-0000-4000-8000-000000000001";
+const draft = "00000000-0000-4000-8000-000000000002";
+const order = "00000000-0000-4000-8000-000000000003";
+const live = "00000000-0000-4000-8000-000000000004";
+const author = {
+  accountId: "fixture",
+  email: "author@example.test",
+  role: "author",
+};
+const paid = {
+  id: order,
+  title: "Курс <звука>",
+  email: "buyer@example.test",
+  amount: 490000,
+  currency: "RUB",
+  paid: true,
+  issued: true,
+  refunded: false,
+};
+
+async function cabinet(refunded = false) {
+  return startWebFixture(async (req, res) => {
+    if (req.headers.cookie !== "session=author")
+      return json(res, req.headers.cookie ? 403 : 401, { error: "closed" });
+    switch (req.url) {
+      case "/api/v1/author":
+        return json(res, 200, author);
+      case "/api/v1/commerce/payments":
+        return json(res, 200, [
+          {
+            order_id: order,
+            connection: "tbank",
+            external_id: "bank-1",
+            amount: 490000,
+            confirmed_at: new Date().toISOString(),
+          },
+        ]);
+      case "/api/v1/commerce/offers":
+        return json(res, 200, {
+          offers: [
+            {
+              id: order,
+              title: paid.title,
+              amount: 490000,
+              currency: "RUB",
+              methods: ["tbank"],
+              parts: [
+                { kind: "course", id: course, title: "Звук", days: null },
+              ],
+            },
+          ],
+          methods: ["tbank"],
+        });
+      case "/api/v1/support": {
+        const command = (await readJson(req)) as { status?: string };
+        const orders =
+          command.status === "refunded" && !refunded
+            ? []
+            : [{ ...paid, refunded }];
+        return json(res, 200, { orders, nextCursor: null });
+      }
+      case "/api/v1/courses": {
+        const command = (await readJson(req)) as { action: string };
+        return command.action === "list"
+          ? json(res, 200, { courses: [{ id: course, title: "Звук" }] })
+          : json(res, 200, {
+              course: {
+                id: course,
+                title: "Звук",
+                version: 2,
+                entries: [{ id: live, materialId: draft }],
+                published: [],
+                cover: "sound",
+              },
+              materials: [
+                {
+                  id: draft,
+                  title: "Чистый голос",
+                  version: 3,
+                  released: 2,
+                  generation: 1,
+                  open: false,
+                },
+              ],
+            });
+      }
+      case "/api/v1/courses/live":
+        return json(res, 200, {
+          items: [
+            {
+              id: live,
+              courseId: null,
+              title: "Разбор записей",
+              at: "2026-11-27T16:00:00Z",
+              link: "https://meet.example.test/live",
+              version: 1,
+              announced: true,
+              started: true,
+              materials: [],
+              remind: false,
+            },
+          ],
+        });
+      case "/api/v1/materials":
+        return json(res, 200, {
+          matches: [
+            {
+              title: "Чистый голос",
+              route: "/author/materials/" + draft,
+              fragments: [
+                {
+                  blockId: live,
+                  before: null,
+                  text: "Запиши тишину",
+                  after: null,
+                },
+              ],
+            },
+          ],
+        });
+      default:
+        return json(res, 503, { error: "unavailable" });
+    }
+  });
+}
+const read = (url: string, cookie = "session=author") =>
+  fetch(url, { headers: cookie ? { Cookie: cookie } : {} });
+
+await test("the owner's pages open to the author only", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  for (const route of [
+    "/author",
+    "/author/settings",
+    "/author/payments",
+    "/author/support",
+    "/author/funnels",
+    "/author/materials",
+  ])
+    for (const [cookie, status] of [
+      ["", 401],
+      ["session=buyer", 403],
+      ["session=author", 200],
+    ] as const) {
+      const response = await read(web.url + route, cookie);
+      assert.equal(response.status, status, route + " " + cookie);
+      const page = await response.text();
+      assert.equal(page.includes('href="/author/payments"'), status === 200);
+      if (status !== 200) assert.match(page, /href="\/account"/);
+      const policy = response.headers.get("content-security-policy") ?? "";
+      assert.match(policy, /style-src 'self';/);
+      assert.doesNotMatch(page, /<style/);
+    }
+});
+
+await test("the overview shows real drafts, recordings and purchases", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const page = await (await read(web.url + "/author")).text();
+  assert.match(page, /1 черновик в курсе «Звук»/);
+  assert.match(page, /Эфир 27 ноября без записи/);
+  assert.match(page, /buyer@example\.test/);
+  assert.match(page, /Курс &lt;звука&gt;/);
+  assert.match(page, /Выручка<\/span><span class="kv">4\s900\s₽/);
+});
+
+await test("a refunded order leaves the revenue and is marked in the sales", async (t) => {
+  const web = await cabinet(true);
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/payments")).text();
+  assert.match(page, /Выручка<\/span><span class="kv">0\s₽/);
+  assert.match(page, /badge err">Возврат/);
+  assert.match(page, /data-club-tariff/);
+});
+
+await test("the content page finds fragments and keeps creation", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const page = await (
+    await read(web.url + "/author/materials?q=" + encodeURIComponent("тишина"))
+  ).text();
+  assert.match(page, new RegExp(`href="/author/materials/${draft}#${live}"`));
+  assert.match(page, /Запиши тишину/);
+  assert.match(page, /value="тишина"/);
+  assert.match(page, /id="create-course"/);
+  assert.match(page, /data-create/);
+  assert.match(page, /Есть черновики/);
+});
+
+await test("the settings lead to every working section of the author", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/settings")).text();
+  for (const route of [
+    "/author/funnels",
+    "/author/clients",
+    "/author/events",
+    "/author/profiles",
+    "/courses/live",
+    "/courses/announcements/new",
+    "/account",
+  ])
+    assert.ok(page.includes(`href="${route}"`), route);
+  assert.match(page, /id="owner-notices"/);
+  assert.match(page, /Карты · Т-Банк/);
+  // The verification routes belong to a local stand.
+  assert.doesNotMatch(page, /href="\/author\/verification"/);
+});

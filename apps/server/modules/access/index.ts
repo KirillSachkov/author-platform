@@ -33,15 +33,22 @@ export async function lessonAccess(
   const materials = new Set(
     received.filter((g) => g.active).map((g) => g.material_id),
   );
+  const clubMaterials = new Set<string>();
+  const recordings = new Set<string>();
   for (const item of club?.entries ?? []) {
-    if (item.kind === "material") materials.add(item.id);
+    if (item.kind !== "material") continue;
+    materials.add(item.id);
+    clubMaterials.add(item.id);
   }
-  if (grants.size || club?.expires)
-    for (const row of await sessionMaterials(
-      [...grants],
-      Boolean(club?.expires),
-    ))
-      materials.add(row.material_id);
+  const clubRecordings = new Set<string>();
+  if (club?.expires)
+    for (const row of await sessionMaterials([], true))
+      clubRecordings.add(row.material_id);
+  if (grants.size)
+    for (const row of await sessionMaterials([...grants], false))
+      recordings.add(row.material_id);
+  for (const id of clubRecordings) recordings.add(id);
+  for (const id of recordings) materials.add(id);
   const allowsCourse = (course: string) =>
     subject?.role === "author" || grants.has(course);
   return {
@@ -49,6 +56,10 @@ export async function lessonAccess(
     received,
     allowsCourse,
     clubCourses,
+    clubMaterials,
+    recordings,
+    clubRecordings,
+    club,
     materials,
     grants,
     allows(

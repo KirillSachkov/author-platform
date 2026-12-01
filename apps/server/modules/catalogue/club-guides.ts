@@ -89,11 +89,32 @@ function collectionTargets(guides: Guide[], targets: TargetCard[]) {
             kind: "collection" as const,
             id: g.id,
             title: g.published.title,
-            route: "/club#guide-" + g.id,
+            route: "/club/collections/" + g.id,
           },
         ]
       : [],
   );
+}
+
+export async function readerGuides(
+  account: { role: "author" | "buyer"; accountId: string },
+  scope: string | null,
+): Promise<ReaderGuide[]> {
+  const club =
+    account.role === "author" ||
+    Boolean((await clubRights(account.accountId)).expires);
+  if (!scope && !club) return [];
+  const { guides, targets } = await catalogue(account, scope);
+  if (scope && !targets.some((t) => t.kind === "course" && t.id === scope))
+    return [];
+  if (club) targets.push(...collectionTargets(guides, targets));
+  return guides.flatMap((g) => {
+    if (!g.published || g.scope !== scope) return [];
+    const sections = visibleSections(g.published.sections, targets);
+    return sections.length
+      ? [{ id: g.id, kind: g.kind, title: g.published.title, sections }]
+      : [];
+  });
 }
 
 export async function handleClubGuides(req: Request) {
@@ -103,21 +124,7 @@ export async function handleClubGuides(req: Request) {
     const account = await resolveAccount(req.headers);
     if (!account) return fail(401, "sign_in_required");
     const scope = new URL(req.url).searchParams.get("course");
-    const club =
-      account.role === "author" ||
-      Boolean((await clubRights(account.accountId)).expires);
-    if (!scope && !club) return Response.json({ guides: [] });
-    const { guides, targets } = await catalogue(account, scope);
-    if (scope && !targets.some((t) => t.kind === "course" && t.id === scope))
-      return Response.json({ guides: [] });
-    if (club) targets.push(...collectionTargets(guides, targets));
-    const result: ReaderGuide[] = guides.flatMap((g) => {
-      if (!g.published || g.scope !== scope) return [];
-      const sections = visibleSections(g.published.sections, targets);
-      return sections.length
-        ? [{ id: g.id, kind: g.kind, title: g.published.title, sections }]
-        : [];
-    });
+    const result = await readerGuides(account, scope);
     return Response.json({ guides: result });
   }
   if (req.method !== "POST") return fail(405, "method");

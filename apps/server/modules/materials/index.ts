@@ -29,6 +29,7 @@ import { authorizeAuthor } from "../delegation/index.js";
 import {
   materialFacts as facts,
   publishedLessonSummaries as readPublishedSummaries,
+  publicationFacts as readPublicationFacts,
   authorEdition,
   createDraft,
   renameDraft,
@@ -39,6 +40,7 @@ import {
 import {
   storeObject,
   readObject,
+  objectSize,
   objectExists,
   imageType,
 } from "./adapters/objects.js";
@@ -274,6 +276,9 @@ import {
   publishedMaterial as readPublication,
 } from "./adapters/database.js";
 import type { ProgrammeCommand } from "../../../../packages/contracts/programmes.js";
+export function publicationFacts(ids: string[]) {
+  return readPublicationFacts(ids);
+}
 export function publishedLessonSummaries(
   ids?: string[],
   query?: Parameters<typeof readPublishedSummaries>[1],
@@ -300,6 +305,16 @@ export async function publishLessons(
 }
 export function publishedMaterial(id: string, generation: number) {
   return readPublication(id, generation);
+}
+export async function attachmentSizes(row: Draft) {
+  const files = row.blocks.flatMap(({ body }) =>
+    body.kind === "file" ? [body.assetId] : [],
+  );
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(async (id) => [id, await objectSize(row.id, id)] as const),
+    ),
+  );
 }
 export async function publicationAsset(row: Draft, key: string) {
   return serveAsset(

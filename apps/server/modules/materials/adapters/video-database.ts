@@ -143,10 +143,11 @@ export async function confirm(
   embed: string | null,
   expired: boolean,
   encrypted: boolean,
+  duration: number | null = null,
 ) {
   const result = await database.query(
-    "UPDATE materials_video_uploads SET external=$2,state=$3,embed=$4,encrypted=$7,expired=expired OR $6,version=version+1 WHERE id=$1 AND version=$5 AND NOT deleting",
-    [row.id, external, state, embed, row.version, expired, encrypted],
+    "UPDATE materials_video_uploads SET external=$2,state=$3,embed=$4,encrypted=$7,expired=expired OR $6,duration_seconds=coalesce($8,duration_seconds),version=version+1 WHERE id=$1 AND version=$5 AND NOT deleting",
+    [row.id, external, state, embed, row.version, expired, encrypted, duration],
   );
   return result.rowCount === 1;
 }

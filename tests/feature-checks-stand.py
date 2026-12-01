@@ -179,7 +179,7 @@ def main():
     try:
         observed["author"], body = check_role(status, 200, author)
         assert f"<code>{status['revision']}</code>" in body
-        assert '<a href="/account"><code>/account</code></a>' in body
+        assert '<a class="link" href="/account"><code>/account</code></a>' in body
         historical = {
             23: "0cdd3758e09165c749271a34e5dc0fbbf41dd419",
             24: "2496010f804bbb6f42d9cbf14075468414776f93",
@@ -202,7 +202,7 @@ def main():
     try:
         _, body = check_role(status, 200, author)
         card = body.split('<article id="check-26">', 1)[1].split("</article>", 1)[0]
-        assert '<span class="status" data-status="passed">Проверено</span>' in card
+        assert 'data-status="passed">Проверено</span>' in card
         assert f"<code>{status['revision']}</code>" in card and report.name in card
     finally:
         set_author(status, "revoke", email)

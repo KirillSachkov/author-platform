@@ -85,6 +85,13 @@ export async function mark(
     client.release();
   }
 }
+export async function positions(account: string, recordings: string[]) {
+  const { rows } = await db.query<{ recording: string; seconds: number }>(
+    "SELECT recording,seconds FROM learning_positions WHERE account_id=$1 AND recording=ANY($2::uuid[])",
+    [account, recordings],
+  );
+  return new Map(rows.map((row) => [row.recording, row.seconds]));
+}
 export async function position(account: string, recording: string) {
   return (
     (

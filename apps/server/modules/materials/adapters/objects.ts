@@ -32,6 +32,10 @@ export async function objectExists(material: string, id: string) {
     )?.isFile() ?? false
   );
 }
+export async function objectSize(material: string, id: string) {
+  const info = await stat(join(root, material, id), { throwIfNoEntry: false });
+  return info?.size ?? null;
+}
 export function readObject(material: string, id: string) {
   return readFile(join(root, material, id));
 }

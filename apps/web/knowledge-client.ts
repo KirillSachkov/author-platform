@@ -1,3 +1,6 @@
+function notify(text: string) {
+  document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>(
   "button[data-bookmark]",
 )) {
@@ -15,26 +18,25 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
         },
       );
       if (!response.ok) throw new Error();
-      if (
-        document.querySelector(".knowledge-grid") ||
-        location.pathname === "/"
-      ) {
-        location.reload();
-        return;
-      }
       button.setAttribute("aria-pressed", String(saved));
-      button.textContent = saved ? "Убрать из сохранённых" : "Сохранить";
+      button.classList.toggle("on", saved);
+      const label = button.querySelector("[data-label]");
+      if (label) label.textContent = saved ? "Сохранено" : "Сохранить";
+      else
+        button.setAttribute(
+          "aria-label",
+          saved ? "Убрать из сохранённого" : "Сохранить",
+        );
+      notify(
+        saved
+          ? "Сохранено · на Главной в «Мои материалы»"
+          : "Убрано из сохранённого",
+      );
     } catch {
-      let notice = button.parentElement?.querySelector("[data-bookmark-error]");
-      if (!notice) {
-        notice = document.createElement("p");
-        notice.setAttribute("role", "alert");
-        notice.setAttribute("data-bookmark-error", "");
-        button.after(notice);
-      }
-      notice.textContent = "Не удалось изменить закладку. Попробуй ещё раз.";
+      notify("Не удалось изменить закладку. Попробуй ещё раз.");
     } finally {
       button.disabled = false;
     }
   };
 }
+export {};

@@ -31,9 +31,22 @@ await test("reader sees only eligible targets in the published section order", (
             id: one,
             title: "Запись",
             route: "/lessons/" + one,
+            note: undefined,
           },
         ],
       },
     ],
   );
+});
+await test("the author's comment stays beside its step for the reader", () => {
+  const sections = guideSections.parse([
+    {
+      title: "Звук",
+      steps: [{ kind: "material", id: one, note: " Сначала " }],
+    },
+  ]);
+  const [section] = visibleSections(sections, [
+    { kind: "material", id: one, title: "Запись", route: "/lessons/" + one },
+  ]);
+  assert.equal(section?.steps[0]?.note, "Сначала");
 });
