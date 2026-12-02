@@ -1,18 +1,25 @@
 """Exercise the author UI on a synthetic, revision-checked stand on Kirill's Mac."""
 from http.cookies import SimpleCookie
+from argparse import ArgumentParser
 import base64
 import math
 import struct
 import zlib
 import json
 from pathlib import Path
+from shutil import copyfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 
-email, author = account()
+parser = ArgumentParser()
+parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
+options = parser.parse_args()
+if options.author_email and not options.author_email.endswith("@example.test"):
+    parser.error("Use a synthetic @example.test author")
+email, author = account(options.author_email)
 _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 folder = Path(".evidence") / ("author-" + revision)
@@ -40,7 +47,8 @@ def capture(name):
     for width, height in ((390,844),(1440,900)):
         browser("set", "viewport", str(width), str(height))
         assert json.loads(browser("eval", "document.documentElement.scrollWidth <= innerWidth", "--json"))["data"]["result"], name
-        browser("screenshot", str((folder / f"{name}-{width}.png").resolve()))
+        shot = json.loads(browser("screenshot", "--json"))["data"]["path"]
+        copyfile(shot, folder / f"{name}-{width}.png")
 
 def course(action, **fields):
     return expect(200, "courses", dict(action=action, **fields), author)[1]
@@ -54,7 +62,10 @@ def path_as(path, cookie, code):
         assert response.status == code,(path,response.status,code)
         return response.read().decode()
 
-output(*role,"grant",data=email)
+if options.author_email:
+    expect(200, "author", session=author)
+else:
+    output(*role, "grant", data=email)
 try:
     course_id = course("create", title="Первый выпуск")["id"]
     root = "/courses/" + course_id
@@ -121,7 +132,7 @@ try:
     saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
     assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
     capture("AuthorLesson")
-    browser("find","text","Добавить блок","click","--exact")
+    click_visible('[data-toggle="new-block"]')
     form='form[data-block=""][data-material]'
     browser("select",form+' select[name=kind]',"interactive")
     browser("fill",form+' textarea[name=text]',"Что влияет на громкость?")
@@ -188,4 +199,5 @@ finally:
     try:
         browser("close")
     finally:
-        output(*role,"revoke",data=email)
+        if not options.author_email:
+            output(*role, "revoke", data=email)
