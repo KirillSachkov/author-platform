@@ -139,7 +139,12 @@ function openSheet(id: string, opener: HTMLElement) {
   for (const part of document.querySelectorAll<HTMLElement>(".ghead,.main,.side,.nav"))
     part.inert = true;
   const block = sheet.querySelector<HTMLElement>("[data-chapters]");
-  if (block) showChapter(block, block.dataset.current ?? "");
+  if (block) {
+    const list = block.querySelector<HTMLElement>("[data-chapter]:not([hidden]) .cpl");
+    const kept = keptChapter(block.dataset.chapters ?? "");
+    if (list && kept) list.scrollTop = kept.top;
+    else if (list) seat(list, list.querySelector<HTMLElement>(".here"));
+  }
   sheet
     .querySelector<HTMLElement>("button,a,input")
     ?.focus({ preventScroll: true });
