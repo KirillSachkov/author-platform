@@ -6,7 +6,7 @@
 | --- | --- |
 | Главная, курсы, программа, урок, знания, подборки, состояния клуба | [Телефон и планшет](canvas/project/App.dc.html), [компьютер](canvas/project/AppDesktop.dc.html) |
 | Почта, бот, ошибки входа, оформление покупки | [Вход](canvas/project/Auth.dc.html), [оплата](canvas/project/Payment.dc.html) |
-| Авторское редактирование в контексте ученика | [Программа](canvas/project/AuthorCourse.dc.html), [урок](canvas/project/AuthorLesson.dc.html), [материал](canvas/project/AuthorMaterial.dc.html) |
+| Редактирование в кабинете автора | [Программа](canvas/project/AuthorCourse.dc.html), [урок](canvas/project/AuthorLesson.dc.html), [материал](canvas/project/AuthorMaterial.dc.html) |
 | Кабинет владельца | [Контент](canvas/project/AdminContent.dc.html), [ученики](canvas/project/AdminStudents.dc.html), [продажи](canvas/project/AdminSales.dc.html), [настройки](canvas/project/AdminSettings.dc.html) |
 | Клуб и сообщения | [Объявления](canvas/project/Announcements.dc.html), [эфиры](canvas/project/AuthorLives.dc.html), [подписка](canvas/project/SalesSubscription.dc.html) |
 

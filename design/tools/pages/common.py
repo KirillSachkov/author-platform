@@ -128,6 +128,8 @@ input,textarea,select{font:inherit;color:inherit}
 .sava{width:34px;height:34px;border-radius:50%;background:var(--pri);display:grid;place-items:center;font-weight:700;color:var(--card);flex:none}
 .ssub{display:block;font-size:12px;color:oklch(0.75 0.01 115);font-weight:500}
 .cbar{display:flex;align-items:center;gap:4px;min-height:52px;padding:4px 8px;border-bottom:1px solid var(--bd);background:var(--bg);position:sticky;top:0;z-index:3}
+.cbar .seg{flex:none;padding:3px}
+.cbar .segb{min-height:34px;padding:0 8px;white-space:nowrap}
 .cbar .tt{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
 /* page primitives */
@@ -300,7 +302,7 @@ class Component extends DCLogic {{
 '''
 
 STUDENT_TABS = [('home', 'Главная'), ('grid', 'Курсы'), ('book', 'Знания')]
-ADMIN_TABS = [('chart', 'Обзор'), ('grid', 'Контент'), ('users', 'Люди'), ('money', 'Продажи'), ('gear', 'Ещё')]
+ADMIN_TABS = [('chart', 'Обзор'), ('grid', 'Контент'), ('users', 'Люди'), ('money', 'Продажи'), ('gear', 'Ещё'), ('back', 'Обучение')]
 ADMIN_SIDE = [('chart', 'Обзор'), ('grid', 'Курсы'), ('book', 'Знания'), ('crown', 'Клуб'), ('live', 'Эфиры'), ('users', 'Ученики'), ('money', 'Продажи'), ('gear', 'Настройки')]
 
 def chrome(device, content, kind='student', active=0, bottom=None, nav=True, prof=('Войти', 'почта или Telegram')):

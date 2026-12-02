@@ -16,7 +16,7 @@ import {
   editPage,
   field,
   option,
-  previewLink,
+  authorModes,
   segment,
   select,
   toggle,
@@ -334,12 +334,12 @@ export function materialEditor(page: MaterialEditor) {
     ? backBar(
         "Программа",
         authorCourse(programme.id),
-        `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${previewLink(page.route)}${publish("sm acc")}`,
+        `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${authorModes(page.route, false)}${publish("sm acc")}`,
       )
     : backBar(
         released === null ? "Новый материал" : "Материал",
         "/author/materials",
-        `<a class="ib" href="${h(page.route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 18)}</a><span class="mono mut" data-draft-state>${saved}</span>`,
+        `${authorModes(page.route, false)}<span class="mono mut hide-m" data-draft-state>${saved}</span>`,
         "close",
       );
   const main = `${lesson ? "" : `<div class="seg types" style="max-width: 460px" role="group" aria-label="Добавить содержание">${types}</div>`}${name}${content(page, lesson)}`;

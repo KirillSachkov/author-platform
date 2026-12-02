@@ -53,6 +53,7 @@ const adminTabs = [
     keys: ["sales"],
   },
   { icon: "gear", label: "Ещё", route: "/author/settings", keys: ["settings"] },
+  { icon: "back", label: "Обучение", route: "/", keys: [] },
 ];
 export interface WorkPage {
   title: string;

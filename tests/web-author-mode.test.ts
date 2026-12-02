@@ -81,6 +81,10 @@ await test("author edits and previews an unpublished lesson in its programme; th
       // The lesson stays in its programme: the module, the way back and the preview.
       assert.ok(html.includes('href="/author/courses/' + course + '"'));
       assert.ok(html.includes('href="' + editor + '?preview=1"'));
+      assert.match(
+        html,
+        /aria-current="page">Правка<\/a><a[^>]*>Как ученик<\/a>/,
+      );
       assert.ok(html.includes('data-lesson-module="' + lesson + '"'));
     } else {
       assert.match(html, /class="lpad"/);

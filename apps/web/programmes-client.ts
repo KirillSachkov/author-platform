@@ -140,8 +140,7 @@ async function send(command: ProgrammeCommand) {
       return;
     }
     if (command.action === "announce" && typeof result.id === "string") {
-      if (command.publish)
-        location.assign("/courses/announcements/" + result.id);
+      if (command.publish) location.assign("/author/announcements/new");
       else {
         if (status) status.textContent = "Сообщение поставлено в очередь.";
         document
@@ -595,11 +594,19 @@ if (announcementForm && newsPreview) {
     draw();
   });
   announcementForm.addEventListener("input", draw);
-  document
-    .querySelector("[data-new-news]")
-    ?.addEventListener("click", () =>
-      announcementForm
-        .querySelector<HTMLInputElement>('[name="title"]')
-        ?.focus(),
-    );
+  const preview = document.querySelector<HTMLElement>("[data-preview-panel]");
+  preview?.addEventListener("editor-preview", () => {
+    draw();
+    preview
+      .querySelector("[data-announcement-card]")
+      ?.replaceChildren(newsPreview.cloneNode(true));
+    const text = preview.querySelector("[data-announcement-text]");
+    if (text) text.textContent = field(new FormData(announcementForm), "text");
+  });
+  document.querySelector("[data-new-news]")?.addEventListener("click", () => {
+    document
+      .querySelector<HTMLButtonElement>('[data-edit-mode="edit"]')
+      ?.click();
+    announcementForm.querySelector<HTMLInputElement>('[name="title"]')?.focus();
+  });
 }

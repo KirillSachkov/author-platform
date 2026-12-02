@@ -59,7 +59,7 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
     try:
         login(author)
         for name,doc in (("AuthorCollection",coll),("AuthorNavigation",nav)):
-            browser("open",web+"/club?edit="+doc["id"])
+            browser("open",web+"/author/guides/"+doc["id"])
             browser("wait","[data-sections] .card")
             capture(browser,name)
             if name=="AuthorCollection":
@@ -68,10 +68,11 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
                 click_visible("[data-add-section]")
                 section = "Дополнительная практика"
                 browser("fill", "fieldset:last-of-type .bare", section)
-                browser("focus", "[data-preview]")
+                browser("focus", '[data-edit-mode="preview"]')
                 browser("press", "Enter")
-                browser("wait", "[data-guide-preview]:not([hidden])")
-                assert section in browser("get", "text", "[data-guide-preview]")
+                browser("wait", "[data-preview-panel]:not([hidden])")
+                assert section in browser("get", "text", "[data-preview-panel]")
+                browser("click", '[data-edit-mode="edit"]')
                 save = "[data-save]"
                 browser("network", "route", "**/api/v1/" + endpoint, "--abort")
                 try:

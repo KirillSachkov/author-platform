@@ -425,13 +425,9 @@ function edit(form: HTMLFormElement) {
   };
   const addStep = form.querySelector<HTMLButtonElement>("[data-add-step]");
   if (addStep) addStep.onclick = () => choose(destination);
-  const preview = form.querySelector<HTMLElement>("[data-guide-preview]")!;
-  const eye = document.querySelector<HTMLButtonElement>("[data-preview]")!;
-  eye.onclick = () => {
-    preview.hidden = !preview.hidden;
-    eye.setAttribute("aria-expanded", String(!preview.hidden));
+  const preview = document.querySelector<HTMLElement>("[data-preview-panel]")!;
+  preview.addEventListener("editor-preview", () => {
     preview.replaceChildren();
-    if (preview.hidden) return;
     preview.append(element("h2", "h2", title.value));
     for (const section of sections) {
       preview.append(element("h3", "flab", section.title));
@@ -447,8 +443,7 @@ function edit(form: HTMLFormElement) {
         );
       preview.append(steps);
     }
-    preview.scrollIntoView({ block: "nearest" });
-  };
+  });
   render();
   submit(form, async (e) => {
     const id = form.dataset.id;
@@ -465,11 +460,8 @@ function edit(form: HTMLFormElement) {
         id,
         version: saved.version,
       });
-      location.href = published.scope
-        ? `/courses/${published.scope}/navigation`
-        : published.kind === "collection"
-          ? "/club/collections/" + id
-          : "/club/navigation";
+      form.dataset.version = String(published.version);
+      status.textContent = "Опубликовано.";
     } else status.textContent = "Черновик сохранён.";
   });
 }

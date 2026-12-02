@@ -51,11 +51,11 @@ def check():
     draft_route=f"/courses/{side}/lessons/{new['materialId']}"
     for mode in ("edit", "preview"):
         preview=page(draft_route+"?"+mode+"=1",author)
-        assert "Старт" in preview and ("Режим автора" if mode=="preview" else "режим правки") in preview
+        assert "Старт" in preview and ("Режим автора" if mode=="preview" else "Правка") in preview
         assert ("Сохранить блок" in preview)==(mode=="edit")
         page(draft_route+"?"+mode+"=1",buyer,403)
-    assert draft_route+"?edit=1" in page("/courses/"+side,author)
-    assert draft_route+"?preview=1" in page("/courses/"+side+"?preview=1",author)
+    assert "/author"+draft_route in page("/author/courses/"+side,author)
+    assert "/author"+draft_route+"?preview=1" in page("/author/courses/"+side+"?preview=1",author)
     page(draft_route,buyer,404)
 
     framed=command("create",title="Программа с модулем")

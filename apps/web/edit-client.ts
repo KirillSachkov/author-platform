@@ -101,3 +101,27 @@ if (status) {
       }, 8000);
   }).observe(status, { childList: true, characterData: true, subtree: true });
 }
+
+const editModes =
+  document.querySelectorAll<HTMLButtonElement>("[data-edit-mode]");
+const editPanel = document.querySelector<HTMLElement>("[data-edit-panel]");
+const previewPanel = document.querySelector<HTMLElement>(
+  "[data-preview-panel]",
+);
+if (editPanel && previewPanel)
+  for (const button of editModes)
+    button.addEventListener("click", () => {
+      const preview = button.dataset.editMode === "preview";
+      editPanel.hidden = preview;
+      previewPanel.hidden = !preview;
+      for (const mode of editModes) {
+        const active = mode === button;
+        mode.classList.toggle("on", active);
+        mode.setAttribute("aria-pressed", String(active));
+      }
+      for (const action of document.querySelectorAll<HTMLElement>(
+        "[data-edit-action]",
+      ))
+        action.hidden = preview;
+      if (preview) previewPanel.dispatchEvent(new Event("editor-preview"));
+    });
