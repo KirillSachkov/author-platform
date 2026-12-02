@@ -334,6 +334,7 @@ async function shareLesson(share: HTMLButtonElement) {
   if (done) {
     notify("Ссылка скопирована");
     window.clearTimeout(copied);
+    document.querySelector(".ab.copied")?.classList.remove("copied");
     share.classList.add("copied");
     copied = window.setTimeout(() => {
       share.classList.remove("copied");

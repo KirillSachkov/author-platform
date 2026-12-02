@@ -158,7 +158,7 @@ export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
   const solo = screen === "solo";
-  const bare = screen !== "page";
+  const showTabs = screen === "page" || screen === "lesson";
   const publicPage = isPublic(cabinet);
   const panel =
     page.panelCourse && !publicPage
@@ -179,7 +179,7 @@ export function cabinetPage(page: CabinetPage) {
     // A page without its own navigation gives the whole width to its content.
     context && !solo ? "ctx" : "",
     programme ? "pgmd" : "",
-    bare ? "" : "withnav",
+    showTabs ? "withnav" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -208,7 +208,7 @@ export function cabinetPage(page: CabinetPage) {
     solo || !context
       ? ""
       : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
-  const bottom = bare
+  const bottom = !showTabs
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${sections
         .map(

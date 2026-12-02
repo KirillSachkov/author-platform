@@ -136,7 +136,7 @@ function openSheet(id: string, opener: HTMLElement) {
   }
   opened = { sheet, scrim, opener };
   document.documentElement.style.overflow = "hidden";
-  for (const part of document.querySelectorAll<HTMLElement>(".main,.side,.nav"))
+  for (const part of document.querySelectorAll<HTMLElement>(".ghead,.main,.side,.nav"))
     part.inert = true;
   const block = sheet.querySelector<HTMLElement>("[data-chapters]");
   if (block) showChapter(block, block.dataset.current ?? "");
@@ -154,7 +154,7 @@ function closeSheet() {
     opened = null;
     document.documentElement.style.overflow = "";
     for (const part of document.querySelectorAll<HTMLElement>(
-      ".main,.side,.nav",
+      ".ghead,.main,.side,.nav",
     ))
       part.inert = false;
     (opener.isConnected

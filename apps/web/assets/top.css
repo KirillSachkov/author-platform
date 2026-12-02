@@ -185,10 +185,6 @@
   .app {
     --head: 48px;
   }
-  .app.im {
-    --head: 0px;
-  }
-  .app.im .ghead,
   .ghead :is(.gnav, .gadm) {
     display: none;
   }
@@ -284,7 +280,7 @@
   }
   .app.app.nv-top .lbar {
     position: sticky;
-    top: 0;
+    top: var(--head);
   }
   .app.app.app.nv-top.im .lpad {
     padding-top: 10px;
