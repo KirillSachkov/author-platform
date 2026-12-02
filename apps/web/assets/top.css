@@ -278,9 +278,12 @@
   .lhead .tocourse {
     display: none;
   }
+  .app.im .bars {
+    height: auto;
+  }
   .app.app.nv-top .lbar {
-    position: sticky;
-    top: var(--head);
+    position: relative;
+    top: 0;
   }
   .app.app.app.nv-top.im .lpad {
     padding-top: 10px;
