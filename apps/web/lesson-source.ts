@@ -42,10 +42,9 @@ export function lessonSource(
   if (new Set(keys).size !== keys.length) return null;
   if (url.pathname === "/courses/library") {
     if (keys.some((key) => !libraryKeys.has(key))) return null;
-    const own = ["mine", "saved"].includes(
-      url.searchParams.get("filter") ?? "",
-    );
-    return { route, label: own ? "К сохранённому" : "К знаниям" };
+    const filter = url.searchParams.get("filter");
+    if (filter === "mine") return { route, label: "К моим материалам" };
+    return { route, label: filter === "saved" ? "К сохранённому" : "К знаниям" };
   }
   // The programme itself is reached by the link to the course.
   if (courseId && url.pathname === "/courses/" + courseId) {

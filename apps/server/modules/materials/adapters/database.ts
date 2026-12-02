@@ -1,6 +1,7 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { playbackAvailable } from "../protection.js";
 import { z } from "zod";
+import MarkdownIt from "markdown-it";
 import {
   lessonInfo,
   type ProgrammeCommand,
@@ -128,11 +129,25 @@ export async function publishedLessonSummaries(
     .parse(result.rows);
 }
 
+const markdown = new MarkdownIt();
+function excerpt(block: { style: string; text: string } | null) {
+  if (!block || block.style !== "markdown") return block?.text ?? null;
+  const tokens = markdown.parse(block.text, {});
+  const paragraphs = tokens.flatMap((token, index) =>
+    token.type === "inline" && tokens[index - 1]?.type === "paragraph_open"
+      ? [(token.children ?? []).map((part) =>
+          part.type.endsWith("break") ? " " : part.content,
+        ).join("")]
+      : [],
+  );
+  return paragraphs.join(" ").trim().slice(0, 400) || null;
+}
+
 export async function publicationFacts(ids: string[]) {
   const result = await database.query(
     `SELECT p.id, p.published_at AS "publishedAt",
        coalesce((SELECT jsonb_agg(b->'body'->>'kind') FROM jsonb_array_elements(p.blocks) b),'[]') AS kinds,
-       (SELECT left(b->'body'->>'text',400) FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
+       (SELECT jsonb_build_object('text',left(b->'body'->>'text',400),'style',b->'body'->>'style') FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='text' AND b->'body'->>'style'<>'heading' ORDER BY n LIMIT 1) AS excerpt,
        (SELECT b->'body'->>'assetId' FROM jsonb_array_elements(p.blocks) WITH ORDINALITY AS t(b,n)
          WHERE b->'body'->>'kind'='image' ORDER BY n LIMIT 1) AS image,
@@ -151,7 +166,7 @@ export async function publicationFacts(ids: string[]) {
         id: z.uuid(),
         publishedAt: z.date().nullable(),
         kinds: z.array(z.string()),
-        excerpt: z.string().nullable(),
+        excerpt: z.object({ style: z.string(), text: z.string() }).nullable().transform(excerpt),
         image: z.uuid().nullable(),
         files: z.array(z.string()),
         words: z.int(),

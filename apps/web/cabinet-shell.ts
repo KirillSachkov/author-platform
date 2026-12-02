@@ -248,9 +248,9 @@ export function commonMenu(
       : []),
     {
       label: "Сохранённое",
-      route: "/courses/library?filter=mine",
+      route: "/courses/library?filter=saved",
       on: on === "saved",
-      count: cabinet.mine || "",
+      count: cabinet.saved || "",
     },
   ];
 }

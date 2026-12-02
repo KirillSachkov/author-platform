@@ -222,7 +222,7 @@ export function knowledgePage(data: KnowledgeData) {
     menu: [
       ...knowledgeMenu(
         cabinet,
-        ["saved", "mine"].includes(filter) ? "saved" : "all",
+        filter === "saved" ? "saved" : "all",
       ),
       ...group("Темы", "topic", topic, [
         ["", "Все темы", 0],
