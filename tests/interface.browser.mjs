@@ -442,7 +442,7 @@ await test("the keyboard and the mouse keep moving rows", async (t) => {
 
 await test("the author previews unsaved navigation and returns to the same draft", async (t) => {
   const { page } = await opened(await open(t), "/author/guides/" + guide);
-  const title = page.getByRole("textbox", { name: "Название" });
+  const title = page.getByRole("textbox", { name: "Название", exact: true });
   await title.fill("Новый порядок");
   await page.getByRole("button", { name: "Как ученик" }).click();
   assert.equal(await title.isVisible(), false);
