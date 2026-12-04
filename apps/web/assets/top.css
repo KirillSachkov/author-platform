@@ -134,9 +134,8 @@
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
-    background: var(--sec);
+    background: var(--bg);
     border: 0;
-    border-right: 1px solid var(--bd);
     border-radius: 0;
     box-shadow: none;
   }
@@ -267,7 +266,7 @@
     max-height: none;
     transform: none;
     border-radius: 0 16px 16px 0;
-    background: var(--sec);
+    background: var(--bg);
     padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
     animation: rail-in .18s ease-out;
   }
