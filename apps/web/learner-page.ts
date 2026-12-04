@@ -6,10 +6,11 @@ import {
   longDate,
   plural,
   progressOf,
-  type PanelItem,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
+  courseMenu,
+  coursePanel,
   courseMeta,
   courseRoute,
   kindLabel,
@@ -159,15 +160,6 @@ export interface ProgrammeView {
   lives?: { count: number; body: string };
   guide?: boolean;
 }
-function coursePanel(course: LearnerProgramme) {
-  const { pct, text } = progressOf(course);
-  return {
-    title: course.title,
-    route: courseRoute(course.id),
-    pct,
-    text: course.progress ? text : "",
-  };
-}
 function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
   const base = courseRoute(course.id) + "&tab=materials";
@@ -225,7 +217,6 @@ export function programmePage(view: ProgrammeView) {
   const newLessons = (p?.newLessons ?? []).flatMap(
     (id) => course.materials.find((m) => m.id === id) ?? [],
   );
-  const base = courseRoute(course.id);
   const card = cabinet?.courses.find((c) => c.id === course.id);
   const required = new Set(
     course.entries
@@ -242,49 +233,13 @@ export function programmePage(view: ProgrammeView) {
   );
   const navigation = `/courses/${course.id}/navigation`;
   const lives = view.lives;
-  const tabs = [
-    {
-      key: "programme",
-      icon: "list",
-      label: "Программа",
-      count: p?.total ?? course.materials.length,
-      route: previewing ? `/author/courses/${course.id}?preview=1` : base,
-    },
-    ...(previewing
-      ? []
-      : [
-          {
-            key: "materials",
-            icon: "clip",
-            label: "Материалы",
-            count: course.materials.length,
-            route: base + "&tab=materials",
-          },
-          ...(course.full && lives
-            ? [
-                {
-                  key: "lives",
-                  icon: "radio",
-                  label: "Эфиры",
-                  count: lives.count,
-                  route: base + "&tab=lives",
-                },
-              ]
-            : []),
-        ]),
-  ];
-  const menu: PanelItem[] = [
-    ...tabs.map((t) => ({
-      label: t.label,
-      icon: t.icon,
-      route: t.route,
-      on: t.key === tab,
-      count: t.count,
-    })),
-    ...(view.guide
-      ? [{ label: "Навигация", icon: "compass", route: navigation }]
-      : []),
-  ];
+  const menu = courseMenu(course, {
+    active: tab,
+    preview: previewing,
+    lives: lives?.count,
+    guide: view.guide,
+  });
+  const tabs = menu.filter((item) => item.key !== "navigation");
   const resumeFact = course.materials.find((m) => m.id === resume?.id)?.fact;
   const video = resumeFact ? resumeFact.kind === "video" : resume?.video;
   const action =

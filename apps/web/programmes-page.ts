@@ -326,6 +326,35 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const items = liveFeed.parse(await r.json()).items;
     const detail = url.pathname !== liveRoute;
+    const event = items[0];
+    const courseId =
+      detail &&
+      event?.id === url.pathname.slice(liveRoute.length + 1) &&
+      url.searchParams.get("from") === "course"
+        ? event.courseId
+        : null;
+    let context;
+    if (courseId) {
+      const response = await request("/api/v1/courses/" + courseId).catch(
+        () => null,
+      );
+      if (response?.ok) {
+        const programme = learnerProgrammeReply.parse(await response.json());
+        if (programme.id === courseId && programme.full) {
+          const [lives, guides] = await Promise.all([
+            readLives(cookie).catch(() => null),
+            readGuides(cookie, courseId).catch(() => []),
+          ]);
+          context = {
+            programme,
+            count:
+              lives?.filter((item) => item.courseId === courseId).length ??
+              null,
+            guide: guides.some((item) => item.kind === "navigation"),
+          };
+        }
+      }
+    }
     const recorded = items.some((e) => e.materials.length);
     res.end(
       livePage(
@@ -334,6 +363,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         byId(recorded ? await knowledgeCards(cookie) : []),
         detail,
         url.searchParams.get("from") === "knowledge",
+        context,
       ),
     );
     return;

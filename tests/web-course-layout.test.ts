@@ -24,7 +24,12 @@ const chapters: LearnerProgramme["entries"] = [
 const route = (n: number) => `/courses/${course}/lessons/${id(200 + n)}`;
 async function pages(
   t: { after(close: () => Promise<void>): void },
-  options: { entries?: LearnerProgramme["entries"]; guest?: boolean } = {},
+  options: {
+    entries?: LearnerProgramme["entries"];
+    guest?: boolean;
+    recorded?: boolean;
+    clubLive?: boolean;
+  } = {},
 ) {
   const entries = options.entries ?? chapters;
   const materials = titles.map((title, i) => ({
@@ -110,19 +115,22 @@ async function pages(
         items: [
           {
             id: id(7),
-            courseId: course,
+            courseId: options.clubLive ? null : course,
             title: "Разбор записи",
             at: "2030-01-01T10:00:00Z",
             link: "https://meet.example.test/session",
             version: 1,
             announced: true,
             started: false,
-            materials: [],
+            materials: options.recorded ? [id(201)] : [],
             remind: false,
           },
         ],
       });
-    if (path.startsWith("/api/v1" + route(n).slice(0, -3)))
+    if (
+      path === "/api/v1/lessons/" + id(201) ||
+      path.startsWith("/api/v1" + route(n).slice(0, -3))
+    )
       return json(res, 200, {
         programme,
         material: { id: id(200 + n), title: titles[n - 1], blocks: [] },
@@ -207,6 +215,56 @@ await test("catalogue and programme highlight the chosen section and knowledge k
         a.includes('href="/courses/live?from=knowledge"') &&
         a.includes("Эфиры"),
     ),
+  );
+});
+
+await test("course sessions keep the course tab and recording return destination", async (t) => {
+  const tab = `/courses/${course}?published=1&tab=lives`;
+  const detail = `/courses/live/${id(7)}?from=course`;
+  for (const recorded of [false, true]) {
+    const open = await pages(t, { recorded });
+    const html = await open(tab);
+    const recording = "/lessons/" + id(201);
+    if (!recorded) assert.ok(html.includes('href="' + detail + '"'));
+    const card = await open(detail);
+    assert.ok(
+      part(card, '<nav class="gnav"', "</nav>")
+        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes("Курсы"),
+    );
+    const sidebar = part(card, '<nav class="side"', "</nav>");
+    assert.ok(
+      sidebar.includes(
+        'href="' + tab.replace("&", "&amp;") + '" aria-current=',
+      ),
+    );
+    assert.ok(
+      card.includes(
+        'data-back aria-label="Назад" href="' + tab.replace("&", "&amp;") + '"',
+      ),
+    );
+    if (recorded)
+      for (const [page, origin] of [
+        [html, tab],
+        [card, detail],
+      ] as const) {
+        const href =
+          recording + "?" + new URLSearchParams({ from: origin }).toString();
+        assert.ok(page.includes('href="' + href + '"'), origin);
+        const lesson = await open(href);
+        assert.ok(
+          lesson.includes(
+            'data-back aria-label="Назад" href="' +
+              origin.replace("&", "&amp;") +
+              '"',
+          ),
+          origin,
+        );
+      }
+  }
+  const club = await pages(t, { clubLive: true });
+  assert.ok(
+    !(await club(detail)).includes('href="' + tab.replace("&", "&amp;") + '"'),
   );
 });
 

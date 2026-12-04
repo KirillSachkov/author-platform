@@ -12,7 +12,13 @@ import {
   knowledgeMenu,
   progressOf,
 } from "./cabinet-shell.js";
-import { courseMeta, courseRoute, materialsCount } from "./course-cards.js";
+import {
+  courseMenu,
+  courseMeta,
+  coursePanel,
+  courseRoute,
+  materialsCount,
+} from "./course-cards.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import {
@@ -115,49 +121,17 @@ export function navigatorPage(
       ? "/courses/library"
       : "/";
   const title = course ? "Навигация по курсу" : "Навигация";
-  const { pct, text } = course ? progressOf(course) : { pct: 0, text: "" };
   return cabinetPage({
     title,
     cabinet,
     section: course ? "courses" : fromKnowledge ? "knowledge" : "home",
     screen: "immersive",
     menu: course
-      ? [
-          {
-            label: "Программа",
-            icon: "list",
-            route: back,
-            count: course.progress?.total ?? "",
-          },
-          {
-            label: "Материалы",
-            icon: "clip",
-            route: back + "&tab=materials",
-            count: course.materials.length,
-          },
-          ...(lives === undefined
-            ? []
-            : [
-                {
-                  label: "Эфиры",
-                  icon: "radio",
-                  route: back + "&tab=lives",
-                  count: lives,
-                },
-              ]),
-          {
-            label: "Навигация",
-            icon: "compass",
-            route: `/courses/${course.id}/navigation`,
-            on: true,
-          },
-        ]
+      ? courseMenu(course, { active: "navigation", lives, guide: true })
       : fromKnowledge
         ? knowledgeMenu(cabinet, "navigator")
         : homeMenu(cabinet, "navigator"),
-    ...(course
-      ? { panelCourse: { title: course.title, route: back, pct, text } }
-      : {}),
+    ...(course ? { panelCourse: coursePanel(course) } : {}),
     body: `<div class="page narrow navp"><div class="navh"><span class="rt"><h1 class="h1">${title}</h1></span><a class="iconbtn" data-back aria-label="Закрыть навигатор" href="${back}">${icon("cross", 22)}</a></div><nav class="anch" aria-label="Разделы навигатора">${sections.map(({ section }, i) => `<a class="anb${i ? "" : " on"}" href="#nv-${i}">${h((section.title.split(":")[0] ?? "").trim())}</a>`).join("")}</nav>${
       sections
         .map(

@@ -1,6 +1,7 @@
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
   KnowledgeCard,
+  LearnerProgramme,
   PublicationFact,
 } from "../../packages/contracts/learning.js";
 import { clock, plural, progressOf } from "./cabinet-shell.js";
@@ -8,6 +9,67 @@ import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const courseRoute = (id: string) => `/courses/${id}?published=1`;
+export function coursePanel(course: LearnerProgramme) {
+  const { pct, text } = progressOf(course);
+  return {
+    title: course.title,
+    route: courseRoute(course.id),
+    pct,
+    text: course.progress ? text : "",
+  };
+}
+export function courseMenu(
+  course: LearnerProgramme,
+  options: {
+    active: "programme" | "materials" | "lives" | "navigation";
+    preview?: boolean;
+    lives?: number | null | undefined;
+    guide?: boolean | undefined;
+  },
+) {
+  const base = courseRoute(course.id);
+  const items: {
+    key: string;
+    label: string;
+    icon: string;
+    route: string;
+    count: number | string;
+  }[] = [
+    {
+      key: "programme",
+      label: "Программа",
+      icon: "list",
+      route: options.preview ? `/author/courses/${course.id}?preview=1` : base,
+      count: course.progress?.total ?? course.materials.length,
+    },
+  ];
+  if (!options.preview) {
+    items.push({
+      key: "materials",
+      label: "Материалы",
+      icon: "clip",
+      route: base + "&tab=materials",
+      count: course.materials.length,
+    });
+    if (course.full && options.lives !== undefined)
+      items.push({
+        key: "lives",
+        label: "Эфиры",
+        icon: "radio",
+        route: base + "&tab=lives",
+        count: options.lives ?? "",
+      });
+  }
+  if (options.guide)
+    items.push({
+      key: "navigation",
+      label: "Навигация",
+      icon: "compass",
+      route: `/courses/${course.id}/navigation`,
+      count: "",
+    });
+  return items.map((item) => ({ ...item, on: item.key === options.active }));
+}
 export const lessonsCount = (n: number) =>
   plural(n, ["урок", "урока", "уроков"]);
 export const materialsCount = (n: number) =>

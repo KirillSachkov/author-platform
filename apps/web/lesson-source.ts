@@ -16,6 +16,10 @@ const libraryKeys = new Set([
   "pages",
 ]);
 const livePage = new RegExp(`^/courses/live(?:/${uuid})?$`);
+const courseLivesSource = new RegExp(
+  `^/courses/${uuid}\\?published=1&tab=lives$`,
+);
+const liveDetail = new RegExp(`^/courses/live/${uuid}$`);
 const pages: [RegExp, string][] = [
   [/^\/$/, "К главной"],
   [/^\/courses$/, "К курсам"],
@@ -51,6 +55,13 @@ export function lessonSource(
       label: filter === "saved" ? "К сохранённому" : "К знаниям",
     };
   }
+  if (
+    courseLivesSource.test(route) &&
+    (!courseId || url.pathname === "/courses/" + courseId)
+  )
+    return { route, label: "К эфирам курса" };
+  if (liveDetail.test(url.pathname) && url.search === "?from=course")
+    return { route, label: "К эфиру" };
   // The programme itself is reached by the link to the course.
   if (courseId && url.pathname === "/courses/" + courseId) {
     const tab = url.searchParams.get("tab");
