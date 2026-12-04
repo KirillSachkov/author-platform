@@ -581,6 +581,8 @@ await test("Home and account expose personal tabs, all received files and profil
         });
       case "/api/v1/courses/cabinet":
         return json(res, 200, cabinet);
+      case "/api/v1/commerce/orders":
+        return json(res, 200, []);
       case "/api/v1/courses/knowledge?filter=mine":
         return json(res, 200, { cards: [] });
       case "/api/v1/courses/library":
@@ -608,7 +610,7 @@ await test("Home and account expose personal tabs, all received files and profil
     ["/?tab=courses", "Мои курсы", "Пока нет курсов"],
     ["/?tab=materials", "Мои материалы", "Памятка 6"],
     ["/account", "Кабинет", 'id="change-email"'],
-    ["/account?tab=purchases", "Мои покупки", "Пока нет покупок"],
+    ["/account?tab=purchases", "Мои покупки", "Пока пусто"],
     ["/account?tab=notifications", "Уведомления", "Настроить уведомления"],
   ] as const) {
     const reply = await fetch(web.url + path, {
