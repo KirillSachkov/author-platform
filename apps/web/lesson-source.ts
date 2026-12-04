@@ -15,6 +15,7 @@ const libraryKeys = new Set([
   "order",
   "pages",
 ]);
+const livePage = new RegExp(`^/courses/live(?:/${uuid})?$`);
 const pages: [RegExp, string][] = [
   [/^\/$/, "К главной"],
   [/^\/courses$/, "К курсам"],
@@ -22,7 +23,7 @@ const pages: [RegExp, string][] = [
   [/^\/club\/navigation$/, "К навигации"],
   [new RegExp(`^/courses/${uuid}/navigation$`), "К навигации"],
   [new RegExp(`^/club/collections/${uuid}$`), "К подборке"],
-  [new RegExp(`^/courses/live(?:/${uuid})?$`), "К эфирам"],
+  [livePage, "К эфирам"],
   [new RegExp(`^/courses/announcements(?:/${uuid})?$`), "К объявлениям"],
 ];
 export function lessonSource(
@@ -40,11 +41,15 @@ export function lessonSource(
   const route = url.pathname + url.search;
   const keys = [...url.searchParams.keys()];
   if (new Set(keys).size !== keys.length) return null;
+  if (route === "/?tab=materials") return { route, label: "К моим материалам" };
   if (url.pathname === "/courses/library") {
     if (keys.some((key) => !libraryKeys.has(key))) return null;
     const filter = url.searchParams.get("filter");
     if (filter === "mine") return { route, label: "К моим материалам" };
-    return { route, label: filter === "saved" ? "К сохранённому" : "К знаниям" };
+    return {
+      route,
+      label: filter === "saved" ? "К сохранённому" : "К знаниям",
+    };
   }
   // The programme itself is reached by the link to the course.
   if (courseId && url.pathname === "/courses/" + courseId) {
@@ -56,6 +61,15 @@ export function lessonSource(
       return null;
     return { route, label: "К материалам курса" };
   }
+  if (
+    (livePage.test(url.pathname) || url.pathname === "/club/navigation") &&
+    keys.length === 1 &&
+    url.searchParams.get("from") === "knowledge"
+  )
+    return {
+      route,
+      label: url.pathname === "/club/navigation" ? "К навигации" : "К эфирам",
+    };
   if (keys.length) return null;
   const label = pages.find(([pattern]) => pattern.test(url.pathname))?.[1];
   return label ? { route, label } : null;

@@ -43,7 +43,11 @@ export interface HomeData {
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;
   cards: KnowledgeCard[] | null;
-  files: { id: string; title: string; source: string | null }[];
+  files: {
+    id?: string | undefined;
+    title: string;
+    source?: string | null | undefined;
+  }[];
   guides: ReaderGuide[];
   community: Community | null;
   payment?: string;
@@ -53,8 +57,8 @@ interface Part {
   body: string;
 }
 const part = (body: string, side = false): Part => ({ body, side });
-const failed = (text: string) =>
-  `<div class="errcard" role="status"><div class="bt">${text}</div><a class="btn btn-pri" href="/">Повторить</a></div>`;
+const failed = (text: string, route = "/") =>
+  `<div class="errcard" role="status"><div class="bt">${text}</div><a class="btn btn-pri" href="${h(route)}">Повторить</a></div>`;
 
 interface Tile {
   label: string;
@@ -180,16 +184,18 @@ function nextLessons(programme: LearnerProgramme) {
           .join("")}</div>`
     : "";
 }
-function ownMaterials(data: HomeData) {
+function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
   const own = (data.cards ?? [])
     .filter((c) => c.saved || c.received.length)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
-  const rows = [
+  return [
     ...data.files.map((f) =>
       row({
         title: h(f.title),
         sub: "Получен в боте" + (f.source ? " · " + h(f.source) : ""),
-        route: "/courses/library#file-" + f.id,
+        route: f.id
+          ? "/courses/library#file-" + f.id
+          : "/courses/library?filter=mine",
         lead: lead("clip"),
       }),
     ),
@@ -210,7 +216,10 @@ function ownMaterials(data: HomeData) {
         lead: received ? lead("clip") : lead("mark", "ic-gold", 18),
       });
     }),
-  ].slice(0, 3);
+  ];
+}
+function ownMaterials(data: HomeData) {
+  const rows = personalMaterialRows(data).slice(0, 3);
   const chats = (data.community?.rows ?? [])
     .filter((c) => c.state === "member")
     .map((c) =>
@@ -319,6 +328,51 @@ function parts(data: HomeData): Part[] {
   if (own) out.push(part(`<div class="rowsgrid">${own}</div>`, true));
   return out.filter((p) => p.body);
 }
+function personalMenu(tab?: "courses" | "materials") {
+  return [
+    {
+      label: "Мои курсы",
+      route: "/?tab=courses",
+      icon: "grid",
+      on: tab === "courses",
+    },
+    {
+      label: "Мои материалы",
+      route: "/?tab=materials",
+      icon: "mark",
+      on: tab === "materials",
+    },
+  ];
+}
+export function personalHomePage(
+  cabinet: Cabinet,
+  tab: "courses" | "materials",
+  materials?: { cards: HomeData["cards"]; files: HomeData["files"] | null },
+) {
+  const title = tab === "courses" ? "Мои курсы" : "Мои материалы";
+  const rows = materials
+    ? personalMaterialRows({
+        cards: materials.cards,
+        files: materials.files ?? [],
+      })
+    : cabinet.courses.map(courseCard);
+  const error =
+    materials && (!materials.cards || !materials.files)
+      ? failed("Не удалось загрузить материалы", "/?tab=materials")
+      : "";
+  const list = rows.length
+    ? `<div class="sec ${tab === "courses" ? "cshelf" : "rows"}">${rows.join("")}</div>`
+    : error
+      ? ""
+      : `<p class="empty">${tab === "courses" ? "Пока нет курсов" : "Пока нет материалов"}</p>`;
+  return cabinetPage({
+    title,
+    cabinet,
+    section: "home",
+    menu: personalMenu(tab),
+    body: `<div class="page">${hero(title, cabinet)}${list}${error}</div>`,
+  });
+}
 export function homePage(data: HomeData) {
   const { cabinet } = data;
   const all = parts(data);
@@ -339,6 +393,7 @@ export function homePage(data: HomeData) {
     title: "Главная",
     cabinet,
     section: "home",
+    menu: personalMenu(),
     body: `<div class="page">${hero("Главная", cabinet)}${quiet}${
       all.length
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`

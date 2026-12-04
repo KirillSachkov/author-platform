@@ -333,6 +333,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         cabinet,
         byId(recorded ? await knowledgeCards(cookie) : []),
         detail,
+        url.searchParams.get("from") === "knowledge",
       ),
     );
     return;
@@ -448,9 +449,16 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const segment = (label: string, route: string, on: boolean) =>
       `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}</a>`;
     const menu = [
-      { label: "Все курсы", route: "/courses", on: !mine, count: all.length },
       {
-        label: "Мои",
+        label: "Все курсы",
+        icon: "grid",
+        route: "/courses",
+        on: !mine,
+        count: all.length,
+      },
+      {
+        label: "Мои курсы",
+        icon: "book",
         route: "/courses?mine=1",
         on: mine,
         count: ownCourses(all).length,
@@ -459,6 +467,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const own = all.map((c, i) => ({
       ...(i ? {} : { head: "Курсы" }),
       label: c.title,
+      icon: "book",
       route: courseRoute(c.id),
       count: progressOf(c).started ? progressOf(c).text : "",
     }));
@@ -566,10 +575,15 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       : "";
     // A material of several courses does not guess one of them.
     const courses = cards.find((c) => c.id === material.id)?.courses ?? [];
+    const knowledgeNavigator =
+      guide?.kind === "navigation" &&
+      !guideCourse.success &&
+      source?.route === "/club/navigation?from=knowledge";
     const sourceQuery = guide
       ? "?" +
         new URLSearchParams({
           fromGuide: guide.id,
+          ...(knowledgeNavigator ? { from: source.route } : {}),
           ...(guideCourse.success ? { guideCourse: guideCourse.data } : {}),
         }).toString()
       : source
@@ -613,7 +627,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
                     ? "/club/collections/" + guide.id
                     : guideCourse.success
                       ? `/courses/${guideCourse.data}/navigation`
-                      : "/club/navigation",
+                      : knowledgeNavigator
+                        ? source.route
+                        : "/club/navigation",
               },
             }
           : {}),
@@ -632,14 +648,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     if (!cabinet) enter();
     else
       res.end(
-        navigatorPage(
-          guides,
-          cabinet,
-          result,
-          (await readLives(cookie).catch(() => [])).filter(
+        navigatorPage(guides, cabinet, {
+          course: result,
+          lives: (await readLives(cookie).catch(() => [])).filter(
             (e) => e.courseId === result.id,
           ).length,
-        ),
+        }),
       );
     return;
   }

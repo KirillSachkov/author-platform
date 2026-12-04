@@ -49,6 +49,16 @@ export function collectionCover(index: number) {
 export function collectionSize(guide: ReaderGuide) {
   return guide.sections.reduce((n, s) => n + s.steps.length, 0);
 }
+export function collectionMenu(collections: ReaderGuide[], active?: string) {
+  return collections.map((g, i) => ({
+    ...(i ? {} : { head: "Подборки" }),
+    label: g.title,
+    icon: "star",
+    route: "/club/collections/" + g.id,
+    count: collectionSize(g),
+    on: g.id === active,
+  }));
+}
 function collectionCard(guide: ReaderGuide, index: number) {
   return `<a class="colc" href="/club/collections/${guide.id}"><span class="colcov" aria-hidden="true">${collectionCover(index)}</span><span class="colb"><span class="colt">${h(guide.title)}</span><span class="cols">${materialsCount(collectionSize(guide))}</span></span></a>`;
 }
@@ -158,12 +168,12 @@ export function knowledgePage(data: KnowledgeData) {
     parsed.success && !q && !topic && !marked && !filter && collections.length;
   const pins =
     (member && cabinet.navigator
-      ? `<a class="npin" href="/club/navigation" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
+      ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
       : "") +
     (() => {
       const next = nextSession(data.lives);
       return next && !course
-        ? `<a class="lstrip" href="/courses/live" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
+        ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
         : "";
     })();
   const side = !isPublic(cabinet) && Boolean(pins || plain);
@@ -180,12 +190,14 @@ export function knowledgePage(data: KnowledgeData) {
     head: string,
     key: string,
     current: string,
+    symbol: string,
     values: [string, string, number][],
   ) =>
     values.length > 1
       ? values.map(([value, label, n], i) => ({
           ...(i ? {} : { head }),
           label,
+          icon: key === "type" && value ? value : symbol,
           route: address(params, { [key]: value }),
           on: current === value && Boolean(value),
           count: n || "",
@@ -220,11 +232,8 @@ export function knowledgePage(data: KnowledgeData) {
     cabinet,
     section: "knowledge",
     menu: [
-      ...knowledgeMenu(
-        cabinet,
-        filter === "saved" ? "saved" : "all",
-      ),
-      ...group("Темы", "topic", topic, [
+      ...knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
+      ...group("Темы", "topic", topic, "filter", [
         ["", "Все темы", 0],
         ...topics.map((t): [string, string, number] => [
           t,
@@ -236,13 +245,14 @@ export function knowledgePage(data: KnowledgeData) {
         "Формат",
         "type",
         type,
+        "files",
         types.map(([key, label]): [string, string, number] => [
           key,
           key ? label : "Любой",
           key ? all.filter((c) => c.fact?.kind === key).length : 0,
         ]),
       ),
-      ...group("Курсы", "course", course, [
+      ...group("Курсы", "course", course, "book", [
         ["", "Все курсы", 0],
         ...courses.map(([key, label]): [string, string, number] => [
           key,
@@ -250,12 +260,7 @@ export function knowledgePage(data: KnowledgeData) {
           all.filter((c) => c.courses.some((item) => item.id === key)).length,
         ]),
       ]),
-      ...collections.map((g, i) => ({
-        ...(i ? {} : { head: "Подборки" }),
-        label: g.title,
-        route: "/club/collections/" + g.id,
-        count: collectionSize(g),
-      })),
+      ...collectionMenu(collections),
     ],
     body: `<div class="page">${hero("Знания", cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
     sheets: sheet,

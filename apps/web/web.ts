@@ -329,7 +329,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/") {
-    serveHome(req.headers.cookie, res).catch(() =>
+    serveHome(req, res).catch(() =>
       res.writeHead(503).end("Кабинет временно недоступен"),
     );
     return;

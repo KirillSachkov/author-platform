@@ -17,7 +17,7 @@ try {
   fs.writeFileSync(dir+'/00000106-0000-4000-8000-000000000099','Место:\\nВремя:\\nЧто слышно:\\n', {flag:'wx'});
 } catch(e) { if(e.code !== 'EEXIST') throw e; }
 """], check=True)
-with Path(__file__).with_name("course-layout.sql").open() as source:
+with Path(__file__).with_name("course-layout.psql").open() as source:
     subprocess.run(["docker", "exec", "-i", project + "-postgres-1", "psql", "-Xq",
                     "-v", "ON_ERROR_STOP=1", "-U", "platform"], stdin=source, check=True)
 print(state["url"], "layout-buyer@example.test", state["mailboxUrl"])

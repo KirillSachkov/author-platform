@@ -33,7 +33,8 @@ function messagePage(
   });
 }
 // The club's navigation and collections, for those who have them.
-async function serveGuides(path: string, cookie: string, res: ServerResponse) {
+async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
+  const path = url.pathname;
   const cabinet = await readCabinet(cookie);
   if (!cabinet) {
     res
@@ -43,14 +44,18 @@ async function serveGuides(path: string, cookie: string, res: ServerResponse) {
   }
   const guides = await readGuides(cookie);
   if (path === "/club/navigation") {
-    res.end(navigatorPage(guides, cabinet));
+    res.end(
+      navigatorPage(guides, cabinet, {
+        fromKnowledge: url.searchParams.get("from") === "knowledge",
+      }),
+    );
     return;
   }
   const wanted = collectionRoute.exec(path)?.[1];
   const collections = guides.filter((g) => g.kind === "collection");
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
-  if (found) res.end(collectionPage(found, at, cabinet));
+  if (found) res.end(collectionPage(found, at, cabinet, collections));
   else
     res
       .writeHead(404)
@@ -120,7 +125,7 @@ export async function serveCommunity(
   ) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", pagePolicy);
-    await serveGuides(path, req.headers.cookie ?? "", res);
+    await serveGuides(url, req.headers.cookie ?? "", res);
     return;
   }
   if (

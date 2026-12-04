@@ -236,7 +236,9 @@ function clubCard(cabinet: Cabinet) {
     ? `<a class="memb" href="/club"><span class="mbt">${icon("crown", 14)}Клуб</span><span class="mbs">${expires ? "До " + longDate(date) : "Закончился " + longDate(date)}</span></a>`
     : "";
 }
-function profilePage(profile: Profile) {
+function profilePage(profile: Profile, tab: string | null) {
+  const active =
+    tab === "notifications" || tab === "purchases" ? tab : "profile";
   const { account, cabinet, orders, telegram } = profile;
   const linked = typeof telegram === "string";
   const author =
@@ -275,7 +277,28 @@ function profilePage(profile: Profile) {
   const transfer = terms
     ? sectionHead("Условия переноса") + '<div class="rows">' + terms + "</div>"
     : "";
-  const body = `<section id="signed-in" data-view="profile"><div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">Кабинет</h1><span class="rsub">${h(account.email)}</span></span></div>${clubCard(cabinet)}<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", orders?.length ? { label: "Заказы", route: "/orders" } : undefined)}${purchases(orders)}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div></section>`;
+  const ordersLink = orders?.length
+    ? { label: "Заказы", route: "/orders" }
+    : undefined;
+  const purchased = purchases(orders);
+  const notifications = `<div class="rows"><button type="button" class="row" data-open-sheet="notifications"><span class="rt"><span class="rtitle">Настроить уведомления</span></span>${icon("chevron", 18, { cls: "mutc" })}</button>${row({ title: "Все объявления", route: "/courses/announcements" })}</div>`;
+  const title =
+    active === "purchases"
+      ? "Мои покупки"
+      : active === "notifications"
+        ? "Уведомления"
+        : "Кабинет";
+  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email)}</span></span></div>`;
+  let content = notifications;
+  if (active === "purchases") {
+    content =
+      transfer +
+      purchased +
+      (ordersLink ? `<a class="link" href="/orders">Заказы</a>` : "");
+  } else if (active === "profile") {
+    content = `${clubCard(cabinet)}<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
+  }
+  const body = `<section id="signed-in" data-view="profile">${heading}${content}</section>`;
   const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
   const waiting = statusScreen({
     id: "contact-wait",
@@ -308,11 +331,31 @@ function profilePage(profile: Profile) {
       buyerSupportLink(),
   });
   return cabinetPage({
-    title: "Кабинет",
+    title,
+    menu: [
+      {
+        label: "Профиль",
+        route: "/account",
+        icon: "person",
+        on: active === "profile",
+      },
+      {
+        label: "Мои покупки",
+        route: "/account?tab=purchases",
+        icon: "card",
+        on: active === "purchases",
+      },
+      {
+        label: "Уведомления",
+        route: "/account?tab=notifications",
+        icon: "bell",
+        on: active === "notifications",
+      },
+    ],
     cabinet,
     section: "home",
     profile: true,
-    bars: `<div data-bar="profile">${backBar("Главная", "/")}</div>${sideBar("contact", "Кабинет")}`,
+    bars: `<div data-bar="profile">${active === "profile" ? backBar("Главная", "/") : backBar("Кабинет", "/account")}</div>${sideBar("contact", "Кабинет")}`,
     body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
@@ -404,15 +447,18 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
     ),
   ]);
   res.end(
-    profilePage({
-      account: account.data,
-      cabinet:
-        cabinet && !cabinet.unavailable ? cabinet : bareCabinet(account.data),
-      orders,
-      telegram,
-      choices: Object.fromEntries(
-        preferences.map((p, i) => [p.key, choices[i] ?? null]),
-      ),
-    }),
+    profilePage(
+      {
+        account: account.data,
+        cabinet:
+          cabinet && !cabinet.unavailable ? cabinet : bareCabinet(account.data),
+        orders,
+        telegram,
+        choices: Object.fromEntries(
+          preferences.map((p, i) => [p.key, choices[i] ?? null]),
+        ),
+      },
+      url.searchParams.get("tab"),
+    ),
   );
 }

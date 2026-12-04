@@ -15,7 +15,11 @@ import {
 import { courseMeta, courseRoute, materialsCount } from "./course-cards.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { collectionCover, collectionSize } from "./knowledge-page.js";
+import {
+  collectionCover,
+  collectionMenu,
+  collectionSize,
+} from "./knowledge-page.js";
 
 const path = "/api/v1/courses/club/guides";
 export async function readGuides(cookie: string, course?: string) {
@@ -37,10 +41,11 @@ export function stepRoute(
   step: TargetCard,
   guide: ReaderGuide,
   course?: string,
+  fromKnowledge = false,
 ) {
   if (step.kind === "collection") return "/club/collections/" + step.id;
   return step.kind === "material"
-    ? `${step.route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : ""}`
+    ? `${step.route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : fromKnowledge ? "&from=" + encodeURIComponent("/club/navigation?from=knowledge") : ""}`
     : step.route;
 }
 const marks: Record<TargetCard["kind"], string> = {
@@ -61,6 +66,7 @@ function stepRow(
   cabinet: Cabinet,
   course?: string,
   number?: number,
+  fromKnowledge = false,
 ) {
   const own =
     step.kind === "course"
@@ -84,48 +90,71 @@ function stepRow(
   const route =
     step.kind === "course"
       ? courseRoute(step.id)
-      : stepRoute(step, guide, course);
+      : stepRoute(step, guide, course, fromKnowledge);
   return `<a class="row" href="${h(route)}">${mark}<span class="rt"><span class="rtitle">${h(step.title)}</span><span class="rsub${accent}">${h(sub)}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`;
 }
 export function navigatorPage(
   guides: ReaderGuide[],
   cabinet: Cabinet,
-  course?: LearnerProgramme,
-  lives?: number,
+  {
+    course,
+    lives,
+    fromKnowledge = false,
+  }: {
+    course?: LearnerProgramme;
+    lives?: number;
+    fromKnowledge?: boolean;
+  } = {},
 ) {
   const sections = guides
     .filter((g) => g.kind === "navigation")
     .flatMap((guide) => guide.sections.map((section) => ({ guide, section })));
-  const back = course ? courseRoute(course.id) : "/";
+  const back = course
+    ? courseRoute(course.id)
+    : fromKnowledge
+      ? "/courses/library"
+      : "/";
   const title = course ? "Навигация по курсу" : "Навигация";
   const { pct, text } = course ? progressOf(course) : { pct: 0, text: "" };
   return cabinetPage({
     title,
     cabinet,
-    section: course ? "courses" : "home",
+    section: course ? "courses" : fromKnowledge ? "knowledge" : "home",
     screen: "immersive",
     menu: course
       ? [
           {
             label: "Программа",
+            icon: "list",
             route: back,
             count: course.progress?.total ?? "",
           },
           {
             label: "Материалы",
+            icon: "clip",
             route: back + "&tab=materials",
             count: course.materials.length,
           },
           ...(lives === undefined
             ? []
-            : [{ label: "Эфиры", route: back + "&tab=lives", count: lives }]),
+            : [
+                {
+                  label: "Эфиры",
+                  icon: "radio",
+                  route: back + "&tab=lives",
+                  count: lives,
+                },
+              ]),
           {
             label: "Навигация",
+            icon: "compass",
             route: `/courses/${course.id}/navigation`,
             on: true,
           },
         ]
-      : homeMenu(cabinet, "navigator"),
+      : fromKnowledge
+        ? knowledgeMenu(cabinet, "navigator")
+        : homeMenu(cabinet, "navigator"),
     ...(course
       ? { panelCourse: { title: course.title, route: back, pct, text } }
       : {}),
@@ -133,7 +162,7 @@ export function navigatorPage(
       sections
         .map(
           ({ guide, section }, i) =>
-            `<section class="nsec" id="nv-${i}"><div class="nsh"><span class="nn mono">${i + 1}</span><h2 class="h2">${h(section.title)}</h2></div><div class="rows">${section.steps.map((step, n) => stepRow(step, guide, cabinet, course?.id, n + 1)).join("")}</div></section>`,
+            `<section class="nsec" id="nv-${i}"><div class="nsh"><span class="nn mono">${i + 1}</span><h2 class="h2">${h(section.title)}</h2></div><div class="rows">${section.steps.map((step, n) => stepRow(step, guide, cabinet, course?.id, n + 1, fromKnowledge)).join("")}</div></section>`,
         )
         .join("") || '<p class="empty">Навигация пока не опубликована</p>'
     }</div>`,
@@ -143,6 +172,7 @@ export function collectionPage(
   guide: ReaderGuide,
   index: number,
   cabinet: Cabinet,
+  collections: ReaderGuide[],
 ) {
   const size = collectionSize(guide);
   let n = 0;
@@ -157,7 +187,7 @@ export function collectionPage(
     cabinet,
     section: "knowledge",
     bars: backBar("Знания", "/courses/library"),
-    menu: knowledgeMenu(cabinet),
+    menu: [...knowledgeMenu(cabinet), ...collectionMenu(collections, guide.id)],
     body: `<div class="page narrow cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists}</div>`,
   });
 }

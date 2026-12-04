@@ -135,9 +135,11 @@ function excerpt(block: { style: string; text: string } | null) {
   const tokens = markdown.parse(block.text, {});
   const paragraphs = tokens.flatMap((token, index) =>
     token.type === "inline" && tokens[index - 1]?.type === "paragraph_open"
-      ? [(token.children ?? []).map((part) =>
-          part.type.endsWith("break") ? " " : part.content,
-        ).join("")]
+      ? [
+          (token.children ?? [])
+            .map((part) => (part.type.endsWith("break") ? " " : part.content))
+            .join(""),
+        ]
       : [],
   );
   return paragraphs.join(" ").trim().slice(0, 400) || null;
@@ -166,7 +168,10 @@ export async function publicationFacts(ids: string[]) {
         id: z.uuid(),
         publishedAt: z.date().nullable(),
         kinds: z.array(z.string()),
-        excerpt: z.object({ style: z.string(), text: z.string() }).nullable().transform(excerpt),
+        excerpt: z
+          .object({ style: z.string(), text: z.string() })
+          .nullable()
+          .transform(excerpt),
         image: z.uuid().nullable(),
         files: z.array(z.string()),
         words: z.int(),

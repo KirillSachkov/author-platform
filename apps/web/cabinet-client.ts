@@ -109,7 +109,7 @@ document.addEventListener("click", (event) => {
   remember(
     anchor.hasAttribute("data-back")
       ? "bwd"
-      : anchor.closest(".nav,.side,.ctabs,.ctrl,[data-filters]")
+      : anchor.closest(".gnav,.side,#section-menu,.ctabs,.ctrl,[data-filters]")
         ? ""
         : "fwd",
   );
@@ -136,11 +136,15 @@ function openSheet(id: string, opener: HTMLElement) {
   }
   opened = { sheet, scrim, opener };
   document.documentElement.style.overflow = "hidden";
-  for (const part of document.querySelectorAll<HTMLElement>(".ghead,.main,.side,.nav"))
+  for (const part of document.querySelectorAll<HTMLElement>(
+    ".ghead,.main,.side,.nav",
+  ))
     part.inert = true;
   const block = sheet.querySelector<HTMLElement>("[data-chapters]");
   if (block) {
-    const list = block.querySelector<HTMLElement>("[data-chapter]:not([hidden]) .cpl");
+    const list = block.querySelector<HTMLElement>(
+      "[data-chapter]:not([hidden]) .cpl",
+    );
     const kept = keptChapter(block.dataset.chapters ?? "");
     if (list && kept) list.scrollTop = kept.top;
     else if (list) seat(list, list.querySelector<HTMLElement>(".here"));

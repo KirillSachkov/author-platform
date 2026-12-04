@@ -64,8 +64,8 @@ async function pages(
             author: false,
             club: { expires: null, previous: null },
             mine: 0,
-            lives: false,
-            navigator: false,
+            lives: true,
+            navigator: true,
             courses: [
               {
                 id: course,
@@ -80,6 +80,48 @@ async function pages(
               },
             ],
           });
+    if (path === "/api/v1/courses/club/guides")
+      return json(res, 200, {
+        guides: [
+          {
+            id: id(32),
+            kind: "collection",
+            title: "Звук в комнате",
+            sections: [],
+          },
+          {
+            id: id(33),
+            kind: "navigation",
+            title: "С чего начать",
+            sections: [],
+          },
+        ],
+      });
+    if (path === "/api/v1/courses") return json(res, 200, {});
+    if (path === "/api/v1/courses/library")
+      return json(res, 200, { courses: [], materials: [], purchases: null });
+    if (path === "/api/v1/courses/knowledge")
+      return json(res, 200, { cards: [], topics: [], programmes: [] });
+    if (
+      path === "/api/v1/courses/live" ||
+      path === "/api/v1/courses/live/" + id(7)
+    )
+      return json(res, 200, {
+        items: [
+          {
+            id: id(7),
+            courseId: course,
+            title: "Разбор записи",
+            at: "2030-01-01T10:00:00Z",
+            link: "https://meet.example.test/session",
+            version: 1,
+            announced: true,
+            started: false,
+            materials: [],
+            remind: false,
+          },
+        ],
+      });
     if (path.startsWith("/api/v1" + route(n).slice(0, -3)))
       return json(res, 200, {
         programme,
@@ -90,7 +132,7 @@ async function pages(
       });
     if (path === "/api/v1/courses/" + course)
       return json(res, 200, {
-        course: programme,
+        ...programme,
         author: false,
         published: true,
       });
@@ -124,6 +166,78 @@ const states = (panel: string) => ({
   ].map(([, name]) => name),
 });
 
+await test("catalogue and programme highlight the chosen section and knowledge keeps its schedule context", async (t) => {
+  const open = await pages(t);
+  const links = (html: string) =>
+    part(html, '<nav class="side"', "</nav>").match(
+      /<a\b[^>]*>[\s\S]*?<\/a>/g,
+    ) ?? [];
+  for (const [path, title] of [
+    ["/courses?mine=1", "Мои курсы"],
+    [`/courses/${course}?published=1&tab=materials`, "Материалы"],
+    [`/courses/${course}?published=1&tab=lives`, "Эфиры"],
+    ["/courses/library?filter=saved", "Сохранённое"],
+  ] as const) {
+    const current = links(await open(path)).find((item) =>
+      item.includes("aria-current="),
+    );
+    assert.ok(current && current.includes(title), path);
+    assert.ok(current.includes("<svg"), title);
+  }
+  const inKnowledge = "?from=knowledge";
+  for (const from of ["", inKnowledge]) {
+    const schedule = await open("/courses/live" + from);
+    const active = part(schedule, '<nav class="gnav"', "</nav>").match(
+      /<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/,
+    )?.[0];
+    assert.ok(active?.includes(from ? "Знания" : "Главная"));
+    const detailRoute = "/courses/live/" + id(7) + from;
+    assert.ok(schedule.includes('href="' + detailRoute + '"'));
+    const detail = await open(detailRoute);
+    assert.ok(
+      detail.includes(
+        'data-back aria-label="Назад" href="/courses/live' + from + '"',
+      ),
+    );
+  }
+  const library = await open("/courses/library");
+  assert.ok(
+    links(library).some(
+      (a) =>
+        a.includes('href="/courses/live?from=knowledge"') &&
+        a.includes("Эфиры"),
+    ),
+  );
+});
+
+await test("knowledge highlights the current guide and returns to the library", async (t) => {
+  const open = await pages(t);
+  const library = await open("/courses/library");
+  assert.ok(library.includes('href="/club/navigation?from=knowledge"'));
+  const navigator = await open("/club/navigation?from=knowledge");
+  for (const [html, label] of [
+    [navigator, "Навигация"],
+    [await open("/club/collections/" + id(32)), "Звук в комнате"],
+  ] as const) {
+    const header = part(html, '<nav class="gnav"', "</nav>");
+    assert.ok(
+      header
+        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes("Знания"),
+    );
+    const panel = part(html, '<nav class="side"', "</nav>");
+    assert.ok(
+      panel
+        .match(/<a\b[^>]*aria-current="[^"]+"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes(label),
+    );
+  }
+  assert.ok(
+    navigator.includes(
+      'aria-label="Закрыть навигатор" href="/courses/library"',
+    ),
+  );
+});
 await test("both action panels of a lesson show the same state", async (t) => {
   const open = await pages(t);
   for (const n of [1, 2, 3, 4, 5, 6]) {
@@ -183,6 +297,7 @@ await test("a lesson keeps the page it was opened from through its steps", async
     ["/courses/library?filter=saved", "К сохранённому"],
     ["/club/collections/" + id(7), "К подборке"],
     ["/courses/live", "К эфирам"],
+    ["/courses/live?from=knowledge", "К эфирам"],
     [`/courses/${course}?published=1&tab=materials`, "К материалам курса"],
   ] as const) {
     const query = "?" + new URLSearchParams({ from }).toString();

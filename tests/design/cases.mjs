@@ -400,7 +400,7 @@ export function cases(f) {
       },
       {
         widths: [360, 390, 768],
-        act: (page) => page.click("[data-open-sheet]"),
+        act: (page) => page.click('[data-open-sheet="programme-sheet"]'),
       },
     ),
     screen(
@@ -427,7 +427,7 @@ export function cases(f) {
       "member",
       "/courses/library",
       { tab: "materials", state: { fsheet: true } },
-      { act: (page) => page.click("[data-open-sheet]") },
+      { act: (page) => page.click('[data-open-sheet="filters"]') },
     ),
     // The first steps are those the platform confirms: Telegram and each entitled chat.
     screen("home-joined", "joined", "joined", "/", {

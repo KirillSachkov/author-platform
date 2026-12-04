@@ -245,6 +245,7 @@ export function programmePage(view: ProgrammeView) {
   const tabs = [
     {
       key: "programme",
+      icon: "list",
       label: "Программа",
       count: p?.total ?? course.materials.length,
       route: previewing ? `/author/courses/${course.id}?preview=1` : base,
@@ -254,6 +255,7 @@ export function programmePage(view: ProgrammeView) {
       : [
           {
             key: "materials",
+            icon: "clip",
             label: "Материалы",
             count: course.materials.length,
             route: base + "&tab=materials",
@@ -262,6 +264,7 @@ export function programmePage(view: ProgrammeView) {
             ? [
                 {
                   key: "lives",
+                  icon: "radio",
                   label: "Эфиры",
                   count: lives.count,
                   route: base + "&tab=lives",
@@ -273,11 +276,14 @@ export function programmePage(view: ProgrammeView) {
   const menu: PanelItem[] = [
     ...tabs.map((t) => ({
       label: t.label,
+      icon: t.icon,
       route: t.route,
       on: t.key === tab,
       count: t.count,
     })),
-    ...(view.guide ? [{ label: "Навигация", route: navigation }] : []),
+    ...(view.guide
+      ? [{ label: "Навигация", icon: "compass", route: navigation }]
+      : []),
   ];
   const resumeFact = course.materials.find((m) => m.id === resume?.id)?.fact;
   const video = resumeFact ? resumeFact.kind === "video" : resume?.video;

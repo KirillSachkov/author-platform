@@ -103,6 +103,7 @@ export interface PanelItem {
   label: string;
   route: string;
   on?: boolean;
+  icon?: string;
   count?: string | number;
   // The first item of a group carries its heading.
   head?: string;
@@ -124,7 +125,7 @@ export const progressBar = (percent: number) =>
   `<span class="bar"><span style="width: ${Math.round(percent)}%"></span></span>`;
 function contextMenu(items: PanelItem[]) {
   return items.length
-    ? `<div class="fmenu">${items.map((i) => `${i.head ? `<div class="fmh">${h(i.head)}</div>` : ""}<a class="fmi${i.on ? " on" : ""}" href="${h(i.route)}"${i.on ? ' aria-current="true"' : ""}><span>${h(i.label)}</span><span class="fmc">${i.count ?? ""}</span></a>`).join("")}</div>`
+    ? `<div class="fmenu">${items.map((i) => `${i.head ? `<div class="fmh">${h(i.head)}</div>` : ""}<a class="fmi${i.on ? " on" : ""}" href="${h(i.route)}"${i.on ? ' aria-current="page"' : ""}>${icon(i.icon ?? "book", 18)}<span class="fm-label">${h(i.label)}</span>${i.count ? `<span class="fmc">${h(String(i.count))}</span>` : ""}</a>`).join("")}</div>`
     : "";
 }
 
@@ -158,35 +159,35 @@ export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
   const solo = screen === "solo";
-  const showTabs = screen === "page" || screen === "lesson";
   const publicPage = isPublic(cabinet);
   const panel =
     page.panelCourse && !publicPage
       ? `<a class="pch" href="${h(page.panelCourse.route)}"><b>${h(page.panelCourse.title)}</b><span class="chp">${progressBar(page.panelCourse.pct)}<span class="mono">${h(page.panelCourse.text)}</span></span></a>`
       : "";
   const programme = publicPage ? "" : (page.panelProgramme ?? "");
+  const menuVisible =
+    !publicPage ||
+    Boolean(cabinet?.email && (page.profile || section === "home"));
+  const menuHtml = menuVisible ? contextMenu(menu) : "";
   const context =
-    panel +
-    (publicPage ? "" : contextMenu(menu)) +
-    (programme ? `<div class="pgm">${programme}</div>` : "");
+    panel + menuHtml + (programme ? `<div class="pgm">${programme}</div>` : "");
   const cls = [
     "app",
     "nv-mix",
     "nv-top",
-    menu.length && !publicPage ? "fm" : "",
+    menuHtml ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
     // A page without its own navigation gives the whole width to its content.
     context && !solo ? "ctx" : "",
     programme ? "pgmd" : "",
-    showTabs ? "withnav" : "",
   ]
     .filter(Boolean)
     .join(" ");
   const current = (key: Section) =>
     key === section && !page.profile ? " on" : "";
   const mark = (key: Section) =>
-    key === section ? ' aria-current="page"' : "";
+    key === section && !page.profile ? ' aria-current="page"' : "";
   const profile = cabinet
     ? `<a class="gcab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}>${avatar(cabinet, "sava")}<span>Кабинет</span></a>`
     : `<a class="gcab" href="/account">${icon("person", 18)}<span>Войти</span></a>`;
@@ -199,7 +200,7 @@ export function cabinetPage(page: CabinetPage) {
     : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${sections
         .map(
           (s) =>
-            `<a class="gitem${current(s.key)}" href="${s.route}"${mark(s.key)}>${s.label}</a>`,
+            `<a class="gitem${current(s.key)}" href="${s.route}"${mark(s.key)}>${icon(s.icon, 18)}<span>${s.label}</span></a>`,
         )
         .join(
           "",
@@ -208,18 +209,17 @@ export function cabinetPage(page: CabinetPage) {
     solo || !context
       ? ""
       : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
-  const bottom = !showTabs
-    ? ""
-    : `<nav class="nav" aria-label="Основная навигация">${sections
-        .map(
-          (s) =>
-            `<a class="tab${current(s.key)}" href="${s.route}"${mark(s.key)}><span class="tpill">${icon(s.icon, 22)}</span><span>${s.label}</span></a>`,
-        )
-        .join("")}</nav>`;
+  const sectionSheet =
+    !solo && menuHtml
+      ? `<button type="button" class="scrim" data-scrim="section-menu" data-close-sheet aria-label="Закрыть меню раздела" hidden></button><div class="sheet" id="section-menu" role="dialog" aria-modal="true" aria-labelledby="section-menu-title" hidden><div class="grab"></div><div class="shd"><span class="h2" id="section-menu-title">Меню раздела</span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><nav class="shbody" aria-label="Пункты раздела">${menuHtml}</nav></div>`
+      : "";
+  const sectionTrigger = sectionSheet
+    ? `<button type="button" class="section-trigger" data-open-sheet="section-menu" aria-controls="section-menu" aria-haspopup="dialog">${icon("list", 18)}Меню раздела</button>`
+    : "";
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${sectionTrigger}${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${sectionSheet}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(
@@ -232,22 +232,34 @@ export function sectionHead(
 export function commonMenu(
   cabinet: Cabinet,
   on?: "navigator" | "lives" | "saved",
+  knowledge = false,
 ): PanelItem[] {
   return [
     ...(cabinet.navigator
       ? [
           {
             label: "Навигация",
-            route: "/club/navigation",
+            icon: "compass",
+            route: knowledge
+              ? "/club/navigation?from=knowledge"
+              : "/club/navigation",
             on: on === "navigator",
           },
         ]
       : []),
     ...(cabinet.lives || isMember(cabinet)
-      ? [{ label: "Эфиры", route: "/courses/live", on: on === "lives" }]
+      ? [
+          {
+            label: "Эфиры",
+            icon: "radio",
+            route: knowledge ? "/courses/live?from=knowledge" : "/courses/live",
+            on: on === "lives",
+          },
+        ]
       : []),
     {
       label: "Сохранённое",
+      icon: "mark",
       route: "/courses/library?filter=saved",
       on: on === "saved",
       count: cabinet.saved || "",
@@ -274,7 +286,12 @@ export function knowledgeMenu(
   on?: "all" | "navigator" | "lives" | "saved",
 ): PanelItem[] {
   return [
-    { label: "Все материалы", route: "/courses/library", on: on === "all" },
-    ...commonMenu(cabinet, on === "all" ? undefined : on),
+    {
+      label: "Все материалы",
+      icon: "files",
+      route: "/courses/library",
+      on: on === "all",
+    },
+    ...commonMenu(cabinet, on === "all" ? undefined : on, true),
   ];
 }

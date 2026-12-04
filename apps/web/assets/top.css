@@ -14,7 +14,7 @@
   gap: 8px;
   height: var(--head);
   padding: 0 24px;
-  background: var(--bg);
+  background: var(--card);
   border-bottom: 1px solid var(--bd);
   box-sizing: border-box;
 }
@@ -104,7 +104,9 @@
   flex: none;
   font-size: 0.75rem;
 }
-.fmi > span:first-child {
+.fm-label {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
   line-height: 1.3;
 }
@@ -115,19 +117,23 @@
   }
 }
 @media (min-width: 1200px) {
+  .app.nv-top {
+    --rail: 260px;
+  }
   .app.app.app.nv-top .side {
     position: fixed;
-    left: 24px;
-    top: calc(var(--head) + 20px);
+    left: 0;
+    top: var(--head);
     bottom: 0;
-    width: 304px;
-    padding: 0;
+    width: var(--rail);
+    padding: 20px 14px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
-    background: none;
+    background: var(--sec);
     border: 0;
+    border-right: 1px solid var(--bd);
     border-radius: 0;
     box-shadow: none;
   }
@@ -146,7 +152,7 @@
     padding-bottom: 28px;
   }
   .app.app.app.nv-top .fmi {
-    min-height: 40px;
+    min-height: 44px;
     padding: 4px 14px;
     font-size: 0.9375rem;
   }
@@ -154,10 +160,10 @@
     padding: 4px 14px 14px;
   }
   .app.app.app.nv-top.ctx .main {
-    margin-left: 328px;
+    margin-left: var(--rail);
   }
   .app.app.app.nv-top.ctx:not(.solo) {
-    --left: 328px;
+    --left: var(--rail);
   }
   .app.app.app.nv-top:not(.ctx):not(.solo) .page {
     max-width: var(--cw);
@@ -185,17 +191,37 @@
   .app {
     --head: 48px;
   }
-  .ghead :is(.gnav, .gadm) {
+  .ghead .gadm {
     display: none;
   }
   .ghead {
-    padding: 0 4px 0 16px;
+    padding: 0 4px;
+    gap: 2px;
+    height: auto;
+    min-height: var(--head);
+    flex-wrap: wrap;
   }
   .ghead .logo {
-    font-size: 18px;
+    font-size: clamp(14px, 4vw, 18px);
+    margin-right: 0;
+  }
+  .ghead .gnav {
+    gap: 0;
+  }
+  .ghead .gitem {
+    min-width: 44px;
+    padding: 0 4px;
+    font-size: 0.75rem;
+  }
+  .ghead .gitem svg {
+    display: none;
+  }
+  .ghead .gside {
+    gap: 0;
   }
   .ghead .gcab {
-    padding: 0 10px;
+    padding: 0;
+    justify-content: center;
   }
   .ghead .gcab span:last-child {
     position: absolute;
@@ -221,13 +247,70 @@
     display: none;
   }
 }
-/* The bottom tabs of a phone repeat the sections under the thumb; wider screens have the header. */
-@media (min-width: 700px) {
-  .app.nv-top > .nav {
-    display: none;
+.section-trigger {
+  display: none;
+}
+.app.nv-top .gitem.on {
+  color: var(--acct);
+}
+.app.nv-top .side .cpb .les.here,
+.app.nv-top .shch .cpb .les.here,
+.app.nv-top.nv-mix .fmi.on {
+  background: var(--ink);
+  color: var(--inkfg);
+}
+.app.nv-top :is(.side, .shch) .cpb .les.here::before {
+  display: none;
+}
+.app.nv-top :is(.side, .shch) .cpb .les.here :is(.sti, .curm),
+.app.nv-top .fmi.on svg {
+  color: var(--accd);
+}
+.app.nv-top .cpb .les.here .sti.cur::after {
+  background: currentColor;
+}
+.app.nv-top .fmi {
+  text-align: start;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.app.nv-top #section-menu .fmenu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.app.nv-top #section-menu .fmi {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+@media (max-width: 1199.98px) {
+  .section-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin: 6px 16px 0;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--bd);
+    background: var(--card);
+    font-weight: 600;
+  }
+  .main:has(.cbar) .section-trigger {
+    margin-top: 62px;
+  }
+  .app.nv-top .view:has(.section-trigger) > .page {
+    padding-top: 16px;
   }
 }
-
+@media (min-width: 1200px) {
+  .app.app.app.nv-top.im.ctx .lpad {
+    margin-left: max(
+      34px,
+      calc((100% - clamp(688px, 100% - 416px, 760px) - var(--rail)) / 2)
+    );
+  }
+}
 /* A lesson: the way to its course, the way back to the page it was opened from. */
 .lhead {
   display: flex;

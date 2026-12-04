@@ -1,8 +1,9 @@
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { communityView } from "../../packages/contracts/community.js";
 import {
   knowledgeView,
   learnerProgrammeReply,
+  libraryReply,
   recentKnowledgeView,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
@@ -16,7 +17,7 @@ import {
 import { ownCourses } from "./course-cards.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { readGuides } from "./guides-page.js";
-import { homePage } from "./home-page.js";
+import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
 import { readLives } from "./live-page.js";
 
@@ -59,10 +60,11 @@ async function communities(cabinet: Cabinet, cookie: string) {
       }
     : null;
 }
-export async function serveHome(
-  cookie: string | undefined,
-  res: ServerResponse,
-) {
+export async function serveHome(req: IncomingMessage, res: ServerResponse) {
+  const cookie = req.headers.cookie;
+  const tab = new URL(req.url ?? "/", "http://localhost").searchParams.get(
+    "tab",
+  );
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
@@ -73,6 +75,26 @@ export async function serveHome(
   }
   // One unavailable part never hides the rest of the page.
   const part = <T>(value: Promise<T>) => value.catch(() => null);
+  if (tab === "courses") {
+    res.end(personalHomePage(cabinet, tab));
+    return;
+  }
+  if (tab === "materials") {
+    const [cards, files] = await Promise.all([
+      part(
+        api("courses/knowledge?filter=mine", cookie).then(
+          (v) => knowledgeView.parse(v).cards,
+        ),
+      ),
+      part(
+        api("courses/library", cookie).then(
+          (v) => libraryReply.parse(v).botFiles,
+        ),
+      ),
+    ]);
+    res.end(personalHomePage(cabinet, tab, { cards, files }));
+    return;
+  }
   const member = isMember(cabinet);
   const course =
     cabinet.courses.find((c) => progressOf(c).started) ?? cabinet.courses[0];

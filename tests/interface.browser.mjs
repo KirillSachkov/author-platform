@@ -905,15 +905,12 @@ test("the first and the last lesson, the border of modules and the copied link",
   });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await go(path(1));
-  assert.equal(
-    await page.locator(".acts button:disabled", { hasText: "Назад" }).count(),
-    2,
-  );
+  assert.ok(await page.locator(".lhead .tocourse").isVisible());
   await go(path(3));
-  assert.match(await page.locator(".ncap").innerText(), /модуль «Запись дома/);
+  assert.match(await page.locator(".acts.end .go").getAttribute("aria-label"), /модуль «Запись дома/);
   await page.locator(".acts.end .go").click();
-  await page.waitForURL("**" + path(4));
-  await page.locator(".acts:not(.end) [data-back]").click();
+  await page.waitForURL("**" + path(4) + "*");
+  await page.goBack();
   await page.waitForURL("**" + path(3));
   await page.locator(".acts.end [data-share]").click();
   await page.getByText("Ссылка скопирована").waitFor();
@@ -923,6 +920,7 @@ test("the first and the last lesson, the border of modules and the copied link",
   );
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+    document.execCommand = () => false;
   });
   await page.locator(".acts:not(.end) [data-share]").click();
   const field = page.locator(".sharelink input");
@@ -935,7 +933,7 @@ test("the first and the last lesson, the border of modules and the copied link",
   );
   await go(path(6));
   assert.equal(
-    await page.locator(".acts .go", { hasText: "К программе" }).count(),
+    await page.locator(".acts .go", { hasText: "К курсу" }).count(),
     2,
   );
   await page.locator(".acts.end .go").click();
@@ -947,7 +945,7 @@ test("the menu keeps its form and the text stands in the middle where the menu f
     viewport: { width: 1440, height: 900 },
   });
   const menu = () =>
-    page.locator(".side > :is(.sitem,.sprof)").evaluateAll((all) =>
+    page.locator(".ghead .gitem").evaluateAll((all) =>
       all.map((e) => {
         const box = e.getBoundingClientRect();
         return [
@@ -963,6 +961,7 @@ test("the menu keeps its form and the text stands in the middle where the menu f
     await page.setViewportSize({ width, height: 900 });
     await go(programme);
     const before = await menu();
+    assert.equal(before.length, 3);
     await go(path(4));
     assert.deepEqual(await menu(), before, "menu at " + width);
     const text = await page.locator(".lpad").evaluate((e) => {
@@ -1019,11 +1018,12 @@ test("the module choice and its lessons are one block for the keyboard and the t
     await sheet.locator("[data-chapter-title]").innerText(),
     /Замысел/,
   );
-  await sheet.locator(".cpn:visible").tap();
+  await sheet.locator("[data-chapter-toggle]").tap();
+  await sheet.locator(".cpc", { hasText: "Запись дома" }).tap();
   await sheet.locator("a.les", { hasText: "оборвалась" }).tap();
-  await page.waitForURL("**" + path(5));
-  // The lesson that was left stays one tap away.
-  await page.locator(".ret", { hasText: "Первый дубль" }).tap();
+  await page.waitForURL("**" + path(5) + "*");
+  // Browser history returns to the preceding lesson across the chapter boundary.
+  await page.goBack();
   await page.waitForURL("**" + path(3));
   await page.locator('[data-open-sheet="programme-sheet"]').tap();
   await page.keyboard.press("Escape");
@@ -1192,6 +1192,7 @@ test("the states of a lesson differ without colour on every width and in both th
               label: Boolean(row.querySelector(".curm")),
               spoken: row.textContent.includes("Изучено"),
               color: getComputedStyle(title).color,
+              background: getComputedStyle(row).backgroundColor,
               contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
             };
           });
@@ -1217,7 +1218,8 @@ test("the states of a lesson differ without colour on every width and in both th
           scope,
         );
         assert.notEqual(done.color, todo.color);
-        assert.equal(current.color, todo.color);
+        if (scope === ".prog") assert.equal(current.color, todo.color);
+        else assert.notEqual(current.background, todo.background);
         for (const row of [done, current, todo])
           assert.ok(
             row.contrast >= 4.5,

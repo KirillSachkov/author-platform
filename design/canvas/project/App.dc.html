@@ -1081,6 +1081,38 @@ p,h1,h2{margin:0}
 .feed .mmeta .src{overflow:visible}
 
 </style>
+<style>
+.accepted-shell{--header-size:60px;--rail:260px;--safe-top:0px;--trigger:0px}
+.accepted-shell.s54{--safe-top:54px}.accepted-shell.s32{--safe-top:32px}.accepted-shell.s24{--safe-top:24px}
+.accepted-shell.Lm{--header-size:48px}.accepted-shell.with-sections{--trigger:44px}
+.accepted-shell .ghead{position:absolute;inset:var(--safe-top) 0 auto;height:var(--header-size);display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--bd);z-index:13}
+.accepted-shell .ghead .logo{display:block;color:var(--fg);padding:0 8px 0 0}.accepted-shell .ghead .logo span{color:var(--acct)}
+.gnav,.gside{display:flex;align-items:center;gap:4px}.gside{margin-left:auto}
+.app.accepted-shell .ghead :is(.gitem,.sprof,.sthm){display:inline-flex;align-items:center;justify-content:center;flex-direction:row;gap:6px;color:var(--mfg);border-radius:11px;width:auto;min-width:44px;min-height:44px;padding:0 10px;font-size:15px;font-weight:600;position:static}
+.ghead :is(.gitem,.sprof).on{background:var(--sec);color:var(--fg)}.ghead .ssub{display:none}
+.accepted-shell.Lm .ghead{padding:0 4px;gap:2px}.accepted-shell.Lm .ghead .logo{font-size:15px;padding:0}.app.accepted-shell.Lm .ghead .gitem{font-size:12px;padding:0 4px}
+.accepted-shell.Lm .ghead :is(.stxt,.gitem svg){display:none}.accepted-shell.Lm .ghead :is(.gnav,.gside){gap:0}.app.accepted-shell.Lm .ghead :is(.sprof,.sthm){padding:0}
+.app.accepted-shell:not(.solo) .main{left:0;top:calc(var(--safe-top) + var(--header-size) + var(--trigger))}
+.app.accepted-shell.has-context .main{left:var(--rail)}
+.app.accepted-shell .side{top:calc(var(--safe-top) + var(--header-size));left:0;bottom:0;padding:16px 12px;width:var(--rail);background:var(--sec);color:var(--fg);border-right:1px solid var(--bd);overflow:auto;scrollbar-width:thin}
+.app.accepted-shell .side :is(.logo,.sitem,.sprof,.sthm,.sgrow){display:none}.app.accepted-shell .fmenu{display:flex;flex-flow:column;gap:3px;margin:0;padding-top:0;border:0}
+.app.accepted-shell .fmi{justify-content:flex-start;min-height:44px;padding:6px 12px;border-radius:10px;text-align:left}.app.accepted-shell .fmi .fmc{margin-left:auto}
+.app.accepted-shell .fmi.on,.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
+.accepted-shell .section-trigger{position:absolute;top:calc(var(--safe-top) + var(--header-size));left:12px;color:var(--fg);min-height:44px;padding:0 8px;font-size:14px;font-weight:600}
+.accepted-shell .hero :is(.ava,.login){display:none}.app.accepted-shell.im.pgmd .lpad{width:min(760px, 100% - 48px);margin:0 auto}
+
+.d320 .app.accepted-shell .ghead .logo{font-size:13px}.d320 .app.accepted-shell .ghead .gitem{padding:0 2px}
+.app.accepted-shell.im :is(.lbar,.bbar,.donebtn,.nextb){display:none}
+.app.accepted-shell.im .lpad{padding-top:12px}
+.lesson-links,.lesson-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.lesson-links{justify-content:space-between}.lesson-links button,.lesson-actions button{min-height:44px;padding:0 10px;font-size:14px;font-weight:600}
+.lesson-actions{margin:4px 0 16px;padding:2px 8px 2px 4px;border:1px solid var(--bd);border-radius:14px;background:var(--card)}
+.lesson-actions.tail{margin-top:24px}.lesson-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px}
+.lesson-actions .forward{margin-left:auto;color:white;background:linear-gradient(to bottom,transparent 5px,var(--accb) 5px,var(--accb) calc(100% - 5px),transparent calc(100% - 5px));border-radius:12px}
+.lesson-actions [aria-pressed=true]{color:var(--acct)}.lesson-actions button.mark{color:var(--fg)}
+.app.Lm .lesson-actions :is(.save,.share){padding:0}.app.Lm .lesson-actions :is(.save,.share) span{display:none}
+.app.Lm .lesson-actions{gap:0}
+</style>
 </helmet>
 <div style="width: 1620px; height: 1260px; box-sizing: border-box; padding: 32px; display: flex; gap: 40px; align-items: flex-start; background: oklch(0.915 0.01 115)">
 
@@ -1122,8 +1154,37 @@ p,h1,h2{margin:0}
   <sc-if value="{{ isIsland }}" hint-placeholder-val="{{ true }}"><div class="island" aria-hidden="true"></div></sc-if>
   <sc-if value="{{ isPunch }}" hint-placeholder-val="{{ false }}"><div class="punch" aria-hidden="true"></div></sc-if>
 
+  <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
+    <header class="ghead">
+      <div class="logo">sachkov<span>.dev</span></div>
+      <nav class="gnav" aria-label="Основная навигация"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+        <button class="gitem {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
+          <sc-if value="{{ t.iHome }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></sc-if>
+          <sc-if value="{{ t.iGrid }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg></sc-if>
+          <sc-if value="{{ t.iFile }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path></svg></sc-if>
+          <span>{{ t.label }}</span>
+        </button>
+      </sc-for></nav>
+      <div class="gside">
+      <button class="sthm" aria-label="Сменить тему" onClick="{{ flipTheme }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path></svg></button>
+      <sc-if value="{{ guest }}" hint-placeholder-val="{{ false }}">
+        <button class="sprof" aria-label="Войти" onClick="{{ goSignin }}"><span class="sava" style="background: var(--sidea)"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"></path></svg></span><span class="stxt"><span>Войти</span><span class="ssub">почта или Telegram</span></span></button>
+      </sc-if>
+      <sc-if value="{{ signed }}" hint-placeholder-val="{{ true }}">
+        <button class="sprof {{ profCls }}" aria-label="Кабинет" onClick="{{ goProfile }}"><span class="sava {{ avaCls }}">А<sc-if value="{{ isMember }}" hint-placeholder-val="{{ false }}"><span class="crown" aria-hidden="true"><svg class="if" width="16" height="16" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></sc-if></span><span class="stxt"><span>Кабинет</span><span class="ssub">{{ profSub }}</span></span></button>
+      </sc-if>
+      </div>
+    </header>
+  </sc-if>
+  <sc-if value="{{ sectionTrigger }}" hint-placeholder-val="{{ false }}">
+    <button class="section-trigger" onClick="{{ openSections }}">Меню раздела</button>
+  </sc-if>
+  <sc-if value="{{ sectionsOpen }}" hint-placeholder-val="{{ false }}">
+    <button class="scrim" aria-label="Закрыть меню раздела" onClick="{{ closeSections }}"></button>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="Меню раздела"><div class="shd"><span class="h2">Меню раздела</span><button class="iconbtn" aria-label="Закрыть" onClick="{{ closeSections }}">×</button></div><div class="shbody"><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}" aria-current="{{ f.current }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ f.icon }}"></path></svg><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></div></div>
+  </sc-if>
   <sc-if value="{{ hasSide }}" hint-placeholder-val="{{ false }}">
-    <nav class="side" aria-label="Основная навигация">
+    <nav class="side" aria-label="{{ sideLabel }}">
       <div class="logo">sachkov<span>.dev</span></div>
       <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
         <button class="sitem {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
@@ -1133,7 +1194,7 @@ p,h1,h2{margin:0}
           <span>{{ t.label }}</span>
         </button>
       </sc-for>
-      <sc-if value="{{ hasPch }}" hint-placeholder-val="{{ false }}"><button class="pch" onClick="{{ pch.go }}"><b>{{ pch.title }}</b><span class="chp"><span class="bar"><span style="width: {{ pch.pct }}%"></span></span><span class="mono">{{ pch.text }}</span></span></button></sc-if><sc-if value="{{ hasPback }}" hint-placeholder-val="{{ false }}"><button class="pch back" onClick="{{ pch.go }}"><span class="pbk"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg>Программа</span><b>{{ pch.title }}</b></button></sc-if><sc-if value="{{ hasFm }}" hint-placeholder-val="{{ false }}"><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}"><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></sc-if>
+      <sc-if value="{{ hasPch }}" hint-placeholder-val="{{ false }}"><button class="pch" onClick="{{ pch.go }}"><b>{{ pch.title }}</b><span class="chp"><span class="bar"><span style="width: {{ pch.pct }}%"></span></span><span class="mono">{{ pch.text }}</span></span></button></sc-if><sc-if value="{{ hasPback }}" hint-placeholder-val="{{ false }}"><button class="pch back" onClick="{{ pch.go }}"><span class="pbk"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg>Программа</span><b>{{ pch.title }}</b></button></sc-if><sc-if value="{{ hasFm }}" hint-placeholder-val="{{ false }}"><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}" aria-current="{{ f.current }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ f.icon }}"></path></svg><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></sc-if>
       <sc-if value="{{ hasPgm }}" hint-placeholder-val="{{ false }}"><div class="pgm"><div class="cpb">
             <sc-if value="{{ cb.many }}" hint-placeholder-val="{{ true }}"><button class="cpt" onClick="{{ cb.toggle }}" aria-expanded="{{ cb.choosing }}"><span class="cptt"><span class="mono mutc">{{ cb.place }}</span><b>{{ cb.title }}</b></span><svg class="i chev {{ cb.chev }}" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></sc-if>
             <sc-if value="{{ cb.choosing }}" hint-placeholder-val="{{ false }}"><div class="cppick"><sc-for list="{{ cb.pick }}" as="c" hint-placeholder-count="4"><button class="cpc {{ c.cls }}" onClick="{{ c.go }}"><span class="mnum {{ c.cls }}">{{ c.num }}</span><span class="cpct">{{ c.title }}<sc-if value="{{ c.here }}" hint-placeholder-val="{{ false }}"><span class="mono curm">ты здесь</span></sc-if></span><span class="mono mutc"><sc-if value="{{ c.fin }}" hint-placeholder-val="{{ false }}"><svg class="i" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.2"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if>{{ c.count }}</span></button></sc-for></div></sc-if>
@@ -1160,7 +1221,7 @@ p,h1,h2{margin:0}
 
       <sc-if value="{{ scr.isHome }}" hint-placeholder-val="{{ true }}">
         <div class="page">
-          <div class="hero"><h1 class="h1">Главная</h1>
+          <div class="hero"><h1 class="h1">{{ homeHeading }}</h1>
             <sc-if value="{{ guest }}" hint-placeholder-val="{{ false }}"><button class="login" onClick="{{ goSignin }}">Войти</button></sc-if>
             <sc-if value="{{ signed }}" hint-placeholder-val="{{ true }}"><button class="ava {{ avaCls }}" aria-label="{{ avaLabel }}" onClick="{{ goProfile }}">А<sc-if value="{{ isMember }}" hint-placeholder-val="{{ false }}"><span class="crown" aria-hidden="true"><svg class="if" width="16" height="16" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></sc-if></button></sc-if>
           </div>
@@ -1459,7 +1520,15 @@ p,h1,h2{margin:0}
             </div>
           </aside>
           <div class="lpad">
+            <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
+              <div class="lesson-links"><button onClick="{{ ls.toCourse }}">← К курсу</button><sc-if value="{{ lessonDrawer }}" hint-placeholder-val="{{ true }}"><button onClick="{{ openSheet }}">Программа</button></sc-if></div>
+            </sc-if>
             <sc-if value="{{ ls.hasReturn }}" hint-placeholder-val="{{ false }}"><button class="ret" onClick="{{ ls.doReturn }}"><svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4-4 4-4"></path><path d="M5 10h10a4 4 0 0 1 0 8h-3"></path></svg><span class="rett">{{ ls.returnTitle }}</span></button></sc-if>
+            <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
+              <nav class="lesson-actions" aria-label="Действия перед уроком"><sc-for list="{{ ls.actions }}" as="action" hint-placeholder-count="4">
+                <button class="{{ action.kind }}" aria-pressed="{{ action.pressed }}" aria-label="{{ action.label }}" onClick="{{ action.go }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ action.icon }}"></path></svg><span>{{ action.caption }}</span></button>
+              </sc-for></nav>
+            </sc-if>
             <div class="mono mutc">{{ ls.kicker }}</div>
             <h1 class="h1 {{ ls.titleCls }}" style="margin-top: 6px">{{ ls.title }}</h1>
             <sc-if value="{{ ls.showVideo }}" hint-placeholder-val="{{ true }}">
@@ -1481,6 +1550,11 @@ p,h1,h2{margin:0}
             <div class="sk" aria-hidden="true"><span style="width: 100%"></span><span style="width: 92%"></span><span style="width: 97%"></span><span style="width: 88%"></span><span style="width: 46%"></span></div>
             <sc-if value="{{ ls.hasAttach }}" hint-placeholder-val="{{ false }}">
               <div class="rows attach"><sc-for list="{{ ls.files }}" as="f" hint-placeholder-count="1"><button class="row" onClick="{{ download }}"><span class="ic ic-mut"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"></path></svg></span><span class="rt"><span class="rtitle">{{ f.name }}</span><span class="rsub">{{ f.sub }}</span></span><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg></button></sc-for></div>
+            </sc-if>
+            <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
+              <nav class="lesson-actions tail" aria-label="Действия после урока"><sc-for list="{{ ls.actions }}" as="action" hint-placeholder-count="4">
+                <button class="{{ action.kind }}" aria-pressed="{{ action.pressed }}" aria-label="{{ action.label }}" onClick="{{ action.go }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ action.icon }}"></path></svg><span>{{ action.caption }}</span></button>
+              </sc-for></nav>
             </sc-if>
             <sc-if value="{{ ls.canMark }}" hint-placeholder-val="{{ true }}"><button class="donebtn {{ ls.doneCls }}" onClick="{{ ls.toggleDone }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.2"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>{{ ls.doneLabel }}</button></sc-if>
             <sc-if value="{{ ls.guestNote }}" hint-placeholder-val="{{ false }}"><div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Прогресс сохранится после входа</div></div><button class="btn btn-pri" onClick="{{ goSignin }}">Войти</button></div></sc-if>
@@ -1608,30 +1682,30 @@ p,h1,h2{margin:0}
 
       <sc-if value="{{ scr.isProfile }}" hint-placeholder-val="{{ false }}">
         <div class="page cpage">
-          <div class="phead"><span class="pava {{ avaCls }}">А<sc-if value="{{ isMember }}" hint-placeholder-val="{{ false }}"><span class="crown" aria-hidden="true"><svg class="if" width="16" height="16" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></sc-if></span><span class="rt"><h1 class="h1 sm">Кабинет</h1><span class="rsub">student@example.com</span></span></div>
-          <sc-if value="{{ pf.member }}" hint-placeholder-val="{{ false }}">
+          <div class="phead"><span class="pava {{ avaCls }}">А<sc-if value="{{ isMember }}" hint-placeholder-val="{{ false }}"><span class="crown" aria-hidden="true"><svg class="if" width="16" height="16" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></sc-if></span><span class="rt"><h1 class="h1 sm">{{ profileHeading }}</h1><span class="rsub">student@example.com</span></span></div>
+          <sc-if value="{{ profileMember }}" hint-placeholder-val="{{ false }}">
             <div class="memb"><span class="mbt"><svg class="if" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg>Клуб</span><span class="mbs">До 12 декабря</span></div>
           </sc-if>
           <div class="pgrid">
-            <div>
+            <sc-if value="{{ profilePurchases }}" hint-placeholder-val="{{ true }}"><div>
               <div class="sechead"><h2 class="h2">Мои покупки</h2></div>
               <div class="rows"><sc-for list="{{ pf.buys }}" as="r" hint-placeholder-count="1"><button class="row" onClick="{{ r.go }}"><span class="rt"><span class="rtitle">{{ r.title }}</span><span class="rsub">{{ r.sub }}</span></span><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-for></div>
               <sc-if value="{{ pf.noBuys }}" hint-placeholder-val="{{ false }}"><p class="empty">Пока пусто</p></sc-if>
-              <div class="sechead"><h2 class="h2">Аккаунт</h2></div>
+              <sc-if value="{{ profileOverview }}" hint-placeholder-val="{{ true }}"><div class="sechead"><h2 class="h2">Аккаунт</h2></div>
               <div class="rows">
                 <div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub">student@example.com</span></span><button class="btn sm btn-sec" onClick="{{ pf.soon }}">Изменить</button></div>
                 <div class="row"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub">{{ pf.tgText }}</span></span><button class="btn sm {{ pf.tgBtnCls }}" onClick="{{ pf.tgGo }}">{{ pf.tgBtn }}</button></div>
-              </div>
-            </div>
-            <div>
+              </div></sc-if>
+            </div></sc-if>
+            <sc-if value="{{ profileAlerts }}" hint-placeholder-val="{{ true }}"><div>
               <div class="sechead"><h2 class="h2">Уведомления</h2></div>
               <div class="rows"><button class="row" onClick="{{ pf.soon }}"><span class="rt"><span class="rtitle">Настроить уведомления</span></span><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
-              <div class="sechead"><h2 class="h2">Оформление</h2></div>
+              <sc-if value="{{ profileOverview }}" hint-placeholder-val="{{ true }}"><div class="sechead"><h2 class="h2">Оформление</h2></div>
               <div class="seg"><sc-for list="{{ pf.themes }}" as="o" hint-placeholder-count="3"><button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button></sc-for></div>
               <div class="sechead"><h2 class="h2">Помощь</h2></div>
               <div class="rows"><button class="row" onClick="{{ pf.soon }}"><span class="rt"><span class="rtitle">Написать в поддержку</span></span><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>
-              <button class="danger" onClick="{{ pf.logout }}">Выйти</button>
-            </div>
+              <button class="danger" onClick="{{ pf.logout }}">Выйти</button></sc-if>
+            </div></sc-if>
           </div>
         </div>
       </sc-if>
@@ -1875,10 +1949,16 @@ class Component extends DCLogic {
       marked: {}, last: viewer === 'member' ? 'sound' : (learner || viewer === 'bought') ? 'first' : null,
       welcome: learner, tg: learner ? 'linked' : 'none', group: learner ? 'in' : 'out', clubSeen: learner,
       saved: viewer === 'member' ? { guide: true, s2: true } : learner ? { guide: true } : {}, seen: {}, annOff: {},  fSaved: false, fLive: false, navSec: 'how', rem: {}, onb: {},
-      pay: null, lapsed: lapsed, navStyle: p.navStyle || 'mix', renew: true, notifMail: true, notifTg: true, theme: p.theme || 'system', icStyle: p.icStyle || 'A', email: '', emailErr: '', code: '', codeErr: '', authVia: null };
+      pay: null, lapsed: lapsed, navStyle: p.navStyle || 'hybrid', renew: true, notifMail: true, notifTg: true, theme: p.theme || 'system', icStyle: p.icStyle || 'A', email: '', emailErr: '', code: '', codeErr: '', authVia: null };
   }
 
-  componentDidMount() { this.checkGoal(); this._key = (e) => { if (e.key !== 'Escape') return; const s = this.state; if (s.sheet) this.closing({ sheet: false }); else if (s.accessFor) this.closing({ accessFor: null }); else if (s.fsheet) this.closing({ fsheet: false }); }; if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', this._key); }
+  componentDidMount() {
+    const linked = typeof location !== 'undefined' && new URLSearchParams(location.hash.slice(1)).get('lesson');
+    if (linked && Object.hasOwn(this.D().L, linked) && this.hasCourse(this.D().L[linked].course)) {
+      this.tabTo('courses');
+      this.openLesson(linked);
+    }
+    this.checkGoal(); this._key = (e) => { if (e.key !== 'Escape') return; const s = this.state; if (s.sectionsOpen) this.setState({ sectionsOpen: false }); else if (s.sheet) this.closing({ sheet: false }); else if (s.accessFor) this.closing({ accessFor: null }); else if (s.fsheet) this.closing({ fsheet: false }); }; if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', this._key); }
   componentWillUnmount() { clearTimeout(this._timer); clearTimeout(this._lt); clearTimeout(this._gt); clearTimeout(this._pt); clearTimeout(this._ct); clearTimeout(this._at); if (this._key && typeof document !== 'undefined') document.removeEventListener('keydown', this._key); }
   componentDidUpdate() {
     if (this._restore !== null && this._sc) { this._sc.scrollTop = this._restore; this._lastY = this._restore; this._restore = null; }
@@ -2309,17 +2389,30 @@ class Component extends DCLogic {
   landVals(t) { const club = t.id === 'club'; return { title: club ? 'Лендинг клуба' : 'Лендинг курса', btn: club ? 'Вступить' : 'Купить', buy: () => this.payOpen(t.id) }; }
   fmVals(t) {
     const s = this.state, tab = s.tab;
-    const I = (label, on, go, count) => ({ label: label, cls: on ? 'on' : '', go: go, count: count == null ? '' : String(count) });
+    const paths = {
+      grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+      book:'M4 19V6a3 3 0 0 1 3-3h13v14H7a3 3 0 0 0 0 5h13v-5',
+      bookmark:'M6 3h12v18l-6-4-6 4z', video:'M3 6h12v12H3z M15 10l6-3v10l-6-3',
+      profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0',
+      bell:'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 20h4', card:'M3 5h18v14H3z M3 10h18',
+      list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11'
+    };
+    const I = (label, on, go, count, kind = 'book') => ({ label, cls: on ? 'on' : '', current: on ? 'page' : undefined, icon: paths[kind],
+      go: () => { if (this.state.sectionsOpen) this.setState({ sectionsOpen: false }); go(); }, count: count == null ? '' : String(count) });
+    if (t.s === 'profile' && !this.guest()) return [['Профиль','profile'], ['Мои покупки','card'], ['Уведомления','bell']].map(([label, kind]) =>
+      I(label, (s.profilePane || 'Профиль') === label, () => this.setState({ profilePane: label }), null, kind));
+    if (t.s === 'home' && s.navStyle === 'hybrid' && !this.guest() && s.viewer !== 'new') return [['Мои курсы','grid'], ['Мои материалы','bookmark']].map(([label, kind]) =>
+      I(label, s.homePane === label, () => this.setState({ homePane: label }), null, kind));
     if (['lesson', 'tg', 'pay', 'ext', 'land', 'signin', 'code', 'profile'].indexOf(t.s) !== -1 || this.guest() || s.viewer === 'new') return [];
     const club = this.member(), only = (a) => a.filter((x) => x);
     if (t.s === 'course' || (t.s === 'nav' && t.id)) {
       const id = t.id, seg = s.cseg[id] || 'prog', c = this.courseVals(id), on = t.s === 'course';
       const set = (k) => () => { const m = Object.assign({}, this.state.cseg); m[id] = k; if (t.s === 'nav') this.replaceTop({ s: 'course', id: id }); this.setState({ cseg: m }); };
-      return ['prog', 'mats', 'lives'].map((k, i) => I(c.tabs[i].label, on && seg === k, set(k), c.tabs[i].count)).concat([I('Навигация', !on, () => { if (on) this.push({ s: 'nav', id: id }); })]);
+      return ['prog', 'mats', 'lives'].map((k, i) => I(c.tabs[i].label, on && seg === k, set(k), c.tabs[i].count, ['list','book','video'][i])).concat([I('Навигация', !on, () => { if (on) this.push({ s: 'nav', id: id }); })]);
     }
-    if (tab === 'materials') return only([I('Все материалы', t.root && !s.fSaved && !s.fLive, () => this.tabTo('materials', { fSaved: false, fLive: false })), club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }), I('Сохранённое', t.root && s.fSaved, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '')]);
-    if (tab === 'courses') { const c = this.coursesVals(); return (c.segs || []).map((x) => I(x.label, (x.cls || '').indexOf('on') !== -1 && t.root, () => { if (!t.root) this.tabTo('courses', {}); x.pick(); })); }
-    return only(club ? [] : this.ownIds().map((x) => I(this.D().C[x].title, false, () => this.push({ s: 'course', id: x }), this.prog(x).pct + '%'))).concat(only([club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }), I('Сохранённое', false, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '')]));
+    if (tab === 'materials') return only([I('Все материалы', t.root && !s.fSaved && !s.fLive, () => this.tabTo('materials', { fSaved: false, fLive: false })), club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }, null, 'video'), I('Сохранённое', t.root && s.fSaved, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '', 'bookmark')]);
+    if (tab === 'courses') { const c = this.coursesVals(); return (c.segs || []).map((x) => I(x.label, (x.cls || '').indexOf('on') !== -1 && t.root, () => { if (!t.root) this.tabTo('courses', {}); x.pick(); }, null, 'grid')); }
+    return only(club ? [] : this.ownIds().map((x) => I(this.D().C[x].title, false, () => this.push({ s: 'course', id: x }), this.prog(x).pct + '%'))).concat(only([club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }, null, 'video'), I('Сохранённое', false, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '', 'bookmark')]));
   }
   homeVals() { const out = this.homeBase(), p = this.paySec(); if (p) out.unshift(p); return out; }
   homeBase() {
@@ -2565,7 +2658,25 @@ class Component extends DCLogic {
     const go = (nid) => () => this.openLesson(nid);
     const files = l.files || (l.attach ? [l.attach] : []);
     const ret = t.ret;
-    return {
+    const toCourse = () => {
+      const stack = this.state.stacks[this.state.tab] || [], prev = stack[stack.length - 2];
+      if (prev && prev.s === 'course' && prev.id === cid) this.back();
+      else this.push({ s: 'course', id: cid });
+    };
+    const toggleDone = () => this.setState({ marked: Object.assign({}, this.state.marked, { [id]: !done }) });
+    const copyLink = async () => {
+      const url = new URL(location.href);
+      url.hash = 'lesson=' + id;
+      try { await navigator.clipboard.writeText(url.href); }
+      catch { this.toast('Браузер не разрешил скопировать ссылку'); }
+    };
+    const actions = [
+      has && !this.guest() && { kind: 'save', label: s.saved[id] ? 'Сохранено' : 'Сохранить', pressed: String(!!s.saved[id]), icon: 'M6 3h12v18l-6-4-6 4z', go: () => this.toggleSave(id) },
+      !this.guest() && { kind: 'mark', label: done ? 'Изучено' : 'Отметить изученным', icon: done ? 'M5 12l4 4 10-10' : 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18', pressed: String(done), go: toggleDone },
+      { kind: 'share', label: 'Поделиться', icon: 'M10 14l4-4M7 12l-2 2a4 4 0 0 0 6 6l3-3M10 7l3-3a4 4 0 0 1 6 6l-2 2', go: copyLink },
+      { kind: 'forward', label: nextId ? 'Дальше' : 'К курсу', icon: 'M4 12h16m-6-6 6 6-6 6', go: nextId ? go(nextId) : toCourse }
+    ].filter(Boolean).map(action => Object.assign(action, { caption: action.kind === 'mark' && !done && this.layout() === 'm' ? 'Отметить' : action.label }));
+    return { actions,
       courseTitle: D.C[cid].title, progText: p.done + ' из ' + p.total + ' пройдено', title: l.title, titleCls: l.title.length > 50 ? 'long' : '',
       kicker: l.kind === 'material' ? 'Материал курса' : this.where(id),
       showVideo: l.kind === 'video' && s.net !== 'err', videoErr: l.kind === 'video' && s.net === 'err',
@@ -2575,14 +2686,14 @@ class Component extends DCLogic {
       canSave: this.state.viewer !== 'guest' && has, saved: !!s.saved[id], notSaved: !s.saved[id], saveCls: s.saved[id] ? 'on' : '', saveLabel: s.saved[id] ? 'Убрать из сохранённого' : 'Сохранить',
       toggleSave: () => this.toggleSave(id),
       doneCls: done ? 'on' : '', doneLabel: done ? 'Изучено' : 'Отметить изученным',
-      toggleDone: () => { const m = Object.assign({}, this.state.marked); m[id] = !done; this.setState({ marked: m }); },
+      toggleDone,
       hasDiscuss: has && cid !== 'free', discussText: cid === 'first' ? 'Обсудить урок в группе курса' : 'Обсудить урок в клубном чате',
       discuss: () => this.push({ s: 'tg', id: cid === 'first' ? 'group' : 'club' }),
       hasNext: !!nextId, nextKicker: nextId ? (nextMat ? 'Дальше · материал' : crossing ? 'Дальше · модуль «' + crossing.title + '»' : 'Дальше') : '', nextName: nextId ? D.L[nextId].title : '',
       next: nextId ? go(nextId) : null, nextBar: nextId ? go(nextId) : null, noNext: !nextId, prev: prevId ? go(prevId) : null, noPrev: !prevId,
       hasReturn: !!ret, returnTitle: ret ? D.L[ret.id].title : '',
       doReturn: () => { if (!ret) return; this.savePos(); this._restore = ret.y; this.replaceTop({ s: 'lesson', id: ret.id }, true); },
-      toCourse: () => { const st = this.state.stacks[this.state.tab] || []; const prev = st.length > 1 ? st[st.length - 2] : null; if (prev && prev.s === 'course' && prev.id === cid) this.back(); else this.push({ s: 'course', id: cid }); }
+      toCourse
     };
   }
 
@@ -2637,12 +2748,19 @@ class Component extends DCLogic {
     const s = this.state, D = this.D(), t = this.top(), lay = this.layout(), st = s.stacks[s.tab] || [];
     const scr = { isHome: t.s === 'home', isCourses: t.s === 'courses', isMaterials: t.s === 'materials', isCourse: t.s === 'course', isLesson: t.s === 'lesson', isMat: t.s === 'mat',
       isSignin: t.s === 'signin', isCode: t.s === 'code', isTg: t.s === 'tg', isProfile: t.s === 'profile', isNav: t.s === 'nav', isCol: t.s === 'col', isLives: t.s === 'lives', isPay: t.s === 'pay', isLand: t.s === 'land', isExt: t.s === 'ext' };
-    const hAll = scr.isHome ? this.homeVals() : [], hsp = Object.assign({ all: hAll }, this.homeSplit(hAll)), pub = this.guest() || s.viewer === 'new';
-    const pcid = lay === 'd' && true ? (scr.isCourse ? t.id : scr.isLesson ? D.L[t.id].course : scr.isNav && t.id ? t.id : null) : null, pcp = pcid ? this.prog(pcid) : null;
-    const solo = scr.isSignin || scr.isCode || scr.isPay || scr.isLand || scr.isExt, fmenu = lay === 'd' ? this.fmVals(t) : [], nvs0 = lay === 'd' ? (s.navStyle || 'mix') : '', nvs = nvs0;
+    const homePane = scr.isHome && s.navStyle === 'hybrid' && !this.guest() && s.viewer !== 'new' ? s.homePane : null;
+    const profilePane = s.profilePane || 'Профиль';
+    const personalRows = homePane === 'Мои материалы' ? this.rowsSec() : null;
+    const hAll = !scr.isHome ? [] : homePane === 'Мои курсы' ? [{ isShelf: true, items: this.myIds().map(id => this.courseCard(id)) }]
+      : homePane === 'Мои материалы' ? personalRows ? [{ isRowsPair: true, groups: personalRows.groups.filter(g => g.title === homePane) }] : [] : this.homeVals(), hsp = Object.assign({ all: hAll }, this.homeSplit(hAll)), pub = this.guest() || s.viewer === 'new';
+    const hybrid = s.navStyle === 'hybrid';
+    const pcid = lay === 'd' ? (scr.isCourse ? t.id : scr.isLesson ? D.L[t.id].course : scr.isNav && t.id ? t.id : null) : null, pcp = pcid ? this.prog(pcid) : null;
+    const solo = scr.isSignin || scr.isCode || scr.isPay || scr.isLand || scr.isExt, fmenu = hybrid || lay === 'd' ? this.fmVals(t) : [], nvs = lay === 'd' ? (hybrid ? 'mix' : s.navStyle) : '';
+    const hasHeader = hybrid && !solo && !scr.isTg;
+    const sectionTrigger = hasHeader && lay !== 'd' && fmenu.length > 0;
     const immersive = scr.isLesson || scr.isTg || scr.isNav || solo;
     const safe = s.device === '390' || s.device === '430' ? 's54' : s.device === '360' ? 's32' : s.device === '768' || s.device === '1024' || s.device === '320' ? 's24' : '';
-    const hasBottomNav = lay === 'm' && !immersive;
+    const hasBottomNav = !hybrid && lay === 'm' && !immersive;
     const sc = s.sc ? D.SC[s.sc - 1] : null, guest = this.guest();
     const needSh = scr.isLesson && (s.sheet || lay === 'd');
     const cbarPages = scr.isCourse || scr.isMat || scr.isSignin || scr.isCode || scr.isProfile || scr.isCol || scr.isLives || scr.isPay || scr.isLand;
@@ -2650,6 +2768,9 @@ class Component extends DCLogic {
     let cbarTitle = this.entryTitle(prev);
     if (scr.isCourse && s.compact) cbarTitle = D.C[t.id].title;
     return {
+      homeHeading: homePane || 'Главная', profileHeading: profilePane === 'Профиль' ? 'Кабинет' : profilePane,
+      profileOverview: profilePane === 'Профиль', profilePurchases: profilePane !== 'Уведомления',
+      profileAlerts: profilePane !== 'Мои покупки', profileMember: profilePane === 'Профиль' && this.member(),
       boardTitle: D.BOARD,
       devices: D.DEV.map((o) => ({ label: o[1], cls: s.device === o[0] ? 'on' : '', pick: () => { this._restore = 0; this.setState({ device: o[0] }); } })),
       viewers: D.VIEW.map((o) => ({ label: o[1], cls: (s.lapsed ? 'lapsed' : s.viewer) === o[0] ? 'on' : '', pick: () => this.setState(this.fresh(o[0], this.state.sc)) })),
@@ -2658,12 +2779,15 @@ class Component extends DCLogic {
       hasTask: !!sc, taskText: sc ? sc.task : '', taps: s.taps, reached: s.reached, reachedAt: this.plural(s.reachedAt, ['нажатие', 'нажатия', 'нажатий']),
       restart: () => this.setState(this.fresh(this.state.lapsed ? 'lapsed' : this.state.viewer, this.state.sc)),
       devCls: lay === 'd' ? 'dd' : lay === 't' ? 'dt' : '', scrCls: 'd' + s.device,
-      appCls: 'L' + lay + (s.device === '1024' ? ' wide' : '') + (s.device === '844' ? ' short' : '') + ' ' + safe + (hasBottomNav ? ' withnav' : '') + (s.theme === 'dark' ? ' dark' : '') + (s.icStyle === 'C' ? ' icC' : '') + (solo ? ' solo' : '') + (scr.isLesson ? ' im' + (lay === 'd' && nvs === 'mix' ? ' pgmd' : '') : '') + (nvs ? ' nv-' + nvs + (nvs === 'head' || nvs === 'hmenu' ? ' nvh nvl' : nvs === 'float' ? ' nvf' : nvs === 'list' ? ' nvf nvl' : '') + (fmenu.length ? ' fm' : '') : ''), isIsland: s.device === '390' || s.device === '430', isPunch: s.device === '360',
-      hasSide: lay !== 'm' && !solo, hasFm: fmenu.length > 0, hasPch: !!pcid && nvs === 'mix' && !scr.isLesson, hasPback: !!pcid && nvs === 'mix' && scr.isLesson, cb: needSh ? this.chapterVals(D.L[t.id].course, t.id) : { rows: [], pick: [] }, pch: pcid ? { title: D.C[pcid].title, pct: pcp.pct, text: pcp.done + ' из ' + pcp.total, go: () => { if (scr.isLesson || scr.isNav) { const z = st.length > 1 ? st[st.length - 2] : null; if (z && z.s === 'course') this.back(); else this.push({ s: 'course', id: pcid }); } } } : {}, hasPgm: scr.isLesson && nvs === 'mix', fmenu: fmenu, flipTheme: () => this.setState({ theme: this.state.theme === 'dark' ? 'light' : 'dark' }), isDesk: lay === 'd',
+      appCls: 'L' + lay + (hasHeader ? ' accepted-shell' : '') + (sectionTrigger ? ' with-sections' : '') + (hasHeader && lay === 'd' && (fmenu.length || scr.isLesson && !pub) ? ' has-context' : '') + (s.device === '1024' ? ' wide' : '') + (s.device === '844' ? ' short' : '') + ' ' + safe + (hasBottomNav ? ' withnav' : '') + (s.theme === 'dark' ? ' dark' : '') + (s.icStyle === 'C' ? ' icC' : '') + (solo ? ' solo' : '') + (scr.isLesson ? ' im' + (lay === 'd' && nvs === 'mix' ? ' pgmd' : '') : '') + (nvs ? ' nv-' + nvs + (nvs === 'head' || nvs === 'hmenu' ? ' nvh nvl' : nvs === 'float' ? ' nvf' : nvs === 'list' ? ' nvf nvl' : '') + (fmenu.length ? ' fm' : '') : ''), isIsland: s.device === '390' || s.device === '430', isPunch: s.device === '360',
+      hybridHead: hasHeader, lessonDrawer: scr.isLesson && lay !== 'd' && !pub, sectionTrigger, sectionsOpen: sectionTrigger && s.sectionsOpen,
+      openSections: () => this.setState({ sectionsOpen: true }), closeSections: () => this.setState({ sectionsOpen: false }),
+      sideLabel: hybrid ? (scr.isLesson ? 'Программа урока' : 'Навигация раздела') : 'Основная навигация',
+      hasSide: hybrid ? hasHeader && lay === 'd' && (fmenu.length > 0 || scr.isLesson && !pub) : lay !== 'm' && !solo, hasFm: fmenu.length > 0, hasPch: !!pcid && nvs === 'mix' && !scr.isLesson, hasPback: !hybrid && !!pcid && nvs === 'mix' && scr.isLesson, cb: needSh ? this.chapterVals(D.L[t.id].course, t.id) : { rows: [], pick: [] }, pch: pcid ? { title: D.C[pcid].title, pct: pcp.pct, text: pcp.done + ' из ' + pcp.total, go: () => { if (scr.isLesson || scr.isNav) { const z = st.length > 1 ? st[st.length - 2] : null; if (z && z.s === 'course') this.back(); else this.push({ s: 'course', id: pcid }); } } } : {}, hasPgm: scr.isLesson && nvs === 'mix' && !pub, fmenu: fmenu, flipTheme: () => this.setState({ theme: this.state.theme === 'dark' ? 'light' : 'dark' }), isDesk: lay === 'd',
       navStyles: D.NAVS.map((o) => ({ label: o[1], cls: (s.navStyle || 'mix') === o[0] ? 'on' : '', pick: () => this.setState({ navStyle: o[0] }) })),
       py: scr.isPay ? this.payVals(t) : { periods: [], tiles: [] }, ld: scr.isLand ? this.landVals(t) : {}, ex: scr.isExt ? this.extVals(t) : {}, hasBottomNav: hasBottomNav, guest: guest, signed: !guest, profCls: t.s === 'profile' ? 'on' : '', profSub: this.member() ? 'Участник клуба' : 'student@example.com', isMember: this.member(), avaCls: this.member() ? 'club' : '', avaLabel: this.member() ? 'Кабинет · участник клуба' : 'Кабинет',
-      tabs: [['home', 'Главная', 'home'], ['courses', 'Курсы', 'grid'], ['materials', 'Знания', 'file']].map((x) => ({ label: x[1], cls: x[0] === s.tab && t.s !== 'profile' ? 'on' : '', cur: x[0] === s.tab ? 'page' : undefined,
-        go: () => this.tabTo(x[0]), iHome: x[2] === 'home', iGrid: x[2] === 'grid', iFile: x[2] === 'file' })),
+      tabs: [['home', 'Главная', 'home'], ['courses', 'Курсы', 'grid'], ['materials', 'Знания', 'file']].map((x) => ({ label: x[1], cls: x[0] === s.tab && t.s !== 'profile' ? 'on' : '', cur: x[0] === s.tab && t.s !== 'profile' ? 'page' : undefined,
+        go: () => this.tabTo(x[0], { sectionsOpen: false, homePane: null }), iHome: x[2] === 'home', iGrid: x[2] === 'grid', iFile: x[2] === 'file' })),
       scRef: this._scRef, onScroll: this._onScroll, animCls: ((s.nav % 2) ? 'enA' : 'enB') + (this._dir === 1 ? ' fwd' : this._dir === -1 ? ' bwd' : ''), loading: s.loading, scr: scr,
       hasCbar: cbarPages && st.length > 0, cbarTitle: cbarTitle, back: () => this.back(),
       homeCls: hsp.cls, homeCols: hsp.cols, home: hsp.all, cl: scr.isCourses ? this.coursesVals() : { segs: [], items: [] },
@@ -2682,7 +2806,7 @@ class Component extends DCLogic {
       readPct: s.readPct || 0, barCls: s.barsHidden && !s.sheet ? 'hid' : '',
       sheetOpen: s.sheet && scr.isLesson && lay !== 'd', openSheet: () => this.setState({ sheet: true, taps: s.taps + 1 }), closeSheet: () => this.closing({ sheet: false }), shOut: s.shOut ? 'out' : '',
       fsOpen: s.fsheet && scr.isMaterials, accessOpen: !!s.accessFor && scr.isCourse, ac: this.accessVals(s.accessFor), closeAccess: () => this.closing({ accessFor: null }),
-      goSignin: () => this.push({ s: 'signin' }), goProfile: () => this.push({ s: 'profile' }),
+      goSignin: () => this.push({ s: 'signin' }), goProfile: () => { this.setState({ sectionsOpen: false, profilePane: 'Профиль' }); this.push({ s: 'profile' }); },
       retry: () => { this.setState({ net: 'ok' }); this.toast('Соединение восстановлено'); },
       hasToast: !!s.toast, toast: s.toast,
       download: () => this.toast('Скачивание имитировано'), fakePlay: () => this.toast('Видео — имитация плеера')

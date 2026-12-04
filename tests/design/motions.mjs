@@ -76,7 +76,7 @@ export function motions(f) {
           document.getElementById("root").replaceChildren(dev);
           dev.querySelector(".view").classList.remove("enA", "enB");
         })
-      : page.click("[data-open-sheet]");
+      : page.click('[data-open-sheet="programme-sheet"]');
   return [
     m(
       "enter-forward",
