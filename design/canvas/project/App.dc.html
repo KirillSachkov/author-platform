@@ -1082,26 +1082,36 @@ p,h1,h2{margin:0}
 
 </style>
 <style>
-.accepted-shell{--header-size:60px;--rail:260px;--safe-top:0px;--trigger:0px}
+.accepted-shell{--header-size:60px;--rail:260px;--safe-top:0px}
 .accepted-shell.s54{--safe-top:54px}.accepted-shell.s32{--safe-top:32px}.accepted-shell.s24{--safe-top:24px}
-.accepted-shell.Lm{--header-size:48px}.accepted-shell.with-sections{--trigger:44px}
+.accepted-shell.Lm{--header-size:48px}.accepted-shell.Lt{--rail:clamp(164px,22%,260px)}
 .accepted-shell .ghead{position:absolute;inset:var(--safe-top) 0 auto;height:var(--header-size);display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--bd);z-index:13}
 .accepted-shell .ghead .logo{display:block;color:var(--fg);padding:0 8px 0 0}.accepted-shell .ghead .logo span{color:var(--acct)}
 .gnav,.gside{display:flex;align-items:center;gap:4px}.gside{margin-left:auto}
 .app.accepted-shell .ghead :is(.gitem,.sprof,.sthm){display:inline-flex;align-items:center;justify-content:center;flex-direction:row;gap:6px;color:var(--mfg);border-radius:11px;width:auto;min-width:44px;min-height:44px;padding:0 10px;font-size:15px;font-weight:600;position:static}
 .ghead :is(.gitem,.sprof).on{background:var(--sec);color:var(--fg)}.ghead .ssub{display:none}
-.accepted-shell.Lm .ghead{padding:0 4px;gap:2px}.accepted-shell.Lm .ghead .logo{font-size:15px;padding:0}.app.accepted-shell.Lm .ghead .gitem{font-size:12px;padding:0 4px}
-.accepted-shell.Lm .ghead :is(.stxt,.gitem svg){display:none}.accepted-shell.Lm .ghead :is(.gnav,.gside){gap:0}.app.accepted-shell.Lm .ghead :is(.sprof,.sthm){padding:0}
-.app.accepted-shell:not(.solo) .main{left:0;top:calc(var(--safe-top) + var(--header-size) + var(--trigger))}
+.accepted-shell.Lt .ghead .logo,.accepted-shell.Lm .gnav,.accepted-shell.Lm .ghead .stxt{display:none}
+.accepted-shell.Lt .ghead{padding:0 16px}.accepted-shell.Lm .ghead{padding:0 10px;gap:4px}
+.app.accepted-shell.Lm .ghead :is(.sprof,.sthm,.rail-toggle){padding:0 4px;min-width:44px}.accepted-shell.Lm .ghead .logo{font-size:18px}
+.app.accepted-shell:not(.solo) .main{left:0;top:calc(var(--safe-top) + var(--header-size))}
 .app.accepted-shell.has-context .main{left:var(--rail)}
-.app.accepted-shell .side{top:calc(var(--safe-top) + var(--header-size));left:0;bottom:0;padding:16px 12px;width:var(--rail);background:var(--sec);color:var(--fg);border-right:1px solid var(--bd);overflow:auto;scrollbar-width:thin}
+.app.accepted-shell.has-context .side{border-radius:0;top:calc(var(--safe-top) + var(--header-size));left:0;bottom:0;padding:16px 12px;width:var(--rail);background:var(--sec);color:var(--fg);border-right:1px solid var(--bd);overflow:auto;scrollbar-width:thin}
 .app.accepted-shell .side :is(.logo,.sitem,.sprof,.sthm,.sgrow){display:none}.app.accepted-shell .fmenu{display:flex;flex-flow:column;gap:3px;margin:0;padding-top:0;border:0}
 .app.accepted-shell .fmi{justify-content:flex-start;min-height:44px;padding:6px 12px;border-radius:10px;text-align:left}.app.accepted-shell .fmi .fmc{margin-left:auto}
 .app.accepted-shell .fmi.on,.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
-.accepted-shell .section-trigger{position:absolute;top:calc(var(--safe-top) + var(--header-size));left:12px;color:var(--fg);min-height:44px;padding:0 8px;font-size:14px;font-weight:600}
+.app.accepted-shell .side .pgm{display:flex;flex-direction:column;min-height:0}.app.accepted-shell :is(.side,.rail-drawer) .pch{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.app.accepted-shell.Lt .side .fmi{padding-inline:6px}.app.accepted-shell.Lt .side .fmi span{min-width:0;overflow-wrap:anywhere}
+.app.accepted-shell .ghead .rail-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--fg)}
+.app.accepted-shell.Lm .sheet.rail-drawer{inset:0 auto 0 0;width:min(320px,86%);max-width:none;transform:none;max-height:none;border:0;border-radius:0 16px 16px 0;background:var(--sec);padding-top:var(--safe-top);animation:rail-in .18s ease-out}
+.app.accepted-shell.Lm .sheet.rail-drawer.out{animation:rail-out .18s ease-in forwards}
+.app.accepted-shell.Lm .nav{height:64px;padding:3px 8px 5px}.app.accepted-shell.Lm.withnav .main{bottom:64px}
+.app.accepted-shell .rail-drawer .grab{display:none}.app.accepted-shell .rail-drawer .shd{justify-content:flex-end}
+.app.accepted-shell .rail-drawer .shd .h2{margin-right:auto}.app.accepted-shell .rail-drawer .fmi{width:100%}
+@keyframes rail-in{from{translate:-100% 0}}@keyframes rail-out{to{translate:-100% 0}}
+@media(prefers-reduced-motion:reduce){.app.accepted-shell.Lm .sheet.rail-drawer{animation:none}}
 .accepted-shell .hero :is(.ava,.login){display:none}.app.accepted-shell.im.pgmd .lpad{width:min(760px, 100% - 48px);margin:0 auto}
 
-.d320 .app.accepted-shell .ghead .logo{font-size:13px}.d320 .app.accepted-shell .ghead .gitem{padding:0 2px}
+
 .app.accepted-shell.im :is(.lbar,.bbar,.donebtn,.nextb){display:none}
 .app.accepted-shell.im .lpad{padding-top:12px}
 .lesson-links,.lesson-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
@@ -1156,7 +1166,8 @@ p,h1,h2{margin:0}
 
   <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
     <header class="ghead">
-      <div class="logo">sachkov<span>.dev</span></div>
+      <sc-if value="{{ railToggle }}" hint-placeholder-val="{{ false }}"><button class="rail-toggle" onClick="{{ openSections }}" aria-label="Открыть боковую панель" aria-controls="section-menu" aria-expanded="{{ sectionsOpen }}" aria-haspopup="dialog"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></button></sc-if>
+      <button class="logo" onClick="{{ goHome }}" aria-label="На главную">sachkov<span>.dev</span></button>
       <nav class="gnav" aria-label="Основная навигация"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
         <button class="gitem {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
           <sc-if value="{{ t.iHome }}" hint-placeholder-val="{{ false }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg></sc-if>
@@ -1176,12 +1187,9 @@ p,h1,h2{margin:0}
       </div>
     </header>
   </sc-if>
-  <sc-if value="{{ sectionTrigger }}" hint-placeholder-val="{{ false }}">
-    <button class="section-trigger" onClick="{{ openSections }}">Меню раздела</button>
-  </sc-if>
   <sc-if value="{{ sectionsOpen }}" hint-placeholder-val="{{ false }}">
-    <button class="scrim" aria-label="Закрыть меню раздела" onClick="{{ closeSections }}"></button>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="Меню раздела"><div class="shd"><span class="h2">Меню раздела</span><button class="iconbtn" aria-label="Закрыть" onClick="{{ closeSections }}">×</button></div><div class="shbody"><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}" aria-current="{{ f.current }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ f.icon }}"></path></svg><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></div></div>
+    <button class="scrim" aria-label="Закрыть боковую панель" onClick="{{ closeSections }}"></button>
+    <div class="sheet rail-drawer" id="section-menu" role="dialog" aria-modal="true" aria-label="Навигация раздела"><div class="shd"><span class="h2">{{ sectionName }}</span><button class="iconbtn" aria-label="Закрыть" onClick="{{ closeSections }}">×</button></div><div class="shbody"><sc-if value="{{ hasPch }}" hint-placeholder-val="{{ false }}"><button class="pch" onClick="{{ pch.go }}"><b>{{ pch.title }}</b><span class="chp"><span class="bar"><span style="width: {{ pch.pct }}%"></span></span><span class="mono">{{ pch.text }}</span></span></button></sc-if><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}" aria-current="{{ f.current }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ f.icon }}"></path></svg><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></div></div>
   </sc-if>
   <sc-if value="{{ hasSide }}" hint-placeholder-val="{{ false }}">
     <nav class="side" aria-label="{{ sideLabel }}">
@@ -1754,7 +1762,7 @@ p,h1,h2{margin:0}
 
     <sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
       <button class="scrim {{ shOut }}" aria-label="Закрыть программу" onClick="{{ closeSheet }}"></button>
-      <div class="sheet {{ shOut }}" aria-modal="true" role="dialog" aria-label="Программа курса">
+      <div class="sheet rail-drawer {{ shOut }}" aria-modal="true" role="dialog" aria-label="Программа курса">
         <div class="grab"></div>
         <div class="shd"><span class="rt"><span class="h2">Программа</span></span><button class="iconbtn" aria-label="Закрыть" onClick="{{ closeSheet }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg></button></div>
         <div class="shch"><div class="cpb">
@@ -2754,15 +2762,16 @@ class Component extends DCLogic {
     const hAll = !scr.isHome ? [] : homePane === 'Мои курсы' ? [{ isShelf: true, items: this.myIds().map(id => this.courseCard(id)) }]
       : homePane === 'Мои материалы' ? personalRows ? [{ isRowsPair: true, groups: personalRows.groups.filter(g => g.title === homePane) }] : [] : this.homeVals(), hsp = Object.assign({ all: hAll }, this.homeSplit(hAll)), pub = this.guest() || s.viewer === 'new';
     const hybrid = s.navStyle === 'hybrid';
-    const pcid = lay === 'd' ? (scr.isCourse ? t.id : scr.isLesson ? D.L[t.id].course : scr.isNav && t.id ? t.id : null) : null, pcp = pcid ? this.prog(pcid) : null;
+    const pcid = lay === 'd' || hybrid ? (scr.isCourse ? t.id : scr.isLesson ? D.L[t.id].course : scr.isNav && t.id ? t.id : null) : null, pcp = pcid ? this.prog(pcid) : null;
     const solo = scr.isSignin || scr.isCode || scr.isPay || scr.isLand || scr.isExt, fmenu = hybrid || lay === 'd' ? this.fmVals(t) : [], nvs = lay === 'd' ? (hybrid ? 'mix' : s.navStyle) : '';
     const hasHeader = hybrid && !solo && !scr.isTg;
-    const sectionTrigger = hasHeader && lay !== 'd' && fmenu.length > 0;
+    const pinnedContext = hasHeader && lay !== 'm' && (fmenu.length > 0 || scr.isLesson && !pub);
+    const railToggle = hasHeader && lay === 'm' && fmenu.length > 0;
     const immersive = scr.isLesson || scr.isTg || scr.isNav || solo;
     const safe = s.device === '390' || s.device === '430' ? 's54' : s.device === '360' ? 's32' : s.device === '768' || s.device === '1024' || s.device === '320' ? 's24' : '';
-    const hasBottomNav = !hybrid && lay === 'm' && !immersive;
+    const hasBottomNav = lay === 'm' && (hybrid ? hasHeader : !immersive);
     const sc = s.sc ? D.SC[s.sc - 1] : null, guest = this.guest();
-    const needSh = scr.isLesson && (s.sheet || lay === 'd');
+    const needSh = scr.isLesson && (s.sheet || pinnedContext || lay === 'd');
     const cbarPages = scr.isCourse || scr.isMat || scr.isSignin || scr.isCode || scr.isProfile || scr.isCol || scr.isLives || scr.isPay || scr.isLand;
     const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
     let cbarTitle = this.entryTitle(prev);
@@ -2772,18 +2781,19 @@ class Component extends DCLogic {
       profileOverview: profilePane === 'Профиль', profilePurchases: profilePane !== 'Уведомления',
       profileAlerts: profilePane !== 'Мои покупки', profileMember: profilePane === 'Профиль' && this.member(),
       boardTitle: D.BOARD,
-      devices: D.DEV.map((o) => ({ label: o[1], cls: s.device === o[0] ? 'on' : '', pick: () => { this._restore = 0; this.setState({ device: o[0] }); } })),
+      devices: D.DEV.map((o) => ({ label: o[1], cls: s.device === o[0] ? 'on' : '', pick: () => { this._restore = 0; this.setState({ device: o[0], sectionsOpen: false, sheet: false }); } })),
       viewers: D.VIEW.map((o) => ({ label: o[1], cls: (s.lapsed ? 'lapsed' : s.viewer) === o[0] ? 'on' : '', pick: () => this.setState(this.fresh(o[0], this.state.sc)) })),
       nets: D.NET.map((o) => ({ label: o[1], cls: s.net === o[0] ? 'on' : '', pick: () => this.setState({ net: o[0] }) })),
       scens: D.SC.map((o) => ({ n: o.n, title: o.title, cls: s.sc === o.n ? 'on' : '', pick: () => this.setState(this.fresh(o.viewer, o.n)) })),
       hasTask: !!sc, taskText: sc ? sc.task : '', taps: s.taps, reached: s.reached, reachedAt: this.plural(s.reachedAt, ['нажатие', 'нажатия', 'нажатий']),
       restart: () => this.setState(this.fresh(this.state.lapsed ? 'lapsed' : this.state.viewer, this.state.sc)),
       devCls: lay === 'd' ? 'dd' : lay === 't' ? 'dt' : '', scrCls: 'd' + s.device,
-      appCls: 'L' + lay + (hasHeader ? ' accepted-shell' : '') + (sectionTrigger ? ' with-sections' : '') + (hasHeader && lay === 'd' && (fmenu.length || scr.isLesson && !pub) ? ' has-context' : '') + (s.device === '1024' ? ' wide' : '') + (s.device === '844' ? ' short' : '') + ' ' + safe + (hasBottomNav ? ' withnav' : '') + (s.theme === 'dark' ? ' dark' : '') + (s.icStyle === 'C' ? ' icC' : '') + (solo ? ' solo' : '') + (scr.isLesson ? ' im' + (lay === 'd' && nvs === 'mix' ? ' pgmd' : '') : '') + (nvs ? ' nv-' + nvs + (nvs === 'head' || nvs === 'hmenu' ? ' nvh nvl' : nvs === 'float' ? ' nvf' : nvs === 'list' ? ' nvf nvl' : '') + (fmenu.length ? ' fm' : '') : ''), isIsland: s.device === '390' || s.device === '430', isPunch: s.device === '360',
-      hybridHead: hasHeader, lessonDrawer: scr.isLesson && lay !== 'd' && !pub, sectionTrigger, sectionsOpen: sectionTrigger && s.sectionsOpen,
+      appCls: 'L' + lay + (hasHeader ? ' accepted-shell' : '') + (pinnedContext ? ' has-context' : '') + (s.device === '1024' ? ' wide' : '') + (s.device === '844' ? ' short' : '') + ' ' + safe + (hasBottomNav ? ' withnav' : '') + (s.theme === 'dark' ? ' dark' : '') + (s.icStyle === 'C' ? ' icC' : '') + (solo ? ' solo' : '') + (scr.isLesson ? ' im' + (lay === 'd' && nvs === 'mix' ? ' pgmd' : '') : '') + (nvs ? ' nv-' + nvs + (nvs === 'head' || nvs === 'hmenu' ? ' nvh nvl' : nvs === 'float' ? ' nvf' : nvs === 'list' ? ' nvf nvl' : '') + (fmenu.length ? ' fm' : '') : ''), isIsland: s.device === '390' || s.device === '430', isPunch: s.device === '360',
+      hybridHead: hasHeader, lessonDrawer: scr.isLesson && (hybrid ? lay === 'm' : lay !== 'd') && !pub, railToggle, sectionsOpen: Boolean(railToggle && s.sectionsOpen), goHome: () => this.tabTo('home', { sectionsOpen: false, homePane: null }),
       openSections: () => this.setState({ sectionsOpen: true }), closeSections: () => this.setState({ sectionsOpen: false }),
+      sectionName: scr.isProfile ? 'Кабинет' : {home:'Главная',courses:'Курсы',materials:'Знания'}[s.tab],
       sideLabel: hybrid ? (scr.isLesson ? 'Программа урока' : 'Навигация раздела') : 'Основная навигация',
-      hasSide: hybrid ? hasHeader && lay === 'd' && (fmenu.length > 0 || scr.isLesson && !pub) : lay !== 'm' && !solo, hasFm: fmenu.length > 0, hasPch: !!pcid && nvs === 'mix' && !scr.isLesson, hasPback: !hybrid && !!pcid && nvs === 'mix' && scr.isLesson, cb: needSh ? this.chapterVals(D.L[t.id].course, t.id) : { rows: [], pick: [] }, pch: pcid ? { title: D.C[pcid].title, pct: pcp.pct, text: pcp.done + ' из ' + pcp.total, go: () => { if (scr.isLesson || scr.isNav) { const z = st.length > 1 ? st[st.length - 2] : null; if (z && z.s === 'course') this.back(); else this.push({ s: 'course', id: pcid }); } } } : {}, hasPgm: scr.isLesson && nvs === 'mix' && !pub, fmenu: fmenu, flipTheme: () => this.setState({ theme: this.state.theme === 'dark' ? 'light' : 'dark' }), isDesk: lay === 'd',
+      hasSide: hybrid ? pinnedContext : lay !== 'm' && !solo, hasFm: fmenu.length > 0, hasPch: !!pcid && (nvs === 'mix' || hybrid && !pub) && !scr.isLesson, hasPback: !hybrid && !!pcid && nvs === 'mix' && scr.isLesson, cb: needSh ? this.chapterVals(D.L[t.id].course, t.id) : { rows: [], pick: [] }, pch: pcid ? { title: D.C[pcid].title, pct: pcp.pct, text: pcp.done + ' из ' + pcp.total, go: () => { if (scr.isLesson || scr.isNav) { const z = st.length > 1 ? st[st.length - 2] : null; if (z && z.s === 'course') this.back(); else this.push({ s: 'course', id: pcid }); } } } : {}, hasPgm: scr.isLesson && (nvs === 'mix' || pinnedContext) && !pub, fmenu: fmenu, flipTheme: () => this.setState({ theme: this.state.theme === 'dark' ? 'light' : 'dark' }), isDesk: lay === 'd',
       navStyles: D.NAVS.map((o) => ({ label: o[1], cls: (s.navStyle || 'mix') === o[0] ? 'on' : '', pick: () => this.setState({ navStyle: o[0] }) })),
       py: scr.isPay ? this.payVals(t) : { periods: [], tiles: [] }, ld: scr.isLand ? this.landVals(t) : {}, ex: scr.isExt ? this.extVals(t) : {}, hasBottomNav: hasBottomNav, guest: guest, signed: !guest, profCls: t.s === 'profile' ? 'on' : '', profSub: this.member() ? 'Участник клуба' : 'student@example.com', isMember: this.member(), avaCls: this.member() ? 'club' : '', avaLabel: this.member() ? 'Кабинет · участник клуба' : 'Кабинет',
       tabs: [['home', 'Главная', 'home'], ['courses', 'Курсы', 'grid'], ['materials', 'Знания', 'file']].map((x) => ({ label: x[1], cls: x[0] === s.tab && t.s !== 'profile' ? 'on' : '', cur: x[0] === s.tab && t.s !== 'profile' ? 'page' : undefined,
@@ -2804,7 +2814,7 @@ class Component extends DCLogic {
         codeCls: s.codeErr ? 'err' : '', hasCodeErr: !!s.codeErr, codeErr: s.codeErr, resend: () => this.toast('Новый код отправлен — имитация') },
       email: s.email, code: s.code, onEmail: this._onEmail, onCode: this._onCode, q: s.q, onQ: this._onQ,
       readPct: s.readPct || 0, barCls: s.barsHidden && !s.sheet ? 'hid' : '',
-      sheetOpen: s.sheet && scr.isLesson && lay !== 'd', openSheet: () => this.setState({ sheet: true, taps: s.taps + 1 }), closeSheet: () => this.closing({ sheet: false }), shOut: s.shOut ? 'out' : '',
+      sheetOpen: s.sheet && scr.isLesson && (hybrid ? lay === 'm' : lay !== 'd'), openSheet: () => this.setState({ sheet: true, taps: s.taps + 1 }), closeSheet: () => this.closing({ sheet: false }), shOut: s.shOut ? 'out' : '',
       fsOpen: s.fsheet && scr.isMaterials, accessOpen: !!s.accessFor && scr.isCourse, ac: this.accessVals(s.accessFor), closeAccess: () => this.closing({ accessFor: null }),
       goSignin: () => this.push({ s: 'signin' }), goProfile: () => { this.setState({ sectionsOpen: false, profilePane: 'Профиль' }); this.push({ s: 'profile' }); },
       retry: () => { this.setState({ net: 'ok' }); this.toast('Соединение восстановлено'); },

@@ -109,7 +109,9 @@ document.addEventListener("click", (event) => {
   remember(
     anchor.hasAttribute("data-back")
       ? "bwd"
-      : anchor.closest(".gnav,.side,#section-menu,.ctabs,.ctrl,[data-filters]")
+      : anchor.closest(
+            ".nav,.gnav,.side,#section-menu,.ctabs,.ctrl,[data-filters]",
+          )
         ? ""
         : "fwd",
   );
@@ -135,6 +137,7 @@ function openSheet(id: string, opener: HTMLElement) {
     element.hidden = false;
   }
   opened = { sheet, scrim, opener };
+  opener.setAttribute("aria-expanded", "true");
   document.documentElement.style.overflow = "hidden";
   for (const part of document.querySelectorAll<HTMLElement>(
     ".ghead,.main,.side,.nav",
@@ -156,6 +159,7 @@ function openSheet(id: string, opener: HTMLElement) {
 function closeSheet() {
   if (!opened || closing) return;
   const { sheet, scrim, opener } = opened;
+  opener.setAttribute("aria-expanded", "false");
   for (const element of [sheet, scrim]) element.classList.add("out");
   closing = window.setTimeout(() => {
     for (const element of [sheet, scrim]) element.hidden = true;
@@ -166,12 +170,32 @@ function closeSheet() {
       ".ghead,.main,.side,.nav",
     ))
       part.inert = false;
+    if (
+      !opener.getClientRects().length &&
+      matchMedia("(min-width: 600px)").matches &&
+      ["section-menu", "programme-sheet"].includes(sheet.id)
+    ) {
+      document
+        .querySelector<HTMLElement>(
+          ".side [aria-current=page],.side button,.side a",
+        )
+        ?.focus({ preventScroll: true });
+      return;
+    }
     (opener.isConnected
       ? opener
       : document.querySelector<HTMLElement>(`[data-open-sheet="${sheet.id}"]`)
     )?.focus({ preventScroll: true });
   }, sheetTime);
 }
+matchMedia("(min-width: 600px)").addEventListener("change", ({ matches }) => {
+  if (
+    matches &&
+    opened &&
+    ["section-menu", "programme-sheet"].includes(opened.sheet.id)
+  )
+    closeSheet();
+});
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   // The list of modules closes before the sheet around it.

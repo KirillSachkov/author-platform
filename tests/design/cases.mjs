@@ -3,10 +3,10 @@
 export function appScreen({ width, theme, data }) {
   const comp = window.comp;
   const device =
-    width < 700
+    width < 600
       ? ([320, 360, 390, 430].find((w) => w >= width) ?? 430)
       : width < 1200
-        ? width >= 1000
+        ? width >= 900
           ? 1024
           : width === 844
             ? 844
@@ -399,7 +399,7 @@ export function cases(f) {
         state: { sheet: true },
       },
       {
-        widths: [360, 390, 768],
+        widths: [360, 390],
         act: (page) => page.click('[data-open-sheet="programme-sheet"]'),
       },
     ),

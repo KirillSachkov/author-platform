@@ -193,33 +193,37 @@ export function cabinetPage(page: CabinetPage) {
     : `<a class="gcab" href="/account">${icon("person", 18)}<span>Войти</span></a>`;
   // The author leaves for the cabinet where content is edited.
   const author = cabinet?.author
-    ? `<a class="gadm" href="/author">${workIcon("edit", 18)}<span>Админка</span></a>`
+    ? `<a class="gadm" href="/author" aria-label="Админка">${workIcon("edit", 18)}<span>Админка</span></a>`
     : "";
+  const globalLinks = (bottom: boolean) =>
+    sections
+      .map((s) => {
+        const symbol = icon(s.icon, bottom ? 22 : 18);
+        return `<a class="${bottom ? "tab" : "gitem"}${current(s.key)}" href="${s.route}"${mark(s.key)}>${bottom ? `<span class="tpill">${symbol}</span>` : symbol}<span>${s.label}</span></a>`;
+      })
+      .join("");
+  const railToggle =
+    !programme && context
+      ? `<button type="button" class="rail-toggle" data-open-sheet="section-menu" aria-label="Открыть боковую панель" aria-controls="section-menu" aria-expanded="false" aria-haspopup="dialog">${icon("list", 22)}</button>`
+      : "";
   const header = solo
     ? ""
-    : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${sections
-        .map(
-          (s) =>
-            `<a class="gitem${current(s.key)}" href="${s.route}"${mark(s.key)}>${icon(s.icon, 18)}<span>${s.label}</span></a>`,
-        )
-        .join(
-          "",
-        )}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
+    : `<header class="ghead">${railToggle}<a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
   const side =
     solo || !context
       ? ""
       : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
   const sectionSheet =
-    !solo && menuHtml
-      ? `<button type="button" class="scrim" data-scrim="section-menu" data-close-sheet aria-label="Закрыть меню раздела" hidden></button><div class="sheet" id="section-menu" role="dialog" aria-modal="true" aria-labelledby="section-menu-title" hidden><div class="grab"></div><div class="shd"><span class="h2" id="section-menu-title">Меню раздела</span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><nav class="shbody" aria-label="Пункты раздела">${menuHtml}</nav></div>`
+    !solo && railToggle
+      ? `<button type="button" class="scrim" data-scrim="section-menu" data-close-sheet aria-label="Закрыть боковую панель" hidden></button><div class="sheet" id="section-menu" role="dialog" aria-modal="true" aria-labelledby="section-menu-title" hidden><div class="shd"><span class="h2" id="section-menu-title">${page.profile ? "Кабинет" : (sections.find((s) => s.key === section)?.label ?? "Навигация")}</span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><nav class="shbody" aria-label="Навигация раздела">${context}</nav></div>`
       : "";
-  const sectionTrigger = sectionSheet
-    ? `<button type="button" class="section-trigger" data-open-sheet="section-menu" aria-controls="section-menu" aria-haspopup="dialog">${icon("list", 18)}Меню раздела</button>`
-    : "";
+  const bottom = solo
+    ? ""
+    : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}</nav>`;
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${sectionTrigger}${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${sectionSheet}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${sectionSheet}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

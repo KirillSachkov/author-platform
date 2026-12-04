@@ -304,7 +304,7 @@ if (!args.only) {
     await page.waitForURL("**/courses");
   });
   await step("смена раздела", "section", async () => {
-    await page.click(".ghead .gnav a[href='/courses/library']");
+    await page.click(".nav a[href='/courses/library']");
     await page.waitForURL("**/library");
   });
   await step("назад в браузере", "bwd", async () => {
