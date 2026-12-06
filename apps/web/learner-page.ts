@@ -429,7 +429,7 @@ export function lessonPage(view: LessonView) {
     const forward = next
       ? `<a class="ab go" data-next href="${h(address(next))}" aria-label="${h(nextKicker + ": " + next.title)}" title="${h(nextKicker + ": " + next.title)}"><span>Дальше</span>${icon("next", 18)}</a>`
       : `<a class="ab go" data-back href="${programmeRoute}"><span>К курсу</span>${icon("next", 18)}</a>`;
-    return `<nav class="acts${end ? " end" : ""}" aria-label="${end ? "Действия в конце урока" : "Действия урока"}"><div class="acl">${save}${done}${shared}</div>${forward}</nav>`;
+    return `<nav class="acts${end ? " end" : ""}"${end ? " hidden" : ""} aria-label="${end ? "Действия в конце урока" : "Действия урока"}"><div class="acl">${save}${done}${shared}</div>${forward}</nav>`;
   }
   const block = (scope: string) =>
     programme

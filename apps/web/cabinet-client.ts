@@ -569,6 +569,24 @@ document.addEventListener("click", (event) => {
   if (list) list.hidden = !open;
 });
 
+function fitLessonActions(viewport: HTMLElement, signal: AbortSignal) {
+  const article = viewport.querySelector<HTMLElement>(".lpad");
+  const content = article?.querySelector<HTMLElement>(".prose");
+  const footer = article?.querySelector<HTMLElement>(".acts.end");
+  if (!article || !content || !footer) return;
+  const fit = () => {
+    // Measure through the last content block, independent of scrolling and of the footer itself.
+    const height =
+      content.getBoundingClientRect().bottom -
+      article.getBoundingClientRect().top;
+    footer.hidden = height <= viewport.getBoundingClientRect().height;
+  };
+  fit();
+  const observer = new ResizeObserver(fit);
+  for (const element of [viewport, article, content]) observer.observe(element);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+}
+
 let scrollControls: AbortController | undefined;
 function mountScrollControls() {
   const reading = document.querySelector<HTMLElement>(".rprog");
@@ -579,6 +597,7 @@ function mountScrollControls() {
   const viewport = scrollWorkspace();
   const target = viewport === document.documentElement ? window : viewport;
   if (reading) {
+    fitLessonActions(viewport, signal);
     const bar = document.querySelector<HTMLElement>(".lbar");
     const line = reading.querySelector<HTMLElement>("i");
     let last = viewport.scrollTop;

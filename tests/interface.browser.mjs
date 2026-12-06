@@ -688,7 +688,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { flat = false, ...options } = {}) {
+async function openCourse(t, { flat = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -797,7 +797,7 @@ async function openCourse(t, { flat = false, ...options } = {}) {
         material: {
           id: id(400 + lesson),
           title: lessonTitles[lesson - 1],
-          blocks: Array.from({ length: 12 }, (_, i) => ({
+          blocks: Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
             id: id(500 + i),
             version: 1,
             body: {
@@ -862,6 +862,27 @@ const overflow = (page) =>
     }
     return out.slice(0, 5);
   });
+
+test("the lower lesson actions appear only when the reading needs scrolling", async (t) => {
+  const { page, path, go } = await openCourse(t, { shortLesson: 1 });
+  await go(path(1));
+  const top = page.locator(".acts:not(.end)");
+  const end = page.locator(".acts.end");
+  await top.waitFor();
+  await end.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 390, height: 300 });
+  await end.waitFor();
+  await end.scrollIntoViewIfNeeded();
+  assert.ok(await end.isVisible());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await end.waitFor({ state: "hidden" });
+  await top.locator("[data-next]").click();
+  await page.waitForURL("**" + path(2) + "*");
+  await end.waitFor();
+  await page.goBack();
+  await page.waitForURL("**" + path(1) + "*");
+  await end.waitFor({ state: "hidden" });
+});
 
 test("both action panels of a lesson follow one state", async (t) => {
   const { page, state, path, go } = await openCourse(t, {
