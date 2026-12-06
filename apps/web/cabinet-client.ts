@@ -176,7 +176,7 @@ function closeSheet() {
       part.inert = false;
     if (
       !opener.getClientRects().length &&
-      matchMedia("(min-width: 600px)").matches &&
+      matchMedia("(min-width: 960px)").matches &&
       sheet.id === "programme-sheet"
     ) {
       document
@@ -192,7 +192,7 @@ function closeSheet() {
     )?.focus({ preventScroll: true });
   }, sheetTime);
 }
-matchMedia("(min-width: 600px)").addEventListener("change", ({ matches }) => {
+matchMedia("(min-width: 960px)").addEventListener("change", ({ matches }) => {
   if (matches && opened && opened.sheet.id === "programme-sheet") closeSheet();
 });
 document.addEventListener("keydown", (event) => {

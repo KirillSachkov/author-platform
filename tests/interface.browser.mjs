@@ -1455,7 +1455,8 @@ test("long titles, both themes, enlargement and reduced motion keep the layout",
           );
           assert.deepEqual(await overflow(page), [], name + " " + to);
         }
-        if (width < 600) {
+        assert.equal(await page.locator(".side").isVisible(), width >= 960);
+        if (width < 960) {
           await page.locator('[data-open-sheet="programme-sheet"]').click();
           await page.waitForTimeout(60);
           assert.deepEqual(await overflow(page), [], name + " sheet");
@@ -1541,7 +1542,9 @@ test("the states of a lesson differ without colour on every width and in both th
         assert.deepEqual(pick(done), [true, false, false, false, true], scope);
         assert.deepEqual(
           pick(current),
-          [currentDone, true, true, true, currentDone],
+          scope === ".prog"
+            ? [currentDone, true, true, true, currentDone]
+            : [currentDone, false, true, false, currentDone],
           scope,
         );
         assert.deepEqual(

@@ -93,7 +93,7 @@ export function chapterBlock(
     const m = facts.get(p.materialId);
     if (!m) return "";
     const isHere = m.id === here;
-    return `<a class="les${isHere ? " here" : ""}" href="${h(route(m))}"${isHere ? ' aria-current="page"' : ""}><span class="stc" data-live="${scope}-mark-${m.id}">${lessonMark({ completed: m.completed, current: isHere || m.id === resume, optional: Boolean(p.optional) })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span class="lt"><span class="ltt">${h(m.title)}</span>${isHere ? '<span class="mono curm">ты здесь</span>' : ""}</span></a>`;
+    return `<a class="les${isHere ? " here" : ""}" href="${h(route(m))}"${isHere ? ' aria-current="page"' : ""}><span class="stc" data-live="${scope}-mark-${m.id}">${lessonMark({ completed: m.completed, current: isHere || m.id === resume, optional: Boolean(p.optional) })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span class="lt"><span class="ltt" title="${h(m.title)}">${h(m.title)}</span></span></a>`;
   }
   function list(chapter: Chapter) {
     const open = chapter === current;
