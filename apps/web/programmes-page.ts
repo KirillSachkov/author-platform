@@ -496,6 +496,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     ];
     const own = all.map((c, i) => ({
       ...(i ? {} : { head: "Курсы" }),
+      desktopOnly: true,
       label: c.title,
       icon: "book",
       route: courseRoute(c.id),
@@ -507,7 +508,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         cabinet,
         section: "courses",
         menu: cabinet ? [...menu, ...own] : [],
-        body: `<div class="page">${hero("Курсы", cabinet)}${cabinet ? `<div class="seg" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
+        body: `<div class="page">${hero("Курсы", cabinet)}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
             : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${mine ? "Пока нет своих курсов" : "Опубликованных курсов пока нет"}</div>${mine ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`

@@ -1092,7 +1092,7 @@ p,h1,h2{margin:0}
 .ghead :is(.gitem,.sprof).on{background:var(--sec);color:var(--fg)}.ghead .ssub{display:none}
 .accepted-shell.Lt .ghead .logo,.accepted-shell.Lm .gnav,.accepted-shell.Lm .ghead .stxt{display:none}
 .accepted-shell.Lt .ghead .sprof .stxt{display:block}.accepted-shell.Lt .ghead{padding:0 16px}.accepted-shell.Lm .ghead{padding:0 10px;gap:4px}
-.app.accepted-shell.Lm .ghead :is(.sprof,.sthm,.rail-toggle){padding:0 4px;min-width:44px}.accepted-shell.Lm .ghead .logo{font-size:18px}
+.app.accepted-shell.Lm .ghead :is(.sprof,.sthm){padding:0 4px;min-width:44px}.accepted-shell.Lm .ghead .logo{font-size:18px}
 .app.accepted-shell:not(.solo) .main{left:0;top:calc(var(--safe-top) + var(--header-size))}
 .app.accepted-shell.has-context .main{left:var(--rail)}
 .app.accepted-shell.has-context .side{border-radius:0;top:calc(var(--safe-top) + var(--header-size));left:0;bottom:0;padding:16px 12px;width:var(--rail);background:var(--bg);color:var(--fg);border:0;overflow:auto;scrollbar-width:thin}
@@ -1101,7 +1101,10 @@ p,h1,h2{margin:0}
 .app.accepted-shell .fmi.on,.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
 .app.accepted-shell .side .pgm{display:flex;flex-direction:column;min-height:0}.app.accepted-shell :is(.side,.rail-drawer) .pch{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .app.accepted-shell.Lt .side .fmi{padding-inline:6px}.app.accepted-shell.Lt .side .fmi span{min-width:0;overflow-wrap:anywhere}
-.app.accepted-shell .ghead .rail-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--fg)}
+.accepted-shell .section-tabs{display:flex;gap:4px;padding:4px 12px;overflow-x:auto;scrollbar-width:none;background:var(--bg)}
+.accepted-shell .section-tabs button{flex:none;min-height:44px;padding:0 12px;white-space:nowrap;border-radius:12px;color:var(--mfg);font-size:15px;font-weight:600}
+.accepted-shell .section-tabs button.on{background:var(--ink);color:var(--inkfg)}
+.accepted-shell:has(.section-tabs) .ctabs,.accepted-shell.has-context .ctabs{display:none}
 .app.accepted-shell.Lm .sheet.rail-drawer{inset:0 auto 0 0;width:min(320px,86%);max-width:none;transform:none;max-height:none;border:0;border-radius:0 16px 16px 0;background:var(--bg);padding-top:var(--safe-top);animation:rail-in .18s ease-out}
 .app.accepted-shell.Lm .sheet.rail-drawer.out{animation:rail-out .18s ease-in forwards}
 .app.accepted-shell.Lm .nav{height:64px;padding:3px 8px 5px}.app.accepted-shell.Lm.withnav .main{bottom:64px}
@@ -1166,7 +1169,6 @@ p,h1,h2{margin:0}
 
   <sc-if value="{{ hybridHead }}" hint-placeholder-val="{{ true }}">
     <header class="ghead">
-      <sc-if value="{{ railToggle }}" hint-placeholder-val="{{ false }}"><button class="rail-toggle" onClick="{{ openSections }}" aria-label="Открыть боковую панель" aria-controls="section-menu" aria-expanded="{{ sectionsOpen }}" aria-haspopup="dialog"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></button></sc-if>
       <button class="logo" onClick="{{ goHome }}" aria-label="На главную">sachkov<span>.dev</span></button>
       <nav class="gnav" aria-label="Основная навигация"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
         <button class="gitem {{ t.cls }}" onClick="{{ t.go }}" aria-current="{{ t.cur }}">
@@ -1186,10 +1188,6 @@ p,h1,h2{margin:0}
       </sc-if>
       </div>
     </header>
-  </sc-if>
-  <sc-if value="{{ sectionsOpen }}" hint-placeholder-val="{{ false }}">
-    <button class="scrim" aria-label="Закрыть боковую панель" onClick="{{ closeSections }}"></button>
-    <div class="sheet rail-drawer" id="section-menu" role="dialog" aria-modal="true" aria-label="Навигация раздела"><div class="shd"><span class="h2">{{ sectionName }}</span><button class="iconbtn" aria-label="Закрыть" onClick="{{ closeSections }}">×</button></div><div class="shbody"><sc-if value="{{ hasPch }}" hint-placeholder-val="{{ false }}"><button class="pch" onClick="{{ pch.go }}"><b>{{ pch.title }}</b><span class="chp"><span class="bar"><span style="width: {{ pch.pct }}%"></span></span><span class="mono">{{ pch.text }}</span></span></button></sc-if><div class="fmenu"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="fmi {{ f.cls }}" onClick="{{ f.go }}" aria-current="{{ f.current }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ f.icon }}"></path></svg><span>{{ f.label }}</span><span class="fmc">{{ f.count }}</span></button></sc-for></div></div></div>
   </sc-if>
   <sc-if value="{{ hasSide }}" hint-placeholder-val="{{ false }}">
     <nav class="side" aria-label="{{ sideLabel }}">
@@ -1225,6 +1223,7 @@ p,h1,h2{margin:0}
 
   <div class="main">
     <div class="scroll" ref="{{ scRef }}" onScroll="{{ onScroll }}">
+      <sc-if value="{{ mobileTabs }}" hint-placeholder-val="{{ false }}"><nav class="section-tabs" aria-label="Навигация раздела"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="{{ f.cls }}" aria-current="{{ f.current }}" onClick="{{ f.go }}">{{ f.label }}</button></sc-for></nav></sc-if>
       <div class="view {{ animCls }}">
 
       <sc-if value="{{ scr.isHome }}" hint-placeholder-val="{{ true }}">
@@ -1966,7 +1965,7 @@ class Component extends DCLogic {
       this.tabTo('courses');
       this.openLesson(linked);
     }
-    this.checkGoal(); this._key = (e) => { if (e.key !== 'Escape') return; const s = this.state; if (s.sectionsOpen) this.setState({ sectionsOpen: false }); else if (s.sheet) this.closing({ sheet: false }); else if (s.accessFor) this.closing({ accessFor: null }); else if (s.fsheet) this.closing({ fsheet: false }); }; if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', this._key); }
+    this.checkGoal(); this._key = (e) => { if (e.key !== 'Escape') return; const s = this.state; if (s.sheet) this.closing({ sheet: false }); else if (s.accessFor) this.closing({ accessFor: null }); else if (s.fsheet) this.closing({ fsheet: false }); }; if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('keydown', this._key); }
   componentWillUnmount() { clearTimeout(this._timer); clearTimeout(this._lt); clearTimeout(this._gt); clearTimeout(this._pt); clearTimeout(this._ct); clearTimeout(this._at); if (this._key && typeof document !== 'undefined') document.removeEventListener('keydown', this._key); }
   componentDidUpdate() {
     if (this._restore !== null && this._sc) { this._sc.scrollTop = this._restore; this._lastY = this._restore; this._restore = null; }
@@ -2398,7 +2397,7 @@ class Component extends DCLogic {
   fmVals(t) {
     const s = this.state, tab = s.tab;
     const paths = {
-      grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+      home:'M3 10l9-7 9 7v11h-7v-7h-4v7H3z', grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
       book:'M4 19V6a3 3 0 0 1 3-3h13v14H7a3 3 0 0 0 0 5h13v-5',
       bookmark:'M6 3h12v18l-6-4-6 4z', video:'M3 6h12v12H3z M15 10l6-3v10l-6-3',
       profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0',
@@ -2406,11 +2405,11 @@ class Component extends DCLogic {
       list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11'
     };
     const I = (label, on, go, count, kind = 'book') => ({ label, cls: on ? 'on' : '', current: on ? 'page' : undefined, icon: paths[kind],
-      go: () => { if (this.state.sectionsOpen) this.setState({ sectionsOpen: false }); go(); }, count: count == null ? '' : String(count) });
+      go, count: count == null ? '' : String(count) });
     if (t.s === 'profile' && !this.guest()) return [['Профиль','profile'], ['Мои покупки','card'], ['Уведомления','bell']].map(([label, kind]) =>
       I(label, (s.profilePane || 'Профиль') === label, () => this.setState({ profilePane: label }), null, kind));
-    if (t.s === 'home' && s.navStyle === 'hybrid' && !this.guest() && s.viewer !== 'new') return [['Мои курсы','grid'], ['Мои материалы','bookmark']].map(([label, kind]) =>
-      I(label, s.homePane === label, () => this.setState({ homePane: label }), null, kind));
+    if (t.s === 'home' && s.navStyle === 'hybrid' && !this.guest() && s.viewer !== 'new') return [['Обзор','home'], ['Мои курсы','grid'], ['Мои материалы','bookmark']].map(([label, kind]) =>
+      I(label, (s.homePane || 'Обзор') === label, () => this.setState({ homePane: label === 'Обзор' ? null : label }), null, kind));
     if (['lesson', 'tg', 'pay', 'ext', 'land', 'signin', 'code', 'profile'].indexOf(t.s) !== -1 || this.guest() || s.viewer === 'new') return [];
     const club = this.member(), only = (a) => a.filter((x) => x);
     if (t.s === 'course' || (t.s === 'nav' && t.id)) {
@@ -2766,7 +2765,7 @@ class Component extends DCLogic {
     const solo = scr.isSignin || scr.isCode || scr.isPay || scr.isLand || scr.isExt, fmenu = hybrid || lay === 'd' ? this.fmVals(t) : [], nvs = lay === 'd' ? (hybrid ? 'mix' : s.navStyle) : '';
     const hasHeader = hybrid && !solo && !scr.isTg;
     const pinnedContext = hasHeader && lay !== 'm' && (fmenu.length > 0 || scr.isLesson && !pub);
-    const railToggle = hasHeader && lay === 'm' && fmenu.length > 0;
+    const mobileTabs = hasHeader && lay === 'm' && fmenu.length > 0;
     const immersive = scr.isLesson || scr.isTg || scr.isNav || solo;
     const safe = s.device === '390' || s.device === '430' ? 's54' : s.device === '360' ? 's32' : s.device === '768' || s.device === '1024' || s.device === '320' ? 's24' : '';
     const hasBottomNav = lay === 'm' && (hybrid ? hasHeader : !immersive);
@@ -2781,7 +2780,7 @@ class Component extends DCLogic {
       profileOverview: profilePane === 'Профиль', profilePurchases: profilePane !== 'Уведомления',
       profileAlerts: profilePane !== 'Мои покупки', profileMember: profilePane === 'Профиль' && this.member(),
       boardTitle: D.BOARD,
-      devices: D.DEV.map((o) => ({ label: o[1], cls: s.device === o[0] ? 'on' : '', pick: () => { this._restore = 0; this.setState({ device: o[0], sectionsOpen: false, sheet: false }); } })),
+      devices: D.DEV.map((o) => ({ label: o[1], cls: s.device === o[0] ? 'on' : '', pick: () => { this._restore = 0; this.setState({ device: o[0], sheet: false }); } })),
       viewers: D.VIEW.map((o) => ({ label: o[1], cls: (s.lapsed ? 'lapsed' : s.viewer) === o[0] ? 'on' : '', pick: () => this.setState(this.fresh(o[0], this.state.sc)) })),
       nets: D.NET.map((o) => ({ label: o[1], cls: s.net === o[0] ? 'on' : '', pick: () => this.setState({ net: o[0] }) })),
       scens: D.SC.map((o) => ({ n: o.n, title: o.title, cls: s.sc === o.n ? 'on' : '', pick: () => this.setState(this.fresh(o.viewer, o.n)) })),
@@ -2789,15 +2788,13 @@ class Component extends DCLogic {
       restart: () => this.setState(this.fresh(this.state.lapsed ? 'lapsed' : this.state.viewer, this.state.sc)),
       devCls: lay === 'd' ? 'dd' : lay === 't' ? 'dt' : '', scrCls: 'd' + s.device,
       appCls: 'L' + lay + (hasHeader ? ' accepted-shell' : '') + (pinnedContext ? ' has-context' : '') + (s.device === '1024' ? ' wide' : '') + (s.device === '844' ? ' short' : '') + ' ' + safe + (hasBottomNav ? ' withnav' : '') + (s.theme === 'dark' ? ' dark' : '') + (s.icStyle === 'C' ? ' icC' : '') + (solo ? ' solo' : '') + (scr.isLesson ? ' im' + (lay === 'd' && nvs === 'mix' ? ' pgmd' : '') : '') + (nvs ? ' nv-' + nvs + (nvs === 'head' || nvs === 'hmenu' ? ' nvh nvl' : nvs === 'float' ? ' nvf' : nvs === 'list' ? ' nvf nvl' : '') + (fmenu.length ? ' fm' : '') : ''), isIsland: s.device === '390' || s.device === '430', isPunch: s.device === '360',
-      hybridHead: hasHeader, lessonDrawer: scr.isLesson && (hybrid ? lay === 'm' : lay !== 'd') && !pub, railToggle, sectionsOpen: Boolean(railToggle && s.sectionsOpen), goHome: () => this.tabTo('home', { sectionsOpen: false, homePane: null }),
-      openSections: () => this.setState({ sectionsOpen: true }), closeSections: () => this.setState({ sectionsOpen: false }),
-      sectionName: scr.isProfile ? 'Кабинет' : {home:'Главная',courses:'Курсы',materials:'Знания'}[s.tab],
+      hybridHead: hasHeader, lessonDrawer: scr.isLesson && (hybrid ? lay === 'm' : lay !== 'd') && !pub, mobileTabs, goHome: () => this.tabTo('home', { homePane: null }),
       sideLabel: hybrid ? (scr.isLesson ? 'Программа урока' : 'Навигация раздела') : 'Основная навигация',
       hasSide: hybrid ? pinnedContext : lay !== 'm' && !solo, hasFm: fmenu.length > 0, hasPch: !!pcid && (nvs === 'mix' || hybrid && !pub) && !scr.isLesson, hasPback: !hybrid && !!pcid && nvs === 'mix' && scr.isLesson, cb: needSh ? this.chapterVals(D.L[t.id].course, t.id) : { rows: [], pick: [] }, pch: pcid ? { title: D.C[pcid].title, pct: pcp.pct, text: pcp.done + ' из ' + pcp.total, go: () => { if (scr.isLesson || scr.isNav) { const z = st.length > 1 ? st[st.length - 2] : null; if (z && z.s === 'course') this.back(); else this.push({ s: 'course', id: pcid }); } } } : {}, hasPgm: scr.isLesson && (nvs === 'mix' || pinnedContext) && !pub, fmenu: fmenu, flipTheme: () => this.setState({ theme: this.state.theme === 'dark' ? 'light' : 'dark' }), isDesk: lay === 'd',
       navStyles: D.NAVS.map((o) => ({ label: o[1], cls: (s.navStyle || 'mix') === o[0] ? 'on' : '', pick: () => this.setState({ navStyle: o[0] }) })),
       py: scr.isPay ? this.payVals(t) : { periods: [], tiles: [] }, ld: scr.isLand ? this.landVals(t) : {}, ex: scr.isExt ? this.extVals(t) : {}, hasBottomNav: hasBottomNav, guest: guest, signed: !guest, profCls: t.s === 'profile' ? 'on' : '', profSub: this.member() ? 'Участник клуба' : 'student@example.com', isMember: this.member(), avaCls: this.member() ? 'club' : '', avaLabel: this.member() ? 'Кабинет · участник клуба' : 'Кабинет',
       tabs: [['home', 'Главная', 'home'], ['courses', 'Курсы', 'grid'], ['materials', 'Знания', 'file']].map((x) => ({ label: x[1], cls: x[0] === s.tab && t.s !== 'profile' ? 'on' : '', cur: x[0] === s.tab && t.s !== 'profile' ? 'page' : undefined,
-        go: () => this.tabTo(x[0], { sectionsOpen: false, homePane: null }), iHome: x[2] === 'home', iGrid: x[2] === 'grid', iFile: x[2] === 'file' })),
+        go: () => this.tabTo(x[0], { homePane: null }), iHome: x[2] === 'home', iGrid: x[2] === 'grid', iFile: x[2] === 'file' })),
       scRef: this._scRef, onScroll: this._onScroll, animCls: ((s.nav % 2) ? 'enA' : 'enB') + (this._dir === 1 ? ' fwd' : this._dir === -1 ? ' bwd' : ''), loading: s.loading, scr: scr,
       hasCbar: cbarPages && st.length > 0, cbarTitle: cbarTitle, back: () => this.back(),
       homeCls: hsp.cls, homeCols: hsp.cols, home: hsp.all, cl: scr.isCourses ? this.coursesVals() : { segs: [], items: [] },
@@ -2816,7 +2813,7 @@ class Component extends DCLogic {
       readPct: s.readPct || 0, barCls: s.barsHidden && !s.sheet ? 'hid' : '',
       sheetOpen: s.sheet && scr.isLesson && (hybrid ? lay === 'm' : lay !== 'd'), openSheet: () => this.setState({ sheet: true, taps: s.taps + 1 }), closeSheet: () => this.closing({ sheet: false }), shOut: s.shOut ? 'out' : '',
       fsOpen: s.fsheet && scr.isMaterials, accessOpen: !!s.accessFor && scr.isCourse, ac: this.accessVals(s.accessFor), closeAccess: () => this.closing({ accessFor: null }),
-      goSignin: () => this.push({ s: 'signin' }), goProfile: () => { this.setState({ sectionsOpen: false, profilePane: 'Профиль' }); this.push({ s: 'profile' }); },
+      goSignin: () => this.push({ s: 'signin' }), goProfile: () => { this.setState({ profilePane: 'Профиль' }); this.push({ s: 'profile' }); },
       retry: () => { this.setState({ net: 'ok' }); this.toast('Соединение восстановлено'); },
       hasToast: !!s.toast, toast: s.toast,
       download: () => this.toast('Скачивание имитировано'), fakePlay: () => this.toast('Видео — имитация плеера')

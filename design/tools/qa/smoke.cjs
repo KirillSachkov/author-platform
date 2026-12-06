@@ -100,13 +100,12 @@ for (const d of devices) {
     fresh('member');
     Object.assign(c.state, { device: d, navStyle: 'hybrid', tab, stacks: {} });
     r = c.renderVals();
-    if (!r.hybridHead || r.hasBottomNav !== phone || r.railToggle !== phone || Boolean(r.hasSide) === phone)
+    if (!r.hybridHead || r.hasBottomNav !== phone || r.mobileTabs !== phone || Boolean(r.hasSide) === phone)
       errs.push('section navigation ' + d + ' ' + tab);
-    if (phone) {
-      r.openSections(); r = c.renderVals();
-      if (!r.sectionsOpen) errs.push('closed sidebar ' + d);
-      r.fmenu[0].go();
-      if (c.renderVals().sectionsOpen) errs.push('sidebar after navigation ' + d);
+    if (tab === 'home') {
+      r.fmenu.find(x => x.label === 'Мои курсы').go();
+      c.renderVals().fmenu.find(x => x.label === 'Обзор').go();
+      if (c.renderVals().homeHeading !== 'Главная') errs.push('home overview ' + d);
     }
   }
   c.state.tab = 'courses'; c.state.stacks = { courses: [{ s: 'lesson', id: 's2' }] };

@@ -110,7 +110,7 @@ document.addEventListener("click", (event) => {
     anchor.hasAttribute("data-back")
       ? "bwd"
       : anchor.closest(
-            ".nav,.gnav,.side,#section-menu,.ctabs,.ctrl,[data-filters]",
+            ".nav,.gnav,.side,.section-tabs,.ctabs,.ctrl,[data-filters]",
           )
         ? ""
         : "fwd",
@@ -173,7 +173,7 @@ function closeSheet() {
     if (
       !opener.getClientRects().length &&
       matchMedia("(min-width: 600px)").matches &&
-      ["section-menu", "programme-sheet"].includes(sheet.id)
+      sheet.id === "programme-sheet"
     ) {
       document
         .querySelector<HTMLElement>(
@@ -189,12 +189,7 @@ function closeSheet() {
   }, sheetTime);
 }
 matchMedia("(min-width: 600px)").addEventListener("change", ({ matches }) => {
-  if (
-    matches &&
-    opened &&
-    ["section-menu", "programme-sheet"].includes(opened.sheet.id)
-  )
-    closeSheet();
+  if (matches && opened && opened.sheet.id === "programme-sheet") closeSheet();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
@@ -404,8 +399,9 @@ try {
 }
 
 // The chosen tab of a course and the one in focus stay in sight; the page keeps its place.
-const courseTabs = document.querySelector<HTMLElement>(".ctabs");
-if (courseTabs) {
+for (const courseTabs of document.querySelectorAll<HTMLElement>(
+  ".ctabs,.section-tabs",
+)) {
   const reveal = (tab: HTMLElement | null) => {
     if (!tab) return;
     const row = courseTabs.getBoundingClientRect();
@@ -416,10 +412,13 @@ if (courseTabs) {
     else if (at.right > row.right - edge)
       courseTabs.scrollLeft += at.right - row.right + edge;
   };
-  reveal(courseTabs.querySelector<HTMLElement>(".on"));
+  const revealCurrent = () =>
+    reveal(courseTabs.querySelector<HTMLElement>("[aria-current=page]"));
+  revealCurrent();
+  new ResizeObserver(revealCurrent).observe(courseTabs);
   courseTabs.addEventListener("focusin", (event) => {
     if (event.target instanceof HTMLElement)
-      reveal(event.target.closest<HTMLElement>(".ctab"));
+      reveal(event.target.closest<HTMLElement>("a"));
   });
 }
 
@@ -461,7 +460,13 @@ document.addEventListener("click", (event) => {
           ? focused
           : null;
       const fresh = new DOMParser().parseFromString(text, "text/html");
-      for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
+      for (const selector of [
+        ".view",
+        ".side .fmenu",
+        ".section-tabs",
+        "#filters .shbody",
+        "#filters .foot",
+      ]) {
         const from = fresh.querySelector(selector);
         const to = document.querySelector(selector);
         if (from && to) to.replaceChildren(...from.childNodes);

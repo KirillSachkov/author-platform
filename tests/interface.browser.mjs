@@ -850,7 +850,11 @@ const overflow = (page) =>
       out.push("page " + document.documentElement.scrollWidth);
     for (const e of document.querySelectorAll("body *")) {
       const box = e.getBoundingClientRect();
-      if (!box.width || !box.height || e.closest(".ctabs,.sr,svg,.skel"))
+      if (
+        !box.width ||
+        !box.height ||
+        e.closest(".ctabs,.section-tabs,.sr,svg,.skel")
+      )
         continue;
       const style = getComputedStyle(e);
       if (style.position === "absolute" && box.width <= 1) continue;
@@ -920,7 +924,10 @@ test("the first and the last lesson, the border of modules and the copied link",
   await go(path(1));
   assert.ok(await page.locator(".lhead .tocourse").isVisible());
   await go(path(3));
-  assert.match(await page.locator(".acts.end .go").getAttribute("aria-label"), /модуль «Запись дома/);
+  assert.match(
+    await page.locator(".acts.end .go").getAttribute("aria-label"),
+    /модуль «Запись дома/,
+  );
   await page.locator(".acts.end .go").click();
   await page.waitForURL("**" + path(4) + "*");
   await page.goBack();
@@ -1005,13 +1012,6 @@ test("resizing switches between the phone bar and a header with a persistent sid
   for (const width of [320, 390, 599, 600, 768, 1199, 1200, 1440]) {
     const phone = width < 600;
     await page.setViewportSize({ width, height: 844 });
-    if (width === 600) {
-      await page.locator("#section-menu").waitFor({ state: "hidden" });
-      assert.equal(
-        await page.locator(".side").evaluate((side) => side.inert),
-        false,
-      );
-    }
     const side = page.locator(".side");
     const nav = page.locator(phone ? ".nav" : ".gnav");
     assert.deepEqual(
@@ -1032,7 +1032,7 @@ test("resizing switches between the phone bar and a header with a persistent sid
       phone || width >= 1200,
     );
     assert.equal(await page.locator(".ghead .gcab").isVisible(), true);
-    assert.equal(await page.locator(".rail-toggle").isVisible(), phone);
+    assert.equal(await page.locator(".section-tabs").isVisible(), phone);
     assert.equal(await side.isVisible(), !phone);
     assert.equal(
       await page.getByText("Меню раздела", { exact: true }).isVisible(),
@@ -1063,14 +1063,22 @@ test("resizing switches between the phone bar and a header with a persistent sid
       );
     }
     assert.deepEqual(await overflow(page), [], "width " + width);
-    if (width === 599) {
-      await page.locator(".rail-toggle").click();
-      await page.locator("#section-menu").waitFor();
-    }
+  }
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const local = page.locator(width < 600 ? ".section-tabs" : ".side");
+    await local.getByRole("link", { name: "Обзор" }).click();
+    await page.waitForURL((u) => u.pathname === "/" && !u.search);
+    assert.equal(
+      await local.locator('[aria-current="page"]').innerText(),
+      "Обзор",
+    );
+    await local.getByRole("link", { name: "Мои курсы" }).click();
+    await page.waitForURL((u) => u.search === "?tab=courses");
   }
 });
 
-test("phone destinations stay reachable through the bottom bar, context rail and profile", async (t) => {
+test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,
     isMobile: true,
@@ -1092,28 +1100,16 @@ test("phone destinations stay reachable through the bottom bar, context rail and
     await page.waitForURL((url) => url.pathname === section && !url.search);
     assert.equal(await entry.getAttribute("aria-current"), "page", label);
     assert.equal(await page.locator('a[href="/author"]:visible').count(), 0);
-    const toggle = page.locator(".rail-toggle");
-    await toggle.tap();
-    const rail = page.locator("#section-menu");
-    const bounds = await rail.boundingBox();
-    assert.ok(
-      bounds &&
-        Math.abs(bounds.x) <= 1 &&
-        bounds.width < 390 &&
-        bounds.height > 422,
-      "drawer at the left of " + label,
-    );
+    const rail = page.locator(".section-tabs");
+    assert.ok(await rail.isVisible());
     await rail.locator('a[href="' + target + '"]').tap();
     await page.waitForURL((url) => url.pathname + url.search === target);
-    await toggle.tap();
     assert.equal(
       await rail
         .locator('a[aria-current="page"][href="' + target + '"]')
         .count(),
       1,
     );
-    await page.keyboard.press("Escape");
-    await rail.waitFor({ state: "hidden" });
   }
   await go(path(3));
   assert.equal(
@@ -1140,7 +1136,7 @@ test("phone destinations stay reachable through the bottom bar, context rail and
     await page.getByRole("button", { name: "Получить код" }).isVisible(),
   );
   assert.equal(await nav.isVisible(), false);
-  assert.equal(await page.locator(".rail-toggle").isVisible(), false);
+  assert.equal(await page.locator(".section-tabs").isVisible(), false);
 });
 
 test("the module choice and its lessons are one block for the keyboard and the touch", async (t) => {
@@ -1200,7 +1196,7 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
       isMobile: true,
     });
     await go(programme);
-    const row = await page.locator(".ctabs").evaluate((e) => {
+    const row = await page.locator(".section-tabs").evaluate((e) => {
       const tabs = [...e.children].map((x) => x.getBoundingClientRect());
       return {
         gaps: tabs.slice(1).map((x, i) => x.left - tabs[i].right),
@@ -1209,16 +1205,16 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
       };
     });
     assert.ok(
-      row.gaps.every((gap) => gap >= 18),
+      row.gaps.every((gap) => gap >= 4),
       JSON.stringify(row),
     );
     assert.equal(row.whole, true);
     assert.ok(row.bar <= 1);
     // Larger labels need the swipe at every width.
-    await page.locator(".ctab").evaluateAll((tabs) => {
+    await page.locator(".section-tabs a").evaluateAll((tabs) => {
       for (const tab of tabs) tab.style.fontSize = "26px";
     });
-    const at = await page.locator(".ctabs").boundingBox();
+    const at = await page.locator(".section-tabs").boundingBox();
     const cdp = await context.newCDPSession(page);
     const touch = (type, x) =>
       cdp.send("Input.dispatchTouchEvent", {
@@ -1233,13 +1229,13 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
     }
     await touch("touchEnd");
     await page.waitForFunction(
-      () => document.querySelector(".ctabs").scrollLeft > 60,
+      () => document.querySelector(".section-tabs").scrollLeft > 60,
     );
     assert.deepEqual(
       await page.evaluate(() => [scrollX, scrollY, location.search]),
       [0, 0, "?published=1"],
     );
-    await page.locator(".ctab").first().focus();
+    await page.locator(".section-tabs a").first().focus();
     const seen = () =>
       page.evaluate(() => {
         const box = document.activeElement.getBoundingClientRect();

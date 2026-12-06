@@ -15,6 +15,7 @@ import {
   hero,
   isMember,
   longDate,
+  personalMenu,
   progressOf,
   sectionHead,
 } from "./cabinet-shell.js";
@@ -328,22 +329,6 @@ function parts(data: HomeData): Part[] {
   if (own) out.push(part(`<div class="rowsgrid">${own}</div>`, true));
   return out.filter((p) => p.body);
 }
-function personalMenu(tab?: "courses" | "materials") {
-  return [
-    {
-      label: "Мои курсы",
-      route: "/?tab=courses",
-      icon: "grid",
-      on: tab === "courses",
-    },
-    {
-      label: "Мои материалы",
-      route: "/?tab=materials",
-      icon: "mark",
-      on: tab === "materials",
-    },
-  ];
-}
 export function personalHomePage(
   cabinet: Cabinet,
   tab: "courses" | "materials",
@@ -393,7 +378,7 @@ export function homePage(data: HomeData) {
     title: "Главная",
     cabinet,
     section: "home",
-    menu: personalMenu(),
+    menu: personalMenu("overview"),
     body: `<div class="page">${hero("Главная", cabinet)}${quiet}${
       all.length
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`

@@ -196,6 +196,7 @@ export function knowledgePage(data: KnowledgeData) {
     values.length > 1
       ? values.map(([value, label, n], i) => ({
           ...(i ? {} : { head }),
+          desktopOnly: true,
           label,
           icon: key === "type" && value ? value : symbol,
           route: address(params, { [key]: value }),
