@@ -1101,10 +1101,11 @@ p,h1,h2{margin:0}
 .app.accepted-shell .fmi.on,.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
 .app.accepted-shell .side .pgm{display:flex;flex-direction:column;min-height:0}.app.accepted-shell :is(.side,.rail-drawer) .pch{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .app.accepted-shell.Lt .side .fmi{padding-inline:6px}.app.accepted-shell.Lt .side .fmi span{min-width:0;overflow-wrap:anywhere}
-.accepted-shell .section-tabs{display:flex;gap:4px;padding:4px 12px;overflow-x:auto;scrollbar-width:none;background:var(--bg)}
+.accepted-shell .section-tabs{position:absolute;left:0;right:0;top:calc(var(--safe-top) + var(--header-size));display:flex;gap:4px;padding:4px 12px;overflow-x:auto;scrollbar-width:none;background:var(--bg)}
+.app.accepted-shell:has(.section-tabs) .main{top:calc(var(--safe-top) + var(--header-size) + 52px)}
 .accepted-shell .section-tabs button{flex:none;min-height:44px;padding:0 12px;white-space:nowrap;border-radius:12px;color:var(--mfg);font-size:15px;font-weight:600}
 .accepted-shell .section-tabs button.on{background:var(--ink);color:var(--inkfg)}
-.accepted-shell:has(.section-tabs) .ctabs,.accepted-shell.has-context .ctabs{display:none}
+.accepted-shell:has(.section-tabs) :is(.ctabs,.catalog-segments),.accepted-shell.has-context :is(.ctabs,.catalog-segments){display:none}
 .app.accepted-shell.Lm .sheet.rail-drawer{inset:0 auto 0 0;width:min(320px,86%);max-width:none;transform:none;max-height:none;border:0;border-radius:0 16px 16px 0;background:var(--bg);padding-top:var(--safe-top);animation:rail-in .18s ease-out}
 .app.accepted-shell.Lm .sheet.rail-drawer.out{animation:rail-out .18s ease-in forwards}
 .app.accepted-shell.Lm .nav{height:64px;padding:3px 8px 5px}.app.accepted-shell.Lm.withnav .main{bottom:64px}
@@ -1221,9 +1222,9 @@ p,h1,h2{margin:0}
     </nav>
   </sc-if>
 
+  <sc-if value="{{ mobileTabs }}" hint-placeholder-val="{{ false }}"><nav class="section-tabs" aria-label="Навигация раздела"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="{{ f.cls }}" aria-current="{{ f.current }}" onClick="{{ f.go }}">{{ f.label }}</button></sc-for></nav></sc-if>
   <div class="main">
     <div class="scroll" ref="{{ scRef }}" onScroll="{{ onScroll }}">
-      <sc-if value="{{ mobileTabs }}" hint-placeholder-val="{{ false }}"><nav class="section-tabs" aria-label="Навигация раздела"><sc-for list="{{ fmenu }}" as="f" hint-placeholder-count="3"><button class="{{ f.cls }}" aria-current="{{ f.current }}" onClick="{{ f.go }}">{{ f.label }}</button></sc-for></nav></sc-if>
       <div class="view {{ animCls }}">
 
       <sc-if value="{{ scr.isHome }}" hint-placeholder-val="{{ true }}">
@@ -1328,7 +1329,7 @@ p,h1,h2{margin:0}
             <sc-if value="{{ signed }}" hint-placeholder-val="{{ true }}"><button class="ava {{ avaCls }}" aria-label="{{ avaLabel }}" onClick="{{ goProfile }}">А<sc-if value="{{ isMember }}" hint-placeholder-val="{{ false }}"><span class="crown" aria-hidden="true"><svg class="if" width="16" height="16" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"></path></svg></span></sc-if></button></sc-if>
           </div>
           <sc-if value="{{ cl.hasSeg }}" hint-placeholder-val="{{ true }}">
-            <div class="seg" style="margin-top: 8px; max-width: 420px"><sc-for list="{{ cl.segs }}" as="o" hint-placeholder-count="2"><button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button></sc-for></div>
+            <div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px"><sc-for list="{{ cl.segs }}" as="o" hint-placeholder-count="2"><button class="segb {{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button></sc-for></div>
           </sc-if>
           <sc-if value="{{ cl.isEmpty }}" hint-placeholder-val="{{ false }}"><div class="emptycard" style="margin-top: 16px"><div class="bt">Пока нет своих курсов</div><button class="btn btn-pri" onClick="{{ cl.showAll }}">Все курсы</button></div></sc-if>
           <div class="ccards">
