@@ -8,9 +8,10 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
   })
     .then((response) => {
       if (!response.ok) throw new Error();
-      location.reload();
+      if (button.isConnected) location.reload();
     })
     .catch(() => {
+      if (!button.isConnected) return;
       const status = document.querySelector("[data-club-status]");
       if (status)
         status.textContent = "Не удалось сохранить изменение. Повтори попытку.";
@@ -62,14 +63,18 @@ form?.addEventListener("submit", (event) => {
     );
 });
 
-const cancel = document.querySelector<HTMLButtonElement>("[data-stop-renewal]");
-cancel?.addEventListener("click", () =>
-  command(
-    "commerce/subscription/cancel",
-    { id: cancel.dataset.stopRenewal },
-    cancel,
-  ),
-);
+document.addEventListener("click", (event) => {
+  const button =
+    event.target instanceof Element
+      ? event.target.closest<HTMLButtonElement>("[data-stop-renewal]")
+      : null;
+  if (button && !button.disabled)
+    command(
+      "commerce/subscription/cancel",
+      { id: button.dataset.stopRenewal },
+      button,
+    );
+});
 const bulk = document.querySelector<HTMLButtonElement>(
   "[data-include-selected]",
 );

@@ -80,13 +80,36 @@
 .app.app.app.nv-top .main {
   margin-left: 0;
   margin-top: 0;
-  min-height: calc(100dvh / var(--scale) - var(--head));
-}
-.app.app.app.nv-top .bars {
-  top: var(--head);
 }
 .app.nv-top:not(.solo) {
   --left: 0px;
+  height: calc(100dvh / var(--scale));
+  overflow: clip;
+}
+.app.app.nv-top:not(.solo) > .main {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - var(--head));
+  min-height: 0;
+}
+.app.nv-top:not(.solo) > .main > .view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+.app.nv-top .main > :is(.bars, .section-tabs) {
+  flex: none;
+}
+.app.nv-top .main > .bars {
+  top: 0;
+}
+.app.nv-top .main:has(.cbar) > .view {
+  scroll-padding-top: 56px;
+}
+.app.nv-top .nsec {
+  scroll-margin-top: 4rem;
 }
 .app.app.nv-top .skel {
   top: var(--head);
@@ -133,6 +156,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+    scrollbar-gutter: stable;
     scrollbar-color: transparent transparent;
     background: var(--bg);
     border: 0;
@@ -238,6 +262,7 @@
     gap: 4px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
+    scroll-padding-inline: 16px;
     scrollbar-width: none;
     padding: 0 12px;
     background: var(--bg);
@@ -604,4 +629,26 @@
     gap: 5px;
     font-size: 0.8125rem;
   }
+}
+
+/* Document boundaries such as a hosted player paint the next page as soon as
+   it is ready, without cross-fading the application chrome. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(root),
+::view-transition-new(root),
+::view-transition-old(root) {
+  animation-duration: 0s;
+}
+.app.nv-top .view[aria-busy="true"]::before {
+  content: "";
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 2px;
+  margin-bottom: -2px;
+  background: var(--acct);
+  pointer-events: none;
 }

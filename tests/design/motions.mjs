@@ -407,9 +407,10 @@ export function motions(f) {
         },
         (page) =>
           page.evaluate(() => {
-            document.querySelector(".view").style.visibility = "hidden";
-            document.body.style.minHeight = "3000px";
-            window.scrollTo(0, 120);
+            const workspace = document.querySelector(".main > .view");
+            workspace.style.visibility = "hidden";
+            workspace.firstElementChild.style.minHeight = "3000px";
+            workspace.scrollTo(0, 120);
             return new Promise((done) =>
               requestAnimationFrame(() => requestAnimationFrame(done)),
             );

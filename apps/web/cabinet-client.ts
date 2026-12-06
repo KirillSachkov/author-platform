@@ -1,3 +1,4 @@
+import { startReaderNavigation } from "./cabinet-navigation.js";
 // Interface behaviour shared by every cabinet page: theme, steps, sheets, toasts.
 const toastTime = 2600;
 const sheetTime = 190;
@@ -29,6 +30,8 @@ function markThemes() {
   }
 }
 markThemes();
+document.addEventListener("cabinet:visit", markThemes);
+startReaderNavigation();
 
 // Page steps. A tab click has no direction; a deeper step and a return do.
 function remember(direction: "fwd" | "bwd" | "") {
@@ -98,6 +101,7 @@ document.addEventListener("click", (event) => {
     event.metaKey ||
     event.ctrlKey ||
     event.shiftKey ||
+    event.altKey ||
     anchor.target ||
     anchor.hasAttribute("download") ||
     anchor.origin !== location.origin ||
@@ -287,43 +291,61 @@ function keepChapter(block: HTMLElement) {
     "",
   );
 }
-for (const block of document.querySelectorAll<HTMLElement>("[data-chapters]")) {
-  const kept = keptChapter(block.dataset.chapters ?? "");
-  showChapter(block, kept?.chapter ?? block.dataset.current ?? "");
-  const list = block.querySelector<HTMLElement>(
-    "[data-chapter]:not([hidden]) .cpl",
-  );
-  if (kept && list) list.scrollTop = kept.top;
-  let settle = 0;
-  block.addEventListener(
-    "scroll",
-    () => {
-      window.clearTimeout(settle);
-      settle = window.setTimeout(() => {
-        keepChapter(block);
-      }, 120);
-    },
-    { capture: true, passive: true },
-  );
-  block.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const toggle = target?.closest("[data-chapter-toggle]");
-    const choice = target?.closest<HTMLElement>("[data-choose-chapter]");
-    if (toggle)
-      pickChapter(block, toggle.getAttribute("aria-expanded") !== "true");
-    if (choice) {
-      showChapter(block, choice.dataset.chooseChapter ?? "");
-      block
-        .querySelector<HTMLElement>("[data-chapter-toggle]")
-        ?.focus({ preventScroll: true });
-      keepChapter(block);
+const mountedChapters = new WeakSet<HTMLElement>();
+function mountChapters() {
+  for (const block of document.querySelectorAll<HTMLElement>(
+    "[data-chapters]",
+  )) {
+    const known = mountedChapters.has(block);
+    const previousTop =
+      block.querySelector(".cps:not([hidden]) .cpl")?.scrollTop ?? 0;
+    const kept = keptChapter(block.dataset.chapters ?? "");
+    showChapter(block, kept?.chapter ?? block.dataset.current ?? "");
+    const list = block.querySelector<HTMLElement>(
+      "[data-chapter]:not([hidden]) .cpl",
+    );
+    if (kept && list) list.scrollTop = kept.top;
+    else if (known && list) {
+      list.scrollTop = previousTop;
+      seat(list, list.querySelector<HTMLElement>(".here"));
     }
-  });
+    if (known) continue;
+    mountedChapters.add(block);
+    let settle = 0;
+    block.addEventListener(
+      "scroll",
+      () => {
+        window.clearTimeout(settle);
+        settle = window.setTimeout(() => {
+          if (block.isConnected) keepChapter(block);
+        }, 120);
+      },
+      { capture: true, passive: true },
+    );
+    block.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const toggle = target?.closest("[data-chapter-toggle]");
+      const choice = target?.closest<HTMLElement>("[data-choose-chapter]");
+      if (toggle)
+        pickChapter(block, toggle.getAttribute("aria-expanded") !== "true");
+      if (choice) {
+        showChapter(block, choice.dataset.chooseChapter ?? "");
+        block
+          .querySelector<HTMLElement>("[data-chapter-toggle]")
+          ?.focus({ preventScroll: true });
+        keepChapter(block);
+      }
+    });
+  }
 }
+mountChapters();
+document.addEventListener("cabinet:visit", mountChapters);
+
 // A lesson remembers the page it was opened from. The address keeps it through a refresh
 // and the history; the steps of a course pass it on from the server.
 const lessonPath = /^\/(?:courses\/[0-9a-f-]{36}\/)?lessons\/[0-9a-f-]{36}$/;
-const inLesson = Boolean(document.querySelector(".lpad,.page.narrow .prose"));
+const inLesson = () =>
+  Boolean(document.querySelector(".lpad,.page.narrow .prose"));
 document.addEventListener(
   "click",
   (event) => {
@@ -333,7 +355,7 @@ document.addEventListener(
         : null;
     if (
       !link ||
-      inLesson ||
+      inLesson() ||
       link.origin !== location.origin ||
       !lessonPath.test(link.pathname) ||
       link.search
@@ -358,19 +380,29 @@ function places(): Record<string, number> {
     return {};
   }
 }
-const thisPage = location.pathname + location.search;
-window.addEventListener("pagehide", () => {
-  if (inLesson) return;
+function scrollWorkspace() {
+  return (
+    document.querySelector<HTMLElement>(
+      ".app.nv-top:not(.solo) > .main > .view",
+    ) ?? document.documentElement
+  );
+}
+const thisPage = () => location.pathname + location.search;
+function keepPlace(event: Event) {
+  if (inLesson()) return;
   try {
     const kept = Object.entries({
       ...places(),
-      [thisPage]: Math.round(window.scrollY),
+      [event instanceof CustomEvent ? String(event.detail) : thisPage()]:
+        Math.round(scrollWorkspace().scrollTop),
     }).slice(-30);
     sessionStorage.setItem(placesKey, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // Browser storage may be disabled.
   }
-});
+}
+window.addEventListener("pagehide", keepPlace);
+document.addEventListener("cabinet:before-visit", keepPlace);
 document.addEventListener("click", (event) => {
   const link =
     event.target instanceof Element
@@ -383,44 +415,63 @@ document.addEventListener("click", (event) => {
     // Browser storage may be disabled.
   }
 });
-try {
-  if (sessionStorage.getItem(returnKey) === thisPage) {
-    const y = places()[thisPage];
-    const current = document.querySelector(".prog .les.cur");
-    if (y) window.scrollTo({ top: y, behavior: "instant" });
-    // The current lesson of a programme is in sight whatever was left there.
-    const box = current?.getBoundingClientRect();
-    if (box && (box.top < 130 || box.bottom > window.innerHeight - 90))
-      current?.scrollIntoView({ block: "center", behavior: "instant" });
+function restorePlace() {
+  try {
+    if (sessionStorage.getItem(returnKey) === thisPage()) {
+      const y = places()[thisPage()];
+      const current = document.querySelector(".prog .les.cur");
+      if (y) scrollWorkspace().scrollTo({ top: y, behavior: "instant" });
+      // The current lesson of a programme is in sight whatever was left there.
+      const box = current?.getBoundingClientRect();
+      if (box && (box.top < 130 || box.bottom > window.innerHeight - 90))
+        current?.scrollIntoView({ block: "center", behavior: "instant" });
+    }
+    sessionStorage.removeItem(returnKey);
+  } catch {
+    // Browser storage may be disabled.
   }
-  sessionStorage.removeItem(returnKey);
-} catch {
-  // Browser storage may be disabled.
 }
+restorePlace();
+document.addEventListener("cabinet:visit", restorePlace);
 
 // The chosen tab of a course and the one in focus stay in sight; the page keeps its place.
-for (const courseTabs of document.querySelectorAll<HTMLElement>(
-  ".ctabs,.section-tabs",
-)) {
-  const reveal = (tab: HTMLElement | null) => {
-    if (!tab) return;
-    const row = courseTabs.getBoundingClientRect();
-    const at = tab.getBoundingClientRect();
-    const edge = 16;
-    if (at.left < row.left + edge)
-      courseTabs.scrollLeft -= row.left + edge - at.left;
-    else if (at.right > row.right - edge)
-      courseTabs.scrollLeft += at.right - row.right + edge;
-  };
-  const revealCurrent = () =>
-    reveal(courseTabs.querySelector<HTMLElement>("[aria-current=page]"));
-  revealCurrent();
-  new ResizeObserver(revealCurrent).observe(courseTabs);
-  courseTabs.addEventListener("focusin", (event) => {
-    if (event.target instanceof HTMLElement)
-      reveal(event.target.closest<HTMLElement>("a"));
-  });
+let lifetime = new AbortController();
+function mountTabs() {
+  lifetime.abort();
+  lifetime = new AbortController();
+  for (const courseTabs of document.querySelectorAll<HTMLElement>(
+    ".ctabs,.section-tabs",
+  )) {
+    const reveal = (tab: HTMLElement | null) => {
+      if (!tab) return;
+      const row = courseTabs.getBoundingClientRect();
+      const at = tab.getBoundingClientRect();
+      const edge = 16;
+      if (at.left < row.left + edge)
+        courseTabs.scrollLeft -= row.left + edge - at.left;
+      else if (at.right > row.right - edge)
+        courseTabs.scrollLeft += at.right - row.right + edge;
+    };
+    const revealCurrent = () =>
+      reveal(courseTabs.querySelector<HTMLElement>("[aria-current=page]"));
+    revealCurrent();
+    const observer = new ResizeObserver(revealCurrent);
+    observer.observe(courseTabs);
+    lifetime.signal.addEventListener("abort", () => observer.disconnect(), {
+      once: true,
+    });
+    courseTabs.addEventListener(
+      "focusin",
+      (event) => {
+        if (event.target instanceof HTMLElement)
+          reveal(event.target.closest<HTMLElement>("a"));
+      },
+      { signal: lifetime.signal },
+    );
+  }
 }
+mountTabs();
+document.addEventListener("cabinet:visit", mountTabs);
 
 // Finds a control of the filters again after it is drawn anew: a choice has its
 // own name, the opener has its sheet.
@@ -465,7 +516,8 @@ document.addEventListener("click", (event) => {
         const to = document.querySelector(selector);
         if (from && to) to.replaceChildren(...from.childNodes);
       }
-      history.replaceState(null, "", href);
+      history.replaceState(history.state, "", href);
+      document.dispatchEvent(new Event("cabinet:filter"));
       if (typing) {
         const field = document.querySelector<HTMLInputElement>(
           `.view input[name="${CSS.escape(typing.name)}"]`,
@@ -481,76 +533,109 @@ document.addEventListener("click", (event) => {
           .querySelector<HTMLElement>(kept)
           ?.focus({ preventScroll: true });
     })
-    .catch(() => location.assign(href));
+    .catch(() => {
+      if (turn === filterTurn) location.assign(href);
+    });
+});
+
+document.addEventListener("cabinet:before-visit", () => {
+  filterTurn++;
+  window.clearTimeout(skeleton);
+  if (slow) slow.hidden = true;
+  if (!opened) return;
+  window.clearTimeout(closing);
+  closing = 0;
+  opened = null;
+  document.documentElement.style.overflow = "";
+  for (const part of document.querySelectorAll<HTMLElement>(
+    ".ghead,.main,.side,.nav",
+  ))
+    part.inert = false;
 });
 
 // A module's lessons appear and the chevron turns.
-for (const head of document.querySelectorAll<HTMLButtonElement>(
-  ".mhead[aria-controls]",
-))
-  head.addEventListener("click", () => {
-    const open = head.getAttribute("aria-expanded") !== "true";
-    head.setAttribute("aria-expanded", String(open));
-    head.querySelector(".chev")?.classList.toggle("open", open);
-    const list = document.getElementById(
-      head.getAttribute("aria-controls") ?? "",
-    );
-    if (list) list.hidden = !open;
-  });
+document.addEventListener("click", (event) => {
+  const head =
+    event.target instanceof Element
+      ? event.target.closest(".mhead[aria-controls]")
+      : null;
+  if (!head) return;
+  const open = head.getAttribute("aria-expanded") !== "true";
+  head.setAttribute("aria-expanded", String(open));
+  head.querySelector(".chev")?.classList.toggle("open", open);
+  const list = document.getElementById(
+    head.getAttribute("aria-controls") ?? "",
+  );
+  if (list) list.hidden = !open;
+});
 
-// A lesson shows how much is read and leaves the screen to the text.
-const reading = document.querySelector<HTMLElement>(".rprog");
-if (reading) {
-  const bar = document.querySelector<HTMLElement>(".lbar");
-  const line = reading.querySelector<HTMLElement>("i");
-  let last = window.scrollY;
-  const update = () => {
-    const y = window.scrollY;
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    const percent = max > 0 ? Math.min(100, Math.round((y * 100) / max)) : 0;
-    reading.setAttribute("aria-valuenow", String(percent));
-    if (line) line.style.width = percent + "%";
-    if (y > last + 6 && y > 80) bar?.classList.add("hid");
-    else if (y < last - 6 || y < 40) bar?.classList.remove("hid");
-    last = y;
-  };
-  window.addEventListener("scroll", update, { passive: true });
-  update();
-}
+let scrollControls: AbortController | undefined;
+function mountScrollControls() {
+  const reading = document.querySelector<HTMLElement>(".rprog");
+  const chips = [...document.querySelectorAll<HTMLAnchorElement>(".anb")];
+  if (!reading && !chips.length) return;
+  scrollControls = new AbortController();
+  const { signal } = scrollControls;
+  const viewport = scrollWorkspace();
+  const target = viewport === document.documentElement ? window : viewport;
+  if (reading) {
+    const bar = document.querySelector<HTMLElement>(".lbar");
+    const line = reading.querySelector<HTMLElement>("i");
+    let last = viewport.scrollTop;
+    const update = () => {
+      const y = viewport.scrollTop;
+      const max = viewport.scrollHeight - viewport.clientHeight;
+      const percent = max > 0 ? Math.min(100, Math.round((y * 100) / max)) : 0;
+      reading.setAttribute("aria-valuenow", String(percent));
+      if (line) line.style.width = percent + "%";
+      if (y > last + 6 && y > 80) bar?.classList.add("hid");
+      else if (y < last - 6 || y < 40) bar?.classList.remove("hid");
+      last = y;
+    };
+    target.addEventListener("scroll", update, { passive: true, signal });
+    update();
+  }
 
-// Navigator sections follow the scroll and scroll to their chip.
-const chips = [...document.querySelectorAll<HTMLAnchorElement>(".anb")];
-if (chips.length) {
+  if (!chips.length) return;
+  const row = chips[0]?.parentElement;
   const parts = [...document.querySelectorAll<HTMLElement>(".nsec")];
   const choose = (id: string) => {
     for (const chip of chips)
       chip.classList.toggle("on", chip.hash === "#" + id);
   };
   const follow = () => {
+    const edge = (row?.getBoundingClientRect().bottom ?? 0) + 4;
     let current = parts[0];
     for (const part of parts)
-      if (part.getBoundingClientRect().top < 90) current = part;
+      if (part.getBoundingClientRect().top <= edge) current = part;
     if (current) choose(current.id);
   };
-  window.addEventListener("scroll", follow, { passive: true });
+  target.addEventListener("scroll", follow, { passive: true, signal });
   for (const chip of chips)
-    chip.addEventListener("click", (event) => {
-      const part = document.getElementById(chip.hash.slice(1));
-      if (!part) return;
-      event.preventDefault();
-      choose(part.id);
-      history.replaceState(null, "", chip.hash);
-      window.scrollTo({
-        top: Math.max(
-          0,
-          part.getBoundingClientRect().top + window.scrollY - 60,
-        ),
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-    });
+    chip.addEventListener(
+      "click",
+      (event) => {
+        const part = document.getElementById(chip.hash.slice(1));
+        if (!part) return;
+        event.preventDefault();
+        choose(part.id);
+        history.replaceState(history.state, "", chip.hash);
+        part.scrollIntoView({
+          block: "start",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+        });
+      },
+      { signal },
+    );
+  follow();
 }
+mountScrollControls();
+document.addEventListener("cabinet:before-visit", () =>
+  scrollControls?.abort(),
+);
+document.addEventListener("cabinet:visit", mountScrollControls);
 
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;

@@ -47,6 +47,7 @@ import {
   knowledgeMenu,
   longDate,
   lessonPolicy,
+  pagePolicy,
   plural,
   type Section,
 } from "./cabinet-shell.js";
@@ -101,7 +102,7 @@ function noticePage(
           ? backBar("Курсы", "/courses")
           : backBar("Главная", "/"),
     body: `<div class="page narrow cpage"><div class="emptycard"><h1 class="bt">${h(title)}</h1>${body}</div></div>`,
-    scripts: ["/programmes.js"],
+    scripts: ["/learning-sign-in.js"],
   });
 }
 async function knowledgeCards(cookie: string) {
@@ -288,7 +289,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Content-Security-Policy", lessonPolicy);
+  res.setHeader("Content-Security-Policy", pagePolicy);
   if (req.method !== "GET") {
     res.writeHead(405).end();
     return;
@@ -511,7 +512,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
             : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${mine ? "Пока нет своих курсов" : "Опубликованных курсов пока нет"}</div>${mine ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
         }</div>`,
-        scripts: ["/programmes.js"],
       }),
     );
     return;
@@ -579,6 +579,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       })
       .parse(data);
     const { material, fact } = reply;
+    if (material.blocks.some(({ body }) => body.kind === "video"))
+      res.setHeader("Content-Security-Policy", lessonPolicy);
     const standalone = url.pathname.startsWith("/lessons/");
     const source = lessonSource(
       url.searchParams.get("from"),

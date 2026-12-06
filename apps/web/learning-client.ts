@@ -8,9 +8,8 @@ import {
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }
-const progress = "/api/v1" + location.pathname + "/progress";
-async function save(body: object) {
-  const result = await fetch(progress, {
+async function save(body: object, path = location.pathname) {
+  const result = await fetch("/api/v1" + path + "/progress", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -23,39 +22,42 @@ async function save(body: object) {
   return result;
 }
 // A lesson has the same action above and below the text.
-const completions = [
-  ...document.querySelectorAll<HTMLButtonElement>("[data-completed]"),
-];
-function mark(done: boolean) {
-  for (const button of completions) {
-    button.dataset.completed = String(done);
-    button.setAttribute("aria-pressed", String(done));
-    button.classList.toggle("on", done);
-    const label = button.querySelector("[data-label]");
-    if (label) label.textContent = done ? "Изучено" : "Отметить изученным";
-    const short = button.querySelector("[data-short]");
-    if (short) short.textContent = done ? "Изучено" : "Отметить";
+function mountCompletions(article: HTMLElement) {
+  const completions =
+    article.querySelectorAll<HTMLButtonElement>("[data-completed]");
+  function mark(done: boolean) {
+    for (const button of completions) {
+      button.dataset.completed = String(done);
+      button.setAttribute("aria-pressed", String(done));
+      button.classList.toggle("on", done);
+      const label = button.querySelector("[data-label]");
+      if (label) label.textContent = done ? "Изучено" : "Отметить изученным";
+      const short = button.querySelector("[data-short]");
+      if (short) short.textContent = done ? "Изучено" : "Отметить";
+    }
   }
+  for (const completion of completions)
+    completion.addEventListener("click", () => {
+      const next = completion.dataset.completed !== "true";
+      for (const button of completions) button.disabled = true;
+      save({ completed: next })
+        .then(() => {
+          if (!completion.isConnected) return;
+          mark(next);
+          return refreshProgramme(article);
+        })
+        .catch(() => {
+          if (completion.isConnected)
+            notify("Не удалось сохранить отметку. Повтори попытку.");
+        })
+        .finally(() => {
+          for (const button of completions) button.disabled = false;
+          if (completion.isConnected) completion.focus({ preventScroll: true });
+        });
+    });
 }
-for (const completion of completions)
-  completion.addEventListener("click", () => {
-    const next = completion.dataset.completed !== "true";
-    for (const button of completions) button.disabled = true;
-    save({ completed: next })
-      .then(() => {
-        mark(next);
-        return refreshProgramme();
-      })
-      .catch(() => {
-        notify("Не удалось сохранить отметку. Повтори попытку.");
-      })
-      .finally(() => {
-        for (const button of completions) button.disabled = false;
-        completion.focus({ preventScroll: true });
-      });
-  });
 // The server recounts the programme; its live parts are taken from a fresh page.
-async function refreshProgramme() {
+async function refreshProgramme(article: HTMLElement) {
   if (!document.querySelector("[data-live]")) return;
   const reply = await fetch(location.href);
   if (!reply.ok) return;
@@ -63,6 +65,7 @@ async function refreshProgramme() {
     await reply.text(),
     "text/html",
   );
+  if (!article.isConnected) return;
   for (const part of document.querySelectorAll<HTMLElement>("[data-live]")) {
     const from = fresh.querySelector(
       `[data-live="${CSS.escape(part.dataset.live ?? "")}"]`,
@@ -71,6 +74,7 @@ async function refreshProgramme() {
   }
 }
 async function mount(section: HTMLElement, visitId: string | null) {
+  const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
   const block = section.dataset.block;
@@ -94,9 +98,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
     { once: true },
   );
   try {
-    const response = await fetch(
-      "/api/v1" + location.pathname + "/playback/" + block,
-    );
+    const response = await fetch("/api/v1" + path + "/playback/" + block);
     if (!response.ok) {
       const failure: unknown = await response.json();
       if (
@@ -207,7 +209,10 @@ async function mount(section: HTMLElement, visitId: string | null) {
       const seconds = latest;
       pending = false;
       try {
-        await save({ block, recording: session.recording, seconds, visitId });
+        await save(
+          { block, recording: session.recording, seconds, visitId },
+          path,
+        );
         sent = seconds;
         section.dataset.saved = seconds.toFixed(1);
         status.textContent = "";
@@ -266,35 +271,50 @@ async function mount(section: HTMLElement, visitId: string | null) {
     fail("Видео не загрузилось");
   }
 }
-async function startLesson() {
+async function startLesson(article: HTMLElement) {
   let visitId: string | null = null;
-  if (document.querySelector("[data-visit]")) {
+  if (article.hasAttribute("data-visit")) {
     try {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;
     } catch {
-      notify("Не удалось начать сохранение прогресса. Обнови страницу.");
+      if (article.isConnected)
+        notify("Не удалось начать сохранение прогресса. Обнови страницу.");
     }
   }
+  if (!article.isConnected) return;
   await Promise.all(
     Array.from(
-      document.querySelectorAll<HTMLElement>("[data-recording-player]"),
+      article.querySelectorAll<HTMLElement>("[data-recording-player]"),
       (section) => mount(section, visitId),
     ),
   );
 }
-startLesson().catch(() => {
-  notify("Не удалось загрузить урок.");
-});
-
-for (const share of document.querySelectorAll<HTMLButtonElement>(
-  "[data-share]",
-))
-  share.addEventListener("click", () => {
-    shareLesson(share).catch(() => {
-      notify("Не удалось подготовить ссылку.");
-    });
+let currentArticle: HTMLElement | null = null;
+function visit() {
+  const article = document.querySelector<HTMLElement>(
+    "article.lpad, article.cpage",
+  );
+  if (article === currentArticle) return;
+  currentArticle = article;
+  if (!article) return;
+  mountCompletions(article);
+  startLesson(article).catch(() => {
+    if (article.isConnected) notify("Не удалось загрузить урок.");
   });
+}
+visit();
+document.addEventListener("cabinet:visit", visit);
+document.addEventListener("click", (event) => {
+  const share =
+    event.target instanceof Element
+      ? event.target.closest<HTMLButtonElement>("button[data-share]")
+      : null;
+  if (share)
+    shareLesson(share).catch(() => {
+      if (share.isConnected) notify("Не удалось подготовить ссылку.");
+    });
+});
 // Plain HTTP pages have no clipboard of their own; a selected text can still be copied.
 function copySelected(text: string) {
   const area = document.createElement("textarea");
@@ -330,6 +350,7 @@ async function shareLesson(share: HTMLButtonElement) {
     .href;
   document.querySelector(".sharelink")?.remove();
   const done = await copy(url);
+  if (!share.isConnected) return;
   share.focus({ preventScroll: true });
   if (done) {
     notify("Ссылка скопирована");

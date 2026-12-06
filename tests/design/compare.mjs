@@ -53,7 +53,11 @@ async function settled(page, item) {
         (n) => n.dataset.rendered !== undefined,
       ),
   );
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() =>
+    (
+      document.querySelector(".nv-top:not(.solo) > .main > .view") ?? window
+    ).scrollTo(0, 0),
+  );
   if (item.wait) await page.waitForTimeout(item.wait);
   await painted(page);
 }
@@ -128,9 +132,19 @@ for (const item of cases(fixture)) {
         await app.setViewportSize({ width, height: base });
         await app.emulateMedia({ colorScheme: theme });
         await load();
-        const own = await app.evaluate(
-          () => document.documentElement.scrollHeight,
-        );
+        const own = await app.evaluate(() => {
+          const workspace = document.querySelector(
+            ".nv-top:not(.solo) > .main > .view",
+          );
+          if (!workspace?.offsetHeight)
+            return document.documentElement.scrollHeight;
+          const zoom =
+            workspace.getBoundingClientRect().height / workspace.offsetHeight;
+          return (
+            innerHeight +
+            Math.ceil((workspace.scrollHeight - workspace.clientHeight) * zoom)
+          );
+        });
         // The picture is as tall as the taller side, so no tail of a page is left out.
         // The low landscape layout depends on the window height itself.
         const height =

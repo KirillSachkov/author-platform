@@ -1,13 +1,30 @@
-const panel = document.querySelector<HTMLElement>("[data-community]");
-const message = document.querySelector<HTMLElement>("[data-community-message]");
-if (panel && message) {
+let mounted: HTMLElement | null = null;
+let listeners: AbortController | undefined;
+
+function visit() {
+  const panel = document.querySelector<HTMLElement>("[data-community]");
+  if (panel === mounted) return;
+  listeners?.abort();
+  mounted = panel;
+  const message = document.querySelector<HTMLElement>(
+    "[data-community-message]",
+  );
+  if (!panel || !message) return;
+  listeners = new AbortController();
+  watchCommunity(panel, message, listeners.signal);
+}
+function watchCommunity(
+  panel: HTMLElement,
+  message: HTMLElement,
+  signal: AbortSignal,
+) {
   const scope = panel.dataset.community ?? "";
   const endpoint = "/api/v1/community/" + scope;
   let busy = false;
   // The reader's own choice survives the next check of the steps.
   let opened: boolean | undefined;
   function applyOpened() {
-    if (opened === undefined || !panel) return;
+    if (opened === undefined) return;
     for (const [name, shown] of [
       ["open", opened],
       ["closed", !opened],
@@ -17,10 +34,13 @@ if (panel && message) {
     }
   }
   async function refresh() {
-    if (!panel || !message || busy) return;
+    if (signal.aborted || busy) return;
     busy = true;
     try {
-      const res = await fetch(endpoint + "/steps", { cache: "no-store" });
+      const res = await fetch(endpoint + "/steps", {
+        cache: "no-store",
+        signal,
+      });
       if (res.status === 401) {
         panel.replaceChildren();
         delete panel.dataset.rendered;
@@ -29,6 +49,7 @@ if (panel && message) {
       }
       if (!res.ok) throw new Error();
       const html = await res.text();
+      if (signal.aborted) return;
       if (panel.dataset.rendered !== html) {
         const first = panel.dataset.rendered === undefined;
         panel.innerHTML = html;
@@ -57,10 +78,10 @@ if (panel && message) {
   }
   const clicked = async (event: Event) => {
     const { target } = event;
-    if (!(target instanceof Element) || !panel) return;
+    if (!(target instanceof Element)) return;
     if (target.closest("[data-welcome]")) {
       rememberWelcome();
-      window.setTimeout(update, 0);
+      update();
       return;
     }
     const button = target.closest("button");
@@ -93,9 +114,11 @@ if (panel && message) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
+        signal,
       });
       if (!res.ok) throw new Error();
       const reply: unknown = await res.json();
+      if (signal.aborted) return;
       if (
         typeof reply === "object" &&
         reply !== null &&
@@ -112,16 +135,29 @@ if (panel && message) {
       button.disabled = false;
     }
   };
-  panel.addEventListener("click", (event) => {
-    clicked(event).catch(unavailable);
-  });
-  window.addEventListener("pageshow", update);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) update();
-  });
-  window.setInterval(() => {
+  panel.addEventListener(
+    "click",
+    (event) => {
+      clicked(event).catch(unavailable);
+    },
+    { signal },
+  );
+  window.addEventListener("pageshow", update, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) update();
+    },
+    { signal },
+  );
+  const timer = window.setInterval(() => {
     if (!document.hidden) update();
   }, 15000);
+  signal.addEventListener("abort", () => window.clearInterval(timer), {
+    once: true,
+  });
   update();
 }
+visit();
+document.addEventListener("cabinet:visit", visit);
 export {};

@@ -963,6 +963,7 @@ test("the first and the last lesson, the border of modules and the copied link",
 test("the menu keeps its form and the text stands in the middle where the menu fits", async (t) => {
   const { page, path, go, programme } = await openCourse(t, {
     viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
   });
   const menu = () =>
     page.locator(".ghead .gitem").evaluateAll((all) =>
@@ -984,6 +985,11 @@ test("the menu keeps its form and the text stands in the middle where the menu f
     assert.equal(before.length, 3);
     await go(path(4));
     assert.deepEqual(await menu(), before, "menu at " + width);
+    const viewport = await page.locator("main.view").boundingBox();
+    assert.ok(
+      Math.abs(viewport.y + viewport.height - 900) <= 1,
+      "the workspace fills the viewport at " + width,
+    );
     const text = await page.locator(".lpad").evaluate((e) => {
       const box = e.getBoundingClientRect();
       const side = document.querySelector(".side").getBoundingClientRect();
@@ -1084,6 +1090,127 @@ test("resizing switches between the phone bar and a header with a persistent sid
   }
 });
 
+for (const width of [390, 1440]) {
+  test(
+    "reader navigation keeps its shell while the workspace changes at " + width,
+    { timeout: 20000 },
+    async (t) => {
+      const { page, go } = await openCourse(t, {
+        viewport: { width, height: 500 },
+        reducedMotion: "reduce",
+      });
+      await go("/");
+      const section = page.locator(width < 600 ? ".section-tabs" : ".side");
+      const global = page.locator(width < 600 ? ".nav" : ".gnav");
+      const title = page.locator("main h1").first();
+      const workspace = page.locator("main.view");
+      // Store actual browser nodes. A new document with identical pixels must fail.
+      const chrome = await page.locator(".ghead, .side, .nav").elementHandles();
+      assert.equal(chrome.length, 3);
+      const geometry = () =>
+        Promise.all(chrome.map((node) => node.boundingBox()));
+      const bounds = await geometry();
+      const checkShell = async () => {
+        for (const node of chrome) {
+          assert.ok(
+            await node.evaluate((e) => e.isConnected),
+            "original navigation node is attached",
+          );
+        }
+        assert.deepEqual(
+          await geometry(),
+          bounds,
+          "navigation keeps its bounds",
+        );
+      };
+      await workspace.evaluate((element) => {
+        element.scrollTop = 180;
+      });
+      const readOffset = () =>
+        workspace.evaluate((element) => element.scrollTop);
+      const offset = await readOffset();
+      assert.ok(offset > 0, "the reader can scroll the content");
+      assert.equal(await page.evaluate(() => window.scrollY), 0);
+      await checkShell();
+
+      // Hold the real response until a second destination has won the race.
+      const materials = (url) =>
+        url.pathname === "/" && url.search === "?tab=materials";
+      const pending = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const finished = Promise.withResolvers();
+      await page.route(
+        materials,
+        async (route) => {
+          try {
+            const response = await route.fetch();
+            pending.resolve();
+            await release.promise;
+            await route.fulfill({ response });
+          } finally {
+            finished.resolve();
+          }
+        },
+        { times: 1 },
+      );
+      try {
+        await section
+          .getByRole("link", { name: "Мои материалы" })
+          .click({ noWaitAfter: true });
+        await pending.promise;
+        // Keep the response pending beyond the legacy document-loading skeleton delay.
+        await page.waitForTimeout(330);
+        assert.equal(await page.locator("[data-skeleton]:visible").count(), 0);
+        assert.equal(await title.innerText(), "Главная");
+        assert.ok(
+          await title.isVisible(),
+          "the previous content stays rendered during loading",
+        );
+        await checkShell();
+        await section.getByRole("link", { name: "Мои курсы" }).click();
+        await page
+          .getByRole("heading", { name: "Мои курсы", exact: true })
+          .waitFor();
+      } finally {
+        release.resolve();
+      }
+      await finished.promise;
+      await checkShell();
+      assert.equal(
+        await readOffset(),
+        0,
+        "a new destination starts at the top",
+      );
+      await page.goBack();
+      await page
+        .getByRole("heading", { name: "Главная", exact: true })
+        .waitFor();
+      await page.waitForFunction(
+        (y) => Math.abs(document.querySelector("main.view").scrollTop - y) <= 1,
+        offset,
+      );
+      await checkShell();
+      await page.goForward();
+      await page
+        .getByRole("heading", { name: "Мои курсы", exact: true })
+        .waitFor();
+      assert.equal(
+        await section.locator('[aria-current="page"]').innerText(),
+        "Мои курсы",
+      );
+
+      await global.getByRole("link", { name: "Знания" }).click();
+      await page.locator('[data-open-sheet="filters"]').click();
+      const filters = page.locator("#filters");
+      await filters.getByRole("link", { name: "Тексты", exact: true }).click();
+      await page.waitForURL((u) => u.searchParams.get("type") === "text");
+      await page.keyboard.press("Escape");
+      await filters.waitFor({ state: "hidden" });
+      await checkShell();
+    },
+  );
+}
+
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,
@@ -1117,18 +1244,33 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
       1,
     );
   }
+  // Re-entering a signed-in tab mounts its controls against the new content.
+  const accountSidebar = await page.locator(".section-tabs").elementHandle();
+  await page.getByRole("button", { name: "Настроить уведомления" }).tap();
+  await page.getByRole("dialog", { name: "Уведомления в Telegram" }).waitFor();
+  await page.getByRole("button", { name: "Готово", exact: true }).tap();
+  await page.locator(".section-tabs a[href='/account']").tap();
+  await page.getByRole("button", { name: "Изменить почту" }).tap();
+  await page.locator("#contact-form").waitFor();
+  await page.locator("#contact-cancel").tap();
+  await page.locator("#signed-in").waitFor();
+  assert.ok(await accountSidebar.evaluate((tabs) => tabs.isConnected));
   await go(path(3));
   assert.equal(
     await nav.getByRole("link", { name: "Курсы" }).getAttribute("aria-current"),
     "page",
   );
   assert.ok(await page.locator(".lpr").isVisible());
-  await page.evaluate(() =>
-    window.scrollTo({
-      top: document.documentElement.scrollHeight,
-      behavior: "instant",
-    }),
+  await page
+    .locator(".view")
+    .evaluate((workspace) =>
+      workspace.scrollTo({ top: workspace.scrollHeight, behavior: "instant" }),
+    );
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".rprog").getAttribute("aria-valuenow") === "100",
   );
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
   const actions = await page.locator(".acts.end").boundingBox();
   assert.ok(
     actions.y + actions.height <= (await nav.boundingBox()).y + 1,
@@ -1228,15 +1370,25 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
         touchPoints:
           type === "touchEnd" ? [] : [{ x, y: at.y + at.height / 2 }],
       });
+    const tabs = page.locator(".section-tabs");
+    await tabs.evaluate((row) =>
+      row.addEventListener(
+        "scrollend",
+        () => {
+          row.dataset.swipeEnded = "true";
+        },
+        { once: true },
+      ),
+    );
     await touch("touchStart", width - 30);
     for (let x = width - 30; x > 30; x -= 20) {
       await touch("touchMove", x);
       await page.waitForTimeout(16);
     }
     await touch("touchEnd");
-    await page.waitForFunction(
-      () => document.querySelector(".section-tabs").scrollLeft > 60,
-    );
+    // Finish the touch gesture, including its momentum, before switching to the keyboard.
+    await page.locator('.section-tabs[data-swipe-ended="true"]').waitFor();
+    assert.ok(await tabs.evaluate((row) => row.scrollLeft > 60));
     assert.deepEqual(
       await page.evaluate(() => [scrollX, scrollY, location.search]),
       [0, 0, "?published=1"],
