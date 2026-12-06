@@ -1012,6 +1012,12 @@ test("resizing switches between the phone bar and a header with a persistent sid
   for (const width of [320, 390, 599, 600, 768, 1199, 1200, 1440]) {
     const phone = width < 600;
     await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
     const side = page.locator(".side");
     const nav = page.locator(phone ? ".nav" : ".gnav");
     assert.deepEqual(
