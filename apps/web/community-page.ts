@@ -6,6 +6,8 @@ import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  knowledgeMenu,
+  personalMenu,
   pagePolicy,
   readCabinet,
 } from "./cabinet-shell.js";
@@ -28,7 +30,11 @@ function messagePage(
   return cabinetPage({
     title,
     cabinet,
-    bars: backBar("Главная", "/"),
+    section: "knowledge",
+    menu: cabinet ? knowledgeMenu(cabinet, "collections") : [],
+    bars: cabinet
+      ? backBar("Подборки", "/courses/library?view=collections")
+      : backBar("Знания", "/courses/library"),
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
 }
@@ -99,6 +105,7 @@ async function servePage(
       title: "Сообщество",
       cabinet,
       section: "home",
+      menu: cabinet ? personalMenu("overview") : [],
       bars: backBar("Главная", "/"),
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),

@@ -320,6 +320,23 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
       })
       .end();
+  async function liveCourse(courseId: string) {
+    const response = await request("/api/v1/courses/" + courseId).catch(
+      () => null,
+    );
+    if (!response?.ok) return;
+    const programme = learnerProgrammeReply.parse(await response.json());
+    if (programme.id !== courseId || !programme.full) return;
+    const [lives, guides] = await Promise.all([
+      readLives(cookie).catch(() => null),
+      readGuides(cookie, courseId).catch(() => []),
+    ]);
+    return {
+      programme,
+      count: lives?.filter((item) => item.courseId === courseId).length ?? null,
+      guide: guides.some((item) => item.kind === "navigation"),
+    };
+  }
   if (url.pathname === liveRoute || url.pathname.startsWith(liveRoute + "/")) {
     if (
       url.pathname !== liveRoute &&
@@ -343,28 +360,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       url.searchParams.get("from") === "course"
         ? event.courseId
         : null;
-    let context;
-    if (courseId) {
-      const response = await request("/api/v1/courses/" + courseId).catch(
-        () => null,
-      );
-      if (response?.ok) {
-        const programme = learnerProgrammeReply.parse(await response.json());
-        if (programme.id === courseId && programme.full) {
-          const [lives, guides] = await Promise.all([
-            readLives(cookie).catch(() => null),
-            readGuides(cookie, courseId).catch(() => []),
-          ]);
-          context = {
-            programme,
-            count:
-              lives?.filter((item) => item.courseId === courseId).length ??
-              null,
-            guide: guides.some((item) => item.kind === "navigation"),
-          };
-        }
-      }
-    }
+    const context = courseId ? await liveCourse(courseId) : undefined;
     const recorded = items.some((e) => e.materials.length);
     res.end(
       livePage(
@@ -598,6 +594,30 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           ).catch(() => [])
         ).find((g) => g.id === fromGuide.data)
       : undefined;
+    let originCourse =
+      guide?.kind === "navigation" && guideCourse.success
+        ? guideCourse.data
+        : null;
+    if (standalone && source && !originCourse) {
+      const origin = new URL(source.route, "https://site.local");
+      if (origin.searchParams.get("tab") === "lives")
+        originCourse = origin.pathname.split("/")[2] ?? null;
+      if (
+        origin.pathname.startsWith(liveRoute + "/") &&
+        origin.searchParams.get("from") === "course"
+      ) {
+        const response = await request("/api/v1" + origin.pathname).catch(
+          () => null,
+        );
+        const event = response?.ok
+          ? liveFeed.parse(await response.json()).items[0]
+          : null;
+        if (event?.materials.includes(material.id))
+          originCourse = event.courseId;
+      }
+    }
+    const courseContext =
+      standalone && originCourse ? await liveCourse(originCourse) : undefined;
     const community =
       reply.programme && cabinet
         ? await request("/api/v1/community/" + reply.programme.id)
@@ -633,6 +653,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         title: material.title,
         id: material.id,
         routeCourse: standalone ? null : id,
+        courseContext,
         programme: reply.programme,
         cabinet,
         content: lessonContent(

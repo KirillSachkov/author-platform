@@ -460,11 +460,7 @@ document.addEventListener("click", (event) => {
           ? focused
           : null;
       const fresh = new DOMParser().parseFromString(text, "text/html");
-      for (const selector of [
-        ".view",
-        "#filters .shbody",
-        "#filters .foot",
-      ]) {
+      for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
         const from = fresh.querySelector(selector);
         const to = document.querySelector(selector);
         if (from && to) to.replaceChildren(...from.childNodes);

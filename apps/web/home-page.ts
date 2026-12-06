@@ -234,7 +234,7 @@ function ownMaterials(data: HomeData) {
     );
   return (
     (rows.length
-      ? `<div>${sectionHead("Мои материалы", { label: "Все", route: "/courses/library?filter=mine" })}<div class="rows">${rows.join("")}</div></div>`
+      ? `<div>${sectionHead("Мои материалы", { label: "Все", route: "/?tab=materials" })}<div class="rows">${rows.join("")}</div></div>`
       : "") +
     (chats.length
       ? `<div>${sectionHead("Сообщества")}<div class="rows">${chats.join("")}</div></div>`
@@ -282,7 +282,7 @@ function parts(data: HomeData): Part[] {
     if (cabinet.courses.length)
       out.push(
         part(
-          sectionHead("Мои курсы", { label: "Все", route: "/courses?mine=1" }) +
+          sectionHead("Мои курсы", { label: "Все", route: "/?tab=courses" }) +
             `<div class="cshelf">${ownCourses(cabinet.courses).map(courseCard).join("")}</div>`,
         ),
       );

@@ -277,6 +277,9 @@ export interface LessonView {
   title: string;
   id: string;
   routeCourse: string | null;
+  courseContext?:
+    | { programme: LearnerProgramme; count: number | null; guide: boolean }
+    | undefined;
   programme: LearnerProgramme | null;
   cabinet: Cabinet | null;
   content: string;
@@ -352,7 +355,10 @@ function materialPage(view: LessonView) {
   return cabinetPage({
     title: view.title,
     cabinet: view.cabinet,
-    section: atHome ? "home" : "knowledge",
+    section: view.courseContext ? "courses" : atHome ? "home" : "knowledge",
+    ...(view.courseContext
+      ? { panelCourse: coursePanel(view.courseContext.programme) }
+      : {}),
     bars:
       (view.preview ?? "") +
       backBar(
@@ -364,11 +370,17 @@ function materialPage(view: LessonView) {
           ? `<a class="cbnav" href="${courseRoute(view.course.id)}">${icon("grid", 18)}К курсу</a>`
           : "") + (view.preview ? "" : share(view.id)),
       ),
-    menu: atHome
-      ? personalMenu(parent === "/" ? "overview" : "materials")
-      : view.cabinet
-        ? knowledgeMenu(view.cabinet, current)
-        : [],
+    menu: view.courseContext
+      ? courseMenu(view.courseContext.programme, {
+          active: view.guide ? "navigation" : "lives",
+          lives: view.courseContext.count,
+          guide: view.courseContext.guide,
+        })
+      : atHome
+        ? personalMenu(parent === "/" ? "overview" : "materials")
+        : view.cabinet
+          ? knowledgeMenu(view.cabinet, current)
+          : [],
     body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",

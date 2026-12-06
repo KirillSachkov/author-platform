@@ -45,9 +45,9 @@ export function stepRoute(
   fromKnowledge = false,
 ) {
   if (step.kind === "collection") return "/club/collections/" + step.id;
-  return step.kind === "material"
-    ? `${step.route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : fromKnowledge ? "&from=" + encodeURIComponent("/club/navigation?from=knowledge") : ""}`
-    : step.route;
+  if (step.kind !== "material") return step.route;
+  const route = course ? step.route : "/lessons/" + step.id;
+  return `${route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : fromKnowledge ? "&from=" + encodeURIComponent("/club/navigation?from=knowledge") : ""}`;
 }
 const marks: Record<TargetCard["kind"], string> = {
   material: `<span class="ic ic-mut">${icon("doc", 18)}</span>`,

@@ -92,7 +92,19 @@ async function pages(
             id: id(32),
             kind: "collection",
             title: "Звук в комнате",
-            sections: [],
+            sections: [
+              {
+                title: "Звук",
+                steps: [
+                  {
+                    kind: "material",
+                    id: id(201),
+                    title: titles[0],
+                    route: route(1),
+                  },
+                ],
+              },
+            ],
           },
           {
             id: id(33),
@@ -252,6 +264,13 @@ await test("course sessions keep the course tab and recording return destination
           recording + "?" + new URLSearchParams({ from: origin }).toString();
         assert.ok(page.includes('href="' + href + '"'), origin);
         const lesson = await open(href);
+        const menu = part(lesson, '<nav class="side"', "</nav>");
+        assert.ok(
+          menu.includes(
+            'href="' + tab.replace("&", "&amp;") + '" aria-current=',
+          ),
+          origin,
+        );
         assert.ok(
           lesson.includes(
             'class="back-link" data-back href="' +
@@ -273,9 +292,13 @@ await test("knowledge highlights the current guide and returns to the library", 
   const library = await open("/courses/library");
   assert.ok(library.includes('href="/club/navigation?from=knowledge"'));
   const navigator = await open("/club/navigation?from=knowledge");
+  const collection = await open("/club/collections/" + id(32));
+  const child = "/lessons/" + id(201) + "?fromGuide=" + id(32);
+  assert.ok(collection.includes('href="' + child + '"'));
   for (const [html, label] of [
     [navigator, "Навигация"],
-    [await open("/club/collections/" + id(32)), "Подборки"],
+    [collection, "Подборки"],
+    [await open(child), "Подборки"],
     [await open("/courses/library?view=collections"), "Подборки"],
   ] as const) {
     const header = part(html, '<nav class="gnav"', "</nav>");
