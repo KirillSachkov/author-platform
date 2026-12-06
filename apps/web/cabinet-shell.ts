@@ -147,8 +147,11 @@ export interface CabinetPage {
   scripts?: string[];
   status?: string;
 }
+export function backLink(label: string, route: string) {
+  return `<a class="back-link" data-back href="${h(route)}">${icon("arrow", 18)}<span>${h(label)}</span></a>`;
+}
 export function backBar(label: string, route: string, aside = "") {
-  return `<div class="cbar"><a class="back-link" data-back href="${h(route)}">${icon("arrow", 18)}<span>${h(label)}</span></a>${aside}</div>`;
+  return `<div class="cbar">${backLink(label, route)}${aside}</div>`;
 }
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;

@@ -1,5 +1,6 @@
 import {
   backBar,
+  backLink,
   cabinetPage,
   clock,
   knowledgeMenu,
@@ -257,18 +258,10 @@ export function programmePage(view: ProgrammeView) {
     title: course.title,
     cabinet,
     section: "courses",
-    bars:
-      preview +
-      backBar(
-        "Курсы",
-        "/courses",
-        view.guide
-          ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>`
-          : "",
-      ),
+    bars: preview,
     menu: cabinet ? menu : [],
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
-    body: `<div class="page cpage"><div class="cgrid"><div class="ch">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}<div class="chead"><h1 class="h1${course.title.length > 40 ? " long" : ""}">${h(course.title)}</h1><div class="badges"><span class="mono mutc" style="align-self: center">${meta}</span></div></div></div><div class="ca">${action}${course.full && !previewing ? onboarding(course.id) : ""}</div><div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
+    body: `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="cgrid"><div class="ch">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}<div class="chead"><h1 class="h1${course.title.length > 40 ? " long" : ""}">${h(course.title)}</h1><div class="badges"><span class="mono mutc" style="align-self: center">${meta}</span></div></div></div><div class="ca">${action}${course.full && !previewing ? onboarding(course.id) : ""}</div><div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
     scripts: tab === "lives" ? ["/live.js"] : [],
   });
 }

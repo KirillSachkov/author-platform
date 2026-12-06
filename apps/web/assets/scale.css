@@ -63,7 +63,7 @@ body {
     bottom: 86px;
   }
 }
-.cbar .back-link {
+:is(.cbar, .course-path) .back-link {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -80,5 +80,5 @@ body {
 .back-link svg { flex: none; }
 .back-link span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (hover: hover) {
-  .cbar .back-link:hover { color: var(--fg); }
+  :is(.cbar, .course-path) .back-link:hover { color: var(--fg); }
 }

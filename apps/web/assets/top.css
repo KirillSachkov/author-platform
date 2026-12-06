@@ -108,6 +108,21 @@
 .app.nv-top .main:has(.cbar) > .view {
   scroll-padding-top: 56px;
 }
+.app.nv-top .page.cpage.course-page {
+  padding-top: 0;
+}
+.course-path {
+  display: flex;
+  align-items: center;
+}
+.app .course-path .back-link {
+  min-height: 36px;
+  padding-inline: 0;
+  font-size: .875rem;
+}
+@media (pointer: coarse) {
+  .app .course-path .back-link { min-height: 44px; }
+}
 .app.nv-top .nsec {
   scroll-margin-top: 4rem;
 }
