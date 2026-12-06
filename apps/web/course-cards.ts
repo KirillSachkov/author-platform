@@ -105,7 +105,7 @@ export function kindLabel(fact?: PublicationFact) {
 export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
-export function materialSource(card: KnowledgeCard) {
+export function materialSource(card: KnowledgeCard, showCourse = true) {
   const received = card.received[0];
   if (card.live)
     return {
@@ -121,23 +121,36 @@ export function materialSource(card: KnowledgeCard) {
           : "Получен в боте",
       club: false,
     };
-  if (card.courses[0])
+  if (showCourse && card.courses[0])
     return { text: `Курс «${card.courses[0].title}»`, club: false };
   return null;
 }
-export function materialCard(card: KnowledgeCard, href = card.route) {
+export function materialCard(
+  card: KnowledgeCard,
+  href: string | null = card.route,
+) {
   const { fact } = card;
   const kind = fact?.kind ?? "text";
-  const source = materialSource(card);
+  const showCourseLinks =
+    !!href && href === card.route && card.courses.length > 1;
+  const source = materialSource(card, !showCourseLinks);
   const title = `<span class="mtitle">${h(card.title)}${card.fresh ? asterisk("новое") : ""}</span>`;
   const src = source
     ? `<span class="src${source.club ? " club" : ""}">${source.club ? icon("crown", 12) : ""}${h(source.text)}</span>`
     : "";
   const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
-  const open = (cls: string, body: string) =>
-    href
-      ? `<a class="${cls}" href="${h(href)}">${body}</a>`
-      : `<div class="${cls}">${body}</div>`;
+  const open = (cls: string, body: string) => {
+    if (!href) return `<div class="${cls}">${body}</div>`;
+    const primary = `<a class="${cls}" href="${h(href)}">${body}</a>`;
+    if (!showCourseLinks) return primary;
+    const links = card.courses
+      .map(
+        (course) =>
+          `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
+      )
+      .join("");
+    return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
+  };
   if (kind === "file") {
     return open(
       "fcard",

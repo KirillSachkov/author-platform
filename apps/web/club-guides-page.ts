@@ -3,10 +3,8 @@ import {
   type Guide,
   type GuideCommand,
 } from "../../packages/contracts/club-guides.js";
-import {
-  knowledgeView,
-  type KnowledgeCard,
-} from "../../packages/contracts/learning.js";
+import type { KnowledgeCard } from "../../packages/contracts/learning.js";
+import { knowledgeCards } from "./knowledge-reader.js";
 import type { z } from "zod";
 import {
   backBar,
@@ -149,16 +147,6 @@ function list(workspace: Workspace) {
   )}<div data-scope hidden>${field("Навигация для", select("scope", option("", "Клуб") + courses))}</div>${field("Название", '<input class="inp" name="title" maxlength="200" required>')}<button class="btn acc">Создать черновик</button></form>`;
   return `${backBar("Клуб", authorClub)}<div class="pg"><h1 class="h1">Подборки и навигация</h1><div class="two" style="margin-top: 18px"><div class="lists">${group("navigation", "Навигация", "sign") + group("collection", "Подборки", "stack") || '<p class="fine">Подборок пока нет.</p>'}</div><div class="aside">${form}</div></div></div>`;
 }
-async function knowledge(cookie: string) {
-  const reply = await fetch(
-    new URL("/api/v1/courses/knowledge", process.env.API_URL),
-    { headers: { cookie }, signal: AbortSignal.timeout(5000) },
-  ).catch(() => null);
-  const parsed = knowledgeView.safeParse(
-    reply?.ok ? await reply.json().catch(() => null) : null,
-  );
-  return parsed.success ? parsed.data.cards : [];
-}
 // `page` is a complete document for the author's cabinet.
 export async function editorPage(cookie: string, id: string | null) {
   const notice = async (status: number, title: string) => ({
@@ -186,7 +174,7 @@ export async function editorPage(cookie: string, id: string | null) {
       title: current?.draft.title ?? "Подборки и навигация",
       active: "club",
       body: current
-        ? editor(workspace, current, await knowledge(cookie))
+        ? editor(workspace, current, await knowledgeCards(cookie))
         : list(workspace),
       scripts: ["/club-guides.js"],
     }),

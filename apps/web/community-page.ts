@@ -13,6 +13,7 @@ import {
 } from "./cabinet-shell.js";
 import { editorPage } from "./club-guides-page.js";
 import { clubPage } from "./club-page.js";
+import { knowledgeCards } from "./knowledge-reader.js";
 import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
 import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -61,7 +62,8 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   const collections = guides.filter((g) => g.kind === "collection");
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
-  if (found) res.end(collectionPage(found, at, cabinet));
+  if (found)
+    res.end(collectionPage(found, at, cabinet, await knowledgeCards(cookie)));
   else
     res
       .writeHead(404)

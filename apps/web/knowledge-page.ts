@@ -193,9 +193,6 @@ export function knowledgePage(data: KnowledgeData) {
     .slice(0, Math.max(0, shown - files.length))
     .map((card) => {
       const body = materialCard(card);
-      // A lesson shared by several programmes keeps a way into each of them.
-      if (card.route && card.courses.length > 1)
-        return `<div class="expired">${body}<p class="fine">${card.courses.map((c) => `<a href="/courses/${c.id}/lessons/${card.id}">Курс «${h(c.title)}»</a>`).join(" · ")}</p></div>`;
       if (card.route) return body;
       return `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
     })

@@ -302,15 +302,6 @@
     font-size: 1.125rem;
     line-height: 1.3;
   }
-  .app.nv-top .k-find .pillb {
-    min-height: 36px;
-    padding-inline: 12px;
-    font-size: 0.8125rem;
-  }
-  .app.nv-top .k-find .pillb.on {
-    background: var(--sec);
-    color: var(--acct);
-  }
   .section-tabs a:focus-visible {
     outline-offset: -2px;
   }
@@ -549,11 +540,11 @@
   border: 1px solid var(--bd);
 }
 .ab.st.on {
-  color: var(--card);
+  color: var(--acct);
 }
 .ab.st.on::before {
-  background: var(--pri);
-  border-color: var(--pri);
+  background: var(--sec);
+  border-color: transparent;
 }
 .abm {
   width: 18px;
@@ -651,4 +642,100 @@
   margin-bottom: -2px;
   background: var(--acct);
   pointer-events: none;
+}
+
+.app.nv-top :is(.pillb,.anb,.fcb) {
+  position: relative;
+  isolation: isolate;
+  min-height: 44px;
+  padding-inline: 12px;
+  background: transparent;
+  color: var(--mfg);
+  font-size: .875rem;
+  font-weight: 500;
+}
+.app.nv-top :is(.pillb,.anb,.fcb,.scope)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 6px 0;
+  border-radius: 999px;
+}
+.app.nv-top :is(.pillb,.anb,.fcb).on {
+  background: transparent;
+  color: var(--acct);
+  font-weight: 600;
+}
+.app.nv-top :is(.pillb,.anb,.fcb).on::before,
+.app.nv-top .scope::before {
+  background: var(--sec);
+}
+@media (hover: hover) {
+  .app.nv-top :is(.pillb,.anb,.fcb):not(.on):hover {
+    color: var(--fg);
+    background: transparent;
+  }
+  .app.nv-top :is(.pillb,.anb,.fcb):not(.on):hover::before {
+    background: color-mix(in srgb, var(--sec) 65%, transparent);
+  }
+}
+.app.nv-top :is(.savebtn.on,.bellb.on) {
+  color: var(--acct);
+  background: var(--sec);
+  border-color: transparent;
+}
+.app.nv-top .scope {
+  background: transparent;
+  color: var(--acct);
+  isolation: isolate;
+  position: relative;
+}
+.app.nv-top .scx {
+  color: inherit;
+}
+.app.nv-top .fchip {
+  border-color: var(--bd);
+}
+.app.nv-top .shared-material {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  background: var(--card);
+}
+.app.nv-top .feed .shared-material > :is(.mcard,.fcard) {
+  flex: 1;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+.shared-material > a:focus-visible {
+  outline-offset: -3px;
+}
+.material-courses {
+  margin: 0 16px;
+  border-top: 1px solid var(--bd);
+  padding-block: 10px 6px;
+  color: var(--mfg);
+  font-size: .8125rem;
+}
+.material-courses ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.material-courses a {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--acct);
+  font-size: .875rem;
+}
+.material-courses a:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .material-courses a { min-height: 44px; }
 }

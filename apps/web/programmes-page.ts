@@ -1,3 +1,4 @@
+import { knowledgeCards } from "./knowledge-reader.js";
 import {
   authorCourse,
   authorGuides,
@@ -57,7 +58,6 @@ import { courseCard, lessonsCount, ownCourses } from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
-  knowledgeView,
   libraryReply,
   learnerProgrammeReply,
   publicationFact,
@@ -104,16 +104,6 @@ function noticePage(
     body: `<div class="page narrow cpage"><div class="emptycard"><h1 class="bt">${h(title)}</h1>${body}</div></div>`,
     scripts: ["/learning-sign-in.js"],
   });
-}
-async function knowledgeCards(cookie: string) {
-  const reply = await fetch(
-    new URL("/api/v1/courses/knowledge", process.env.API_URL),
-    { headers: { cookie }, signal: AbortSignal.timeout(5000) },
-  ).catch(() => null);
-  const parsed = knowledgeView.safeParse(
-    reply?.ok ? await reply.json().catch(() => null) : null,
-  );
-  return parsed.success ? parsed.data.cards : [];
 }
 const retry = '<a class="btn btn-pri" href="">Повторить</a>';
 const byId = (cards: KnowledgeCard[]) => new Map(cards.map((c) => [c.id, c]));

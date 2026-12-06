@@ -337,3 +337,28 @@ summary::-webkit-details-marker {
 .pbk svg {
   flex: none;
 }
+
+.app.app .feed.collection-materials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  align-items: stretch;
+}
+.collection-materials > li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.collection-materials > li > :is(.mcard, .fcard) {
+  flex: 1;
+}
+.collection-note {
+  padding-inline: 4px;
+  color: var(--mfg);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
