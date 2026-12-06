@@ -12,6 +12,7 @@ import {
   cabinetOrNull,
   cabinetPage,
   isMember,
+  profileMenu,
   longDate,
 } from "./cabinet-shell.js";
 import { adminHead, adminRow, adminShell, rowLink } from "./admin-shell.js";
@@ -190,6 +191,7 @@ export async function clubPage(cookie: string) {
     cabinet,
     section: "home",
     profile: Boolean(cabinet),
+    menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
     body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, sub, tariffs)}${renewal(sub)}${ownCourses(orders, cabinet)}${payments(orders)}${tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],

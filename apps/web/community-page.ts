@@ -55,7 +55,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   const collections = guides.filter((g) => g.kind === "collection");
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
-  if (found) res.end(collectionPage(found, at, cabinet, collections));
+  if (found) res.end(collectionPage(found, at, cabinet));
   else
     res
       .writeHead(404)

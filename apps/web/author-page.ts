@@ -53,7 +53,11 @@ export function backBar(
   aside = "",
   mark: "back" | "close" = "back",
 ) {
-  return `<div class="cbar"><a class="ib" href="${h(route)}" aria-label="${mark === "back" ? "Назад" : "Закрыть"}">${workIcon(mark, 22)}</a><span class="tt">${mark === "back" ? `<a class="bkl" tabindex="-1" href="${h(route)}">${h(label)}</a>` : h(label)}</span>${aside}</div>`;
+  const control =
+    mark === "back"
+      ? `<a class="back-link" href="${h(route)}">${workIcon(mark, 18)}<span>${h(label)}</span></a>`
+      : `<a class="ib" href="${h(route)}" aria-label="Закрыть">${workIcon(mark, 22)}</a><span class="tt">${h(label)}</span>`;
+  return `<div class="cbar">${control}${aside}</div>`;
 }
 export function previewLink(route: string) {
   return `<a class="btn sm sec" style="margin-right: 6px" href="${h(route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 16)}<span class="hide-m">Предпросмотр</span></a>`;

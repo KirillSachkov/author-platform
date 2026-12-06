@@ -4,7 +4,6 @@ import {
   backBar,
   cabinetPage,
   clock,
-  homeMenu,
   knowledgeMenu,
   isMember,
   sectionHead,
@@ -146,23 +145,21 @@ export function livePage(
   const soon = items.filter(upcoming);
   const recorded = recordings(items);
   const list = recorded.length
-    ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials)).join("")}</div>`
+    ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials, liveRoute + source)).join("")}</div>`
     : `<p class="empty">${isMember(cabinet) || cabinet.author ? "Записей пока нет" : "Записи эфиров клуба доступны участникам клуба."}</p>`;
   const body =
     detail && event
-      ? `<h1 class="h1">${h(event.title)}</h1>${card(event, true, source)}${event.materials.length ? sectionHead("Запись и материалы") + `<div class="rows">${event.materials.map((id, i) => row({ title: i ? h(materials.get(id)?.title ?? "Материал") : "Смотреть запись", route: recordingRoute(id, context ? liveRoute + "/" + event.id + source : ""), lead: lead(i ? "doc" : "video", i ? "ic-mut" : "ic-ink") })).join("")}</div>` : ""}`
+      ? `<h1 class="h1">${h(event.title)}</h1>${card(event, true, source)}${event.materials.length ? sectionHead("Запись и материалы") + `<div class="rows">${event.materials.map((id, i) => row({ title: i ? h(materials.get(id)?.title ?? "Материал") : "Смотреть запись", route: recordingRoute(id, liveRoute + "/" + event.id + source), lead: lead(i ? "doc" : "video", i ? "ic-mut" : "ic-ink") })).join("")}</div>` : ""}`
       : `<h1 class="h1">Эфиры</h1>${sectionHead("Ближайшие")}${soon.length ? soon.map((e) => card(e, false, source)).join("") : '<div class="emptycard"><div class="bt">Эфиров пока не запланировано</div></div>'}${sectionHead("Записи", recorded.length ? { label: "В Знаниях", route: "/courses/library?filter=live" } : undefined)}${list}`;
   return cabinetPage({
     title: detail && event ? event.title : "Эфиры",
     cabinet,
-    section: context ? "courses" : fromKnowledge ? "knowledge" : "home",
+    section: context ? "courses" : "knowledge",
     bars: context
       ? backBar("Эфиры курса", courseRoute(context.programme.id) + "&tab=lives")
       : detail
         ? backBar("Эфиры", liveRoute + source)
-        : fromKnowledge
-          ? backBar("Знания", "/courses/library")
-          : backBar("Главная", "/"),
+        : backBar("Знания", "/courses/library"),
     ...(context ? { panelCourse: coursePanel(context.programme) } : {}),
     menu: context
       ? courseMenu(context.programme, {
@@ -170,9 +167,7 @@ export function livePage(
           lives: context.count,
           guide: context.guide,
         })
-      : fromKnowledge
-        ? knowledgeMenu(cabinet, "lives")
-        : homeMenu(cabinet, "lives"),
+      : knowledgeMenu(cabinet, "lives"),
     body: `<div class="page narrow cpage">${body}</div>`,
     scripts: ["/live.js"],
   });

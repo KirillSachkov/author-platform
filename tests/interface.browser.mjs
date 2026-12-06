@@ -596,8 +596,8 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
   assert.equal(await chosen(), "Видео");
   await pick("Доступ", "Бесплатные", "access=open");
   assert.equal(await chosen(), "Бесплатные");
-  await pick("Мои материалы", "Сохранённые", "filter=saved");
-  assert.equal(await chosen(), "Сохранённые");
+  await pick("Мои материалы", "Полученные", "filter=received");
+  assert.equal(await chosen(), "Полученные");
   await pick("Курс", "Подкаст", "course=" + course);
   assert.equal(await chosen(), "Подкаст");
   // Tab goes on from the choice.

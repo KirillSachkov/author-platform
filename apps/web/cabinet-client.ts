@@ -462,8 +462,6 @@ document.addEventListener("click", (event) => {
       const fresh = new DOMParser().parseFromString(text, "text/html");
       for (const selector of [
         ".view",
-        ".side .fmenu",
-        ".section-tabs",
         "#filters .shbody",
         "#filters .foot",
       ]) {
@@ -503,20 +501,6 @@ for (const head of document.querySelectorAll<HTMLButtonElement>(
     );
     if (list) list.hidden = !open;
   });
-
-// The course bar takes the course title once its heading has left the screen.
-const compact = document.querySelector<HTMLElement>("[data-compact]");
-if (compact) {
-  const title = compact.textContent;
-  window.addEventListener(
-    "scroll",
-    () => {
-      compact.textContent =
-        window.scrollY > 240 ? (compact.dataset.compact ?? title) : title;
-    },
-    { passive: true },
-  );
-}
 
 // A lesson shows how much is read and leaves the screen to the text.
 const reading = document.querySelector<HTMLElement>(".rprog");

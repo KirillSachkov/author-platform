@@ -8,7 +8,6 @@ import type { LearnerProgramme } from "../../packages/contracts/learning.js";
 import {
   backBar,
   cabinetPage,
-  homeMenu,
   knowledgeMenu,
   progressOf,
 } from "./cabinet-shell.js";
@@ -21,11 +20,7 @@ import {
 } from "./course-cards.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import {
-  collectionCover,
-  collectionMenu,
-  collectionSize,
-} from "./knowledge-page.js";
+import { collectionCover, collectionSize } from "./knowledge-page.js";
 
 const path = "/api/v1/courses/club/guides";
 export async function readGuides(cookie: string, course?: string) {
@@ -115,22 +110,16 @@ export function navigatorPage(
   const sections = guides
     .filter((g) => g.kind === "navigation")
     .flatMap((guide) => guide.sections.map((section) => ({ guide, section })));
-  const back = course
-    ? courseRoute(course.id)
-    : fromKnowledge
-      ? "/courses/library"
-      : "/";
+  const back = course ? courseRoute(course.id) : "/courses/library";
   const title = course ? "Навигация по курсу" : "Навигация";
   return cabinetPage({
     title,
     cabinet,
-    section: course ? "courses" : fromKnowledge ? "knowledge" : "home",
+    section: course ? "courses" : "knowledge",
     screen: "immersive",
     menu: course
       ? courseMenu(course, { active: "navigation", lives, guide: true })
-      : fromKnowledge
-        ? knowledgeMenu(cabinet, "navigator")
-        : homeMenu(cabinet, "navigator"),
+      : knowledgeMenu(cabinet, "navigator"),
     ...(course ? { panelCourse: coursePanel(course) } : {}),
     body: `<div class="page narrow navp"><div class="navh"><span class="rt"><h1 class="h1">${title}</h1></span><a class="iconbtn" data-back aria-label="Закрыть навигатор" href="${back}">${icon("cross", 22)}</a></div><nav class="anch" aria-label="Разделы навигатора">${sections.map(({ section }, i) => `<a class="anb${i ? "" : " on"}" href="#nv-${i}">${h((section.title.split(":")[0] ?? "").trim())}</a>`).join("")}</nav>${
       sections
@@ -146,7 +135,6 @@ export function collectionPage(
   guide: ReaderGuide,
   index: number,
   cabinet: Cabinet,
-  collections: ReaderGuide[],
 ) {
   const size = collectionSize(guide);
   let n = 0;
@@ -160,8 +148,8 @@ export function collectionPage(
     title: guide.title,
     cabinet,
     section: "knowledge",
-    bars: backBar("Знания", "/courses/library"),
-    menu: [...knowledgeMenu(cabinet), ...collectionMenu(collections, guide.id)],
+    bars: backBar("Подборки", "/courses/library?view=collections"),
+    menu: knowledgeMenu(cabinet, "collections"),
     body: `<div class="page narrow cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists}</div>`,
   });
 }

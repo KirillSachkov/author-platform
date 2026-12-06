@@ -239,7 +239,7 @@
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
-    padding: 4px 12px;
+    padding: 0 12px;
     background: var(--bg);
   }
   .section-tabs a {
@@ -247,16 +247,44 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    padding: 0 12px;
-    border-radius: 12px;
+    position: relative;
+    isolation: isolate;
+    padding: 0 10px;
     color: var(--mfg);
-    font-size: 0.9375rem;
-    font-weight: 600;
+    font-size: 0.875rem;
+    font-weight: 500;
     white-space: nowrap;
   }
   .section-tabs a[aria-current] {
-    background: var(--ink);
-    color: var(--inkfg);
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .section-tabs a[aria-current]::before {
+    content: "";
+    position: absolute;
+    inset: 7px 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: var(--sec);
+  }
+  .app.nv-top .page .h1,
+  .app.nv-top .lpad .h1 {
+    font-size: 1.375rem;
+    line-height: 1.23;
+  }
+  .app.nv-top .page .h2,
+  .app.nv-top .lpad .h2 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+  }
+  .app.nv-top .k-find .pillb {
+    min-height: 36px;
+    padding-inline: 12px;
+    font-size: 0.8125rem;
+  }
+  .app.nv-top .k-find .pillb.on {
+    background: var(--sec);
+    color: var(--acct);
   }
   .section-tabs a:focus-visible {
     outline-offset: -2px;
@@ -303,12 +331,21 @@
   .app.nv-top #programme-sheet,
   .app.nv-top #programme-sheet.out { animation: none; }
 }
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+.collection-grid .colc { width: auto; }
+.app.nv-top.nv-mix .fmi.on {
+  background: var(--sec);
+  color: var(--fg);
+}
 .app.nv-top .gitem.on {
   color: var(--acct);
 }
 .app.nv-top .side .cpb .les.here,
-.app.nv-top .shch .cpb .les.here,
-.app.nv-top.nv-mix .fmi.on {
+.app.nv-top .shch .cpb .les.here {
   background: var(--ink);
   color: var(--inkfg);
 }

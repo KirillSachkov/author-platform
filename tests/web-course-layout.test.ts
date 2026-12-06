@@ -198,13 +198,13 @@ await test("catalogue and programme highlight the chosen section and knowledge k
     const active = part(schedule, '<nav class="gnav"', "</nav>").match(
       /<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/,
     )?.[0];
-    assert.ok(active?.includes(from ? "Знания" : "Главная"));
+    assert.ok(active?.includes("Знания"));
     const detailRoute = "/courses/live/" + id(7) + from;
     assert.ok(schedule.includes('href="' + detailRoute + '"'));
     const detail = await open(detailRoute);
     assert.ok(
       detail.includes(
-        'data-back aria-label="Назад" href="/courses/live' + from + '"',
+        'class="back-link" data-back href="/courses/live' + from + '"',
       ),
     );
   }
@@ -240,7 +240,7 @@ await test("course sessions keep the course tab and recording return destination
     );
     assert.ok(
       card.includes(
-        'data-back aria-label="Назад" href="' + tab.replace("&", "&amp;") + '"',
+        'class="back-link" data-back href="' + tab.replace("&", "&amp;") + '"',
       ),
     );
     if (recorded)
@@ -254,7 +254,7 @@ await test("course sessions keep the course tab and recording return destination
         const lesson = await open(href);
         assert.ok(
           lesson.includes(
-            'data-back aria-label="Назад" href="' +
+            'class="back-link" data-back href="' +
               origin.replace("&", "&amp;") +
               '"',
           ),
@@ -275,7 +275,8 @@ await test("knowledge highlights the current guide and returns to the library", 
   const navigator = await open("/club/navigation?from=knowledge");
   for (const [html, label] of [
     [navigator, "Навигация"],
-    [await open("/club/collections/" + id(32)), "Звук в комнате"],
+    [await open("/club/collections/" + id(32)), "Подборки"],
+    [await open("/courses/library?view=collections"), "Подборки"],
   ] as const) {
     const header = part(html, '<nav class="gnav"', "</nav>");
     assert.ok(
@@ -284,6 +285,13 @@ await test("knowledge highlights the current guide and returns to the library", 
         .includes("Знания"),
     );
     const panel = part(html, '<nav class="side"', "</nav>");
+    const destinations = (markup: string) =>
+      [...markup.matchAll(/href="([^"]+)"/g)].map((hit) => hit[1]);
+    assert.deepEqual(
+      destinations(panel),
+      destinations(part(library, '<nav class="side"', "</nav>")),
+    );
+    assert.doesNotMatch(panel, /data-choice|topic=|type=/);
     assert.ok(
       panel
         .match(/<a\b[^>]*aria-current="[^"]+"[^>]*>[\s\S]*?<\/a>/)?.[0]

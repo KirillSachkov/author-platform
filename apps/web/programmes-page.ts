@@ -33,14 +33,18 @@ import {
   newsRoute,
 } from "./announcements-page.js";
 import { communityView } from "../../packages/contracts/community.js";
-import { knowledgePage, relatedRows } from "./knowledge-page.js";
+import {
+  collectionsPage,
+  knowledgePage,
+  relatedRows,
+} from "./knowledge-page.js";
 import {
   backBar,
   cabinetOrNull,
   cabinetPage,
   hero,
-  homeMenu,
-  progressOf,
+  personalMenu,
+  knowledgeMenu,
   longDate,
   lessonPolicy,
   plural,
@@ -48,12 +52,7 @@ import {
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { programmePage, lessonPage } from "./learner-page.js";
-import {
-  courseRoute,
-  courseCard,
-  lessonsCount,
-  ownCourses,
-} from "./course-cards.js";
+import { courseCard, lessonsCount, ownCourses } from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
@@ -89,7 +88,18 @@ function noticePage(
     title,
     cabinet,
     section,
-    bars: backBar("Главная", "/"),
+    ...(cabinet && section === "knowledge"
+      ? { menu: knowledgeMenu(cabinet) }
+      : {}),
+    ...(cabinet && section === "home"
+      ? { menu: personalMenu("overview") }
+      : {}),
+    bars:
+      section === "knowledge"
+        ? backBar("Знания", "/courses/library")
+        : section === "courses"
+          ? backBar("Курсы", "/courses")
+          : backBar("Главная", "/"),
     body: `<div class="page narrow cpage"><div class="emptycard"><h1 class="bt">${h(title)}</h1>${body}</div></div>`,
     scripts: ["/programmes.js"],
   });
@@ -315,13 +325,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       url.pathname !== liveRoute &&
       !z.uuid().safeParse(url.pathname.slice(liveRoute.length + 1)).success
     ) {
-      notice(404, "Эфир недоступен", "", "home");
+      notice(404, "Эфир недоступен", "", "knowledge");
       return;
     }
     const r = await request("/api/v1" + url.pathname);
     if (!r.ok || !cabinet) {
       if (r.status === 401) enter();
-      else notice(r.ok ? 503 : r.status, "Эфир недоступен", "", "home");
+      else notice(r.ok ? 503 : r.status, "Эфир недоступен", "", "knowledge");
       return;
     }
     const items = liveFeed.parse(await r.json()).items;
@@ -389,7 +399,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           detail ? "Объявления" : "Главная",
           detail ? newsRoute : "/",
         ),
-        menu: cabinet ? homeMenu(cabinet) : [],
+        menu: cabinet ? personalMenu("overview") : [],
         body:
           detail && item
             ? `<article class="page narrow cpage"><div class="newsart ${cls}" aria-hidden="true">${artwork("anDart-" + art)}</div><div class="mono mutc">${kicker} · ${longDate(item.publishedAt)}</div><h1 class="h1" style="margin-top: 6px">${h(item.title)}</h1><p class="body" style="white-space: pre-line">${h(item.text)}</p>${item.link ? `<a class="btn btn-acc" href="${h(item.link)}" rel="noreferrer">Открыть</a>` : ""}</article>`
@@ -494,20 +504,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         count: ownCourses(all).length,
       },
     ];
-    const own = all.map((c, i) => ({
-      ...(i ? {} : { head: "Курсы" }),
-      desktopOnly: true,
-      label: c.title,
-      icon: "book",
-      route: courseRoute(c.id),
-      count: progressOf(c).started ? progressOf(c).text : "",
-    }));
     res.end(
       cabinetPage({
         title: "Курсы",
         cabinet,
         section: "courses",
-        menu: cabinet ? [...menu, ...own] : [],
+        menu: cabinet ? menu : [],
         body: `<div class="page">${hero("Курсы", cabinet)}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
@@ -521,6 +523,12 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   if (url.pathname === "/courses/library") {
     if (!cabinet || cabinet.unavailable) {
       notice(503, "Кабинет временно недоступен", retry, "knowledge");
+      return;
+    }
+    if (url.searchParams.get("view") === "collections") {
+      const guides = await readGuides(cookie).catch(() => null);
+      if (guides) res.end(collectionsPage(cabinet, guides));
+      else notice(503, "Не удалось загрузить подборки", retry, "knowledge");
       return;
     }
     const result = libraryReply.parse(data);

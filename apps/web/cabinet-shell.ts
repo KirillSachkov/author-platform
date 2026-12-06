@@ -107,7 +107,6 @@ export interface PanelItem {
   count?: string | number;
   // The first item of a group carries its heading.
   head?: string;
-  desktopOnly?: boolean;
 }
 export function progressOf(course: { progress?: CourseCard["progress"] }): {
   pct: number;
@@ -148,13 +147,8 @@ export interface CabinetPage {
   scripts?: string[];
   status?: string;
 }
-export function backBar(
-  label: string,
-  route: string,
-  aside = "",
-  compact = "",
-) {
-  return `<div class="cbar"><a class="iconbtn" data-back aria-label="Назад" href="${h(route)}">${icon("arrow", 22)}</a><span class="tbt"><a class="bkl" data-back tabindex="-1" href="${h(route)}"${compact ? ` data-compact="${h(compact)}"` : ""}>${h(label)}</a></span>${aside}</div>`;
+export function backBar(label: string, route: string, aside = "") {
+  return `<div class="cbar"><a class="back-link" data-back href="${h(route)}">${icon("arrow", 18)}<span>${h(label)}</span></a>${aside}</div>`;
 }
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
@@ -203,10 +197,9 @@ export function cabinetPage(page: CabinetPage) {
         return `<a class="${bottom ? "tab" : "gitem"}${current(s.key)}" href="${s.route}"${mark(s.key)}>${bottom ? `<span class="tpill">${symbol}</span>` : symbol}<span>${s.label}</span></a>`;
       })
       .join("");
-  const tabs = menu.filter((item) => !item.desktopOnly);
   const sectionTabs =
-    !solo && !programme && menuVisible && tabs.length
-      ? `<nav class="section-tabs" aria-label="Навигация раздела">${tabs.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.label)}</a>`).join("")}</nav>`
+    !solo && !programme && menuVisible && menu.length
+      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.label)}</a>`).join("")}</nav>`
       : "";
   const header = solo
     ? ""
@@ -230,44 +223,6 @@ export function sectionHead(
 ) {
   return `<div class="sechead"><h2 class="h2">${h(title)}</h2>${link ? `<a class="link" href="${h(link.route)}">${h(link.label)}${icon("arrowsmall", 16)}</a>` : ""}</div>`;
 }
-// Navigation items available in both the home and the knowledge panels.
-export function commonMenu(
-  cabinet: Cabinet,
-  on?: "navigator" | "lives" | "saved",
-  knowledge = false,
-): PanelItem[] {
-  return [
-    ...(cabinet.navigator
-      ? [
-          {
-            label: "Навигация",
-            icon: "compass",
-            route: knowledge
-              ? "/club/navigation?from=knowledge"
-              : "/club/navigation",
-            on: on === "navigator",
-          },
-        ]
-      : []),
-    ...(cabinet.lives || isMember(cabinet)
-      ? [
-          {
-            label: "Эфиры",
-            icon: "radio",
-            route: knowledge ? "/courses/live?from=knowledge" : "/courses/live",
-            on: on === "lives",
-          },
-        ]
-      : []),
-    {
-      label: "Сохранённое",
-      icon: "mark",
-      route: "/courses/library?filter=saved",
-      on: on === "saved",
-      count: cabinet.saved || "",
-    },
-  ];
-}
 export function personalMenu(tab?: "overview" | "courses" | "materials") {
   return [
     { label: "Обзор", route: "/", icon: "home", on: tab === "overview" },
@@ -285,25 +240,9 @@ export function personalMenu(tab?: "overview" | "courses" | "materials") {
     },
   ];
 }
-export function homeMenu(
-  cabinet: Cabinet,
-  on?: "navigator" | "lives",
-): PanelItem[] {
-  return [
-    ...personalMenu(),
-    ...(isMember(cabinet)
-      ? []
-      : cabinet.courses.map((c) => ({
-          label: c.title,
-          route: `/courses/${c.id}?published=1`,
-          count: progressOf(c).pct + "%",
-        }))),
-    ...commonMenu(cabinet, on),
-  ];
-}
 export function knowledgeMenu(
   cabinet: Cabinet,
-  on?: "all" | "navigator" | "lives" | "saved",
+  on: "all" | "collections" | "navigator" | "lives" | "saved" = "all",
 ): PanelItem[] {
   return [
     {
@@ -312,6 +251,63 @@ export function knowledgeMenu(
       route: "/courses/library",
       on: on === "all",
     },
-    ...commonMenu(cabinet, on === "all" ? undefined : on, true),
+    {
+      label: "Подборки",
+      icon: "star",
+      route: "/courses/library?view=collections",
+      on: on === "collections",
+    },
+    ...(cabinet.navigator
+      ? [
+          {
+            label: "Навигация",
+            icon: "compass",
+            route: "/club/navigation?from=knowledge",
+            on: on === "navigator",
+          },
+        ]
+      : []),
+    ...(cabinet.lives || isMember(cabinet)
+      ? [
+          {
+            label: "Эфиры",
+            icon: "radio",
+            route: "/courses/live?from=knowledge",
+            on: on === "lives",
+          },
+        ]
+      : []),
+    {
+      label: "Сохранённое",
+      icon: "mark",
+      route: "/courses/library?filter=saved",
+      on: on === "saved",
+      count: cabinet.saved || "",
+    },
+  ];
+}
+
+export function profileMenu(
+  active: "profile" | "purchases" | "notifications",
+): PanelItem[] {
+  return [
+    {
+      label: "Профиль",
+      route: "/account",
+      icon: "person",
+      on: active === "profile",
+    },
+    {
+      label: "Мои покупки",
+      route: "/account?tab=purchases",
+      icon: "card",
+      on: active === "purchases",
+    },
+    {
+      label: "Уведомления",
+      route: "/account?tab=notifications",
+      icon: "bell",
+      on: active === "notifications",
+    },
   ];
 }

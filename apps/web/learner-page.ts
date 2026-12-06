@@ -4,6 +4,7 @@ import {
   clock,
   knowledgeMenu,
   longDate,
+  personalMenu,
   plural,
   progressOf,
 } from "./cabinet-shell.js";
@@ -264,7 +265,6 @@ export function programmePage(view: ProgrammeView) {
         view.guide
           ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>`
           : "",
-        course.title,
       ),
     menu: cabinet ? menu : [],
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
@@ -326,6 +326,17 @@ function materialPage(view: LessonView) {
   const { fact } = view;
   const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
   const kind = kindLabel(fact);
+  const parent = view.guide?.route ?? view.source?.route ?? "";
+  const atHome = parent === "/" || parent === "/?tab=materials";
+  const current = parent.startsWith("/club/collections/")
+    ? "collections"
+    : parent.startsWith("/club/navigation")
+      ? "navigator"
+      : parent.startsWith("/courses/live")
+        ? "lives"
+        : new URLSearchParams(parent.split("?")[1]).get("filter") === "saved"
+          ? "saved"
+          : "all";
   const badges = [
     saveButton(view),
     fact?.topic
@@ -341,7 +352,7 @@ function materialPage(view: LessonView) {
   return cabinetPage({
     title: view.title,
     cabinet: view.cabinet,
-    section: "knowledge",
+    section: atHome ? "home" : "knowledge",
     bars:
       (view.preview ?? "") +
       backBar(
@@ -353,7 +364,11 @@ function materialPage(view: LessonView) {
           ? `<a class="cbnav" href="${courseRoute(view.course.id)}">${icon("grid", 18)}К курсу</a>`
           : "") + (view.preview ? "" : share(view.id)),
       ),
-    menu: view.cabinet ? knowledgeMenu(view.cabinet) : [],
+    menu: atHome
+      ? personalMenu(parent === "/" ? "overview" : "materials")
+      : view.cabinet
+        ? knowledgeMenu(view.cabinet, current)
+        : [],
     body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",

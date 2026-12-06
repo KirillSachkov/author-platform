@@ -1098,13 +1098,14 @@ p,h1,h2{margin:0}
 .app.accepted-shell.has-context .side{border-radius:0;top:calc(var(--safe-top) + var(--header-size));left:0;bottom:0;padding:16px 12px;width:var(--rail);background:var(--bg);color:var(--fg);border:0;overflow:auto;scrollbar-width:thin}
 .app.accepted-shell .side :is(.logo,.sitem,.sprof,.sthm,.sgrow){display:none}.app.accepted-shell .fmenu{display:flex;flex-flow:column;gap:3px;margin:0;padding-top:0;border:0}
 .app.accepted-shell .fmi{justify-content:flex-start;min-height:44px;padding:6px 12px;border-radius:10px;text-align:left}.app.accepted-shell .fmi .fmc{margin-left:auto}
-.app.accepted-shell .fmi.on,.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
+.app.accepted-shell .fmi.on{background:var(--sec);color:var(--fg)}.app.accepted-shell :is(.cpl,.shch) .les[aria-current=page]{background:var(--ink);color:var(--inkfg)}.app.accepted-shell .fmi.on svg{color:var(--accd)}
 .app.accepted-shell .side .pgm{display:flex;flex-direction:column;min-height:0}.app.accepted-shell :is(.side,.rail-drawer) .pch{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .app.accepted-shell.Lt .side .fmi{padding-inline:6px}.app.accepted-shell.Lt .side .fmi span{min-width:0;overflow-wrap:anywhere}
-.accepted-shell .section-tabs{position:absolute;left:0;right:0;top:calc(var(--safe-top) + var(--header-size));display:flex;gap:4px;padding:4px 12px;overflow-x:auto;scrollbar-width:none;background:var(--bg)}
-.app.accepted-shell:has(.section-tabs) .main{top:calc(var(--safe-top) + var(--header-size) + 52px)}
-.accepted-shell .section-tabs button{flex:none;min-height:44px;padding:0 12px;white-space:nowrap;border-radius:12px;color:var(--mfg);font-size:15px;font-weight:600}
-.accepted-shell .section-tabs button.on{background:var(--ink);color:var(--inkfg)}
+.accepted-shell .section-tabs{position:absolute;left:0;right:0;top:calc(var(--safe-top) + var(--header-size));display:flex;gap:4px;padding:0 12px;overflow-x:auto;scrollbar-width:none;background:var(--bg)}
+.app.accepted-shell:has(.section-tabs) .main{top:calc(var(--safe-top) + var(--header-size) + 44px)}
+.accepted-shell .section-tabs button{flex:none;position:relative;isolation:isolate;min-height:44px;padding:0 10px;white-space:nowrap;color:var(--mfg);font-size:14px;font-weight:500}
+.accepted-shell .section-tabs button.on{color:var(--fg);font-weight:600}.accepted-shell .section-tabs button.on::before{content:"";position:absolute;inset:7px 0;background:var(--sec);border-radius:999px;z-index:-1}
+.app.accepted-shell.Lm .h1{font-size:22px;line-height:1.23}.app.accepted-shell.Lm .h2{font-size:18px}.cbar .back-link{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 8px;margin-right:auto;color:var(--mfg);font-size:15px}
 .accepted-shell:has(.section-tabs) :is(.ctabs,.catalog-segments),.accepted-shell.has-context :is(.ctabs,.catalog-segments){display:none}
 .app.accepted-shell.Lm .sheet.rail-drawer{inset:0 auto 0 0;width:min(320px,86%);max-width:none;transform:none;max-height:none;border:0;border-radius:0 16px 16px 0;background:var(--bg);padding-top:var(--safe-top);animation:rail-in .18s ease-out}
 .app.accepted-shell.Lm .sheet.rail-drawer.out{animation:rail-out .18s ease-in forwards}
@@ -1621,6 +1622,11 @@ p,h1,h2{margin:0}
         </div>
       </sc-if>
 
+      <sc-if value="{{ scr.isCollections }}" hint-placeholder-val="{{ false }}">
+        <div class="page"><div class="hero"><h1 class="h1">Подборки</h1></div><div class="cshelf">
+              <sc-for list="{{ mb.cols }}" as="c" hint-placeholder-count="3"><button class="colc" onClick="{{ c.go }}"><span class="colcov" aria-hidden="true"><sc-if value="{{ c.isMics }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.94 0.05 88)"></rect><rect x="138" y="12" width="22" height="40" rx="11" fill="#fff" stroke="#1d1f1a" stroke-width="2.2"></rect><path d="M132 42a17 17 0 0 0 34 0M149 59v10" fill="none" stroke="#1d1f1a" stroke-width="2.2" stroke-linecap="round"></path><circle cx="200" cy="28" r="6" fill="oklch(0.6 0.18 39)"></circle><path d="M66 50q10-20 20 0t20 0" fill="none" stroke="oklch(0.6 0.18 39)" stroke-width="2.6" stroke-linecap="round"></path></svg></sc-if><sc-if value="{{ c.isStart }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.92 0.04 160)"></rect><path d="M70 62h40v-14h40v-14h40v-14h40" fill="none" stroke="#1d1f1a" stroke-width="2.4" stroke-linejoin="round"></path><circle cx="90" cy="62" r="5" fill="oklch(0.6 0.18 39)"></circle><circle cx="250" cy="20" r="6" fill="#fff" stroke="#1d1f1a" stroke-width="2.2"></circle></svg></sc-if><sc-if value="{{ c.isMont }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.91 0.035 255)"></rect><path d="M84 42v0M96 34v16M108 24v36M120 36v12M132 28v28M188 30v24M200 22v40M212 34v16M224 26v32M236 40v4" stroke="#1d1f1a" stroke-width="3.2" stroke-linecap="round"></path><path d="M160 14v56" stroke="oklch(0.6 0.18 39)" stroke-width="2.4" stroke-dasharray="4 5" stroke-linecap="round"></path></svg></sc-if></span><span class="colb"><span class="colt">{{ c.title }}<sc-if value="{{ c.hasUpd }}" hint-placeholder-val="{{ false }}"><span class="ast" aria-label="обновлена">*</span></sc-if></span><span class="cols">{{ c.count }}</span></span></button></sc-for>
+        </div></div>
+      </sc-if>
       <sc-if value="{{ scr.isCol }}" hint-placeholder-val="{{ false }}">
         <div class="page narrow cpage">
           <span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true"><sc-if value="{{ co.isMics }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.94 0.05 88)"></rect><rect x="138" y="12" width="22" height="40" rx="11" fill="#fff" stroke="#1d1f1a" stroke-width="2.2"></rect><path d="M132 42a17 17 0 0 0 34 0M149 59v10" fill="none" stroke="#1d1f1a" stroke-width="2.2" stroke-linecap="round"></path><circle cx="200" cy="28" r="6" fill="oklch(0.6 0.18 39)"></circle><path d="M66 50q10-20 20 0t20 0" fill="none" stroke="oklch(0.6 0.18 39)" stroke-width="2.6" stroke-linecap="round"></path></svg></sc-if><sc-if value="{{ co.isStart }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.92 0.04 160)"></rect><path d="M70 62h40v-14h40v-14h40v-14h40" fill="none" stroke="#1d1f1a" stroke-width="2.4" stroke-linejoin="round"></path><circle cx="90" cy="62" r="5" fill="oklch(0.6 0.18 39)"></circle><circle cx="250" cy="20" r="6" fill="#fff" stroke="#1d1f1a" stroke-width="2.2"></circle></svg></sc-if><sc-if value="{{ co.isMont }}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 320 84" preserveAspectRatio="xMidYMid slice"><rect width="320" height="84" fill="oklch(0.91 0.035 255)"></rect><path d="M84 42v0M96 34v16M108 24v36M120 36v12M132 28v28M188 30v24M200 22v40M212 34v16M224 26v32M236 40v4" stroke="#1d1f1a" stroke-width="3.2" stroke-linecap="round"></path><path d="M160 14v56" stroke="oklch(0.6 0.18 39)" stroke-width="2.4" stroke-dasharray="4 5" stroke-linecap="round"></path></svg></sc-if></span>
@@ -1722,7 +1728,7 @@ p,h1,h2{margin:0}
     </div>
 
     <sc-if value="{{ hasCbar }}" hint-placeholder-val="{{ false }}">
-      <div class="cbar"><button class="iconbtn" aria-label="Назад" onClick="{{ back }}"><svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg></button><span class="tbt">{{ cbarTitle }}</span><sc-if value="{{ hasCbarNav }}" hint-placeholder-val="{{ false }}"><button class="cbnav" onClick="{{ cbarNav }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M12 5h7l2 2.5-2 2.5h-7M12 12H5l-2 2.5L5 17h7"></path></svg>Навигация</button></sc-if></div>
+      <div class="cbar"><button class="back-link" onClick="{{ barBack }}"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg><span>{{ cbarTitle }}</span></button><sc-if value="{{ hasCbarNav }}" hint-placeholder-val="{{ false }}"><button class="cbnav" onClick="{{ cbarNav }}"><svg class="i" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M12 5h7l2 2.5-2 2.5h-7M12 12H5l-2 2.5L5 17h7"></path></svg>Навигация</button></sc-if></div>
     </sc-if>
 
     <sc-if value="{{ scr.isLesson }}" hint-placeholder-val="{{ false }}">
@@ -2073,10 +2079,12 @@ class Component extends DCLogic {
     this._dir = 1;
     if (e.s === 'course' && !this.hasCourse(e.id)) e = { s: 'land', id: e.id === 'first' ? 'first' : 'club' };
     if (e.s === 'mat' && !this.hasS(e.id)) e = { s: 'land', id: 'club' };
-    const s = this.state, st = s.stacks[s.tab] || [];
+    const s = this.state;
+    const target = s.navStyle !== 'hybrid' ? s.tab : (e.s === 'col' || e.s === 'collections' || (e.s === 'lives' || e.s === 'nav') && !e.id) ? 'materials' : e.s === 'course' || e.s === 'lesson' ? 'courses' : s.tab;
+    const st = target === s.tab ? s.stacks[target] || [] : [];
     this.savePos();
     this._restore = e.s === 'lesson' ? (this._lessonPos[e.id] || 0) : 0;
-    const patch = { stacks: Object.assign({}, s.stacks, { [s.tab]: st.concat([e]) }), sheet: false, fsheet: false, accessFor: null, barsHidden: false, compact: false };
+    const patch = { tab: target, stacks: Object.assign({}, s.stacks, { [target]: st.concat([e]) }), sheet: false, fsheet: false, accessFor: null, barsHidden: false, compact: false };
     if (e.s === 'lesson') { patch.readPct = 0; const c = this.D().L[e.id].course; if (this.hasCourse(c) && c !== 'free') patch.last = c; }
     if (e.s === 'mat') patch.seen = Object.assign({}, s.seen, { [e.id]: true });
     if (e.s === 'course') patch.seen = Object.assign({}, s.seen, { ['c:' + e.id]: true });
@@ -2418,7 +2426,7 @@ class Component extends DCLogic {
       const set = (k) => () => { const m = Object.assign({}, this.state.cseg); m[id] = k; if (t.s === 'nav') this.replaceTop({ s: 'course', id: id }); this.setState({ cseg: m }); };
       return ['prog', 'mats', 'lives'].map((k, i) => I(c.tabs[i].label, on && seg === k, set(k), c.tabs[i].count, ['list','book','video'][i])).concat([I('Навигация', !on, () => { if (on) this.push({ s: 'nav', id: id }); })]);
     }
-    if (tab === 'materials') return only([I('Все материалы', t.root && !s.fSaved && !s.fLive, () => this.tabTo('materials', { fSaved: false, fLive: false })), club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }, null, 'video'), I('Сохранённое', t.root && s.fSaved, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '', 'bookmark')]);
+    if (tab === 'materials') return only([I('Все материалы', t.root && !s.fSaved && !s.fLive, () => this.tabTo('materials', { fSaved: false, fLive: false })), I('Подборки', t.s === 'col' || t.s === 'collections', () => { if (t.s !== 'collections') this.push({ s:'collections' }); }), club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }, null, 'video'), I('Сохранённое', t.root && s.fSaved, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '', 'bookmark')]);
     if (tab === 'courses') { const c = this.coursesVals(); return (c.segs || []).map((x) => I(x.label, (x.cls || '').indexOf('on') !== -1 && t.root, () => { if (!t.root) this.tabTo('courses', {}); x.pick(); }, null, 'grid')); }
     return only(club ? [] : this.ownIds().map((x) => I(this.D().C[x].title, false, () => this.push({ s: 'course', id: x }), this.prog(x).pct + '%'))).concat(only([club && I('Навигация', t.s === 'nav', () => { if (t.s !== 'nav') this.goNav(); }), I('Эфиры', t.s === 'lives', () => { if (t.s !== 'lives') this.push({ s: 'lives' }); }, null, 'video'), I('Сохранённое', false, () => this.tabTo('materials', { fSaved: true, fLive: false }), this.mine().length || '', 'bookmark')]));
   }
@@ -2755,7 +2763,7 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state, D = this.D(), t = this.top(), lay = this.layout(), st = s.stacks[s.tab] || [];
     const scr = { isHome: t.s === 'home', isCourses: t.s === 'courses', isMaterials: t.s === 'materials', isCourse: t.s === 'course', isLesson: t.s === 'lesson', isMat: t.s === 'mat',
-      isSignin: t.s === 'signin', isCode: t.s === 'code', isTg: t.s === 'tg', isProfile: t.s === 'profile', isNav: t.s === 'nav', isCol: t.s === 'col', isLives: t.s === 'lives', isPay: t.s === 'pay', isLand: t.s === 'land', isExt: t.s === 'ext' };
+      isSignin: t.s === 'signin', isCode: t.s === 'code', isTg: t.s === 'tg', isProfile: t.s === 'profile', isNav: t.s === 'nav', isCol: t.s === 'col', isCollections: t.s === 'collections', isLives: t.s === 'lives', isPay: t.s === 'pay', isLand: t.s === 'land', isExt: t.s === 'ext' };
     const homePane = scr.isHome && s.navStyle === 'hybrid' && !this.guest() && s.viewer !== 'new' ? s.homePane : null;
     const profilePane = s.profilePane || 'Профиль';
     const personalRows = homePane === 'Мои материалы' ? this.rowsSec() : null;
@@ -2775,7 +2783,8 @@ class Component extends DCLogic {
     const cbarPages = scr.isCourse || scr.isMat || scr.isSignin || scr.isCode || scr.isProfile || scr.isCol || scr.isLives || scr.isPay || scr.isLand;
     const prev = st.length > 1 ? st[st.length - 2] : this.rootEntry();
     let cbarTitle = this.entryTitle(prev);
-    if (scr.isCourse && s.compact) cbarTitle = D.C[t.id].title;
+    if (hybrid && scr.isCourse) cbarTitle = 'Курсы';
+    if (hybrid && scr.isCol) cbarTitle = 'Подборки';
     return {
       homeHeading: homePane || 'Главная', profileHeading: profilePane === 'Профиль' ? 'Кабинет' : profilePane,
       profileOverview: profilePane === 'Профиль', profilePurchases: profilePane !== 'Уведомления',
@@ -2797,9 +2806,9 @@ class Component extends DCLogic {
       tabs: [['home', 'Главная', 'home'], ['courses', 'Курсы', 'grid'], ['materials', 'Знания', 'file']].map((x) => ({ label: x[1], cls: x[0] === s.tab && t.s !== 'profile' ? 'on' : '', cur: x[0] === s.tab && t.s !== 'profile' ? 'page' : undefined,
         go: () => this.tabTo(x[0], { homePane: null }), iHome: x[2] === 'home', iGrid: x[2] === 'grid', iFile: x[2] === 'file' })),
       scRef: this._scRef, onScroll: this._onScroll, animCls: ((s.nav % 2) ? 'enA' : 'enB') + (this._dir === 1 ? ' fwd' : this._dir === -1 ? ' bwd' : ''), loading: s.loading, scr: scr,
-      hasCbar: cbarPages && st.length > 0, cbarTitle: cbarTitle, back: () => this.back(),
+      hasCbar: cbarPages && st.length > 0, cbarTitle: cbarTitle, barBack: () => { if (hybrid && scr.isCourse) this.tabTo('courses', {}); else if (hybrid && scr.isCol) this.replaceTop({ s: 'collections' }); else this.back(); }, back: () => this.back(),
       homeCls: hsp.cls, homeCols: hsp.cols, home: hsp.all, cl: scr.isCourses ? this.coursesVals() : { segs: [], items: [] },
-      mb: (scr.isMaterials || s.fsheet) ? this.baseVals() : { topics: [], active: [], items: [], types: [], courses: [], access: [], cols: [] },
+      mb: (scr.isMaterials || scr.isCollections || s.fsheet) ? this.baseVals() : { topics: [], active: [], items: [], types: [], courses: [], access: [], cols: [] },
       cs: scr.isCourse ? this.courseVals(t.id) : { badges: [], tabs: [], prog: [], topics: [], mats: [], aboutRows: [] },
       ls: scr.isLesson ? this.lessonVals(t) : { files: [] }, sh: needSh ? this.progEntries(D.L[t.id].course, true, t.id) : [],
       nv: scr.isNav ? this.navVals(t) : { anchors: [], secs: [] }, lv: scr.isLives ? this.livesVals() : { upcoming: [], recs: [] }, goLives: () => this.push({ s: 'lives' }),

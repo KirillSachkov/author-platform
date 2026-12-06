@@ -16,6 +16,7 @@ import {
   longDate,
   pagePolicy,
   profileAvatar,
+  profileMenu,
   sectionHead,
 } from "./cabinet-shell.js";
 import { row } from "./course-cards.js";
@@ -42,7 +43,7 @@ const codeField = (id: string) =>
 const fieldError = (id: string) =>
   `<span class="ferr" id="${id}-error" role="alert" hidden></span>`;
 const sideBar = (name: string, label: string) =>
-  `<div class="cbar" data-bar="${name}" hidden><button type="button" class="iconbtn" data-leave aria-label="Назад">${icon("arrow", 22)}</button><span class="tbt"><button type="button" class="bkl" data-leave tabindex="-1">${label}</button></span></div>`;
+  `<div class="cbar" data-bar="${name}" hidden><button type="button" class="back-link" data-leave>${icon("arrow", 18)}<span>${label}</span></button></div>`;
 
 // Waiting for the bot and its answers look the same when signing in and linking.
 function telegramScreens(entry: boolean, localTelegram = false) {
@@ -332,26 +333,7 @@ function profilePage(profile: Profile, tab: string | null) {
   });
   return cabinetPage({
     title,
-    menu: [
-      {
-        label: "Профиль",
-        route: "/account",
-        icon: "person",
-        on: active === "profile",
-      },
-      {
-        label: "Мои покупки",
-        route: "/account?tab=purchases",
-        icon: "card",
-        on: active === "purchases",
-      },
-      {
-        label: "Уведомления",
-        route: "/account?tab=notifications",
-        icon: "bell",
-        on: active === "notifications",
-      },
-    ],
+    menu: profileMenu(active),
     cabinet,
     section: "home",
     profile: true,

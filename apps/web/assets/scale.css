@@ -63,22 +63,22 @@ body {
     bottom: 86px;
   }
 }
-/* The caption beside the arrow is the same way back; the arrow keeps the keyboard focus. */
-.bkl {
-  display: inline-block;
+.cbar .back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 0;
   max-width: 100%;
-  padding: 0 10px 0 4px;
-  border-radius: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: top;
-  line-height: 44px;
-  cursor: pointer;
+  margin-inline-end: auto;
+  padding-inline: 8px;
+  border-radius: 6px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--mfg);
 }
+.back-link svg { flex: none; }
+.back-link span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (hover: hover) {
-  .cbar :is(.iconbtn, .ib):has(+ * > .bkl:hover),
-  .cbar :is(.iconbtn, .ib):hover + * > .bkl,
-  .cbar .bkl:hover {
-    background: var(--mut);
-  }
+  .cbar .back-link:hover { color: var(--fg); }
 }
