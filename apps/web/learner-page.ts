@@ -300,7 +300,7 @@ function saveButton(view: LessonView) {
 }
 function doneButton(view: LessonView) {
   if (view.completed === null || view.markable === false) return "";
-  return `<button type="button" class="donebtn${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}">${icon("check", 18, { style: "stroke-width: 2.2" })}<span data-label>${view.completed ? "Изучено" : "Отметить изученным"}</span></button>`;
+  return `<button type="button" class="donebtn${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}">${icon("check", 18, { style: "stroke-width: 2.2" })}<span>Изучено</span></button>`;
 }
 function telegramCard(view: LessonView) {
   return view.needsTelegramLink
@@ -422,7 +422,7 @@ export function lessonPage(view: LessonView) {
     const done =
       view.completed === null || view.markable === false
         ? ""
-        : `<button type="button" class="ab st${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}"><span class="abm">${icon("check", 14, { style: "stroke-width: 2.6" })}</span><span class="abl" data-label>${view.completed ? "Изучено" : "Отметить изученным"}</span><span class="abq" aria-hidden="true" data-short>${view.completed ? "Изучено" : "Отметить"}</span></button>`;
+        : `<button type="button" class="ab st${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}"><span class="abm">${icon("check", 14, { style: "stroke-width: 2.6" })}</span><span class="abl">Изучено</span></button>`;
     const shared = previewing
       ? ""
       : `<button type="button" class="ab ico" data-share="/lessons/${id}">${linkIcon}<span class="abl" data-label>Поделиться</span></button>`;

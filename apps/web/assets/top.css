@@ -641,12 +641,8 @@
 .ab.copied {
   color: var(--acct);
 }
-.abq {
-  display: none;
-}
 @media (max-width: 699.98px) {
-  .ab.ico .abl,
-  .ab.st .abl {
+  .ab.ico .abl {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -656,9 +652,6 @@
   }
   .ab.ico {
     padding: 0;
-  }
-  .abq {
-    display: inline;
   }
   .acl {
     gap: 0;

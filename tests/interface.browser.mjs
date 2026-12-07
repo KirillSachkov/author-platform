@@ -908,6 +908,7 @@ test("both action panels of a lesson follow one state", async (t) => {
     );
     assert.deepEqual(await pair(selector), [expected, expected]);
   };
+  await same("[data-completed]", ["false", "Изучено"]);
   await page.locator(".acts").first().locator("[data-completed]").click();
   await same("[data-completed]", ["true", "Изучено"]);
   assert.equal(
@@ -935,6 +936,9 @@ test("both action panels of a lesson follow one state", async (t) => {
   await page.getByText("Не удалось сохранить отметку").waitFor();
   await same("[data-completed]", ["true", "Изучено"]);
   await page.screenshot({ path: join(args.out, "lesson-desktop.png") });
+  state.failMark = false;
+  await page.locator(".acts.end [data-completed]").click();
+  await same("[data-completed]", ["false", "Изучено"]);
 });
 
 test("the first and the last lesson, the border of modules and the copied link", async (t) => {

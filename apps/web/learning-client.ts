@@ -30,10 +30,6 @@ function mountCompletions(article: HTMLElement) {
       button.dataset.completed = String(done);
       button.setAttribute("aria-pressed", String(done));
       button.classList.toggle("on", done);
-      const label = button.querySelector("[data-label]");
-      if (label) label.textContent = done ? "Изучено" : "Отметить изученным";
-      const short = button.querySelector("[data-short]");
-      if (short) short.textContent = done ? "Изучено" : "Отметить";
     }
   }
   for (const completion of completions)
