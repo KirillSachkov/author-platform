@@ -220,6 +220,16 @@ export function startReaderNavigation() {
         if (traverse) location.reload();
         return;
       }
+      const courseTabs = workspace.querySelector(".course-body > .section-tabs");
+      const switchingCourseTab =
+        courseTabs &&
+        rendered.pathname === url.pathname &&
+        [...courseTabs.querySelectorAll("a")].some(
+          (link) => link.href === url.href,
+        );
+      const courseTop = switchingCourseTab ? workspace.scrollTop : 0;
+      const focusCourseTab =
+        switchingCourseTab && courseTabs.contains(document.activeElement);
       record();
       document.dispatchEvent(
         new CustomEvent("cabinet:before-visit", {
@@ -236,7 +246,7 @@ export function startReaderNavigation() {
       syncRegion(page, ".side", container);
       syncRegion(
         page,
-        ".section-tabs",
+        ".main > .section-tabs",
         container.firstElementChild ?? workspace,
       );
       // The scrollport itself survives. Only the local bars, dock and content change.
@@ -262,13 +272,19 @@ export function startReaderNavigation() {
         ?.replaceChildren(...page.querySelector("[data-toasts]")!.childNodes);
       workspace.scrollTop = traverse
         ? (positions.get(entry) ?? targetState?.readerTop ?? 0)
-        : 0;
+        : courseTop;
       document.dispatchEvent(new Event("cabinet:visit"));
       if (url.hash)
         document
           .getElementById(decodeURIComponent(url.hash.slice(1)))
           ?.scrollIntoView();
-      if (
+      const selectedTab =
+        focusCourseTab &&
+        workspace.querySelector<HTMLElement>(
+          '.course-body > .section-tabs a[aria-current="page"]',
+        );
+      if (selectedTab) selectedTab.focus({ preventScroll: true });
+      else if (
         document.activeElement === document.body ||
         workspace.contains(document.activeElement)
       ) {

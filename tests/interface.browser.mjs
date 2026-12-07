@@ -1376,7 +1376,10 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
       isMobile: true,
     });
     await go(programme);
-    const row = await page.locator(".section-tabs").evaluate((e) => {
+    const heading = await page.locator(".course-heading").boundingBox();
+    const tabRow = page.locator(".course-heading + .section-tabs");
+    assert.ok((await tabRow.boundingBox()).y >= heading.y + heading.height);
+    const row = await tabRow.evaluate((e) => {
       const tabs = [...e.children].map((x) => x.getBoundingClientRect());
       return {
         gaps: tabs.slice(1).map((x, i) => x.left - tabs[i].right),
@@ -1412,8 +1415,8 @@ test("course tabs keep their own width and scroll under a finger", async (t) => 
         { once: true },
       ),
     );
-    await touch("touchStart", width - 30);
-    for (let x = width - 30; x > 30; x -= 20) {
+    await touch("touchStart", at.x + at.width - 12);
+    for (let x = at.x + at.width - 12; x > at.x + 12; x -= 20) {
       await touch("touchMove", x);
       await page.waitForTimeout(16);
     }

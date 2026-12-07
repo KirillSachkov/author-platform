@@ -133,7 +133,8 @@ export interface CabinetPage {
   title: string;
   cabinet: Cabinet | null;
   section?: Section;
-  body: string;
+  // A page may place its section tabs beside the content they switch.
+  body: string | ((sectionTabs: string) => string);
   // The fixed bars above and below a screen.
   bars?: string;
   dock?: string;
@@ -204,6 +205,8 @@ export function cabinetPage(page: CabinetPage) {
     !solo && !programme && menuVisible && menu.length
       ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.label)}</a>`).join("")}</nav>`
       : "";
+  const body = typeof page.body === "function" ? page.body(sectionTabs) : page.body;
+  const topTabs = typeof page.body === "string" ? sectionTabs : "";
   const header = solo
     ? ""
     : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
@@ -217,7 +220,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${sectionTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${page.body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(
