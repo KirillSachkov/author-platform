@@ -102,6 +102,10 @@
 .app.nv-top .main > :is(.bars, .section-tabs) {
   flex: none;
 }
+.app.nv-top .rprog {
+  background: transparent;
+  pointer-events: none;
+}
 .app.nv-top .main > .bars {
   top: 0;
 }
@@ -153,7 +157,7 @@
 .app.nv-top > .nav {
   display: none;
 }
-@media (min-width: 600px) {
+@media (min-width: 960px) {
   .app.nv-top {
     --rail: clamp(164px, 22vw, 260px);
   }
@@ -240,7 +244,7 @@
 .app.nv-top .hero :is(.ava, .login) {
   display: none;
 }
-@media (min-width: 600px) and (max-width: 1199.98px) {
+@media (min-width: 960px) and (max-width: 1199.98px) {
   .ghead {
     padding: 0 clamp(10px, 2vw, 24px);
   }
@@ -252,7 +256,7 @@
     min-width: 0;
   }
 }
-@media (width < 600px) {
+@media (width < 960px) {
   .app:not(.solo) {
     --head: 48px;
     --bottom-nav: calc(64px + env(safe-area-inset-bottom, 0px));
@@ -265,7 +269,8 @@
     gap: 4px;
     padding: 0 10px;
   }
-  .ghead .logo {
+  .app.nv-top .ghead .logo {
+    display: inline-flex;
     font-size: 18px;
     margin-right: 0;
   }
@@ -494,7 +499,8 @@
   .app.im .bars {
     height: auto;
   }
-  .app.app.nv-top .lbar {
+  .app.app.nv-mix.nv-top.im .lbar {
+    display: flex;
     position: relative;
     top: 0;
   }
@@ -502,12 +508,6 @@
     padding-top: 10px;
     padding-bottom: 48px;
   }
-}
-@media (min-width: 600px) and (width < 960px) {
-  .app.app.app.nv-top.pgmd .side { display: none; }
-  .app.app.app.nv-top.pgmd.ctx .main { margin-left: 0; }
-  .app.app.app.nv-top.pgmd.ctx:not(.solo) { --left: 0px; }
-  .app.app.nv-mix.nv-top.im .lbar { display: flex; }
 }
 @media (min-width: 960px) and (width < 1200px) {
   .app.nv-top.im .lbar { display: none; }
@@ -613,6 +613,8 @@
   flex: none;
 }
 .abm svg {
+  width: 100%;
+  height: 100%;
   visibility: hidden;
 }
 .ab.on .abm svg {

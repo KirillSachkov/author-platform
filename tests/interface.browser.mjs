@@ -911,6 +911,13 @@ test("both action panels of a lesson follow one state", async (t) => {
   await same("[data-completed]", ["false", "Изучено"]);
   await page.locator(".acts").first().locator("[data-completed]").click();
   await same("[data-completed]", ["true", "Изучено"]);
+  const centered = await page.locator(".acts:not(.end) .abm").evaluate((mark) => {
+    const ring = mark.getBoundingClientRect();
+    const tick = mark.querySelector("svg").getBoundingClientRect();
+    return Math.abs(tick.x + tick.width / 2 - ring.x - ring.width / 2) < 1 &&
+      Math.abs(tick.y + tick.height / 2 - ring.y - ring.height / 2) < 1;
+  });
+  assert.ok(centered, "the check is centered in its ring");
   assert.equal(
     await page.evaluate(() =>
       document.activeElement.matches(".acts:not(.end) [data-completed]"),
@@ -1040,8 +1047,8 @@ test("the menu keeps its form and the text stands in the middle where the menu f
 test("resizing switches between the phone bar and a header with a persistent sidebar", async (t) => {
   const { page, go } = await openCourse(t, { reducedMotion: "reduce" });
   await go("/?tab=courses");
-  for (const width of [320, 390, 599, 600, 768, 1199, 1200, 1440]) {
-    const phone = width < 600;
+  for (const width of [320, 390, 600, 690, 768, 856, 959, 960, 1199, 1200, 1440]) {
+    const phone = width < 960;
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate(
       () =>
@@ -1103,7 +1110,7 @@ test("resizing switches between the phone bar and a header with a persistent sid
   }
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    const local = page.locator(width < 600 ? ".section-tabs" : ".side");
+    const local = page.locator(width < 960 ? ".section-tabs" : ".side");
     await local.getByRole("link", { name: "Обзор" }).click();
     await page.waitForURL((u) => u.pathname === "/" && !u.search);
     assert.equal(
@@ -1125,8 +1132,8 @@ for (const width of [390, 1440]) {
         reducedMotion: "reduce",
       });
       await go("/");
-      const section = page.locator(width < 600 ? ".section-tabs" : ".side");
-      const global = page.locator(width < 600 ? ".nav" : ".gnav");
+      const section = page.locator(width < 960 ? ".section-tabs" : ".side");
+      const global = page.locator(width < 960 ? ".nav" : ".gnav");
       const title = page.locator("main h1").first();
       const workspace = page.locator("main.view");
       // Store actual browser nodes. A new document with identical pixels must fail.
@@ -1458,8 +1465,10 @@ test("long titles, both themes, enlargement and reduced motion keep the layout",
             scheme,
           );
           assert.deepEqual(await overflow(page), [], name + " " + to);
+          assert.equal(await page.locator(".side").isVisible(), width >= 960, name);
+          if (to === programme)
+            assert.equal(await page.locator(".section-tabs").isVisible(), width < 960, name);
         }
-        assert.equal(await page.locator(".side").isVisible(), width >= 960);
         if (width < 960) {
           await page.locator('[data-open-sheet="programme-sheet"]').click();
           await page.waitForTimeout(60);
@@ -1579,9 +1588,9 @@ test("the states of a lesson differ without colour on every width and in both th
         );
         await look(".prog", currentDone);
         await go(path(3));
-        if (width < 600)
+        if (width < 960)
           await page.locator('[data-open-sheet="programme-sheet"]').click();
-        await look(width < 600 ? "#programme-sheet" : ".pgm", currentDone);
+        await look(width < 960 ? "#programme-sheet" : ".pgm", currentDone);
         await page.screenshot({
           path: join(
             args.out,
