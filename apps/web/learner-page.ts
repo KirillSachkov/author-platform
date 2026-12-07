@@ -7,6 +7,7 @@ import {
   longDate,
   personalMenu,
   plural,
+  progressBar,
   progressOf,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -246,7 +247,11 @@ export function programmePage(view: ProgrammeView) {
   const video = resumeFact ? resumeFact.kind === "video" : resume?.video;
   const action =
     resume && p
-      ? `<div class="prow"><span>${text} пройдено</span><span class="mono">${pct}%</span></div><span class="bar" style="display: block"><span style="width: ${pct}%"></span></span><a class="v4" href="${withPreview(resume.route, previewing)}">${video ? icon("play", 16) : icon("next", 18, { style: "stroke-width: 2.2" })}${resumeAction(p)}</a><p class="v4s">${h(resume.title)}${resumeFact?.position ? " · с " + clock(resumeFact.position) : ""}</p>${finishedNote(p)}`
+      ? `<div class="course-resume">
+          <div class="course-progress"><div class="prow"><span>${text} пройдено</span><span class="mono">${pct}%</span></div>${progressBar(pct)}</div>
+          <a class="v4" href="${withPreview(resume.route, previewing)}">${video ? icon("play", 16) : icon("next", 18, { style: "stroke-width: 2.2" })}${resumeAction(p)}</a>
+          <p class="course-resume-title">${h(resume.title)}${resumeFact?.position ? " · с " + clock(resumeFact.position) : ""}</p>
+        </div>${finishedNote(p)}`
       : "";
   const content =
     tab === "materials"
@@ -261,7 +266,14 @@ export function programmePage(view: ProgrammeView) {
     bars: preview,
     menu: cabinet ? menu : [],
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
-    body: `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="cgrid"><div class="ch">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}<div class="chead"><h1 class="h1${course.title.length > 40 ? " long" : ""}">${h(course.title)}</h1><div class="badges"><span class="mono mutc" style="align-self: center">${meta}</span></div></div></div><div class="ca">${action}${course.full && !previewing ? onboarding(course.id) : ""}</div><div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
+    body: `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body">
+      <header class="course-heading">
+        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
+          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
+        </div>${action}
+      </header>
+      ${course.full && !previewing ? onboarding(course.id) : ""}
+      <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
     scripts: tab === "lives" ? ["/live.js"] : [],
   });
 }
