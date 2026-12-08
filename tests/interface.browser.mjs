@@ -1368,6 +1368,25 @@ test("the module choice and its lessons are one block for the keyboard and the t
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
 });
 
+test("course progress and the resume button share a row on a small phone", async (t) => {
+  const { page, go, programme } = await openCourse(t, {
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+  });
+  await go(programme);
+  const progress = await page.locator(".course-progress").boundingBox();
+  const button = await page.locator(".course-resume .v4").boundingBox();
+  assert.ok(progress.x + progress.width <= button.x);
+  assert.ok(progress.y >= button.y && progress.y + progress.height <= button.y + button.height);
+  assert.ok(button.height >= 44);
+  const lines = await page.locator(".course-progress .prow span").first().evaluate((label) => {
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    return range.getClientRects().length;
+  });
+  assert.equal(lines, 1);
+});
+
 test("course tabs keep their own width and scroll under a finger", async (t) => {
   for (const width of [320, 360, 390]) {
     const { page, context, go, programme } = await openCourse(t, {
