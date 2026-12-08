@@ -156,21 +156,19 @@ function communityLinks(community: HomeData["community"]) {
   const links = community.rows.map((chat) => {
     const direct = chat.state === "member" ? chat.url : undefined;
     return row({
-      title: h(chat.title),
+      title:
+        community.rows.length === 1 ? "Сообщество sachkov.dev" : h(chat.title),
       sub: direct
         ? "Открыть в Telegram"
         : community.linked
           ? "Доступ к сообществу"
           : "Подключить Telegram",
       route: direct ?? "/communities/" + chat.id,
-      lead: lead("chat", "ic-tg"),
+      lead: lead("tg", "ic-tg"),
       external: Boolean(direct),
     });
   });
-  return (
-    sectionHead("Сообщество в Telegram") +
-    `<div class="rows">${links.join("")}</div>`
-  );
+  return `<div class="rows home-communities">${links.join("")}</div>`;
 }
 function parts(data: HomeData): Part[] {
   const { cabinet, programme, lives } = data;

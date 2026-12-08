@@ -910,3 +910,11 @@
     min-width: 0;
   }
 }
+
+.app.nv-top .home-communities .ic-tg {
+  background: color-mix(in srgb, #28a8e9 18%, var(--card));
+  color: color-mix(in srgb, #159bdc 76%, var(--fg));
+}
+@media (max-width: 999.98px) {
+  .home-communities { margin-top: 12px; }
+}
