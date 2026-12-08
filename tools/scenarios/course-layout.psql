@@ -52,4 +52,10 @@ VALUES (pg_temp.fixture_id(51),pg_temp.fixture_id(1),'Разбор полевы�
 INSERT INTO funnels.announcement(id,course_id,command,published)
 VALUES (pg_temp.fixture_id(52),pg_temp.fixture_id(1),jsonb_build_object('title','Подготовь запись к разбору','text','Принеси два варианта одной фразы.','link','/courses/live/'||pg_temp.fixture_id(51)),true);
 \endif
+-- The course and the club grant the same configured Telegram group.
+INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+SELECT purchase_id,account_id,'community','00000000-0000-4000-8000-000000000040',expires_at
+FROM access_purchase_rights WHERE account_id='layout-buyer-106'
+AND purchase_id IN (pg_temp.fixture_id(61),pg_temp.fixture_id(63)) AND kind IN ('club','course')
+ON CONFLICT DO NOTHING;
 COMMIT;

@@ -34,10 +34,6 @@ import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
-type Community = z.infer<typeof communityView> & {
-  // The first steps concern only the club's own chats.
-  club: z.infer<typeof communityView>["rows"];
-};
 export interface HomeData {
   cabinet: Cabinet;
   programme: LearnerProgramme | null;
@@ -50,7 +46,7 @@ export interface HomeData {
     source?: string | null | undefined;
   }[];
   guides: ReaderGuide[];
-  community: Community | null;
+  community: z.infer<typeof communityView> | null;
   payment?: string;
 }
 interface Part {
@@ -70,70 +66,15 @@ interface Tile {
 export function tiles(items: Tile[]) {
   return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
 }
-function navigationCard(data: HomeData) {
-  const { guides, community, lives } = data;
-  const guide = guides.find((g) => g.kind === "navigation");
-  const steps = community?.club ?? [];
-  const unfinished =
-    community && steps.length
-      ? !community.linked || steps.some((s) => s.state !== "member")
-      : false;
-  if (unfinished && community) {
-    const all = [
-      {
-        label: "Telegram",
-        icon: "doc",
-        route: "/account#connect-telegram",
-        done: community.linked,
-        next: "подключи Telegram",
-      },
-      ...steps.map((s) => ({
-        label: s.title,
-        icon: "chat",
-        route: "/club#community",
-        done: s.state === "member",
-        next:
-          s.kind === "channel"
-            ? `вступи в канал «${s.title}»`
-            : `вступи в группу «${s.title}»`,
-      })),
-    ];
-    const current = all.find((s) => !s.done);
-    return `<div class="navc"><a class="navch" href="/club#community"><span class="navct">Первые шаги</span><span class="mono navcn">${all.filter((s) => s.done).length} из ${all.length}</span>${icon("chevron", 18)}</a>${tiles(all.map((s) => ({ label: s.label, route: s.route, icon: s.done ? "done" : s.icon, cls: s.done ? "done" : s === current ? "cur" : "" })))}${current ? `<span class="navnext">Дальше: ${h(current.next)}</span>` : ""}</div>`;
-  }
-  // The opening section explains the club itself; the shortcuts lead further.
-  const all = guide?.sections ?? [];
-  const first = all.length > 2 ? 1 : 0;
-  const items: Tile[] = all.slice(first, first + 2).map((s, i) => ({
-    label: (s.title.split(":")[0] ?? s.title).trim(),
-    route: "/club/navigation#nv-" + (first + i),
-    icon: i ? "star" : "first",
-  }));
-  if (lives?.length)
-    items.push({ label: "Эфиры", route: "/courses/live", icon: "radio" });
-  const chat = steps.find((s) => s.state === "member");
-  items.push(
-    chat
-      ? { label: "Чат", route: "/communities/" + chat.id, icon: "chat" }
-      : { label: "Знания", route: "/courses/library", icon: "book" },
-  );
-  const route = guide ? "/club/navigation" : "/club";
-  return `<div class="navc"><a class="navch" href="${route}"><span class="navct">${guide ? "Навигация" : "Клуб"}</span>${icon("chevron", 18)}</a>${tiles(items)}</div>`;
-}
 function continueCard(course: CourseCard, programme: LearnerProgramme | null) {
   const resume = course.progress?.resume;
   if (!resume) return "";
-  const { text, started } = progressOf(course);
-  const stopped = course.stopped;
-  const kicker = stopped
-    ? "Продолжить с " + clock(stopped.position)
-    : started
-      ? "Продолжить · " + text
-      : "Начать курс";
-  const pct =
-    stopped?.seconds && stopped.position
-      ? Math.round((100 * stopped.position) / stopped.seconds)
-      : 0;
+  const { text, pct } = progressOf(course);
+  const kicker =
+    "Продолжить" +
+    (course.stopped ? " с " + clock(course.stopped.position) : "") +
+    " · " +
+    text;
   const place =
     programme?.id === course.id
       ? " · " + lessonPlace(programme, resume.id)
@@ -146,15 +87,6 @@ function heroCourse(course: CourseCard, data: HomeData) {
   const go = resume?.route ?? courseRoute(course.id);
   const items: Tile[] = [
     { label: "Программа", route: courseRoute(course.id), icon: "first" },
-    ...(data.community?.rows.length
-      ? [
-          {
-            label: "Группа",
-            route: courseRoute(course.id) + "#community",
-            icon: "chat",
-          },
-        ]
-      : []),
     ...(data.lives?.length
       ? [{ label: "Эфиры", route: "/courses/live", icon: "radio" }]
       : []),
@@ -219,26 +151,25 @@ function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
     }),
   ];
 }
-function ownMaterials(data: HomeData) {
-  const rows = personalMaterialRows(data).slice(0, 3);
-  const chats = (data.community?.rows ?? [])
-    .filter((c) => c.state === "member")
-    .map((c) =>
-      row({
-        title: h(c.title),
-        sub: "Telegram",
-        route: c.url ?? "/communities/" + c.id,
-        lead: lead("chat", "ic-tg"),
-        external: Boolean(c.url),
-      }),
-    );
+function communityLinks(community: HomeData["community"]) {
+  if (!community?.rows.length) return "";
+  const links = community.rows.map((chat) => {
+    const direct = chat.state === "member" ? chat.url : undefined;
+    return row({
+      title: h(chat.title),
+      sub: direct
+        ? "Открыть в Telegram"
+        : community.linked
+          ? "Доступ к сообществу"
+          : "Подключить Telegram",
+      route: direct ?? "/communities/" + chat.id,
+      lead: lead("chat", "ic-tg"),
+      external: Boolean(direct),
+    });
+  });
   return (
-    (rows.length
-      ? `<div>${sectionHead("Мои материалы", { label: "Все", route: "/?tab=materials" })}<div class="rows">${rows.join("")}</div></div>`
-      : "") +
-    (chats.length
-      ? `<div>${sectionHead("Сообщества")}<div class="rows">${chats.join("")}</div></div>`
-      : "")
+    sectionHead("Сообщество в Telegram") +
+    `<div class="rows">${links.join("")}</div>`
   );
 }
 function parts(data: HomeData): Part[] {
@@ -261,7 +192,8 @@ function parts(data: HomeData): Part[] {
           route: "/courses/live",
         }) + `<div class="rows">${liveRow(next)}</div>`
       : "";
-  const own = ownMaterials(data);
+  const community = part(communityLinks(data.community), true);
+  const own = personalMaterialRows(data).slice(0, 3);
   const feed = (title: string, cards: KnowledgeCard[], link?: string) =>
     cards.length
       ? sectionHead(
@@ -276,9 +208,8 @@ function parts(data: HomeData): Part[] {
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
   if (member) {
-    out.push(part(navigationCard(data), true), part(board));
     if (started) out.push(part(continueCard(started, programme)));
-    out.push(part(schedule, true));
+    out.push(community, part(board), part(schedule, true));
     if (cabinet.courses.length)
       out.push(
         part(
@@ -299,10 +230,10 @@ function parts(data: HomeData): Part[] {
         ),
       );
     const [first, ...rest] = cabinet.courses;
-    if (first) {
-      out.push(part(heroCourse(first, data)));
-      if (programme?.id === first.id) out.push(part(nextLessons(programme)));
-    }
+    if (first) out.push(part(heroCourse(first, data)));
+    out.push(community);
+    if (first && programme?.id === first.id)
+      out.push(part(nextLessons(programme)));
     out.push(part(board));
     if (rest.length)
       out.push(
@@ -326,7 +257,24 @@ function parts(data: HomeData): Part[] {
     }
   }
   if (!data.cards) out.push(part(failed("Не удалось загрузить материалы")));
-  if (own) out.push(part(`<div class="rowsgrid">${own}</div>`, true));
+  if (own.length)
+    out.push(
+      part(
+        sectionHead("Мои материалы", {
+          label: "Все",
+          route: "/?tab=materials",
+        }) + `<div class="rows">${own.join("")}</div>`,
+        true,
+      ),
+    );
+  const guide = data.guides.find((g) => g.kind === "navigation");
+  if (guide)
+    out.push(
+      part(
+        `<div class="rows">${row({ title: h(guide.title), sub: "Навигация по клубу", route: "/club/navigation", lead: lead("compass") })}</div>`,
+        true,
+      ),
+    );
   return out.filter((p) => p.body);
 }
 export function personalHomePage(

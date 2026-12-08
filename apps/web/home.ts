@@ -14,8 +14,6 @@ import {
   progressOf,
   readCabinet,
 } from "./cabinet-shell.js";
-import { ownCourses } from "./course-cards.js";
-import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
@@ -29,36 +27,6 @@ async function api(path: string, cookie: string): Promise<unknown> {
   });
   if (!reply.ok) throw new Error("Unavailable");
   return reply.json();
-}
-// The club comes first, then the groups of the courses the reader takes.
-async function communities(cabinet: Cabinet, cookie: string) {
-  const scopes = [
-    ...(isMember(cabinet) ? ["club"] : []),
-    ...ownCourses(cabinet.courses)
-      .slice(0, 4)
-      .map((c) => c.id),
-  ];
-  const views = await Promise.all(
-    scopes.map((scope) =>
-      api("community/" + scope, cookie)
-        .then((v) => communityView.parse(v))
-        .catch(() => null),
-    ),
-  );
-  const found = views.filter((v) => v !== null);
-  const [first] = found;
-  return first
-    ? {
-        ...first,
-        // A chat bundled with several purchases is listed once.
-        rows: [
-          ...new Map(
-            found.flatMap((v) => v.rows).map((r) => [r.id, r]),
-          ).values(),
-        ],
-        club: isMember(cabinet) ? (views[0]?.rows ?? []) : [],
-      }
-    : null;
 }
 export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   const cookie = req.headers.cookie;
@@ -97,7 +65,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   }
   const member = isMember(cabinet);
   const course =
-    cabinet.courses.find((c) => progressOf(c).started) ?? cabinet.courses[0];
+    (member
+      ? cabinet.courses.find(
+          (c) => progressOf(c).started && !c.progress?.completedAt,
+        )
+      : undefined) ?? cabinet.courses[0];
   const [programme, news, lives, knowledge, recent, guides, community] =
     await Promise.all([
       course
@@ -118,7 +90,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
         ),
       ),
       member ? part(readGuides(cookie)) : null,
-      part(communities(cabinet, cookie)),
+      part(api("community/mine", cookie).then((v) => communityView.parse(v))),
     ]);
   const hidden = hiddenNews(cookie);
   res.end(

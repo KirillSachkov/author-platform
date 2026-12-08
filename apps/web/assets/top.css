@@ -903,3 +903,10 @@
 @media (pointer: coarse) {
   .material-courses a { min-height: 44px; }
 }
+
+@media (max-width: 959px) {
+  .anw .anDc:only-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}

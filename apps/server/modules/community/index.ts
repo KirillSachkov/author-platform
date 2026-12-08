@@ -266,17 +266,20 @@ export async function handleCommunity(request: Request) {
   const account = await resolveAccount(request.headers);
   if (!account) return fail(401);
   const [, scope, id] =
-    /^\/api\/v1\/community\/(club|(?:target-)?[a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/.exec(
+    /^\/api\/v1\/community\/(mine|club|(?:target-)?[a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/.exec(
       path,
     ) ?? [];
   const targetId = scope?.startsWith("target-") ? scope.slice(7) : undefined;
   if (
     !scope ||
-    (scope !== "club" && !z.uuid().safeParse(targetId ?? scope).success) ||
+    (scope !== "mine" &&
+      scope !== "club" &&
+      !z.uuid().safeParse(targetId ?? scope).success) ||
     (id && !z.uuid().safeParse(id).success)
   )
     return fail(404);
-  if (request.method !== (id ? "POST" : "GET")) return fail(405);
+  if ((scope === "mine" && id) || request.method !== (id ? "POST" : "GET"))
+    return fail(405);
   if (
     id &&
     request.headers.get("content-type")?.split(";")[0] !== "application/json"
@@ -285,16 +288,22 @@ export async function handleCommunity(request: Request) {
   const config = settings();
   const rights = await communityRights(account.accountId);
   const bundled =
-    scope === "club" || targetId
+    scope === "mine" || scope === "club" || targetId
       ? new Set<string>()
       : await purchasedCommunities(account.accountId, scope);
-  const targets = config.targets.filter(
+  const entitled = config.targets.filter(
     (t) =>
       (targetId
         ? t.id === targetId
-        : t.scope === scope || (t.scope === "course" && bundled.has(t.id))) &&
-      rights.has(t.id),
+        : scope === "mine" ||
+          t.scope === scope ||
+          (t.scope === "course" && bundled.has(t.id))) && rights.has(t.id),
   );
+  // Different purchases may grant different targets for the same Telegram chat.
+  const targets =
+    scope === "mine"
+      ? [...new Map(entitled.map((t) => [t.chat, t])).values()]
+      : entitled;
   const person = await confirmedTelegram(account.accountId);
   if (id) {
     const target = targets.find((t) => t.id === id);
@@ -351,7 +360,8 @@ export async function handleCommunity(request: Request) {
       }
     }),
   );
-  let introduction = config.introductions[scope] ?? null;
+  let introduction =
+    scope === "mine" ? null : (config.introductions[scope] ?? null);
   if (introduction && account.role !== "author") {
     const allowed = targetId
       ? rights.has(targetId)
