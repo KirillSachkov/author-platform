@@ -79,7 +79,7 @@ def check():
         assert listed==[expect(200,"courses/"+framed["id"],session=reader)[1]["cover"]]
         return listed[0]
     def pending(changes):
-        assert changes+" · черновик" in page("/courses/"+framed["id"],author)
+        assert changes+" · черновик" in page("/author/courses/"+framed["id"],author)
     first=command("publishProgramme",courseId=framed["id"],version=covered["version"])
     assert first["cover"]==shown()=="light"
     pending("1 изменение")  # the unreleased lesson
@@ -99,18 +99,18 @@ def check():
     assert not command("read",courseId=framed["id"])["course"]["renamed"]
     command("rename",courseId=framed["id"],version=covered["version"],title="Новое имя программы")
     assert command("read",courseId=framed["id"])["course"]["renamed"]
-    assert "всё опубликовано" not in page("/courses/"+framed["id"],author)
+    assert "всё опубликовано" not in page("/author/courses/"+framed["id"],author)
     expect(403,"courses",{"action":"cover","courseId":framed["id"],"version":covered["version"],"cover":"free"},buyer)
 
     # The overview, the content and the editor agree on what readers do not see yet.
     title="!Статус выпуска"
     stated=command("create",title=title)
     def told(badge,attention):
-        row=re.search(r'href="/courses/'+stated["id"]+r'">.*?</a>',page("/author/materials",author))[0]
+        row=re.search(r'href="/author/courses/'+stated["id"]+r'">.*?</a>',page("/author/materials",author))[0]
         assert 'badge '+badge in row, row
         if attention:
             assert attention in page("/author",author), attention
-        assert ("всё опубликовано" in page("/courses/"+stated["id"],author)) == (attention is None)
+        assert ("всё опубликовано" in page("/author/courses/"+stated["id"],author)) == (attention is None)
     told('draft">Черновик',f"Курс «{title}» не опубликован")
     def publish():
         current=command("read",courseId=stated["id"])["course"]
@@ -147,7 +147,7 @@ def check():
         row=command("save",courseId=cid,version=1,entries=[positions[0],module])
         page("/courses/"+cid,code=404)
         command("publishProgramme",courseId=cid,version=row["version"])
-        assert "Скрытый черновик" in page("/courses/"+cid,author)
+        assert "Скрытый черновик" in page("/author/courses/"+cid,author)
         assert "Общий урок" not in page("/courses/"+cid,code=401)
     command("save",409,courseId=a,version=1,entries=[])
     facts=material("read",materialId=common)

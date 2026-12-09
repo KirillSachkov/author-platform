@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from urllib.parse import urlsplit
 from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -118,9 +119,9 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
         click_visible(f'.nsec a[href*="{shared}"]')
         browser("wait", ".lpad h1")
         assert browser("get", "url").startswith(web + root + "/lessons/" + shared + "?")
-        assert browser("get", "attr", ".acts.end .go", "href") == root + "/lessons/" + next_lesson
+        assert urlsplit(browser("get", "attr", ".acts:not(.end) .go", "href")).path == root + "/lessons/" + next_lesson
         capture(browser, "ScopedLesson")
-        click_visible(f'a.ret[href="{navigator}"]')
+        click_visible(f'a[data-return][href="{navigator}"]')
         browser("wait", ".nsec")
         assert browser("get", "url") == web + navigator
     finally:

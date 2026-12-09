@@ -66,7 +66,7 @@ try:
     assert first["version"]==1 and not first["started"]
     assert title in page("/",student) and meeting not in page("/",student)
     assert meeting in page("/"+path+"/"+event,student)
-    assert 'data-live="reschedule"' in page("/"+path+"/"+event,author)
+    assert 'data-live="reschedule"' in page("/author/live/"+event,author)
     assert len([e for e in expect(200,path,session=student)[1]["items"] if e["id"]==event])==1
     expect(401,path+"/"+event)
     expect(404,path+"/"+event,session=outsider)

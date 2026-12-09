@@ -72,7 +72,7 @@ def member_journey(cookie, folder, event, recording, course, lesson, data):
             assert page.get_by_text("Курсы клуба", exact=True).first.is_visible()
             page.locator(f'a[href="/courses/{course}?published=1"]').first.click()
             page.locator(f'a[href*="/lessons/{lesson}"]').first.click()
-            assert page.locator('.acts:not(.end) [data-completed="true"]').is_visible()
+            page.locator('.acts:not(.end) [data-completed="true"]').wait_for(state="visible")
             page.goto(web+"/courses/live")
             page.get_by_role("link", name="Запись разбора монтажа", exact=False).click()
             page.wait_for_url(f"**/lessons/{recording}?*")
