@@ -220,7 +220,9 @@ export function startReaderNavigation() {
         if (traverse) location.reload();
         return;
       }
-      const courseTabs = workspace.querySelector(".course-body > .section-tabs");
+      const courseTabs = workspace.querySelector(
+        ".course-body > .section-tabs",
+      );
       const switchingCourseTab =
         courseTabs &&
         rendered.pathname === url.pathname &&

@@ -205,7 +205,8 @@ export function cabinetPage(page: CabinetPage) {
     !solo && !programme && menuVisible && menu.length
       ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.label)}</a>`).join("")}</nav>`
       : "";
-  const body = typeof page.body === "function" ? page.body(sectionTabs) : page.body;
+  const body =
+    typeof page.body === "function" ? page.body(sectionTabs) : page.body;
   const topTabs = typeof page.body === "string" ? sectionTabs : "";
   const header = solo
     ? ""

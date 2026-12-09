@@ -266,7 +266,9 @@ export function programmePage(view: ProgrammeView) {
     bars: preview,
     menu: cabinet ? menu : [],
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
-    body: (sectionTabs) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body">
+    body: (
+      sectionTabs,
+    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body">
       <header class="course-heading">
         <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
           <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
