@@ -21,6 +21,7 @@ import {
 } from "./cabinet-shell.js";
 import {
   courseCard,
+  courseInProgress,
   courseMeta,
   courseRoute,
   ownCourses,
@@ -175,9 +176,7 @@ function parts(data: HomeData): Part[] {
   const member = isMember(cabinet);
   const out: Part[] = [];
   if (data.payment) out.push(part(data.payment));
-  const started = cabinet.courses.find(
-    (c) => progressOf(c).started && !c.progress?.completedAt,
-  );
+  const started = cabinet.courses.find(courseInProgress);
   const next = nextSession(lives ?? []);
   const board = data.news
     ? newsBoard(data.news, lives ?? [])

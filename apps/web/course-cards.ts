@@ -168,11 +168,12 @@ export function materialCard(
     `${fact?.image ? `<span class="tcov" aria-hidden="true"><img src="/api/v1/lessons/${card.id}/assets/${fact.image}" alt="" loading="lazy"></span>` : ""}<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
   );
 }
+export function courseInProgress(course: CourseCard) {
+  return progressOf(course).started && !course.progress?.completedAt;
+}
 // The courses a reader is taking; before the first one starts, all of them.
 export function ownCourses(courses: CourseCard[]) {
-  const taken = courses.filter(
-    (c) => progressOf(c).started && !c.progress?.completedAt,
-  );
+  const taken = courses.filter(courseInProgress);
   return taken.length ? taken : courses;
 }
 export interface Row {

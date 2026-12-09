@@ -36,7 +36,7 @@ def author_schedule(author, folder):
             backgrounds = set()
             for theme in ("light", "dark"):
                 page.emulate_media(color_scheme=theme)
-                page.goto(web+"/courses/live")
+                page.goto(web+"/author/live")
                 page.evaluate("theme => localStorage.setItem('cabinet-theme', theme)", theme)
                 page.reload()
                 for title in ("Запланированы", "Разбор выпусков участников", "Созвон группы курса", "Вопросы о монтаже", "Новый эфир"):
@@ -72,9 +72,10 @@ def member_journey(cookie, folder, event, recording, course, lesson, data):
             assert page.get_by_text("Курсы клуба", exact=True).first.is_visible()
             page.locator(f'a[href="/courses/{course}?published=1"]').first.click()
             page.locator(f'a[href*="/lessons/{lesson}"]').first.click()
-            assert page.locator('[data-completed="true"]').is_visible()
+            assert page.locator('.acts:not(.end) [data-completed="true"]').is_visible()
             page.goto(web+"/courses/live")
-            page.locator(f'a[href="/lessons/{recording}"]').click()
+            page.get_by_role("link", name="Запись разбора монтажа", exact=False).click()
+            page.wait_for_url(f"**/lessons/{recording}?*")
             with page.expect_download() as downloading:
                 page.get_by_role("link", name="Запись разбора.webm").click()
             assert Path(downloading.value.path()).read_bytes() == data

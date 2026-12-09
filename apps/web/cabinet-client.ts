@@ -553,22 +553,6 @@ document.addEventListener("cabinet:before-visit", () => {
     part.inert = false;
 });
 
-// A module's lessons appear and the chevron turns.
-document.addEventListener("click", (event) => {
-  const head =
-    event.target instanceof Element
-      ? event.target.closest(".mhead[aria-controls]")
-      : null;
-  if (!head) return;
-  const open = head.getAttribute("aria-expanded") !== "true";
-  head.setAttribute("aria-expanded", String(open));
-  head.querySelector(".chev")?.classList.toggle("open", open);
-  const list = document.getElementById(
-    head.getAttribute("aria-controls") ?? "",
-  );
-  if (list) list.hidden = !open;
-});
-
 function fitLessonActions(viewport: HTMLElement, signal: AbortSignal) {
   const article = viewport.querySelector<HTMLElement>(".lpad");
   const content = article?.querySelector<HTMLElement>(".prose");

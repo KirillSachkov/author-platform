@@ -722,6 +722,7 @@ async function openCourse(t, { flat = false, shortLesson, ...options } = {}) {
     done: new Set([1]),
     saved: new Set(),
     failMark: false,
+    failLibrary: false,
   };
   const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
   const entries = flat
@@ -803,8 +804,10 @@ async function openCourse(t, { flat = false, shortLesson, ...options } = {}) {
       });
     if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
       return json(res, 200, []);
-    if (url === "/api/v1/courses/library")
+    if (url === "/api/v1/courses/library") {
+      if (state.failLibrary) return json(res, 503, { error: "unavailable" });
       return json(res, 200, { courses: [], materials: [], purchases: [] });
+    }
     if (url === "/api/v1/courses/knowledge")
       return json(res, 200, { topics: [], programmes: [], cards: [] });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: [] });
@@ -891,6 +894,17 @@ const overflow = (page) =>
     }
     return out.slice(0, 5);
   });
+
+test("retry reloads the personal materials after the library recovers", async (t) => {
+  const { page, state, go } = await openCourse(t);
+  state.failLibrary = true;
+  await go("/?tab=materials");
+  const retry = page.getByRole("link", { name: "Повторить" });
+  await retry.waitFor();
+  state.failLibrary = false;
+  await retry.click();
+  await page.getByText("Пока нет материалов", { exact: true }).waitFor();
+});
 
 test("the lower lesson actions appear only when the reading needs scrolling", async (t) => {
   const { page, path, go } = await openCourse(t, { shortLesson: 1 });
@@ -1397,6 +1411,22 @@ test("the module choice and its lessons are one block for the keyboard and the t
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
 });
 
+test("course programme keeps expanded modules across Back and reload", async (t) => {
+  const { page, go, programme } = await openCourse(t, {viewport: {width: 390, height: 780}});
+  await go(programme);
+  const closed = page.locator('.mhead[aria-expanded="false"]');
+  await closed.first().click();
+  assert.equal(await closed.count(), 0);
+  await page.locator(".course-body .section-tabs").getByRole("link", {name: "Материалы"}).click();
+  await page.getByRole("searchbox").waitFor();
+  await page.goBack();
+  await page.locator(".mhead").first().waitFor();
+  assert.equal(await closed.count(), 0);
+  await page.reload();
+  await page.locator(".mhead").first().waitFor();
+  assert.equal(await closed.count(), 0);
+});
+
 test("course progress and the resume button share a row on a small phone", async (t) => {
   const { page, go, programme } = await openCourse(t, {
     viewport: { width: 320, height: 640 },
@@ -1522,7 +1552,7 @@ test("long titles, both themes, enlargement and reduced motion keep the layout",
         }
         if (width < 960) {
           await page.locator('[data-open-sheet="programme-sheet"]').click();
-          await page.waitForTimeout(60);
+          await page.locator("#programme-sheet a.les.here").waitFor();
           assert.deepEqual(await overflow(page), [], name + " sheet");
           assert.equal(
             await page.locator("#programme-sheet a.les.here:visible").count(),

@@ -120,7 +120,11 @@ function patchChrome(current: Element, fresh: Element) {
 }
 
 function readerState() {
-  return (history.state ?? {}) as { readerEntry?: string; readerTop?: number };
+  return (history.state ?? {}) as {
+    readerEntry?: string;
+    readerTop?: number;
+    programmeModules?: Record<string, boolean>;
+  };
 }
 
 function syncRegion(page: Document, selector: string, before: Element) {
@@ -138,6 +142,35 @@ function syncRegion(page: Document, selector: string, before: Element) {
   updateLinks(current, fresh);
 }
 
+function setModule(head: Element, id: string, open: boolean) {
+  head.setAttribute("aria-expanded", String(open));
+  head.querySelector(".chev")?.classList.toggle("open", open);
+  const list = document.getElementById(id);
+  if (list) list.hidden = !open;
+}
+function restoreModules() {
+  const saved = readerState().programmeModules;
+  if (!saved) return;
+  for (const head of document.querySelectorAll(".mhead[aria-controls]")) {
+    const id = head.getAttribute("aria-controls")!;
+    if (typeof saved[id] === "boolean") setModule(head, id, saved[id]);
+  }
+}
+document.addEventListener("click", (event) => {
+  const head =
+    event.target instanceof Element &&
+    event.target.closest(".mhead[aria-controls]");
+  if (!head) return;
+  const id = head.getAttribute("aria-controls")!;
+  const open = head.getAttribute("aria-expanded") !== "true";
+  setModule(head, id, open);
+  const state = readerState();
+  history.replaceState(
+    { ...state, programmeModules: { ...state.programmeModules, [id]: open } },
+    "",
+  );
+});
+restoreModules();
 export function startReaderNavigation() {
   const view = document.querySelector<HTMLElement>("main.view");
   const frame = view?.parentElement;
@@ -272,6 +305,7 @@ export function startReaderNavigation() {
       document
         .querySelector("[data-toasts]")
         ?.replaceChildren(...page.querySelector("[data-toasts]")!.childNodes);
+      restoreModules();
       workspace.scrollTop = traverse
         ? (positions.get(entry) ?? targetState?.readerTop ?? 0)
         : courseTop;
@@ -331,11 +365,13 @@ export function startReaderNavigation() {
         url.search === location.search)
     )
       return;
-    event.preventDefault();
     if (url.href === location.href && rendered.href === url.href) {
+      if (!link.closest("nav")) return;
+      event.preventDefault();
       workspace.scrollTop = 0;
       return;
     }
+    event.preventDefault();
     visit(url, false).catch(() => location.assign(url.href));
   });
   document.addEventListener("submit", (event) => {
