@@ -10,6 +10,7 @@ import {
   backBar,
   editPage,
   field,
+  inlineAuthorModes,
   option,
   segment,
   select,
@@ -79,10 +80,8 @@ function looks(workspace: Workspace, cards: KnowledgeCard[]) {
 }
 function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
   const navigation = current.kind === "navigation";
-  const eye = (cls: string, label = "") =>
-    `<button type="button" class="btn ${cls}" data-preview aria-label="Предпросмотр" aria-expanded="false">${workIcon("eye", 16)}${label}</button>`;
-  const actions = `${navigation ? "" : eye('sm sec" style="margin-right: 6px')}<button class="btn sm acc" form="guide" name="publish">Опубликовать</button>`;
-  const saving = `<div class="saving"><button class="btn line" data-save>Сохранить черновик</button>${navigation ? eye("line", "Предпросмотр") : ""}</div>`;
+  const actions = `${inlineAuthorModes()}<button class="btn sm acc" form="guide" name="publish" data-edit-action>Опубликовать</button>`;
+  const saving = `<div class="saving"><button class="btn line" data-save>Сохранить черновик</button></div>`;
   const scopes = workspace.guides
     .filter((g) => g.kind === "navigation")
     .sort((a, b) => Number(Boolean(a.scope)) - Number(Boolean(b.scope)))
@@ -123,7 +122,7 @@ function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
         `<template data-icon="${name}">${workIcon(mark, name === "drag" || name === "plus" ? 18 : ["close", "edit", "add"].includes(name) ? 16 : 17)}</template>`,
     )
     .join("");
-  return `${backBar(navigation ? "Кабинет автора" : "Подборки", authorGuides, actions)}<div class="pg"><form class="two" id="guide" data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div><section data-guide-preview class="card" style="margin-bottom: 16px" hidden></section>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;
+  return `${backBar(navigation ? "Кабинет автора" : "Подборки", authorGuides, actions)}<div class="pg"><section data-preview-panel class="card" hidden></section><form class="two" id="guide" data-edit-panel data-guide-editor data-kind="${current.kind}" data-version="${current.version}" data-id="${current.id}"><div>${head}<div data-sections></div>${add}${saving}</div><div class="aside pickside">${picker(current.kind)}</div></form></div><template data-draft>${h(JSON.stringify(current.draft.sections))}</template><template data-targets>${h(JSON.stringify(targets))}</template><template data-looks>${h(JSON.stringify(looks(workspace, cards)))}</template>${graphics}`;
 }
 function list(workspace: Workspace) {
   const group = (kind: Guide["kind"], title: string, mark: string) => {

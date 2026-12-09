@@ -1,18 +1,25 @@
 """Exercise the author UI on a synthetic, revision-checked stand on Kirill's Mac."""
 from http.cookies import SimpleCookie
+from argparse import ArgumentParser
 import base64
 import math
 import struct
 import zlib
 import json
 from pathlib import Path
+from shutil import copyfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 
-email, author = account()
+parser = ArgumentParser()
+parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
+options = parser.parse_args()
+if options.author_email and not options.author_email.endswith("@example.test"):
+    parser.error("Use a synthetic @example.test author")
+email, author = account(options.author_email)
 _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 folder = Path(".evidence") / ("author-" + revision)
@@ -40,7 +47,8 @@ def capture(name):
     for width, height in ((390,844),(1440,900)):
         browser("set", "viewport", str(width), str(height))
         assert json.loads(browser("eval", "document.documentElement.scrollWidth <= innerWidth", "--json"))["data"]["result"], name
-        browser("screenshot", str((folder / f"{name}-{width}.png").resolve()))
+        shot = json.loads(browser("screenshot", "--json"))["data"]["path"]
+        copyfile(shot, folder / f"{name}-{width}.png")
 
 def course(action, **fields):
     return expect(200, "courses", dict(action=action, **fields), author)[1]
@@ -54,7 +62,10 @@ def path_as(path, cookie, code):
         assert response.status == code,(path,response.status,code)
         return response.read().decode()
 
-output(*role,"grant",data=email)
+if options.author_email:
+    expect(200, "author", session=author)
+else:
+    output(*role, "grant", data=email)
 try:
     course_id = course("create", title="Первый выпуск")["id"]
     root = "/courses/" + course_id
@@ -84,6 +95,7 @@ try:
     uid=expect(200,"account",session=buyer)[1]["accountId"]
     sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')",u=uid,c=course_id)
     path=root+"/lessons/"+lesson
+    editor="/author"+path
     assert "Запись голоса" not in path_as(root,buyer,200)
     assert "Проверь уровень записи." not in path_as(path+"?preview=1",buyer,403)
     assert "Проверь уровень записи." not in path_as(path,buyer,404)
@@ -97,14 +109,14 @@ try:
     capture("AdminContent")
     browser("set","viewport","390","844")
     browser("record","start",str((folder/"author-journey.webm").resolve()))
-    browser("open",web+root)
+    browser("open",web+"/author"+root)
     browser("wait","--text","Программа")
     browser("fill","#rename-programme textarea","Первый выпуск · практика")
     click_visible("#rename-programme [data-when-dirty]")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Первый выпуск · практика'")
     assert "Первый выпуск · практика" not in path_as(root,buyer,200)
     capture("AuthorCourse")
-    browser("click",f'a[href="{path}?edit=1"]')
+    browser("click",f'a[href="{editor}"]')
     browser("wait","--text","Проверь уровень записи.")
     browser("fill","form[data-rename] input","Запись голоса в студии")
     click_visible("form[data-rename] [data-when-dirty]")
@@ -120,7 +132,7 @@ try:
     saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
     assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
     capture("AuthorLesson")
-    browser("find","text","Добавить блок","click","--exact")
+    click_visible('[data-toggle="new-block"]')
     form='form[data-block=""][data-material]'
     browser("select",form+' select[name=kind]',"interactive")
     browser("fill",form+' textarea[name=text]',"Что влияет на громкость?")
@@ -131,7 +143,7 @@ try:
     browser("wait","--text","Предпросмотр черновика")
     browser("wait","article.lpad")
     assert browser("get","count","#programme-sheet")=="1"
-    assert browser("get","attr",".lbar a[data-back]","href")==root+"?preview=1"
+    assert browser("get","attr",".lbar a[data-back]","href")=="/author"+root+"?preview=1"
     browser("click", "main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."
@@ -158,6 +170,8 @@ try:
     browser("click",pair+" button")
     assert browser("get","text",pair+" [aria-live]") == "Верных пар: 2 из 2."
     capture("AuthorPreview")
+    browser("click", f'.abar a[href="{editor}"]')
+    browser("wait", "form[data-rename]")
     browser("open",web+"/author/materials/"+lesson)
     browser("wait","--text","Публикация урока")
     capture("AuthorMaterial")
@@ -174,7 +188,7 @@ try:
     assert expect(200,"courses/"+course_id,session=buyer)[1]["progress"]["done"]==1
     material("append",body={"kind":"video","text":"Демонстрация записи"})
     for mode in ("edit", "preview"):
-        browser("open",web+path+"?"+mode+"=1")
+        browser("open", web+editor+("?preview=1" if mode == "preview" else ""))
         browser("wait","--text","Демонстрация записи")
         for width in (390,1440):
             browser("set","viewport",str(width),"844")
@@ -185,4 +199,5 @@ finally:
     try:
         browser("close")
     finally:
-        output(*role,"revoke",data=email)
+        if not options.author_email:
+            output(*role, "revoke", data=email)

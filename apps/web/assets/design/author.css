@@ -64,6 +64,14 @@
 .work .sava {width:34px;height:34px;border-radius:50%;background:var(--pri);display:grid;place-items:center;font-weight:700;color:var(--card);flex:none}
 .work .ssub {display:block;font-size:12px;color:oklch(0.75 0.01 115);font-weight:500}
 .work .cbar {display:flex;align-items:center;gap:4px;min-height:52px;padding:4px 8px;border-bottom:1px solid var(--bd);background:var(--bg);position:sticky;top:0;z-index:3}
+.work .cbar .seg {flex:none;padding:3px}
+@media (max-width: 699.98px) {
+.work.work .cbar:has(> .seg + .btn) {flex-wrap:wrap}
+}
+@media (max-width: 699.98px) {
+.work.work .cbar > .seg:has(+ .btn) {order:1;flex:0 0 100%}
+}
+.work .cbar .segb {min-height:34px;padding:0 8px;white-space:nowrap}
 .work .cbar .tt {flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .work .ib {width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}
 .work .pg {padding:14px 16px 32px}

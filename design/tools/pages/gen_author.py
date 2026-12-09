@@ -6,8 +6,10 @@ import json as _j
 BH = {k[:-8]: v['h'] for k, v in _j.load(open(OUT + '/canvas.json'))['boards'].items()}
 AUTH = ('Константин', 'автор · режим правки')
 
+MODES = '<span class="seg"><span class="segb on">Правка</span><span class="segb">Как ученик</span></span>'
+
 def abar(changes='3 изменения', btn='Опубликовать'):
-    return f'''<div class="ebar"><span class="ebk">{ic("back", 18)}Курсы</span><span class="mono mut">{changes} · черновик</span><span class="seg"><span class="segb on">Правка</span><span class="segb">Как ученик</span></span><span class="btn sm acc">{btn}</span></div>'''
+    return f'''<div class="ebar"><span class="ebk">{ic("back", 18)}Курсы</span><span class="mono mut">{changes} · черновик</span>{MODES}<span class="btn sm acc">{btn}</span></div>'''
 
 def ed(label, inner, style=''):
     return f'<div class="ed" style="{style}"><span class="edl">{label}</span>{inner}</div>'
@@ -65,7 +67,7 @@ def lesson(dev):
 <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap"><span class="btn sm sec">{ic("image", 16)}Обложка</span><span class="btn sm sec">Субтитры</span><span class="btn sm sec">Главы</span></div>
 {blocks}
 <div class="hide-d" style="margin-top: 24px">{side}</div>'''
-    top = f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Программа</span><span class="mono mut hide-m" style="margin-right: 8px">сохранено · черновик</span><span class="btn sm sec" style="margin-right: 6px">{ic("eye", 16)}<span class="hide-m">Предпросмотр</span></span><span class="btn sm acc">Опубликовать</span></div>'''
+    top = f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Программа</span><span class="mono mut hide-m" style="margin-right: 8px">сохранено · черновик</span>{MODES}<span class="btn sm acc">Опубликовать</span></div>'''
     return f'''{top}<div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
 
 # ---------- navigation editor ----------
@@ -87,7 +89,7 @@ def navigation(dev):
     picker = f'''<div class="card" style="display: flex; flex-direction: column; gap: 12px"><span class="h2">Добавить ссылку</span><span class="inp ph">{ic("search", 18)}Найти материал, курс, подборку</span>
 <div class="chips"><span class="chip on">Всё</span><span class="chip">Материалы</span><span class="chip">Подборки</span><span class="chip">Курсы</span><span class="chip">Эфиры</span><span class="chip">Тема</span><span class="chip">Чат</span></div>
 <div class="rows">{"".join(f'<div class="row"><span class="pl" style="width: 34px; height: 34px">{ic(k, 17)}</span><span class="rt"><span class="rtt" style="font-size: 14.5px">{t}</span><span class="rts">{s}</span></span><span class="ib" style="width: 32px; color: var(--acct)">{ic("plus", 18)}</span></div>' for k, t, s in [("stack", "Микрофоны: что выбрать", "Подборка · 5"), ("text", "Шумодав в браузере", "Материал · Звук"), ("book", "Тема «Монтаж»", "Тема")])}</div></div>'''
-    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Кабинет автора</span><span class="btn sm acc">Опубликовать</span></div><div class="pg"><div class="two"><div>{body}</div><div class="aside only-d">{picker}</div></div></div>'''
+    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Кабинет автора</span>{MODES}<span class="btn sm acc">Опубликовать</span></div><div class="pg"><div class="two"><div>{body}</div><div class="aside only-d">{picker}</div></div></div>'''
 
 # ---------- collection editor ----------
 def collection(dev):
@@ -103,7 +105,7 @@ def collection(dev):
 {rows}
 <div class="addb" style="margin-top: 12px">{ic("plus", 16)}Добавить материал или урок</div>
 <div class="hide-d" style="margin-top: 24px">{side}</div>'''
-    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Подборки</span><span class="btn sm sec" style="margin-right: 6px">{ic("eye", 16)}</span><span class="btn sm acc">Опубликовать</span></div><div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
+    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Подборки</span>{MODES}<span class="btn sm acc">Опубликовать</span></div><div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
 
 # ---------- lives & announcements ----------
 def lives(dev):
@@ -145,7 +147,7 @@ def announcements(dev):
 <div class="row" style="border: 0; padding: 0; min-height: 0"><span class="rt"><span class="rtt">Закрепить</span></span><span class="sw on"></span></div>
 <div class="row" style="border: 0; padding: 0; min-height: 0"><span class="rt"><span class="rtt">Отправить в Telegram</span></span><span class="sw"></span></div>
 <span class="btn acc">Опубликовать</span></div>'''
-    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Главная</span></div><div class="pg"><h1 class="h1">Доска объявлений</h1>
+    return f'''<div class="cbar"><span class="ib">{ic("back", 22)}</span><span class="tt">Обзор</span>{MODES}</div><div class="pg"><h1 class="h1">Доска объявлений</h1>
 <div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">{grid}</div></div><div class="aside">{ed2}</div></div></div>'''
 
 # ---------- new material ----------
@@ -163,7 +165,7 @@ def material(dev):
 <div class="tool" style="margin-top: 14px"><span class="on">Aa</span><span>{ic("heading", 16)}</span><span>{ic("list", 16)}</span><span>!</span><span>{ic("image", 16)}</span><span>{ic("video", 16)}</span><span>{ic("clip", 16)}</span></div>
 {ed("текст", '<p style="font-size: 16px; line-height: 1.65">Бесплатный, работает с любым микрофоном. Проверил на трёх записях — что вышло и где он начинает портить голос.</p>', "margin-top: 14px")}
 <div class="hide-d" style="margin-top: 24px">{side}</div>'''
-    return f'''<div class="cbar"><span class="ib">{ic("close", 22)}</span><span class="tt">Новый материал</span><span class="mono mut">черновик</span></div><div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
+    return f'''<div class="cbar"><span class="ib">{ic("close", 22)}</span><span class="tt">Новый материал</span>{MODES}<span class="mono mut hide-m">черновик</span></div><div class="pg"><div class="two"><div>{main}</div><div class="aside only-d">{side}</div></div></div>'''
 
 pages = [
  ('AuthorCourse', 'Курс в режиме правки', 'режим автора · правка на месте', 'Автор видит ту же страницу курса, что и ученик, но со строкой управления: возврат к курсам, счётчик изменений, переключатель «Правка / Как ученик» и «Опубликовать». Обложка, название и описание правятся на месте (пунктир), программа — перетаскиванием, у каждого урока статус. Настройки курса — справа на компьютере и под программой на телефоне.', ['Изменения копятся черновиком и публикуются одной кнопкой', 'Метка только у черновиков и скрытых — опубликованные без метки'], course),

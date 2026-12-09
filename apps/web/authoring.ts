@@ -93,6 +93,7 @@ export async function serveAuthoring(
         liveFeed.parse(await reply.json()).items,
         Boolean(id),
         workspace?.targets ?? [],
+        url.searchParams.get("preview") === "1",
       ),
     );
     return;

@@ -440,6 +440,35 @@ await test("the keyboard and the mouse keep moving rows", async (t) => {
   assert.deepEqual(numbers(state.entries)[0], ["Подготовка", 2, 1, 3]);
 });
 
+await test("the author previews unsaved navigation and returns to the same draft", async (t) => {
+  const { page } = await opened(await open(t), "/author/guides/" + guide);
+  const title = page.getByRole("textbox", { name: "Название", exact: true });
+  await title.fill("Новый порядок");
+  await page.getByRole("button", { name: "Как ученик" }).click();
+  assert.equal(await title.isVisible(), false);
+  assert.equal(
+    await page.getByRole("button", { name: "Опубликовать" }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("heading", { name: "Новый порядок" }).isVisible(),
+    true,
+  );
+  await page.getByRole("button", { name: "Правка" }).click();
+  assert.equal(await title.inputValue(), "Новый порядок");
+  assert.equal(await title.isVisible(), true);
+});
+
+await test("the author can return to learning from the phone and tablet menus", async (t) => {
+  const { page } = await opened(await open(t));
+  for (const width of [390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    const learning = page.getByRole("link", { name: "Обучение", exact: true });
+    assert.equal(await learning.isVisible(), true);
+    assert.equal(await learning.getAttribute("href"), "/");
+  }
+});
+
 await test("a finger moves sections and steps of a navigation; a tap keeps its menu and the keyboard its order", async (t) => {
   const setup = await opened(await open(t), "/author/guides/" + guide);
   const { page, state } = setup;

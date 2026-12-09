@@ -283,7 +283,10 @@ await test("the content page finds fragments and keeps creation", async (t) => {
   const page = await (
     await read(web.url + "/author/materials?q=" + encodeURIComponent("тишина"))
   ).text();
-  assert.match(page, new RegExp(`href="/author/materials/${draft}#${live}"`));
+  assert.match(
+    page,
+    new RegExp(`href="/author/courses/${course}/lessons/${draft}#${live}"`),
+  );
   assert.match(page, /Запиши тишину/);
   assert.match(page, /value="тишина"/);
   assert.match(page, /id="create-course"/);
