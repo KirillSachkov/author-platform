@@ -82,6 +82,21 @@ async function openApplication(browser, settings, item, origin) {
       matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     ),
   );
+  // The cabinet reveals the active tab on startup. Give both builds the final
+  // font metrics before that measurement, including on a cold browser cache.
+  await app.route("**/cabinet.js", async (route) => {
+    await app.waitForFunction(() => document.readyState !== "loading", null, {
+      polling: 25,
+    });
+    await app.evaluate(async () => {
+      const tabs = document.querySelector(".ctabs, .section-tabs");
+      if (tabs) {
+        tabs.getBoundingClientRect();
+        await document.fonts.ready;
+      }
+    });
+    await route.continue();
+  });
   // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
   await app.route(/kinescope\.io|\/playback\//, (route) =>
     item.videoFails ? route.abort() : new Promise(() => {}),
