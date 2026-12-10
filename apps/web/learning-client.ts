@@ -66,7 +66,17 @@ async function refreshProgramme(article: HTMLElement) {
     const from = fresh.querySelector(
       `[data-live="${CSS.escape(part.dataset.live ?? "")}"]`,
     );
-    if (from) part.replaceChildren(...from.childNodes);
+    if (!from) continue;
+    const bar = part.querySelector<HTMLElement>(".bar > span");
+    const updatedBar = from.querySelector<HTMLElement>(".bar > span");
+    if (bar && updatedBar) {
+      bar.style.width = updatedBar.style.width;
+      const count = part.querySelector(".mono");
+      if (count)
+        count.textContent = from.querySelector(".mono")?.textContent ?? "";
+    } else {
+      part.replaceChildren(...from.childNodes);
+    }
   }
 }
 async function mount(section: HTMLElement, visitId: string | null) {

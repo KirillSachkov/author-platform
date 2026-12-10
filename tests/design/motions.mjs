@@ -28,8 +28,12 @@ const restart = (selector, remove, add) => (page) =>
     { selector, remove, add },
   );
 // `design` draws the state; `application` is the reader's action.
-const both = (design, application) => (page, side) =>
-  side === "design" ? design(page) : application(page);
+const both =
+  (design, application, accepted = application) =>
+  (page, side) => {
+    if (side === "design") return design(page);
+    return side === "accepted" ? accepted(page) : application(page);
+  };
 export function motions(f) {
   const { ids } = f;
   const lesson = `/courses/${ids.courses.first}/lessons/${ids["Первый дубль"]}`;
@@ -56,6 +60,37 @@ export function motions(f) {
     screenName: more.screenName ?? route,
     ...more,
   });
+  const chapterProgress = '[data-chapters="panel"] .cps:not([hidden]) .chp';
+  async function changeProgress(page, side) {
+    const { before, after } = await page
+      .locator(chapterProgress)
+      .evaluate((row) => {
+        const [done, total] = row
+          .querySelector(".mono")
+          .textContent.match(/\d+/g)
+          .map(Number);
+        const before = row.querySelector(".bar > span").style.width;
+        const after = Math.round((100 * (done + 1)) / total) + "%";
+        return { before, after };
+      });
+    if (before === after) throw Error("The lesson must start incomplete");
+    if (side === "accepted") {
+      await page
+        .locator(chapterProgress + " .bar > span")
+        .evaluate((fill, value) => {
+          getComputedStyle(fill).width;
+          fill.style.width = value;
+          getComputedStyle(fill).width;
+        }, after);
+    } else {
+      await page.locator("[data-completed]").first().click();
+      await page.waitForFunction(
+        ([selector, value]) =>
+          document.querySelector(selector).style.width === value,
+        [chapterProgress + " .bar > span", after],
+      );
+    }
+  }
   const sheet = (page, side) =>
     side === "design"
       ? page.evaluate(() => {
@@ -179,12 +214,15 @@ export function motions(f) {
       "learner",
       "/",
       { tab: "home" },
-      both(set(".anDc:nth-child(2)", "out"), (page) =>
-        page.evaluate(() => {
-          // The card leaves the page after its animation; here it is held for the photographs.
-          window.setTimeout = () => 0;
-          document.querySelector(".anDc:nth-child(2) .anx").click();
-        }),
+      both(
+        set(".anDc:nth-child(2)", "out"),
+        (page) =>
+          page.evaluate(() => {
+            // The card leaves the page after its animation; here it is held for the photographs.
+            window.setTimeout = () => 0;
+            document.querySelector(".anDc:nth-child(2) .anx").click();
+          }),
+        set(".anDc:nth-child(2)", "out"),
       ),
       {
         scope: ".anDc:nth-child(2)",
@@ -299,12 +337,16 @@ export function motions(f) {
       "learner",
       "/courses/live",
       { tab: "home", stack: [{ s: "lives" }] },
-      both(set(".livec .bellb:last-child", "on"), async (page) => {
-        await page.evaluate(() =>
-          document.querySelector("[data-reminder]").click(),
-        );
-        await page.waitForSelector("[data-reminder].on");
-      }),
+      both(
+        set(".livec .bellb:last-child", "on"),
+        async (page) => {
+          await page.evaluate(() =>
+            document.querySelector("[data-reminder]").click(),
+          );
+          await page.waitForSelector("[data-reminder].on");
+        },
+        set(".livec .bellb:last-child", "on"),
+      ),
       {
         scope: ".livec .bellb:last-child svg",
         times: [0, 110, 248, 385, 549],
@@ -334,6 +376,7 @@ export function motions(f) {
           await page.evaluate(() => document.querySelector(".savebtn").click());
           await page.waitForSelector(".savebtn.on");
         },
+        set(".savebtn", "on"),
       ),
       {
         scope: ".savebtn svg",
@@ -357,38 +400,16 @@ export function motions(f) {
           { s: "lesson", id: "l6" },
         ],
       },
-      both(
-        (page) =>
-          page.evaluate(() => {
-            const bar = document.querySelector(".pch .bar > span");
-            getComputedStyle(bar).width;
-            bar.style.width = "50%";
-            getComputedStyle(bar).width;
-          }),
-        async (page) => {
-          await page.evaluate(() =>
-            document.querySelector("[data-completed]").click(),
-          );
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".pch .bar > span").style.width === "50%",
-          );
-        },
-      ),
+      changeProgress,
       {
         width: 1280,
         height: 800,
-        scope: ".pch .bar",
+        scope: chapterProgress + " .bar",
         times: [0, 125, 250, 375, 499],
-        clipTo: ".pch .bar",
+        clipTo: chapterProgress + " .bar",
         after: async (page) => {
-          await page.evaluate(() =>
-            document.querySelector("[data-completed]").click(),
-          );
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".pch .bar > span").style.width === "43%",
-          );
+          await page.locator("[data-completed]").first().click();
+          await page.waitForSelector('[data-completed="false"]:not(:disabled)');
         },
       },
     ),
@@ -451,25 +472,29 @@ export function motions(f) {
       "switch",
       "переключатель уведомлений",
       "member",
-      "/account",
+      "/account?tab=notifications",
       { tab: "home", stack: [{ s: "profile" }] },
-      both(
-        (page) =>
-          page.evaluate(() => {
-            const s = document.querySelector(".sw");
-            s.classList.toggle("on");
-            getComputedStyle(s.firstElementChild).left;
-          }),
-        async (page) => {
-          await page.waitForSelector(".sw:not([disabled])");
-          const on = await page.getAttribute(".sw", "class");
-          await page.evaluate(() => document.querySelector(".sw").click());
+      async (page, side) => {
+        await page.locator('[data-open-sheet="notifications"]').click();
+        await page.waitForTimeout(350);
+        const control = page.locator("#notifications .sw").first();
+        if (side === "accepted") {
+          await control.evaluate((el) => {
+            el.classList.toggle("on");
+            getComputedStyle(el.firstElementChild).left;
+          });
+        } else {
+          const before = await control.getAttribute("aria-checked");
+          await control.click();
           await page.waitForFunction(
-            (was) => document.querySelector(".sw").className !== was,
-            on,
+            (previous) =>
+              document
+                .querySelector("#notifications .sw")
+                .getAttribute("aria-checked") !== previous,
+            before,
           );
-        },
-      ),
+        }
+      },
       {
         scope: ".sw > span",
         times: [0, 50, 100, 149],

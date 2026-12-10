@@ -171,7 +171,16 @@ document.addEventListener("click", (event) => {
   );
 });
 restoreModules();
-export function startReaderNavigation() {
+export function linkDirection(anchor: HTMLAnchorElement) {
+  if (anchor.hasAttribute("data-back")) return "bwd";
+  return anchor.closest(
+    ".nav,.gnav,.side,.section-tabs,.ctabs,.ctrl,[data-filters]",
+  )
+    ? ""
+    : "fwd";
+}
+
+export function startReaderNavigation(enter: (direction: string) => void) {
   const view = document.querySelector<HTMLElement>("main.view");
   const frame = view?.parentElement;
   if (
@@ -208,7 +217,7 @@ export function startReaderNavigation() {
   if (typeof initialTop === "number" && !location.hash)
     workspace.scrollTop = initialTop;
 
-  async function visit(url: URL, traverse: boolean) {
+  async function visit(url: URL, traverse: boolean, direction: string) {
     request?.abort();
     const active = new AbortController();
     request = active;
@@ -309,6 +318,7 @@ export function startReaderNavigation() {
       workspace.scrollTop = traverse
         ? (positions.get(entry) ?? targetState?.readerTop ?? 0)
         : courseTop;
+      if (!switchingCourseTab) enter(direction);
       document.dispatchEvent(new Event("cabinet:visit"));
       if (url.hash)
         document
@@ -372,7 +382,9 @@ export function startReaderNavigation() {
       return;
     }
     event.preventDefault();
-    visit(url, false).catch(() => location.assign(url.href));
+    visit(url, false, linkDirection(link)).catch(() =>
+      location.assign(url.href),
+    );
   });
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -390,7 +402,7 @@ export function startReaderNavigation() {
     for (const [key, value] of new FormData(form))
       if (typeof value === "string") url.searchParams.append(key, value);
     event.preventDefault();
-    visit(url, false).catch(() => location.assign(url.href));
+    visit(url, false, "").catch(() => location.assign(url.href));
   });
   document.addEventListener("cabinet:filter", () => {
     rendered = new URL(location.href);
@@ -406,6 +418,6 @@ export function startReaderNavigation() {
       rendered = url;
       return;
     }
-    visit(url, true).catch(() => location.reload());
+    visit(url, true, "bwd").catch(() => location.reload());
   });
 }

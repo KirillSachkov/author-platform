@@ -61,6 +61,58 @@ async function settled(page, item) {
   if (item.wait) await page.waitForTimeout(item.wait);
   await painted(page);
 }
+async function openApplication(browser, settings, item, origin) {
+  const appContext = await browser.newContext(settings);
+  if (item.role && fixture.cookies[item.role])
+    await appContext.addCookies(
+      fixture.cookies[item.role].split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: origin,
+        };
+      }),
+    );
+  const app = await appContext.newPage();
+  // Both sides are compared in a chosen theme.
+  await app.addInitScript(() =>
+    localStorage.setItem(
+      "cabinet-theme",
+      matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    ),
+  );
+  // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
+  await app.route(/kinescope\.io|\/playback\//, (route) =>
+    item.videoFails ? route.abort() : new Promise(() => {}),
+  );
+  return app;
+}
+const currentHeight = (page) =>
+  page.evaluate(() => {
+    const workspace = document.querySelector(
+      ".nv-top:not(.solo) > .main > .view",
+    );
+    if (!workspace?.offsetHeight) return document.documentElement.scrollHeight;
+    const zoom =
+      workspace.getBoundingClientRect().height / workspace.offsetHeight;
+    return (
+      innerHeight +
+      Math.ceil((workspace.scrollHeight - workspace.clientHeight) * zoom)
+    );
+  });
+async function loadScreen(page, origin, item) {
+  const reply = await page.goto(origin + item.route, { waitUntil: "load" });
+  if (!reply?.ok()) throw Error("Screen returned HTTP " + reply?.status());
+  await page.evaluate(() => document.fonts.ready);
+  if (item.act) await item.act(page, fixture);
+  await settled(page, item);
+  return reply;
+}
+const accepted = JSON.parse(
+  await readFile(new URL("./accepted-layouts.json", import.meta.url)),
+);
+const acceptedOrigin = process.env.DESIGN_ACCEPTED_WEB;
 const summary = [];
 // Text smoothing depends on the compositing layer of a machine, not on the interface.
 const browser = await chromium.launch({
@@ -76,31 +128,12 @@ for (const item of cases(fixture)) {
     timezoneId: "Europe/Moscow",
   };
   const refContext = await browser.newContext(settings);
-  const appContext = await browser.newContext(settings);
-  if (item.role && fixture.cookies[item.role])
-    await appContext.addCookies(
-      fixture.cookies[item.role].split("; ").map((pair) => {
-        const at = pair.indexOf("=");
-        return {
-          name: pair.slice(0, at),
-          value: pair.slice(at + 1),
-          url: args.app,
-        };
-      }),
-    );
   const ref = await openReference(refContext, item);
-  const app = await appContext.newPage();
-  // Both sides are compared in a chosen theme.
-  await app.addInitScript(() =>
-    localStorage.setItem(
-      "cabinet-theme",
-      matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-    ),
-  );
-  // The provider stays silent, so a lesson keeps its own cover; its refusal is a separate case.
-  await app.route(/kinescope\.io|\/playback\//, (route) =>
-    item.videoFails ? route.abort() : new Promise(() => {}),
-  );
+  const app = await openApplication(browser, settings, item, args.app);
+  const revisions = accepted.screens[item.name];
+  const prior = revisions
+    ? await openApplication(browser, settings, item, acceptedOrigin)
+    : null;
   for (const width of item.widths)
     for (const theme of item.themes ?? ["light", "dark"]) {
       const base =
@@ -119,48 +152,47 @@ for (const item of cases(fixture)) {
                 : 800;
       const name = `${item.name}-${width}-${theme}`;
       try {
-        const load = async () => {
-          const reply = await app.goto(args.app + item.route, {
-            waitUntil: "load",
-          });
-          await app.evaluate(() => document.fonts.ready);
-          if (item.act) await item.act(app, fixture);
-          await settled(app, item);
-          return reply;
-        };
         const size = await reference(ref, item, width, base, theme);
-        await app.setViewportSize({ width, height: base });
-        await app.emulateMedia({ colorScheme: theme });
-        await load();
-        const own = await app.evaluate(() => {
-          const workspace = document.querySelector(
-            ".nv-top:not(.solo) > .main > .view",
-          );
-          if (!workspace?.offsetHeight)
-            return document.documentElement.scrollHeight;
-          const zoom =
-            workspace.getBoundingClientRect().height / workspace.offsetHeight;
-          return (
-            innerHeight +
-            Math.ceil((workspace.scrollHeight - workspace.clientHeight) * zoom)
-          );
-        });
+        const useAccepted = (
+          revisions?.both ??
+          revisions?.[theme] ??
+          []
+        ).includes(width);
+        const pages = [[app, args.app]];
+        if (useAccepted) pages.push([prior, acceptedOrigin]);
+        const heights = [];
+        for (const [page, origin] of pages) {
+          await page.setViewportSize({ width, height: base });
+          await page.emulateMedia({ colorScheme: theme });
+          await loadScreen(page, origin, item);
+          heights.push(await currentHeight(page));
+        }
         // The picture is as tall as the taller side, so no tail of a page is left out.
         // The low landscape layout depends on the window height itself.
         const height =
-          width === 844 ? base : Math.max(base, size?.height ?? base, own);
+          width === 844
+            ? base
+            : Math.max(base, size?.height ?? base, ...heights);
         await ref.setViewportSize({ width, height });
         await reference(ref, item, width, height, theme);
         await painted(ref);
         await app.setViewportSize({ width, height });
-        const reply = await load();
+        const reply = await loadScreen(app, args.app, item);
         const box = { x: 0, y: 0, width, height };
-        const expected = PNG.sync.read(
+        const canvas = PNG.sync.read(
           await ref.screenshot({ clip: box, ...shot }),
         );
         const actual = PNG.sync.read(
           await app.screenshot({ clip: box, ...shot }),
         );
+        let expected = canvas;
+        if (useAccepted) {
+          await prior.setViewportSize({ width, height });
+          await loadScreen(prior, acceptedOrigin, item);
+          expected = PNG.sync.read(
+            await prior.screenshot({ clip: box, ...shot }),
+          );
+        }
         const diff = new PNG({ width, height });
         const changed = pixelmatch(
           expected.data,
@@ -183,6 +215,7 @@ for (const item of cases(fixture)) {
           role: item.role ?? "guest",
           route: item.route,
           status: reply.status(),
+          reference: useAccepted ? accepted.revision : "canvas",
           height,
           changed,
           percent: Number(((100 * changed) / (width * height)).toFixed(3)),
@@ -205,7 +238,8 @@ for (const item of cases(fixture)) {
       );
     }
   await refContext.close();
-  await appContext.close();
+  await app.context().close();
+  await prior?.context().close();
 }
 await browser.close();
 await writeFile(

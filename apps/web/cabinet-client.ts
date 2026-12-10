@@ -1,4 +1,4 @@
-import { startReaderNavigation } from "./cabinet-navigation.js";
+import { linkDirection, startReaderNavigation } from "./cabinet-navigation.js";
 // Interface behaviour shared by every cabinet page: theme, steps, sheets, toasts.
 const toastTime = 2600;
 const sheetTime = 190;
@@ -31,7 +31,7 @@ function markThemes() {
 }
 markThemes();
 document.addEventListener("cabinet:visit", markThemes);
-startReaderNavigation();
+startReaderNavigation(enter);
 
 // Page steps. A tab click has no direction; a deeper step and a return do.
 function remember(direction: "fwd" | "bwd" | "") {
@@ -110,15 +110,7 @@ document.addEventListener("click", (event) => {
       anchor.hash)
   )
     return;
-  remember(
-    anchor.hasAttribute("data-back")
-      ? "bwd"
-      : anchor.closest(
-            ".nav,.gnav,.side,.section-tabs,.ctabs,.ctrl,[data-filters]",
-          )
-        ? ""
-        : "fwd",
-  );
+  remember(linkDirection(anchor));
   if (slow)
     skeleton = window.setTimeout(() => {
       drawSkeleton(anchor.pathname);
