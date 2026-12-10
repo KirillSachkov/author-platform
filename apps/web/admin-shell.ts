@@ -51,7 +51,7 @@ export function adminShell(page: {
 }
 // A page without rights shows no menu of the cabinet it belongs to.
 export function closedPage(title: string, message: string) {
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(title)} · Кабинет автора</title>${workHead}</head><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm">${adminHead(title)}<div class="card adm-stack"><p class="lead">${h(message)}</p><a class="btn pri auto" href="/account">Личный кабинет</a></div></div></main></div></body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(title)} · Кабинет автора</title>${workHead}</head><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm">${adminHead(title)}<div class="card adm-stack"><p class="lead">${h(message)}</p><a class="btn pri auto" href="/account">Личный кабинет</a></div></div></main></div></body></html>`;
 }
 export function sendAdmin(res: ServerResponse, status: number, html: string) {
   res

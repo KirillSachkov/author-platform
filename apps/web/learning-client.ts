@@ -8,9 +8,8 @@ import {
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }
-const progress = "/api/v1" + location.pathname + "/progress";
-async function save(body: object) {
-  const result = await fetch(progress, {
+async function save(body: object, path = location.pathname) {
+  const result = await fetch("/api/v1" + path + "/progress", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -22,53 +21,66 @@ async function save(body: object) {
     );
   return result;
 }
-const completion =
-  document.querySelector<HTMLButtonElement>("[data-completed]");
-completion?.addEventListener("click", () => {
-  const next = completion.dataset.completed !== "true";
-  completion.disabled = true;
-  save({ completed: next })
-    .then(() => {
-      completion.dataset.completed = String(next);
-      completion.setAttribute("aria-pressed", String(next));
-      completion.classList.toggle("on", next);
-      const label = completion.querySelector("[data-label]");
-      if (label) label.textContent = next ? "Изучено" : "Отметить изученным";
-      return refreshProgramme();
-    })
-    .catch(() => {
-      notify("Не удалось сохранить отметку. Повтори попытку.");
-    })
-    .finally(() => {
-      completion.disabled = false;
+// A lesson has the same action above and below the text.
+function mountCompletions(article: HTMLElement) {
+  const completions =
+    article.querySelectorAll<HTMLButtonElement>("[data-completed]");
+  function mark(done: boolean) {
+    for (const button of completions) {
+      button.dataset.completed = String(done);
+      button.setAttribute("aria-pressed", String(done));
+      button.classList.toggle("on", done);
+    }
+  }
+  for (const completion of completions)
+    completion.addEventListener("click", () => {
+      const next = completion.dataset.completed !== "true";
+      for (const button of completions) button.disabled = true;
+      save({ completed: next })
+        .then(() => {
+          if (!completion.isConnected) return;
+          mark(next);
+          return refreshProgramme(article);
+        })
+        .catch(() => {
+          if (completion.isConnected)
+            notify("Не удалось сохранить отметку. Повтори попытку.");
+        })
+        .finally(() => {
+          for (const button of completions) button.disabled = false;
+          if (completion.isConnected) completion.focus({ preventScroll: true });
+        });
     });
-});
-// The server recounts the programme; its visible parts are taken from a fresh page.
-async function refreshProgramme() {
-  if (!document.querySelector(".pgm,.pch,#programme-sheet")) return;
+}
+// The server recounts the programme; its live parts are taken from a fresh page.
+async function refreshProgramme(article: HTMLElement) {
+  if (!document.querySelector("[data-live]")) return;
   const reply = await fetch(location.href);
   if (!reply.ok) return;
   const fresh = new DOMParser().parseFromString(
     await reply.text(),
     "text/html",
   );
-  for (const selector of [".pch .mono", "#programme-sheet .shd .mono"]) {
-    const from = fresh.querySelector(selector);
-    const to = document.querySelector(selector);
-    if (from && to) to.textContent = from.textContent;
-  }
-  const width =
-    fresh.querySelector<HTMLElement>(".pch .bar > span")?.style.width;
-  const bar = document.querySelector<HTMLElement>(".pch .bar > span");
-  if (bar && width) bar.style.width = width;
-  for (const selector of [".pgm", "#programme-sheet .prog"]) {
-    const before = document.querySelectorAll(selector + " .stc");
-    fresh.querySelectorAll(selector + " .stc").forEach((state, i) => {
-      before[i]?.replaceChildren(...state.childNodes);
-    });
+  if (!article.isConnected) return;
+  for (const part of document.querySelectorAll<HTMLElement>("[data-live]")) {
+    const from = fresh.querySelector(
+      `[data-live="${CSS.escape(part.dataset.live ?? "")}"]`,
+    );
+    if (!from) continue;
+    const bar = part.querySelector<HTMLElement>(".bar > span");
+    const updatedBar = from.querySelector<HTMLElement>(".bar > span");
+    if (bar && updatedBar) {
+      bar.style.width = updatedBar.style.width;
+      const count = part.querySelector(".mono");
+      if (count)
+        count.textContent = from.querySelector(".mono")?.textContent ?? "";
+    } else {
+      part.replaceChildren(...from.childNodes);
+    }
   }
 }
 async function mount(section: HTMLElement, visitId: string | null) {
+  const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
   const block = section.dataset.block;
@@ -92,9 +104,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
     { once: true },
   );
   try {
-    const response = await fetch(
-      "/api/v1" + location.pathname + "/playback/" + block,
-    );
+    const response = await fetch("/api/v1" + path + "/playback/" + block);
     if (!response.ok) {
       const failure: unknown = await response.json();
       if (
@@ -205,7 +215,10 @@ async function mount(section: HTMLElement, visitId: string | null) {
       const seconds = latest;
       pending = false;
       try {
-        await save({ block, recording: session.recording, seconds, visitId });
+        await save(
+          { block, recording: session.recording, seconds, visitId },
+          path,
+        );
         sent = seconds;
         section.dataset.saved = seconds.toFixed(1);
         status.textContent = "";
@@ -264,45 +277,107 @@ async function mount(section: HTMLElement, visitId: string | null) {
     fail("Видео не загрузилось");
   }
 }
-async function startLesson() {
+async function startLesson(article: HTMLElement) {
   let visitId: string | null = null;
-  if (document.querySelector("[data-visit]")) {
+  if (article.hasAttribute("data-visit")) {
     try {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;
     } catch {
-      notify("Не удалось начать сохранение прогресса. Обнови страницу.");
+      if (article.isConnected)
+        notify("Не удалось начать сохранение прогресса. Обнови страницу.");
     }
   }
+  if (!article.isConnected) return;
   await Promise.all(
     Array.from(
-      document.querySelectorAll<HTMLElement>("[data-recording-player]"),
+      article.querySelectorAll<HTMLElement>("[data-recording-player]"),
       (section) => mount(section, visitId),
     ),
   );
 }
-startLesson().catch(() => {
-  notify("Не удалось загрузить урок.");
-});
-
-const share = document.querySelector<HTMLButtonElement>("[data-share]");
-share?.addEventListener("click", () => {
+let currentArticle: HTMLElement | null = null;
+function visit() {
+  const article = document.querySelector<HTMLElement>(
+    "article.lpad, article.cpage",
+  );
+  if (article === currentArticle) return;
+  currentArticle = article;
+  if (!article) return;
+  mountCompletions(article);
+  startLesson(article).catch(() => {
+    if (article.isConnected) notify("Не удалось загрузить урок.");
+  });
+}
+visit();
+document.addEventListener("cabinet:visit", visit);
+document.addEventListener("click", (event) => {
+  const share =
+    event.target instanceof Element
+      ? event.target.closest<HTMLButtonElement>("button[data-share]")
+      : null;
   if (share)
     shareLesson(share).catch(() => {
-      notify("Не удалось подготовить ссылку.");
+      if (share.isConnected) notify("Не удалось подготовить ссылку.");
     });
 });
+// Plain HTTP pages have no clipboard of their own; a selected text can still be copied.
+function copySelected(text: string) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  area.style.fontSize = "16px";
+  document.body.append(area);
+  area.focus({ preventScroll: true });
+  area.select();
+  area.setSelectionRange(0, text.length);
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+}
+async function copy(text: string) {
+  if (!window.isSecureContext) return copySelected(text);
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copySelected(text);
+  }
+}
+let copied = 0;
 async function shareLesson(share: HTMLButtonElement) {
   const url = new URL(share.dataset.share ?? location.pathname, location.origin)
     .href;
-  try {
-    if (navigator.share) await navigator.share({ title: document.title, url });
-    else {
-      await navigator.clipboard.writeText(url);
-      notify("Ссылка скопирована");
-    }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
-    notify("Скопируй ссылку: " + url);
+  document.querySelector(".sharelink")?.remove();
+  const done = await copy(url);
+  if (!share.isConnected) return;
+  share.focus({ preventScroll: true });
+  if (done) {
+    notify("Ссылка скопирована");
+    window.clearTimeout(copied);
+    document.querySelector(".ab.copied")?.classList.remove("copied");
+    share.classList.add("copied");
+    copied = window.setTimeout(() => {
+      share.classList.remove("copied");
+    }, 2500);
+    return;
   }
+  notify("Браузер не дал скопировать. Ссылка ниже.");
+  const panel = share.closest(".acts");
+  const field = document.createElement("label");
+  field.className = "sharelink";
+  field.textContent = "Скопируй ссылку";
+  const input = document.createElement("input");
+  input.readOnly = true;
+  input.value = url;
+  field.append(input);
+  (panel ?? document.querySelector(".view > *"))?.after(field);
+  input.focus();
+  input.select();
 }

@@ -280,7 +280,7 @@ export async function serveMobilePrototype(
     "Content-Security-Policy":
       "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
   }).end(`<!doctype html>
-<html lang="ru">
+<html lang="ru" data-scheme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

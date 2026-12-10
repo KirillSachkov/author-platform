@@ -5,7 +5,7 @@ import { workPage } from "./work-shell.js";
 // Every page of the author's mode shares the same scripts and menu.
 export function editPage(page: {
   title: string;
-  active: "home" | "courses" | "library";
+  active: "overview" | "content" | "materials" | "club" | "lives";
   body: string;
   scripts?: string[];
   // Only the programme keeps the tabs on a phone.
@@ -32,19 +32,20 @@ export function editPage(page: {
 
 export function authorModes(route: string, preview: boolean) {
   const mode = (label: string, query: string, on: boolean) =>
-    `<a class="segb${on ? " on" : ""}" style="min-height: 30px; padding: 0 10px" href="${h(route)}?${query}=1"${on ? ' aria-current="page"' : ""}>${label}</a>`;
-  return `<nav class="seg" style="padding: 3px; flex: none" aria-label="Отображение черновика">${mode("Правка", "edit", !preview)}${mode("Как ученик", "preview", preview)}</nav>`;
+    `<a class="segb${on ? " on" : ""}" href="${h(route + query)}"${on ? ' aria-current="page"' : ""}>${label}</a>`;
+  return `<nav class="seg" aria-label="Отображение черновика">${mode("Правка", "", !preview)}${mode("Как ученик", "?preview=1", preview)}</nav>`;
 }
-export function authorBar(route: string, preview: boolean, note = "") {
-  return `<div class="abar" style="border-radius: 0; padding: 8px 16px">${workIcon("edit", 16)}<span>Режим автора</span>${note}<span class="sp"></span>${authorModes(route, preview)}</div>`;
+// One line over an editor: the way back, the state of the draft and its actions.
+export function editorBar(
+  back: { label: string; route: string },
+  state: string,
+  actions: string,
+) {
+  return `<div class="ebar"><a class="ebk" href="${h(back.route)}">${workIcon("back", 18)}${h(back.label)}</a><span class="mono mut">${state}</span>${actions}</div>`;
 }
 // The reader's own page under the author's bar.
 export function previewBar(route: string) {
-  return authorBar(
-    route,
-    true,
-    '<span class="sr">Предпросмотр черновика</span>',
-  );
+  return `<div class="abar">${workIcon("eye", 16)}<span>Режим автора</span><span class="sr">Предпросмотр черновика</span>${authorModes(route, true)}</div>`;
 }
 export function backBar(
   label: string,
@@ -52,10 +53,15 @@ export function backBar(
   aside = "",
   mark: "back" | "close" = "back",
 ) {
-  return `<div class="cbar"><a class="ib" href="${h(route)}" aria-label="${mark === "back" ? "Назад" : "Закрыть"}">${workIcon(mark, 22)}</a><span class="tt">${h(label)}</span>${aside}</div>`;
+  const control =
+    mark === "back"
+      ? `<a class="back-link" href="${h(route)}">${workIcon(mark, 18)}<span>${h(label)}</span></a>`
+      : `<a class="ib" href="${h(route)}" aria-label="Закрыть">${workIcon(mark, 22)}</a><span class="tt">${h(label)}</span>`;
+  return `<div class="cbar">${control}${aside}</div>`;
 }
-export function previewLink(route: string) {
-  return `<a class="btn sm sec" style="margin-right: 6px" href="${h(route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 16)}<span class="hide-m">Предпросмотр</span></a>`;
+// Use the same switch for previews built from unsaved form values.
+export function inlineAuthorModes() {
+  return `<div class="seg" role="group" aria-label="Отображение черновика"><button type="button" class="segb on" data-edit-mode="edit" aria-pressed="true">Правка</button><button type="button" class="segb" data-edit-mode="preview" aria-pressed="false">Как ученик</button></div>`;
 }
 
 export function field(label: string, control: string, style = "") {

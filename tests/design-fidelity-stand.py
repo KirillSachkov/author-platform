@@ -4,6 +4,7 @@ Needs a fresh stand with the controlled bank, the controlled Telegram targets of
 tests/design/seed.mjs and one synthetic Kinescope project. Node packages playwright,
 pixelmatch and pngjs are taken from DESIGN_TOOLS and stay outside the product.
 """
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,7 @@ if "--prepare-profile" in sys.argv:
 from cabinet_fixture import configure_purchase, account, expect, output, revision, sql, status, web
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
+from design_accepted import accepted_web
 from support_bank_fixture import attempt, notify, order_row, setup
 
 project = "00000000-0000-4000-8000-000000000034"
@@ -84,9 +86,11 @@ fixture = Path(os.environ.get("DESIGN_FIXTURE", "/tmp/design-fixture-" + revisio
 facts = dict(node("readers"), cookies=cookies)
 fixture.touch(mode=0o600, exist_ok=True)
 fixture.write_text(json.dumps(facts))
-try:
+with ExitStack() as cleanup:
     if "--seed-only" in sys.argv:
         sys.exit(0)
+    cleanup.callback(fixture.unlink, missing_ok=True)
+    os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
     run("compare.mjs", "learner", "--set", "learner")
     run("compare.mjs", "admin", "--set", "admin")
     facts["orders"] = node("orders", facts)
@@ -111,6 +115,3 @@ try:
     run("video-annotations.mjs", "video-annotations")
     run("purchase-acceptance.mjs", "purchase-acceptance")
     run("report.mjs", "report", "--evidence", str(folder), "--revision", revision)
-finally:
-    if "--seed-only" not in sys.argv:
-        fixture.unlink(missing_ok=True)

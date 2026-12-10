@@ -1,3 +1,4 @@
+import { authorNews } from "./author-routes.js";
 import { z } from "zod";
 import {
   announcementFeed,
@@ -59,5 +60,5 @@ export function composeLink(
   path: string,
   label = "Объявить на главной",
 ) {
-  return `<a class="link" href="${newsRoute}/new?${h(new URLSearchParams({ course, title, link: path }).toString())}">${label}</a>`;
+  return `<a class="link" href="${authorNews}?${h(new URLSearchParams({ course, title, link: path }).toString())}">${label}</a>`;
 }

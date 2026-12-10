@@ -47,6 +47,7 @@ a:is(.login, .segb, .fcb) {
 }
 .app {
   --left: 0px;
+  min-height: calc(100dvh / var(--scale));
   overflow-x: clip;
 }
 .bars {
@@ -56,7 +57,7 @@ a:is(.login, .segb, .fcb) {
   z-index: 7;
 }
 .main {
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--scale));
 }
 .bbar,
 .skel {
@@ -100,7 +101,18 @@ summary::-webkit-details-marker {
     display: none;
   }
 }
+@media (min-width: 1200px) {
+  .app.nv-mix .sauth {
+    order: 1;
+  }
+}
 @media (min-width: 700px) and (max-width: 1199.98px) {
+  .side .sgrow {
+    order: 1;
+  }
+  .side .sprof {
+    order: 2;
+  }
   .app:not(.solo) {
     --left: 104px;
   }
@@ -111,10 +123,27 @@ summary::-webkit-details-marker {
     display: none;
   }
 }
-@media (max-width: 1199.98px) {
-  .lnav {
-    display: none;
+@media (min-width: 1200px) {
+  .app.nv-mix:not(.solo) {
+    --left: 328px;
   }
+}
+.app.app .skel.shaped {
+  padding: 0;
+}
+.skel .page {
+  width: 100%;
+  box-sizing: border-box;
+}
+.skcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+/* A lone list does not stretch over a wide screen. */
+.hgrid.one > .hm > .sec:only-child > .rows {
+  max-width: 720px;
 }
 .sr {
   position: absolute;
@@ -212,6 +241,9 @@ summary::-webkit-details-marker {
   }
 }
 @media (min-width: 1000px) {
+  .app.app.app .hgrid.two .hs > .sec:first-child > .rowsgrid > div:first-child > .sechead {
+    margin-top: 0;
+  }
   .hgrid.two .hm > .sec:first-child > :first-child {
     margin-top: 0;
   }
@@ -252,7 +284,27 @@ summary::-webkit-details-marker {
 .expired > :is(.mcard, .fcard) {
   flex: 1;
 }
-
+@media (min-width: 2200px) {
+  .app.app.app.nv-mix {
+    --cw: 1640px;
+  }
+  .app.app.app .ccards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* A short sheet takes the height of its list. */
+.app.app #notifications {
+  top: auto;
+}
+.app.app #notifications .shbody {
+  padding-top: 14px;
+}
+@media (min-width: 700px) {
+  .app.app #notifications {
+    top: 120px;
+    bottom: auto;
+  }
+}
 .prose pre, .prose table { max-width: 100%; overflow-x: auto; }
 .prose table { display: block; border-collapse: collapse; }
 .prose th, .prose td { padding: .5em .75em; border: 1px solid currentColor; text-align: start; }
@@ -263,3 +315,50 @@ summary::-webkit-details-marker {
 .lesson-step > summary { cursor: pointer; font-weight: 650; padding-block: .8em; }
 .lesson-step { min-width: 0; }
 .lesson-exercise label { display: block; padding-block: .35em; }
+/* The link that could not be copied. */
+.sharelink {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--mfg);
+}
+.sharelink input {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+}
+.pbk svg {
+  flex: none;
+}
+
+.app.app .feed.collection-materials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  align-items: stretch;
+}
+.collection-materials > li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.collection-materials > li > :is(.mcard, .fcard) {
+  flex: 1;
+}
+.collection-note {
+  padding-inline: 4px;
+  color: var(--mfg);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

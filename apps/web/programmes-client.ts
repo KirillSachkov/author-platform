@@ -1,5 +1,4 @@
 import { saveAnnotationDrafts } from "./lesson-draft.js";
-import { learningDestination } from "./entry-route.js";
 import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
 import type {
   Cover,
@@ -7,21 +6,6 @@ import type {
   ProgrammeCommand,
 } from "../../packages/contracts/programmes.js";
 import { carryByTouch } from "./reorder.js";
-const signInLink = document.querySelector<HTMLAnchorElement>(
-  "[data-learning-sign-in]",
-);
-if (signInLink) {
-  const accountUrl = new URL(signInLink.href);
-  const route = accountUrl.searchParams.get("returnTo");
-  const updateReturn = () => {
-    const destination = learningDestination((route ?? "") + location.hash);
-    if (route) accountUrl.searchParams.set("returnTo", destination ?? route);
-    signInLink.href = accountUrl.href;
-  };
-  updateReturn();
-  window.addEventListener("hashchange", updateReturn);
-}
-
 const editor = document.querySelector<HTMLElement>("#editor");
 const root = editor?.querySelector<HTMLElement>('[data-list="root"]');
 const confirmed = root?.cloneNode(true);
@@ -132,17 +116,15 @@ async function send(command: ProgrammeCommand) {
       typeof result.materialId === "string"
     ) {
       location.assign(
-        "/courses/" +
+        "/author/courses/" +
           encodeURIComponent(courseId) +
           "/lessons/" +
-          encodeURIComponent(result.materialId) +
-          "?edit=1",
+          encodeURIComponent(result.materialId),
       );
       return;
     }
     if (command.action === "announce" && typeof result.id === "string") {
-      if (command.publish)
-        location.assign("/courses/announcements/" + result.id);
+      if (command.publish) location.assign("/author/announcements/new");
       else {
         if (status) status.textContent = "Сообщение поставлено в очередь.";
         document
@@ -152,7 +134,7 @@ async function send(command: ProgrammeCommand) {
       return;
     }
     if (command.action === "create" && typeof result.id === "string")
-      location.assign("/courses/" + encodeURIComponent(result.id));
+      location.assign("/author/courses/" + encodeURIComponent(result.id));
     else location.reload();
   } catch (e) {
     busy = command.action === "save";
@@ -596,11 +578,19 @@ if (announcementForm && newsPreview) {
     draw();
   });
   announcementForm.addEventListener("input", draw);
-  document
-    .querySelector("[data-new-news]")
-    ?.addEventListener("click", () =>
-      announcementForm
-        .querySelector<HTMLInputElement>('[name="title"]')
-        ?.focus(),
-    );
+  const preview = document.querySelector<HTMLElement>("[data-preview-panel]");
+  preview?.addEventListener("editor-preview", () => {
+    draw();
+    preview
+      .querySelector("[data-announcement-card]")
+      ?.replaceChildren(newsPreview.cloneNode(true));
+    const text = preview.querySelector("[data-announcement-text]");
+    if (text) text.textContent = field(new FormData(announcementForm), "text");
+  });
+  document.querySelector("[data-new-news]")?.addEventListener("click", () => {
+    document
+      .querySelector<HTMLButtonElement>('[data-edit-mode="edit"]')
+      ?.click();
+    announcementForm.querySelector<HTMLInputElement>('[name="title"]')?.focus();
+  });
 }

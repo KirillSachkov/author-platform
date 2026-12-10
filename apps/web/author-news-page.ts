@@ -4,6 +4,7 @@ import {
   editPage,
   field,
   growing,
+  inlineAuthorModes,
   option,
   segment,
   select,
@@ -56,7 +57,7 @@ export function composeNews(
       return `<template data-news-kind="${cls}" data-kicker="${kicker}" data-link="${path}">${artwork("anDart-" + art)}</template>`;
     })
     .join("");
-  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement"><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
+  const form = `<form class="card" style="display: flex; flex-direction: column; gap: 14px" id="announcement" data-edit-panel><h2 class="sr">Новое объявление</h2><div style="max-width: 240px">${card(title, link || null, null)}</div>${field("Заголовок", `<input class="inp" required maxlength="200" name="title" value="${h(title)}">`)}${field("Текст", growing('required name="text" maxlength="1500"'))}${field("Открывает", `<span class="inp">${workIcon("stack", 18)}<select data-news-target>${opens}</select>${chevron}</span>`)}<input class="inp" name="link" maxlength="2048" placeholder="https://" aria-label="Другая ссылка" value="${h(link)}"${known.has(link) ? " hidden" : ""}><div class="aud">${segment(
     "audience",
     "Кому",
     [
@@ -67,8 +68,8 @@ export function composeNews(
   )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<button class="btn acc">Опубликовать</button></form>`;
   return editPage({
     title: "Доска объявлений",
-    active: "home",
-    body: `${backBar("Главная", "/")}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}</div></div>${kinds}</div>`,
+    active: "overview",
+    body: `${backBar("Обзор", "/author", inlineAuthorModes())}<div class="pg"><h1 class="h1">Доска объявлений</h1><div class="two" style="margin-top: 18px"><div><div class="g3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">${board}<button type="button" class="nadd" data-new-news aria-label="Новое объявление">${workIcon("plus", 30)}</button></div></div><div class="aside">${form}<section class="card" data-preview-panel hidden><div data-announcement-card></div><p style="white-space: pre-wrap" data-announcement-text></p></section></div></div>${kinds}</div>`,
     scripts: ["/programmes.js"],
   });
 }

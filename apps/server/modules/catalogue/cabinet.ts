@@ -75,6 +75,7 @@ export async function cabinet(account: {
     },
     transfer,
     mine: own.cards.length,
+    saved: own.cards.filter((card) => "saved" in card && card.saved).length,
     lives: sessions.items.length > 0,
     navigator: guides.some((g) => g.kind === "navigation"),
     courses,

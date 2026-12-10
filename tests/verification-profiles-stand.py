@@ -63,7 +63,7 @@ for(let n=0;n<40;n++){
         assert request(menu+"/buyer",learner,method="POST")[0]==403
         assert request(menu+"/"+array("/api/v1/account",learner)["accountId"],owner,method="POST")[0]==404
         assert request("/",learner+"; platform_profile=buyer")[0]==403
-        assert "Проверочные профили" in request("/",owner)[1]
+        assert 'href="'+menu+'"' in request("/author/settings",owner)[1]
         assert request(menu,owner)[0]==200
         already_prepared = sql("SELECT prepared FROM stand.profile_space")=="t"
         if url.scheme=="https" and not already_prepared:

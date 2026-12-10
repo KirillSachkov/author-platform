@@ -222,7 +222,7 @@ export function cases(f) {
     item(
       "author-course",
       "AuthorCourse",
-      `/courses/${e.course}`,
+      `/author/courses/${e.course}`,
       dropButtons +
         `
       text("3 изменения", "1 изменение"); names(["Подобрать цвет"]);
@@ -232,7 +232,7 @@ export function cases(f) {
     item(
       "author-lesson",
       "AuthorLesson",
-      `/courses/${e.course}/lessons/${e.lesson}?edit=1`,
+      `/author/courses/${e.course}/lessons/${e.lesson}`,
       `
       text("12:30", ""); drop($(".vp .mono").filter((n) => !n.textContent.trim())); text("Важно.", ""); text(" Не правь", "Не правь");
       text("PDF · 240 КБ", "PDF");
@@ -251,14 +251,14 @@ export function cases(f) {
     item(
       "author-collection",
       "AuthorCollection",
-      `/club?edit=${e.collection}`,
+      `/author/guides/${e.collection}`,
       `
       text("Материалы · 5", "Материалы · 3"); drop($(".hide-d")); drop($(".aside"));`,
     ),
     item(
       "author-navigation",
       "AuthorNavigation",
-      `/club?edit=${e.navigation}`,
+      `/author/guides/${e.navigation}`,
       `
       const heads = $(".sh"); heads[0].nextElementSibling.remove(); heads[0].remove();
       text("Материал · 3 мин", "Материал · 1 мин"); text("Разбор первых выпусков", "Разбор первых выпусков участников"); text("Запись эфира", "Материал");
@@ -267,7 +267,7 @@ export function cases(f) {
     item(
       "author-lives",
       "AuthorLives",
-      "/courses/live",
+      "/author/live",
       `
       text(" · 6 вопросов", ""); text("Трансляция в клубном чате", "https://t.me/club"); drop(row("Напомнить участникам")); drop(row("Вопросы заранее")); drop(row("Опубликовать в Знаниях")); drop($(".chips"));
       text("Файл или ссылка", "Выбери опубликованный материал");
@@ -280,7 +280,7 @@ export function cases(f) {
     item(
       "author-announcements",
       "AuthorAnnouncements",
-      "/courses/announcements/new?title=" +
+      "/author/announcements/new?title=" +
         encodeURIComponent("Как выбрать микрофон") +
         "&link=/club/collections/" +
         ids.collections[0],

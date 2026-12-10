@@ -9,13 +9,14 @@ import type {
   lessonInfo,
 } from "../../packages/contracts/programmes.js";
 import type { z } from "zod";
+import { authorCourse } from "./author-routes.js";
 import { composeLink } from "./announcements-page.js";
 import {
   backBar,
   editPage,
   field,
   option,
-  previewLink,
+  authorModes,
   segment,
   select,
   toggle,
@@ -332,19 +333,19 @@ export function materialEditor(page: MaterialEditor) {
   const top = programme
     ? backBar(
         "Программа",
-        "/courses/" + programme.id,
-        `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${previewLink(page.route)}${publish("sm acc")}`,
+        authorCourse(programme.id),
+        `<span class="mono mut hide-m" data-draft-state style="margin-right: 8px">${saved === "черновик" ? "сохранено · черновик" : saved}</span>${authorModes(page.route, false)}${publish("sm acc")}`,
       )
     : backBar(
         released === null ? "Новый материал" : "Материал",
         "/author/materials",
-        `<a class="ib" href="${h(page.route)}?preview=1" aria-label="Как ученик">${workIcon("eye", 18)}</a><span class="mono mut" data-draft-state>${saved}</span>`,
+        `${authorModes(page.route, false)}<span class="mono mut hide-m" data-draft-state>${saved}</span>`,
         "close",
       );
   const main = `${lesson ? "" : `<div class="seg types" style="max-width: 460px" role="group" aria-label="Добавить содержание">${types}</div>`}${name}${content(page, lesson)}`;
   return editPage({
     title: material.title,
-    active: lesson ? "courses" : "library",
+    active: lesson ? "content" : "materials",
     body: `${top}<div class="pg"><div class="two"><div>${main}</div><div class="aside edside">${side}${facts(page)}</div></div></div>`,
   });
 }

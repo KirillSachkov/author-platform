@@ -389,7 +389,6 @@ export async function serveMaterials(
         signIn: "/account",
         completed: null,
         saved: null,
-        author: false,
         preview: previewBar(origin.pathname),
       }),
     );

@@ -570,7 +570,7 @@ await test("a restricted lesson keeps its return address on the sign-in link", a
   assert.equal(entry.status, 200);
 });
 
-await test("Home exposes the three cabinet sections and profile appearance settings", async (t) => {
+await test("Home and account expose personal tabs, all received files and profile appearance settings", async (t) => {
   const web = await startWebFixture((req, res) => {
     switch (req.url) {
       case "/api/v1/account":
@@ -581,6 +581,20 @@ await test("Home exposes the three cabinet sections and profile appearance setti
         });
       case "/api/v1/courses/cabinet":
         return json(res, 200, cabinet);
+      case "/api/v1/commerce/orders":
+        return json(res, 200, []);
+      case "/api/v1/courses/knowledge?filter=mine":
+        return json(res, 200, { cards: [] });
+      case "/api/v1/courses/library":
+        return json(res, 200, {
+          botFiles: Array.from({ length: 6 }, (_, index) => ({
+            title: "Памятка " + (index + 1),
+            content: "Текст",
+          })),
+          courses: [],
+          materials: [],
+          purchases: [],
+        });
       case "/api/v1/courses/news-preference":
         return json(res, 200, { enabled: true });
       default:
@@ -592,6 +606,24 @@ await test("Home exposes the three cabinet sections and profile appearance setti
   const page = await home.text();
   for (const tab of ["Главная", "Курсы", "Знания"])
     assert.ok(page.includes("<span>" + tab + "</span></a>"));
+  for (const [path, title, content] of [
+    ["/?tab=courses", "Мои курсы", "Пока нет курсов"],
+    ["/?tab=materials", "Мои материалы", "Памятка 6"],
+    ["/account", "Кабинет", 'id="change-email"'],
+    ["/account?tab=purchases", "Мои покупки", "Пока пусто"],
+    ["/account?tab=notifications", "Уведомления", "Настроить уведомления"],
+  ] as const) {
+    const reply = await fetch(web.url + path, {
+      headers: { cookie: "session=reader" },
+    });
+    assert.equal(reply.status, 200, path);
+    const html = await reply.text();
+    assert.ok(html.includes('href="' + path + '" aria-current="page"'), path);
+    assert.ok(html.includes(title + "</h1>"), path);
+    assert.ok(html.includes(content), path);
+  }
+  const guest = await fetch(web.url + "/?tab=materials");
+  assert.doesNotMatch(await guest.text(), /Памятка 6|Мои материалы/);
   const profile = await (await fetch(web.url + "/account")).text();
   assert.match(profile, /data-theme-choice="system"[^>]*>Как в системе/);
   assert.match(profile, /reader@example\.test/);

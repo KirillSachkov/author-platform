@@ -1,6 +1,7 @@
 import type { LiveItem } from "../../packages/contracts/live.js";
 import type { TargetCard } from "../../packages/contracts/club-guides.js";
 import {
+  authorModes,
   backBar,
   editPage,
   field,
@@ -12,7 +13,8 @@ import {
 } from "./author-page.js";
 import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { date, liveRoute } from "./live-page.js";
+import { authorLive } from "./author-routes.js";
+import { date } from "./live-page.js";
 
 const part = (at: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("ru", { timeZone: "Europe/Moscow", ...options })
@@ -54,7 +56,7 @@ function scope(e: LiveItem, targets: TargetCard[]) {
     : "Клуб";
 }
 function row(e: LiveItem, targets: TargetCard[]) {
-  const route = `${liveRoute}/${e.id}`;
+  const route = `${authorLive}/${e.id}`;
   const status = e.materials.length
     ? " · запись"
     : e.announced
@@ -64,7 +66,7 @@ function row(e: LiveItem, targets: TargetCard[]) {
 }
 function recordForm(e: LiveItem, targets: TargetCard[]) {
   const materials = targets.filter((t) => t.kind === "material");
-  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${liveRoute}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a>${menu("Дополнительные материалы", `<label>Дополнительные материалы<select name="extra" multiple>${options(materials, e.materials.slice(1))}</select></label><a href="/author/materials">Создать материал с видео или файлом</a>`)}</div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button></form>`;
+  return `<form class="card rec" style="display: flex; flex-direction: column; gap: 10px; border-color: var(--acc)" data-live="record" ${reference(e)}><div style="display: flex; gap: 12px; align-items: center"><span class="pl ink">${workIcon("video", 18)}</span><a class="rt" href="${authorLive}/${e.id}"><span class="rtt">${h(e.title)} · ${part(e.at, { day: "numeric", month: "long" })}</span></a>${menu("Дополнительные материалы", `<label>Дополнительные материалы<select name="extra" multiple>${options(materials, e.materials.slice(1))}</select></label><a href="/author/materials">Создать материал с видео или файлом</a>`)}</div><label class="drop" style="min-height: 100px">${workIcon("upload", 22)}<select name="recording" required aria-label="Запись">${option("", "Выбери опубликованный материал") + options(materials, e.materials.slice(0, 1))}</select></label><button class="btn pri">Прикрепить запись</button></form>`;
 }
 function schedule(items: LiveItem[], targets: TargetCard[]) {
   const planned = items.filter((e) => !e.started);
@@ -87,7 +89,7 @@ function schedule(items: LiveItem[], targets: TargetCard[]) {
   )}<div class="audc">${select("course", options(courses), 'aria-label="Курс"')}</div></div>${created.link}<button class="btn acc">Запланировать</button></form>`;
   return `<div class="g2" style="margin-top: 4px; align-items: start"><div>${head("Запланированы", true)}${planned.length ? rows(planned) : '<p class="fine">Эфиров пока нет.</p>'}${past.length ? head("Прошли без записи") + past.map((e) => recordForm(e, targets)).join("") : ""}${recorded.length ? head("Записи") + rows(recorded) : ""}</div><div>${form}</div></div>`;
 }
-function manage(e: LiveItem, targets: TargetCard[]) {
+function manage(e: LiveItem, targets: TargetCard[], preview: boolean) {
   const ref = reference(e);
   const edited = fields(e);
   const state = e.materials.length
@@ -107,7 +109,9 @@ function manage(e: LiveItem, targets: TargetCard[]) {
         `<a class="row" href="/lessons/${id}"><span class="pl${i ? "" : " ink"}">${workIcon(i ? "text" : "video", 18)}</span><span class="rt"><span class="rtt">${i ? "Материал " + i : "Смотреть запись"}</span></span>${workIcon("chev", 18)}</a>`,
     )
     .join("");
-  const head = `<div class="card" ${column}><div style="display: flex; gap: 12px; align-items: center"><span class="ldt${e.courseId ? " course" : ""}" aria-hidden="true"><b style="font-size: 20px">${part(e.at, { day: "numeric" })}</b><span class="mono">${part(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><h1 class="h2">${h(e.title)}</h1><span class="rts">${h(scope(e, targets))} · ${date(e.at)} · ${state}</span></span></div><a class="btn sec" href="${h(e.link)}" rel="noreferrer">${workIcon("ext", 18)}Перейти на встречу</a>${remind}</div>`;
+  const head = `<div class="card" ${column}><div style="display: flex; gap: 12px; align-items: center"><span class="ldt${e.courseId ? " course" : ""}" aria-hidden="true"><b style="font-size: 20px">${part(e.at, { day: "numeric" })}</b><span class="mono">${part(e.at, { month: "short" }).slice(0, 3)}</span></span><span class="rt"><h1 class="h2">${h(e.title)}</h1><span class="rts">${h(scope(e, targets))} · ${date(e.at)} · ${state}</span></span></div><a class="btn sec" href="${h(e.link)}" rel="noreferrer">${workIcon("ext", 18)}Перейти на встречу</a>${preview ? "" : remind}</div>`;
+  const overview = `<div>${head}${materials ? `<div class="sh"><h2 class="h2">Запись и материалы</h2></div><div class="rows">${materials}</div>` : ""}</div>`;
+  if (preview) return overview;
   const announce = e.announced
     ? ""
     : `<form class="card" ${column} data-live="announce" ${ref}><h2 class="h2">Объявление</h2>${notify}<button class="btn pri">Объявить эфир</button></form>`;
@@ -115,18 +119,19 @@ function manage(e: LiveItem, targets: TargetCard[]) {
   const actions = e.started
     ? recordForm(e, targets)
     : `<form class="card" ${column} data-live="reschedule" ${ref}><h2 class="h2">Расписание</h2>${edited.title}${edited.when}${edited.link}<button class="btn acc">Сохранить расписание</button></form>${announce}${start}`;
-  return `<div class="g2" style="margin-top: 4px; align-items: start"><div>${head}${materials ? `<div class="sh"><h2 class="h2">Запись и материалы</h2></div><div class="rows">${materials}</div>` : ""}</div><div class="stacked">${actions}</div></div>`;
+  return `<div class="g2" style="margin-top: 4px; align-items: start">${overview}<div class="stacked">${actions}</div></div>`;
 }
 export function authorLivePage(
   items: LiveItem[],
   detail: boolean,
   targets: TargetCard[],
+  preview: boolean,
 ) {
-  const [event] = items;
+  const event = detail ? items[0] : undefined;
   return editPage({
-    title: detail && event ? event.title : "Эфиры",
-    active: "library",
-    body: `${backBar("Эфиры", detail ? liveRoute : "/courses/library")}<div class="pg">${detail && event ? "" : '<h1 class="sr">Эфиры</h1>'}${detail && event ? manage(event, targets) : schedule(items, targets)}</div>`,
+    title: event ? event.title : "Эфиры",
+    active: "lives",
+    body: `${backBar("Эфиры", detail ? authorLive : "/author", event ? authorModes(`${authorLive}/${event.id}`, preview) : "")}<div class="pg">${event ? "" : '<h1 class="sr">Эфиры</h1>'}${event ? manage(event, targets, preview) : schedule(items, targets)}</div>`,
     scripts: ["/live.js"],
   });
 }

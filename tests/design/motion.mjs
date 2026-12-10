@@ -89,6 +89,9 @@ async function steady(page, clip) {
 const browser = await chromium.launch({
   args: ["--disable-lcd-text", "--font-render-hinting=none"],
 });
+const accepted = JSON.parse(
+  await readFile(new URL("./accepted-layouts.json", import.meta.url)),
+);
 const report = [];
 for (const item of motions(fixture)) {
   if (args.only && !new RegExp(args.only).test(item.name)) continue;
@@ -113,31 +116,42 @@ for (const item of motions(fixture)) {
         browser.newContext(settings),
         browser.newContext(settings),
       ]);
-      if (item.role)
-        await appContext.addCookies(
-          fixture.cookies[item.role].split("; ").map((pair) => {
-            const at = pair.indexOf("=");
-            return {
-              name: pair.slice(0, at),
-              value: pair.slice(at + 1),
-              url: args.app,
-            };
-          }),
+      const revised = accepted.motions.includes(item.name);
+      const applicationPage = async (context, origin) => {
+        if (item.role)
+          await context.addCookies(
+            fixture.cookies[item.role].split("; ").map((pair) => {
+              const at = pair.indexOf("=");
+              return {
+                name: pair.slice(0, at),
+                value: pair.slice(at + 1),
+                url: origin,
+              };
+            }),
+          );
+        const page = await context.newPage();
+        await page.route(
+          /kinescope\.io|\/playback\//,
+          () => new Promise(() => {}),
         );
-      const ref = await openReference(refContext, item);
-      await prepareReference(ref, item, fixture, "light");
-      const app = await appContext.newPage();
-      await app.route(
-        /kinescope\.io|\/playback\//,
-        () => new Promise(() => {}),
-      );
-      await app.goto(args.app + item.route, { waitUntil: "load" });
-      await app.evaluate(() => document.fonts.ready);
-      await app.waitForTimeout(500);
-      await ref.waitForTimeout(300);
+        const response = await page.goto(origin + item.route, {
+          waitUntil: "load",
+        });
+        if (!response?.ok())
+          throw Error("Screen returned HTTP " + response?.status());
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(500);
+        return page;
+      };
+      const ref = revised
+        ? await applicationPage(refContext, process.env.DESIGN_ACCEPTED_WEB)
+        : await openReference(refContext, item);
+      if (!revised) await prepareReference(ref, item, fixture, "light");
+      const app = await applicationPage(appContext, args.app);
+      entry.reference = revised ? accepted.revision : "canvas";
       const sides = [];
       for (const [side, page] of [
-        ["design", ref],
+        [revised ? "accepted" : "design", ref],
         ["application", app],
       ]) {
         await item.trigger(page, side);
@@ -289,8 +303,18 @@ if (!args.only) {
         ) ?? "section",
     );
   const step = async (action, expected, go) => {
+    await page.evaluate(() => {
+      window.journeyFinished = false;
+      document.addEventListener(
+        "cabinet:visit",
+        () => {
+          window.journeyFinished = true;
+        },
+        { once: true },
+      );
+    });
     await go();
-    await page.waitForSelector(".view.enA");
+    await page.waitForFunction(() => window.journeyFinished);
     const actual = await entered();
     journeys.push({ action, expected, actual, equal: actual === expected });
     console.log("journey", action, expected, actual);
@@ -310,6 +334,10 @@ if (!args.only) {
   await step("назад в браузере", "bwd", async () => {
     await page.goBack();
     await page.waitForURL("**/courses");
+  });
+  await step("вперёд в браузере", "fwd", async () => {
+    await page.goForward();
+    await page.waitForURL("**/library");
   });
   await context.close();
 }

@@ -72,7 +72,7 @@ function page(res: ServerResponse, body: string) {
         "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'",
     })
     .end(
-      '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Проверка платформы</title><link rel="stylesheet" href="/author.css"><script src="/cabinet-theme.js"></script><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm adm-scenario">' +
+      '<!doctype html><html lang="ru" data-scheme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Проверка платформы</title><link rel="stylesheet" href="/author.css"><script src="/cabinet-theme.js"></script><body class="work"><div class="vp"><main class="view"><div class="pg narrow adm adm-scenario">' +
         body +
         "</div></main></div></body></html>",
     );

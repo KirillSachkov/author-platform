@@ -17,12 +17,8 @@ import {
 } from "./admin-shell.js";
 import { readAuthor } from "./admin-page.js";
 import { readOffers } from "./admin-sales-page.js";
-import { newsRoute } from "./announcements-page.js";
+import { authorLive, authorNews } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
-import {
-  verificationEnabled,
-  verificationRoute,
-} from "./feature-check-page.js";
 import { escapeHtml as h } from "./html.js";
 import { profilesEnabled } from "./profile-gateway.js";
 import { noticeSettings } from "./student-panel.js";
@@ -79,14 +75,14 @@ ${group("Школа", [
     icon: "bell",
     title: "Объявления",
     sub: "На главной и в Telegram",
-    route: newsRoute + "/new",
+    route: authorNews,
     aside: rowLink("Создать"),
   },
   {
     icon: "live",
     title: "Эфиры",
     sub: "Расписание, начало и записи",
-    route: "/courses/live",
+    route: authorLive,
     aside: open,
   },
   ...(terms.success
@@ -158,17 +154,6 @@ ${group("Проверка", [
           title: "Проверочные профили",
           sub: "Кабинет глазами гостя, покупателя и участника",
           route: profileMenu,
-          aside: open,
-        },
-      ]
-    : []),
-  ...(verificationEnabled
-    ? [
-        {
-          icon: "shield",
-          title: "Проверка платформы",
-          sub: "Реестр функций и готовые ситуации",
-          route: verificationRoute,
           aside: open,
         },
       ]

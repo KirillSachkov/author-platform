@@ -4,15 +4,24 @@ import {
   type ReaderGuide,
   type TargetCard,
 } from "../../packages/contracts/club-guides.js";
-import type { LearnerProgramme } from "../../packages/contracts/learning.js";
+import type {
+  KnowledgeCard,
+  LearnerProgramme,
+} from "../../packages/contracts/learning.js";
 import {
   backBar,
   cabinetPage,
-  homeMenu,
   knowledgeMenu,
   progressOf,
 } from "./cabinet-shell.js";
-import { courseMeta, courseRoute, materialsCount } from "./course-cards.js";
+import {
+  courseMenu,
+  courseMeta,
+  coursePanel,
+  courseRoute,
+  materialCard,
+  materialsCount,
+} from "./course-cards.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { collectionCover, collectionSize } from "./knowledge-page.js";
@@ -37,11 +46,12 @@ export function stepRoute(
   step: TargetCard,
   guide: ReaderGuide,
   course?: string,
+  fromKnowledge = false,
 ) {
   if (step.kind === "collection") return "/club/collections/" + step.id;
-  return step.kind === "material"
-    ? `${step.route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : ""}`
-    : step.route;
+  if (step.kind !== "material") return step.route;
+  const route = course ? step.route : "/lessons/" + step.id;
+  return `${route}?fromGuide=${guide.id}${course ? "&guideCourse=" + course : fromKnowledge ? "&from=" + encodeURIComponent("/club/navigation?from=knowledge") : ""}`;
 }
 const marks: Record<TargetCard["kind"], string> = {
   material: `<span class="ic ic-mut">${icon("doc", 18)}</span>`,
@@ -61,6 +71,7 @@ function stepRow(
   cabinet: Cabinet,
   course?: string,
   number?: number,
+  fromKnowledge = false,
 ) {
   const own =
     step.kind === "course"
@@ -84,80 +95,101 @@ function stepRow(
   const route =
     step.kind === "course"
       ? courseRoute(step.id)
-      : stepRoute(step, guide, course);
+      : stepRoute(step, guide, course, fromKnowledge);
   return `<a class="row" href="${h(route)}">${mark}<span class="rt"><span class="rtitle">${h(step.title)}</span><span class="rsub${accent}">${h(sub)}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`;
 }
 export function navigatorPage(
   guides: ReaderGuide[],
   cabinet: Cabinet,
-  course?: LearnerProgramme,
-  lives?: number,
+  {
+    course,
+    lives,
+    fromKnowledge = false,
+  }: {
+    course?: LearnerProgramme;
+    lives?: number;
+    fromKnowledge?: boolean;
+  } = {},
 ) {
   const sections = guides
     .filter((g) => g.kind === "navigation")
     .flatMap((guide) => guide.sections.map((section) => ({ guide, section })));
-  const back = course ? courseRoute(course.id) : "/";
+  const back = course ? courseRoute(course.id) : "/courses/library";
   const title = course ? "Навигация по курсу" : "Навигация";
-  const { pct, text } = course ? progressOf(course) : { pct: 0, text: "" };
   return cabinetPage({
     title,
     cabinet,
-    section: course ? "courses" : "home",
+    section: course ? "courses" : "knowledge",
     screen: "immersive",
     menu: course
-      ? [
-          {
-            label: "Программа",
-            route: back,
-            count: course.progress?.total ?? "",
-          },
-          {
-            label: "Материалы",
-            route: back + "&tab=materials",
-            count: course.materials.length,
-          },
-          ...(lives === undefined
-            ? []
-            : [{ label: "Эфиры", route: back + "&tab=lives", count: lives }]),
-          {
-            label: "Навигация",
-            route: `/courses/${course.id}/navigation`,
-            on: true,
-          },
-        ]
-      : homeMenu(cabinet, "navigator"),
-    ...(course
-      ? { panelCourse: { title: course.title, route: back, pct, text } }
-      : {}),
+      ? courseMenu(course, { active: "navigation", lives, guide: true })
+      : knowledgeMenu(cabinet, "navigator"),
+    ...(course ? { panelCourse: coursePanel(course) } : {}),
     body: `<div class="page narrow navp"><div class="navh"><span class="rt"><h1 class="h1">${title}</h1></span><a class="iconbtn" data-back aria-label="Закрыть навигатор" href="${back}">${icon("cross", 22)}</a></div><nav class="anch" aria-label="Разделы навигатора">${sections.map(({ section }, i) => `<a class="anb${i ? "" : " on"}" href="#nv-${i}">${h((section.title.split(":")[0] ?? "").trim())}</a>`).join("")}</nav>${
       sections
         .map(
           ({ guide, section }, i) =>
-            `<section class="nsec" id="nv-${i}"><div class="nsh"><span class="nn mono">${i + 1}</span><h2 class="h2">${h(section.title)}</h2></div><div class="rows">${section.steps.map((step, n) => stepRow(step, guide, cabinet, course?.id, n + 1)).join("")}</div></section>`,
+            `<section class="nsec" id="nv-${i}"><div class="nsh"><span class="nn mono">${i + 1}</span><h2 class="h2">${h(section.title)}</h2></div><div class="rows">${section.steps.map((step, n) => stepRow(step, guide, cabinet, course?.id, n + 1, fromKnowledge)).join("")}</div></section>`,
         )
         .join("") || '<p class="empty">Навигация пока не опубликована</p>'
     }</div>`,
   });
 }
+function collectionMaterial(
+  step: TargetCard,
+  guide: ReaderGuide,
+  card?: KnowledgeCard,
+) {
+  const route = stepRoute(step, guide);
+  const closed = card?.route === null;
+  let body: string;
+  if (card && !closed) {
+    body = materialCard(card, route);
+  } else {
+    // The guide contains only visible steps. A newer access result can close one.
+    const label = closed
+      ? icon("lock", 15) + "Доступ закрыт"
+      : kinds[step.kind];
+    const summary = `<span class="mbody"><span class="mtitle">${h(step.title)}</span><span class="mmeta">${label}</span></span>`;
+    body = closed
+      ? `<div class="mcard">${summary}</div>`
+      : `<a class="mcard" href="${h(route)}">${summary}</a>`;
+  }
+  return `<li>${body}${step.note && !closed ? `<p class="collection-note">${h(step.note)}</p>` : ""}</li>`;
+}
 export function collectionPage(
   guide: ReaderGuide,
   index: number,
   cabinet: Cabinet,
+  cards: KnowledgeCard[],
 ) {
+  const byId = new Map(cards.map((card) => [card.id, card]));
   const size = collectionSize(guide);
-  let n = 0;
   const lists = guide.sections
-    .map(
-      (section) =>
-        `${guide.sections.length > 1 ? `<div class="sechead"><h2 class="h2">${h(section.title)}</h2></div>` : ""}<ol class="colist">${section.steps.map((step) => `<li><a class="coli" href="${h(stepRoute(step, guide))}"><span class="con mono">${++n}</span><span class="rt"><span class="rtitle">${h(step.title)}</span>${step.note ? `<span class="rsub">${h(step.note)}</span>` : ""}</span></a></li>`).join("")}</ol>`,
-    )
+    .filter((section) => section.steps.length)
+    .map((section) => {
+      const title =
+        guide.sections.length > 1
+          ? `<div class="sechead"><h2 class="h2">${h(section.title)}</h2></div>`
+          : "";
+      const items = section.steps
+        .map((step) =>
+          collectionMaterial(
+            step,
+            guide,
+            step.kind === "material" ? byId.get(step.id) : undefined,
+          ),
+        )
+        .join("");
+      return `${title}<ol class="feed collection-materials" role="list">${items}</ol>`;
+    })
     .join("");
   return cabinetPage({
     title: guide.title,
     cabinet,
     section: "knowledge",
-    bars: backBar("Знания", "/courses/library"),
-    menu: knowledgeMenu(cabinet),
-    body: `<div class="page narrow cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists}</div>`,
+    bars: backBar("Подборки", "/courses/library?view=collections"),
+    menu: knowledgeMenu(cabinet, "collections"),
+    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
   });
 }

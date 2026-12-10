@@ -189,7 +189,7 @@ async function carry({ page, touch }, from, to, part = 0.5, end = "touchEnd") {
     await touch("touchMove", x, y + ((aim - y) * step) / 8);
   if (end !== "hold") await touch(end);
 }
-async function opened(setup, path = "/courses/" + course) {
+async function opened(setup, path = "/author/courses/" + course) {
   await setup.page.goto(setup.web.url + path, { waitUntil: "load" });
   return setup;
 }
@@ -333,7 +333,7 @@ await test("a held row shows itself and its new place, and a cancelled touch cha
   await carry(setup, handle(row(2)), row(1), 0.8);
   await carry(setup, handle(row(2)), row(3), 0.2);
   // Nothing of the editor lies under the finger.
-  await carry(setup, handle(row(2)), ".pubbar");
+  await carry(setup, handle(row(2)), ".ebar");
   await released(page);
   // A later move is the first one to be saved.
   await carry(setup, handle(row(1)), row(2), 0.8);
@@ -440,8 +440,37 @@ await test("the keyboard and the mouse keep moving rows", async (t) => {
   assert.deepEqual(numbers(state.entries)[0], ["Подготовка", 2, 1, 3]);
 });
 
+await test("the author previews unsaved navigation and returns to the same draft", async (t) => {
+  const { page } = await opened(await open(t), "/author/guides/" + guide);
+  const title = page.getByRole("textbox", { name: "Название", exact: true });
+  await title.fill("Новый порядок");
+  await page.getByRole("button", { name: "Как ученик" }).click();
+  assert.equal(await title.isVisible(), false);
+  assert.equal(
+    await page.getByRole("button", { name: "Опубликовать" }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("heading", { name: "Новый порядок" }).isVisible(),
+    true,
+  );
+  await page.getByRole("button", { name: "Правка" }).click();
+  assert.equal(await title.inputValue(), "Новый порядок");
+  assert.equal(await title.isVisible(), true);
+});
+
+await test("the author can return to learning from the phone and tablet menus", async (t) => {
+  const { page } = await opened(await open(t));
+  for (const width of [390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    const learning = page.getByRole("link", { name: "Обучение", exact: true });
+    assert.equal(await learning.isVisible(), true);
+    assert.equal(await learning.getAttribute("href"), "/");
+  }
+});
+
 await test("a finger moves sections and steps of a navigation; a tap keeps its menu and the keyboard its order", async (t) => {
-  const setup = await opened(await open(t), "/club?edit=" + guide);
+  const setup = await opened(await open(t), "/author/guides/" + guide);
   const { page, state } = setup;
   const mark = (key, n) => `:nth-match([data-row="${key}"], ${n})`;
   const grip = (key, n) => `${mark(key, n)} > .menu.hdl summary`;
@@ -551,7 +580,7 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
 await test("a mouse moves the steps of a navigation to both sides", async (t) => {
   const setup = await opened(
     await open(t, { desktop: true }),
-    "/club?edit=" + guide,
+    "/author/guides/" + guide,
   );
   const { page } = setup;
   const steps = () =>
@@ -596,8 +625,8 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
   assert.equal(await chosen(), "Видео");
   await pick("Доступ", "Бесплатные", "access=open");
   assert.equal(await chosen(), "Бесплатные");
-  await pick("Мои материалы", "Сохранённые", "filter=saved");
-  assert.equal(await chosen(), "Сохранённые");
+  await pick("Мои материалы", "Полученные", "filter=received");
+  assert.equal(await chosen(), "Полученные");
   await pick("Курс", "Подкаст", "course=" + course);
   assert.equal(await chosen(), "Подкаст");
   // Tab goes on from the choice.
@@ -676,4 +705,980 @@ await test("a choice in the filters keeps the focus on itself, whatever else is 
   await page.waitForFunction(() => location.search.includes("type=text"));
   await page.keyboard.type("!");
   assert.equal(await page.locator(".search").inputValue(), "звук!");
+});
+
+// A learner's course: a lesson outside modules, two modules and long titles.
+const learner = id(30);
+const lessonTitles = [
+  "Как проходить курс и что приготовить до первого урока",
+  "Портрет слушателя по трём настоящим разговорам",
+  "Первый дубль: записать себя и спокойно это послушать",
+  "Как выбрать комнату и убрать эхо без поролона на стенах",
+  "Что делать, если запись оборвалась на середине разговора",
+  "Итог курса: твой план на следующий сезон",
+];
+async function openCourse(t, { flat = false, shortLesson, ...options } = {}) {
+  const state = {
+    done: new Set([1]),
+    saved: new Set(),
+    failMark: false,
+    failLibrary: false,
+  };
+  const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
+  const entries = flat
+    ? [1, 2, 3, 4, 5, 6].map(place)
+    : [
+        place(1),
+        {
+          id: id(31),
+          title: "Замысел: о чём говорить и для кого",
+          lessons: [2, 3].map(place),
+        },
+        {
+          id: id(32),
+          title: "Запись дома: чистый звук и ровный свет без студии",
+          lessons: [4, 5].map(place),
+        },
+        place(6),
+      ];
+  const path = (n) => `/courses/${learner}/lessons/${id(400 + n)}`;
+  const programme = () => ({
+    id: learner,
+    title: "Подкаст и видео с нуля: от идеи выпуска до постоянной аудитории",
+    entries,
+    materials: lessonTitles.map((title, i) => ({
+      id: id(401 + i),
+      title,
+      open: true,
+      completed: state.done.has(i + 1),
+    })),
+    full: true,
+    cover: "first",
+    progress: {
+      done: state.done.size,
+      total: 6,
+      completedAt: null,
+      visitedAt: "2026-12-01T10:00:00.000Z",
+      newLessons: [],
+      missing: null,
+      resume: {
+        id: id(403),
+        title: lessonTitles[2],
+        open: true,
+        route: path(3),
+      },
+    },
+  });
+  const web = await startWebFixture(async (req, res) => {
+    const url = new URL(req.url, "http://api").pathname;
+    const lesson = Number(
+      /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
+    );
+    if (url === "/api/v1/courses/cabinet")
+      return json(res, 200, {
+        email: "learner@example.test",
+        author: false,
+        club: { expires: null, previous: null },
+        mine: 0,
+        lives: true,
+        navigator: false,
+        courses: [
+          {
+            id: learner,
+            title: "Подкаст и видео с нуля",
+            cover: "first",
+            modules: 2,
+            lessons: 6,
+            club: false,
+            updated: false,
+            progress: programme().progress,
+            stopped: null,
+          },
+        ],
+      });
+    if (url === "/api/v1/account")
+      return json(res, 200, {
+        accountId: "learner",
+        email: "learner@example.test",
+        role: "buyer",
+      });
+    if (url === "/api/v1/courses" || url === "/api/v1/commerce/orders")
+      return json(res, 200, []);
+    if (url === "/api/v1/courses/library") {
+      if (state.failLibrary) return json(res, 503, { error: "unavailable" });
+      return json(res, 200, { courses: [], materials: [], purchases: [] });
+    }
+    if (url === "/api/v1/courses/knowledge")
+      return json(res, 200, { topics: [], programmes: [], cards: [] });
+    if (url === "/api/v1/courses/live") return json(res, 200, { items: [] });
+    if (url.endsWith("/progress")) {
+      const body = await readJson(req);
+      if (!("completed" in body)) return json(res, 200, { visitId: id(1) });
+      if (state.failMark) return json(res, 500, { error: "unavailable" });
+      state.done[body.completed ? "add" : "delete"](lesson);
+      return json(res, 200, {});
+    }
+    if (url.endsWith("/bookmark")) {
+      const { saved } = await readJson(req);
+      state.saved[saved ? "add" : "delete"](lesson);
+      return json(res, 200, { saved });
+    }
+    if (lesson)
+      return json(res, 200, {
+        programme: programme(),
+        material: {
+          id: id(400 + lesson),
+          title: lessonTitles[lesson - 1],
+          blocks: Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
+            id: id(500 + i),
+            version: 1,
+            body: {
+              kind: "text",
+              style: "paragraph",
+              text: "Запиши короткую пробу и послушай её на другой день. ".repeat(
+                4,
+              ),
+            },
+            alternatives: [],
+          })),
+        },
+        author: false,
+        completed: state.done.has(lesson),
+        saved: state.saved.has(lesson),
+      });
+    if (url === "/api/v1/courses/" + learner)
+      return json(res, 200, { ...programme(), author: false });
+    return json(res, 404, { error: "not_found" });
+  });
+  const browser = await chromium.launch(
+    process.env.CHROME ? { executablePath: process.env.CHROME } : {},
+  );
+  t.after(async () => {
+    await browser.close();
+    await web.close();
+  });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    ...options,
+  });
+  await context.addCookies([{ name: "learner", value: "1", url: web.url }]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  return {
+    page,
+    context,
+    state,
+    path,
+    go: (to) => page.goto(web.url + to),
+    programme: `/courses/${learner}?published=1`,
+  };
+}
+const overflow = (page) =>
+  page.evaluate(() => {
+    const out = [];
+    if (document.documentElement.scrollWidth > innerWidth)
+      out.push("page " + document.documentElement.scrollWidth);
+    for (const e of document.querySelectorAll("body *")) {
+      const box = e.getBoundingClientRect();
+      if (
+        !box.width ||
+        !box.height ||
+        e.closest(".ctabs,.section-tabs,.sr,svg,.skel")
+      )
+        continue;
+      const style = getComputedStyle(e);
+      if (style.position === "absolute" && box.width <= 1) continue;
+      if (box.right > innerWidth + 1 || box.left < -1) out.push(e.className);
+    }
+    return out.slice(0, 5);
+  });
+
+test("retry reloads the personal materials after the library recovers", async (t) => {
+  const { page, state, go } = await openCourse(t);
+  state.failLibrary = true;
+  await go("/?tab=materials");
+  const retry = page.getByRole("link", { name: "Повторить" });
+  await retry.waitFor();
+  state.failLibrary = false;
+  await retry.click();
+  await page.getByText("Пока нет материалов", { exact: true }).waitFor();
+});
+
+test("the lower lesson actions appear only when the reading needs scrolling", async (t) => {
+  const { page, path, go } = await openCourse(t, { shortLesson: 1 });
+  await go(path(1));
+  const top = page.locator(".acts:not(.end)");
+  const end = page.locator(".acts.end");
+  await top.waitFor();
+  await end.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 390, height: 300 });
+  await end.waitFor();
+  await end.scrollIntoViewIfNeeded();
+  assert.ok(await end.isVisible());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await end.waitFor({ state: "hidden" });
+  await top.locator("[data-next]").click();
+  await page.waitForURL("**" + path(2) + "*");
+  await end.waitFor();
+  await page.goBack();
+  await page.waitForURL("**" + path(1) + "*");
+  await end.waitFor({ state: "hidden" });
+});
+
+test("both action panels of a lesson follow one state", async (t) => {
+  const { page, state, path, go } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  await go(path(3));
+  const pair = (selector) =>
+    page
+      .locator(selector)
+      .evaluateAll((all) =>
+        all.map((e) => [
+          e.getAttribute("aria-pressed"),
+          e.querySelector(".abl").textContent,
+        ]),
+      );
+  const same = async (selector, expected) => {
+    await page.waitForFunction(
+      ([s, pressed]) =>
+        [...document.querySelectorAll(s)].every(
+          (e) => e.getAttribute("aria-pressed") === pressed && !e.disabled,
+        ),
+      [selector, expected[0]],
+    );
+    assert.deepEqual(await pair(selector), [expected, expected]);
+  };
+  await same("[data-completed]", ["false", "Изучено"]);
+  await page.locator(".acts").first().locator("[data-completed]").click();
+  await same("[data-completed]", ["true", "Изучено"]);
+  const centered = await page.locator(".acts:not(.end) .abm").evaluate((mark) => {
+    const ring = mark.getBoundingClientRect();
+    const tick = mark.querySelector("svg").getBoundingClientRect();
+    return Math.abs(tick.x + tick.width / 2 - ring.x - ring.width / 2) < 1 &&
+      Math.abs(tick.y + tick.height / 2 - ring.y - ring.height / 2) < 1;
+  });
+  assert.ok(centered, "the check is centered in its ring");
+  assert.equal(
+    await page.evaluate(() =>
+      document.activeElement.matches(".acts:not(.end) [data-completed]"),
+    ),
+    true,
+  );
+  // The module beside the lesson counts the mark; the whole course is counted on its page.
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".pgm .cps:not([hidden]) > .chp")
+      ?.textContent.includes("1 из 2"),
+  );
+  assert.equal(await page.locator(".pch .bar").count(), 0);
+  assert.equal(
+    await page.locator('.pgm .les[aria-current="page"] .sti.done').count(),
+    1,
+  );
+  await page.locator(".acts.end [data-bookmark]").click();
+  await same("[data-bookmark]", ["true", "Сохранено"]);
+  assert.deepEqual([...state.saved], [3]);
+  state.failMark = true;
+  await page.locator(".acts.end [data-completed]").click();
+  await page.getByText("Не удалось сохранить отметку").waitFor();
+  await same("[data-completed]", ["true", "Изучено"]);
+  await page.screenshot({ path: join(args.out, "lesson-desktop.png") });
+  state.failMark = false;
+  await page.locator(".acts.end [data-completed]").click();
+  await same("[data-completed]", ["false", "Изучено"]);
+});
+
+test("the first and the last lesson, the border of modules and the copied link", async (t) => {
+  const { page, context, path, go } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await go(path(1));
+  assert.ok(await page.locator(".lhead .tocourse").isVisible());
+  await go(path(3));
+  assert.match(
+    await page.locator(".acts.end .go").getAttribute("aria-label"),
+    /модуль «Запись дома/,
+  );
+  await page.locator(".acts.end .go").click();
+  await page.waitForURL("**" + path(4) + "*");
+  await page.goBack();
+  await page.waitForURL("**" + path(3));
+  await page.locator(".acts.end [data-share]").click();
+  await page.getByText("Ссылка скопирована").waitFor();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /\/lessons\/[0-9a-f-]{36}$/,
+  );
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+    document.execCommand = () => false;
+  });
+  await page.locator(".acts:not(.end) [data-share]").click();
+  const field = page.locator(".sharelink input");
+  await field.waitFor();
+  assert.equal(
+    await field.evaluate(
+      (e) => document.activeElement === e && e.selectionEnd === e.value.length,
+    ),
+    true,
+  );
+  await go(path(6));
+  assert.equal(
+    await page.locator(".acts .go", { hasText: "К курсу" }).count(),
+    2,
+  );
+  await page.locator(".acts.end .go").click();
+  await page.waitForURL("**/courses/" + learner + "?published=1");
+});
+
+test("the menu keeps its form and the text stands in the middle where the menu fits", async (t) => {
+  const { page, path, go, programme } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const menu = () =>
+    page.locator(".ghead .gitem").evaluateAll((all) =>
+      all.map((e) => {
+        const box = e.getBoundingClientRect();
+        return [
+          e.innerText.split("\n")[0],
+          box.left,
+          box.top,
+          box.width,
+          box.height,
+        ];
+      }),
+    );
+  for (const width of [1200, 1280, 1366, 1440, 1600, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await go(programme);
+    const before = await menu();
+    assert.equal(before.length, 3);
+    await go(path(4));
+    assert.deepEqual(await menu(), before, "menu at " + width);
+    const viewport = await page.locator("main.view").boundingBox();
+    assert.ok(
+      Math.abs(viewport.y + viewport.height - 900) <= 1,
+      "the workspace fills the viewport at " + width,
+    );
+    const text = await page.locator(".lpad").evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      const side = document.querySelector(".side").getBoundingClientRect();
+      return { left: box.left, right: box.right, side: side.right };
+    });
+    assert.ok(text.left > text.side + 12, "text beside the menu at " + width);
+    assert.ok(text.right <= width, "text inside the screen at " + width);
+    if (width >= 1440)
+      assert.ok(
+        Math.abs((text.left + text.right - width) / 2) < 2,
+        "middle at " + width,
+      );
+    assert.equal(
+      await page
+        .locator(".lpad > .h1")
+        .evaluate((e) => getComputedStyle(e).textAlign),
+      "start",
+    );
+    assert.deepEqual(await overflow(page), [], "width " + width);
+  }
+});
+
+test("resizing switches between the phone bar and a header with a persistent sidebar", async (t) => {
+  const { page, go } = await openCourse(t, { reducedMotion: "reduce" });
+  await go("/?tab=courses");
+  for (const width of [320, 390, 600, 690, 768, 856, 959, 960, 1199, 1200, 1440]) {
+    const phone = width < 960;
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    const side = page.locator(".side");
+    const nav = page.locator(phone ? ".nav" : ".gnav");
+    assert.deepEqual(
+      await nav
+        .locator("a:visible")
+        .allInnerTexts()
+        .then((texts) => texts.map((s) => s.trim())),
+      ["Главная", "Курсы", "Знания"],
+      String(width),
+    );
+    assert.equal(await nav.locator("a:visible svg:visible").count(), 3);
+    assert.equal(
+      await page.locator(phone ? ".gnav a:visible" : ".nav a:visible").count(),
+      0,
+    );
+    assert.equal(
+      await page.locator(".ghead .logo").isVisible(),
+      phone || width >= 1200,
+    );
+    assert.equal(await page.locator(".ghead .gcab").isVisible(), true);
+    assert.equal(await page.locator(".section-tabs").isVisible(), phone);
+    assert.equal(await side.isVisible(), !phone);
+    assert.equal(
+      await page.getByText("Меню раздела", { exact: true }).isVisible(),
+      false,
+    );
+    if (phone) {
+      const bar = await nav.boundingBox();
+      assert.ok(
+        Math.abs(bar.y + bar.height - 844) <= 1,
+        "fixed bottom bar at " + width,
+      );
+    } else {
+      const bounds = await side.boundingBox();
+      const header = await page.locator(".ghead").boundingBox();
+      const title = await page.locator("main h1").boundingBox();
+      assert.ok(
+        Math.abs(bounds.x) <= 1 &&
+          bounds.y >= header.height - 1 &&
+          bounds.x + bounds.width <= title.x,
+        "sidebar beside content at " + width,
+      );
+      assert.ok(
+        await side.getByRole("link", { name: "Мои курсы" }).isVisible(),
+      );
+      assert.equal(
+        await side.locator('[aria-current="page"]').getAttribute("href"),
+        "/?tab=courses",
+      );
+    }
+    assert.deepEqual(await overflow(page), [], "width " + width);
+  }
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const local = page.locator(width < 960 ? ".section-tabs" : ".side");
+    await local.getByRole("link", { name: "Обзор" }).click();
+    await page.waitForURL((u) => u.pathname === "/" && !u.search);
+    assert.equal(
+      await local.locator('[aria-current="page"]').innerText(),
+      "Обзор",
+    );
+    await local.getByRole("link", { name: "Мои курсы" }).click();
+    await page.waitForURL((u) => u.search === "?tab=courses");
+  }
+});
+
+for (const width of [390, 1440]) {
+  test(
+    "reader navigation keeps its shell while the workspace changes at " + width,
+    { timeout: 20000 },
+    async (t) => {
+      const { page, go } = await openCourse(t, {
+        viewport: { width, height: 500 },
+        reducedMotion: "reduce",
+      });
+      await go("/");
+      const section = page.locator(width < 960 ? ".section-tabs" : ".side");
+      const global = page.locator(width < 960 ? ".nav" : ".gnav");
+      const title = page.locator("main h1").first();
+      const workspace = page.locator("main.view");
+      // Store actual browser nodes. A new document with identical pixels must fail.
+      const chrome = await page.locator(".ghead, .side, .nav").elementHandles();
+      assert.equal(chrome.length, 3);
+      const geometry = () =>
+        Promise.all(chrome.map((node) => node.boundingBox()));
+      const bounds = await geometry();
+      const checkShell = async () => {
+        for (const node of chrome) {
+          assert.ok(
+            await node.evaluate((e) => e.isConnected),
+            "original navigation node is attached",
+          );
+        }
+        assert.deepEqual(
+          await geometry(),
+          bounds,
+          "navigation keeps its bounds",
+        );
+      };
+      await workspace.evaluate((element) => {
+        element.scrollTop = 180;
+      });
+      const readOffset = () =>
+        workspace.evaluate((element) => element.scrollTop);
+      const offset = await readOffset();
+      assert.ok(offset > 0, "the reader can scroll the content");
+      assert.equal(await page.evaluate(() => window.scrollY), 0);
+      await checkShell();
+
+      // Hold the real response until a second destination has won the race.
+      const materials = (url) =>
+        url.pathname === "/" && url.search === "?tab=materials";
+      const pending = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const finished = Promise.withResolvers();
+      await page.route(
+        materials,
+        async (route) => {
+          try {
+            const response = await route.fetch();
+            pending.resolve();
+            await release.promise;
+            await route.fulfill({ response });
+          } finally {
+            finished.resolve();
+          }
+        },
+        { times: 1 },
+      );
+      try {
+        await section
+          .getByRole("link", { name: "Мои материалы" })
+          .click({ noWaitAfter: true });
+        await pending.promise;
+        // Keep the response pending beyond the legacy document-loading skeleton delay.
+        await page.waitForTimeout(330);
+        assert.equal(await page.locator("[data-skeleton]:visible").count(), 0);
+        assert.equal(await title.innerText(), "Главная");
+        assert.ok(
+          await title.isVisible(),
+          "the previous content stays rendered during loading",
+        );
+        await checkShell();
+        await section.getByRole("link", { name: "Мои курсы" }).click();
+        await page
+          .getByRole("heading", { name: "Мои курсы", exact: true })
+          .waitFor();
+      } finally {
+        release.resolve();
+      }
+      await finished.promise;
+      await checkShell();
+      assert.equal(
+        await readOffset(),
+        0,
+        "a new destination starts at the top",
+      );
+      await page.goBack();
+      await page
+        .getByRole("heading", { name: "Главная", exact: true })
+        .waitFor();
+      await page.waitForFunction(
+        (y) => Math.abs(document.querySelector("main.view").scrollTop - y) <= 1,
+        offset,
+      );
+      await checkShell();
+      await page.goForward();
+      await page
+        .getByRole("heading", { name: "Мои курсы", exact: true })
+        .waitFor();
+      assert.equal(
+        await section.locator('[aria-current="page"]').innerText(),
+        "Мои курсы",
+      );
+
+      await global.getByRole("link", { name: "Знания" }).click();
+      await page.locator('[data-open-sheet="filters"]').click();
+      const filters = page.locator("#filters");
+      await filters.getByRole("link", { name: "Тексты", exact: true }).click();
+      await page.waitForURL((u) => u.searchParams.get("type") === "text");
+      await page.keyboard.press("Escape");
+      await filters.waitFor({ state: "hidden" });
+      await checkShell();
+    },
+  );
+}
+
+test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
+  const { page, context, path, go } = await openCourse(t, {
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  await go("/");
+  const nav = page.locator(".nav");
+  for (const [label, section, target] of [
+    ["Главная", "/", "/?tab=materials"],
+    ["Курсы", "/courses", "/courses?mine=1"],
+    ["Знания", "/courses/library", "/courses/library?filter=saved"],
+    ["Кабинет", "/account", "/account?tab=notifications"],
+  ]) {
+    const entry =
+      label === "Кабинет"
+        ? page.locator(".ghead .gcab")
+        : nav.getByRole("link", { name: label });
+    await entry.tap();
+    await page.waitForURL((url) => url.pathname === section && !url.search);
+    assert.equal(await entry.getAttribute("aria-current"), "page", label);
+    assert.equal(await page.locator('a[href="/author"]:visible').count(), 0);
+    const rail = page.locator(".section-tabs");
+    assert.ok(await rail.isVisible());
+    await rail.locator('a[href="' + target + '"]').tap();
+    await page.waitForURL((url) => url.pathname + url.search === target);
+    assert.equal(
+      await rail
+        .locator('a[aria-current="page"][href="' + target + '"]')
+        .count(),
+      1,
+    );
+  }
+  // Re-entering a signed-in tab mounts its controls against the new content.
+  const accountSidebar = await page.locator(".section-tabs").elementHandle();
+  await page.getByRole("button", { name: "Настроить уведомления" }).tap();
+  await page.getByRole("dialog", { name: "Уведомления в Telegram" }).waitFor();
+  await page.getByRole("button", { name: "Готово", exact: true }).tap();
+  await page.locator(".section-tabs a[href='/account']").tap();
+  await page.getByRole("button", { name: "Изменить почту" }).tap();
+  await page.locator("#contact-form").waitFor();
+  await page.locator("#contact-cancel").tap();
+  await page.locator("#signed-in").waitFor();
+  assert.ok(await accountSidebar.evaluate((tabs) => tabs.isConnected));
+  await go(path(3));
+  assert.equal(
+    await nav.getByRole("link", { name: "Курсы" }).getAttribute("aria-current"),
+    "page",
+  );
+  assert.ok(await page.locator(".lpr").isVisible());
+  await page
+    .locator(".view")
+    .evaluate((workspace) =>
+      workspace.scrollTo({ top: workspace.scrollHeight, behavior: "instant" }),
+    );
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".rprog").getAttribute("aria-valuenow") === "100",
+  );
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  const actions = await page.locator(".acts.end").boundingBox();
+  assert.ok(
+    actions.y + actions.height <= (await nav.boundingBox()).y + 1,
+    "last lesson actions clear the fixed bar",
+  );
+  await nav.getByRole("link", { name: "Главная" }).tap();
+  await page.waitForURL((url) => url.pathname === "/");
+  await context.clearCookies();
+  await go("/?tab=materials");
+  assert.ok(
+    await page.getByRole("button", { name: "Получить код" }).isVisible(),
+  );
+  assert.equal(await nav.isVisible(), false);
+  assert.equal(await page.locator(".section-tabs").isVisible(), false);
+});
+
+test("the module choice and its lessons are one block for the keyboard and the touch", async (t) => {
+  const { page, path, go } = await openCourse(t, {
+    hasTouch: true,
+    isMobile: true,
+  });
+  await go(path(3));
+  const opener = page.locator('[data-open-sheet="programme-sheet"]');
+  await opener.tap();
+  const sheet = page.locator("#programme-sheet");
+  await sheet.waitFor();
+  assert.match(
+    await sheet.locator("[data-chapter-title]").innerText(),
+    /Замысел/,
+  );
+  await sheet.locator("[data-chapter-toggle]").tap();
+  assert.equal(await sheet.locator(".cpc:visible").count(), 4);
+  // Escape leaves the modules first and the sheet after that.
+  await page.keyboard.press("Escape");
+  assert.equal(await sheet.locator(".cpc:visible").count(), 0);
+  assert.equal(await sheet.isVisible(), true);
+  await sheet.locator("[data-chapter-toggle]").tap();
+  await sheet.locator(".cpc", { hasText: "Запись дома" }).tap();
+  assert.equal(await sheet.locator("a.les:visible").count(), 2);
+  assert.match(
+    await sheet.locator(".brw:visible").innerText(),
+    /Ты читаешь: модуль 1/,
+  );
+  await sheet.locator(".brw:visible button").tap();
+  assert.match(
+    await sheet.locator("[data-chapter-title]").innerText(),
+    /Замысел/,
+  );
+  await sheet.locator("[data-chapter-toggle]").tap();
+  await sheet.locator(".cpc", { hasText: "Запись дома" }).tap();
+  await sheet.locator("a.les", { hasText: "оборвалась" }).tap();
+  await page.waitForURL("**" + path(5) + "*");
+  // Browser history returns to the preceding lesson across the chapter boundary.
+  await page.goBack();
+  await page.waitForURL("**" + path(3));
+  await page.locator('[data-open-sheet="programme-sheet"]').tap();
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  assert.equal(
+    await page.evaluate(() => document.activeElement.dataset.openSheet),
+    "programme-sheet",
+  );
+  await page.screenshot({ path: join(args.out, "lesson-phone.png") });
+});
+
+test("course programme keeps expanded modules across Back and reload", async (t) => {
+  const { page, go, programme } = await openCourse(t, {viewport: {width: 390, height: 780}});
+  await go(programme);
+  const closed = page.locator('.mhead[aria-expanded="false"]');
+  await closed.first().click();
+  assert.equal(await closed.count(), 0);
+  await page.locator(".course-body .section-tabs").getByRole("link", {name: "Материалы"}).click();
+  await page.getByRole("searchbox").waitFor();
+  await page.goBack();
+  await page.locator(".mhead").first().waitFor();
+  assert.equal(await closed.count(), 0);
+  await page.reload();
+  await page.locator(".mhead").first().waitFor();
+  assert.equal(await closed.count(), 0);
+});
+
+test("course progress and the resume button share a row on a small phone", async (t) => {
+  const { page, go, programme } = await openCourse(t, {
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+  });
+  await go(programme);
+  const progress = await page.locator(".course-progress").boundingBox();
+  const button = await page.locator(".course-resume .v4").boundingBox();
+  assert.ok(progress.x + progress.width <= button.x);
+  assert.ok(progress.y >= button.y && progress.y + progress.height <= button.y + button.height);
+  assert.ok(button.height >= 44);
+  const lines = await page.locator(".course-progress .prow span").first().evaluate((label) => {
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    return range.getClientRects().length;
+  });
+  assert.equal(lines, 1);
+});
+
+test("course tabs keep their own width and scroll under a finger", async (t) => {
+  for (const width of [320, 360, 390]) {
+    const { page, context, go, programme } = await openCourse(t, {
+      viewport: { width, height: 780 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await go(programme);
+    const heading = await page.locator(".course-heading").boundingBox();
+    const tabRow = page.locator(".course-heading + .section-tabs");
+    assert.ok((await tabRow.boundingBox()).y >= heading.y + heading.height);
+    const row = await tabRow.evaluate((e) => {
+      const tabs = [...e.children].map((x) => x.getBoundingClientRect());
+      return {
+        gaps: tabs.slice(1).map((x, i) => x.left - tabs[i].right),
+        whole: [...e.children].every((x) => x.scrollWidth <= x.clientWidth + 1),
+        bar: e.offsetHeight - e.clientHeight,
+      };
+    });
+    assert.ok(
+      row.gaps.every((gap) => gap >= 4),
+      JSON.stringify(row),
+    );
+    assert.equal(row.whole, true);
+    assert.ok(row.bar <= 1);
+    // Larger labels need the swipe at every width.
+    await page.locator(".section-tabs a").evaluateAll((tabs) => {
+      for (const tab of tabs) tab.style.fontSize = "26px";
+    });
+    const at = await page.locator(".section-tabs").boundingBox();
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, x) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd" ? [] : [{ x, y: at.y + at.height / 2 }],
+      });
+    const tabs = page.locator(".section-tabs");
+    await tabs.evaluate((row) =>
+      row.addEventListener(
+        "scrollend",
+        () => {
+          row.dataset.swipeEnded = "true";
+        },
+        { once: true },
+      ),
+    );
+    await touch("touchStart", at.x + at.width - 12);
+    for (let x = at.x + at.width - 12; x > at.x + 12; x -= 20) {
+      await touch("touchMove", x);
+      await page.waitForTimeout(16);
+    }
+    await touch("touchEnd");
+    // Finish the touch gesture, including its momentum, before switching to the keyboard.
+    await page.locator('.section-tabs[data-swipe-ended="true"]').waitFor();
+    assert.ok(await tabs.evaluate((row) => row.scrollLeft > 60));
+    assert.deepEqual(
+      await page.evaluate(() => [scrollX, scrollY, location.search]),
+      [0, 0, "?published=1"],
+    );
+    await page.locator(".section-tabs a").first().focus();
+    const seen = () =>
+      page.evaluate(() => {
+        const box = document.activeElement.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && scrollX === 0;
+      });
+    assert.equal(await seen(), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await seen(), true);
+  }
+});
+
+test("long titles, both themes, enlargement and reduced motion keep the layout", async (t) => {
+  for (const flat of [false, true])
+    for (const [width, height, isMobile] of [
+      [320, 780, true],
+      [360, 780, true],
+      [390, 844, true],
+      [768, 1000, true],
+      // 200 % of a 1440 px and of a 1280 px screen, 400 % of a 1280 px one.
+      [720, 450, false],
+      [640, 400, false],
+      [1024, 800, false],
+    ])
+      for (const scheme of ["light", "dark"]) {
+        const { page, path, go, programme } = await openCourse(t, {
+          flat,
+          viewport: { width, height },
+          isMobile,
+          hasTouch: isMobile,
+          reducedMotion: "reduce",
+        });
+        const name = `${width} ${scheme}${flat ? " flat" : ""}`;
+        for (const to of [programme, path(3)]) {
+          await go(to);
+          await page.evaluate(
+            (s) => (document.documentElement.dataset.scheme = s),
+            scheme,
+          );
+          assert.deepEqual(await overflow(page), [], name + " " + to);
+          assert.equal(await page.locator(".side").isVisible(), width >= 960, name);
+          if (to === programme)
+            assert.equal(await page.locator(".section-tabs").isVisible(), width < 960, name);
+        }
+        if (width < 960) {
+          await page.locator('[data-open-sheet="programme-sheet"]').click();
+          await page.locator("#programme-sheet a.les.here").waitFor();
+          assert.deepEqual(await overflow(page), [], name + " sheet");
+          assert.equal(
+            await page.locator("#programme-sheet a.les.here:visible").count(),
+            1,
+          );
+        }
+        const small = await page
+          .locator(
+            ".acts :is(a,button):visible, #programme-sheet :is(a,button):visible",
+          )
+          .evaluateAll((all) =>
+            all
+              .map((e) => [e.textContent.trim(), e.getBoundingClientRect()])
+              .filter(([, box]) => box.height < 43.5 || box.width < 43.5)
+              .map(([text, box]) => text + " " + box.width + "x" + box.height),
+          );
+        assert.deepEqual(small, [], name);
+        await page.context().close();
+      }
+});
+
+test("the states of a lesson differ without colour on every width and in both themes", async (t) => {
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ])
+    for (const scheme of ["light", "dark"]) {
+      const { page, state, path, go, programme } = await openCourse(t, {
+        viewport: { width, height },
+        reducedMotion: "reduce",
+      });
+      const read = (scope) =>
+        page.locator(scope + " a.les").evaluateAll((rows) => {
+          const canvas = document.createElement("canvas").getContext("2d");
+          const rgb = (color, under) => {
+            canvas.fillStyle = under;
+            canvas.fillRect(0, 0, 1, 1);
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+            return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          const light = (c) => {
+            const [r, g, b] = c.map((v) =>
+              v / 255 <= 0.04045
+                ? v / 255 / 12.92
+                : ((v / 255 + 0.055) / 1.055) ** 2.4,
+            );
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const page = getComputedStyle(
+            document.documentElement,
+          ).getPropertyValue("--bg");
+          return rows.map((row) => {
+            const title = row.querySelector(".ltt");
+            const ground = rgb(getComputedStyle(row).backgroundColor, page);
+            const [a, b] = [
+              light(rgb(getComputedStyle(title).color, page)),
+              light(ground),
+            ];
+            return {
+              check: Boolean(row.querySelector(".sti.done svg")),
+              bold: getComputedStyle(title).fontWeight === "700",
+              bar: getComputedStyle(row, "::before").content !== "none",
+              label: Boolean(row.querySelector(".curm")),
+              spoken: row.textContent.includes("Изучено"),
+              color: getComputedStyle(title).color,
+              background: getComputedStyle(row).backgroundColor,
+              contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+            };
+          });
+        });
+      const look = async (scope, currentDone) => {
+        const [done, , current, todo] = await read(scope);
+        const pick = ({ check, bold, bar, label, spoken }) => [
+          check,
+          bold,
+          bar,
+          label,
+          spoken,
+        ];
+        assert.deepEqual(pick(done), [true, false, false, false, true], scope);
+        assert.deepEqual(
+          pick(current),
+          scope === ".prog"
+            ? [currentDone, true, true, true, currentDone]
+            : [currentDone, false, true, false, currentDone],
+          scope,
+        );
+        assert.deepEqual(
+          pick(todo),
+          [false, false, false, false, false],
+          scope,
+        );
+        assert.notEqual(done.color, todo.color);
+        if (scope === ".prog") assert.equal(current.color, todo.color);
+        else assert.notEqual(current.background, todo.background);
+        for (const row of [done, current, todo])
+          assert.ok(
+            row.contrast >= 4.5,
+            scope + " " + scheme + " " + row.contrast,
+          );
+      };
+      // The reader's own choice of a theme is in place before the page is drawn.
+      await page.addInitScript(
+        (s) => localStorage.setItem("cabinet-theme", s),
+        scheme,
+      );
+      for (const currentDone of [false, true]) {
+        state.done[currentDone ? "add" : "delete"](3);
+        await go(programme);
+        assert.equal(
+          await page.evaluate(() => document.documentElement.dataset.scheme),
+          scheme,
+        );
+        await look(".prog", currentDone);
+        await go(path(3));
+        if (width < 960)
+          await page.locator('[data-open-sheet="programme-sheet"]').click();
+        await look(width < 960 ? "#programme-sheet" : ".pgm", currentDone);
+        await page.screenshot({
+          path: join(
+            args.out,
+            `marks-${width}-${scheme}-${currentDone ? "done" : "open"}.png`,
+          ),
+        });
+      }
+      await page.context().close();
+    }
 });

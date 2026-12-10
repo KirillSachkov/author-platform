@@ -10,7 +10,8 @@ import {
   type Programme,
 } from "./admin-page.js";
 import { adminDate, adminHead, adminShell, emptyRow } from "./admin-shell.js";
-import { newsRoute } from "./announcements-page.js";
+import { placements } from "../../packages/contracts/programmes.js";
+import { authorCourse, authorNews } from "./author-routes.js";
 import { lessonsCount } from "./course-cards.js";
 import { artwork, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -61,7 +62,7 @@ function courseRow(course: Programme, access: string) {
   const drafts = course.drafts.length;
   const lessons = lessonsCount(course.lessons);
   const badge = badges[publicationState(course)];
-  return `<a class="tr" style="${cols}" href="/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
+  return `<a class="tr" style="${cols}" href="/author/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
 function materialAccess(card: KnowledgeCard | undefined, club: boolean) {
   if (card?.open) return "Всем";
@@ -73,7 +74,14 @@ function materialRow(
   card: KnowledgeCard | undefined,
   club: boolean,
   known: boolean,
+  courses: Programme[],
 ) {
+  const id = match.route.split("/").at(-1) ?? "";
+  const course = courses.length === 1 ? courses[0] : undefined;
+  const route = course
+    ? `${authorCourse(course.id)}/lessons/${id}`
+    : match.route;
+  const courseNames = courses.map((p) => p.title).join(" · ");
   const kind = card?.fact?.kind ?? "text";
   const symbol = { video: "video", text: "text", file: "clip" }[kind];
   const topic = card?.fact?.topic ?? "";
@@ -87,7 +95,7 @@ function materialRow(
   const fragments = match.fragments
     .map(
       (f) =>
-        `<a class="rts adm-hit" href="${h(match.route)}#${f.blockId}">${[
+        `<a class="rts adm-hit" href="${h(route)}#${f.blockId}">${[
           f.before,
           f.text,
           f.after,
@@ -97,7 +105,7 @@ function materialRow(
           .join(" · ")}</a>`,
     )
     .join("");
-  return `<div class="tr" style="${cols}"><span class="tcell"><span class="pl" style="width: 34px; height: 34px">${workIcon(symbol, 17)}</span><span class="rt"><a class="rtt" href="${h(match.route)}">${h(match.title)}</a><span class="rts only-m">${h([topic, published].filter(Boolean).join(" · "))}</span>${fragments}</span></span><span class="c2 hide-m">${h(topic)}</span><span class="c3 hide-m">${materialAccess(card, club)}</span><span class="c4 hide-m">${published}</span><a class="ib" style="width: 32px" href="${h(match.route)}" aria-label="Открыть ${h(match.title)}">${workIcon("more", 18)}</a></div>`;
+  return `<div class="tr" style="${cols}"><span class="tcell"><span class="pl" style="width: 34px; height: 34px">${workIcon(symbol, 17)}</span><span class="rt"><a class="rtt" href="${h(route)}">${h(match.title)}</a>${courseNames ? `<span class="rts">${h(courseNames)}</span>` : ""}<span class="rts only-m">${h([topic, published].filter(Boolean).join(" · "))}</span>${fragments}</span></span><span class="c2 hide-m">${h(topic)}</span><span class="c3 hide-m">${materialAccess(card, club)}</span><span class="c4 hide-m">${published}</span><a class="ib" style="width: 32px" href="${h(route)}" aria-label="Открыть ${h(match.title)}">${workIcon("more", 18)}</a></div>`;
 }
 
 export async function contentPage(
@@ -116,6 +124,15 @@ export async function contentPage(
   const cards = new Map(knowledge?.map((c) => [c.id, c]));
   const materialId = (m: ContentMatch) => m.route.split("/").at(-1) ?? "";
   const card = (m: ContentMatch) => cards.get(materialId(m));
+  const coursesByMaterial = new Map<string, Programme[]>();
+  for (const programme of programmes ?? [])
+    for (const id of new Set(
+      placements(programme.entries).map((entry) => entry.materialId),
+    )) {
+      const courses = coursesByMaterial.get(id) ?? [];
+      courses.push(programme);
+      coursesByMaterial.set(id, courses);
+    }
   const inClub = new Set(
     guides?.selections.filter((s) => !s.archived).map((s) => s.id),
   );
@@ -140,7 +157,7 @@ export async function contentPage(
     active: "content",
     scripts: ["/materials.js", "/programmes.js"],
     body: `${adminHead("Контент", `<a class="btn sm acc" href="#create">${workIcon("plus", 16)}Создать</a>`)}
-<div class="chips" style="margin-top: 14px"><a class="chip on" href="#courses" aria-current="true">Курсы${count(programmes?.length)}</a><a class="chip" href="#materials">Знания · ${matches.length}</a><a class="chip" href="/club?edit=1">Подборки${count(collections?.length)}</a><a class="chip" href="/club?edit=1">Навигация</a><a class="chip" href="${newsRoute}/new">Объявления</a></div>
+<div class="chips" style="margin-top: 14px"><a class="chip on" href="#courses" aria-current="true">Курсы${count(programmes?.length)}</a><a class="chip" href="#materials">Знания · ${matches.length}</a><a class="chip" href="/author/guides">Подборки${count(collections?.length)}</a><a class="chip" href="/author/guides">Навигация</a><a class="chip" href="${authorNews}">Объявления</a></div>
 <p class="fine adm-note" role="status" aria-live="polite"></p>
 <section class="adm-create" id="create" aria-label="Создать"><div class="g2"><form class="card adm-form" id="create-course"><h2 class="h2">Новый курс</h2><label class="field"><span class="flab">Название курса</span><input class="inp" name="title" required maxlength="200"></label><button class="btn acc">Создать программу</button></form><form class="card adm-form" data-create><h2 class="h2">Новый материал</h2><label class="field"><span class="flab">Название нового материала</span><input class="inp" type="text" required maxlength="200" name="title"></label><button class="btn acc">Создать черновик</button></form></div></section>
 <div class="sh" id="courses"><h2 class="h2">Курсы</h2></div>
@@ -154,7 +171,7 @@ ${
 <div class="sh" id="materials"><h2 class="h2">${query ? "Знания · найденное" : all ? "Знания" : "Знания · последние"}</h2><form class="inp ph" style="min-height: 40px; width: 220px; max-width: 50%" method="get" action="/author/materials#materials" role="search">${workIcon("search", 16)}<input class="adm-in" type="text" name="q" maxlength="200" value="${h(query)}" placeholder="Найти" aria-label="Поиск по материалам"></form></div>
 ${
   rows.length
-    ? `<div class="tbl"><div class="tr th" style="${cols}"><span>Материал</span><span>Тема</span><span>Доступ</span><span>Опубликован</span><span></span></div>${rows.map((m) => materialRow(m, card(m), inClub.has(materialId(m)), Boolean(knowledge))).join("")}</div>`
+    ? `<div class="tbl"><div class="tr th" style="${cols}"><span>Материал</span><span>Тема</span><span>Доступ</span><span>Опубликован</span><span></span></div>${rows.map((m) => materialRow(m, card(m), inClub.has(materialId(m)), Boolean(knowledge), coursesByMaterial.get(materialId(m)) ?? [])).join("")}</div>`
     : `<div class="rows">${emptyRow("Материалов не найдено.")}</div>`
 }${rows.length < sorted.length ? `<a class="btn sec" style="margin-top: 10px" href="/author/materials?all=1#materials">Показать все · ${sorted.length}</a>` : ""}${query ? `<a class="btn sec" style="margin-top: 10px" href="/author/materials#materials">Сбросить поиск</a>` : ""}`,
   });

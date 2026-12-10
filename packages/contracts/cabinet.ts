@@ -33,6 +33,7 @@ export const cabinetView = z.object({
     )
     .optional(),
   mine: z.int().nonnegative(),
+  saved: z.int().nonnegative().optional(),
   lives: z.boolean(),
   navigator: z.boolean(),
   courses: z.array(courseCard),

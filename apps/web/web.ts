@@ -1,3 +1,4 @@
+import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
 import {
   isProfileRoute,
   profileSelection,
@@ -83,7 +84,9 @@ const scripts = new Map(
     "/knowledge.js": "./knowledge-client.js",
     "/learning.js": "./learning-client.js",
     "/entry-route.js": "./entry-route.js",
+    "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
+    "/cabinet-navigation.js": "./cabinet-navigation.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
     "/delegation.js": "./delegation-client.js",
@@ -121,16 +124,19 @@ const assets = new Map([
     "/cabinet.css",
     style(
       "fonts.css",
+      "scale.css",
       "design/learner.css",
       "cabinet.css",
       "buyer.css",
       "edit-preview.css",
+      "top.css",
     ),
   ],
   [
     "/author.css",
     style(
       "fonts.css",
+      "scale.css",
       "design/author.css",
       "author.css",
       "edit.css",
@@ -265,6 +271,16 @@ const handleRequest: RequestListener = (req, res) => {
     req.pipe(upstream);
     return;
   }
+  if (isAuthoringRoute(req)) {
+    serveAuthoring(req, res).catch(() =>
+      res.headersSent
+        ? res.destroy()
+        : res
+            .writeHead(503, { "Cache-Control": "no-store" })
+            .end("Кабинет автора временно недоступен"),
+    );
+    return;
+  }
   if (isMaterialRoute(req)) {
     serveMaterials(req, res).catch(() =>
       res
@@ -315,7 +331,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/") {
-    serveHome(req.headers.cookie, res).catch(() =>
+    serveHome(req, res).catch(() =>
       res.writeHead(503).end("Кабинет временно недоступен"),
     );
     return;

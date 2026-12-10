@@ -1,0 +1,574 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ReaderGuide } from "../packages/contracts/club-guides.js";
+import type {
+  KnowledgeCard,
+  LearnerProgramme,
+} from "../packages/contracts/learning.js";
+import { json, startWebFixture } from "./web-auth.fixture.js";
+
+const id = (n: number) =>
+  "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+const course = id(1);
+const lesson = (n: number) => ({ id: id(100 + n), materialId: id(200 + n) });
+const titles = [
+  "Вводный урок",
+  "Тема выпуска",
+  "Портрет слушателя",
+  "Первый дубль",
+  "Чистый звук",
+  "План на месяц",
+];
+const chapters: LearnerProgramme["entries"] = [
+  lesson(1),
+  { id: id(11), title: "Замысел", lessons: [lesson(2), lesson(3)] },
+  { id: id(12), title: "Запись", lessons: [lesson(4), lesson(5)] },
+  lesson(6),
+];
+const route = (n: number) =>
+  `/courses/${course}/lessons/${id(200 + n)}` as const;
+async function pages(
+  t: { after(close: () => Promise<void>): void },
+  options: {
+    entries?: LearnerProgramme["entries"];
+    guest?: boolean;
+    recorded?: boolean;
+    clubLive?: boolean;
+    sections?: ReaderGuide["sections"];
+    cards?: KnowledgeCard[];
+  } = {},
+) {
+  const entries = options.entries ?? chapters;
+  const materials = titles.map((title, i) => ({
+    id: id(201 + i),
+    title,
+    open: true,
+    completed: i === 1,
+  }));
+  const programme = {
+    id: course,
+    title: "Подкаст с нуля",
+    entries,
+    materials,
+    full: !options.guest,
+    ...(options.guest
+      ? {}
+      : {
+          progress: {
+            done: 1,
+            total: 6,
+            completedAt: null,
+            visitedAt: null,
+            newLessons: [],
+            missing: null,
+            resume: { ...materials[3], route: route(4) },
+          },
+        }),
+  };
+  const web = await startWebFixture((req, res) => {
+    const path = new URL(req.url ?? "", "http://api").pathname;
+    const n = Number(path.slice(-3)) - 200;
+    if (path === "/api/v1/courses/cabinet")
+      return options.guest
+        ? json(res, 401, { error: "unauthenticated" })
+        : json(res, 200, {
+            email: "learner@example.test",
+            author: false,
+            club: { expires: null, previous: null },
+            mine: 0,
+            lives: true,
+            navigator: true,
+            courses: [
+              {
+                id: course,
+                title: "Подкаст с нуля",
+                cover: "first",
+                modules: 2,
+                lessons: 6,
+                club: false,
+                updated: false,
+                progress: programme.progress,
+                stopped: null,
+              },
+            ],
+          });
+    if (path === "/api/v1/courses/club/guides")
+      return json(res, 200, {
+        guides: [
+          {
+            id: id(32),
+            kind: "collection",
+            title: "Звук в комнате",
+            sections: options.sections ?? [
+              {
+                title: "Звук",
+                steps: [
+                  {
+                    kind: "material",
+                    id: id(201),
+                    title: titles[0],
+                    route: route(1),
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: id(33),
+            kind: "navigation",
+            title: "С чего начать",
+            sections: [],
+          },
+        ],
+      });
+    if (path === "/api/v1/courses") return json(res, 200, {});
+    if (path === "/api/v1/courses/library")
+      return json(res, 200, { courses: [], materials: [], purchases: null });
+    if (path === "/api/v1/courses/knowledge")
+      return json(res, 200, {
+        cards: options.cards ?? [],
+        topics: [],
+        programmes: [],
+      });
+    if (
+      path === "/api/v1/courses/live" ||
+      path === "/api/v1/courses/live/" + id(7)
+    )
+      return json(res, 200, {
+        items: [
+          {
+            id: id(7),
+            courseId: options.clubLive ? null : course,
+            title: "Разбор записи",
+            at: "2030-01-01T10:00:00Z",
+            link: "https://meet.example.test/session",
+            version: 1,
+            announced: true,
+            started: false,
+            materials: options.recorded ? [id(201)] : [],
+            remind: false,
+          },
+        ],
+      });
+    if (
+      path === "/api/v1/lessons/" + id(201) ||
+      path.startsWith("/api/v1" + route(n).slice(0, -3))
+    )
+      return json(res, 200, {
+        programme,
+        material: { id: id(200 + n), title: titles[n - 1], blocks: [] },
+        author: false,
+        completed: options.guest ? null : n === 2,
+        saved: options.guest ? null : n === 4,
+      });
+    if (path === "/api/v1/courses/" + course)
+      return json(res, 200, {
+        ...programme,
+        author: false,
+        published: true,
+      });
+    return json(res, 404, { error: "not_found" });
+  });
+  t.after(web.close);
+  return async (path: string) => {
+    const reply = await fetch(web.url + path, {
+      headers: options.guest ? {} : { cookie: "learner=1" },
+    });
+    assert.equal(reply.status, 200, path);
+    return reply.text();
+  };
+}
+const part = (html: string, from: string, to: string) => {
+  const start = html.indexOf(from);
+  assert.ok(start >= 0, from);
+  return html.slice(start, html.indexOf(to, start));
+};
+const panels = (html: string) => [
+  part(html, 'aria-label="Действия урока"', "</nav>"),
+  part(html, 'aria-label="Действия в конце урока"', "</nav>"),
+];
+const states = (panel: string) => ({
+  saved: /data-bookmark="[^"]+" aria-pressed="(\w+)"/.exec(panel)?.[1],
+  done: /data-completed="(\w+)"/.exec(panel)?.[1],
+  shared: /data-share="([^"]+)"/.exec(panel)?.[1],
+  next: /<a class="ab go"[^>]* href="([^"]+)"/.exec(panel)?.[1],
+  order: [
+    ...panel.matchAll(/data-(bookmark|completed|share|next|back)\b/g),
+  ].map(([, name]) => name),
+});
+
+await test("catalogue and programme highlight the chosen section and knowledge keeps its schedule context", async (t) => {
+  const open = await pages(t);
+  const links = (html: string) =>
+    part(html, '<nav class="side"', "</nav>").match(
+      /<a\b[^>]*>[\s\S]*?<\/a>/g,
+    ) ?? [];
+  for (const [path, title] of [
+    ["/courses?mine=1", "Мои курсы"],
+    [`/courses/${course}?published=1&tab=materials`, "Материалы"],
+    [`/courses/${course}?published=1&tab=lives`, "Эфиры"],
+    ["/courses/library?filter=saved", "Сохранённое"],
+  ] as const) {
+    const current = links(await open(path)).find((item) =>
+      item.includes("aria-current="),
+    );
+    assert.ok(current && current.includes(title), path);
+    assert.ok(current.includes("<svg"), title);
+  }
+  const materials = await open(`/courses/${course}?published=1&tab=materials`);
+  assert.match(materials, /Поиск по материалам курса/);
+  assert.doesNotMatch(materials, /class="scoperow"/);
+  const inKnowledge = "?from=knowledge";
+  for (const from of ["", inKnowledge]) {
+    const schedule = await open("/courses/live" + from);
+    const active = part(schedule, '<nav class="gnav"', "</nav>").match(
+      /<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/,
+    )?.[0];
+    assert.ok(active?.includes("Знания"));
+    const detailRoute = "/courses/live/" + id(7) + from;
+    assert.ok(schedule.includes('href="' + detailRoute + '"'));
+    const detail = await open(detailRoute);
+    assert.ok(
+      detail.includes(
+        'class="back-link" data-back href="/courses/live' + from + '"',
+      ),
+    );
+  }
+  const library = await open("/courses/library");
+  assert.ok(
+    links(library).some(
+      (a) =>
+        a.includes('href="/courses/live?from=knowledge"') &&
+        a.includes("Эфиры"),
+    ),
+  );
+});
+
+await test("course sessions keep the course tab and recording return destination", async (t) => {
+  const tab = `/courses/${course}?published=1&tab=lives`;
+  const detail = `/courses/live/${id(7)}?from=course`;
+  for (const recorded of [false, true]) {
+    const open = await pages(t, { recorded });
+    const html = await open(tab);
+    const recording = "/lessons/" + id(201);
+    if (!recorded) assert.ok(html.includes('href="' + detail + '"'));
+    const card = await open(detail);
+    assert.ok(
+      part(card, '<nav class="gnav"', "</nav>")
+        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes("Курсы"),
+    );
+    const sidebar = part(card, '<nav class="side"', "</nav>");
+    assert.ok(
+      sidebar.includes(
+        'href="' + tab.replace("&", "&amp;") + '" aria-current=',
+      ),
+    );
+    assert.ok(
+      card.includes(
+        'class="back-link" data-back href="' + tab.replace("&", "&amp;") + '"',
+      ),
+    );
+    if (recorded)
+      for (const [page, origin] of [
+        [html, tab],
+        [card, detail],
+      ] as const) {
+        const href =
+          recording + "?" + new URLSearchParams({ from: origin }).toString();
+        assert.ok(page.includes('href="' + href + '"'), origin);
+        const lesson = await open(href);
+        const menu = part(lesson, '<nav class="side"', "</nav>");
+        assert.ok(
+          menu.includes(
+            'href="' + tab.replace("&", "&amp;") + '" aria-current=',
+          ),
+          origin,
+        );
+        assert.ok(
+          lesson.includes(
+            'class="back-link" data-back href="' +
+              origin.replace("&", "&amp;") +
+              '"',
+          ),
+          origin,
+        );
+      }
+  }
+  const club = await pages(t, { clubLive: true });
+  assert.ok(
+    !(await club(detail)).includes('href="' + tab.replace("&", "&amp;") + '"'),
+  );
+});
+
+await test("collection cards keep guide order, notes and only the permitted previews", async (t) => {
+  const step = (n: number) => ({
+    kind: "material" as const,
+    id: id(200 + n),
+    title: titles[n - 1]!,
+    route: route(n),
+  });
+  const first: KnowledgeCard = {
+    ...step(1),
+    courses: [],
+    course: null,
+    received: [],
+    open: false,
+    club: true,
+    live: false,
+    fresh: false,
+    saved: false,
+    recent: null,
+    repeat: null,
+    fact: {
+      kind: "text",
+      excerpt: "Отрывок из урока",
+      image: id(987),
+      files: [],
+      minutes: 3,
+      publishedAt: null,
+      seconds: null,
+      position: 0,
+      topic: null,
+    },
+  };
+  const closed: KnowledgeCard = {
+    ...first,
+    ...step(2),
+    route: null,
+    fact: {
+      ...first.fact!,
+      image: id(765),
+      excerpt: "Закрытый отрывок",
+      files: ["закрытый.pdf"],
+    },
+  };
+  const open = await pages(t, {
+    sections: [
+      {
+        title: "Звук",
+        steps: [step(3), { ...step(1), note: "Слушай <в наушниках>" }, step(2)],
+      },
+    ],
+    cards: [closed, first],
+  });
+  const html = await open("/club/collections/" + id(32));
+  const grid = part(html, 'class="feed collection-materials"', "</ol>");
+  assert.ok(grid.indexOf(titles[2]!) < grid.indexOf(titles[0]!));
+  assert.ok(grid.indexOf(titles[0]!) < grid.indexOf(titles[1]!));
+  assert.ok(grid.includes("Отрывок из урока"));
+  assert.ok(grid.includes("Слушай &lt;в наушниках&gt;"));
+  assert.ok(grid.includes("/assets/" + id(987)));
+  assert.ok(grid.includes("/lessons/" + id(203) + "?fromGuide=" + id(32)));
+  assert.ok(grid.includes("/lessons/" + id(201) + "?fromGuide=" + id(32)));
+  assert.ok(!grid.includes(id(202)) && !grid.includes(id(765)));
+  assert.doesNotMatch(grid, /Закрытый отрывок|закрытый\.pdf/);
+  const empty = await pages(t, { sections: [] });
+  assert.match(
+    await empty("/club/collections/" + id(32)),
+    /В подборке пока нет материалов/,
+  );
+});
+
+await test("knowledge highlights the current guide and returns to the library", async (t) => {
+  const open = await pages(t);
+  const library = await open("/courses/library");
+  assert.ok(library.includes('href="/club/navigation?from=knowledge"'));
+  const navigator = await open("/club/navigation?from=knowledge");
+  const collection = await open("/club/collections/" + id(32));
+  const child = "/lessons/" + id(201) + "?fromGuide=" + id(32);
+  assert.ok(collection.includes('href="' + child + '"'));
+  for (const [html, label] of [
+    [navigator, "Навигация"],
+    [collection, "Подборки"],
+    [await open(child), "Подборки"],
+    [await open("/courses/library?view=collections"), "Подборки"],
+  ] as const) {
+    const header = part(html, '<nav class="gnav"', "</nav>");
+    assert.ok(
+      header
+        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes("Знания"),
+    );
+    const panel = part(html, '<nav class="side"', "</nav>");
+    const destinations = (markup: string) =>
+      [...markup.matchAll(/href="([^"]+)"/g)].map((hit) => hit[1]);
+    assert.deepEqual(
+      destinations(panel),
+      destinations(part(library, '<nav class="side"', "</nav>")),
+    );
+    assert.doesNotMatch(panel, /data-choice|topic=|type=/);
+    assert.ok(
+      panel
+        .match(/<a\b[^>]*aria-current="[^"]+"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .includes(label),
+    );
+  }
+  assert.ok(
+    navigator.includes(
+      'aria-label="Закрыть навигатор" href="/courses/library"',
+    ),
+  );
+});
+await test("both action panels of a lesson show the same state", async (t) => {
+  const open = await pages(t);
+  for (const n of [1, 2, 3, 4, 5, 6]) {
+    const [top, end] = panels(await open(route(n))).map(states);
+    assert.deepEqual(top, end);
+    assert.deepEqual(top, {
+      saved: String(n === 4),
+      done: String(n === 2),
+      shared: "/lessons/" + id(200 + n),
+      next: n === 6 ? `/courses/${course}?published=1` : route(n + 1),
+      order: ["bookmark", "completed", "share", n === 6 ? "back" : "next"],
+    });
+  }
+  for (const panel of panels(await open(route(6))))
+    assert.match(panel, /К курсу/);
+  // The border of a module is named before the reader crosses it.
+  for (const panel of panels(await open(route(3))))
+    assert.match(panel, /aria-label="Дальше · модуль «Запись»: Первый дубль"/);
+});
+
+await test("the programme of a lesson keeps the module choice and its lessons in one block", async (t) => {
+  const open = await pages(t);
+  const html = await open(route(4));
+  for (const scope of ["panel", "sheet"]) {
+    const block = part(html, `data-chapters="${scope}"`, "<!--/chapters-->");
+    assert.match(block, /Модуль 2 из 2/);
+    const shown = [
+      ...block.matchAll(/data-chapter="([^"]+)"( hidden)?/g),
+    ].flatMap(([, chapter, hidden]) => (hidden ? [] : [chapter]));
+    assert.deepEqual(shown, [id(12)]);
+    assert.equal([...block.matchAll(/class="cpc[ "]/g)].length, 4);
+    assert.equal([...block.matchAll(/aria-current="page"/g)].length, 1);
+    assert.equal([...block.matchAll(/class="les[ "]/g)].length, 6);
+  }
+  // The sections stand in the common header, the left column holds the module only.
+  const header = part(html, '<header class="ghead"', "</header>");
+  for (const label of ["Главная", "Курсы", "Знания", "Кабинет"])
+    assert.ok(header.includes(label), label);
+  const column = part(html, '<nav class="side"', "<!--/chapters-->");
+  assert.doesNotMatch(column, /Программа<|Подкаст с нуля|1 из 6|Дальше/);
+  assert.match(
+    part(html, '<div class="lhead"', "</div>"),
+    new RegExp(
+      `<a class="tocourse"[^>]* href="/courses/${course}\\?published=1">.*К курсу</a>`,
+    ),
+  );
+});
+
+await test("a lesson keeps the page it was opened from through its steps", async (t) => {
+  const open = await pages(t);
+  const library = "/courses/library?topic=%D0%97%D0%B2%D1%83%D0%BA&type=text";
+  for (const [from, label] of [
+    ["/", "К главной"],
+    ["/courses", "К курсам"],
+    [library, "К знаниям"],
+    ["/courses/library?filter=mine", "К моим материалам"],
+    ["/courses/library?filter=saved", "К сохранённому"],
+    ["/club/collections/" + id(7), "К подборке"],
+    ["/courses/live", "К эфирам"],
+    ["/courses/live?from=knowledge", "К эфирам"],
+    [`/courses/${course}?published=1&tab=materials`, "К материалам курса"],
+  ] as const) {
+    const query = "?" + new URLSearchParams({ from }).toString();
+    const html = await open(route(3) + query);
+    const head = part(html, '<div class="lhead"', "</div>");
+    assert.match(head, /К курсу/);
+    assert.ok(head.includes(label), from);
+    assert.ok(
+      head.includes(`href="${from.replaceAll("&", "&amp;")}"`),
+      from + " " + head,
+    );
+    const link = (n: number) => (route(n) + query).replaceAll("&", "&amp;");
+    for (const panel of panels(html))
+      assert.ok(panel.includes(`href="${link(4)}"`), panel);
+    assert.ok(html.includes(`class="les" href="${link(5)}"`));
+  }
+  for (const from of [
+    "https://other.example.test/",
+    "//other.example.test",
+    "/\\other.example.test",
+    "javascript:alert(1)",
+    "/author",
+    "/courses/library?next=1",
+    "/courses/library?topic=a&topic=b",
+    `/courses/${id(9)}?published=1`,
+    `/courses/${course}?published=1`,
+    "/#hash",
+    "/" + "a".repeat(600),
+  ]) {
+    const html = await open(
+      route(3) + "?" + new URLSearchParams({ from }).toString(),
+    );
+    assert.doesNotMatch(html, /class="tosrc"/, from);
+    assert.ok(html.includes(`href="${route(4)}"`), from);
+  }
+});
+
+await test("a programme without modules shows its lessons at once", async (t) => {
+  const open = await pages(t, { entries: [1, 2, 3, 4, 5, 6].map(lesson) });
+  const html = await open(route(3));
+  assert.doesNotMatch(html, /data-choose-chapter|data-chapter-toggle/);
+  assert.match(html, /Урок 3 из 6/);
+  assert.equal(
+    [
+      ...part(html, 'data-chapters="panel"', "<!--/chapters-->").matchAll(
+        /class="les[ "]/g,
+      ),
+    ].length,
+    6,
+  );
+});
+
+await test("a guest of an open lesson has neither marks nor bookmarks", async (t) => {
+  const open = await pages(t, { guest: true });
+  const html = await open(route(2));
+  assert.match(part(html, '<header class="ghead"', "</header>"), /Войти/);
+  for (const panel of panels(html)) {
+    assert.doesNotMatch(panel, /data-bookmark|data-completed/);
+    assert.match(panel, /data-share/);
+  }
+  assert.match(html, /data-learning-sign-in/);
+});
+
+await test("a shared library lesson groups both course links inside its card", async (t) => {
+  const courses = [
+    { id: course, title: "Первый курс" },
+    { id: id(2), title: "Второй курс" },
+  ];
+  const open = await pages(t, {
+    cards: [
+      {
+        id: id(201),
+        route: route(1),
+        title: titles[0]!,
+        courses,
+        course: null,
+        received: [],
+        open: true,
+        club: false,
+        live: false,
+        saved: false,
+        fresh: false,
+        recent: null,
+        repeat: null,
+      },
+    ],
+  });
+  const card = part(
+    await open("/courses/library"),
+    '<article class="shared-material">',
+    "</article>",
+  );
+  assert.ok(card.includes("Открыть урок в курсе"));
+  for (const context of courses) {
+    assert.equal(card.split(context.title).length, 2);
+    assert.ok(
+      card.includes(
+        `<a href="/courses/${context.id}/lessons/${id(201)}">${context.title}</a>`,
+      ),
+    );
+  }
+});

@@ -6,6 +6,7 @@ const course = "00000000-0000-4000-8000-000000000066";
 const lesson = "00000000-0000-4000-8000-000000000067";
 const block = "00000000-0000-4000-8000-000000000068";
 const route = "/courses/" + course + "/lessons/" + lesson;
+const editor = "/author" + route;
 
 await test("author edits and previews an unpublished lesson in its programme; the direct draft route requires author rights", async (t) => {
   const web = await startWebFixture((req, res) => {
@@ -30,11 +31,13 @@ await test("author edits and previews an unpublished lesson in its programme; th
         ],
       });
     if (req.url === "/api/v1/author")
-      return json(res, 200, {
-        accountId: course,
-        email: "author@example.test",
-        role: "author",
-      });
+      return req.headers.cookie === "author=1"
+        ? json(res, 200, {
+            accountId: course,
+            email: "author@example.test",
+            role: "author",
+          })
+        : json(res, 403, { error: "forbidden" });
     if (req.url === "/api/v1/materials" && req.headers.cookie === "author=1")
       return json(res, 200, {
         draft: {
@@ -58,41 +61,60 @@ await test("author edits and previews an unpublished lesson in its programme; th
   });
   t.after(web.close);
   for (const mode of ["edit", "preview"]) {
-    const path = web.url + route + "?" + mode + "=1";
+    const path = web.url + editor + (mode === "preview" ? "?preview=1" : "");
+    const moved = await fetch(web.url + route + "?" + mode + "=1", {
+      headers: { cookie: "author=1" },
+      redirect: "manual",
+    });
+    assert.equal(moved.status, 303);
+    assert.equal(web.url + moved.headers.get("location"), path);
     const response = await fetch(path, { headers: { cookie: "author=1" } });
     assert.equal(response.status, 200);
     const html = await response.text();
     assert.match(
       html,
-      mode === "edit" ? /режим правки/ : /Режим автора[\s\S]*Как ученик/,
+      mode === "edit" ? /data-editor-status/ : /Режим автора[\s\S]*Как ученик/,
     );
     assert.match(html, /<blockquote[^>]*>Свет сбоку<\/blockquote>/);
     assert.equal(html.includes("Сохранить блок"), mode === "edit");
     if (mode === "edit") {
       // The lesson stays in its programme: the module, the way back and the preview.
-      assert.ok(html.includes('href="/courses/' + course + '"'));
-      assert.ok(html.includes('href="' + route + '?preview=1"'));
+      assert.ok(html.includes('href="/author/courses/' + course + '"'));
+      assert.ok(html.includes('href="' + editor + '?preview=1"'));
+      assert.match(
+        html,
+        /aria-current="page">Правка<\/a><a[^>]*>Как ученик<\/a>/,
+      );
       assert.ok(html.includes('data-lesson-module="' + lesson + '"'));
     } else {
       assert.match(html, /class="lpad"/);
       assert.match(html, /id="programme-sheet"/);
-      assert.ok(html.includes('href="/courses/' + course + '?preview=1"'));
-      assert.ok(html.includes('href="' + route + '?preview=1"'));
+      assert.ok(
+        html.includes('href="/author/courses/' + course + '?preview=1"'),
+      );
+      assert.ok(html.includes('href="' + editor + '?preview=1"'));
       assert.ok(!html.includes('src="/learning.js"'));
     }
-    const denied = await fetch(path);
-    assert.equal(denied.status, 403);
-    assert.doesNotMatch(await denied.text(), /Свет сбоку/);
+    for (const [cookie, status] of [
+      ["", 401],
+      ["buyer=1", 403],
+    ] as const)
+      for (const address of [path, web.url + route + "?" + mode + "=1"]) {
+        const denied = await fetch(address, { headers: { cookie } });
+        assert.equal(denied.status, address === path ? status : 403);
+        assert.doesNotMatch(await denied.text(), /Свет сбоку/);
+      }
   }
   const programme = await (
-    await fetch(web.url + "/courses/" + course + "?preview=1", {
+    await fetch(web.url + "/author/courses/" + course + "?preview=1", {
       headers: { cookie: "author=1" },
     })
   ).text();
   assert.match(programme, /class="prog"/);
-  assert.ok(programme.includes('href="' + route + '?preview=1"'));
+  assert.ok(programme.includes('href="' + editor + '?preview=1"'));
   assert.equal((await fetch(web.url + route)).status, 404);
-  const editor = await (
+  // A link to a programme that never came out brings its author to the editor.
+  const workshop = await (
     await fetch(web.url + "/courses/" + course, {
       headers: { cookie: "author=1" },
     })
@@ -114,8 +136,8 @@ await test("author edits and previews an unpublished lesson in its programme; th
     "data-optional",
     "data-move",
   ])
-    assert.ok(editor.includes(control), control);
-  assert.match(editor, /Черновик/);
+    assert.ok(workshop.includes(control), control);
+  assert.match(workshop, /Черновик/);
 });
 
 await test("an unpublished cover counts as one change of the programme", async (t) => {
@@ -143,15 +165,15 @@ await test("an unpublished cover counts as one change of the programme", async (
     );
   });
   t.after(web.close);
-  const editor = async () =>
+  const workshop = async () =>
     (
-      await fetch(web.url + "/courses/" + course, {
+      await fetch(web.url + "/author/courses/" + course, {
         headers: { cookie: "author=1" },
       })
     ).text();
-  assert.match(await editor(), /1 изменение · черновик/);
+  assert.match(await workshop(), /1 изменение · черновик/);
   coverChanged = false;
-  assert.match(await editor(), /всё опубликовано/);
+  assert.match(await workshop(), /всё опубликовано/);
 });
 
 await test("formatted text keeps the same lists and emphasis in the learner's lesson and the author's draft preview", async (t) => {
@@ -250,4 +272,79 @@ await test("draft preview and published reader share step contents and stable gl
     assert.equal(first.includes("data-draft-player="), preview);
     assert.match(first, /<\/details>$/);
   }
+});
+
+await test("editors open to the author only, and a reader's page manages nothing even for its author", async (t) => {
+  const material = {
+    id: lesson,
+    title: "Свет",
+    blocks: [
+      {
+        id: block,
+        version: 1,
+        body: { kind: "text", style: "paragraph", text: "Свет сбоку" },
+        alternatives: [],
+      },
+    ],
+  };
+  const signedIn = {
+    email: "author@example.test",
+    author: true,
+    club: { expires: null, previous: null },
+    mine: 0,
+    lives: false,
+    navigator: false,
+    courses: [],
+  };
+  const web = await startWebFixture((req, res) => {
+    const author = req.headers.cookie === "author=1";
+    if (req.url === "/api/v1/author")
+      return author
+        ? json(res, 200, {
+            accountId: course,
+            email: signedIn.email,
+            role: "author",
+          })
+        : json(res, 403, { error: "forbidden" });
+    if (req.url === "/api/v1/courses/cabinet")
+      return json(res, 200, { ...signedIn, author });
+    if (req.url === "/api/v1/courses")
+      return json(res, 200, {
+        courses: [{ id: course, title: "Невыпущенный курс" }],
+        author,
+      });
+    if (req.url === "/api/v1/lessons/" + lesson)
+      return json(res, 200, { material, author, completed: false });
+    return json(res, 404, { error: "not_found" });
+  });
+  t.after(web.close);
+  const read = (path: string, cookie: string) =>
+    fetch(web.url + path, { headers: { cookie }, redirect: "manual" });
+  for (const path of [
+    "/author/courses",
+    "/author/courses/" + course,
+    editor,
+    "/author/live",
+    "/author/guides",
+    "/author/club",
+    "/author/announcements/new",
+  ]) {
+    assert.equal((await read(path, "")).status, 401, path);
+    assert.equal((await read(path, "buyer=1")).status, 403, path);
+  }
+  for (const path of ["/", "/courses", "/lessons/" + lesson])
+    for (const cookie of ["author=1", "buyer=1"]) {
+      const page = await (await read(path, cookie)).text();
+      assert.doesNotMatch(
+        page,
+        /Редактировать|Невыпущенный курс|create-course|edit=1/,
+        path,
+      );
+      // Only the author has the way to the cabinet, and only in the menu.
+      assert.equal(
+        page.match(/href="\/author/g)?.length ?? 0,
+        cookie === "author=1" ? 1 : 0,
+        path,
+      );
+    }
 });

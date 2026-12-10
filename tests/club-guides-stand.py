@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from urllib.parse import urlsplit
 from datetime import date
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -59,7 +60,7 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
     try:
         login(author)
         for name,doc in (("AuthorCollection",coll),("AuthorNavigation",nav)):
-            browser("open",web+"/club?edit="+doc["id"])
+            browser("open",web+"/author/guides/"+doc["id"])
             browser("wait","[data-sections] .card")
             capture(browser,name)
             if name=="AuthorCollection":
@@ -68,10 +69,11 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
                 click_visible("[data-add-section]")
                 section = "Дополнительная практика"
                 browser("fill", "fieldset:last-of-type .bare", section)
-                browser("focus", "[data-preview]")
+                browser("focus", '[data-edit-mode="preview"]')
                 browser("press", "Enter")
-                browser("wait", "[data-guide-preview]:not([hidden])")
-                assert section in browser("get", "text", "[data-guide-preview]")
+                browser("wait", "[data-preview-panel]:not([hidden])")
+                assert section in browser("get", "text", "[data-preview-panel]")
+                browser("click", '[data-edit-mode="edit"]')
                 save = "[data-save]"
                 browser("network", "route", "**/api/v1/" + endpoint, "--abort")
                 try:
@@ -103,12 +105,12 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
         browser("open",web+"/courses/library")
         browser("wait","--text",coll["draft"]["title"])
         click_visible(f'a[href="{collection}"]')
-        browser("wait",".colist")
+        browser("wait",".collection-materials")
         capture(browser,"ClubHome")
-        click_visible(f'.colist a[href*="{manual}"]')
+        click_visible(f'.collection-materials a[href*="{manual}"]')
         browser("wait",f'a[href="{collection}"]')
         click_visible(f'a[href="{collection}"]')
-        browser("wait",".colist")
+        browser("wait",".collection-materials")
         root = f"/courses/{course_id}"
         navigator = root + "/navigation"
         browser("open", web + navigator)
@@ -117,9 +119,9 @@ def browser_proof(coll, nav, manual, course_nav, course_id, shared, next_lesson)
         click_visible(f'.nsec a[href*="{shared}"]')
         browser("wait", ".lpad h1")
         assert browser("get", "url").startswith(web + root + "/lessons/" + shared + "?")
-        assert browser("get", "attr", ".nextb", "href") == root + "/lessons/" + next_lesson
+        assert urlsplit(browser("get", "attr", ".acts:not(.end) .go", "href")).path == root + "/lessons/" + next_lesson
         capture(browser, "ScopedLesson")
-        click_visible(f'a.ret[href="{navigator}"]')
+        click_visible(f'a[data-return][href="{navigator}"]')
         browser("wait", ".nsec")
         assert browser("get", "url") == web + navigator
     finally:

@@ -1,14 +1,19 @@
+import { movedEditor } from "./author-routes.js";
+import { readAuthorAccess } from "./auth-proxy.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
   cabinetOrNull,
   cabinetPage,
+  knowledgeMenu,
+  personalMenu,
   pagePolicy,
   readCabinet,
 } from "./cabinet-shell.js";
 import { editorPage } from "./club-guides-page.js";
 import { clubPage } from "./club-page.js";
+import { knowledgeCards } from "./knowledge-reader.js";
 import { collectionPage, navigatorPage, readGuides } from "./guides-page.js";
 import { onboarding, renderSteps, welcomeSeen } from "./onboarding.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -26,12 +31,17 @@ function messagePage(
   return cabinetPage({
     title,
     cabinet,
-    bars: backBar("Главная", "/"),
+    section: "knowledge",
+    menu: cabinet ? knowledgeMenu(cabinet, "collections") : [],
+    bars: cabinet
+      ? backBar("Подборки", "/courses/library?view=collections")
+      : backBar("Знания", "/courses/library"),
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
 }
 // The club's navigation and collections, for those who have them.
-async function serveGuides(path: string, cookie: string, res: ServerResponse) {
+async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
+  const path = url.pathname;
   const cabinet = await readCabinet(cookie);
   if (!cabinet) {
     res
@@ -41,14 +51,19 @@ async function serveGuides(path: string, cookie: string, res: ServerResponse) {
   }
   const guides = await readGuides(cookie);
   if (path === "/club/navigation") {
-    res.end(navigatorPage(guides, cabinet));
+    res.end(
+      navigatorPage(guides, cabinet, {
+        fromKnowledge: url.searchParams.get("from") === "knowledge",
+      }),
+    );
     return;
   }
   const wanted = collectionRoute.exec(path)?.[1];
   const collections = guides.filter((g) => g.kind === "collection");
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
-  if (found) res.end(collectionPage(found, at, cabinet));
+  if (found)
+    res.end(collectionPage(found, at, cabinet, await knowledgeCards(cookie)));
   else
     res
       .writeHead(404)
@@ -70,6 +85,11 @@ async function servePage(
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
   const edit = url.searchParams.get("edit");
+  const moved = movedEditor(url);
+  if (moved && (await readAuthorAccess(req.headers.cookie)) === 200) {
+    res.writeHead(303, { Location: moved }).end();
+    return;
+  }
   if (path === "/club" && edit) {
     const result = await editorPage(cookie, edit === "1" ? null : edit);
     res.setHeader("Content-Security-Policy", workPolicy);
@@ -87,6 +107,7 @@ async function servePage(
       title: "Сообщество",
       cabinet,
       section: "home",
+      menu: cabinet ? personalMenu("overview") : [],
       bars: backBar("Главная", "/"),
       body: `<div class="page cpage narrow"><h1 class="h1">Сообщество</h1>${onboarding("target-" + target)}</div>`,
     }),
@@ -113,7 +134,7 @@ export async function serveCommunity(
   ) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Content-Security-Policy", pagePolicy);
-    await serveGuides(path, req.headers.cookie ?? "", res);
+    await serveGuides(url, req.headers.cookie ?? "", res);
     return;
   }
   if (

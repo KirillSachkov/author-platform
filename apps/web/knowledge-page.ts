@@ -30,7 +30,7 @@ export interface BotFile {
   id?: string | undefined;
   source?: string | null | undefined;
 }
-const route = (params: URLSearchParams, changes: Record<string, string>) => {
+const address = (params: URLSearchParams, changes: Record<string, string>) => {
   const url = new URLSearchParams();
   for (const key of filters) {
     const value = changes[key] ?? params.get(key) ?? "";
@@ -38,8 +38,10 @@ const route = (params: URLSearchParams, changes: Record<string, string>) => {
   }
   if (changes.pages) url.set("pages", changes.pages);
   const query = url.toString();
-  return h("/courses/library" + (query ? "?" + query : ""));
+  return "/courses/library" + (query ? "?" + query : "");
 };
+const route = (params: URLSearchParams, changes: Record<string, string>) =>
+  h(address(params, changes));
 export const collectionCovers = ["mics", "start", "mont"] as const;
 export function collectionCover(index: number) {
   return artwork("colcov-" + collectionCovers[index % collectionCovers.length]);
@@ -49,6 +51,16 @@ export function collectionSize(guide: ReaderGuide) {
 }
 function collectionCard(guide: ReaderGuide, index: number) {
   return `<a class="colc" href="/club/collections/${guide.id}"><span class="colcov" aria-hidden="true">${collectionCover(index)}</span><span class="colb"><span class="colt">${h(guide.title)}</span><span class="cols">${materialsCount(collectionSize(guide))}</span></span></a>`;
+}
+export function collectionsPage(cabinet: Cabinet, guides: ReaderGuide[]) {
+  const collections = guides.filter((g) => g.kind === "collection");
+  return cabinetPage({
+    title: "Подборки",
+    cabinet,
+    section: "knowledge",
+    menu: knowledgeMenu(cabinet, "collections"),
+    body: `<div class="page">${hero("Подборки", cabinet)}${collections.length ? `<div class="collection-grid">${collections.map(collectionCard).join("")}</div>` : '<p class="empty">Пока нет доступных подборок</p>'}</div>`,
+  });
 }
 const day = (value: string) =>
   new Date(value).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" });
@@ -81,6 +93,7 @@ export interface KnowledgeData {
 }
 export function knowledgePage(data: KnowledgeData) {
   const { cabinet, params, guides } = data;
+  const collections = guides.filter((g) => g.kind === "collection");
   const parsed = knowledgeView.safeParse(data.view);
   const get = (key: string) => params.get(key) ?? "";
   const q = get("q");
@@ -147,21 +160,19 @@ export function knowledgePage(data: KnowledgeData) {
   if (access)
     active.push([access === "open" ? "Бесплатные" : "Доступные мне", "access"]);
   if (filter === "mine") active.push(["Мои материалы", "filter"]);
-  if (filter === "saved") active.push(["Сохранённые", "filter"]);
   if (filter === "received") active.push(["Полученные", "filter"]);
   if (filter === "live") active.push(["Записи эфиров", "filter"]);
   const marked = [type, access, course].filter(Boolean).length;
-  const collections = guides.filter((g) => g.kind === "collection");
   const plain =
     parsed.success && !q && !topic && !marked && !filter && collections.length;
   const pins =
     (member && cabinet.navigator
-      ? `<a class="npin" href="/club/navigation" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
+      ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
       : "") +
     (() => {
       const next = nextSession(data.lives);
       return next && !course
-        ? `<a class="lstrip" href="/courses/live" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
+        ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
         : "";
     })();
   const side = !isPublic(cabinet) && Boolean(pins || plain);
@@ -182,9 +193,6 @@ export function knowledgePage(data: KnowledgeData) {
     .slice(0, Math.max(0, shown - files.length))
     .map((card) => {
       const body = materialCard(card);
-      // A lesson shared by several programmes keeps a way into each of them.
-      if (card.route && card.courses.length > 1)
-        return `<div class="expired">${body}<p class="fine">${card.courses.map((c) => `<a href="/courses/${c.id}/lessons/${card.id}">Курс «${h(c.title)}»</a>`).join(" · ")}</p></div>`;
       if (card.route) return body;
       return `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
     })
@@ -196,16 +204,14 @@ export function knowledgePage(data: KnowledgeData) {
     ? `<div class="k-cols"><div class="sechead"><h2 class="h2">Подборки</h2><span class="mono mutc">${collections.length}</span></div><div class="cshelf">${collections.map(collectionCard).join("")}</div></div>`
     : "";
   const list = `<div class="k-feed" id="materials"><div class="count"><span class="mono">${materialsCount(count)}</span><a class="mono sortb" href="${route(params, { order: order === "course" ? "" : "course" })}">${order === "course" ? "По курсам" : "Сначала новые"}${icon("sort", 14)}</a></div><div class="feed">${files.map(fileCard).join("")}${feed}</div>${count > shown ? `<a class="btn btn-line" style="margin-top: 18px" href="${route(params, { pages: String(Math.floor(shown / pageSize) + 1) })}">Показать ещё</a>` : ""}${count ? "" : `<p class="empty">${q || topic || marked ? "Ничего не нашлось" : "Здесь пока нет материалов"}</p>`}</div>`;
-  const sheet = `<button type="button" class="scrim" data-scrim="filters" data-close-sheet aria-label="Закрыть фильтры" hidden></button><div class="sheet" id="filters" role="dialog" aria-modal="true" aria-label="Фильтры материалов" hidden data-filters><div class="grab"></div><div class="shd"><span class="h2">Фильтры</span><a class="link" style="padding: 0 10px" href="/courses/library">Сбросить</a></div><div class="shbody"><div class="fs"><div class="fl">Тип</div><div class="fchips">${types.map(([key, label]) => chip("type", key, type, label, "fcb")).join("")}</div></div>${courses.length ? `<div class="fs"><div class="fl">Курс</div><div class="fchips">${chip("course", "", course, "Все", "fcb")}${courses.map(([id, title]) => chip("course", id, course, title, "fcb")).join("")}</div></div>` : ""}<div class="fs"><div class="fl">Доступ</div><div class="seg">${chip("access", "", access, "Все", "segb")}${chip("access", "mine", access, "Доступные мне", "segb")}${chip("access", "open", access, "Бесплатные", "segb")}</div></div><div class="fs"><div class="fl">Мои материалы</div><div class="seg">${chip("filter", "", filter, "Все", "segb")}${chip("filter", "received", filter, "Полученные", "segb")}${chip("filter", "saved", filter, "Сохранённые", "segb")}</div></div></div><div class="foot"><button type="button" class="btn btn-pri" data-choice="show" data-close-sheet>Показать ${materialsCount(count)}</button></div></div>`;
+  const sheet = `<button type="button" class="scrim" data-scrim="filters" data-close-sheet aria-label="Закрыть фильтры" hidden></button><div class="sheet" id="filters" role="dialog" aria-modal="true" aria-label="Фильтры материалов" hidden data-filters><div class="grab"></div><div class="shd"><span class="h2">Фильтры</span><a class="link" style="padding: 0 10px" href="${filter === "saved" ? "/courses/library?filter=saved" : "/courses/library"}">Сбросить</a></div><div class="shbody"><div class="fs"><div class="fl">Тип</div><div class="fchips">${types.map(([key, label]) => chip("type", key, type, label, "fcb")).join("")}</div></div>${courses.length ? `<div class="fs"><div class="fl">Курс</div><div class="fchips">${chip("course", "", course, "Все", "fcb")}${courses.map(([id, title]) => chip("course", id, course, title, "fcb")).join("")}</div></div>` : ""}<div class="fs"><div class="fl">Доступ</div><div class="seg">${chip("access", "", access, "Все", "segb")}${chip("access", "mine", access, "Доступные мне", "segb")}${chip("access", "open", access, "Бесплатные", "segb")}</div></div>${filter === "saved" ? "" : `<div class="fs"><div class="fl">Мои материалы</div><div class="seg">${chip("filter", "", filter, "Все", "segb")}${chip("filter", "received", filter, "Полученные", "segb")}</div></div>`}</div><div class="foot"><button type="button" class="btn btn-pri" data-choice="show" data-close-sheet>Показать ${materialsCount(count)}</button></div></div>`;
+  const title = filter === "saved" ? "Сохранённое" : "Знания";
   return cabinetPage({
-    title: "Знания",
+    title,
     cabinet,
     section: "knowledge",
-    menu: knowledgeMenu(
-      cabinet,
-      ["saved", "mine"].includes(filter) ? "saved" : "all",
-    ),
-    body: `<div class="page">${hero("Знания", cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
+    menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
+    body: `<div class="page">${hero(title, cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
     sheets: sheet,
     scripts: ["/knowledge.js"],
   });

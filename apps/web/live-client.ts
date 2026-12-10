@@ -1,35 +1,41 @@
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }
-for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-reminder]",
-))
-  button.addEventListener("click", () => {
-    if (button.disabled) return;
-    const enabled = button.getAttribute("aria-pressed") !== "true";
-    button.disabled = true;
-    fetch("/api/v1/courses/live/" + button.dataset.reminder + "/reminder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
+document.addEventListener("click", (event) => {
+  const button =
+    event.target instanceof Element
+      ? event.target.closest<HTMLButtonElement>("button[data-reminder]")
+      : null;
+  if (!button) return;
+  if (button.disabled) return;
+  const enabled = button.getAttribute("aria-pressed") !== "true";
+  button.disabled = true;
+  fetch("/api/v1/courses/live/" + button.dataset.reminder + "/reminder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  })
+    .then((reply) => {
+      if (!reply.ok) throw new Error();
+      if (!button.isConnected) return;
+      button.setAttribute("aria-pressed", String(enabled));
+      button.classList.toggle("on", enabled);
+      const label = button.querySelector("[data-label]");
+      if (label) label.textContent = enabled ? "Напомню" : "Напомнить";
+      notify(
+        enabled
+          ? "Напомним в Telegram за час до начала"
+          : "Напоминание выключено",
+      );
     })
-      .then((reply) => {
-        if (!reply.ok) throw new Error();
-        button.setAttribute("aria-pressed", String(enabled));
-        button.classList.toggle("on", enabled);
-        const label = button.querySelector("[data-label]");
-        if (label) label.textContent = enabled ? "Напомню" : "Напомнить";
-        notify(
-          enabled
-            ? "Напомним в Telegram за час до начала"
-            : "Напоминание выключено",
-        );
-      })
-      .catch(() => notify("Не удалось изменить напоминание. Повтори попытку."))
-      .finally(() => {
-        button.disabled = false;
-      });
-  });
+    .catch(() => {
+      if (button.isConnected)
+        notify("Не удалось изменить напоминание. Повтори попытку.");
+    })
+    .finally(() => {
+      button.disabled = false;
+    });
+});
 export {};
 for (const form of document.querySelectorAll<HTMLFormElement>(
   "form[data-live]",
@@ -84,7 +90,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
             ? "Расписание изменилось. Обнови страницу и проверь время и версию эфира."
             : "Действие недоступно. Проверь данные и доступ.",
         );
-      location.assign("/courses/live/" + id);
+      location.assign("/author/live/" + id);
     } catch (error) {
       const status = document.querySelector('[role="status"]');
       if (status)

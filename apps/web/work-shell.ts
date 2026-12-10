@@ -1,12 +1,7 @@
-import { workIcon } from "./graphics.js";
+import { icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
-// The author edits in the reader's context; the owner's cabinet has its own menu.
-const edit = [
-  { icon: "home", label: "Главная", route: "/", key: "home" },
-  { icon: "grid", label: "Курсы", route: "/courses", key: "courses" },
-  { icon: "book", label: "Знания", route: "/courses/library", key: "library" },
-];
+// Content is edited in the same cabinet that lists it.
 const admin = [
   { icon: "chart", label: "Обзор", route: "/author", key: "overview" },
   {
@@ -21,8 +16,8 @@ const admin = [
     route: "/author/materials#materials",
     key: "materials",
   },
-  { icon: "crown", label: "Клуб", route: "/club?edit=1", key: "club" },
-  { icon: "live", label: "Эфиры", route: "/courses/live", key: "lives" },
+  { icon: "crown", label: "Клуб", route: "/author/club", key: "club" },
+  { icon: "live", label: "Эфиры", route: "/author/live", key: "lives" },
   {
     icon: "users",
     label: "Ученики",
@@ -58,6 +53,7 @@ const adminTabs = [
     keys: ["sales"],
   },
   { icon: "gear", label: "Ещё", route: "/author/settings", keys: ["settings"] },
+  { icon: "back", label: "Обучение", route: "/", keys: [] },
 ];
 export interface WorkPage {
   title: string;
@@ -83,20 +79,18 @@ export const workVideoPolicy = policy(
 );
 
 export function workPage(page: WorkPage) {
-  const side = page.kind === "edit" ? edit : admin;
-  const tabs =
-    page.kind === "edit"
-      ? edit.map((e) => ({ ...e, keys: [e.key] }))
-      : adminTabs;
+  const side = admin;
+  const tabs = adminTabs;
   const on = (active: boolean) => (active ? " on" : "");
   const current = (active: boolean) => (active ? ' aria-current="page"' : "");
   const rail = `<nav class="rail" aria-label="Разделы">${tabs.map((t) => `<a class="ri${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}>${workIcon(t.icon, 22)}${t.label}</a>`).join("")}</nav>`;
-  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span>${page.kind === "admin" ? " · автор" : ""}</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon)}${s.label}</a>`).join("")}<div class="sgrow"></div><a class="sprof" href="/account"><span class="sava">А</span><span><span>Автор</span><span class="ssub">${page.kind === "edit" ? "автор · режим правки" : "кабинет автора"}</span></span></a></nav>`;
+  const leave = `<div class="sback"><a class="si" href="/">${workIcon("back", 22)}Обучение</a><a class="si" href="/account">${workIcon("users", 22)}Кабинет</a></div>`;
+  const sidebar = `<nav class="sideb" aria-label="Основная навигация"><a class="logo" href="/">sachkov<span>.dev</span> · автор</a>${side.map((s) => `<a class="si${on(s.key === page.active)}" href="${s.route}"${current(s.key === page.active)}>${workIcon(s.icon, 22)}${s.label}</a>`).join("")}${leave}<div class="sgrow"></div><button type="button" class="sthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button></nav>`;
   const bottom =
     page.bottom ??
     `<nav class="nav" aria-label="Разделы">${tabs.map((t) => `<a class="tab${on(t.keys.includes(page.active))}" href="${t.route}"${current(t.keys.includes(page.active))}><span class="tp">${workIcon(t.icon, 22)}</span>${t.label}</a>`).join("")}</nav>`;
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Кабинет автора</title>${workHead}</head><body class="work">${rail}${sidebar}<div class="vp"><main class="view">${page.body}</main>${bottom}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div></div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Кабинет автора</title>${workHead}</head><body class="work">${rail}${sidebar}<div class="vp"><main class="view">${page.body}</main>${bottom}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div></div>${scripts}</body></html>`;
 }

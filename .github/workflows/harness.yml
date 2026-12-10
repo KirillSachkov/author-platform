@@ -179,6 +179,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -192,7 +193,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Проверить касание, клавиатуру и фокус в браузере
         run: DESIGN_TOOLS="$RUNNER_TEMP/design-tools" node tests/interface.browser.mjs --out ".evidence/stand-$(git rev-parse HEAD)/design/interface"
-      - name: Сравнить экраны и движения с макетом v61 на стенде
+      - name: Сравнить экраны и движения с принятым дизайном на стенде
         run: |
           umask 077
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/commerce.env"

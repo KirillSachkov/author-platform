@@ -29,17 +29,15 @@ function find<T extends HTMLElement = HTMLElement>(id: string) {
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return find<T>(id) as T;
 }
-const profile = find("signed-in");
-const start = profile ? "signed-in" : "email-step";
-const steps = document.querySelector<HTMLElement>("[data-steps]");
-const pageView = document.querySelector<HTMLElement>(".view");
-const bars = [...document.querySelectorAll<HTMLElement>("[data-bar]")];
-const screens = [
-  ...document.querySelectorAll<HTMLElement>("[data-view],.statw"),
-];
+function firstScreen() {
+  return find("signed-in") ? "signed-in" : "email-step";
+}
 const codeLifetime = 5 * 60 * 1000;
 const resendPause = 60;
-let screen = screens.find((s) => !s.hidden)?.id ?? start;
+let screen =
+  document.querySelector<HTMLElement>(
+    "[data-view]:not([hidden]), .statw:not([hidden])",
+  )?.id ?? firstScreen();
 let deliveryAddress = "";
 let codeSentAt = 0;
 let submitting = false;
@@ -91,6 +89,10 @@ const connectionError = () => showConnectionError();
 
 const order = ["email-step", "signed-in", "code-step", "contact-step"];
 function show(next: string, focus = true) {
+  const steps = document.querySelector<HTMLElement>("[data-steps]");
+  const pageView = document.querySelector<HTMLElement>(".view");
+  const bars = document.querySelectorAll<HTMLElement>("[data-bar]");
+  const screens = document.querySelectorAll<HTMLElement>("[data-view],.statw");
   const previous = screen;
   screen = next;
   for (const part of screens) part.hidden = part.id !== next;
@@ -98,15 +100,19 @@ function show(next: string, focus = true) {
   if (steps) steps.hidden = !step;
   const bar = find(next)?.dataset.view;
   for (const part of bars) part.hidden = part.dataset.bar !== bar;
-  if (profile) document.body.classList.toggle("solo", next !== "signed-in");
+  if (find("signed-in"))
+    document.body.classList.toggle("solo", next !== "signed-in");
   if (previous !== next && pageView) {
     const back =
-      next === start ||
+      next === firstScreen() ||
       (order.includes(next) && order.indexOf(next) < order.indexOf(previous));
     pageView.classList.remove("enA", "fwd", "bwd");
     void pageView.offsetWidth;
     pageView.classList.add("enA", back ? "bwd" : "fwd");
-    window.scrollTo(0, 0);
+    (document.body.classList.contains("solo") ? window : pageView).scrollTo(
+      0,
+      0,
+    );
   }
   if (focus)
     (
@@ -174,9 +180,6 @@ function isContactError(error: string): error is keyof typeof contactErrors {
 }
 
 let contactFlow: ContactFlow | undefined;
-const contactAddress = find<HTMLInputElement>("contact-email");
-const contactCode = find<HTMLInputElement>("contact-code");
-const contactMethod = find<HTMLSelectElement>("contact-method");
 
 function telegramDestination(botUrl: string) {
   const url = new URL(botUrl);
@@ -220,6 +223,7 @@ function renderContact(flow: ContactFlow) {
   setHidden("contact-code-field", !step);
   setHidden("contact-method-field", !showAddress);
   setHidden("replace-telegram", Boolean(step) || kind !== "unlink");
+  const contactCode = find<HTMLInputElement>("contact-code");
   if (contactCode) contactCode.value = "";
   element("contact-title").textContent = step
     ? "Введи код"
@@ -262,6 +266,8 @@ function renderContactWait(step: ContactStep) {
 function openContact(kind: ContactKind) {
   if (submitting) return;
   contactFlow = { kind, current: "email", address: "" };
+  const contactAddress = find<HTMLInputElement>("contact-email");
+  const contactMethod = find<HTMLSelectElement>("contact-method");
   if (contactAddress) contactAddress.value = "";
   if (contactMethod) contactMethod.value = "email";
   renderContact(contactFlow);
@@ -277,6 +283,9 @@ async function submitContact(action?: "cancel" | "status") {
   const flow = contactFlow;
   if (submitting || !flow) return;
   const { kind, step } = flow;
+  const contactAddress = find<HTMLInputElement>("contact-email");
+  const contactCode = find<HTMLInputElement>("contact-code");
+  const contactMethod = find<HTMLSelectElement>("contact-method");
   if (!step && action) {
     if (action === "cancel") {
       contactFlow = undefined;
@@ -390,6 +399,7 @@ const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 // Only the pressed control fades; the rest keep their look while waiting.
 function lockActions(locked: boolean) {
   submitting = locked;
+  find("signed-in")?.setAttribute("aria-busy", String(locked));
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
   >("#email-form button,#contact-form button,#sign-out"))
@@ -451,7 +461,7 @@ async function submit(
       operation === "sign-out"
         ? undefined
         : () => {
-            show(operation === "sign-in" ? "code-step" : start, false);
+            show(operation === "sign-in" ? "code-step" : firstScreen(), false);
             submit(operation, body, rejected, success).catch(connectionError);
           },
     );
@@ -592,7 +602,7 @@ async function finishTelegram(operation: "cancel" | "complete") {
     }
     clearTelegramAttempt();
     if (operation === "cancel") {
-      show(start);
+      show(firstScreen());
       toast("Запрос отменён. Можно начать заново.");
     } else if (attempt.purpose === "link") reloadWith("Telegram подключён");
     else enterCabinet();
@@ -649,7 +659,7 @@ function leave() {
   else if (contactFlow) submitContact("cancel").catch(connectionError);
   else if (telegramAttempt) finishTelegram("cancel").catch(connectionError);
   else {
-    show(start, false);
+    show(firstScreen(), false);
     find("email")?.focus();
   }
 }
@@ -660,28 +670,31 @@ const on = (target: string | Element | null, action: () => void) => {
 function onAll(selector: string, action: () => void) {
   for (const button of document.querySelectorAll(selector)) on(button, action);
 }
-onAll("[data-leave]", leave);
-onAll("[data-reload]", () => location.reload());
-onAll("[data-cancel-telegram]", leave);
-onAll("[data-again]", () => {
-  if (lastTelegram) beginTelegram(lastTelegram).catch(connectionError);
-});
-on("retry", () => {
-  const again = retry;
-  retry = undefined;
-  if (again) again();
-  else location.reload();
-});
-on("telegram-complete", () => {
-  finishTelegram("complete").catch(connectionError);
-});
+function bindSharedButtons() {
+  onAll("[data-leave]", leave);
+  onAll("[data-reload]", () => location.reload());
+  onAll("[data-cancel-telegram]", leave);
+  onAll("[data-again]", () => {
+    if (lastTelegram) beginTelegram(lastTelegram).catch(connectionError);
+  });
+  on("retry", () => {
+    const again = retry;
+    retry = undefined;
+    if (again) again();
+    else location.reload();
+  });
+  on("telegram-complete", () => {
+    finishTelegram("complete").catch(connectionError);
+  });
+}
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     checkTelegramStatus().catch(connectionError);
   }
 });
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) location.reload();
+  if (event.persisted && (find("signed-in") || find("email-step")))
+    location.reload();
 });
 
 const email = find<HTMLInputElement>("email");
@@ -740,7 +753,7 @@ if (email && code) {
   });
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
   onAll("[data-telegram-login]", () => {
-    show(start, false);
+    show(firstScreen(), false);
     beginTelegram({ purpose: "login", email: email.value.trim() }).catch(
       connectionError,
     );
@@ -748,7 +761,7 @@ if (email && code) {
   onAll("[data-email-code]", () => requestCode(email.value.trim(), false));
   on("edit-email", leave);
 }
-if (profile) {
+function bindProfile() {
   showNotice();
   on("change-email", () => openContact("email"));
   on("unlink-telegram", () => openContact("unlink"));
@@ -779,7 +792,7 @@ if (profile) {
   ))
     savePreference(button);
   if (location.hash === "#connect-telegram") {
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname);
     if (find("telegram-link"))
       beginTelegram({ purpose: "link" }).catch(connectionError);
   }
@@ -831,3 +844,22 @@ function savePreference(button: HTMLElement) {
       );
   });
 }
+
+// Credential flows keep their native document. The signed-in tabs can share
+// the reader shell and receive fresh form controls with each server response.
+let mountedProfile: HTMLElement | null = null;
+function visit() {
+  const profile = find("signed-in");
+  if (profile === mountedProfile) return;
+  mountedProfile = profile;
+  contactFlow = undefined;
+  retry = undefined;
+  lastTelegram = undefined;
+  if (!profile) return;
+  screen = "signed-in";
+  bindSharedButtons();
+  bindProfile();
+}
+if (find("email-step")) bindSharedButtons();
+visit();
+document.addEventListener("cabinet:visit", visit);

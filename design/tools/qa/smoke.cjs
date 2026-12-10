@@ -93,6 +93,27 @@ for (const v of ['bought','learner']) { fresh(v); if (H().find((x) => x.isNavCar
 
 fresh('guest'); c.state.tab = 'materials'; r = c.renderVals(); if (r.mb.items.some((m) => m.isNew) || r.mb.hasLive) errs.push('guest');
 
+// Every learner section keeps the same global navigation at each device width.
+for (const d of devices) {
+  const phone = Number(d) < 600;
+  for (const tab of ['home','courses','materials']) {
+    fresh('member');
+    Object.assign(c.state, { device: d, navStyle: 'hybrid', tab, stacks: {} });
+    r = c.renderVals();
+    if (!r.hybridHead || r.hasBottomNav !== phone || r.mobileTabs !== phone || Boolean(r.hasSide) === phone)
+      errs.push('section navigation ' + d + ' ' + tab);
+    if (tab === 'home') {
+      r.fmenu.find(x => x.label === 'Мои курсы').go();
+      c.renderVals().fmenu.find(x => x.label === 'Обзор').go();
+      if (c.renderVals().homeHeading !== 'Главная') errs.push('home overview ' + d);
+    }
+  }
+  c.state.tab = 'courses'; c.state.stacks = { courses: [{ s: 'lesson', id: 's2' }] };
+  r = c.renderVals();
+  if (r.hasBottomNav !== phone || r.lessonDrawer !== phone || Boolean(r.hasSide) === phone || !phone && !r.cb.rows.length)
+    errs.push('lesson navigation ' + d);
+}
+
 const uniq = [...new Set(errs)];
 console.log('renders', n, 'tops', tops.size, 'errors', uniq.length);
 uniq.slice(0, 30).forEach((e) => console.log(' -', e));

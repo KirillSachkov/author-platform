@@ -2,12 +2,13 @@
 type Theme = "system" | "light" | "dark";
 const root = document.documentElement;
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
+// The cabinet is light until its reader chooses otherwise.
 function stored(): Theme {
   try {
     const value = localStorage.getItem("cabinet-theme");
-    return value === "light" || value === "dark" ? value : "system";
+    return value === "dark" || value === "system" ? value : "light";
   } catch {
-    return "system";
+    return "light";
   }
 }
 function applyTheme(theme: Theme) {

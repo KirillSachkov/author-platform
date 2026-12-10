@@ -26,13 +26,13 @@ const cards = [];
 const failures = [];
 const h = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 lines.push(
-  "# Сравнение с макетом v61",
+  "# Сравнение с принятым дизайном",
   "",
   `Проверенная ревизия \`${args.revision}\`. Дата ${new Date().toISOString().slice(0, 10)}. Данные синтетические, провайдеры управляемые.`,
   "",
 );
 lines.push(
-  "В каждой паре слева макет, в центре приложение, справа разница. Роль, наполнение, состояние, тема, размер окна, масштаб и шрифты одинаковы, масок нет. Макет получает данные платформы, подготовка каждого экрана видна в `tests/design/cases*.mjs`. Порог 0,1 у pixelmatch отсекает сглаживание. Ячейка показывает долю отличающихся точек в процентах: светлая / тёмная тема.",
+  "В каждой паре слева эталон (макет или принятая ревизия из accepted-layouts.json), в центре приложение, справа разница. Роль, наполнение, состояние, тема, размер окна, масштаб и шрифты одинаковы, масок нет. Макет получает данные платформы, подготовка каждого экрана видна в `tests/design/cases*.mjs`. Порог 0,1 у pixelmatch отсекает сглаживание. Ячейка показывает долю отличающихся точек в процентах: светлая / тёмная тема.",
   "",
 );
 for (const [set, title] of sets) {
@@ -55,13 +55,16 @@ for (const [set, title] of sets) {
         : "";
     };
     for (const r of own) {
-      const limit = rule?.limit ?? agreed.noise;
+      const limit =
+        r.reference && r.reference !== "canvas"
+          ? agreed.noise
+          : (rule?.limit ?? agreed.noise);
       if (r.error || r.percent > limit)
         failures.push(
           `${r.name}: ${r.error ?? r.percent + "% при допустимых " + limit + "%"}`,
         );
       cards.push(
-        `<figure id="${r.name}"><figcaption>${h(r.name)} · ${r.error ? h(r.error) : r.percent + "%"}</figcaption><a href="../${set}/${r.name}.png"><img loading="lazy" src="../${set}/${r.name}.png"></a></figure>`,
+        `<figure id="${r.name}"><figcaption>${h(r.name)} · ${h(r.reference ?? "canvas")} · ${r.error ? h(r.error) : r.percent + "%"}</figcaption><a href="../${set}/${r.name}.png"><img loading="lazy" src="../${set}/${r.name}.png"></a></figure>`,
       );
     }
     lines.push(
@@ -92,7 +95,7 @@ for (const m of motion) {
   );
   if (m.image)
     cards.push(
-      `<figure><figcaption>${m.name}: ${h(m.action)} · кадры ${m.frames.map((f) => f.time + " мс").join(", ")}</figcaption><a href="../motion/${m.image}"><img loading="lazy" src="../motion/${m.image}"></a></figure>`,
+      `<figure><figcaption>${m.name} · ${h(m.reference ?? "canvas")}: ${h(m.action)} · кадры ${m.frames.map((f) => f.time + " мс").join(", ")}</figcaption><a href="../motion/${m.image}"><img loading="lazy" src="../motion/${m.image}"></a></figure>`,
     );
 }
 lines.push(
@@ -129,7 +132,7 @@ lines.push(
 await writeFile(join(args.out, "report.md"), lines.join("\n"));
 await writeFile(
   join(args.out, "index.html"),
-  `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Сравнение с макетом v61</title><style>body{font:15px system-ui;margin:24px}img{max-width:100%;border:1px solid #bbb}figure{margin:0 0 28px}</style><h1>Сравнение с макетом v61</h1><p>${h(args.revision)}. Слева макет, в центре приложение, справа разница.</p>${cards.join("")}</html>`,
+  `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Сравнение с принятым дизайном</title><style>body{font:15px system-ui;margin:24px}img{max-width:100%;border:1px solid #bbb}figure{margin:0 0 28px}</style><h1>Сравнение с принятым дизайном</h1><p>${h(args.revision)}. Слева макет, в центре приложение, справа разница.</p>${cards.join("")}</html>`,
 );
 if (failures.length) {
   console.error(failures.join("\n"));

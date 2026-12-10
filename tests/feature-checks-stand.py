@@ -121,8 +121,8 @@ def check_role(status, expected, cookie=None):
     allowed = direct == 200
     assert ("Вход по почтовому коду" in body) == allowed
     home, _, home_body = request(url + "/", headers=headers)
-    assert home == 200 and ((LINK in home_body) == allowed)
-    return {"route": direct, "homeLink": allowed}, body
+    assert home == 200 and LINK not in home_body
+    return {"route": direct, "homeLink": False}, body
 
 
 def save_json(path, value):
