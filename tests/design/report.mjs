@@ -95,7 +95,7 @@ for (const m of motion) {
   );
   if (m.image)
     cards.push(
-      `<figure><figcaption>${m.name}: ${h(m.action)} · кадры ${m.frames.map((f) => f.time + " мс").join(", ")}</figcaption><a href="../motion/${m.image}"><img loading="lazy" src="../motion/${m.image}"></a></figure>`,
+      `<figure><figcaption>${m.name} · ${h(m.reference ?? "canvas")}: ${h(m.action)} · кадры ${m.frames.map((f) => f.time + " мс").join(", ")}</figcaption><a href="../motion/${m.image}"><img loading="lazy" src="../motion/${m.image}"></a></figure>`,
     );
 }
 lines.push(

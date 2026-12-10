@@ -122,6 +122,7 @@ function patchChrome(current: Element, fresh: Element) {
 function readerState() {
   return (history.state ?? {}) as {
     readerEntry?: string;
+    readerIndex?: number;
     readerTop?: number;
     programmeModules?: Record<string, boolean>;
   };
@@ -196,8 +197,12 @@ export function startReaderNavigation(enter: (direction: string) => void) {
   let rendered = new URL(location.href);
   history.scrollRestoration = "manual";
   let entry: string = readerState().readerEntry ?? entryId();
+  let index = readerState().readerIndex ?? 0;
   const positions = new Map<string, number>();
-  history.replaceState({ ...readerState(), readerEntry: entry }, "");
+  history.replaceState(
+    { ...readerState(), readerEntry: entry, readerIndex: index },
+    "",
+  );
   function entryId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2);
   }
@@ -280,7 +285,13 @@ export function startReaderNavigation(enter: (direction: string) => void) {
           detail: rendered.pathname + rendered.search,
         }),
       );
-      if (!traverse) history.pushState({ readerEntry: entryId() }, "", url);
+      if (traverse) index = targetState?.readerIndex ?? index;
+      else
+        history.pushState(
+          { readerEntry: entryId(), readerIndex: ++index },
+          "",
+          url,
+        );
       entry = readerState().readerEntry ?? entryId();
       rendered = url;
       document.title = page.title;
@@ -418,6 +429,10 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       rendered = url;
       return;
     }
-    visit(url, true, "bwd").catch(() => location.reload());
+    visit(
+      url,
+      true,
+      (readerState().readerIndex ?? index) > index ? "fwd" : "bwd",
+    ).catch(() => location.reload());
   });
 }

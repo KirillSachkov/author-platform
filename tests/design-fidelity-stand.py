@@ -90,7 +90,7 @@ with ExitStack() as cleanup:
     if "--seed-only" in sys.argv:
         sys.exit(0)
     cleanup.callback(fixture.unlink, missing_ok=True)
-    os.environ["DESIGN_ACCEPTED_WEB"] = cleanup.enter_context(accepted_web(status["project"]))
+    os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
     run("compare.mjs", "learner", "--set", "learner")
     run("compare.mjs", "admin", "--set", "admin")
     facts["orders"] = node("orders", facts)

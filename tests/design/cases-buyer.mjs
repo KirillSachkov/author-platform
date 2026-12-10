@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
 
@@ -5,6 +6,33 @@ import { appScreen } from "./cases.mjs";
 const { renderSteps } = createRequire(import.meta.url)(
   "../../dist/apps/web/onboarding.js",
 );
+
+const acceptedSteps = new Map();
+function stepsFor(page, data, options) {
+  if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB)
+    return renderSteps(data, options);
+  const input = JSON.stringify([data, options]);
+  if (!acceptedSteps.has(input)) {
+    const script = `import { renderSteps } from "./dist/apps/web/onboarding.js";
+      import { readFileSync } from "node:fs";
+      process.stdout.write(renderSteps(...JSON.parse(readFileSync(0, "utf8"))));`;
+    const html = execFileSync(
+      "docker",
+      [
+        "exec",
+        "-i",
+        process.env.DESIGN_ACCEPTED_CONTAINER,
+        "node",
+        "--input-type=module",
+        "-e",
+        script,
+      ],
+      { input, encoding: "utf8" },
+    );
+    acceptedSteps.set(input, html);
+  }
+  return acceptedSteps.get(input);
+}
 
 const phones = [320, 360, 390, 430];
 const everywhere = [...phones, 768, 844, 1024, 1280, 1440, 1920];
@@ -143,7 +171,9 @@ function clubScreen({ width, theme, data }) {
   return { height: pg.getBoundingClientRect().height };
 }
 // The owner accepted the sign-in page without the v61 monogram in #80.
-const signInText = [['<span class="authmark" aria-hidden="true">s.</span>', ""]];
+const signInText = [
+  ['<span class="authmark" aria-hidden="true">s.</span>', ""],
+];
 const unlinked = { tg: "none" };
 export function cases(f) {
   const screen = (name, role, viewer, route, design, more = {}) => ({
@@ -167,13 +197,16 @@ export function cases(f) {
   // The prototype's placeholders take the real prices, terms and titles.
   const payText = [
     // The added checkout controls use the existing consent typography and retry form.
-    ["</style>", ` .payp ul.fine{margin:0}
+    [
+      "</style>",
+      ` .payp ul.fine{margin:0}
         .payp .pcons{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;color:var(--mfg)}
         .payp .pcons input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accb)}
         .dark .pcons input{color-scheme:dark}
         .pagain{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;text-align:left}
         .pagain>.pcons{width:100%;max-width:360px}
-        </style>`],
+        </style>`,
+    ],
     [
       "<b>{{ o.label }}</b><span>[цена]</span>",
       "<b>{{ o.label }}</b><span>{{ o.price }}</span>",
@@ -196,7 +229,8 @@ export function cases(f) {
   ];
   // #101 extends the payment board with the edition and this offer's actual components.
   const courseTerms = `<ul class="fine"><li>Первый выпуск · Курс · навсегда</li><li>Группа «Первый выпуск» · Сообщество · навсегда</li></ul><p class="fine">Доступ к перечисленным компонентам начинается после оплаты. В тестовом предложении сопровождение отсутствует.</p><p class="fine">Цена до скидки ${priceOf(4900)}. Материалы и сообщество ${priceOf(4900)}. Сопровождение ${priceOf(0)}.</p><details><summary>Оферта разовой покупки, редакция 1</summary></details>`;
-  const courseConsent = (checked) => courseTerms +
+  const courseConsent = (checked) =>
+    courseTerms +
     `<label class="pcons"><input type="checkbox"${checked ? " checked" : ""}><span>Принимаю тестовую оферту разовой покупки, редакция 1</span></label>`;
   const clubTerms = [
     [
@@ -232,13 +266,37 @@ export function cases(f) {
         },
         run: `comp.entryTitle=()=>${JSON.stringify(back)};` + (more.run ?? ""),
       },
-      { text: [...payText, ...(text ?? []), ...(id === "first" && ["form","opening"].includes(st) ? [
-          ['<button class="v4 {{ py.busyCls }}"',courseConsent(st === "opening")+'<button class="v4 {{ py.busyCls }}"'],
-          ['<p class="fine">Оплачивая, ты принимаешь <u>оферту</u></p>',""],
-        ] : []), ...(id === "first" && ["wait","fail"].includes(st) ? [
-          ['<button class="btn {{ py.btnCls }}" onClick="{{ py.go }}">{{ py.btn }}</button>',
-          '<form class="pagain">'+courseConsent(false)+'<button class="btn {{ py.btnCls }}">{{ py.btn }}</button></form>'],
-        ] : [])], widths: everywhere, ...rest },
+      {
+        text: [
+          ...payText,
+          ...(text ?? []),
+          ...(id === "first" && ["form", "opening"].includes(st)
+            ? [
+                [
+                  '<button class="v4 {{ py.busyCls }}"',
+                  courseConsent(st === "opening") +
+                    '<button class="v4 {{ py.busyCls }}"',
+                ],
+                [
+                  '<p class="fine">Оплачивая, ты принимаешь <u>оферту</u></p>',
+                  "",
+                ],
+              ]
+            : []),
+          ...(id === "first" && ["wait", "fail"].includes(st)
+            ? [
+                [
+                  '<button class="btn {{ py.btnCls }}" onClick="{{ py.go }}">{{ py.btn }}</button>',
+                  '<form class="pagain">' +
+                    courseConsent(false) +
+                    '<button class="btn {{ py.btnCls }}">{{ py.btn }}</button></form>',
+                ],
+              ]
+            : []),
+        ],
+        widths: everywhere,
+        ...rest,
+      },
     );
   };
   const back = "Мои покупки";
@@ -416,7 +474,8 @@ export function cases(f) {
         text: [...account("learner"), ["Просмотрено · 2:10", "Просмотрено"]],
         act: async (page) => {
           await page.unroute("**/steps").catch(() => {});
-          const html = renderSteps(
+          const html = stepsFor(
+            page,
             {
               linked: false,
               introduction: {
@@ -577,7 +636,14 @@ export function cases(f) {
         });
       },
     }),
-    pay("pay-duplicate", "bought", "first", "dup", `/orders/${orders.owned}`, back),
+    pay(
+      "pay-duplicate",
+      "bought",
+      "first",
+      "dup",
+      `/orders/${orders.owned}`,
+      back,
+    ),
     order("pay-fail", "failed", "fail"),
     pay("pay-ok", "bought", "first", "ok", `/orders/${orders.issued}`, back, {
       run: okTiles([

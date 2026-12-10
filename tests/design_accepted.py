@@ -39,7 +39,7 @@ def accepted_web(project):
                 time.sleep(.5)
             else:
                 raise RuntimeError("The accepted design server did not start")
-            yield url
+            yield url, container
         finally:
             subprocess.run(["docker", "stop", container], check=True)
     finally:

@@ -303,8 +303,18 @@ if (!args.only) {
         ) ?? "section",
     );
   const step = async (action, expected, go) => {
+    await page.evaluate(() => {
+      window.journeyFinished = false;
+      document.addEventListener(
+        "cabinet:visit",
+        () => {
+          window.journeyFinished = true;
+        },
+        { once: true },
+      );
+    });
     await go();
-    await page.waitForSelector(".view.enA");
+    await page.waitForFunction(() => window.journeyFinished);
     const actual = await entered();
     journeys.push({ action, expected, actual, equal: actual === expected });
     console.log("journey", action, expected, actual);
@@ -324,6 +334,10 @@ if (!args.only) {
   await step("назад в браузере", "bwd", async () => {
     await page.goBack();
     await page.waitForURL("**/courses");
+  });
+  await step("вперёд в браузере", "fwd", async () => {
+    await page.goForward();
+    await page.waitForURL("**/library");
   });
   await context.close();
 }
