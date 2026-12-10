@@ -1,7 +1,7 @@
 {
   "issue": 106,
   "title": "Навигация ученика, программа и действия урока",
-  "status": "in-progress",
+  "status": "available",
   "role": "Проверочный ученик",
   "target": {
     "kind": "route",

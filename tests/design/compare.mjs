@@ -128,7 +128,7 @@ for (const item of cases(fixture)) {
     timezoneId: "Europe/Moscow",
   };
   const refContext = await browser.newContext(settings);
-  const ref = await openReference(refContext, item);
+  let canvas;
   const app = await openApplication(browser, settings, item, args.app);
   const revisions = accepted.screens[item.name];
   const prior = revisions
@@ -152,7 +152,6 @@ for (const item of cases(fixture)) {
                 : 800;
       const name = `${item.name}-${width}-${theme}`;
       try {
-        const size = await reference(ref, item, width, base, theme);
         const useAccepted = (
           revisions?.both ??
           revisions?.[theme] ??
@@ -161,6 +160,11 @@ for (const item of cases(fixture)) {
         const pages = [[app, args.app]];
         if (useAccepted) pages.push([prior, acceptedOrigin]);
         const heights = [];
+        if (!useAccepted) {
+          canvas ??= await openReference(refContext, item);
+          const size = await reference(canvas, item, width, base, theme);
+          heights.push(size?.height ?? base);
+        }
         for (const [page, origin] of pages) {
           await page.setViewportSize({ width, height: base });
           await page.emulateMedia({ colorScheme: theme });
@@ -169,30 +173,25 @@ for (const item of cases(fixture)) {
         }
         // The picture is as tall as the taller side, so no tail of a page is left out.
         // The low landscape layout depends on the window height itself.
-        const height =
-          width === 844
-            ? base
-            : Math.max(base, size?.height ?? base, ...heights);
-        await ref.setViewportSize({ width, height });
-        await reference(ref, item, width, height, theme);
-        await painted(ref);
+        const height = width === 844 ? base : Math.max(base, ...heights);
+        let referencePage = canvas;
+        if (useAccepted) {
+          await prior.setViewportSize({ width, height });
+          await loadScreen(prior, acceptedOrigin, item);
+          referencePage = prior;
+        } else {
+          await reference(canvas, item, width, height, theme);
+          await painted(canvas);
+        }
         await app.setViewportSize({ width, height });
         const reply = await loadScreen(app, args.app, item);
         const box = { x: 0, y: 0, width, height };
-        const canvas = PNG.sync.read(
-          await ref.screenshot({ clip: box, ...shot }),
+        const expected = PNG.sync.read(
+          await referencePage.screenshot({ clip: box, ...shot }),
         );
         const actual = PNG.sync.read(
           await app.screenshot({ clip: box, ...shot }),
         );
-        let expected = canvas;
-        if (useAccepted) {
-          await prior.setViewportSize({ width, height });
-          await loadScreen(prior, acceptedOrigin, item);
-          expected = PNG.sync.read(
-            await prior.screenshot({ clip: box, ...shot }),
-          );
-        }
         const diff = new PNG({ width, height });
         const changed = pixelmatch(
           expected.data,
