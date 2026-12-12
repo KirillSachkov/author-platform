@@ -26,6 +26,7 @@ export async function handleReports(request: Request) {
     return Response.json({ error: "owner_session_required" }, { status: 403 });
   if (parsed.data.revision !== process.env.REVISION)
     return Response.json({ error: "stale_revision" }, { status: 409 });
-  await recordReport(parsed.data);
+  if (!(await recordReport(parsed.data)))
+    return Response.json({ error: "command_conflict" }, { status: 409 });
   return Response.json({ ok: true });
 }

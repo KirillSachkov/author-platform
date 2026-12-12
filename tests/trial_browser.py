@@ -1,7 +1,8 @@
 """Browser observations of the owner controls on the built synthetic stand."""
+import re
 from http.cookies import SimpleCookie
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def exercise(origin, owner, destination):
@@ -21,12 +22,19 @@ def exercise(origin, owner, destination):
                     page.goto(origin+"/author/verification")
                     page.get_by_role("link", name="Открыть проверочные профили").click()
                     page.get_by_role("button", name="Начать проверку «Участник клуба»").click()
-                    def action(label, expected):
+                    def action(label, expected, after=None):
                         page.locator(".trial summary").click()
                         page.locator(".trial").get_by_text(expected, exact=False).first.wait_for()
+                        renewal = page.locator(".trial p").filter(has_text=re.compile(r"Продление \d{4}-\d{2}-\d{2}"))
+                        if after:
+                            expect(renewal).not_to_contain_text(after)
+                        date = renewal.inner_text().split()[1] if renewal.count() else None
+                        if after:
+                            assert date and date > after, (after, date)
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                         with page.expect_navigation():
                             page.get_by_role("button", name=label, exact=True).click()
+                        return date
                     action("Завершить скидку", "Клуб доступен")
                     action("К концу членства", "120 ₽")
                     action("Задержать ответ", "Нет членства")
@@ -37,10 +45,13 @@ def exercise(origin, owner, destination):
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     page.get_by_role("button", name="Начать проверку «Подписчик · полгода»").click()
                     action("Завершить скидку", "60 ₽")
-                    action("Продлить по графику", "120 ₽")
-                    action("Отключить продление", "Клуб доступен")
+                    due = action("Продлить по графику", "120 ₽")
+                    assert due
+                    action("Отключить продление", "Клуб доступен", after=due)
                     action("К концу членства", "Продление отключено")
                     action("Завершить и очистить", "Нет членства")
+                    page.get_by_role("heading", name="Годовой цикл").wait_for()
+                    expect(page.locator(".trial")).to_have_count(0)
                 finally:
                     context.close()
                 Path(page.video.path()).replace(destination / f"annual-{width}.webm")

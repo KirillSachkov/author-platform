@@ -1,7 +1,11 @@
 // Isolated stand only. Serve the bank protocol inside the task's API container.
-import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import { existsSync, appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+// Tests copy this fixture to /tmp. Resolve from the application workdir.
+const { bankSignature } = await import(
+  resolve("tools/scenarios/bank-signature.mjs")
+);
 const payments = new Map();
 const initiators = new Map();
 function observe(id, action) {
@@ -34,17 +38,7 @@ createServer(async (req, res) => {
   }
   const method = req.url.startsWith("/v2/") ? "tbank" : "test";
   if (method === "tbank") {
-    const fields = { ...b, Password: process.env.TBANK_PASSWORD };
-    delete fields.Token;
-    const token = createHash("sha256")
-      .update(
-        Object.keys(fields)
-          .sort()
-          .filter((k) => typeof fields[k] !== "object")
-          .map((k) => fields[k])
-          .join(""),
-      )
-      .digest("hex");
+    const token = bankSignature(b);
     if (b.Token !== token || b.TerminalKey !== process.env.TBANK_TERMINAL) {
       res.writeHead(403).end();
       return;
@@ -384,15 +378,7 @@ createServer(async (req, res) => {
         Status: "CONFIRMED",
         RebillId: matched.PaymentId,
       };
-      const signed = { ...fields, Password: process.env.TBANK_PASSWORD };
-      const Token = createHash("sha256")
-        .update(
-          Object.keys(signed)
-            .sort()
-            .map((k) => String(signed[k]))
-            .join(""),
-        )
-        .digest("hex");
+      const Token = bankSignature(fields);
       reply({ ...fields, Token });
       return;
     }

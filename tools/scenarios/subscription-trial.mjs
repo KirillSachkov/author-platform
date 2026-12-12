@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { bankSignature } from "./bank-signature.mjs";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import {
   processPurchases,
@@ -10,19 +11,6 @@ async function bankFixture(listen) {
   const payments = new Map();
   let current, binding;
   const bank = { result: "CONFIRMED", charges: 0 };
-  function sign(body) {
-    const fields = { ...body, Password: process.env.TBANK_PASSWORD };
-    delete fields.Token;
-    return createHash("sha256")
-      .update(
-        Object.keys(fields)
-          .sort()
-          .filter((k) => typeof fields[k] !== "object")
-          .map((k) => fields[k])
-          .join(""),
-      )
-      .digest("hex");
-  }
   process.env.TBANK_URL = await listen(
     createServer(async (req, res) => {
       const chunks = [];
@@ -31,11 +19,11 @@ async function bankFixture(listen) {
       const { TerminalKey, OrderId, Amount, PaymentId } = request;
       if (
         TerminalKey !== process.env.TBANK_TERMINAL ||
-        request.Token !== sign(request)
+        request.Token !== bankSignature(request)
       )
         return res.writeHead(403).end();
       const reply = (body) =>
-        res.end(JSON.stringify({ ...body, Token: sign(body) }));
+        res.end(JSON.stringify({ ...body, Token: bankSignature(body) }));
       if (req.url === "/CheckOrder")
         return reply({
           Success: true,
@@ -86,7 +74,7 @@ async function bankFixture(listen) {
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...current, Token: sign(current) }),
+        body: JSON.stringify({ ...current, Token: bankSignature(current) }),
       },
     );
     if (!response.ok) throw Error("Trial subscription unavailable");

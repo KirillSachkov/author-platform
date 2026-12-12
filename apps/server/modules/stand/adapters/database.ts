@@ -9,10 +9,18 @@ export async function readTitle() {
   return z.string().min(1).parse(result.rows[0]?.title);
 }
 
-export async function recordReport(report: object) {
-  await pool.query("INSERT INTO stand.check_report(report) VALUES($1)", [
-    report,
-  ]);
+export async function recordReport(report: { command: string }) {
+  const inserted = await pool.query(
+    "INSERT INTO stand.check_report(report) VALUES($1) ON CONFLICT ((report->>'command')) DO NOTHING",
+    [report],
+  );
+  if (inserted.rowCount) return true;
+  // A concurrent insert can have committed after the INSERT snapshot.
+  const same = await pool.query(
+    "SELECT FROM stand.check_report WHERE report->>'command'=$1 AND report=$2::jsonb",
+    [report.command, report],
+  );
+  return same.rowCount === 1;
 }
 export async function checkReports() {
   const { rows } = await pool.query<{ entry: unknown }>(
