@@ -85,6 +85,22 @@ await test("an author can search orders and read the fiscal and delivery states"
           purchases: [{ id: orderId, title: order.title }],
           bases: [
             {
+              id: "00000000-0000-4000-8000-000000000057",
+              title: "Будущий доступ",
+              manual: true,
+              offer: orderId,
+              startsAt: "2099-01-01",
+              revoked: false,
+              rights: [
+                {
+                  kind: "course",
+                  target: orderId,
+                  expires: "2099-02-01",
+                  active: false,
+                },
+              ],
+            },
+            {
               id: orderId,
               title: "Личная выдача материала",
               source: "direct",
@@ -211,7 +227,8 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Ручной доступ/);
   assert.match(page, /Линейный рисунок/);
   assert.match(page, /Приз &lt;март&gt;/);
-  assert.match(page, /Продлить выдачу/);
+  assert.match(page, /Запланировано/);
+  assert.equal(page.match(/Продлить выдачу/g)?.length, 1);
   assert.match(page, /Проверить выдачу/);
   assert.match(page, /type="file"/);
   assert.match(page, /Личная выдача материала/);

@@ -58,7 +58,9 @@ try:
     link(owner_email,owner_tg)
     order=purchase(product)
     read={"action":"read","id":order}
-    grant={"action":"grant","id":order,"offer":product,"idempotencyKey":str(uuid4())}
+    request=dict(action="previewGrant",offer=product,recipients=dict(list=[buyer_email]),days=30,
+                 startsAt="2026-03-01T10:00:00.000Z",reason="Поддержка")
+    grant=dict(request,action="applyGrant",token=support(**request)["token"],idempotencyKey=str(uuid4()))
     for cmd in [read,grant,{"action":"preferences"},{"action":"remind","id":order,"idempotencyKey":str(uuid4())}]:
         expect(401,"support",cmd)
         expect(403,"support",cmd,buyer)
@@ -82,8 +84,9 @@ try:
     with ThreadPoolExecutor(2) as pool:
         a,b=pool.map(lambda _:support(**grant),range(2))
     assert a==b
-    revoke=dict(action="revoke",id=order,basis=a["basis"])
-    assert support(**revoke)==support(**revoke)==a
+    single=dict(basis=a["issued"][0]["basis"])
+    revoke=dict(action="revoke",id=order,**single)
+    assert support(**revoke)==support(**revoke)==single
     page=support(**read)
     assert page["order"]["paid"] and len(page["payments"])==1
     assert {b["manual"]: [r["active"] for r in b["rights"]] for b in page["student"]["bases"]}=={True:[False,False],False:[True,True]}
@@ -93,17 +96,27 @@ try:
     mails=json.load(urlopen(mailbox+"messages"))["messages"]
     matching=[m for m in mails if m["Subject"]=="Подключи Telegram в кабинете" and any(p["Address"]==buyer_email for p in m["To"])]
     assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
+    future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
+    planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
     for name,value in SimpleCookie(owner).items():
         browser("cookies","set",name,value.value,"--url",web,"--http-only")
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
     capture("AdminStudents","#student")
     capture("AdminSales","#finance")
+    assert "Запланировано" in browser("get","text","#basis")
+    assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
     browser("fill",'#grant [name=reason]',"Награда за рисунок")
     browser("fill",'#grant [name=days]',"14")
     browser("click",'#grant button')
     browser("wait","--text","Подтвердить выдачу")
     assert buyer_email in browser("get","text","#grant [data-preview]")
+    assert "Запланировано с" in browser("get","text","#grant [data-preview]")
+    support("revoke",accountId=planned["accountId"],basis=planned["basis"])
+    browser("click",'#grant button')
+    browser("wait","--text","Проверь условия ещё раз.")
+    browser("click",'#grant button')
+    browser("wait","--text","Подтвердить выдачу")
     assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
     browser("click",'#grant button')
     browser("wait",'[data-student-action="revoke"]')
@@ -158,7 +171,7 @@ try:
         replies=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
           input="".join(json.dumps(c)+"\n" for c in [read,grant,revoke]),timeout=60)
         card,replayed,revoked=[json.loads(line)["structuredContent"] for line in replies.splitlines()]
-        assert card==support(**read) and replayed==revoked==a
+        assert card==support(**read) and replayed==a and revoked==single
         def delegated(command):
             response=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
                 input=json.dumps(command)+"\n",timeout=60)

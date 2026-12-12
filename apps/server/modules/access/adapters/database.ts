@@ -152,12 +152,22 @@ export async function manualTerms(
 ) {
   await lockClub(client, account);
   return (
-    await client.query<{ id: string; expires: Date | null }>(
+    await client.query<{
+      id: string;
+      expires: Date | null;
+      scheduled: Date | null;
+    }>(
       `
- SELECT purchase_id AS id,expires_at AS expires FROM access_purchase_rights r
+ WITH purchased AS (SELECT purchase_id AS id,expires_at AS expires,CASE WHEN starts_at>access_term_now() THEN starts_at END AS scheduled FROM access_purchase_rights r
  WHERE account_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>access_term_now())
  AND EXISTS (SELECT FROM jsonb_to_recordset($2) p(id uuid,kind text) WHERE p.kind=r.kind AND p.id=r.target_id)
- ORDER BY purchase_id,target_id FOR UPDATE`,
+ ORDER BY purchase_id,target_id FOR UPDATE),
+ direct AS (SELECT 'course:'||course_id AS id,expires_at AS expires FROM access_course_grants
+ WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>access_term_now())
+ AND EXISTS (SELECT FROM jsonb_to_recordset($2) p(id uuid,kind text) WHERE p.kind='course' AND p.id=course_id)
+ ORDER BY course_id FOR SHARE)
+ SELECT id::text,expires,scheduled FROM purchased
+ UNION ALL SELECT id,expires,NULL FROM direct ORDER BY id,expires,scheduled`,
       [account, JSON.stringify(parts)],
     )
   ).rows;

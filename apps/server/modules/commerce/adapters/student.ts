@@ -1,8 +1,7 @@
 import { Pool } from "pg";
 import { transaction, refreshSupportClubPeriod } from "./database.js";
-import type { Part } from "../../../../../packages/contracts/commerce.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
-import { grantPurchase, setPurchaseRevocation } from "../../access/index.js";
+import { setPurchaseRevocation } from "../../access/index.js";
 
 const db = new Pool({ allowExitOnIdle: true });
 export async function studentRecords(account: string) {
@@ -65,31 +64,7 @@ export function changeBasis(
 ) {
   return transaction(async (client) => {
     if (c.action === "grant") {
-      const offer = (
-        await client.query<{ parts: Part[]; title: string }>(
-          "SELECT parts,title FROM commerce_offers WHERE id=$1",
-          [c.offer],
-        )
-      ).rows[0];
-      if (!offer) return null;
-      const inserted = await client.query<{ id: string; created: string }>(
-        `INSERT INTO commerce_manual_bases(request_key,account_id,offer_id,title) VALUES($1,$2,$3,$4)
-    ON CONFLICT(request_key) DO NOTHING RETURNING id,created_at::text AS created`,
-        [c.idempotencyKey, account, c.offer, offer.title],
-      );
-      const basis = inserted.rows[0];
-      if (basis) {
-        await grantPurchase(
-          basis.id,
-          account,
-          basis.created,
-          offer.parts,
-          client,
-        );
-        if (offer.parts.some((p) => p.kind === "club"))
-          await refreshSupportClubPeriod(client, account);
-        return { basis: basis.id };
-      }
+      // Historical clients may retrieve an existing receipt, but cannot create new grants.
       const previous = await client.query<{ basis: string }>(
         "SELECT id AS basis FROM commerce_manual_bases WHERE request_key=$1 AND account_id=$2 AND offer_id=$3",
         [c.idempotencyKey, account, c.offer],

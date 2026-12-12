@@ -166,6 +166,12 @@ const grantPreview = z.strictObject({
       email: z.string().nullable(),
       telegram: z.string().nullable(),
       previous: z.array(z.string().nullable()),
+      scheduled: z.array(
+        z.strictObject({
+          startsAt: z.string(),
+          expires: z.string().nullable(),
+        }),
+      ),
       nextDue: z.string().nullable(),
       expires: z.string().nullable(),
     }),

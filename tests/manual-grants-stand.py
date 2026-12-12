@@ -67,11 +67,22 @@ try:
     future = dict(command, startsAt="2099-01-01T00:00:00.000Z", days=15, recipients=dict(list=[email]))
     planned = support(future)
     assert planned["rows"][0]["expires"] == "2099-01-16T00:00:00.000Z"
-    support(apply(future, planned))
+    scheduled = support(apply(future, planned))["issued"][0]["basis"]
     basis = next(row["basis"] for row in a["issued"] if row["accountId"] == account_id)
     support(dict(action="revoke", accountId=account_id, basis=basis))
     assert not has_course()
     expect(403,"lessons/"+lesson,session=reader)
+    early = dict(future, basis=scheduled, startsAt=command["startsAt"], days=7)
+    denied = support(early)
+    assert denied["conflicts"], "Будущая выдача не подлежит продлению"
+    support(apply(early, denied), 409)
+    assert sql("SELECT expires_at='2099-01-16 00:00:00+00' FROM access_purchase_rights WHERE purchase_id=:'id'", id=scheduled) == "t"
+    row = support(future)["rows"][0]
+    assert row["previous"] == [] and row["scheduled"] == [dict(startsAt=future["startsAt"], expires="2099-01-16T00:00:00.000Z")]
+    assert not any(item["id"] == lesson for item in card()["materials"])
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'a',:'c')", a=account_id,c=course)
+    assert support(future)["rows"][0]["previous"] == [None]
+    expect(200,"lessons/"+lesson,session=reader)
     support(apply(command, support(command)))
 
     club = "00000000-0000-4000-8000-000000000040"
@@ -93,6 +104,8 @@ try:
     """, o=order, a=account_id, p=parent, id=tariff, email=email, club=club, due=iso(due))
     assert sql("SELECT count(*) FROM commerce_due_renewals WHERE parent_attempt=:'p'", p=parent) == "1"
     gift = dict(command, offer=tariff, days=40, startsAt=iso(due-timedelta(days=1)), recipients=dict(list=[email]))
+    support(dict(action="grant",accountId=account_id,offer=tariff,idempotencyKey=str(uuid4())),409)
+    assert sql("SELECT next_due=:'d' FROM commerce_club_consents WHERE parent_attempt=:'p'", p=parent,d=iso(due)) == "t"
     proposed = support(gift)
     shifted = iso(due+timedelta(days=40))
     assert proposed["rows"][0]["nextDue"] == shifted
@@ -124,6 +137,23 @@ try:
     lifetime = dict(gift, days=None, recipients=dict(list=[other]))
     member = support(apply(lifetime, support(lifetime)))["issued"][0]["accountId"]
     assert sql("SELECT count(*) FROM commerce_club_consents WHERE account_id=:'a'", a=member) == "0"
+    # An unrelated buyer purchases one month now, before the scheduled gift.
+    later_email, later_buyer = account()
+    future_club = dict(future, offer=tariff, recipients=dict(list=[later_email]))
+    planned_club = support(apply(future_club, support(future_club)))["issued"][0]
+    purchase = str(uuid4())
+    output("docker", "exec", "-i", container, "node", "--input-type=module", "-", planned_club["accountId"], purchase, club, data="""
+      import {Client} from 'pg';
+      import {grantPurchase} from './dist/apps/server/modules/access/index.js';
+      const [account,id,club]=process.argv.slice(2);
+      const db=new Client();
+      await db.connect();
+      await grantPurchase(id,account,new Date().toISOString(),[{kind:"club",id:club,days:null,months:1,title:"Клуб"}],db);
+      await db.end();
+    """)
+    assert sql("SELECT expires_at=paid_at+interval '1 month' FROM access_purchase_rights JOIN access_club_periods USING(purchase_id) WHERE purchase_id=:'o' AND kind='club'",o=purchase)=="t"
+    assert sql("SELECT expires_at='2099-01-16 00:00:00+00' FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'",o=planned_club["basis"])=="t"
+    assert expect(200,"courses/club",session=later_buyer)[1]["expires"][:4] != "2099"
     print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", bankCalls=0)))
 finally:
     output(*role, "revoke", data=owner_email)

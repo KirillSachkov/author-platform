@@ -93,7 +93,11 @@ export function manualGrant(c: Grant, actor: string) {
         continue;
       }
       seen.add(accountId);
-      const previous = await manualTerms(client, accountId, offer.parts);
+      const terms = await manualTerms(client, accountId, offer.parts);
+      const previous = terms.filter((t) => !t.scheduled);
+      const scheduled = terms.flatMap((t) =>
+        t.scheduled ? [{ startsAt: t.scheduled, expires: t.expires }] : [],
+      );
       const consent = club
         ? (
             await client.query<{
@@ -127,15 +131,20 @@ export function manualGrant(c: Grant, actor: string) {
           "Для продления выбери начало не позднее текущего момента · " +
             accountId,
         );
-      revisions.push([previous, consent]);
-      if (c.basis && !previous.some((row) => row.id === c.basis && row.expires))
+      revisions.push([terms, consent]);
+      const extendable = previous.some(
+        (row) => row.id === c.basis && row.expires,
+      );
+      if (c.basis && !extendable)
         conflicts.push(
-          "Можно продлить только выдачу с незавершённым сроком · " + accountId,
+          "Продлить можно только действующую срочную выдачу · " + accountId,
         );
       const basis = c.basis ?? randomUUID();
       const expires =
         c.basis && c.days
-          ? await extendManual(client, accountId, basis, c.days)
+          ? extendable
+            ? await extendManual(client, accountId, basis, c.days)
+            : (terms.find((t) => t.id === c.basis)?.expires ?? null)
           : await issueManual(
               client,
               accountId,
@@ -144,7 +153,7 @@ export function manualGrant(c: Grant, actor: string) {
               c.startsAt,
               c.days,
             );
-      if (club && c.days !== null)
+      if (club && c.days !== null && (!c.basis || extendable))
         await refreshSupportClubPeriod(client, accountId);
       const nextDue = consent
         ? (
@@ -159,6 +168,7 @@ export function manualGrant(c: Grant, actor: string) {
         email,
         telegram,
         previous: previous.map((r) => r.expires),
+        scheduled,
         expires,
         nextDue,
       });

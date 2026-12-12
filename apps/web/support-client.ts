@@ -636,7 +636,15 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
             "rts",
             row.previous.length
               ? "Уже есть доступ · " + row.previous.map(date).join(", ")
-              : "Новый доступ",
+              : "Действующего доступа нет",
+          ),
+          ...row.scheduled.map((t) =>
+            part(
+              "rts",
+              "Запланировано с " +
+                date(t.startsAt) +
+                (t.expires ? " до " + date(t.expires) : " бессрочно"),
+            ),
           ),
           part("rts", "Новый срок · " + date(row.expires)),
           ...(row.nextDue

@@ -16,7 +16,7 @@ export async function lockClub(
 export async function schedulePeriods(client: Transaction, account: string) {
   await client.query(
     `WITH RECURSIVE ordered AS (
-    SELECT p.*,row_number() OVER(ORDER BY coalesce(p.granted_at,paid_at),p.purchase_id) AS n FROM access_club_periods p
+    SELECT p.*,row_number() OVER(ORDER BY greatest(p.granted_at,paid_at),p.purchase_id) AS n FROM access_club_periods p
     JOIN access_purchase_rights r ON r.purchase_id=p.purchase_id AND r.kind='club'
     WHERE p.account_id=$1 AND r.revoked_at IS NULL
   ), periods AS (

@@ -70,7 +70,10 @@ export async function supportRequest(
       return receipt ? Response.json(receipt) : missing();
     }
     const basis = await changeBasis(account, c, author.accountId);
-    return basis ? Response.json(basis) : missing();
+    if (basis) return Response.json(basis);
+    return c.action === "grant"
+      ? Response.json({ error: "preview_required" }, { status: 409 })
+      : missing();
   }
   const result = await readSupport(c.id);
   if (!result) return missing();
