@@ -75,6 +75,7 @@ export const offer = offerSnapshot.extend({
   purchaseQuote: purchaseQuote.optional(),
   singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),
+  lifetimePurchase: z.literal(true).optional(),
   openCourse: z.uuid().optional(),
   nextDate: z.iso.date().optional(),
   clubExpiry: z.string().optional(),
