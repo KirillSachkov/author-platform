@@ -67,6 +67,20 @@ await test("an author can search orders and read the fiscal and delivery states"
           telegram: null,
           email: "buyer@example.test",
           groups: [],
+          progress: [
+            { title: "Линейный рисунок", material: orderId, completed: true },
+          ],
+          changes: [
+            {
+              basis: orderId,
+              title: "Клуб",
+              actor: "author",
+              at: "2026-03-01T10:00:00Z",
+              kind: "manual_extend",
+              reason: "Приз <март>",
+              expires: "2026-04-01T10:00:00Z",
+            },
+          ],
           history: [],
           purchases: [{ id: orderId, title: order.title }],
           bases: [
@@ -104,12 +118,13 @@ await test("an author can search orders and read the fiscal and delivery states"
               id: attemptId,
               title: "Ручной доступ",
               manual: true,
+              offer: orderId,
               revoked: false,
               rights: [
                 {
                   kind: "course",
                   target: orderId,
-                  expires: null,
+                  expires: "2099-01-01",
                   active: true,
                 },
               ],
@@ -194,6 +209,11 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Выдача ожидается/);
   assert.match(page, /Попытки оплаты/);
   assert.match(page, /Ручной доступ/);
+  assert.match(page, /Линейный рисунок/);
+  assert.match(page, /Приз &lt;март&gt;/);
+  assert.match(page, /Продлить выдачу/);
+  assert.match(page, /Проверить выдачу/);
+  assert.match(page, /type="file"/);
   assert.match(page, /Личная выдача материала/);
   assert.match(page, /Выдача через бот/);
   assert.match(page, /Срок истёк/);

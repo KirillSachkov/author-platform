@@ -16,12 +16,12 @@ export async function lockClub(
 export async function schedulePeriods(client: Transaction, account: string) {
   await client.query(
     `WITH RECURSIVE ordered AS (
-    SELECT p.*,row_number() OVER(ORDER BY paid_at,p.purchase_id) AS n FROM access_club_periods p
+    SELECT p.*,row_number() OVER(ORDER BY coalesce(p.granted_at,paid_at),p.purchase_id) AS n FROM access_club_periods p
     JOIN access_purchase_rights r ON r.purchase_id=p.purchase_id AND r.kind='club'
     WHERE p.account_id=$1 AND r.revoked_at IS NULL
   ), periods AS (
-    SELECT n,purchase_id,greatest(paid_at,included_until)+make_interval(months=>months) AS ending FROM ordered WHERE n=1
-    UNION ALL SELECT o.n,o.purchase_id,greatest(o.paid_at,o.included_until,p.ending)+make_interval(months=>o.months)
+    SELECT n,purchase_id,greatest(paid_at,included_until)+make_interval(months=>months)+gift_days*interval '24 hours' AS ending FROM ordered WHERE n=1
+    UNION ALL SELECT o.n,o.purchase_id,greatest(o.paid_at,o.included_until,p.ending)+make_interval(months=>o.months)+o.gift_days*interval '24 hours'
     FROM periods p JOIN ordered o ON o.n=p.n+1
   ) UPDATE access_purchase_rights r SET expires_at=p.ending FROM periods p
     WHERE r.purchase_id=p.purchase_id AND r.expires_at IS DISTINCT FROM p.ending`,
@@ -45,10 +45,10 @@ export async function registerPeriod(
   await schedulePeriods(client, account);
 }
 const membership = `WITH membership AS (
-  SELECT max(expires_at) AS expires FROM access_purchase_rights
-  WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
+  SELECT count(*)>count(expires_at) AS lifetime,max(expires_at) AS expires FROM access_purchase_rights
+  WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL AND starts_at<=(SELECT access_term_now())
 ), terms AS (
-  SELECT expires,greatest(expires,(SELECT access_term_now())) AS base FROM membership
+  SELECT lifetime,expires,greatest(expires,(SELECT access_term_now())) AS base FROM membership
 ), calendar AS (
   SELECT *,base+interval '1 month' AS month FROM terms
 ), quote AS (
@@ -58,16 +58,18 @@ export async function clubRights(account: string, client: Transaction = db) {
   const { rows } = await client.query<{
     expires: Date | null;
     previous: Date | null;
+    active: boolean;
+    lifetime: boolean;
     month: Date;
     next_date: string;
     halfYear: Date;
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `${membership} SELECT CASE WHEN expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
+    `${membership} SELECT lifetime,lifetime OR coalesce(expires>(SELECT access_term_now()),false) AS active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
     month,next_date,base+interval '6 months' AS "halfYear",base+interval '12 months' AS year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
-    FROM access_club_selection WHERE expires>(SELECT access_term_now()) AND (archived_at IS NULL OR
+    FROM access_club_selection WHERE (lifetime OR expires>(SELECT access_term_now())) AND (archived_at IS NULL OR
     (kind='course' AND activity.course_started_before($1,target_id,archived_at)))),'[]') AS entries FROM quote`,
     [account],
   );
@@ -97,7 +99,10 @@ export async function clubTerm(client: Transaction, account: string) {
   const { rows } = await client.query<{
     expires: string | null;
     next_date: string;
-  }>(`${membership} SELECT expires::text,next_date FROM quote`, [account]);
+    lifetime: boolean;
+  }>(`${membership} SELECT lifetime,expires::text,next_date FROM quote`, [
+    account,
+  ]);
   return rows[0]!;
 }
 

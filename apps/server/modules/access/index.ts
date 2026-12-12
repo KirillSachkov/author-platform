@@ -57,7 +57,7 @@ export async function lessonAccess(
     clubMaterials.add(item.id);
   }
   const clubRecordings = new Set<string>();
-  if (club?.expires)
+  if (club?.active)
     for (const row of await sessionMaterials([], true))
       clubRecordings.add(row.material_id);
   if (grants.size)
@@ -275,4 +275,19 @@ export async function transferredTerms(account: string) {
         ]
       : [],
   );
+}
+
+import {
+  manualTerms as termsForGrant,
+  issueManual as persistManual,
+} from "./adapters/database.js";
+export function manualTerms(...args: Parameters<typeof termsForGrant>) {
+  return termsForGrant(...args);
+}
+export function issueManual(...args: Parameters<typeof persistManual>) {
+  return persistManual(...args);
+}
+import { extendManual as persistExtension } from "./adapters/database.js";
+export function extendManual(...args: Parameters<typeof persistExtension>) {
+  return persistExtension(...args);
 }

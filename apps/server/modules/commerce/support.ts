@@ -1,3 +1,4 @@
+import { manualGrant } from "./adapters/grants.js";
 import {
   supportCommand,
   type SupportCommand,
@@ -24,10 +25,16 @@ export async function supportRequest(
     return Response.json({ error: "not_found" }, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return Response.json({ error: "json_required" }, { status: 415 });
-  const parsed = supportCommand.safeParse(await readJson(request));
+  const parsed = supportCommand.safeParse(await readJson(request, 65536));
   if (!parsed.success)
     return Response.json({ error: "invalid_command" }, { status: 400 });
   const c = parsed.data;
+  if (c.action === "previewGrant" || c.action === "applyGrant") {
+    const result = await manualGrant(c, author.accountId);
+    return result
+      ? Response.json(result)
+      : Response.json({ error: "grant_conflict" }, { status: 409 });
+  }
   if (c.action === "preferences")
     return Response.json(await preferences(c.update));
   if (c.action === "list") return Response.json(await listSupport(c));
@@ -61,7 +68,7 @@ export async function supportRequest(
       const receipt = await remind(account, c);
       return receipt ? Response.json(receipt) : missing();
     }
-    const basis = await changeBasis(account, c);
+    const basis = await changeBasis(account, c, author.accountId);
     return basis ? Response.json(basis) : missing();
   }
   const result = await readSupport(c.id);

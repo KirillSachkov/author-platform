@@ -275,8 +275,11 @@ export async function startAttempt(
     if (!course && purchaseAcceptance !== undefined) return null;
     const monthly = monthlyClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
-    if (monthly) {
-      const term = await clubTerm(c, account);
+    const term = o.parts.some((p) => p.kind === "club")
+      ? await clubTerm(c, account)
+      : null;
+    if (term?.lifetime) return null;
+    if (monthly && term) {
       if (
         !consent ||
         consent.amount !== o.amount ||

@@ -36,6 +36,9 @@ jobs:
       - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
+      - name: Проверить ручные выдачи и сроки в отдельной базе
+        run: |
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/manual-grants-stand.py && ./stand clean --light'
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up

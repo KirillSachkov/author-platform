@@ -99,7 +99,13 @@ try:
     browser("wait","--text","Напомнить по почте")
     capture("AdminStudents","#student")
     capture("AdminSales","#finance")
-    browser("click",'[data-student-action="grant"] button')
+    browser("fill",'#grant [name=reason]',"Награда за рисунок")
+    browser("fill",'#grant [name=days]',"14")
+    browser("click",'#grant button')
+    browser("wait","--text","Подтвердить выдачу")
+    assert buyer_email in browser("get","text","#grant [data-preview]")
+    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    browser("click",'#grant button')
     browser("wait",'[data-student-action="revoke"]')
     active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
     assert len(active_manual)==1

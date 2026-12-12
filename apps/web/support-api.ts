@@ -29,7 +29,7 @@ export async function sendSupportCommand(
 }
 
 export async function proxySupport(req: IncomingMessage, res: ServerResponse) {
-  const body = await readPostBody(req, res);
+  const body = await readPostBody(req, res, 65536);
   if (body === undefined) {
     req.resume();
     return;

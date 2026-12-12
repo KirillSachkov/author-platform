@@ -189,11 +189,12 @@ export async function handleCommerce(
       const club = parts.find((p) => p.kind === "club");
       return {
         methods:
-          parts.some((p) => p.kind === "course") && !configured
+          (club && rights?.lifetime) ||
+          (parts.some((p) => p.kind === "course") && !configured)
             ? []
             : enabledMethods(parts),
         ...courseDestination(parts, access),
-        ...(club && rights
+        ...(club && rights && !rights.lifetime
           ? {
               ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
               clubExpiry: (club.months === 1

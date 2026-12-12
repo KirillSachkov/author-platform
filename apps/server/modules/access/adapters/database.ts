@@ -8,7 +8,7 @@ export async function activeCourses(
 ) {
   return (
     await db.query<{ course_id: string }>(
-      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now()))",
+      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND starts_at<=(SELECT access_term_now()) AND (expires_at IS NULL OR expires_at>(SELECT access_term_now()))",
       [account],
     )
   ).rows.map((r) => r.course_id);
@@ -64,7 +64,7 @@ export async function communityRights(
   }>(
     `
     SELECT target_id, CASE WHEN count(expires_at)=count(*) THEN floor(extract(epoch from max(expires_at)))::float8 END AS expires
-    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) GROUP BY target_id`,
+    FROM access_purchase_rights WHERE account_id=$1 AND kind='community' AND revoked_at IS NULL AND starts_at<=(SELECT access_term_now()) AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) GROUP BY target_id`,
     [account],
   );
   return new Map(result.rows.map((row) => [row.target_id, row.expires]));
@@ -90,7 +90,7 @@ export async function lockedCommunityExpiry(
   await lockClub({ query }, account);
   const { rows } = await query<{ expires: number | null }>(
     `SELECT floor(extract(epoch FROM expires_at))::float8 AS expires FROM access_purchase_rights
-     WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL
+     WHERE account_id=$1 AND kind='community' AND target_id=$2 AND revoked_at IS NULL AND starts_at<=(SELECT access_term_now())
        AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) FOR SHARE`,
     [account, target],
   );
@@ -111,7 +111,7 @@ export async function courseAndPurchaseRights(account: string) {
       active: boolean;
     }>(
       `SELECT purchase_id AS id,CASE WHEN migration_title IS NULL THEN 'purchase' ELSE 'migration' END AS source,migration_title AS label, revoked_at IS NOT NULL AS revoked,kind,target_id AS target,expires_at::text AS expires,
-      revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) AS active
+      revoked_at IS NULL AND starts_at<=(SELECT access_term_now()) AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) AS active
       FROM access_purchase_rights WHERE account_id=$1
       UNION ALL SELECT course_id,'direct',NULL,false,'course',course_id,expires_at::text,(expires_at IS NULL OR expires_at>(SELECT access_term_now()))
       FROM access_course_grants WHERE account_id=$1 ORDER BY id,source,kind,target`,
@@ -141,4 +141,77 @@ export async function saveSessionMaterials(
     "INSERT INTO access_session_materials(event_id,course_id,material_id) SELECT $1,$2,unnest($3::uuid[])",
     [event, course, materials],
   );
+}
+
+type ManualParts =
+  import("../../../../../packages/contracts/commerce.js").Part[];
+export async function manualTerms(
+  client: Pick<PoolClient, "query">,
+  account: string,
+  parts: ManualParts,
+) {
+  await lockClub(client, account);
+  return (
+    await client.query<{ id: string; expires: Date | null }>(
+      `
+ SELECT purchase_id AS id,expires_at AS expires FROM access_purchase_rights r
+ WHERE account_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>access_term_now())
+ AND EXISTS (SELECT FROM jsonb_to_recordset($2) p(id uuid,kind text) WHERE p.kind=r.kind AND p.id=r.target_id)
+ ORDER BY purchase_id,target_id FOR UPDATE`,
+      [account, JSON.stringify(parts)],
+    )
+  ).rows;
+}
+export async function issueManual(
+  client: Pick<PoolClient, "query">,
+  account: string,
+  basis: string,
+  parts: ManualParts,
+  start: string,
+  days: number | null,
+) {
+  await client.query(
+    `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,starts_at,expires_at)
+ SELECT $1,$2,kind,id,$3::timestamptz,$3::timestamptz+$4::int*interval '24 hours' FROM jsonb_to_recordset($5) AS p(kind text,id uuid)`,
+    [basis, account, start, days, JSON.stringify(parts)],
+  );
+  if (days !== null && parts.some((p) => p.kind === "club")) {
+    await client.query(
+      `INSERT INTO access_club_periods(purchase_id,account_id,paid_at,months,included_until,gift_days,granted_at)
+ SELECT $1,$2,$3,0,max(expires_at),$4,clock_timestamp() FROM access_purchase_rights
+ WHERE account_id=$2 AND kind='club' AND cohort_cutover<=$3 AND revoked_at IS NULL AND expires_at>$3`,
+      [basis, account, start, days],
+    );
+    await schedulePeriods(client, account);
+  }
+  return (
+    await client.query<{ expires: Date | null }>(
+      "SELECT expires_at AS expires FROM access_purchase_rights WHERE purchase_id=$1 LIMIT 1",
+      [basis],
+    )
+  ).rows[0]!.expires;
+}
+
+export async function extendManual(
+  client: Pick<PoolClient, "query">,
+  account: string,
+  basis: string,
+  days: number,
+) {
+  const period = await client.query(
+    "UPDATE access_club_periods SET gift_days=gift_days+$3 WHERE purchase_id=$1 AND account_id=$2",
+    [basis, account, days],
+  );
+  if (period.rowCount) await schedulePeriods(client, account);
+  else
+    await client.query(
+      "UPDATE access_purchase_rights SET expires_at=expires_at+$3::int*interval '24 hours' WHERE purchase_id=$1 AND account_id=$2 AND revoked_at IS NULL",
+      [basis, account, days],
+    );
+  return (
+    await client.query<{ expires: Date | null }>(
+      "SELECT max(expires_at) AS expires FROM access_purchase_rights WHERE purchase_id=$1 AND account_id=$2",
+      [basis, account],
+    )
+  ).rows[0]!.expires;
 }

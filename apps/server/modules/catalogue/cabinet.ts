@@ -71,6 +71,7 @@ export async function cabinet(account: {
     author: account.role === "author",
     club: {
       expires: access.club?.expires?.toISOString() ?? null,
+      ...(access.club?.lifetime ? { lifetime: true } : {}),
       previous: access.club?.previous?.toISOString() ?? null,
     },
     transfer,

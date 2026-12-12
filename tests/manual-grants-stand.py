@@ -1,0 +1,124 @@
+"""Синтетические выдачи на лёгком стенде без фоновых списаний."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta
+from uuid import uuid4
+import json
+import os
+
+from cabinet_fixture import account, expect, output, revision, sql, status
+
+assert os.getenv("TEST_LIGHT_STAND") == "1"
+container = status["project"] + "-api-1"
+owner_email, owner = account()
+prefix = f"manual-{uuid4().hex}-"
+email, reader = account(prefix + "1@example.test")
+other, _ = account(prefix + "2@example.test")
+role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
+
+def support(command, code=200):
+    return expect(code, "support", command, owner)[1]
+
+def apply(command, preview):
+    return dict(command, action="applyGrant", token=preview["token"], idempotencyKey=str(uuid4()))
+
+def iso(date):
+    return date.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+def offer(part):
+    return expect(200, "commerce/offers", dict(title="Графика", amount=100, parts=[part]), owner)[1]["id"]
+
+output(*role, "grant", data=owner_email)
+try:
+    course = expect(200, "courses", dict(action="create", title="Графика"), owner)[1]["id"]
+    product = offer(dict(kind="course", id=course, title="Графика", days=10))
+    account_id = support(dict(action="students", query=email))["students"][0]["accountId"]
+    def card():
+        return support(dict(action="student", accountId=account_id))
+    def has_course():
+        return any(r["target"] == course and r["active"] for b in card()["bases"] for r in b["rights"])
+
+    command = dict(action="previewGrant", offer=product, recipients=dict(list=[email, other]),
+                   startsAt="2026-03-10T00:00:00.000Z", days=None, reason="Приз")
+    preview = support(command)
+    assert sorted(r["email"] for r in preview["rows"]) == [email, other]
+    assert preview["reason"] == "Приз" and not card()["bases"]
+    filtered = dict(query=prefix, contact="email")
+    for recipients in (filtered, dict(file=f"\ufeff{other}\r\n{email}\n")):
+        assert support(dict(command, recipients=recipients))["rows"] == preview["rows"]
+    bad = dict(command, recipients=dict(list=[email, account_id, "missing"]))
+    conflicts = support(bad)
+    assert len(conflicts["conflicts"]) == 2
+    support(apply(bad, conflicts), 409)
+    issue = apply(command, preview)
+    for operation in (command, issue):
+        expect(401, "support", operation)
+        expect(403, "support", operation, reader)
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.map(support, [issue, issue])
+    assert a == b and len(a["issued"]) == 2 and has_course()
+    support(dict(issue, reason="Подмена"), 409)
+    support(dict(issue, idempotencyKey=str(uuid4())), 409)
+    assert sql("SELECT count(*) FROM commerce_manual_bases WHERE offer_id=:'id'", id=product) == "2"
+    assert sql("SELECT count(*) FROM commerce_orders WHERE offer_id=:'id'", id=product) == "0"
+    future = dict(command, startsAt="2099-01-01T00:00:00.000Z", days=15, recipients=dict(list=[email]))
+    planned = support(future)
+    assert planned["rows"][0]["expires"] == "2099-01-16T00:00:00.000Z"
+    support(apply(future, planned))
+    basis = next(row["basis"] for row in a["issued"] if row["accountId"] == account_id)
+    support(dict(action="revoke", accountId=account_id, basis=basis))
+    assert not has_course()
+    support(apply(command, support(command)))
+
+    club = "00000000-0000-4000-8000-000000000040"
+    tariff = offer(dict(kind="club", id=club, title="Клуб", days=None, months=1))
+    due = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    order, parent = str(uuid4()), str(uuid4())
+    sql("""
+      INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+      SELECT :'o',:'a',:'email',id,title,amount,currency,parts FROM commerce_offers WHERE id=:'id';
+      INSERT INTO commerce_attempts(id,order_id,connection,method,external_id,status,terminal)
+      VALUES(:'p',:'o','tbank','card-parent',:'p','paid','sandbox');
+      INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES('tbank',:'p',:'p',100);
+      INSERT INTO commerce_purchases(order_id,issued) VALUES(:'o',true);
+      INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES(:'o',:'a','club',:'club',:'due');
+      INSERT INTO access_club_periods(purchase_id,account_id,paid_at,months) VALUES(:'o',:'a',:'due'::timestamptz-interval '1 month',1);
+      INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,next_due,parent_payment,rebill_id)
+      VALUES(:'p',:'a','sandbox',100,:'due'::timestamptz::date,'active',:'due',:'p','synthetic');
+      INSERT INTO learning_lessons(account_id,material,completed) VALUES(:'a',gen_random_uuid(),true);
+    """, o=order, a=account_id, p=parent, id=tariff, email=email, club=club, due=iso(due))
+    assert sql("SELECT count(*) FROM commerce_due_renewals WHERE parent_attempt=:'p'", p=parent) == "1"
+    gift = dict(command, offer=tariff, days=40, startsAt=iso(due-timedelta(days=1)), recipients=dict(list=[email]))
+    proposed = support(gift)
+    shifted = iso(due+timedelta(days=40))
+    assert proposed["rows"][0]["nextDue"] == shifted
+    confirm = apply(gift, proposed)
+    assert support(confirm) == support(confirm)
+    assert sql("SELECT next_due=:'d' FROM commerce_club_consents WHERE parent_attempt=:'p'", p=parent, d=shifted) == "t"
+    output("docker", "exec", "-i", container, "node", "--input-type=module", "-", data="""
+      process.env.TBANK_TERMINAL='sandbox';
+      process.env.TBANK_PASSWORD='synthetic';
+      let calls=0;
+      globalThis.fetch=async()=>{calls++; throw Error('External call')};
+      const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
+      await processRenewal();
+      if(calls) throw Error('Charge attempted');
+    """)
+    assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent) == "0"
+    assert support(dict(gift, days=None))["conflicts"]
+    gift_basis = support(confirm)["issued"][0]["basis"]
+    extend = dict(gift, basis=gift_basis, days=2, reason="Ещё два дня")
+    extra = apply(extend, support(extend))
+    assert support(extra) == support(extra)
+    record = card()
+    assert record["subscriptions"][0]["nextDue"] == iso(due+timedelta(days=42))
+    assert record["payments"][0]["amount"] == 100 and record["progress"][0]["completed"]
+    assert record["changes"][0]["reason"] == "Ещё два дня"
+    support(dict(action="revoke", accountId=account_id, basis=gift_basis))
+    assert card()["changes"][0]["kind"] == "manual_revoke" and has_course()
+    assert sql("SELECT next_due=:'d' FROM commerce_club_consents WHERE parent_attempt=:'p'", p=parent, d=iso(due)) == "t"
+    lifetime = dict(gift, days=None, recipients=dict(list=[other]))
+    member = support(apply(lifetime, support(lifetime)))["issued"][0]["accountId"]
+    assert sql("SELECT count(*) FROM commerce_club_consents WHERE account_id=:'a'", a=member) == "0"
+    print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", bankCalls=0)))
+finally:
+    output(*role, "revoke", data=owner_email)
