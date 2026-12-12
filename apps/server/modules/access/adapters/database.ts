@@ -1,3 +1,4 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import {
   clubRights,
   lockClub,
@@ -6,7 +7,7 @@ import {
 } from "./club.js";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-const pool = new Pool({ allowExitOnIdle: true });
+const pool = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 export async function activeCourseRights(
   account: string,
   db: Pick<PoolClient, "query"> = pool,

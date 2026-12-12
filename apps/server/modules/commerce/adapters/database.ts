@@ -1,3 +1,4 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { sellingOffer } from "./offer-sale.js";
 import {
   clubPaymentBlock,
@@ -27,7 +28,8 @@ import {
 } from "../../access/index.js";
 import { enabledMethods } from "./methods.js";
 import type { Receipt } from "../receipt.js";
-export const db = new Pool({ allowExitOnIdle: true });
+// Renewal dispatch holds a transaction while reserving a second connection.
+export const db = new Pool({ allowExitOnIdle: true, ...scenarioPool(4) });
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await db.connect();
   try {
@@ -754,7 +756,7 @@ export async function recordReconciliation(
 
 // A bank observation includes the complete CheckOrder/GetState sequence and
 // committing its consequences. Keep its lock independent of business rows.
-const observations = new Pool({ allowExitOnIdle: true });
+const observations = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 export async function tryBankLock(client: PoolClient, id: string) {
   return (
     await client.query<{ locked: boolean }>(

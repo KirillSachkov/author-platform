@@ -1,3 +1,4 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import {
   guide,
   type GuideCommand,
@@ -13,7 +14,7 @@ import {
   outline,
   type ProgrammeCommand,
 } from "../../../../../packages/contracts/programmes.js";
-const db = new Pool({ allowExitOnIdle: true });
+const db = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 export async function courses(author: boolean) {
   return (
     await db.query(

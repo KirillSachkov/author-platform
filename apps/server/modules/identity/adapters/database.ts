@@ -1,3 +1,4 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -6,6 +7,7 @@ export const database = new Pool({
   options: "-c search_path=identity",
   connectionTimeoutMillis: 3000,
   idleTimeoutMillis: 5000,
+  ...scenarioPool(),
   allowExitOnIdle: true,
 });
 
@@ -63,6 +65,7 @@ export async function readLinkedAccount(
 const deliveries = new Pool({
   connectionTimeoutMillis: 3000,
   max: 4,
+  ...scenarioPool(),
   allowExitOnIdle: true,
 });
 export async function withDeliveryReservation(

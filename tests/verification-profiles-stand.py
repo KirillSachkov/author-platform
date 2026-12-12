@@ -178,7 +178,11 @@ for(let n=0;n<40;n++){
         period=trial("member")
         start=event("member","open")
         assert start["active"] and start["payment"]=="paid" and start["amount"]==6000
-        assert "Через год" in request("/",period)[1]
+        def check_home(jar):
+            code,body,_=request("/",jar)
+            assert code==200 and "Через год" in body, (code,body[:120])
+            assert 'class="errcard"' not in body, re.findall(r"Не удалось загрузить [^<]+",body)
+        check_home(period)
         assert event("member","month")["active"]
         assert event("member","discount")["amount"]==12000
         expired=event("member","boundary")
@@ -265,6 +269,8 @@ for(let n=0;n<40;n++){
             event(profile,"finish")
         first=trial("buyer")
         peer=trial("buyer",second)
+        check_home(first)
+        check_home(peer)
         def private_path(jar):
             course=array("/api/v1/courses/library",jar)["courses"][0]["id"]
             lessons=array("/api/v1/courses/"+course+"?published=1",jar)["materials"]
