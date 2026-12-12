@@ -382,7 +382,7 @@ export async function startAttempt(
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club ? await clubTerm(c, account, club.months) : null;
-    if (term?.lifetime) return null;
+    if (term?.lifetime || (recurring && term?.hasLifetimeGrant)) return null;
     if (recurring && club && schedule && term) {
       if (
         !consent ||

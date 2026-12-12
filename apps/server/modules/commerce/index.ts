@@ -253,8 +253,11 @@ export async function handleCommerce(
       amount: number,
     ) => {
       const club = parts.find((p) => p.kind === "club");
+      const blocked =
+        club &&
+        (rights?.lifetime || (recurringClub(parts) && rights?.hasLifetimeGrant));
       const expiry =
-        club && rights && !rights.lifetime
+        club && rights && !blocked
           ? (club.months === 1
               ? rights.month
               : club.months === 6
@@ -264,8 +267,7 @@ export async function handleCommerce(
           : undefined;
       return {
         methods:
-          (club && rights?.lifetime) ||
-          (parts.some((p) => p.kind === "course") && !configured)
+          blocked || (parts.some((p) => p.kind === "course") && !configured)
             ? []
             : enabledMethods(parts),
         ...courseDestination(

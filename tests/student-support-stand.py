@@ -53,6 +53,7 @@ try:
     course=expect(200,"courses",dict(action="create",title="Практика рисунка"),owner)[1]["id"]
     product=offer("Практика рисунка",[dict(id=course,kind="course",title="Практика рисунка",days=None),
                                     dict(id=group,kind="community",title="Группа рисунка",days=30)])
+    duplicate=offer("Практика рисунка",[dict(id=course,kind="course",title="Другая версия",days=5)])
     owner_tg=str(uuid4().int%1000000000+1)
     buyer_tg=str(int(owner_tg)+1)
     link(owner_email,owner_tg)
@@ -109,12 +110,16 @@ try:
     capture("AdminSales","#finance")
     assert "Запланировано" in browser("get","text","#basis")
     assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
+    options=browser("get","text","#grant [name=offer]")
+    assert product in options and duplicate in options and "Другая версия" in options
     browser("select","#grant [name=offer]",product)
     browser("fill",'#grant [name=reason]',"Награда за рисунок")
     browser("fill",'#grant [name=days]',"14")
     browser("click",'#grant button')
     browser("wait","--text","Подтвердить выдачу")
-    assert buyer_email in browser("get","text","#grant [data-preview]")
+    selected_preview=browser("get","text","#grant [data-preview]")
+    assert buyer_email in selected_preview and product in selected_preview and duplicate not in selected_preview
+    assert "Группа рисунка" in selected_preview
     assert "Запланировано с" in browser("get","text","#grant [data-preview]")
     support("revoke",accountId=planned["accountId"],basis=planned["basis"])
     browser("click",'#grant button')

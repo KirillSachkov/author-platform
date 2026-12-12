@@ -47,8 +47,10 @@ export async function registerPeriod(
 // Project both today's uninterrupted term (0) and each purchase option.
 // Stop at the first gap. Scheduled gifts alone never activate membership.
 const membership = `WITH RECURSIVE membership AS (
-  SELECT count(*)>count(expires_at) AS lifetime,max(expires_at) AS expires FROM access_purchase_rights
-  WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL AND starts_at<=(SELECT access_term_now())
+  SELECT count(*) FILTER(WHERE expires_at IS NULL AND starts_at<=access_term_now())>0 AS lifetime,
+    count(*) FILTER(WHERE expires_at IS NULL)>0 AS "hasLifetimeGrant",
+    max(expires_at) FILTER(WHERE starts_at<=access_term_now()) AS expires
+  FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
 ), terms AS (
   SELECT lifetime,expires,greatest(expires,(SELECT access_term_now())) AS base FROM membership
 ), gifts AS (
@@ -65,7 +67,7 @@ const membership = `WITH RECURSIVE membership AS (
   SELECT max(ending) FILTER(WHERE months=0) AS expires,max(ending) FILTER(WHERE months=1) AS month,
     max(ending) FILTER(WHERE months=6) AS "halfYear",max(ending) FILTER(WHERE months=12) AS year FROM forecast
 ), quote AS (
-  SELECT (SELECT lifetime FROM membership) AS lifetime,*,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar
+  SELECT lifetime,"hasLifetimeGrant",calendar.*,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar CROSS JOIN membership
 )`;
 export async function clubRights(account: string, client: Transaction = db) {
   const { rows } = await client.query<{
@@ -73,13 +75,14 @@ export async function clubRights(account: string, client: Transaction = db) {
     previous: Date | null;
     active: boolean;
     lifetime: boolean;
+    hasLifetimeGrant: boolean;
     month: Date;
     next_date: string;
     halfYear: Date;
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `${membership} SELECT lifetime,lifetime OR coalesce(expires>(SELECT access_term_now()),false) AS active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
+    `${membership} SELECT lifetime,"hasLifetimeGrant",lifetime OR coalesce(expires>(SELECT access_term_now()),false) AS active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
     month,next_date,"halfYear",year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
     FROM access_club_selection WHERE (lifetime OR expires>(SELECT access_term_now())) AND (archived_at IS NULL OR
@@ -117,8 +120,9 @@ export async function clubTerm(
     expires: string | null;
     next_date: string;
     lifetime: boolean;
+    hasLifetimeGrant: boolean;
   }>(
-    `${membership} SELECT lifetime,expires::text,((CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
+    `${membership} SELECT lifetime,"hasLifetimeGrant",expires::text,((CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
     [account, months],
   );
   return rows[0]!;

@@ -1,9 +1,13 @@
+import {
+  grantOfferFields,
+  grantSummary,
+  type GrantOffer,
+} from "./grant-offer.js";
 import { createHash, randomUUID } from "node:crypto";
 import { transaction, refreshSupportClubPeriod } from "./database.js";
 import { grantRecipients } from "../../identity/index.js";
 import { manualTerms, issueManual, extendManual } from "../../access/index.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
-import type { Part } from "../../../../../packages/contracts/commerce.js";
 
 type Grant = Extract<SupportCommand, { action: "previewGrant" | "applyGrant" }>;
 function digest(data: unknown) {
@@ -26,8 +30,8 @@ export function manualGrant(c: Grant, actor: string) {
         return prior.digest === digest(c) ? { issued: prior.issued } : null;
     }
     const offer = (
-      await client.query<{ title: string; parts: Part[] }>(
-        "SELECT title,parts FROM commerce_offers WHERE id=$1 FOR SHARE",
+      await client.query<GrantOffer>(
+        `SELECT ${grantOfferFields} FROM commerce_offers WHERE id=$1 FOR SHARE`,
         [c.offer],
       )
     ).rows[0];
@@ -176,6 +180,8 @@ export function manualGrant(c: Grant, actor: string) {
       issued.push({ accountId, basis, expires });
     }
     const preview = {
+      offer: offer.id,
+      summary: grantSummary(offer),
       title: offer.title,
       reason: c.reason,
       startsAt: c.startsAt,

@@ -84,7 +84,7 @@ function basisDetails(b: Basis, account: string) {
     !b.revoked &&
     b.offer &&
     b.rights.some((r) => r.expires && r.active)
-      ? `<details><summary class="link">Продлить выдачу</summary>${grantForm(account, [{ id: b.offer, title: b.title }], b.id)}</details>`
+      ? `<details><summary class="link">Продлить выдачу</summary>${grantForm(account, { offer: b.offer, basis: b.id })}</details>`
       : ""
   }${
     b.manual && !b.revoked

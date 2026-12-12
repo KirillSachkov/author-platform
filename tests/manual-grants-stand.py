@@ -41,6 +41,14 @@ try:
 
     command = dict(action="previewGrant", offer=product, recipients=dict(list=[email, other]),
                    startsAt="2026-03-10T00:00:00.000Z", days=None, reason="Приз")
+    duplicate = offer(dict(kind="course", id=course, title="Эскизы", days=5))
+    versions = {row["id"]: row for row in card()["offers"] if row["id"] in (product,duplicate)}
+    assert versions[product]["title"] == versions[duplicate]["title"]
+    for version,part_name in ((product,"Графика"), (duplicate,"Эскизы")):
+        inspection = support(dict(command,offer=version))
+        assert inspection["offer"] == version
+        assert inspection["summary"] == versions[version]["summary"]
+        assert part_name in inspection["summary"]
     preview = support(command)
     assert sorted(r["email"] for r in preview["rows"]) == [email, other]
     assert preview["reason"] == "Приз" and not card()["bases"]
@@ -199,6 +207,51 @@ try:
     uppercase = offer(dict(kind="course", id=course.upper(), title="Графика", days=10))
     same_course = support(dict(command, offer=uppercase, recipients=dict(list=[address])))["rows"][0]
     assert same_course == access, (same_course, access)
+    # A scheduled lifetime grant cannot be combined with a recurring agreement in either order.
+    future_address, future_buyer = account()
+    opened = str(uuid4())
+    expect(200, "commerce/orders", dict(id=opened,offer=tariff), future_buyer)
+    old_date = expect(200, "commerce/offers/"+tariff, session=future_buyer)[1]["offers"][0]["nextDate"]
+    tomorrow = iso(datetime.now(timezone.utc)+timedelta(days=1))
+    scheduled_lifetime = dict(gift, recipients=dict(list=[future_address]), days=None, startsAt=tomorrow)
+    upcoming_member = support(apply(scheduled_lifetime, support(scheduled_lifetime)))["issued"][0]
+    assert not expect(200,"courses/club",session=future_buyer)[1]["expires"]
+    old_consent = dict(mode="monthly-card",amount=100,nextDate=old_date)
+    old_attempt = dict(order=opened,connection="tbank",consent=old_consent)
+    expect(409,"commerce/attempts",old_attempt,future_buyer)
+    for result in (expect(200,"commerce/orders",session=future_buyer)[1][0],
+                   expect(200,"commerce/offers/"+tariff,session=future_buyer)[1]["offers"][0]):
+        assert result["methods"] == [] and "nextDate" not in result
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=opened) == "0"
+    assert sql("SELECT count(*) FROM commerce_club_consents WHERE account_id=:'a'",a=upcoming_member["accountId"]) == "0"
+    support(dict(action="revoke",accountId=upcoming_member["accountId"],basis=upcoming_member["basis"]))
+    assert expect(200,"commerce/offers/"+tariff,session=future_buyer)[1]["offers"][0]["nextDate"] == old_date
+    opposite = dict(scheduled_lifetime, recipients=dict(list=[address]))
+    denied = support(opposite)
+    assert denied["conflicts"]
+    support(apply(opposite, denied), 409)
+    # A legacy pending charge may predate the lifetime check.
+    output("docker","exec","-i",container,"node","--input-type=module","-",data="""
+      const {reserveRenewal} = await import('./dist/apps/server/modules/commerce/adapters/renewals.js');
+      await reserveRenewal("sandbox");
+    """)
+    sql("""
+      INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+      VALUES(gen_random_uuid(),:'a','club',:'club',NULL);
+    """,a=account_id,club=club)
+    output("docker","exec","-i",container,"node","--input-type=module","-",data="""
+      const {dispatchCharge} = await import('./dist/apps/server/modules/commerce/adapters/renewals.js');
+      const {Client}=await import('pg');
+      const db=new Client();
+      await db.connect();
+      const prepared=await db.query("UPDATE commerce_attempts SET status='pending',external_id=id::text WHERE terminal='sandbox' AND method='card-renewal'");
+      if(prepared.rowCount!==1) throw Error('Expected one previously prepared renewal');
+      let calls=0;
+      await dispatchCharge("sandbox",async()=>{calls++});
+      await db.end();
+      if(calls) throw Error('Lifetime member charged');
+    """)
+    assert sql("SELECT state FROM commerce_club_consents WHERE parent_attempt=:'p'",p=parent) == "cancelled"
     print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", oldDueBankCalls=0, giftRenewal=quote["nextDate"], viaClub=access["viaClub"], historicalReplay=True)))
 finally:
     output(*role, "revoke", data=owner_email)

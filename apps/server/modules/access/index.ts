@@ -1,6 +1,9 @@
 import * as club from "./adapters/club.js";
-export function clubRights(account: string) {
-  return club.clubRights(account);
+export function clubRights(
+  account: string,
+  client?: Parameters<typeof club.clubRights>[1],
+) {
+  return club.clubRights(account, client);
 }
 export async function offerRights(
   account: string,
