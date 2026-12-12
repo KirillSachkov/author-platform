@@ -167,6 +167,7 @@ export function manualGrant(c: Grant, actor: string) {
         accountId,
         email,
         telegram,
+        viaClub: previous.some((r) => r.id.startsWith("club:")),
         previous: previous.map((r) => r.expires),
         scheduled,
         expires,

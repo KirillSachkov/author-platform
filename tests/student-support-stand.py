@@ -234,6 +234,21 @@ try:
     assert support("remind",id=order,idempotencyKey=str(uuid4()))=={"state":"skipped"}
     incident,=json.loads(run_node(telegram_script))
     assert incident["chat"]==owner_tg and "Не удалось доставить напоминание" in incident["text"]
+    # This course is available only through club membership.
+    selected=expect(200,"courses",dict(action="create", title="Композиция"),owner)[1]["id"]
+    expect(200,"courses",dict(action="addLesson",courseId=selected,version=1,title="Точка",text="Линия",publish=True),owner)
+    expect(200,"courses",dict(action="publishProgramme",courseId=selected,version=2),owner)
+    expect(200,"courses/club",dict(action="include",kind="course",id=selected),owner)
+    standalone=offer("Композиция",[dict(id=selected,kind="course",title="Композиция",days=None)])
+    browser("open",web+"/author/support/"+order)
+    browser("wait","--fn","document.querySelector('#grant [name=offer]')?.options.length > 1")
+    browser("select","#grant [name=offer]",standalone)
+    browser("fill","#grant [name=reason]","Отдельное право")
+    browser("click","#grant button")
+    browser("wait","--text","Подтвердить выдачу")
+    preview=browser("get","text","#grant [data-preview]")
+    assert "через клуб" in preview and "Действующего доступа нет" not in preview
+    capture("ClubGrantPreview","#grant")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
     browser("close")

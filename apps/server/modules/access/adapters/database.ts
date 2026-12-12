@@ -1,4 +1,9 @@
-import { lockClub, registerPeriod, schedulePeriods } from "./club.js";
+import {
+  clubRights,
+  lockClub,
+  registerPeriod,
+  schedulePeriods,
+} from "./club.js";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const pool = new Pool({ allowExitOnIdle: true });
@@ -151,7 +156,7 @@ export async function manualTerms(
   parts: ManualParts,
 ) {
   await lockClub(client, account);
-  return (
+  const terms = (
     await client.query<{
       id: string;
       expires: Date | null;
@@ -171,6 +176,21 @@ export async function manualTerms(
       [account, JSON.stringify(parts)],
     )
   ).rows;
+  const courses = new Set(
+    parts.filter((p) => p.kind === "course").map((p) => p.id),
+  );
+  if (courses.size) {
+    const membership = await clubRights(account, client);
+    for (const entry of membership.entries) {
+      if (entry.kind === "course" && courses.has(entry.id))
+        terms.push({
+          id: "club:" + entry.id,
+          expires: membership.expires,
+          scheduled: null,
+        });
+    }
+  }
+  return terms.sort((a, b) => a.id.localeCompare(b.id));
 }
 export async function issueManual(
   client: Pick<PoolClient, "query">,

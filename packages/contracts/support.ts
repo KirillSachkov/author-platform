@@ -165,6 +165,7 @@ const grantPreview = z.strictObject({
       accountId: studentAccountId,
       email: z.string().nullable(),
       telegram: z.string().nullable(),
+      viaClub: z.boolean(),
       previous: z.array(z.string().nullable()),
       scheduled: z.array(
         z.strictObject({

@@ -154,6 +154,48 @@ try:
     assert sql("SELECT expires_at=paid_at+interval '1 month' FROM access_purchase_rights JOIN access_club_periods USING(purchase_id) WHERE purchase_id=:'o' AND kind='club'",o=purchase)=="t"
     assert sql("SELECT expires_at='2099-01-16 00:00:00+00' FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'",o=planned_club["basis"])=="t"
     assert expect(200,"courses/club",session=later_buyer)[1]["expires"][:4] != "2099"
-    print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", bankCalls=0)))
+    historical, key = str(uuid4()), str(uuid4())
+    sql("""
+      INSERT INTO commerce_manual_bases(id,request_key,account_id,offer_id,title)
+      SELECT :'b',:'k',:'a',id,title FROM commerce_offers WHERE id=:'offer';
+      INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id)
+      VALUES (:'b',:'a','course',:'course');
+    """, b=historical,k=key,a=account_id,offer=product,course=course)
+    replay = dict(action="grant",accountId=account_id,offer=product,idempotencyKey=key)
+    def rights():
+        return sql("SELECT jsonb_agg(to_jsonb(r) ORDER BY purchase_id) FROM access_purchase_rights r WHERE account_id=:'a'", a=account_id)
+    before = rights(), card()["changes"]
+    assert support(replay) == support(replay) == dict(basis=historical)
+    assert before == (rights(), card()["changes"])
+
+    # A contiguous future gift must already be included in the consent and actual billing date.
+    from support_bank_fixture import setup, notify
+    setup()
+    address, buyer = account()
+    tomorrow = iso(datetime.now(timezone.utc) + timedelta(days=1))
+    upcoming = dict(gift, recipients=dict(list=[address]), startsAt=tomorrow, days=7)
+    support(apply(upcoming, support(upcoming)))
+    expect(200, "courses/club", dict(action="include",kind="course",id=course), owner)
+    expect(403, "lessons/"+lesson, session=buyer)
+    paid = str(uuid4())
+    expect(200, "commerce/orders", dict(id=paid,offer=tariff), buyer)
+    quote = expect(200, "commerce/offers/"+tariff, session=buyer)[1]["offers"][0]
+    consent = dict(mode="monthly-card",amount=100,nextDate=quote["nextDate"])
+    attempt, ref = expect(200,"commerce/attempts",dict(order=paid,connection="tbank",consent=consent),buyer)[1]["url"].split("/")[-2:]
+    payment = dict(connection="tbank",amount=100,attempt=attempt,reference=ref)
+    assert notify(payment,"CONFIRMED") == (200,"OK")
+    assert notify(payment,"AUTHORIZED",RebillId=ref) == (200,"OK")
+    assert expect(200,"commerce/subscription",session=buyer)[1]["state"] == "active"
+    delayed = sql("""
+      SELECT s.next_due=p.paid_at+interval '1 month'+interval '7 days'
+        AND s.agreed_date=(s.next_due AT TIME ZONE 'UTC')::date AND s.agreed_date=:'date'
+      FROM commerce_club_consents s CROSS JOIN access_club_periods p
+      WHERE s.parent_attempt=:'a' AND p.purchase_id=:'o'
+    """, a=attempt, o=paid, date=quote["nextDate"])
+    expect(200, "lessons/"+lesson, session=buyer)
+    access = support(dict(command,recipients=dict(list=[address])))["rows"][0]
+    expiry = expect(200, "courses/club", session=buyer)[1]["expires"]
+    assert delayed == "t" and access["previous"] == [expiry] and access["viaClub"], (delayed,access,expiry)
+    print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", oldDueBankCalls=0, giftRenewal=quote["nextDate"], viaClub=access["viaClub"], historicalReplay=True)))
 finally:
     output(*role, "revoke", data=owner_email)

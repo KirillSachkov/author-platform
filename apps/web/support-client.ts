@@ -638,6 +638,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
               ? "Уже есть доступ · " + row.previous.map(date).join(", ")
               : "Действующего доступа нет",
           ),
+          ...(row.viaClub ? [part("rts", "Курс доступен через клуб")] : []),
           ...row.scheduled.map((t) =>
             part(
               "rts",
