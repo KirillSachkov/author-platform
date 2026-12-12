@@ -177,7 +177,7 @@ export async function manualTerms(
     )
   ).rows;
   const courses = new Set(
-    parts.filter((p) => p.kind === "course").map((p) => p.id),
+    parts.filter((p) => p.kind === "course").map((p) => p.id.toLowerCase()),
   );
   if (courses.size) {
     const membership = await clubRights(account, client);

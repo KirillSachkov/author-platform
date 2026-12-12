@@ -196,6 +196,9 @@ try:
     access = support(dict(command,recipients=dict(list=[address])))["rows"][0]
     expiry = expect(200, "courses/club", session=buyer)[1]["expires"]
     assert delayed == "t" and access["previous"] == [expiry] and access["viaClub"], (delayed,access,expiry)
+    uppercase = offer(dict(kind="course", id=course.upper(), title="Графика", days=10))
+    same_course = support(dict(command, offer=uppercase, recipients=dict(list=[address])))["rows"][0]
+    assert same_course == access, (same_course, access)
     print(json.dumps(dict(revision=revision, recipients=2, nextDue=shifted, storage="PostgreSQL", oldDueBankCalls=0, giftRenewal=quote["nextDate"], viaClub=access["viaClub"], historicalReplay=True)))
 finally:
     output(*role, "revoke", data=owner_email)
