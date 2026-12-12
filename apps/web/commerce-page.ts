@@ -577,7 +577,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                 req.headers["x-payment-signature"] ?? "",
               ),
             }
-          : { cookie: req.headers.cookie ?? "" }),
+          : path==="/api/v1/commerce/tariffs" && req.headers.authorization ? {authorization:req.headers.authorization}: { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
       redirect: "error",

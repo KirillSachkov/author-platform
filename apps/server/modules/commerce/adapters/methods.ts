@@ -14,9 +14,9 @@ export function configuredMethods(): Method[] {
   ];
 }
 export function enabledMethods(parts: Part[] = []) {
-  const monthly = recurringClub(parts);
+  const recurring = recurringClub(parts);
   const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
   return configuredMethods().filter(
-    (m) => !disabled.includes(m) && (!monthly || m === "tbank"),
+    (m) => !disabled.includes(m) && (!recurring || m === "tbank"),
   );
 }

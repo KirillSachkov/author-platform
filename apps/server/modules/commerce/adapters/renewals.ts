@@ -22,7 +22,7 @@ export async function subscription(account: string) {
         reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,amount,next_due,
+        `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,months,amount,next_due,
        EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,

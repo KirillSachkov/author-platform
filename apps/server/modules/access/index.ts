@@ -133,9 +133,9 @@ export function lockedCommunityExpiry(
 
 export function clubTerm(
   client: Parameters<typeof club.clubTerm>[0],
-  account: string,
+  account: string, months=1,
 ) {
-  return club.clubTerm(client, account);
+  return club.clubTerm(client, account, months);
 }
 
 export function preparePublication(

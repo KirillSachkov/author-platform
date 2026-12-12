@@ -16,6 +16,7 @@ const discount = z.strictObject({
   regularAmount:z.int().positive().max(2147483647),
   periods:z.int().positive().max(2147483647).nullable()
 });
+const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
   regularPart.extend({
@@ -24,7 +25,7 @@ export const part = z.discriminatedUnion("kind", [
     days: z.null(),
     recurring:z.boolean().optional(),
     discount:discount.optional(),
-    months: z.union([z.literal(1), z.literal(6), z.literal(12)]),
+    months,
   }),
 ]);
 const offerSnapshot = z.strictObject({
@@ -53,6 +54,9 @@ export const offerInput = offerSnapshot.extend({
   ),
 }).refine(({amount,parts})=>parts.every(p=>p.kind!=="club" || !p.discount ||
     (p.discount.regularAmount>amount && (recurringClub(parts)||p.discount.periods===1))));
+export const tariffCommand=z.strictObject({
+ id:z.uuid().toLowerCase(), months, amount:offerSnapshot.shape.amount, recurring:z.boolean(), discount:discount.optional(), notify:z.boolean()
+}).refine(t=>!t.notify||t.recurring);
 export type Part = z.infer<typeof part>;
 export function recurringClub(parts: Part[]) {
   return parts.some((p) => p.kind === "club" && (p.recurring ?? (p.months === 1)));
@@ -115,11 +119,14 @@ export const orderView = offer.extend({
 });
 export type OrderView = z.infer<typeof orderView>;
 
-export const renewalConsent = z.strictObject({
-  mode: z.literal("monthly-card"),
+const billingDate=z.strictObject({
   amount: z.int().positive(),
   nextDate: z.iso.date(),
 });
+export const renewalConsent=z.discriminatedUnion("mode",[
+billingDate.extend({mode:z.literal("monthly-card")}),
+billingDate.extend({mode:z.literal("recurring-card"), offer:z.uuid()})
+]);
 export type RenewalConsent = z.infer<typeof renewalConsent>;
 
 export const subscriptionView = z
@@ -135,6 +142,7 @@ export const subscriptionView = z
       "refunded",
     ]),
     amount: z.int().positive(),
+    months:months.optional(),
     reconciling: z.boolean(),
     next_due: z.iso.datetime().nullable(),
   })

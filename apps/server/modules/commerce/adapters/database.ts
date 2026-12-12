@@ -101,7 +101,7 @@ interface Edition {
 }
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} ORDER BY title,id`,
+    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} WHERE NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=o.id) ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -153,7 +153,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=$4) ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -233,6 +233,10 @@ async function courseCheckout(client: PoolClient, order: Order) {
   return courses.every((id) => covered.has(id)) ? "pending" : "pay";
 }
 
+export function renewalSchedule(club:Extract<Part,{kind:"club"}>,firstAmount:number){
+ const discount=club.discount;
+ return {amount:discount?.periods===1 ? discount.regularAmount:firstAmount,remaining:discount?.periods ? discount.periods-1:null};
+}
 export async function startAttempt(
   order: string,
   account: string,
@@ -273,13 +277,16 @@ export async function startAttempt(
       ? quotePurchase(o.offer_id, o, o.edition, o.terms)
       : undefined;
     if (!course && purchaseAcceptance !== undefined) return null;
-    const monthly = recurringClub(o.parts);
+    const recurring = recurringClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
-    if (monthly) {
-      const term = await clubTerm(c, account);
+    const club=o.parts.find(p=>p.kind==="club");
+    const schedule=club ? renewalSchedule(club,o.amount):undefined;
+    if (recurring && club && schedule) {
+      const term = await clubTerm(c, account,club.months);
       if (
         !consent ||
-        consent.amount !== o.amount ||
+        (consent.mode==="monthly-card"?club.months!==1||!!club.discount:consent.offer!==o.offer_id) ||
+        consent.amount !== schedule.amount ||
         consent.nextDate !== term.next_date
       )
         return null;
@@ -299,14 +306,14 @@ export async function startAttempt(
     );
     if (
       previous &&
-      monthly &&
+      recurring &&
       !(
         await c.query(
           "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND state='pending' AND agreed_date=$2 AND amount=$3 AND terminal=$4",
           [
             previous.id,
             consent?.nextDate,
-            o.amount,
+            schedule?.amount,
             process.env.TBANK_TERMINAL,
           ],
         )
@@ -340,7 +347,7 @@ export async function startAttempt(
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
     if (
-      monthly &&
+      recurring &&
       (
         await c.query(
           `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
@@ -357,7 +364,7 @@ export async function startAttempt(
         [
           order,
           connection,
-          monthly
+          recurring
             ? "card-parent"
             : connection === "tbank"
               ? "card"
@@ -387,15 +394,15 @@ export async function startAttempt(
         [order, quote.token, a.id],
       );
     }
-    if (monthly && consent)
+    if (recurring && consent && club && schedule)
       await c.query(
-        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date) VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,mode,months,regular_amount,discounted_remaining) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [
           a.id,
           account,
           process.env.TBANK_TERMINAL,
           consent.amount,
-          consent.nextDate,
+          consent.nextDate,consent.mode,club.months,club.discount?.regularAmount,schedule.remaining,
         ],
       );
     return {
@@ -864,7 +871,7 @@ async function recordPayment(
           );
         }
         const { expires } = await clubTerm(c, a.account_id);
-        if (club.months === 1) {
+        if (recurringClub(a.parts)) {
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
           if (expires && !purchase.issued)
@@ -886,7 +893,7 @@ async function recordPayment(
     }
   }
   if (
-    club?.months === 1 &&
+    club && recurringClub(a.parts) &&
     a.method === "card-parent" &&
     (status === "paid" || (status === "authorized" && rebill))
   ) {

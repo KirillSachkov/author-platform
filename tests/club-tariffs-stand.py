@@ -61,6 +61,24 @@ def checkout(buyer, tariff, next_amount):
     return attempt
 
 
+def workers():
+    script = """const {processPurchases} = await import('./dist/apps/server/modules/commerce/index.js');
+      await Promise.all([processPurchases(),processPurchases()]);
+      await processPurchases();"""
+    output("docker", "exec", container, "node", "--input-type=module", "-e", script)
+
+
+def renew(parent, amount):
+    sql("UPDATE commerce_club_consents SET next_due=now()-interval '1 second' WHERE parent_attempt=:'p'", p=parent)
+    workers()
+    row = wait(lambda: sql("""SELECT r.attempt_id FROM commerce_club_renewals r
+        JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
+        WHERE parent_attempt=:'p' ORDER BY due DESC LIMIT 1""", p=parent))
+    events = output("docker", "exec", container, "cat", "/tmp/renewal-" + row + ".jsonl")
+    assert [json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"] == [amount]
+    return row
+
+
 output(*role, "grant", data=email)
 try:
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
@@ -72,6 +90,13 @@ try:
     expect(409, path, dict(half, amount=40000), author)
     parent = checkout(buyer, half, 47000)
     checks.append("Два подтверждения одной оплаты за полгода. Следующий платёж 470 ₽.")
+    agent(plan(6, 48000, None))
+    assert call("subscription", buyer)["amount"] == 47000
+    renewal = renew(parent, 47000)
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'r'", r=renewal) == "1"
+    assert call("subscription", buyer)["amount"] == 65000
+    renew(parent, 65000)
+    checks.append("После двух платежей по 470 ₽ банк списал 650 ₽ один раз, несмотря на новую цену в каталоге.")
     expect(200, "delegation/revoke", {}, author)
     agent(plan(1, 45000, 1), 401)
 finally:
