@@ -39,6 +39,11 @@ const ready = z.object({
         cutover: z.string(),
         review: z.array(z.string()).optional(),
         observedAt: z.string().optional(),
+        lifetimeCount: z.number().optional(),
+        paymentDelta: z.number().optional(),
+        unchangedBilling: z.boolean().optional(),
+        progressRetained: z.boolean().optional(),
+        learnerAndSupport: z.boolean().optional(),
       }),
     })
     .optional(),
@@ -178,6 +183,26 @@ async function clean(run: Run) {
   await rm(join(root, run.id), { recursive: true, force: true });
   await releaseRun(run.id);
 }
+function transferReport(proof: NonNullable<Runtime["proof"]>) {
+  const { cohort } = proof;
+  const reasons: Record<string, string> = {
+    account: "Кабинет не сопоставлен",
+    participant: "Нет действующего права на курс",
+    renewal: "Обнаружено платное продление",
+    missing: "Ученик пропущен в списке",
+  };
+  const details =
+    cohort.phase === "scheduled"
+      ? "Дата перехода ещё не наступила."
+      : `Проверено на ${escape(cohort.observedAt ?? "")}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
+  const review = (cohort.review ?? [])
+    .map(
+      (item) =>
+        `<li>${escape(reasons[item.split(":")[0]!] ?? "Проверить данные")} (${escape(item)})</li>`,
+    )
+    .join("");
+  return `<p>${details}</p>${review ? "<h2>На сверку</h2><ul>" + review + "</ul>" : ""}<a href="${scenarioControl}/report">Отчёт JSON</a>`;
+}
 function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;
 }
@@ -251,11 +276,7 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       let report = "";
       if (run?.situation === "migration-lifetime" && run.phase === "active") {
         const { proof } = await runtime(run);
-        if (proof)
-          report =
-            proof.cohort.phase === "scheduled"
-              ? "<p>Дата перехода ещё не наступила.</p>"
-              : `<p>Проверено на ${escape(proof.cohort.observedAt ?? "")}. На сверку переданы спорные совпадения и платные продления. Списания не изменены.</p><ul>${proof.cohort.review?.map((item) => `<li>${escape(item)}</li>`).join("")}</ul><a href="${scenarioControl}/report">Отчёт JSON</a>`;
+        if (proof) report = transferReport(proof);
       }
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(

@@ -265,7 +265,12 @@ export function planSnapshot(source, target, now) {
         title,
       });
     if (term === "annual") add("course", target.course, null, "Курс");
-    add("club", target.club, expires, "Клуб");
+    add(
+      "club",
+      target.club,
+      expires,
+      term === "lifetime" ? "Клуб · Бессрочный доступ" : "Клуб",
+    );
     add("community", target.group, expires, "Общая группа");
     add("community", target.channel, expires, "Закрытый канал");
   }

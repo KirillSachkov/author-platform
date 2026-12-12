@@ -272,7 +272,7 @@ function profilePage(profile: Profile, tab: string | null) {
   const terms = cabinet.transfer
     ?.map(
       (t) =>
-        `<div class="row"><span class="rt"><span class="rtitle">${h(t.title)}${t.active && t.title === "Клуб" && !t.expires ? " · Бессрочный доступ" : ""}</span><span class="rsub">${t.active ? "" : "Доступ завершён · "}${t.expires ? "До " + longDate(t.expires, true) : "Бессрочно"}</span></span></div>`,
+        `<div class="row"><span class="rt"><span class="rtitle">${h(t.title)}</span><span class="rsub">${t.active ? "" : "Доступ завершён · "}${t.expires ? "До " + longDate(t.expires, true) : "Бессрочно"}</span></span></div>`,
     )
     .join("");
   const transfer = terms

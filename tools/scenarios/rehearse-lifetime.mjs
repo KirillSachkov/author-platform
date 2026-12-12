@@ -137,7 +137,11 @@ export async function rehearseLifetime({
       "/author/support/students/" + encodeURIComponent(accountId),
       author,
     );
-    for (const label of ["Клуб", "Общая группа", "Закрытый канал"]) {
+    for (const label of [
+      "Клуб · Бессрочный доступ",
+      "Общая группа",
+      "Закрытый канал",
+    ]) {
       assert.deepEqual(
         rights
           .filter((r) => r.label === label)
@@ -206,6 +210,7 @@ export async function rehearseLifetime({
     members: [...bot.members].sort(),
     lifetimeCount: saved.rowCount,
     unchangedBilling: true,
+    paymentDelta: (await ledger(db)).payments - baseline.payments,
     progressRetained: true,
     learnerAndSupport: true,
   };
