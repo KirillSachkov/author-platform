@@ -251,11 +251,19 @@ for(let n=0;n<40;n++){
         assert not json.loads(request(delegated+"year",method="POST",token=token)[1])["active"]
         assert request(delegated+"finish",method="POST",token=token)[0]==200
         assert request(report_api,token=token)[0]==200
+        rejected=dict(issue=113,revision=status["revision"],result="failed",provider="controlled",
+                      channel="owner",reference="blocked.json",expected="Отказ делегату",actual="Проба отказа",
+                      problems="Контрольный запрос",next="Сверить отказ")
+        before=array(report_api,owner)
+        assert request(report_api,data=rejected,token=token)[0]==403
+        assert array(report_api,owner)==before
         assert request("/api/v1/delegation/revoke",owner,{})[0]==200
         assert request(delegated+"open",method="POST",token=token)[0]==401
         assert request(report_api,token=token)[0]==401
         assert snapshot()==main_before
         report=dict(issue=113,revision=status["revision"],result="passed",provider="controlled",
+                    expected="Платёж за год даёт доступ до годовщины, возврат снимает только его право.",
+                    problems="Банк и почта управляемые.",next="Проверить внешний сервис отдельно.",
                     channel="automatic",reference="profiles.json",actual="Проверены 9 профилей, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
         assert request(report_api,learner,report)[0]==403
         assert request(report_api,owner,dict(report,revision="0"*40))[0]==409

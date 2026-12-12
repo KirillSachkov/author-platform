@@ -338,6 +338,9 @@ await test("an author can record a run for this build from the registry and read
     result: "failed",
     reference: "review.webm",
     actual: "Нет даты окончания",
+    expected: "Видна дата",
+    problems: "Не указано число",
+    next: "Повторить после исправления",
   };
   const submit = await fetch(web.url + route + "/record", {
     method: "POST",
@@ -348,6 +351,9 @@ await test("an author can record a run for this build from the registry and read
   assert.equal(submit.status, 303);
   const page = await (await fetch(web.url + route, { headers })).text();
   assert.match(page, /Нет даты окончания/);
+  assert.match(page, /Видна дата/);
+  assert.match(page, /Не указано число/);
+  assert.match(page, /Повторить после исправления/);
   assert.match(page, /Браузер · Проверка не прошла/);
   const read = await fetch(web.url + api, { headers });
   assert.equal(read.status, 200);

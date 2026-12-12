@@ -89,14 +89,28 @@ const channels = {
   browser: "Браузер",
   external: "Проверка с сервисом",
 };
+function renderObservations(
+  entry: Scenario["ownerAcceptance"][number] | Scenario["evidence"][number],
+) {
+  return [
+    ["Ожидалось", entry.expected],
+    ["Фактически", entry.actual],
+    ["Проблемы и ограничения", entry.problems],
+    ["Следующий шаг", entry.next],
+  ]
+    .map(([label, value]) =>
+      value ? `<p><strong>${label}</strong> ${escapeHtml(value)}</p>` : "",
+    )
+    .join("");
+}
 function renderEvidence(entry: Scenario["evidence"][number]) {
   return `<li><strong>${channels[channel(entry)]} · ${statuses[entry.result]} · ${providers[entry.provider]}</strong>
-  <p>${escapeHtml(entry.actual)}</p>
+  ${renderObservations(entry)}
   <p><time>${entry.date}</time> · <code>${entry.revision}</code> · ${renderReference(entry.reference)}</p></li>`;
 }
 
 function renderAcceptance(entry: Scenario["ownerAcceptance"][number]) {
-  return `<li>${decisions[entry.result]} ${escapeHtml(entry.actual ?? "")} · <time>${entry.date}</time> ·
+  return `<li>${decisions[entry.result]} ${renderObservations(entry)} · <time>${entry.date}</time> ·
   <code>${entry.revision}</code> · ${renderReference(entry.reference)}</li>`;
 }
 
@@ -130,6 +144,14 @@ export function renderScenario(
 <ol>${row.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
 <p><strong>Ожидаемый результат</strong> ${escapeHtml(row.expected)}</p>
 <h3 class="rtt">Техническая проверка</h3>
+${Object.entries(channels)
+  .map(([key, title]) => {
+    const current = [...latestByProvider.values()].filter(
+      (item) => channel(item) === key,
+    );
+    return `<p>${title} · ${current.length ? (current.some((item) => item.result === "failed") ? "Проверка не прошла" : "Проверено") : "Нет результата для этой версии"}</p>`;
+  })
+  .join("")}
 ${unreadable ? '<p class="adm-err">Не удалось прочитать локальное доказательство.</p>' : ""}
 ${technical.current.length ? `<ul>${technical.current.map(renderEvidence).join("")}</ul>` : "<p>Для этой ревизии доказательств пока нет.</p>"}
 ${technical.historical.length ? `<details><summary class="link">${technical.current.length ? "Проверки прежних сборок" : "Нужна повторная проверка · прежние сборки"}</summary><ul>${technical.historical.map(renderEvidence).join("")}</ul></details>` : ""}
@@ -166,6 +188,9 @@ export async function serveFeatureChecks(
         revision: entry.revision,
         reference: reference.parse(entry.reference),
         actual: entry.actual,
+        expected: entry.expected,
+        problems: entry.problems,
+        next: entry.next,
       };
       if (entry.channel === "owner")
         row.ownerAcceptance.push({

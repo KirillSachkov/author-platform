@@ -15,6 +15,9 @@ export const reference = z.union([
 const datedResult = {
   revision: revisionSchema,
   date: z.iso.date(),
+  expected: z.string().optional(),
+  problems: z.string().optional(),
+  next: z.string().optional(),
   reference,
 };
 const evidence = z.strictObject({

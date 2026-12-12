@@ -18,7 +18,10 @@ export const report = z
     channel: z.enum(["automatic", "browser", "external", "owner"]),
     result: z.enum(["passed", "failed"]),
     provider: z.enum(["none", "controlled", "external"]),
+    expected: z.string().trim().min(1).max(1000),
     actual: z.string().trim().min(1).max(1000),
+    problems: z.string().trim().min(1).max(1000),
+    next: z.string().trim().min(1).max(1000),
     reference: z
       .string()
       .max(512)
@@ -26,5 +29,11 @@ export const report = z
   })
   .refine((r) => r.channel !== "external" || r.provider === "external");
 export const storedReports = z.array(
-  z.strictObject({ ...report.shape, date: z.iso.date() }),
+  z.strictObject({
+    ...report.shape,
+    expected: report.shape.expected.optional(),
+    problems: report.shape.problems.optional(),
+    next: report.shape.next.optional(),
+    date: z.iso.date(),
+  }),
 );

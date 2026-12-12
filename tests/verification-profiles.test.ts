@@ -2,27 +2,33 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
-await test("only the owner can select a predefined verification profile on the public web", async (t) => {
-  const web = await startWebFixture((req, res) => {
-    if (
-      req.url === "/internal/profiles/buyer/__prepared" &&
-      req.headers.cookie === "session=owner"
-    ) {
-      res.writeHead(204).end();
-      return;
-    }
-    if (req.url === "/internal/profiles/member/__prepared") {
-      res.writeHead(503).end();
-      return;
-    }
-    if (req.url === "/api/v1/author" && req.headers.cookie === "session=owner")
-      return json(res, 200, {
-        accountId: "owner",
-        email: "owner@example.test",
-        role: "author",
-      });
-    return json(res, 403, { error: "forbidden" });
-  });
+await test("only the owner can select a predefined verification profile on the closed stand", async (t) => {
+  const web = await startWebFixture(
+    (req, res) => {
+      if (
+        req.url === "/internal/profiles/buyer/__prepared" &&
+        req.headers.cookie === "session=owner"
+      ) {
+        res.writeHead(204).end();
+        return;
+      }
+      if (req.url === "/internal/profiles/member/__prepared") {
+        res.writeHead(503).end();
+        return;
+      }
+      if (
+        req.url === "/api/v1/author" &&
+        req.headers.cookie === "session=owner"
+      )
+        return json(res, 200, {
+          accountId: "owner",
+          email: "owner@example.test",
+          role: "author",
+        });
+      return json(res, 403, { error: "forbidden" });
+    },
+    { PLATFORM_VERIFICATION: "local" },
+  );
   t.after(web.close);
   const path = "/author/profiles";
   const menu = await fetch(web.url + path, {
@@ -80,7 +86,7 @@ const owner: Parameters<typeof startWebFixture>[0] = (req, res) =>
 const pages = ["/account", "/author/settings"];
 
 await test("every link to the profiles leads to their page", async (t) => {
-  const web = await startWebFixture(owner);
+  const web = await startWebFixture(owner, { PLATFORM_VERIFICATION: "local" });
   t.after(web.close);
   const read = (path: string, cookie = "session=owner") =>
     fetch(web.url + path, { headers: { cookie }, redirect: "manual" });
@@ -111,8 +117,12 @@ await test("every link to the profiles leads to their page", async (t) => {
   assert.equal(guest.status, 401);
   assert.match(await guest.text(), /href="\/account"/);
   // The server that prepares a profile may not answer at all.
-  const lost = await startWebFixture((req, res) =>
-    req.url?.startsWith("/internal/profiles") ? res.destroy() : owner(req, res),
+  const lost = await startWebFixture(
+    (req, res) =>
+      req.url?.startsWith("/internal/profiles")
+        ? res.destroy()
+        : owner(req, res),
+    { PLATFORM_VERIFICATION: "local" },
   );
   t.after(lost.close);
   const silent = await fetch(lost.url + "/author/profiles/member", {
@@ -170,6 +180,8 @@ await test("only the closed stand offers the same rehearsal through forms and th
       })
     ).text();
     assert.equal(menu.includes("Годовой цикл"), enabled);
+    if (!enabled)
+      assert.equal((await post("/author/profiles/buyer")).status, 404);
     const form = "/author/profiles/trial/member/open";
     assert.equal((await post(form)).status, enabled ? 303 : 404);
     assert.equal((await post(path)).status, enabled ? 200 : 404);

@@ -302,7 +302,6 @@ await test("the settings lead to every working section of the author", async (t)
     "/author/funnels",
     "/author/clients",
     "/author/events",
-    "/author/profiles",
     "/author/live",
     "/author/announcements/new",
     "/account",
@@ -310,6 +309,7 @@ await test("the settings lead to every working section of the author", async (t)
     assert.ok(page.includes(`href="${route}"`), route);
   assert.match(page, /id="owner-notices"/);
   assert.match(page, /Карты · Т-Банк/);
+  assert.doesNotMatch(page, /href="\/author\/profiles"/);
   // The verification routes belong to a local stand.
   assert.doesNotMatch(page, /href="\/author\/verification"/);
 });

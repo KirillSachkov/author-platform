@@ -32,7 +32,10 @@ export function reportForm(rows: Scenario[], revision: string) {
   <label class="field">Вид проверки<select class="inp" name="channel" required><option value="">Выбери вид проверки</option><option value="automatic">Автотест</option><option value="browser">Браузер</option><option value="external">Проверка с сервисом</option><option value="owner">Личная приёмка владельцем</option></select></label>
   <label class="field">Ответы сервисов<select class="inp" name="provider"><option value="none">Без внешнего сервиса</option><option value="controlled">Управляемые</option><option value="external">Внешний сервис</option></select></label>
   <label class="field">Результат<select class="inp" name="result" required><option value="">Выбери результат</option><option value="passed">Проверено и принято</option><option value="failed">Нужны исправления</option></select></label>
-  <label class="field">Что произошло и что осталось проверить<textarea class="inp" name="actual" maxlength="1000" required></textarea></label>
+  <label class="field">Ожидаемый результат<textarea class="inp" name="expected" maxlength="1000" required></textarea></label>
+  <label class="field">Открытые проблемы и ограничения<textarea class="inp" name="problems" maxlength="1000" required></textarea></label>
+  <label class="field">Следующий шаг<textarea class="inp" name="next" maxlength="1000" required></textarea></label>
+  <label class="field">Фактический результат<textarea class="inp" name="actual" maxlength="1000" required></textarea></label>
   <label class="field">Имя отчёта или ссылка HTTPS<input class="inp" name="reference" maxlength="512" required></label>
   <button class="btn pri auto">Сохранить результат</button></form></details>`;
 }
@@ -49,7 +52,7 @@ async function parseForm(req: IncomingMessage) {
     destroyOnReturn: false,
   }) as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > 16384) return;
+    if (size > 65536) return;
     chunks.push(chunk);
   }
   const fields = new URLSearchParams(Buffer.concat(chunks).toString());
@@ -65,6 +68,10 @@ export async function serveReports(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(404).end();
     return;
   }
+  if (form && req.headers.authorization !== undefined) {
+    res.writeHead(403).end();
+    return;
+  }
   const authorization = !form && req.headers.authorization;
   if (!authorization && req.method === "POST" && !hasSameOrigin(req)) {
     res.writeHead(403).end();
@@ -75,7 +82,7 @@ export async function serveReports(req: IncomingMessage, res: ServerResponse) {
   );
   let body: string | undefined, issue: number | undefined;
   if (req.method === "POST") {
-    const json = form ? undefined : await readJsonBody(req, res, 8192);
+    const json = form ? undefined : await readJsonBody(req, res, 32768);
     if (!form && !json) return;
     const parsed = report.safeParse(
       form ? await parseForm(req) : JSON.parse(json!),

@@ -57,6 +57,7 @@ export const apiServer = createServer((req, res) => {
     return;
   }
   if (
+    process.env.PLATFORM_VERIFICATION === "local" &&
     !process.env.SCENARIO_CHILD &&
     req.url?.startsWith("/internal/profiles/")
   ) {

@@ -18,7 +18,7 @@ import { workIcon } from "./graphics.js";
 import { hasSameOrigin, readAuthorAccess } from "./auth-proxy.js";
 
 // An isolated run has no profiles of its own.
-export const profilesEnabled = !process.env.SCENARIO_CHILD;
+export const profilesEnabled = trialsEnabled;
 const pathOf = (req: IncomingMessage) => (req.url ?? "/").split("?")[0] ?? "";
 export function isProfileRoute(req: IncomingMessage) {
   const path = pathOf(req);
