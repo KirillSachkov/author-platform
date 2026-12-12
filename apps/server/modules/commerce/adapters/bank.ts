@@ -46,7 +46,7 @@ const fiscalNotice = z.object({
   Url: z.unknown().optional(),
 });
 
-function normal(status: string): Status | undefined {
+function normal(status: string): Status | "authorizing" | undefined {
   switch (status) {
     case "CONFIRMED":
       return "paid";
@@ -54,8 +54,15 @@ function normal(status: string): Status | undefined {
       return "refunded";
     case "NEW":
     case "FORM_SHOWED":
-    case "AUTHORIZING":
       return "pending";
+    case "PREAUTHORIZING":
+    case "AUTHORIZING":
+    case "PAY_CHECKING":
+    case "3DS_CHECKING":
+    case "3DS_CHECKED":
+    case "CONFIRM_CHECKING":
+    case "REVERSING":
+      return "authorizing";
     case "AUTHORIZED":
     case "CONFIRMING":
       return "authorized";
@@ -104,7 +111,8 @@ function bankEvent(value: unknown): BankEvent | undefined {
   )
     return {
       ...reference,
-      status,
+      // Fence retries while authorization is open without trusting an early binding.
+      status: status === "authorizing" ? "authorized" : status,
       ...((status === "authorized" || status === "paid") && b.RebillId
         ? { rebill: b.RebillId }
         : {}),
