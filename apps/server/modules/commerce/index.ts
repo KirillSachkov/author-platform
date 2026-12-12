@@ -271,6 +271,10 @@ export async function handleCommerce(
           : undefined;
       return {
         renewalBlocked,
+        paymentOrder:
+          renewalBlocked === "reconciling" && renewal?.prepayment
+            ? renewal.order_id
+            : undefined,
         methods:
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)

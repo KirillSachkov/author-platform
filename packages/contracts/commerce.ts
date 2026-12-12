@@ -130,6 +130,7 @@ export const offer = offerSnapshot.extend({
   nextDate: z.iso.date().optional(),
   nextAmount: z.int().positive().optional(),
   clubExpiry: z.string().optional(),
+  paymentOrder: z.uuid().optional(),
   renewalBlocked: z
     .enum(["active", "pending", "binding_missing", "reconciling", "lifetime"])
     .optional(),

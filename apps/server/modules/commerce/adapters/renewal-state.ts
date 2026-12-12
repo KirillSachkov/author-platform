@@ -31,9 +31,10 @@ export async function renewalBlock(
     await client.query<{
       reason: NonNullable<OrderView["renewalBlocked"]>;
       order_id: string;
+      prepayment: boolean;
     }>(
-      `SELECT reason,order_id FROM (
-        SELECT parent.order_id,s.agreed_on,CASE
+      `SELECT reason,order_id,prepayment FROM (
+        SELECT parent.order_id,false AS prepayment,s.agreed_on,CASE
           WHEN ${chargePending} OR parent.status=ANY($2::text[])
             OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded'))
             OR (parent.status='pending' AND s.state<>'pending') THEN 'reconciling'
@@ -42,7 +43,7 @@ export async function renewalBlock(
         FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
         WHERE s.account_id=$1
         UNION ALL
-        SELECT a.order_id,a.created_at,'reconciling'
+        SELECT a.order_id,true,a.created_at,'reconciling'
         FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
         WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'::jsonb
           AND a.method NOT IN ('card-parent','card-renewal')

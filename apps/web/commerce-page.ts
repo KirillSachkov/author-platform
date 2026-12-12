@@ -220,7 +220,12 @@ function terms(o: Payable) {
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
 
-function renewalChange(reason: NonNullable<Offer["renewalBlocked"]>) {
+function renewalChange(
+  reason: NonNullable<Offer["renewalBlocked"]>,
+  paymentOrder?: string,
+) {
+  if (reason === "reconciling" && paymentOrder)
+    return `<p class="lead">${renewalMessages.reconciling}. Дождись результата, прежде чем оплачивать клуб ещё раз.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">Проверить статус заказа</a>`;
   if (reason === "lifetime")
     return '<p class="lead">Тебе уже назначен бессрочный доступ в клуб. Автопродление не требуется.</p><a class="btn btn-acc" href="/club">Перейти в клуб</a>';
   const message = {
@@ -260,7 +265,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
     main: o.renewalBlocked
-      ? `<div class="pform"><h1 class="h1">Сменить тариф</h1>${periods}${renewalChange(o.renewalBlocked)}</div>`
+      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
       : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
             ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
@@ -313,7 +318,7 @@ function statusView(s: Status, name = "", hidden = false) {
 }
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
-  if (o.renewalBlocked) return renewalChange(o.renewalBlocked);
+  if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
