@@ -31,6 +31,7 @@ import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
+  renewalMessages,
   cadence,
   discountTerms,
   clubTerm,
@@ -219,7 +220,16 @@ function terms(o: Payable) {
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
 
-const renewalChange = `<p class="lead">Сначала отключи прежнее автопродление в клубе. Оплаченный срок сохранится. Затем выбери новый тариф и подтверди его условия.</p><a class="btn btn-acc" href="/club#renewal-name">Управлять автопродлением</a>`;
+function renewalChange(reason: NonNullable<Offer["renewalBlocked"]>) {
+  const message = {
+    active:
+      "Сначала отключи прежнее автопродление в клубе. Оплаченный срок сохранится. Затем выбери новый тариф и подтверди его условия.",
+    pending: `${renewalMessages.pending}. Продолжи оплату прежнего заказа или отключи автопродление в клубе.`,
+    binding_missing: `${renewalMessages.binding_missing}. Для смены тарифа отключи прежнее автопродление в клубе.`,
+    reconciling: `${renewalMessages.reconciling}. Дождись результата, прежде чем оформлять новое автопродление.`,
+  }[reason];
+  return `<p class="lead">${message}</p><a class="btn btn-acc" href="/club#renewal-name">${reason === "reconciling" ? "Проверить статус в клубе" : "Управлять автопродлением"}</a>`;
+}
 function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
   const club = clubPart(o.parts);
   const courses = coursesIn(o);
@@ -247,8 +257,8 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
     grid: "two",
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
-    main: o.activeRenewal
-      ? `<div class="pform"><h1 class="h1">Сменить тариф</h1>${periods}${renewalChange}</div>`
+    main: o.renewalBlocked
+      ? `<div class="pform"><h1 class="h1">Сменить тариф</h1>${periods}${renewalChange(o.renewalBlocked)}</div>`
       : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
             ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
@@ -301,7 +311,7 @@ function statusView(s: Status, name = "", hidden = false) {
 }
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
-  if (o.activeRenewal) return renewalChange;
+  if (o.renewalBlocked) return renewalChange(o.renewalBlocked);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;

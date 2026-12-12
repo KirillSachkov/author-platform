@@ -130,7 +130,9 @@ export const offer = offerSnapshot.extend({
   nextDate: z.iso.date().optional(),
   nextAmount: z.int().positive().optional(),
   clubExpiry: z.string().optional(),
-  activeRenewal: z.literal(true).optional(),
+  renewalBlocked: z
+    .enum(["active", "pending", "binding_missing", "reconciling"])
+    .optional(),
 });
 export const paymentStatus = z.strictObject({
   state: z.enum([

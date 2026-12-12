@@ -28,6 +28,7 @@ import {
   clubTerm,
   orderDate,
   orderStates,
+  renewalMessages,
   orderTitle,
   partTerm,
   price,
@@ -55,9 +56,8 @@ const chargeDate = (due: string) =>
 function renewal(sub: Subscription) {
   if (!sub) return "";
   const text = {
-    binding_missing:
-      "Клуб оплачен. Банк пока не подтвердил привязку карты. Для ручной оплаты следующего периода отключи автопродление и выбери тариф",
-    pending: "Ждём подтверждения оплаты и привязки карты",
+    binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
+    pending: renewalMessages.pending,
     active: "",
     cancelled: "Отключено",
     declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
@@ -65,7 +65,7 @@ function renewal(sub: Subscription) {
     refunded: "Отключено после возврата",
   }[sub.state];
   const next = sub.reconciling
-    ? "Уточняем результат списания в банке. Здесь появится итог проверки."
+    ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
     : sub.state === "active" && sub.next_due
       ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
       : "";

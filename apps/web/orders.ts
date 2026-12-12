@@ -11,6 +11,11 @@ import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export type Offer = z.infer<typeof offer>;
+export const renewalMessages = {
+  pending: "Ждём подтверждения оплаты и привязки карты",
+  binding_missing: "Клуб оплачен. Банк пока не подтвердил привязку карты",
+  reconciling: "Уточняем результат списания в банке",
+};
 export const orderStates = {
   awaiting: "Ждём оплату",
   unknown: "Проверяем оплату",
