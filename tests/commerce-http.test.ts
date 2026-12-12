@@ -418,3 +418,18 @@ await test("six month checkout distinguishes initial payment, next amount and ca
   assert.match(html,/Оплатить · 470\s₽/);
   assert.match(html,/650\s₽/);
 });
+
+await test("the club separates the agreed schedule from the author's proposed price",async t=>{
+ const id=randomUUID(),proposal=randomUUID();
+ const web=await startWebFixture((req,res)=>{
+ if(req.url==="/api/v1/commerce/subscription") return json(res,200,{id,state:"active",months:6,amount:65000,reconciling:false,next_due:"2028-07-14T00:00:00.000Z",proposal:{id:proposal,amount:52000,months:6,recurring:true,notify:true,discount:{periods:null,regularAmount:70000}}});
+ if(req.url==="/api/v1/commerce/offers")return json(res,200,{offers:[],methods:[]});
+ return json(res,401,{});
+ });
+ t.after(web.close);
+ const html=await(await fetch(web.url+"/club")).text();
+ assert.match(html,/Следующее списание 650\s₽/);
+ assert.match(html,/520\s₽ каждые 6 месяцев/);
+ assert.match(html,/Принять новые условия/);
+ assert.ok(html.includes(proposal));
+});

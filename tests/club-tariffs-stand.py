@@ -97,6 +97,20 @@ try:
     assert call("subscription", buyer)["amount"] == 65000
     renew(parent, 65000)
     checks.append("После двух платежей по 470 ₽ банк списал 650 ₽ один раз, несмотря на новую цену в каталоге.")
+    change = dict(plan(6, 52000, 1), notify=True)
+    expect(200, path, change, author)
+    before = call("subscription", buyer)
+    assert before["amount"] == 65000 and before["proposal"] == change
+    with urlopen(Request(web + "/club", headers={"Cookie": buyer})) as page:
+        assert "Принять новые условия" in page.read().decode()
+    acceptance = dict(id=parent, offer=change["id"], due=before["next_due"])
+    expect(409, "commerce/subscription/accept", acceptance, author)
+    for _ in range(2):
+        call("subscription/accept", buyer, acceptance)
+    assert call("subscription", buyer)["amount"] == 52000
+    renew(parent, 52000)
+    assert call("subscription", buyer)["amount"] == 65000
+    checks.append("Участник получил предложение в кабинете и подтвердил новый график. Льготная цена действовала один раз.")
     expect(200, "delegation/revoke", {}, author)
     agent(plan(1, 45000, 1), 401)
 finally:

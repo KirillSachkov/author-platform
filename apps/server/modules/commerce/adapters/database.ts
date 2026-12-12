@@ -872,6 +872,14 @@ async function recordPayment(
         }
         const { expires } = await clubTerm(c, a.account_id);
         if (recurringClub(a.parts)) {
+          if (!purchase.issued && a.method==="card-renewal"){
+            // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
+            await c.query(`UPDATE commerce_club_consents s SET
+              amount=CASE WHEN discounted_remaining=1 THEN regular_amount ELSE amount END,
+              discounted_remaining=discounted_remaining-1
+              FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
+              AND r.attempt_id=$1 AND discounted_remaining>0`,[aid]);
+          }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
           if (expires && !purchase.issued)

@@ -112,3 +112,6 @@ categoryForm?.addEventListener("submit", (event) => {
     if (status) status.textContent = "Выбери материалы для категории.";
   }
 });
+
+const proposal=document.querySelector<HTMLButtonElement>("[data-accept-tariff]");
+proposal?.addEventListener("click",()=>command("commerce/subscription/accept", {id:proposal.dataset.parent, offer:proposal.dataset.acceptTariff, due:proposal.dataset.due},proposal));

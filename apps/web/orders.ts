@@ -48,7 +48,7 @@ export function clubTerm(months: 1 | 6 | 12) {
 export function cadence(months:1|6|12) {
  return {1:"каждый месяц", 6:"каждые 6 месяцев",12:"каждый год"}[months];
 }
-export function discountTerms(part: ReturnType<typeof clubPart>,amount:number){
+export function discountTerms(part: Pick<NonNullable<ReturnType<typeof clubPart>>,"discount"|"months"|"recurring"> | undefined,amount:number){
  const discount=part?.discount;
  if(!discount) return "";
  if(discount.periods===null) return `До прерывания подписки – ${price(amount)} вместо ${price(discount.regularAmount)}.`;

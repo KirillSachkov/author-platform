@@ -108,8 +108,9 @@ export async function reserveRenewal(terminal: string) {
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-      SELECT $1,account_id,email,offer_id,title,amount,currency,parts FROM commerce_orders WHERE id=$2`,
-      [order, s.order_id],
+      SELECT $1,o.account_id,o.email,o.offer_id,o.title,s.amount,o.currency,o.parts FROM commerce_orders o
+      JOIN commerce_club_consents s ON s.parent_attempt=$3 WHERE o.id=$2`,
+      [order, s.order_id,s.parent_attempt],
     );
     const attempt = randomUUID();
     await c.query(
