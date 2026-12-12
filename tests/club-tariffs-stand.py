@@ -78,7 +78,7 @@ def renew(parent, amount):
     workers()
     row = wait(lambda: sql("""SELECT r.attempt_id FROM commerce_club_renewals r
         JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
-        WHERE parent_attempt=:'p' ORDER BY due DESC LIMIT 1""", p=parent))
+        WHERE parent_attempt=:'p' AND stage<>'deferred' ORDER BY due DESC LIMIT 1""", p=parent))
     events = output("docker", "exec", container, "cat", "/tmp/renewal-" + row + ".jsonl")
     assert [json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"] == [amount]
     return row
@@ -105,6 +105,24 @@ try:
     checks.append("После двух платежей по 470 ₽ банк списал 650 ₽ один раз, несмотря на новую цену в каталоге.")
     change = dict(plan(6, 52000, 1), notify=True)
     expect(200, path, change, author)
+    # A worker reserved an unsent order, then a different entitlement moved its date.
+    sql("""WITH reservation AS (
+        INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
+        SELECT gen_random_uuid(),o.account_id,o.email,o.offer_id,o.title,s.amount,o.currency,o.parts
+        FROM commerce_club_consents s JOIN commerce_attempts a ON a.id=s.parent_attempt
+        JOIN commerce_orders o ON o.id=a.order_id WHERE s.parent_attempt=:'p' RETURNING id
+    ), attempt AS (
+        INSERT INTO commerce_attempts(order_id,connection,method,terminal)
+        SELECT id,'tbank','card-renewal','synthetic36' FROM reservation RETURNING id
+    ) INSERT INTO commerce_club_renewals(parent_attempt,due,attempt_id,stage)
+      SELECT parent_attempt,next_due,attempt.id,'created'
+      FROM commerce_club_consents CROSS JOIN attempt WHERE parent_attempt=:'p'""", p=parent)
+    for stage in ["created", "initializing", "charging", "deferred"]:
+        sql("UPDATE commerce_club_renewals SET stage=:'stage' WHERE parent_attempt=:'p' AND stage<>'closed'", stage=stage, p=parent)
+        blocked = call("subscription", buyer)
+        assert not blocked.get("proposal"), stage
+        expect(409, "commerce/subscription/accept", dict(id=parent, offer=change["id"], due=blocked["next_due"]), buyer)
+    sql("UPDATE commerce_club_consents SET next_due=next_due+interval '7 days' WHERE parent_attempt=:'p'", p=parent)
     before = call("subscription", buyer)
     assert before["amount"] == 65000 and before["proposal"] == change
     with urlopen(Request(web + "/club", headers={"Cookie": buyer})) as page:
