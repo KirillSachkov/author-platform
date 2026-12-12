@@ -1,3 +1,4 @@
+import {tariffForm} from "./tariff-form.js";
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
@@ -217,6 +218,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}${head("Новый тариф")}<form data-club-tariff class="card" style="display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label><label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label><button class="btn pri">Опубликовать предложение</button></form><p class="ferr" data-club-status role="status"></p>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}<div class="adm-after">${tariffForm}</div>`,
   });
 }

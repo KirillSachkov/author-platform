@@ -313,3 +313,11 @@ await test("the settings lead to every working section of the author", async (t)
   // The verification routes belong to a local stand.
   assert.doesNotMatch(page, /href="\/author\/verification"/);
 });
+
+await test("the author can configure a club price schedule and optionally notify current subscribers",async t=>{
+  const web=await cabinet(true);
+  t.after(web.close);
+  const page=await(await read(web.url+"/author/payments")).text();
+  for(const field of ["recurring","price","discountPrice","periods","notify"]) assert.ok(page.includes(`name="${field}"`),field);
+  assert.match(page,/До прерывания подписки/);
+});

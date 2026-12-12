@@ -1,4 +1,3 @@
-import { clubId } from "../../packages/contracts/club-id.js";
 function command(path: string, body: unknown, button: HTMLButtonElement) {
   button.disabled = true;
   fetch("/api/v1/" + path, {
@@ -34,35 +33,30 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   );
 }
 const form = document.querySelector<HTMLFormElement>("[data-club-tariff]");
-form?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const fields = new FormData(form);
-  const months = Number(fields.get("months"));
-  const title =
-    months === 1
-      ? "Клуб с ежемесячной оплатой"
-      : "Клуб на " + months + " месяцев";
-  const button = form.querySelector("button");
-  if (button)
-    command(
-      "commerce/offers",
-      {
-        title,
-        amount: Math.round(Number(fields.get("price")) * 100),
-        parts: [
-          {
-            kind: "club",
-            id: clubId,
-            title: "Членство в клубе",
-            days: null,
-            months,
-          },
-        ],
-      },
-      button,
-    );
+let requestId=crypto.randomUUID();
+form?.addEventListener("input",()=>{
+ requestId=crypto.randomUUID();
+ const fields=new FormData(form);
+ form.querySelector<HTMLElement>("[data-auto]")!.hidden=fields.get("recurring")!=="auto";
+ const several=fields.get("recurring")==="auto" && fields.get("duration")==="several";
+ form.querySelector<HTMLElement>("[data-periods]")!.hidden=!several;
+ form.querySelector<HTMLInputElement>('[name="periods"]')!.required=several;
 });
-
+form?.addEventListener("submit",event=>{
+ event.preventDefault();
+ const fields=new FormData(form);
+ const recurring=fields.get("recurring")==="auto";
+ const price=Math.round(Number(fields.get("price"))*100);
+ const reduced=Math.round(Number(fields.get("discountPrice"))*100);
+ if(reduced>=price){
+ form.querySelector("[data-club-status]")!.textContent="Цена со скидкой должна быть ниже обычной.";
+ return;
+ }
+ const duration=recurring ? fields.get("duration"):"first";
+ const periods=duration==="continuous"?null:duration==="first"?1:Number(fields.get("periods"));
+ command("commerce/tariffs",{id:requestId, months:Number(fields.get("months")), recurring, amount:reduced||price,
+ ...(reduced?{discount:{regularAmount:price,periods}}:{}),notify:recurring&&fields.has("notify")},form.querySelector("button")!);
+});
 document.addEventListener("click", (event) => {
   const button =
     event.target instanceof Element
