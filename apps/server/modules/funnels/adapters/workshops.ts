@@ -1,3 +1,4 @@
+import { workshopSubject } from "./workshop-token.js";
 import { Pool, type PoolClient } from "pg";
 import {
   workshopPhase,
@@ -17,6 +18,7 @@ type Workshop = {
   replay_url: string | null;
   offer_id: string;
   version: number;
+  observed: Date;
 };
 type Registration = WorkshopPreferences & { choice: "live" | "replay" };
 const phase = (row: Workshop): ReturnType<typeof workshopPhase> =>
@@ -24,7 +26,7 @@ const phase = (row: Workshop): ReturnType<typeof workshopPhase> =>
     row.starts_at.getTime(),
     row.ends_at.getTime(),
     row.window_hours,
-    Date.now(),
+    row.observed.getTime(),
   );
 async function list(
   c: PoolClient,
@@ -38,10 +40,10 @@ async function list(
   const events = await c.query<
     Workshop & { registration: Registration | null; registrations: number }
   >(
-    `SELECT w.*,CASE WHEN r.subject IS NOT NULL THEN json_build_object('choice',r.choice,'marketing',r.marketing,'notices',r.notices,'emailBackup',r.email_backup) END AS registration,
+    `SELECT w.*,clock_timestamp() AS observed,CASE WHEN r.subject IS NOT NULL THEN json_build_object('choice',r.choice,'marketing',r.marketing,'notices',r.notices,'emailBackup',r.email_backup) END AS registration,
  CASE WHEN $2 THEN (SELECT count(*)::int FROM funnels.workshop_registration t WHERE w.slug=t.slug) END AS registrations
  FROM funnels.workshop w LEFT JOIN funnels.workshop_registration r ON w.slug=r.slug AND r.subject=$1
- WHERE $2 OR w.ends_at+w.window_hours*interval '1 hour'>now() ORDER BY w.starts_at,w.slug`,
+ WHERE $2 OR w.ends_at+w.window_hours*interval '1 hour'>clock_timestamp() ORDER BY w.starts_at,w.slug`,
     [subject, author],
   );
   const items = events.rows.map<WorkshopView["items"][number]>((w) => ({
@@ -81,6 +83,7 @@ async function apply(
   subject: string | undefined,
   author: boolean,
   cmd: WorkshopCommand,
+  cabinet: boolean,
 ) {
   const event = (
     kind: string,
@@ -157,14 +160,14 @@ async function apply(
     if (joined.rowCount) await event("waitlisted", {}, subject);
     else
       await c.query(
-        "UPDATE funnels.workshop_waitlist SET email_backup=$2,marketing=$3,notices=$4 WHERE subject=$1",
-        values,
+        "UPDATE funnels.workshop_waitlist SET email_backup=CASE WHEN $5 THEN $2 ELSE email_backup END,marketing=$3,notices=$4 WHERE subject=$1",
+        [...values, cabinet],
       );
     return ok;
   }
   const w = (
     await c.query<Workshop>(
-      "SELECT * FROM funnels.workshop WHERE slug=$1 FOR SHARE",
+      "SELECT *,clock_timestamp() AS observed FROM funnels.workshop WHERE slug=$1 FOR SHARE",
       [cmd.slug],
     )
   ).rows[0];
@@ -184,8 +187,8 @@ async function apply(
       return null;
     const saved = await c.query(
       `INSERT INTO funnels.workshop_registration AS r(subject,slug,choice,email_backup,marketing,notices)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(subject,slug) DO UPDATE SET choice=$3,email_backup=$4,marketing=$5,notices=$6
- WHERE (r.choice,r.email_backup,r.marketing,r.notices) IS DISTINCT FROM ($3,$4,$5,$6)`,
+ VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(subject,slug) DO UPDATE SET choice=$3,email_backup=CASE WHEN $7 THEN $4 ELSE r.email_backup END,marketing=$5,notices=$6
+ WHERE (r.choice,r.email_backup,r.marketing,r.notices) IS DISTINCT FROM ($3,CASE WHEN $7 THEN $4 ELSE r.email_backup END,$5,$6)`,
       [
         subject,
         w.slug,
@@ -193,6 +196,7 @@ async function apply(
         cmd.emailBackup,
         cmd.marketing,
         cmd.notices,
+        cabinet,
       ],
     );
     if (!current)
@@ -237,7 +241,17 @@ export async function runWorkshop(
   const c = await db.connect();
   try {
     await c.query("BEGIN");
-    const result = await apply(c, subject, author, cmd);
+    const visitor =
+      subject ??
+      ("token" in cmd && cmd.token
+        ? await workshopSubject(c, cmd.token)
+        : undefined);
+    const result =
+      !visitor && cmd.action !== "list"
+        ? undefined
+        : await apply(c, visitor, author, cmd, Boolean(subject));
+    if (!subject && visitor && result && "identity" in result)
+      result.identity = "telegram";
     await c.query("COMMIT");
     return result;
   } catch (error) {

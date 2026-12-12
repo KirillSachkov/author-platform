@@ -3,9 +3,12 @@ import { z } from "zod";
 export const workshopPath = "/api/v1/workshop";
 const slug = z.string().regex(/^[a-z0-9_-]{1,40}$/);
 const token = z.string().min(1).max(256).optional();
-const link = z
-  .url({ protocol: /^https$/ })
-  .refine((value) => !new URL(value).username && !new URL(value).password);
+const link = z.url({ protocol: /^https$/, normalize: true }).pipe(
+  z.string().refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }),
+);
 const timing = {
   startsAt: z.iso.datetime({ offset: true }),
   endsAt: z.iso.datetime({ offset: true }),

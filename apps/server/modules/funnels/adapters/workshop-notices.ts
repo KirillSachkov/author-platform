@@ -25,7 +25,10 @@ type Notice = {
   kind: keyof typeof labels;
   occurrence: Date;
 };
-type Delivery = { state: string; channel?: string };
+type Delivery = {
+  state: "suppressed" | "delivered" | "unknown" | "rejected";
+  channel?: "telegram" | "email";
+};
 
 async function send(
   client: PoolClient,
@@ -34,7 +37,7 @@ async function send(
 ): Promise<Delivery> {
   const { slug, subject, kind } = job;
   const waiting = kind === "invitation";
-  const skip = { state: "suppressed" };
+  const skip: Delivery = { state: "suppressed" };
   const workshop = (
     await client.query<{ title: string; starts_at: Date; offer_id: string }>(
       "SELECT title,starts_at,offer_id FROM funnels.workshop WHERE slug=$1 FOR SHARE",
@@ -48,12 +51,14 @@ async function send(
       : "SELECT subject FROM funnels.workshop_registration WHERE subject=$1 AND slug=$2 FOR SHARE",
     waiting ? [subject] : [subject, slug],
   );
-  const due = (
-    await client.query<{ email_backup: boolean }>(
-      `SELECT email_backup FROM funnels.workshop_due d JOIN funnels.workshop_notice j USING(slug,subject,kind,occurrence) WHERE j.id=$1`,
-      [job.id],
-    )
-  ).rows[0];
+  const stillDue = async () =>
+    (
+      await client.query<{ email_backup: boolean }>(
+        `SELECT email_backup FROM funnels.workshop_due d JOIN funnels.workshop_notice j USING(slug,subject,kind,occurrence) WHERE j.id=$1`,
+        [job.id],
+      )
+    ).rows[0];
+  const due = await stillDue();
   if (!due) return skip;
   const contact = subject.startsWith("bot:") ? subject.slice(4) : undefined;
   const query = (statement: string, params?: unknown[]) =>
@@ -93,12 +98,12 @@ async function send(
         "SELECT unsubscribed_at FROM funnels.contact WHERE bot=$1 AND id=$2 FOR SHARE",
         [bot, telegram],
       );
-      if (stopped.rows[0]?.unsubscribed_at) return skip;
+      if (stopped.rows[0]?.unsubscribed_at || !(await stillDue())) return skip;
       const state = await sendSupportTelegram(job.id, telegram, text);
       if (state !== "rejected" || !backup || !email)
         return { state, channel: "telegram" };
     }
-    if (!backup || !email) return skip;
+    if (!backup || !email || !(await stillDue())) return skip;
     try {
       await sendTransactionalMail(email, title, text);
       return { state: "delivered", channel: "email" };

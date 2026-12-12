@@ -70,6 +70,14 @@ try:
     sale,=drain()
     assert "предложение" in sale["text"] and drain()==[]
     assert mail_count()==4
+    linked_email, linked=account()
+    sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
+           SELECT id,:'chat','controlled' FROM identity."user" WHERE email=:'email'""",chat=chat,email=linked_email)
+    def registration():
+        return next(i for i in command("list",linked)["items"] if i["slug"]==slug)["registration"]
+    assert registration() and registration()["choice"]=="replay"
+    command("register",linked,slug=slug,choice="replay",marketing=True,emailBackup=True)
+    assert registration()["emailBackup"] and drain()==[]
     sql("UPDATE funnels.workshop_ticket SET expires_at=now() WHERE contact_id=:'id'",id=chat)
     expect(401,"workshop",dict(action="register",slug=slug,choice="replay",token=token))
     print(json.dumps(dict(revision=revision,waitlist=True,telegram=True,backup=True,rescheduled=True,

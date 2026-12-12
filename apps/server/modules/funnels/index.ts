@@ -171,7 +171,6 @@ export function liveSetting(...args: Parameters<typeof live.preference>) {
 
 import { workshopCommand } from "../../../../packages/contracts/workshop.js";
 import { resolveAccount } from "../identity/index.js";
-import { workshopSubject } from "./adapters/workshop-token.js";
 import { runWorkshop } from "./adapters/workshops.js";
 export async function handleWorkshop(request: Request) {
   if (request.method !== "POST") return error(405, "post_required");
@@ -182,19 +181,16 @@ export async function handleWorkshop(request: Request) {
   const cmd = parsed.data;
   const actor = await resolveAccount(request.headers);
   const author = actor?.role === "author";
-  const subject =
-    actor?.accountId ??
-    ("token" in cmd && cmd.token
-      ? await workshopSubject(cmd.token)
-      : undefined);
-  if (!subject && cmd.action !== "list") return error(401, "sign_in");
+  if (!actor && !("token" in cmd) && cmd.action !== "list")
+    return error(401, "sign_in");
   if (!author && ["schedule", "reschedule", "record"].includes(cmd.action))
     return error(403, "author_required");
   if (!actor && "emailBackup" in cmd && cmd.emailBackup)
     return error(403, "verified_email_required");
   if (cmd.action === "schedule" && !(await publishedClubOffer(cmd.offerId)))
     return error(400, "club_offer_required");
-  const result = await runWorkshop(subject, author, cmd);
+  const result = await runWorkshop(actor?.accountId, author, cmd);
+  if (result === undefined) return error(401, "sign_in");
   return result ? Response.json(result) : error(409, "workshop_unavailable");
 }
 import { dispatchNotice } from "./adapters/workshop-notices.js";

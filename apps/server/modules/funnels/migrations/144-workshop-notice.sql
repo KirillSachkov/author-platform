@@ -24,14 +24,14 @@ CREATE VIEW funnels.workshop_due AS
  SELECT w.slug, r.subject, n.kind, n.occurrence, r.email_backup
  FROM funnels.workshop w JOIN funnels.workshop_registration r USING(slug)
  CROSS JOIN LATERAL (VALUES
-   ('moved',w.moved_at,w.moved_at>r.registered_at AND now()<w.starts_at),
-   ('reminder',w.starts_at,r.choice='live' AND now()>=w.starts_at-interval '1 hour' AND now()<w.starts_at),
-   ('live',w.starts_at,r.choice='live' AND now()>=w.starts_at AND now()<w.ends_at),
-   ('replay',w.created_at,w.replay_url IS NOT NULL AND now()>=w.ends_at),
-   ('offer',w.created_at,r.marketing AND now()>=w.ends_at)
+   ('moved',w.moved_at,w.moved_at>r.registered_at AND clock_timestamp()<w.starts_at),
+   ('reminder',w.starts_at,r.choice='live' AND clock_timestamp()>=w.starts_at-interval '1 hour' AND clock_timestamp()<w.starts_at),
+   ('live',w.starts_at,r.choice='live' AND clock_timestamp()>=w.starts_at AND clock_timestamp()<w.ends_at),
+   ('replay',w.created_at,w.replay_url IS NOT NULL AND clock_timestamp()>=w.ends_at),
+   ('offer',w.created_at,r.marketing AND clock_timestamp()>=w.ends_at)
  ) AS n(kind,occurrence,due)
- WHERE r.notices AND n.due AND now()<w.ends_at+w.window_hours*interval '1 hour'
+ WHERE r.notices AND n.due AND clock_timestamp()<w.ends_at+w.window_hours*interval '1 hour'
  UNION ALL
  SELECT w.slug,q.subject,'invitation',w.created_at,q.email_backup
  FROM funnels.workshop_waitlist q JOIN funnels.workshop w ON q.joined_at<=w.created_at
- WHERE q.notices AND now()<w.starts_at;
+ WHERE q.notices AND clock_timestamp()<w.starts_at;

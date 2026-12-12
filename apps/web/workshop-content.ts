@@ -77,7 +77,13 @@ export function workshopContent(view: WorkshopView) {
     : w || !items.length
       ? `<form class="card adm-form"><h2 class="h2">${w ? "Ты в листе ожидания" : "Следующий практикум"}</h2>${preferences(view, w)}${button(w ? "Сохранить настройки" : "Встать в лист ожидания", "wait", true)}${w ? button("Выйти из листа ожидания", "leave") : ""}</form>`
       : "";
-  return list + wait;
+  return (
+    list +
+    wait +
+    (view.identity === "telegram"
+      ? '<p class="fine">Для резервных писем подтверди почту и привяжи Telegram в <a class="link" href="/account">кабинете</a>. Затем открой практикум на сайте и включи резервную почту.</p>'
+      : "")
+  );
 }
 
 export function workshopEditor(view: WorkshopView) {

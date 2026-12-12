@@ -95,3 +95,17 @@ await test("public page returns after sign-in, offers waitlist between intakes a
     /name="emailBackup"/,
   );
 });
+
+await test("recording links reject malformed input and normalize HTTPS before publication", () => {
+  const cmd = { action: "record", slug: "demo", version: 1 };
+  assert.equal(
+    workshopCommand.safeParse({ ...cmd, replayUrl: "x" }).success,
+    false,
+  );
+  const parsed = workshopCommand.parse({
+    ...cmd,
+    replayUrl: "HTTPs://video.example/demo",
+  });
+  assert(parsed.action === "record");
+  assert.equal(parsed.replayUrl, "https://video.example/demo");
+});
