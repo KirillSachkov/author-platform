@@ -45,13 +45,16 @@ def plan(months, amount, periods):
                 discount=dict(regularAmount=65000, periods=periods), notify=False)
 
 
-def blocked_checkout(buyer, tariff, message):
+def blocked_checkout(buyer, tariff, message, draft=None):
     offer = tariff["id"]
     quote = call("offers/" + offer, buyer)["offers"][0]
-    draft = str(uuid4())
-    call("orders", buyer, dict(id=draft, offer=offer))
-    consent = dict(mode="recurring-card", offer=offer, amount=quote["nextAmount"], nextDate=quote["nextDate"])
-    expect(409, "commerce/attempts", dict(order=draft, connection="tbank", consent=consent), buyer)
+    if draft is None:
+        draft = str(uuid4())
+        call("orders", buyer, dict(id=draft, offer=offer))
+    body = dict(order=draft, connection="tbank")
+    if tariff["recurring"]:
+        body["consent"] = dict(mode="recurring-card", offer=offer, amount=quote["nextAmount"], nextDate=quote["nextDate"])
+    expect(409, "commerce/attempts", body, buyer)
     assert quote["methods"] == [], (message, quote["methods"])
     for route in ["/offers/" + offer, "/orders/" + draft]:
         with urlopen(Request(web + route, headers={"Cookie": buyer})) as page:
@@ -78,6 +81,11 @@ def checkout(buyer, tariff, next_amount, alternative=None):
         assert call("attempts", buyer, body)["url"].endswith(attempt + "/" + ref)
         with urlopen(Request(web + "/orders/" + order, headers={"Cookie": buyer})) as page:
             assert 'data-order="' + order + '"' in page.read().decode()
+        for state, recheck in [("unknown", False), ("authorized", False), ("pending", True)]:
+            sql("UPDATE commerce_attempts SET status=:'state',recheck_order=:'r' WHERE id=:'a'", state=state, r=recheck, a=attempt)
+            expect(409, "commerce/attempts", body, buyer)
+            blocked_checkout(buyer, alternative, "Уточняем результат списания в банке")
+        sql("UPDATE commerce_attempts SET status='pending',recheck_order=false WHERE id=:'a'", a=attempt)
         assert notify(payment) == (200, "OK")
         assert call("subscription", buyer)["state"] == "binding_missing"
         blocked_checkout(buyer, alternative, "Банк пока не подтвердил привязку карты")
@@ -151,6 +159,21 @@ try:
     expect(409, path, dict(half, amount=40000), author)
     alternative = plan(12, 48000, None)
     agent(alternative)
+    _, interrupted = account()
+    opened = str(uuid4())
+    call("orders", interrupted, dict(id=opened, offer=half["id"]))
+    date = call("offers/" + half["id"], interrupted)["offers"][0]["nextDate"]
+    consent = dict(mode="recurring-card", offer=half["id"], amount=47000, nextDate=date)
+    attempt, ref = call("attempts", interrupted, dict(order=opened, connection="tbank", consent=consent))["url"].split("/")[-2:]
+    call("subscription/cancel", interrupted, dict(id=attempt))
+    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened)
+    blocked_checkout(interrupted, alternative, "Уточняем результат списания в банке")
+    for _ in range(2):
+        assert notify(dict(attempt=attempt, reference=ref, amount=47000, connection="tbank"), RebillId=ref) == (200, "OK")
+    assert call("subscription", interrupted)["state"] == "cancelled"
+    assert sum(o["payments"] for o in call("orders", interrupted)) == 1
+    assert call("offers/" + alternative["id"], interrupted)["offers"][0]["methods"] == ["tbank"]
+    checks.append("После отмены до завершения оплаты банк получил одну попытку, позднее подтверждение не включило продление.")
     parent = checkout(buyer, half, 47000, alternative)
     checks.append("До оплаты и привязки карты видна причина блокировки нового тарифа. Исходный заказ можно продолжить.")
     checks.append("Два подтверждения одной оплаты за полгода. Следующий платёж 470 ₽.")
@@ -266,14 +289,21 @@ try:
         agent(monthly)
         subscription = checkout(member, monthly, amount)
         initial = call_club(member)["expires"]
+        if amount == 41004:
+            once = dict(plan(6, 35500, 1), recurring=False)
+            agent(once)
+            earlier = str(uuid4())
+            call("orders", member, dict(id=earlier, offer=once["id"]))
         payment = renew(subscription, amount, paid=False)
         workers()
         if amount == 41002:
             assert call("subscription", member)["state"] == "declined"
         else:
             assert call("subscription", member)["reconciling"]
+            blocked_checkout(member, once, "Уточняем результат списания в банке", earlier)
             call("subscription/cancel", member, dict(id=subscription))
             assert call("subscription", member)["state"] == "cancelled"
+            blocked_checkout(member, once, "Уточняем результат списания в банке")
             blocked_checkout(member, year, "Уточняем результат списания в банке")
             checks.append("После отмены продления витрина и заказ ждут сверки уже отправленного списания.")
         assert call_club(member)["expires"] == initial
