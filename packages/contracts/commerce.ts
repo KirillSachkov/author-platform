@@ -12,13 +12,20 @@ const regularPart = z.strictObject({
   title: z.string().trim().min(1).max(200),
   days: z.int().positive().max(36500).nullable(),
 });
+const discount = z.strictObject({
+  regularAmount: z.int().positive().max(2147483647),
+  periods: z.int().positive().max(2147483647).nullable(),
+});
+const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
   regularPart.extend({
     kind: z.literal("club"),
     id: z.literal(clubId),
     days: z.null(),
-    months: z.union([z.literal(1), z.literal(6), z.literal(12)]),
+    recurring: z.boolean().optional(),
+    discount: discount.optional(),
+    months,
   }),
 ]);
 const offerSnapshot = z.strictObject({
@@ -39,16 +46,51 @@ const offerSnapshot = z.strictObject({
 });
 // Read historical snapshots as recorded. For new offers a UUID denotes one target
 // regardless of its textual spelling.
-export const offerInput = offerSnapshot.extend({
-  parts: offerSnapshot.shape.parts.refine(
-    (parts) =>
-      new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
-      parts.length,
-  ),
-});
+export const offerInput = offerSnapshot
+  .extend({
+    parts: z
+      .array(z.union([regularPart.partial({ days: true }), part]))
+      .max(50)
+      .transform((parts) => {
+        const courses = parts.filter((p) => p.kind === "course");
+        if (courses.length !== 1) return parts;
+        const days = courses[0]?.days ?? null;
+        return parts.map((p) => ({ days, ...p }));
+      })
+      .pipe(offerSnapshot.shape.parts)
+      .refine(
+        (parts) =>
+          new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
+          parts.length,
+      ),
+  })
+  .refine(({ amount, parts }) =>
+    parts.every(
+      (p) =>
+        p.kind !== "club" ||
+        !p.discount ||
+        (p.discount.regularAmount > amount &&
+          (recurringClub(parts) || p.discount.periods === 1)),
+    ),
+  );
+export const tariffCommand = z
+  .strictObject({
+    id: z.uuid().toLowerCase(),
+    months,
+    amount: offerSnapshot.shape.amount,
+    recurring: z.boolean(),
+    discount: discount.optional(),
+    notify: z.boolean(),
+  })
+  .refine((t) => !t.notify || t.recurring);
 export type Part = z.infer<typeof part>;
-export function monthlyClub(parts: Part[]) {
-  return parts.some((p) => p.kind === "club" && p.months === 1);
+export function renewsAutomatically(
+  plan: Pick<Extract<Part, { kind: "club" }>, "months" | "recurring">,
+) {
+  return plan.recurring ?? plan.months === 1;
+}
+export function recurringClub(parts: Part[]) {
+  return parts.some((p) => p.kind === "club" && renewsAutomatically(p));
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
@@ -75,9 +117,22 @@ export const offer = offerSnapshot.extend({
   purchaseQuote: purchaseQuote.optional(),
   singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),
+  lifetimePurchase: z.literal(true).optional(),
   openCourse: z.uuid().optional(),
+  existingCourses: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        basis: z.enum(["lifetime", "direct", "club"]),
+      }),
+    )
+    .optional(),
   nextDate: z.iso.date().optional(),
+  nextAmount: z.int().positive().optional(),
   clubExpiry: z.string().optional(),
+  renewalBlocked: z
+    .enum(["active", "pending", "binding_missing", "reconciling", "lifetime"])
+    .optional(),
 });
 export const paymentStatus = z.strictObject({
   state: z.enum([
@@ -90,6 +145,7 @@ export const paymentStatus = z.strictObject({
   ]),
 });
 export const orderView = offer.extend({
+  saleClosed: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),
@@ -107,11 +163,14 @@ export const orderView = offer.extend({
 });
 export type OrderView = z.infer<typeof orderView>;
 
-export const renewalConsent = z.strictObject({
-  mode: z.literal("monthly-card"),
+const billingDate = z.strictObject({
   amount: z.int().positive(),
   nextDate: z.iso.date(),
 });
+export const renewalConsent = z.discriminatedUnion("mode", [
+  billingDate.extend({ mode: z.literal("monthly-card") }),
+  billingDate.extend({ mode: z.literal("recurring-card"), offer: z.uuid() }),
+]);
 export type RenewalConsent = z.infer<typeof renewalConsent>;
 
 export const subscriptionView = z
@@ -127,7 +186,28 @@ export const subscriptionView = z
       "refunded",
     ]),
     amount: z.int().positive(),
+    months: months.optional(),
+    proposal: tariffCommand.nullish(),
+    regular_amount: z.int().positive().nullish(),
+    discounted_remaining: z.int().nonnegative().nullish(),
     reconciling: z.boolean(),
     next_due: z.iso.datetime().nullable(),
   })
   .nullable();
+
+export const courseSales = z.array(
+  z.strictObject({
+    course: z.uuid(),
+    title: z.string(),
+    selling: z.boolean(),
+    offers: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        title: z.string(),
+        amount: z.int().positive(),
+        // null means this offer is not eligible for a lifetime purchase.
+        members: z.boolean().nullable(),
+      }),
+    ),
+  }),
+);

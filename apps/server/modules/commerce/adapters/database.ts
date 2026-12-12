@@ -1,14 +1,21 @@
+import { sellingOffer } from "./offer-sale.js";
+import {
+  clubPaymentBlock,
+  renewalBlock,
+  blockingStates,
+} from "./renewal-state.js";
 import { quotePurchase } from "../purchase-terms.js";
-import { courseDestination } from "../overlap.js";
+import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
   type Method,
   type RenewalConsent,
   offerInput,
+  type courseSales,
   type purchaseTerms,
   type PurchaseQuote,
-  monthlyClub,
+  recurringClub,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -99,9 +106,80 @@ interface Edition {
   edition: number | null;
   terms: unknown;
 }
+export async function memberOffers() {
+  return new Set(
+    (
+      await db.query<{ offer_id: string }>(
+        "SELECT offer_id FROM commerce_member_sales",
+      )
+    ).rows.map((r) => r.offer_id),
+  );
+}
+export async function courseSettings() {
+  const { rows } = await db.query<
+    Order & {
+      course: string;
+      course_title: string;
+      selling: boolean;
+      members: boolean;
+    }
+  >(`
+    SELECT o.id,o.title,o.amount,o.parts,lower(p->>'id') AS course,p->>'title' AS course_title,
+      coalesce(s.selling,true) AS selling,m.offer_id IS NOT NULL AS members
+    FROM commerce_offers o CROSS JOIN LATERAL jsonb_array_elements(o.parts) p
+    LEFT JOIN commerce_course_sales s ON s.course_id::text=lower(p->>'id')
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.id
+    WHERE p->>'kind'='course' ORDER BY course_title,o.title,o.id`);
+  const settings = new Map<string, z.infer<typeof courseSales>[number]>();
+  for (const row of rows) {
+    if (!settings.has(row.course))
+      settings.set(row.course, {
+        course: row.course,
+        title: row.course_title,
+        selling: row.selling,
+        offers: [],
+      });
+    settings.get(row.course)!.offers.push({
+      id: row.id,
+      title: row.title,
+      amount: row.amount,
+      members: lifetimeCourse(row.parts) ? row.members : null,
+    });
+  }
+  return [...settings.values()];
+}
+export async function setMemberSale(offer: string, members: boolean) {
+  const row = (
+    await db.query<{ parts: Part[] }>(
+      "SELECT parts FROM commerce_offers WHERE id=$1",
+      [offer],
+    )
+  ).rows[0];
+  if (!row || !lifetimeCourse(row.parts)) return false;
+  await db.query(
+    members
+      ? "INSERT INTO commerce_member_sales(offer_id) VALUES ($1) ON CONFLICT DO NOTHING"
+      : "DELETE FROM commerce_member_sales WHERE offer_id=$1",
+    [offer],
+  );
+  return true;
+}
+export async function setCourseSale(course: string, selling: boolean) {
+  return Boolean(
+    (
+      await db.query(
+        `INSERT INTO commerce_course_sales(course_id,selling)
+    SELECT $1::uuid, $2 WHERE EXISTS (SELECT FROM commerce_offers CROSS JOIN LATERAL jsonb_array_elements(parts) part
+      WHERE part->>'kind'='course' AND lower(part->>'id')=$1::uuid::text)
+    ON CONFLICT(course_id) DO UPDATE SET selling=excluded.selling`,
+        [course, selling],
+      )
+    ).rowCount,
+  );
+}
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} ORDER BY title,id`,
+    `SELECT commerce_offers.*,e.edition,e.terms FROM commerce_offers ${editionJoin("commerce_offers.id")} WHERE ${sellingOffer} ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -153,7 +231,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -163,12 +241,12 @@ export async function reserve(
     )
   ).rows[0];
 }
-const blockingStates = ["unknown", "authorized"];
 export async function orders(account: string, order?: string) {
   return (
     await db.query<
       Order &
         Edition & {
+          selling: boolean;
           acceptedTerms: unknown;
           pendingQuote: PurchaseQuote | null;
           issued: boolean;
@@ -181,7 +259,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT e.edition,e.terms,
+      `SELECT commerce_selling(o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -205,7 +283,11 @@ export async function orders(account: string, order?: string) {
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
-async function courseCheckout(client: PoolClient, order: Order) {
+async function courseCheckout(
+  client: PoolClient,
+  order: Order,
+  lifetimePurchase: boolean,
+) {
   const courses = order.parts
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
@@ -213,6 +295,15 @@ async function courseCheckout(client: PoolClient, order: Order) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
+  const sale = (
+    await client.query<{ members: boolean }>(
+      `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
+    WHERE o.id=$1 AND commerce_selling(o.parts)`,
+      [order.id],
+    )
+  ).rows[0];
+  if (!sale) return "closed";
   // Check in-flight money first: a worker may issue its rights between the two reads.
   const pending = await client.query<{ id: string }>(
     `SELECT DISTINCT lower(part->>'id') AS id FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id
@@ -224,7 +315,14 @@ async function courseCheckout(client: PoolClient, order: Order) {
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  if (courseDestination(order.parts, rights)) return "owned";
+  const destination = courseDestination(
+    order.parts,
+    rights,
+    sale.members && lifetimePurchase,
+  );
+  if (destination?.lifetimePurchase)
+    return pending.rows.length ? "pending" : "pay";
+  if (destination?.openCourse) return "owned";
   const covered = new Set([
     ...rights.direct,
     ...rights.clubCourses,
@@ -233,12 +331,23 @@ async function courseCheckout(client: PoolClient, order: Order) {
   return courses.every((id) => covered.has(id)) ? "pending" : "pay";
 }
 
+export function renewalSchedule(
+  club: Extract<Part, { kind: "club" }>,
+  firstAmount: number,
+) {
+  const discount = club.discount;
+  return {
+    amount: discount?.periods === 1 ? discount.regularAmount : firstAmount,
+    remaining: discount?.periods ? discount.periods - 1 : null,
+  };
+}
 export async function startAttempt(
   order: string,
   account: string,
   connection: Method,
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -248,9 +357,9 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
-    const checkout = await courseCheckout(c, o);
+    const checkout = await courseCheckout(c, o, lifetimePurchase);
     if (checkout === "owned") return { existingAccess: true } as const;
-    if (checkout === "pending") return null;
+    if (checkout !== "pay") return null;
     if (
       (
         await c.query("SELECT FROM commerce_purchases WHERE order_id=$1", [
@@ -273,13 +382,18 @@ export async function startAttempt(
       ? quotePurchase(o.offer_id, o, o.edition, o.terms)
       : undefined;
     if (!course && purchaseAcceptance !== undefined) return null;
-    const monthly = monthlyClub(o.parts);
+    const recurring = recurringClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
-    if (monthly) {
-      const term = await clubTerm(c, account);
+    const club = o.parts.find((p) => p.kind === "club");
+    const schedule = club ? renewalSchedule(club, o.amount) : undefined;
+    const term = club ? await clubTerm(c, account, club.months) : null;
+    if (recurring && club && schedule && term) {
       if (
         !consent ||
-        consent.amount !== o.amount ||
+        (consent.mode === "monthly-card"
+          ? club.months !== 1 || !!club.discount
+          : consent.offer !== o.offer_id) ||
+        consent.amount !== schedule.amount ||
         consent.nextDate !== term.next_date
       )
         return null;
@@ -298,15 +412,25 @@ export async function startAttempt(
       (a) => a.connection === connection && a.payment_url,
     );
     if (
+      term &&
+      clubPaymentBlock(
+        term,
+        recurring,
+        await renewalBlock(c, account),
+        previous ? order : undefined,
+      )
+    )
+      return null;
+    if (
       previous &&
-      monthly &&
+      recurring &&
       !(
         await c.query(
           "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND state='pending' AND agreed_date=$2 AND amount=$3 AND terminal=$4",
           [
             previous.id,
             consent?.nextDate,
-            o.amount,
+            schedule?.amount,
             process.env.TBANK_TERMINAL,
           ],
         )
@@ -339,25 +463,13 @@ export async function startAttempt(
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
-    if (
-      monthly &&
-      (
-        await c.query(
-          `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
-            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) OR EXISTS(
-            SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
-          [account],
-        )
-      ).rowCount
-    )
-      return null;
     const a = (
       await c.query<Attempt>(
         "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
         [
           order,
           connection,
-          monthly
+          recurring
             ? "card-parent"
             : connection === "tbank"
               ? "card"
@@ -387,15 +499,19 @@ export async function startAttempt(
         [order, quote.token, a.id],
       );
     }
-    if (monthly && consent)
+    if (recurring && consent && club && schedule)
       await c.query(
-        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date) VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,mode,months,regular_amount,discounted_remaining) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [
           a.id,
           account,
           process.env.TBANK_TERMINAL,
           consent.amount,
           consent.nextDate,
+          consent.mode,
+          club.months,
+          club.discount?.regularAmount,
+          schedule.remaining,
         ],
       );
     return {
@@ -407,6 +523,7 @@ export async function startAttempt(
 export async function initializeCheckout(
   attempt: Attempt,
   init: () => Promise<{ external: string; url: string }>,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const order = (
@@ -420,7 +537,7 @@ export async function initializeCheckout(
       [attempt.id],
     );
     if (!ready.rowCount || !order) return;
-    const checkout = await courseCheckout(c, order);
+    const checkout = await courseCheckout(c, order, lifetimePurchase);
     if (
       checkout !== "pay" ||
       (
@@ -864,7 +981,18 @@ async function recordPayment(
           );
         }
         const { expires } = await clubTerm(c, a.account_id);
-        if (club.months === 1) {
+        if (recurringClub(a.parts)) {
+          if (!purchase.issued && a.method === "card-renewal") {
+            // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
+            await c.query(
+              `UPDATE commerce_club_consents s SET
+              amount=CASE WHEN discounted_remaining=1 THEN regular_amount ELSE amount END,
+              discounted_remaining=discounted_remaining-1
+              FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
+              AND r.attempt_id=$1 AND discounted_remaining>0`,
+              [aid],
+            );
+          }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
           if (expires && !purchase.issued)
@@ -886,7 +1014,8 @@ async function recordPayment(
     }
   }
   if (
-    club?.months === 1 &&
+    club &&
+    recurringClub(a.parts) &&
     a.method === "card-parent" &&
     (status === "paid" || (status === "authorized" && rebill))
   ) {
@@ -1243,9 +1372,12 @@ export async function recordMissing(
 ) {
   await transaction(async (c) => {
     const absent = await c.query(
-      `SELECT FROM commerce_attempts
-      WHERE id=$1 AND method<>'card-renewal' AND status='unknown' AND external_id IS NULL AND cardinality(discovered)=0
-      AND created_at<now()-interval '2 minutes' FOR UPDATE`,
+      // A renewal may still be initialized on its original date unless superseded.
+      `SELECT FROM commerce_attempts a
+      WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
+        SELECT FROM commerce_club_renewals r WHERE r.attempt_id=a.id AND r.superseded_due IS NOT NULL))
+      AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
+      AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],
     );
     // Serialize the final negative lookup with a delayed first Init.

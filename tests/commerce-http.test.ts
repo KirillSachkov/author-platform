@@ -404,3 +404,178 @@ await test("a buyer with only the course can open it and ask about the group fro
     assert.doesNotMatch(html, /data-(order|offer)=/);
   }
 });
+
+await test("six month checkout distinguishes initial payment, next amount and cadence", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Полгода",
+          amount: 47000,
+          currency: "RUB",
+          parts: [
+            {
+              kind: "club",
+              id: "00000000-0000-4000-8000-000000000040",
+              title: "Клуб",
+              days: null,
+              months: 6,
+              recurring: true,
+              discount: { regularAmount: 65000, periods: 1 },
+            },
+          ],
+          nextDate: "2028-07-14",
+          nextAmount: 65000,
+          methods: ["tbank"],
+        },
+      ],
+      methods: ["tbank"],
+    }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.match(html, /data-amount="65000"/);
+  assert.match(html, /каждые 6 месяцев/);
+  assert.match(html, /Оплатить · 470\s₽/);
+  assert.match(html, /650\s₽/);
+});
+
+await test("the club separates the agreed schedule from the author's proposed price", async (t) => {
+  const id = randomUUID(),
+    proposal = randomUUID();
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id,
+        state: "active",
+        months: 6,
+        amount: 65000,
+        reconciling: false,
+        next_due: "2028-07-14T00:00:00.000Z",
+        proposal: {
+          id: proposal,
+          amount: 52000,
+          months: 6,
+          recurring: true,
+          notify: true,
+          discount: { periods: null, regularAmount: 70000 },
+        },
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Следующее списание 650\s₽/);
+  assert.match(html, /520\s₽ каждые 6 месяцев/);
+  assert.match(html, /Принять новые условия/);
+  assert.ok(html.includes(proposal));
+});
+
+await test("the buyer confirms a proposed tariff through the public web endpoint", async (t) => {
+  const web = await startWebFixture((req, res) =>
+    json(res, 200, { path: req.url }),
+  );
+  t.after(web.close);
+  const path = "/api/v1/commerce/subscription/accept";
+  const reply = await fetch(web.url + path, {
+    method: "POST",
+    headers: { origin: web.url, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), { path });
+});
+
+await test("the club keeps the UTC date agreed at checkout across Moscow midnight", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id: randomUUID(),
+        state: "active",
+        months: 12,
+        amount: 65000,
+        reconciling: false,
+        next_due: "2028-07-14T23:10:00.000Z",
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
+});
+
+await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id: randomUUID(),
+        state: "active",
+        months: 6,
+        amount: 47000,
+        regular_amount: 65000,
+        discounted_remaining: 1,
+        reconciling: false,
+        next_due: "2028-07-14T23:10:00.000Z",
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
+});
+
+for (const [renewalBlocked, notice] of [
+  ["active", /Сначала отключи прежнее автопродление/],
+  ["pending", /Ждём подтверждения оплаты/],
+  ["binding_missing", /Банк пока не подтвердил привязку карты/],
+  ["reconciling", /Уточняем результат списания в банке/],
+  ["lifetime", /бессрочный доступ/],
+] as const)
+  await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}`, async (t) => {
+    const id = randomUUID();
+    const web = await startWebFixture((_req, res) =>
+      json(res, 200, {
+        offers: [
+          {
+            id,
+            title: "Год",
+            amount: 60000,
+            currency: "RUB",
+            parts: [
+              {
+                kind: "club",
+                id: "00000000-0000-4000-8000-000000000040",
+                title: "Клуб",
+                days: null,
+                months: 12,
+                recurring: true,
+              },
+            ],
+            methods: ["tbank"],
+            nextAmount: 60000,
+            nextDate: "2028-07-14",
+            renewalBlocked,
+          },
+        ],
+        methods: ["tbank"],
+      }),
+    );
+    t.after(web.close);
+    const html = await (await fetch(web.url + "/offers/" + id)).text();
+    assert.match(html, notice);
+    assert.match(
+      html,
+      renewalBlocked === "lifetime"
+        ? /href="\/club"/
+        : /href="\/club#renewal-name"/,
+    );
+    assert.doesNotMatch(html, /Оплатить ·|data-offer=/);
+  });

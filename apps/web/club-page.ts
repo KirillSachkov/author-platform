@@ -1,7 +1,8 @@
+import { tariffForm } from "./tariff-form.js";
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
-  monthlyClub,
+  recurringClub,
   offer,
   subscriptionView,
   type OrderView,
@@ -22,9 +23,12 @@ import { escapeHtml as h } from "./html.js";
 import { onboarding } from "./onboarding.js";
 import {
   clubPart,
+  cadence,
+  discountTerms,
   clubTerm,
   orderDate,
   orderStates,
+  renewalMessages,
   orderTitle,
   partTerm,
   price,
@@ -46,12 +50,14 @@ export function paymentRow(order: OrderView) {
   return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
 }
 
+const chargeDate = (due: string) =>
+  longDate(due.slice(0, 10) + "T00:00:00Z", true).replace(/\s*г\.$/, "") +
+  " (UTC)";
 function renewal(sub: Subscription) {
   if (!sub) return "";
   const text = {
-    binding_missing:
-      "Клуб оплачен. Банк пока не подтвердил привязку карты. Для ручной оплаты следующего периода отключи автопродление и выбери тариф",
-    pending: "Ждём подтверждения оплаты и привязки карты",
+    binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
+    pending: renewalMessages.pending,
     active: "",
     cancelled: "Отключено",
     declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
@@ -59,30 +65,49 @@ function renewal(sub: Subscription) {
     refunded: "Отключено после возврата",
   }[sub.state];
   const next = sub.reconciling
-    ? "Уточняем результат списания в банке. Здесь появится итог проверки."
+    ? `${renewalMessages.reconciling}. Здесь появится итог проверки.`
     : sub.state === "active" && sub.next_due
-      ? `Следующее списание ${price(sub.amount)} · ${longDate(sub.next_due)}`
+      ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
+      : "";
+  const proposal = sub.proposal;
+  const change =
+    proposal && sub.state === "active" && sub.next_due && !sub.reconciling
+      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${chargeDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
       : "";
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
-  const status = [text, next].filter(Boolean).join(". ");
-  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>`;
+  const discount =
+    sub.state === "active" &&
+    sub.regular_amount &&
+    !sub.reconciling &&
+    sub.amount !== sub.regular_amount
+      ? sub.discounted_remaining
+        ? `Осталось платежей со скидкой – ${sub.discounted_remaining}, затем по ${price(sub.regular_amount)}`
+        : "Скидка действует до прерывания подписки"
+      : "";
+  const status = [text, next, discount].filter(Boolean).join(". ");
+  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${change}`;
 }
 function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
   if (!data) return "";
+  if (data.lifetime)
+    return '<div class="card ink">Клуб · Бессрочный доступ</div>';
   const until = data.expires ?? data.previous;
   if (!until)
     return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
   const year = new Date(until).getFullYear() !== new Date().getFullYear();
   const active = sub && ["active", "pending"].includes(sub.state);
-  const plan = active ? price(sub.amount) + " в месяц" : "";
+  const plan = active
+    ? price(sub.amount) +
+      (sub.months && sub.months !== 1 ? " " + cadence(sub.months) : " в месяц")
+    : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
-  const monthly = tariffs.find((t) => monthlyClub(t.parts));
+
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
   const buttons = [
     data.expires && annual
       ? `<a class="btn sm" style="${dark}" href="/offers/${annual.id}">Перейти на год</a>`
       : "",
-    !data.expires && (monthly ?? annual)
+    !data.expires && tariffs.length
       ? `<a class="btn sm" style="${dark}" href="#tariffs">Вернуться в клуб</a>`
       : "",
   ].join("");
@@ -114,7 +139,7 @@ function tariffList(tariffs: Offer[]) {
   const list = tariffs
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${monthlyClub(o.parts) ? "С автопродлением" : "Разовая оплата"}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;
@@ -193,7 +218,7 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, sub, tariffs)}${renewal(sub)}${ownCourses(orders, cabinet)}${payments(orders)}${tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, sub, tariffs)}${renewal(sub)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }
@@ -217,6 +242,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}${head("Новый тариф")}<form data-club-tariff class="card" style="display: flex; flex-direction: column; gap: 12px"><label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label><label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label><button class="btn pri">Опубликовать предложение</button></form><p class="ferr" data-club-status role="status"></p>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}</div>`,
   });
 }

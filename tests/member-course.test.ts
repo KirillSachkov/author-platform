@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { offerInput } from "../packages/contracts/commerce.js";
+import test from "node:test";
+import { json, startWebFixture } from "./web-auth.fixture.js";
+
+await test("a club member can open first or explicitly buy lifetime access from the list, link and old order", async (t) => {
+  const course = randomUUID(),
+    id = randomUUID(),
+    order = randomUUID();
+  const sale = {
+    id,
+    title: "Ритм",
+    amount: 15000,
+    currency: "RUB",
+    parts: [{ kind: "course", title: "Ритм", id: course, days: null }],
+    methods: ["test"],
+    openCourse: course,
+    lifetimePurchase: true,
+  };
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      200,
+      req.url === "/api/v1/commerce/orders"
+        ? [
+            {
+              ...sale,
+              id: order,
+              offer: id,
+              state: "awaiting",
+              paid: false,
+              issued: false,
+              payments: 0,
+            },
+          ]
+        : { offers: [sale], methods: ["test"] },
+    ),
+  );
+  t.after(web.close);
+  for (const path of ["/offers", "/offers/" + id, "/orders/" + order]) {
+    const response = await fetch(web.url + path, { redirect: "manual" });
+    assert.equal(response.status, 200, path);
+    const html = await response.text();
+    assert.ok(
+      html.includes('href="/courses/' + course + '?published=1"'),
+      path,
+    );
+    assert.match(html, /Открыть курс[\s\S]*Купить навсегда/);
+    if (path !== "/offers") {
+      assert.ok(html.includes('name="lifetimePurchase" value="true"'));
+      assert.match(html, /по клубу/);
+      assert.match(html, /после окончания членства/);
+      assert.ok(
+        html.includes(
+          path.startsWith("/orders")
+            ? 'data-order="' + order + '"'
+            : 'data-offer="' + id + '"',
+        ),
+      );
+    }
+  }
+});
+
+await test("the author can resume a course sale and choose lifetime purchase per eligible offer", async (t) => {
+  const course = randomUUID(),
+    id = randomUUID(),
+    limited = randomUUID();
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/course-sales")
+      return json(res, 200, [
+        {
+          course,
+          title: "Палитра",
+          selling: false,
+          offers: [
+            { id, title: "Ритм", amount: 15000, members: false },
+            { id: limited, title: "На месяц", amount: 3000, members: null },
+          ],
+        },
+      ]);
+    if (req.url === "/api/v1/commerce/payments") return json(res, 200, []);
+    return json(res, 200, { offers: [], methods: [] });
+  });
+  t.after(web.close);
+  const overview = await (await fetch(web.url + "/author/payments")).text();
+  assert.ok(!overview.includes("data-member-sale"));
+  assert.ok(overview.includes('href="/author/payments?courses=1"'));
+  const html = await (
+    await fetch(web.url + "/author/payments?courses=1")
+  ).text();
+  assert.ok(html.includes('data-course-sale="' + course + '"'));
+  assert.ok(html.includes('data-member-sale="' + id + '"'));
+  assert.ok(!html.includes('data-member-sale="' + limited + '"'));
+  assert.match(html, /Возобновить продажу/);
+  assert.match(html, /Разрешить покупку навсегда/);
+});
+
+await test("new course offers default to lifetime and the group inherits the course term", () => {
+  const course = { kind: "course", title: "Ритм", id: randomUUID() };
+  const group = { kind: "community", title: "Группа", id: randomUUID() };
+  const input = { title: "Ритм", amount: 1000, parts: [course, group] };
+  assert.deepEqual(
+    offerInput.parse(input).parts.map((p) => p.days),
+    [null, null],
+  );
+  assert.deepEqual(
+    offerInput
+      .parse({ ...input, parts: [group, { ...course, days: 10 }] })
+      .parts.map((p) => p.days),
+    [10, 10],
+  );
+});
+
+await test("the author course sales API accepts delegated reads and writes without a browser session", async (t) => {
+  const token = "Bearer " + "a".repeat(43);
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      req.headers.authorization === token && !req.headers.cookie ? 200 : 401,
+      {},
+    ),
+  );
+  t.after(web.close);
+  const path = web.url + "/api/v1/commerce/course-sales";
+  const headers = { authorization: token, "content-type": "application/json" };
+  const body = JSON.stringify({ course: randomUUID(), selling: true });
+  assert.equal((await fetch(path, { headers })).status, 200);
+  assert.equal(
+    (await fetch(path, { headers, method: "POST", body })).status,
+    200,
+  );
+  assert.equal(
+    (
+      await fetch(path, {
+        headers: {
+          "content-type": "application/json",
+          cookie: "example=author",
+        },
+        method: "POST",
+        body,
+      })
+    ).status,
+    403,
+  );
+});
+
+await test("before paying for a partly owned bundle, the buyer sees which course is already theirs", async (t) => {
+  const id = randomUUID(),
+    course = randomUUID();
+  const sale = {
+    id,
+    title: "Два курса",
+    amount: 15000,
+    currency: "RUB",
+    parts: [
+      { kind: "course", title: "Ритм", id: course, days: null },
+      { kind: "course", title: "Палитра", id: randomUUID(), days: null },
+    ],
+    methods: ["test"],
+    existingCourses: [{ id: course, basis: "lifetime" }],
+  };
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, { offers: [sale], methods: ["test"] }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.ok(html.includes("«Ритм» уже доступен навсегда."));
+  assert.ok(html.includes('data-offer="' + id + '"'));
+});

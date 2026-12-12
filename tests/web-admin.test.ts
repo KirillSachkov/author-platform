@@ -98,6 +98,8 @@ async function cabinet(refunded = false, programme: object = {}, count = 1) {
               ],
             });
       }
+      case "/api/v1/courses/club":
+        return json(res, 200, { author: true, items: [], expires: null });
       case "/api/v1/courses/live":
         return json(res, 200, {
           items: [
@@ -312,4 +314,29 @@ await test("the settings lead to every working section of the author", async (t)
   assert.match(page, /Карты · Т-Банк/);
   // The verification routes belong to a local stand.
   assert.doesNotMatch(page, /href="\/author\/verification"/);
+});
+
+await test("the author can configure a club price schedule and optionally notify current subscribers", async (t) => {
+  const web = await cabinet(true);
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/payments")).text();
+  for (const field of [
+    "recurring",
+    "price",
+    "discountPrice",
+    "periods",
+    "notify",
+  ])
+    assert.ok(page.includes(`name="${field}"`), field);
+  assert.match(page, /До прерывания подписки/);
+});
+
+await test("the author can open the tariff editor from both club and sales", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  for (const path of ["/author/club", "/author/payments"]) {
+    const html = await (await read(web.url + path)).text();
+    assert.ok(html.includes('href="#tariff"'), path);
+    assert.ok(html.includes("data-club-tariff"), path);
+  }
 });

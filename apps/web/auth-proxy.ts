@@ -102,6 +102,13 @@ export async function readPostBody(
     return;
   }
 
+  return readJsonBody(request, response, maxBodyBytes);
+}
+export async function readJsonBody(
+  request: IncomingMessage,
+  response: ServerResponse,
+  maxBodyBytes: number,
+) {
   const mediaType = request.headers["content-type"]?.split(";")[0];
   if (mediaType?.trim().toLowerCase() !== "application/json") {
     sendError(response, 415, "unsupported_media_type");

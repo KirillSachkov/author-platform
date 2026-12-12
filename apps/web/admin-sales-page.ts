@@ -1,6 +1,13 @@
+import { tariffForm } from "./tariff-form.js";
+import { cadence, discountTerms } from "./orders.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { methods, offer } from "../../packages/contracts/commerce.js";
+import {
+  methods,
+  offer,
+  recurringClub,
+  courseSales,
+} from "../../packages/contracts/commerce.js";
 import {
   supportList,
   type SupportList,
@@ -214,7 +221,12 @@ export function periodSwitch(
 const term = (o: z.infer<typeof offer>) => {
   const club = o.parts.find((p) => p.kind === "club");
   if (club)
-    return club.months === 1 ? "каждый месяц" : `на ${club.months} мес.`;
+    return (
+      (recurringClub(o.parts)
+        ? cadence(club.months)
+        : `на ${club.months} мес.`) +
+      (club.discount ? ". " + discountTerms(club, o.amount) : "")
+    );
   const days = o.parts[0]?.days;
   return days === null || days === undefined ? "навсегда" : `${days} дн.`;
 };
@@ -233,7 +245,28 @@ function plans(offers: z.infer<typeof offer>[]) {
     })
     .join("");
 }
-const tariffForm = `<form class="card adm-form" id="tariff" data-club-tariff><h3 class="h2">Тариф клуба</h3><label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label><label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label><button class="btn acc">Опубликовать предложение</button><p class="fine" data-club-status role="status"></p></form>`;
+
+function courseSettings(sales: z.infer<typeof courseSales> | null) {
+  if (!sales) return emptyRow("Не удалось загрузить настройки курсов.");
+  if (!sales.length) return emptyRow("Предложений курсов пока нет.");
+  return `<div class="sh"><h2 class="h2">Продажи курсов</h2><a class="link" href="/author/club">Состав клуба</a></div>
+    ${sales
+      .map(
+        (c) => `<section class="card adm-form"><h3 class="h2">${h(c.title)}</h3>
+      <p>Отдельная продажа ${c.selling ? "открыта" : "остановлена"} для всех предложений курса. Выданные права сохраняются.</p>
+      <button class="btn sec" data-course-sale="${c.course}" data-enable="${!c.selling}">${c.selling ? "Остановить" : "Возобновить"} продажу</button>
+      ${c.offers
+        .filter((o) => o.members !== null)
+        .map(
+          (o) => `<div><p>${h(o.title)} · ${price(o.amount)}</p>
+      <p>Участникам клуба ${o.members ? "доступна отдельная покупка" : "доступно только открытие курса"}${!c.selling ? " после возобновления продажи" : ""}.</p>
+      <button class="btn sec" data-member-sale="${o.id}" data-enable="${!o.members}">${o.members ? "Скрыть" : "Разрешить"} покупку навсегда</button></div>`,
+        )
+        .join("")}
+      <p class="fine" data-sale-status role="status"></p></section>`,
+      )
+      .join("")}`;
+}
 
 function paymentsTable(
   payments: Payment[],
@@ -268,6 +301,29 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
+  const url = new URL(req.url ?? "/author/payments", "http://localhost");
+  if (url.searchParams.get("courses") === "1") {
+    await reply.body?.cancel();
+    const sales = await read("course-sales", cookie)
+      .then((data) => courseSales.parse(data))
+      .catch(() => null);
+    sendAdmin(
+      res,
+      sales ? 200 : 503,
+      adminShell({
+        title: "Продажи курсов",
+        active: "sales",
+        narrow: true,
+        scripts: ["/club.js"],
+        body:
+          adminHead(
+            "Продажи",
+            '<a class="link" href="/author/payments">Все платежи</a>',
+          ) + courseSettings(sales),
+      }),
+    );
+    return;
+  }
   const payments = z.array(payment).parse(await reply.json());
   const [orders, refunded, catalog] = await Promise.all([
     paidOrders(req, 8).catch(() => null),
@@ -275,7 +331,6 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
     readOffers(cookie).catch(() => null),
   ]);
   const now = new Date();
-  const url = new URL(req.url ?? "/author/payments", "http://localhost");
   const period = url.searchParams.get("period") === "year" ? "year" : "month";
   const month = adminDate(now.toISOString(), { month: "long" });
   // Purchases of the chosen period that were returned later.
@@ -296,7 +351,7 @@ export async function serveSales(req: IncomingMessage, res: ServerResponse) {
       body: `${adminHead("Продажи", periodSwitch("/author/payments", period, [month.charAt(0).toUpperCase() + month.slice(1), "Год"]))}
 ${kpis([...(refunded ? salesKpis(payments, refunded, period, now) : []), { label: "Возвраты", value: String(returned ?? "нет данных") }, { label: "Ждут выдачи", value: String(inactive ?? "нет данных") }])}
 <div class="two" style="margin-top: 16px"><div><div class="sh" style="margin-top: 0"><h2 class="h2">Платежи</h2><a class="link" href="/author/support/orders">Все заказы</a></div>${paymentsTable(payments, new Map((orders ?? []).map((o) => [o.id, o])), refunded)}</div>
-<div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffForm}</div></div>`,
+<div class="aside"><div class="sh" style="margin-top: 0"><h2 class="h2">Тарифы и цены</h2><a class="link" href="/author/payments?courses=1">Курсы</a></div><div class="rows">${catalog ? plans(catalog.offers) || emptyRow("Предложений пока нет.") : emptyRow("Не удалось загрузить предложения.")}</div><a class="btn sec" style="margin-top: 10px" href="#tariff">${workIcon("plus", 16)}Тариф клуба</a>${tariffForm}</div></div>`,
     }),
   );
 }

@@ -113,7 +113,9 @@ try:
             browser("screenshot",str((folder/"student-without-order-390.png").resolve()))
         finally:
             browser("close")
-    grant=dict(action="grant",accountId=student_id,offer=product,idempotencyKey=str(uuid4()))
+    request=dict(action="previewGrant",offer=product,recipients=dict(list=[student_id]),days=None,
+                 startsAt="2026-03-01T10:00:00.000Z",reason="Практикум")
+    grant=dict(request,action="applyGrant",token=command("support",**request)["token"],idempotencyKey=str(uuid4()))
     with TemporaryDirectory() as directory:
         env={**os.environ,"XDG_CONFIG_HOME":directory}
         fingerprint=subprocess.check_output(["./author-mcp","setup",status["project"]],env=env,text=True).strip()
@@ -128,7 +130,8 @@ try:
             expect(200,"delegation/revoke",{},owner)
     assert command("support",**grant)==receipt
     lesson(course_lesson,True)
-    assert command("support","revoke",accountId=student_id,basis=receipt["basis"])==receipt
+    basis=receipt["issued"][0]["basis"]
+    assert command("support","revoke",accountId=student_id,basis=basis)==dict(basis=basis)
     lesson(course_lesson,False)
     assert expect(200,"commerce/orders",session=student)[1]==[]
     print(json.dumps({"revision":revision,"directCourse":True,"personalMaterial":True,"attributedPublication":True,
