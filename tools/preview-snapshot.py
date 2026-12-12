@@ -36,6 +36,14 @@ def snapshot(project, mail):
             expected.add(project + '_providers')
         if set(nets) != expected or ports:
             raise SystemExit('Изменилась изоляция ' + service)
+    return dict(project=project, revision=status['revision'], health=status['health'],
+                worker=status['services']['worker'], isolated=True, **inventory(project))
+
+
+def inventory(project, stopped=False):
+    def container(service):
+        return project + '-' + service + '-1'
+
     volumes = []
     for service, paths in [('postgres', ['/var/lib/postgresql']),
                            ('api', ['/var/lib/material-objects', '/var/lib/scenarios'])]:
@@ -49,11 +57,15 @@ def snapshot(project, mail):
     drafts = read('docker', 'exec', container('postgres'), 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1',
                   '-U', 'platform', '-c', 'SELECT encode(sha256(convert_to(to_jsonb(d)::text,\'UTF8\')),\'hex\') '
                   'FROM materials_drafts d ORDER BY id')
-    objects = read('docker', 'exec', container('api'), 'bash', '-euo', 'pipefail', '-c',
+    api = container('api')
+    source = ['docker', 'exec', api]
+    if stopped:
+        image = read('docker', 'inspect', '--format', '{{.Image}}', api)
+        source = ['docker', 'run', '--rm', '--network', 'none', '--read-only',
+                  '--volumes-from', api + ':ro', image]
+    objects = read(*source, 'bash', '-euo', 'pipefail', '-c',
                    'cd /var/lib/material-objects && find . -type f -print0 | sort -z | xargs -0 -r sha256sum')
-    return dict(project=project, revision=status['revision'], health=status['health'],
-                worker=status['services']['worker'], isolated=True, volumes=fingerprint(json.dumps(volumes)),
-                drafts=fingerprint(drafts), objects=fingerprint(objects))
+    return dict(volumes=fingerprint(json.dumps(volumes)), drafts=fingerprint(drafts), objects=fingerprint(objects))
 
 
 if __name__ == '__main__':

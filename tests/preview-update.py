@@ -13,7 +13,11 @@ import json,sys,pathlib
 root=pathlib.Path(__file__).parent
 action=sys.argv[1]
 with (root/'calls').open('a') as log: print(action,file=log)
-print((root/action).read_text())
+print((root/action).read_text(), flush=True)
+if action=='freeze':
+ action='activate' if sys.stdin.readline().strip()=='activate' else 'resume'
+ with (root/'calls').open('a') as log: print(action,file=log)
+ print((root/action).read_text())
 """)
     adapter.chmod(0o700)
     def respond(action, **value):
@@ -31,6 +35,7 @@ print((root/action).read_text())
     before=json.loads((root/'inspect').read_text())
     respond('prepare', revision=old, verified=True, snapshot=before)
     after=dict(before, revision=new, origin=new)
+    respond('freeze', **before)
     respond('activate', revision=new)
     respond('verify', **dict(after, worker='unhealthy'))
     result,calls=update()
@@ -49,3 +54,19 @@ print((root/action).read_text())
     respond('candidate', revision=new, checked=old, accepted=True, bundleId='a'*64)
     result,calls=update()
     assert result.returncode and calls==['candidate']
+    pending=adapter.with_name('target.pending')
+    pending.write_text(json.dumps(dict(before=before, revision='')))
+    respond('verify', **dict(after, revision='', origin=''))
+    result,calls=update()
+    assert result.returncode and not calls and pending.exists(), (result,calls)
+    pending.unlink()
+    respond('candidate', revision=new, checked=new, accepted=True, bundleId='a'*64)
+    respond('inspect', **dict(before, revision='', origin=''))
+    result,calls=update()
+    assert result.returncode and calls==['candidate','inspect'], result
+    respond('inspect', **before)
+    respond('prepare', revision=old, verified=True, snapshot=before)
+    respond('freeze', **dict(before, drafts='0'*64))
+    respond('resume', revision=old)
+    result,calls=update()
+    assert result.returncode and 'activate' not in calls and calls[-1]=='resume', calls
