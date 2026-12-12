@@ -1,3 +1,4 @@
+import { authorizeAuthor } from "../delegation/index.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
@@ -181,18 +182,48 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  if (route === "course-sales") {
+    const auth = await authorizeAuthor(req.headers);
+    if (auth instanceof Response) return auth;
+    if (req.method === "GET") return Response.json(await db.courseSettings());
+    if (req.method !== "POST") return fail(405);
+    const body: unknown = await readJson(req, commerceBodyBytes(route));
+    const member = z
+      .strictObject({ offer: z.uuid(), members: z.boolean() })
+      .safeParse(body);
+    if (member.success)
+      return (await db.setMemberSale(member.data.offer, member.data.members))
+        ? Response.json({ ok: true })
+        : fail(409);
+    const input = z
+      .strictObject({ course: z.uuid(), selling: z.boolean() })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    return (await db.setCourseSale(input.data.course, input.data.selling))
+      ? Response.json({ ok: true })
+      : fail(404);
+  }
   const account = await resolveAccount(req.headers);
   const checkoutTerms = async () => {
     const access = account ? await offerRights(account.accountId) : null;
     const rights = access?.membership;
-    return (parts: Part[], configured: boolean) => {
+    const memberOffers = access?.clubCourses.size
+      ? await db.memberOffers()
+      : new Set<string>();
+    return (parts: Part[], configured: boolean, offer: string) => {
       const club = parts.find((p) => p.kind === "club");
       return {
         methods:
           parts.some((p) => p.kind === "course") && !configured
             ? []
             : enabledMethods(parts),
-        ...courseDestination(parts, access),
+        ...courseDestination(
+          parts,
+          access,
+          configured &&
+            memberOffers.has(offer) &&
+            enabledMethods(parts).length > 0,
+        ),
         ...(club && rights
           ? {
               ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
@@ -211,7 +242,7 @@ export async function handleCommerce(
     const terms = await checkoutTerms();
     return (await db.offers()).map((o) => ({
       ...o,
-      ...terms(o.parts, Boolean(o.purchaseQuote)),
+      ...terms(o.parts, Boolean(o.purchaseQuote), o.id),
     }));
   };
   if (req.method === "GET" && route === "offers")
@@ -257,12 +288,17 @@ export async function handleCommerce(
       checkoutTerms(),
     ]);
     return Response.json(
-      orders.map((order) => ({
+      orders.map(({ selling, ...order }) => ({
         ...order,
         methods: enabledMethods(order.parts),
         ...(!order.paid
-          ? terms(order.parts, Boolean(order.purchaseQuote))
+          ? terms(
+              order.parts,
+              selling && Boolean(order.purchaseQuote),
+              order.offer,
+            )
           : {}),
+        ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
         club:
           order.issued &&
           order.parts.some(
@@ -322,7 +358,9 @@ export async function handleCommerce(
       .strictObject({ id: z.uuid(), offer: z.uuid().toLowerCase() })
       .safeParse(body);
     if (!b.success) return fail(400);
-    if ((await catalog()).find((o) => o.id === b.data.offer)?.openCourse)
+    const selected = (await catalog()).find((o) => o.id === b.data.offer);
+    if (!selected) return fail(404);
+    if (selected.openCourse && !selected.lifetimePurchase)
       return Response.json({ existingAccess: true }, { status: 409 });
     const order = await db.reserve(
       b.data.id,
@@ -338,6 +376,7 @@ export async function handleCommerce(
         order: z.uuid(),
         connection: methods,
         consent: renewalConsent.optional(),
+        lifetimePurchase: z.literal(true).optional(),
         purchaseAcceptance: z.hash("sha256").optional(),
       })
       .safeParse(body);
@@ -349,6 +388,7 @@ export async function handleCommerce(
       b.data.connection,
       b.data.consent,
       b.data.purchaseAcceptance,
+      b.data.lifetimePurchase,
     );
     if (!start) return fail(409);
     if ("existingAccess" in start)
@@ -359,8 +399,10 @@ export async function handleCommerce(
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const result = await db.initializeCheckout(start.attempt, () =>
-      initialize(start.attempt, account.accountId),
+    const result = await db.initializeCheckout(
+      start.attempt,
+      () => initialize(start.attempt, account.accountId),
+      b.data.lifetimePurchase,
     );
     return result
       ? Response.json(result, {

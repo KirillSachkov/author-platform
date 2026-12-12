@@ -2,16 +2,24 @@ import { lockClub, registerPeriod, schedulePeriods } from "./club.js";
 import { Pool, type PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 const pool = new Pool({ allowExitOnIdle: true });
-export async function activeCourses(
+export async function activeCourseRights(
   account: string,
   db: Pick<PoolClient, "query"> = pool,
 ) {
   return (
-    await db.query<{ course_id: string }>(
-      "SELECT course_id FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) UNION SELECT target_id FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now()))",
+    await db.query<{ course_id: string; lifetime: boolean }>(
+      "SELECT course_id,expires_at IS NULL AS lifetime FROM access_course_grants WHERE account_id=$1 AND (expires_at IS NULL OR expires_at>(SELECT access_term_now())) UNION SELECT target_id,expires_at IS NULL FROM access_purchase_rights WHERE account_id=$1 AND kind='course' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>(SELECT access_term_now()))",
       [account],
     )
-  ).rows.map((r) => r.course_id);
+  ).rows;
+}
+export async function activeCourses(
+  account: string,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  return [
+    ...new Set((await activeCourseRights(account, db)).map((r) => r.course_id)),
+  ];
 }
 
 export async function setPurchaseRevocation(

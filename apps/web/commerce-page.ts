@@ -12,7 +12,7 @@ import {
 } from "../../packages/contracts/commerce.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { serveSales } from "./admin-sales-page.js";
-import { readPostBody } from "./auth-proxy.js";
+import { readJsonBody, readPostBody } from "./auth-proxy.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import {
   backBar,
@@ -147,7 +147,13 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
     : "";
 type Payable = Pick<
   Offer,
-  "amount" | "parts" | "methods" | "nextDate" | "purchaseQuote"
+  | "amount"
+  | "parts"
+  | "methods"
+  | "nextDate"
+  | "purchaseQuote"
+  | "existingCourses"
+  | "lifetimePurchase"
 >;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
@@ -174,7 +180,26 @@ function terms(o: Payable) {
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
     : "";
-  return method + consent + switching + purchase;
+  const member = o.lifetimePurchase
+    ? '<input type="hidden" name="lifetimePurchase" value="true">'
+    : "";
+  const existing =
+    o.existingCourses
+      ?.map(({ id, basis }) => {
+        const course = o.parts.find(
+          (p) => p.kind === "course" && p.id.toLowerCase() === id,
+        );
+        const term = {
+          lifetime: "навсегда",
+          direct: "по отдельному праву",
+          club: "по клубу",
+        }[basis];
+        return course
+          ? `<p>«${h(course.title)}» уже доступен ${term}.</p>`
+          : "";
+      })
+      .join("") ?? "";
+  return existing + member + method + consent + switching + purchase;
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
@@ -257,6 +282,7 @@ function statusView(s: Status, name = "", hidden = false) {
   return `<div class="pstat" role="status" aria-live="polite"${name ? ` data-payment-view="${name}"` : ""}${hidden ? " hidden" : ""}><span class="pring ${s.ring}">${s.mark}</span><h1 class="h1">${s.title}</h1>${s.text ? `<p class="psub">${s.text}</p>` : ""}${s.actions ?? ""}</div>`;
 }
 function payAgain(o: OrderView, label: string) {
+  if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
@@ -470,6 +496,25 @@ async function issuedOrder(
     main: `<div class="pstat pokw"><span class="pring okr">${icon("okay", 40, { style: "stroke-width: 2.6" })}</span><h1 class="h1">${title}</h1>${start}${next.length ? `<div class="navc"><div class="pnh">${club ? "Первые шаги" : "Дальше"}</div>${tiles(next)}</div>` : ""}${club ? `<a class="v4" href="${navigation ? "/club/navigation" : "/"}">Начать</a>` : ""}<a class="link" href="/">На Главную</a>${orderNotes(o, returning)}</div>${listed}`,
   });
 }
+function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
+  const order = "state" in o;
+  return checkoutPage({
+    title: o.title,
+    cabinet,
+    back: order
+      ? { label: "Мои покупки", route: "/orders" }
+      : { label: "Предложения", route: "/offers" },
+    grid: "two",
+    steps: ["cur", "", ""],
+    step: "Шаг 1 из 3: заказ",
+    main: `<div class="pform"><h1 class="h1">${h(o.title)}</h1>
+    <p>Курс уже доступен по клубу. После отдельной покупки курс и твой прогресс останутся доступны и после окончания членства.</p>
+    <a class="btn btn-pri" href="/courses/${o.openCourse}?published=1">Открыть курс</a>
+    <details><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
+    ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
+    aside: saleCard(o, cabinet),
+  });
+}
 function ownedPage(o: Offer, cabinet: Cabinet | null, order = false) {
   const course = coursesIn(o).find((p) => p.id.toLowerCase() === o.openCourse);
   const multiple = !o.singleCourse && coursesIn(o).length > 1;
@@ -515,6 +560,8 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
           ? `/offers/${o.id}`
           : `/courses/${o.openCourse}?published=1`
         : "";
+      if (opened && o.lifetimePurchase)
+        return `<div><a class="pord" href="${opened}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>Открыть курс</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a><a class="link" href="/offers/${o.id}">Купить навсегда · ${price(o.amount)}</a></div>`;
       return `<a class="pord" href="${opened || "/offers/" + o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${opened ? "Уже доступно" : saleSummary(o)}</span></span>${opened ? icon("chevron", 18, { cls: "mutc" }) : `<span class="ppr">${price(o.amount)}</span>`}</span></a>`;
     })
     .join("");
@@ -544,6 +591,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       redirect: "error",
     });
   if (api || callback) {
+    const authorization =
+      path === "/api/v1/commerce/course-sales"
+        ? req.headers.authorization
+        : undefined;
     if (req.method !== "GET" && req.method !== "POST") {
       res.writeHead(405).end();
       return;
@@ -563,7 +614,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         }
         body = Buffer.concat(chunks).toString("utf8");
       } else {
-        body = await readPostBody(req, res, commerceBodyBytes(path));
+        const read = authorization !== undefined ? readJsonBody : readPostBody;
+        body = await read(req, res, commerceBodyBytes(path));
         if (body === undefined) return;
       }
     }
@@ -577,7 +629,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                 req.headers["x-payment-signature"] ?? "",
               ),
             }
-          : { cookie: req.headers.cookie ?? "" }),
+          : authorization !== undefined
+            ? { authorization }
+            : { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
       redirect: "error",
@@ -632,6 +686,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
           '<p class="empty">Проверь ссылку или выбери другое предложение.</p><a class="link" href="/offers">Предложения</a>',
         ),
       );
+    return;
+  }
+  if (item.lifetimePurchase && item.openCourse) {
+    res.end(memberCheckout(item, cabinet));
     return;
   }
   if (item.openCourse) {
@@ -708,7 +766,13 @@ async function serveOrders(
     if (returning && order.paid && courses.length === 1 && courses[0])
       res.writeHead(303, { location: partRoute(courses[0]) }).end();
     else res.end(await issuedOrder(order, cabinet, cookie, returning));
-  } else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
+  } else if (
+    order.lifetimePurchase &&
+    order.openCourse &&
+    order.state !== "unknown"
+  )
+    res.end(memberCheckout(order, cabinet));
+  else if (order.openCourse) res.end(ownedPage(order, cabinet, true));
   else
     res.end(
       unfinishedOrder(
