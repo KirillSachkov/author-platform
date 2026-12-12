@@ -79,15 +79,31 @@ export async function reserveRenewal(terminal: string) {
       // A reconciliation may already hold the attempt and need the consent.
       // Skip its work rather than waiting while holding that consent.
       const ready = (
-        await c.query<{ status: string; recheck_order: boolean }>(
-          `SELECT a.status,a.recheck_order
+        await c.query<{
+          status: string;
+          recheck_order: boolean;
+          obsolete: boolean;
+        }>(
+          `SELECT a.status,a.recheck_order,
+          (o.amount<>s.amount OR (s.current_tariff IS NOT NULL AND o.offer_id<>s.current_tariff)) AS obsolete
         FROM commerce_attempts a JOIN commerce_club_renewals r ON r.attempt_id=a.id
-        WHERE a.id=$1 AND r.stage='deferred' FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
+        JOIN commerce_orders o ON o.id=a.order_id
+        JOIN commerce_club_consents s USING(parent_attempt)
+        WHERE a.id=$1 AND r.stage='deferred'
+          AND NOT EXISTS (SELECT FROM commerce_payments p WHERE p.attempt_id=a.id)
+          AND NOT EXISTS (SELECT FROM commerce_refunds f WHERE f.attempt_id=a.id)
+        FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
           [existing.attempt_id],
         )
       ).rows[0];
       if (!ready) return;
-      if (ready.status === "failed" && !ready.recheck_order) {
+      if (ready.obsolete) {
+        // The date returned after a tariff change. Never reuse the old bank reference.
+        await c.query(
+          "UPDATE commerce_club_renewals SET stage='closed',superseded_due=due,due=NULL WHERE attempt_id=$1",
+          [existing.attempt_id],
+        );
+      } else if (ready.status === "failed" && !ready.recheck_order) {
         await c.query(
           "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
           [existing.attempt_id],
@@ -96,6 +112,7 @@ export async function reserveRenewal(terminal: string) {
           "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=$1",
           [s.parent_attempt],
         );
+        return;
       } else {
         await c.query(
           "UPDATE commerce_club_renewals SET stage='created',prepare_after='-infinity' WHERE attempt_id=$1",
@@ -105,8 +122,8 @@ export async function reserveRenewal(terminal: string) {
           "UPDATE commerce_attempts SET recheck_order=true WHERE id=$1 AND external_id IS NOT NULL",
           [existing.attempt_id],
         );
+        return;
       }
-      return;
     }
     const order = randomUUID();
     await c.query(
