@@ -171,9 +171,18 @@ try:
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=lost_order)=="1"
     checks["accepted_parent_init_lost_response"]=True
 
-    # A cancelled form may still pay after its replacement has activated.
+    # No replacement while a cancelled bank form remains payable. A late
+    # confirmation after an observed refusal must still preserve both grants.
     buyer,old,old_ref,old_order=parent(41024,settle=False)
     call("subscription/cancel",buyer,dict(id=old))
+    alternative=tariff(41025,1)
+    draft=checkout(buyer,alternative)
+    date=call("offers/"+alternative,buyer)["offers"][0]["nextDate"]
+    expect(409,"commerce/attempts",dict(order=draft,connection="tbank",
+        consent=dict(mode="monthly-card",amount=41025,nextDate=date)),buyer)
+    output(*exec_api,"touch","/tmp/expire-"+old)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=old)
+    wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=old)=="t")
     _,current,_,current_order=parent(41025,buyer)
     notify(old,old_ref,41024,"CONFIRMED",RebillId=old_ref)
     assert sql("""SELECT s.next_due=r.expires_at+interval '1 month' AND s.amount=41025
@@ -203,6 +212,11 @@ try:
             assert call("subscription",buyer)["state"]=="prepaid" and not child(a)
             checks["prepaid_before_dispatch"]=True
             continue
+        if amount==41006:
+            before=call("subscription",buyer)
+            _,settle=prepay(buyer);settle("failed")
+            assert call("subscription",buyer)==before
+            prior,settle=prepay(buyer)
         if amount in (41001,41005):
             output("docker","stop","--time","1",status["project"]+"-worker-1")
         due(a)
@@ -255,10 +269,9 @@ try:
             if amount==41004:
                 call("subscription/cancel",buyer,dict(id=a))
             else:
-                before=call("subscription",buyer)
-                _,settle=prepay(buyer);settle("failed")
-                assert call("subscription",buyer)==before
-                _,settle=prepay(buyer);settle("paid")
+                # No new checkout link, including a retry of the previous order.
+                expect(409,"commerce/attempts",dict(order=prior,connection="test"),buyer)
+                settle("paid")
                 assert call("subscription",buyer)["state"]=="prepaid"
             if amount==41004:
                 output("docker","restart",status["project"]+"-worker-1")

@@ -1,7 +1,4 @@
-import {
-  lifetimeBlocksCheckout,
-  renewalBlock,
-} from "./adapters/renewal-state.js";
+import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { clubId } from "../../../../packages/contracts/club-id.js";
 import { tariffCommand } from "../../../../packages/contracts/commerce.js";
@@ -259,17 +256,12 @@ export async function handleCommerce(
     ) => {
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
-      const lifetime =
-        club && rights && lifetimeBlocksCheckout(rights, recurring);
-      const resuming =
-        renewal?.reason === "pending" && renewal.order_id === order;
-      const renewalBlocked = lifetime
-        ? ("lifetime" as const)
-        : recurring && !resuming
-          ? renewal?.reason
+      const renewalBlocked =
+        club && rights
+          ? clubPaymentBlock(rights, recurring, renewal, order)
           : undefined;
       const expiry =
-        club && rights && !lifetime
+        club && rights && renewalBlocked !== "lifetime"
           ? (club.months === 1
               ? rights.month
               : club.months === 6

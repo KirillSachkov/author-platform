@@ -1,6 +1,6 @@
 import { sellingOffer } from "./offer-sale.js";
 import {
-  lifetimeBlocksCheckout,
+  clubPaymentBlock,
   renewalBlock,
   blockingStates,
 } from "./renewal-state.js";
@@ -387,7 +387,6 @@ export async function startAttempt(
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club ? await clubTerm(c, account, club.months) : null;
-    if (term && lifetimeBlocksCheckout(term, recurring)) return null;
     if (recurring && club && schedule && term) {
       if (
         !consent ||
@@ -412,6 +411,16 @@ export async function startAttempt(
     const previous = attempts.find(
       (a) => a.connection === connection && a.payment_url,
     );
+    if (
+      term &&
+      clubPaymentBlock(
+        term,
+        recurring,
+        await renewalBlock(c, account),
+        previous ? order : undefined,
+      )
+    )
+      return null;
     if (
       previous &&
       recurring &&
@@ -454,7 +463,6 @@ export async function startAttempt(
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
-    if (recurring && (await renewalBlock(c, account))) return null;
     const a = (
       await c.query<Attempt>(
         "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
