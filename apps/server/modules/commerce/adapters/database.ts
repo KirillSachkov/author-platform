@@ -1,3 +1,8 @@
+import {
+  lifetimeBlocksCheckout,
+  unresolvedPayment,
+  blockingStates,
+} from "./renewal-state.js";
 import { quotePurchase } from "../purchase-terms.js";
 import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
@@ -235,7 +240,6 @@ export async function reserve(
     )
   ).rows[0];
 }
-const blockingStates = ["unknown", "authorized"];
 export async function orders(account: string, order?: string) {
   return (
     await db.query<
@@ -372,7 +376,7 @@ export async function startAttempt(
     const term = o.parts.some((p) => p.kind === "club")
       ? await clubTerm(c, account)
       : null;
-    if (term?.lifetime || (monthly && term?.hasLifetimeGrant)) return null;
+    if (term && lifetimeBlocksCheckout(term, monthly)) return null;
     if (monthly && term) {
       if (
         !consent ||
@@ -441,9 +445,8 @@ export async function startAttempt(
       (
         await c.query(
           `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
-            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) OR EXISTS(
-            SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
-          [account],
+            WHERE account_id=$1 AND (state IN ('pending','active') OR ${unresolvedPayment})`,
+          [account, blockingStates],
         )
       ).rowCount
     )

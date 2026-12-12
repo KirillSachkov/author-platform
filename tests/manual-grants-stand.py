@@ -228,8 +228,34 @@ try:
     assert expect(200,"commerce/offers/"+tariff,session=future_buyer)[1]["offers"][0]["nextDate"] == old_date
     opposite = dict(scheduled_lifetime, recipients=dict(list=[address]))
     denied = support(opposite)
-    assert denied["conflicts"]
+    holder = denied["rows"][0]["accountId"]
+    assert "Сначала отключи автопродление · " + holder in denied["conflicts"]
     support(apply(opposite, denied), 409)
+    # Cancellation stops further renewals. It cannot settle an already sent charge.
+    sql("UPDATE commerce_club_consents SET next_due=now()-interval '1 second' WHERE parent_attempt=:'a'", a=attempt)
+    output("docker","exec","-i",container,"node","--input-type=module","-",attempt,data="""
+      const {reserveRenewal,dispatchCharge} = await import('./dist/apps/server/modules/commerce/adapters/renewals.js');
+      const {db}=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+      await reserveRenewal("synthetic36");
+      const prepared=await db.query("UPDATE commerce_attempts a SET status='pending',external_id=a.id::text FROM commerce_club_renewals r WHERE r.parent_attempt=$1 AND a.id=r.attempt_id RETURNING a.id",[process.argv[2]]);
+      let sent=[];
+      await dispatchCharge("synthetic36",async ref=>sent.push(ref));
+      if(sent.length!==1 || sent[0]!==prepared.rows[0].id) throw Error('Expected one synthetic charge');
+    """)
+    expect(200,"commerce/subscription/cancel",dict(id=attempt),buyer)
+    current = dict(opposite,startsAt=iso(datetime.now(timezone.utc)))
+    held = support(current)
+    assert held["conflicts"] == ["Платёж на сверке · " + holder], held["conflicts"]
+    support(apply(current, held), 409)
+    assert sql("SELECT count(*) FROM access_purchase_rights WHERE account_id=:'a' AND kind='club' AND expires_at IS NULL",a=holder)=="0"
+    output("docker","exec","-i",container,"node","--input-type=module","-",attempt,data="""
+      const {db,recordReconciliation}=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+      const {rows:[child]}=await db.query("SELECT a.* FROM commerce_attempts a JOIN commerce_club_renewals r ON a.id=r.attempt_id WHERE r.parent_attempt=$1 AND r.stage='charging'",[process.argv[2]]);
+      await recordReconciliation(child,[{id:child.id,external:child.external_id,amount:100,status:'failed'}],false);
+    """)
+    settled = support(current)
+    assert not settled["conflicts"]
+    assert len(support(apply(current, settled))["issued"]) == 1
     # A legacy pending charge may predate the lifetime check.
     output("docker","exec","-i",container,"node","--input-type=module","-",data="""
       const {reserveRenewal} = await import('./dist/apps/server/modules/commerce/adapters/renewals.js');

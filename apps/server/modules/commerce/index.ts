@@ -1,3 +1,4 @@
+import { lifetimeBlocksCheckout } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -214,8 +215,7 @@ export async function handleCommerce(
     return (parts: Part[], configured: boolean, offer: string) => {
       const club = parts.find((p) => p.kind === "club");
       const blocked =
-        club &&
-        (rights?.lifetime || (monthlyClub(parts) && rights?.hasLifetimeGrant));
+        club && rights && lifetimeBlocksCheckout(rights, monthlyClub(parts));
       return {
         methods:
           blocked || (parts.some((p) => p.kind === "course") && !configured)
