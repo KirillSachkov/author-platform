@@ -81,6 +81,9 @@ try:
     msg,=json.loads(run_node(telegram_script))
     assert msg["chat"]==owner_tg and "Покупка курса" in msg["text"] and web+"/author/support/"+order in msg["text"]
     assert json.loads(run_node(telegram_script))==[]
+    # The worker just activated the purchase. Confirm only a fresh preview.
+    expect(409,"support",grant,owner)
+    grant["token"]=support(**request)["token"]
     with ThreadPoolExecutor(2) as pool:
         a,b=pool.map(lambda _:support(**grant),range(2))
     assert a==b
@@ -106,6 +109,7 @@ try:
     capture("AdminSales","#finance")
     assert "Запланировано" in browser("get","text","#basis")
     assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
+    browser("select","#grant [name=offer]",product)
     browser("fill",'#grant [name=reason]',"Награда за рисунок")
     browser("fill",'#grant [name=days]',"14")
     browser("click",'#grant button')
@@ -140,6 +144,7 @@ try:
     with TemporaryDirectory() as upload_dir:
         recipients=Path(upload_dir)/"students.csv"
         recipients.write_text(buyer_email+"\n"+second_email+"\n")
+        browser("select","#grant [name=offer]",product)
         browser("select","#grant [name=mode]","file")
         browser("upload","#grant [name=file]",str(recipients))
         browser("fill","#grant [name=reason]","Участники выставки")
