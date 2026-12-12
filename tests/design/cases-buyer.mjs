@@ -325,7 +325,7 @@ export function cases(f) {
   const order = (name, id, st, more) =>
     pay(
       name,
-      "new",
+      id === "clubUnknown" ? "checking" : "new",
       id.startsWith("club") ? "club" : "first",
       st,
       `/orders/${orders[id]}?return=payment`,
