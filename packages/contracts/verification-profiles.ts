@@ -14,6 +14,7 @@ export const simulationApi = "/api/v1/author/simulation/";
 export const trialForm = profileMenu + "/trial/";
 export const trialProfiles = {
   ...profiles,
+  subscriber: "Подписчик · полгода",
   registered: "Без покупок",
   lifetime: "Бессрочный участник",
   former: "Бывший участник",
@@ -29,6 +30,8 @@ export const trialActions = {
   month: "Через месяц",
   boundary: "К концу членства",
   year: "Через год",
+  renew: "Продлить по графику",
+  cancel: "Отключить продление",
   discount: "Завершить скидку",
   pay: "Оплатить год",
   decline: "Отказ банка",

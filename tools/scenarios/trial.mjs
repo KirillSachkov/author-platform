@@ -33,6 +33,18 @@ export async function beginTrial({
     ALTER TABLE commerce_purchases ALTER COLUMN paid_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_payments ALTER COLUMN confirmed_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_orders ALTER COLUMN created_at SET DEFAULT access_term_now();`);
+  if (role === "subscriber") {
+    const { subscriptionTrial } = await import("./subscription-trial.mjs");
+    return subscriptionTrial({
+      db,
+      author,
+      cookie,
+      listen,
+      operation,
+      amount: clubOffer.amount,
+      materialId,
+    });
+  }
   if (role === "recipient")
     await db.query(
       "INSERT INTO access_material_grants(account_id, material_id) VALUES ($1,$2)",

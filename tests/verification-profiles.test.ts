@@ -180,6 +180,7 @@ await test("only the closed stand offers the same rehearsal through forms and th
       })
     ).text();
     assert.equal(menu.includes("Годовой цикл"), enabled);
+    assert.equal(menu.includes("Подписчик · полгода"), enabled);
     if (!enabled)
       assert.equal((await post("/author/profiles/buyer")).status, 404);
     const form = "/author/profiles/trial/member/open";

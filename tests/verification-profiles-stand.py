@@ -194,6 +194,30 @@ for(let n=0;n<40;n++){
         assert not array("/api/v1/courses/club",period)["expires"]
         event("member","finish")
         assert not trialdb()
+        subscriber=trial("subscriber")
+        first=event("subscriber","open")
+        assert first["active"] and first["remaining"]==1 and first["amount"]==6000
+        last=event("subscriber","discount")
+        assert last["remaining"]==0 and last["amount"]==12000 and last["now"]==first["expires"]
+        assert last["active"] and last["charges"]==1
+        pending=event("subscriber","pending")
+        assert not pending["active"] and pending["payment"]=="pending" and pending["charges"]==2
+        paid=event("subscriber","confirm")
+        assert paid["active"] and paid["charges"]==2
+        def cycle():
+            assert observe("SELECT string_agg(amount::text,',' ORDER BY confirmed_at) FROM commerce_payments")=="6000,6000,12000"
+            assert observe("SELECT count(*) FROM commerce_club_renewals WHERE stage='closed'")=="2"
+            assert observe("SELECT count(*) FROM commerce_purchases WHERE issued")=="3"
+        cycle()
+        assert event("subscriber","cancel")["active"]
+        assert not event("subscriber","boundary")["active"]
+        assert event("subscriber","reset")["remaining"]==1
+        assert event("subscriber","year")["charges"]==2
+        cycle()
+        declined=event("subscriber","decline")
+        assert declined["payment"]=="failed" and not declined["active"]
+        assert observe("SELECT state FROM commerce_club_consents")=="declined"
+        event("subscriber","finish")
         for profile in ["guest","registered","recipient","buyer","lifetime","former","multiple","declined"]:
             view=trial(profile)
             if profile=="guest":
@@ -289,7 +313,7 @@ for(let n=0;n<40;n++){
         report=dict(issue=113,revision=status["revision"],result="passed",provider="controlled",
                     expected="Платёж за год даёт доступ до годовщины, возврат снимает только его право.",
                     problems="Банк и почта управляемые.",next="Проверить внешний сервис отдельно.",
-                    channel="automatic",reference="profiles.json",actual="Проверены 9 профилей, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
+                    channel="automatic",reference="profiles.json",actual="Проверены 10 профилей и подписка, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
         assert request(report_api,learner,report)[0]==403
         assert request(report_api,owner,dict(report,revision="0"*40))[0]==409
         assert request(report_api,owner,report)[0]==200
@@ -305,7 +329,7 @@ for(let n=0;n<40;n++){
         assert 'data-completed="true"' in request(route,again)[1]
         return {"revision":status["revision"],"browserWidths":[390,1366] if browser else [],
                 "isolatedReset":True,"assetUnchanged":True,"mailUnchanged":True,"revokedDelegationDenied":True,
-                "payments":[6000,12000],"refunds":1,"revokedRights":1,"lifetimeMonthsObserved":13,"trialRoles":9,"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
+                "payments":[6000,12000],"refunds":1,"revokedRights":1,"lifetimeMonthsObserved":13,"trialRoles":10,"subscription":[6000,6000,12000],"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
         if draft_probe is None or reopening:
             command(*role,"revoke",data=email)

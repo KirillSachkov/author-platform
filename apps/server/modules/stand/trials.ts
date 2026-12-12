@@ -30,6 +30,9 @@ const state = z.strictObject({
   active: z.boolean(),
   expires: z.iso.datetime().nullable(),
   amount: z.int().positive(),
+  remaining: z.int().nonnegative().optional(),
+  charges: z.int().nonnegative().optional(),
+  due: z.iso.datetime().nullable().optional(),
   payment: z.enum(["none", "pending", "paid", "failed", "refunded"]),
   actions: z.array(
     z.custom<TrialAction>((v) => typeof v === "string" && isTrialAction(v)),
@@ -250,6 +253,7 @@ export async function trialView(headers: Headers, role: TrialProfile) {
   const toolbar = `<aside class="probar trial"><details><summary>Проверка · ${trialProfiles[role]} · ${now.slice(0, 10)} UTC</summary>
   <p>${paymentLabel[payment]} · ${trial.state.active ? "Клуб доступен" : "Нет членства"}</p>
   ${actions.includes("pay") ? `<p>Следующий год · ${amount / 100} ₽</p>` : ""}
+  ${trial.state.due !== undefined ? `<p>${trial.state.due ? `Продление ${trial.state.due.slice(0, 10)} · ${amount / 100} ₽ · Льготных платежей осталось ${trial.state.remaining}` : "Продление отключено"}</p>` : ""}
   <div class="trial-actions">${controls.map((action) => `<form method="post" action="${trialForm}${role}/${action}/${trial.operation}"><button>${trialActions[action]}</button></form>`).join("")}</div></details>
   <a href="/lessons/${trial.publicLesson}">Открытый урок</a><form method="post" action="/author/profiles/exit"><button>К профилям</button></form></aside>`;
   return { origin: trial.origin, cookie: trial.cookie, toolbar };

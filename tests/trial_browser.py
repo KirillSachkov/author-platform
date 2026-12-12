@@ -35,6 +35,12 @@ def exercise(origin, owner, destination):
                     action("Сбросить профиль", "Возврат подтверждён")
                     action("Завершить и очистить", "Клуб доступен")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
+                    page.get_by_role("button", name="Начать проверку «Подписчик · полгода»").click()
+                    action("Завершить скидку", "60 ₽")
+                    action("Продлить по графику", "120 ₽")
+                    action("Отключить продление", "Клуб доступен")
+                    action("К концу членства", "Продление отключено")
+                    action("Завершить и очистить", "Нет членства")
                 finally:
                     context.close()
                 Path(page.video.path()).replace(destination / f"annual-{width}.webm")
