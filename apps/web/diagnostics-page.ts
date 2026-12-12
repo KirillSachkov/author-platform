@@ -50,7 +50,7 @@ export async function serveDiagnostics(
         ? "Отчёт устарел. Проверь версию и время последнего запуска."
         : "Последняя проверка";
   const body = report
-    ? `<p class="rts">${time(report.checkedAt)} · ${report.revision.slice(0, 12)}</p><div class="rows">${Object.entries(
+    ? `<p class="rts">${time(report.checkedAt)} · ${report.revision.slice(0, 12)}</p><p class="rts">Проверены процессы и внутренние очереди. Доступность внешних сервисов проверяют отдельно. Режим Telegram – ${report.botMode === "controlled" ? "управляемый бот" : report.botMode === "external" ? "внешний бот" : "нет данных"}.</p><div class="rows">${Object.entries(
         report.checks,
       )
         .map(([key, ok]) =>

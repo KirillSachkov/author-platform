@@ -17,6 +17,7 @@ const instant = z.iso.datetime({ offset: true });
 export const report = z.strictObject({
   revision,
   checkedAt: instant,
+  botMode: z.enum(["controlled", "external"]).nullable(),
   recordedAt: instant.nullable(),
   restoredAt: instant.nullable(),
   restoredRecord: instant.nullable(),

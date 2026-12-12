@@ -321,6 +321,7 @@ await test("author sees the same failed check and restore point as the diagnosti
     state: "current",
     report: {
       revision: "a".repeat(40),
+      botMode: "controlled",
       checkedAt: "2026-03-01T10:00:00Z",
       recordedAt: "2026-03-01T09:52:00Z",
       restoredAt: "2026-03-01T09:55:00Z",
@@ -353,6 +354,7 @@ await test("author sees the same failed check and restore point as the diagnosti
   t.after(web.close);
   const page = await (await read(web.url + "/author/diagnostics")).text();
   assert.match(page, /Авторский бот.*Сбой/);
+  assert.match(page, /управляемый бот/);
   assert.match(page, /Видео.*Нет данных/);
   assert.match(page, /180 с/);
   const api = await fetch(web.url + "/api/v1/diagnostics", {
