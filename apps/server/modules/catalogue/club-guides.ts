@@ -102,7 +102,7 @@ export async function readerGuides(
 ): Promise<ReaderGuide[]> {
   const club =
     account.role === "author" ||
-    Boolean((await clubRights(account.accountId)).expires);
+    Boolean((await clubRights(account.accountId)).active);
   if (!scope && !club) return [];
   const { guides, targets } = await catalogue(account, scope);
   if (scope && !targets.some((t) => t.kind === "course" && t.id === scope))

@@ -63,6 +63,7 @@ export async function handleClub(req: Request) {
   return Response.json(
     clubView.parse({
       author,
+      ...(rights.lifetime ? { lifetime: true } : {}),
       previous: rights.previous?.toISOString() ?? null,
       expires: rights.expires?.toISOString() ?? null,
       items,

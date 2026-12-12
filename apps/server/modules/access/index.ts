@@ -7,7 +7,7 @@ export async function offerRights(
   client?: Parameters<typeof activeCourses>[1],
 ) {
   const [direct, communities, membership] = await Promise.all([
-    activeCourses(account, client),
+    activeCourseRights(account, client),
     readRights(account, client),
     club.clubRights(account, client),
   ]);
@@ -16,7 +16,13 @@ export async function offerRights(
       .filter((entry) => entry.kind === "course")
       .map((entry) => entry.id),
   );
-  return { direct: new Set(direct), communities, membership, clubCourses };
+  return {
+    direct: new Set(direct.map((r) => r.course_id)),
+    lifetime: new Set(direct.filter((r) => r.lifetime).map((r) => r.course_id)),
+    communities,
+    membership,
+    clubCourses,
+  };
 }
 export function clubSelections() {
   return club.clubSelections();
@@ -31,6 +37,7 @@ export function changeSelection(
 
 import {
   activeCourses,
+  activeCourseRights,
   grantPurchase as persistPurchase,
   setPurchaseRevocation as persistRevocation,
 } from "./adapters/database.js";
@@ -40,7 +47,7 @@ import * as publications from "./adapters/publications.js";
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
 ) {
-  const { grants, club, clubCourses } = await programmeRights(
+  const { grants, club, clubCourses, direct } = await programmeRights(
     subject?.accountId,
   );
   const { receipts, received } = subject
@@ -57,7 +64,7 @@ export async function lessonAccess(
     clubMaterials.add(item.id);
   }
   const clubRecordings = new Set<string>();
-  if (club?.expires)
+  if (club?.active)
     for (const row of await sessionMaterials([], true))
       clubRecordings.add(row.material_id);
   if (grants.size)
@@ -69,6 +76,7 @@ export async function lessonAccess(
     subject?.role === "author" || grants.has(course);
   return {
     receipts,
+    direct,
     received,
     allowsCourse,
     clubCourses,
@@ -164,7 +172,7 @@ export async function programmeRights(account?: string) {
     grants.add(item.id);
     if (!item.archived) clubCourses.add(item.id);
   }
-  return { grants, clubCourses, club: membership };
+  return { grants, direct: new Set(direct), clubCourses, club: membership };
 }
 
 import { courseAndPurchaseRights } from "./adapters/database.js";
@@ -276,4 +284,19 @@ export async function transferredTerms(account: string) {
         ]
       : [],
   );
+}
+
+import {
+  manualTerms as termsForGrant,
+  issueManual as persistManual,
+} from "./adapters/database.js";
+export function manualTerms(...args: Parameters<typeof termsForGrant>) {
+  return termsForGrant(...args);
+}
+export function issueManual(...args: Parameters<typeof persistManual>) {
+  return persistManual(...args);
+}
+import { extendManual as persistExtension } from "./adapters/database.js";
+export function extendManual(...args: Parameters<typeof persistExtension>) {
+  return persistExtension(...args);
 }

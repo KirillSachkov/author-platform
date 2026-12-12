@@ -58,7 +58,9 @@ try:
     link(owner_email,owner_tg)
     order=purchase(product)
     read={"action":"read","id":order}
-    grant={"action":"grant","id":order,"offer":product,"idempotencyKey":str(uuid4())}
+    request=dict(action="previewGrant",offer=product,recipients=dict(list=[buyer_email]),days=30,
+                 startsAt="2026-03-01T10:00:00.000Z",reason="Поддержка")
+    grant=dict(request,action="applyGrant",token=support(**request)["token"],idempotencyKey=str(uuid4()))
     for cmd in [read,grant,{"action":"preferences"},{"action":"remind","id":order,"idempotencyKey":str(uuid4())}]:
         expect(401,"support",cmd)
         expect(403,"support",cmd,buyer)
@@ -79,11 +81,15 @@ try:
     msg,=json.loads(run_node(telegram_script))
     assert msg["chat"]==owner_tg and "Покупка курса" in msg["text"] and web+"/author/support/"+order in msg["text"]
     assert json.loads(run_node(telegram_script))==[]
+    # The worker just activated the purchase. Confirm only a fresh preview.
+    expect(409,"support",grant,owner)
+    grant["token"]=support(**request)["token"]
     with ThreadPoolExecutor(2) as pool:
         a,b=pool.map(lambda _:support(**grant),range(2))
     assert a==b
-    revoke=dict(action="revoke",id=order,basis=a["basis"])
-    assert support(**revoke)==support(**revoke)==a
+    single=dict(basis=a["issued"][0]["basis"])
+    revoke=dict(action="revoke",id=order,**single)
+    assert support(**revoke)==support(**revoke)==single
     page=support(**read)
     assert page["order"]["paid"] and len(page["payments"])==1
     assert {b["manual"]: [r["active"] for r in b["rights"]] for b in page["student"]["bases"]}=={True:[False,False],False:[True,True]}
@@ -93,20 +99,63 @@ try:
     mails=json.load(urlopen(mailbox+"messages"))["messages"]
     matching=[m for m in mails if m["Subject"]=="Подключи Telegram в кабинете" and any(p["Address"]==buyer_email for p in m["To"])]
     assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
+    future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
+    planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
     for name,value in SimpleCookie(owner).items():
         browser("cookies","set",name,value.value,"--url",web,"--http-only")
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
     capture("AdminStudents","#student")
     capture("AdminSales","#finance")
-    browser("click",'[data-student-action="grant"] button')
-    browser("wait",'[data-student-action="revoke"]')
+    assert "Запланировано" in browser("get","text","#basis")
+    assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
+    browser("select","#grant [name=offer]",product)
+    browser("fill",'#grant [name=reason]',"Награда за рисунок")
+    browser("fill",'#grant [name=days]',"14")
+    browser("click",'#grant button')
+    browser("wait","--text","Подтвердить выдачу")
+    assert buyer_email in browser("get","text","#grant [data-preview]")
+    assert "Запланировано с" in browser("get","text","#grant [data-preview]")
+    support("revoke",accountId=planned["accountId"],basis=planned["basis"])
+    browser("click",'#grant button')
+    browser("wait","--text","Проверь условия ещё раз.")
+    browser("click",'#grant button')
+    browser("wait","--text","Подтвердить выдачу")
+    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    browser("click",'#grant button')
+    browser("wait","#basis details summary")
     active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
     assert len(active_manual)==1
+    old_end = active_manual[0]["rights"][0]["expires"]
+    browser("click","#basis details summary")
+    browser("fill","#basis [name=reason]","Дополнительная неделя")
+    browser("fill","#basis [name=days]","7")
+    browser("click","#basis [data-grant] button")
+    browser("wait","--text","Подтвердить выдачу")
+    browser("click","#basis [data-grant] button")
+    browser("wait","--text","Продление выдачи")
+    current=next(b for b in support(**read)["student"]["bases"] if b["id"]==active_manual[0]["id"])
+    assert current["rights"][0]["expires"]!=old_end
     browser("check",'[data-student-action="revoke"] input[type=checkbox]')
     browser("click",'[data-student-action="revoke"] button')
     browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
     assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    second_email,_=account()
+    with TemporaryDirectory() as upload_dir:
+        recipients=Path(upload_dir)/"students.csv"
+        recipients.write_text(buyer_email+"\n"+second_email+"\n")
+        browser("select","#grant [name=offer]",product)
+        browser("select","#grant [name=mode]","file")
+        browser("upload","#grant [name=file]",str(recipients))
+        browser("fill","#grant [name=reason]","Участники выставки")
+        browser("click","#grant button")
+        browser("wait","--text","Подтвердить выдачу")
+        assert second_email in browser("get","text","#grant [data-preview]")
+        capture("GrantPreview","#grant")
+        assert json.loads(browser("eval","[...document.querySelectorAll('#grant [data-preview] .rtt')].every(e=>e.scrollWidth<=e.clientWidth)","--json"))["data"]["result"]
+        browser("click","#grant button")
+        browser("wait","--text","Выдач выполнено · 2")
+        assert len([b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]])==1
     browser("open",web+"/author/support/orders")
     browser("wait","#support-orders .tr")
     capture("AdminOverview","#support-orders")
@@ -127,7 +176,17 @@ try:
         replies=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
           input="".join(json.dumps(c)+"\n" for c in [read,grant,revoke]),timeout=60)
         card,replayed,revoked=[json.loads(line)["structuredContent"] for line in replies.splitlines()]
-        assert card==support(**read) and replayed==revoked==a
+        assert card==support(**read) and replayed==a and revoked==single
+        def delegated(command):
+            response=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
+                input=json.dumps(command)+"\n",timeout=60)
+            return json.loads(response)["structuredContent"]
+        batch=dict(action="previewGrant",offer=product,recipients=dict(list=[buyer_email,second_email]),
+                   startsAt="2026-03-01T10:00:00.000Z",days=None,reason="Проверка повтора")
+        planned=delegated(batch)
+        assert planned==support(**batch)
+        confirmed=dict(batch,action="applyGrant",token=planned["token"],idempotencyKey=str(uuid4()))
+        assert delegated(confirmed)==support(**confirmed)
         expect(200,"delegation/revoke",{},owner)
     link(buyer_email,buyer_tg)
     club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])
@@ -175,6 +234,21 @@ try:
     assert support("remind",id=order,idempotencyKey=str(uuid4()))=={"state":"skipped"}
     incident,=json.loads(run_node(telegram_script))
     assert incident["chat"]==owner_tg and "Не удалось доставить напоминание" in incident["text"]
+    # This course is available only through club membership.
+    selected=expect(200,"courses",dict(action="create", title="Композиция"),owner)[1]["id"]
+    expect(200,"courses",dict(action="addLesson",courseId=selected,version=1,title="Точка",text="Линия",publish=True),owner)
+    expect(200,"courses",dict(action="publishProgramme",courseId=selected,version=2),owner)
+    expect(200,"courses/club",dict(action="include",kind="course",id=selected),owner)
+    standalone=offer("Композиция",[dict(id=selected,kind="course",title="Композиция",days=None)])
+    browser("open",web+"/author/support/"+order)
+    browser("wait","--fn","document.querySelector('#grant [name=offer]')?.options.length > 1")
+    browser("select","#grant [name=offer]",standalone)
+    browser("fill","#grant [name=reason]","Отдельное право")
+    browser("click","#grant button")
+    browser("wait","--text","Подтвердить выдачу")
+    preview=browser("get","text","#grant [data-preview]")
+    assert "через клуб" in preview and "Действующего доступа нет" not in preview
+    capture("ClubGrantPreview","#grant")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
     browser("close")

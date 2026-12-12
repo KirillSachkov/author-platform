@@ -52,6 +52,53 @@ export const studentDirectory = z.strictObject({
 });
 export type StudentDirectory = z.infer<typeof studentDirectory>;
 export const student = z.strictObject({
+  materials: z
+    .array(reference.extend({ sources: z.array(z.string()) }))
+    .optional(),
+  progress: z
+    .array(
+      z.strictObject({
+        material: z.uuid(),
+        completed: z.boolean(),
+        title: z.string(),
+      }),
+    )
+    .optional(),
+  subscriptions: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        state: z.string(),
+        amount: z.int(),
+        agreed: z.string(),
+        nextDue: z.string().nullable(),
+        stopped: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  payments: z
+    .array(
+      z.strictObject({
+        order: z.uuid(),
+        amount: z.int(),
+        at: z.string(),
+        refund: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  changes: z
+    .array(
+      z.strictObject({
+        basis: z.uuid(),
+        title: z.string(),
+        at: z.string(),
+        actor: z.string().nullable(),
+        reason: z.string().nullable(),
+        kind: z.string(),
+        expires: z.string().nullable(),
+      }),
+    )
+    .optional(),
   telegram: z
     .string()
     .regex(/^[1-9]\d{0,19}$/)
@@ -77,6 +124,9 @@ export const student = z.strictObject({
         .enum(["direct", "publication", "membership", "migration"])
         .optional(),
       manual: z.boolean(),
+      offer: z.uuid().optional(),
+      startsAt: z.string().optional(),
+      reason: z.string().optional(),
       revoked: z.boolean(),
       rights: z.array(
         z.strictObject({
@@ -90,7 +140,53 @@ export const student = z.strictObject({
     }),
   ),
 });
+const grantInput = {
+  basis: z.uuid().optional(),
+  offer: z.uuid(),
+  recipients: z.union([
+    z.strictObject({ list: z.array(studentAccountId.trim()).min(1).max(50) }),
+    z.strictObject({ file: z.string().min(1).max(13000) }),
+    z.strictObject({
+      query: z.string().trim().min(1).max(256),
+      contact: z.enum(["any", "email", "telegram"]),
+    }),
+  ]),
+  reason: z.string().trim().min(1).max(300),
+  startsAt: z.iso.datetime(),
+  days: z.int().min(1).max(36500).nullable(),
+};
+const grantPreview = z.strictObject({
+  token: z.string(),
+  title: z.string(),
+  reason: z.string(),
+  startsAt: z.string(),
+  rows: z.array(
+    z.strictObject({
+      accountId: studentAccountId,
+      email: z.string().nullable(),
+      telegram: z.string().nullable(),
+      viaClub: z.boolean(),
+      previous: z.array(z.string().nullable()),
+      scheduled: z.array(
+        z.strictObject({
+          startsAt: z.string(),
+          expires: z.string().nullable(),
+        }),
+      ),
+      nextDue: z.string().nullable(),
+      expires: z.string().nullable(),
+    }),
+  ),
+  conflicts: z.array(z.string()),
+});
 export const supportCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("applyGrant"),
+    ...grantInput,
+    token: z.string().length(64),
+    idempotencyKey: z.uuid(),
+  }),
+  z.strictObject({ action: z.literal("previewGrant"), ...grantInput }),
   z.strictObject({
     action: z.literal("list"),
     query: z.string().trim().max(256).optional(),
@@ -202,6 +298,16 @@ export const supportDetail = z.strictObject({
 export type SupportList = z.infer<typeof supportList>;
 export type SupportDetail = z.infer<typeof supportDetail>;
 export const supportResults = {
+  previewGrant: grantPreview,
+  applyGrant: z.strictObject({
+    issued: z.array(
+      z.strictObject({
+        accountId: studentAccountId,
+        basis: z.uuid(),
+        expires: z.string().nullable(),
+      }),
+    ),
+  }),
   student,
   students: studentDirectory,
   preferences: noticePreferences,
@@ -215,3 +321,4 @@ export const supportResults = {
   }),
   recover: z.strictObject({ id: z.uuid(), state: z.enum(["pending", "done"]) }),
 };
+export type GrantPreview = z.infer<typeof grantPreview>;

@@ -3,7 +3,7 @@ import { programmeRights } from "../../access/index.js";
 // A null course identifies the club audience in announcements and sessions.
 export async function audiences(account: string): Promise<(string | null)[]> {
   const { grants, club } = await programmeRights(account);
-  return club?.expires ? [...grants, null] : [...grants];
+  return club?.active ? [...grants, null] : [...grants];
 }
 
 export async function eligible(account: string, course: string | null) {

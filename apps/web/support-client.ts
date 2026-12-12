@@ -486,3 +486,192 @@ if (notices) {
     feedback,
   );
 }
+
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-grant]",
+)) {
+  const button = form.querySelector<HTMLButtonElement>("button")!;
+  const preview = form.querySelector<HTMLElement>("[data-preview]")!;
+  const status = form.querySelector<HTMLElement>("[role=status]")!;
+  const mode = form.querySelector<HTMLSelectElement>("[name=mode]");
+  const start = form.querySelector<HTMLInputElement>("[name=start]");
+  if (start)
+    start.valueAsNumber =
+      Math.floor(
+        (Date.now() - new Date().getTimezoneOffset() * 60000) / 60000,
+      ) * 60000;
+  let generation = 0;
+  let confirmation: Record<string, unknown> | undefined;
+  function reset() {
+    generation++;
+    confirmation = undefined;
+    preview.replaceChildren();
+    button.textContent = "Проверить выдачу";
+    for (const section of form.querySelectorAll<HTMLElement>("[data-mode]"))
+      section.hidden = section.dataset.mode !== mode?.value;
+    showStatus(status, "");
+  }
+  form.addEventListener("input", reset);
+  bindForm(
+    form,
+    async (fields) => {
+      const current = generation;
+      const account = form.dataset.grant!;
+      if (confirmation) {
+        const response = await post("/api/v1/support", confirmation);
+        if (!response.ok) {
+          if (response.status === 409) reset();
+          showStatus(
+            status,
+            accessMessage(response.status) ||
+              "Не удалось подтвердить выдачу. Проверь условия ещё раз.",
+            true,
+          );
+          return;
+        }
+        const result = (await response.json()) as {
+          issued: { accountId: string }[];
+        };
+        if (
+          result.issued.length === 1 &&
+          result.issued[0]!.accountId === account
+        ) {
+          location.reload();
+          return;
+        }
+        confirmation = undefined;
+        button.hidden = true;
+        preview.replaceChildren();
+        for (const row of result.issued) {
+          const link = document.createElement("a");
+          link.href =
+            "/author/support/students/" + encodeURIComponent(row.accountId);
+          link.textContent = "Открыть карточку · " + row.accountId;
+          preview.append(link);
+        }
+        showStatus(
+          status,
+          "Выдач выполнено · " +
+            result.issued.length +
+            ". Обнови страницу для новой выдачи.",
+        );
+        return;
+      }
+      const file = fields.get("file");
+      if (
+        mode?.value === "file" &&
+        (!(file instanceof File) || !file.size || file.size > 52000)
+      ) {
+        showStatus(status, "Выбери текстовый файл до 52 КБ.", true);
+        return;
+      }
+      const recipients =
+        mode?.value === "file" && file instanceof File
+          ? { file: await file.text() }
+          : mode?.value === "list"
+            ? {
+                list: readField(fields, "list")
+                  .split(/\r?\n/)
+                  .map((entry) => entry.trim())
+                  .filter(Boolean),
+              }
+            : mode?.value === "filter"
+              ? {
+                  query: readField(fields, "query"),
+                  contact: readField(fields, "contact"),
+                }
+              : { list: [account] };
+      const days = readField(fields, "days");
+      const basis = readField(fields, "basis");
+      const input = {
+        offer: readField(fields, "offer"),
+        ...(basis ? { basis } : {}),
+        reason: readField(fields, "reason"),
+        days: days ? Number(days) : null,
+        startsAt: start
+          ? new Date(start.value).toISOString()
+          : new Date().toISOString(),
+        recipients,
+      };
+      const response = await post("/api/v1/support", {
+        action: "previewGrant",
+        ...input,
+      });
+      if (current !== generation) return;
+      if (!response.ok) {
+        showStatus(
+          status,
+          accessMessage(response.status) ||
+            "Проверь продукт, причину, срок и список до 50 получателей.",
+          true,
+        );
+        return;
+      }
+      const result =
+        (await response.json()) as import("../../packages/contracts/support.js").GrantPreview;
+      if (current !== generation) return;
+      const date = (value: string | null) =>
+        value ? new Date(value).toLocaleString("ru-RU") : "бессрочно";
+      preview.replaceChildren(
+        part("rtt", result.title + " · " + result.reason),
+        part(
+          "rts",
+          basis
+            ? "Продление на " + days + " дн."
+            : "Начало · " + date(result.startsAt),
+        ),
+      );
+      for (const row of result.rows) {
+        const identity = [
+          row.email,
+          row.telegram && "Telegram " + row.telegram,
+          row.accountId,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const recipient = part("rt", "");
+        recipient.append(
+          part("rtt", identity),
+          part(
+            "rts",
+            row.previous.length
+              ? "Уже есть доступ · " + row.previous.map(date).join(", ")
+              : "Действующего доступа нет",
+          ),
+          ...(row.viaClub ? [part("rts", "Курс доступен через клуб")] : []),
+          ...row.scheduled.map((t) =>
+            part(
+              "rts",
+              "Запланировано с " +
+                date(t.startsAt) +
+                (t.expires ? " до " + date(t.expires) : " бессрочно"),
+            ),
+          ),
+          part("rts", "Новый срок · " + date(row.expires)),
+          ...(row.nextDue
+            ? [part("rts", "Следующее списание · " + date(row.nextDue))]
+            : []),
+        );
+        preview.append(recipient);
+      }
+      if (result.conflicts.length) {
+        showStatus(status, result.conflicts.join(". "), true);
+        return;
+      }
+      confirmation = {
+        ...input,
+        action: "applyGrant",
+        token: result.token,
+        idempotencyKey: crypto.randomUUID(),
+      };
+      button.textContent = "Подтвердить выдачу";
+      showStatus(
+        status,
+        "Получателей · " +
+          result.rows.length +
+          ". Сверь изменения перед подтверждением.",
+      );
+    },
+    status,
+  );
+}

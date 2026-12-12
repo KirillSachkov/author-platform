@@ -36,6 +36,11 @@ jobs:
       - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
+      - name: Проверить ручные выдачи и сроки в отдельной базе
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/manual-grants-stand.py && ./stand clean --light'
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
@@ -133,7 +138,7 @@ jobs:
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
           else
-            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -241,6 +246,7 @@ jobs:
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
       - run: python3 tests/release-contract.py
+      - run: python3 tests/preview-update.py
       - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
         with:

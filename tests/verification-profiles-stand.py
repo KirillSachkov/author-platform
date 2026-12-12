@@ -4,12 +4,13 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlsplit
 from uuid import uuid4
 import argparse
+import base64
 import json
 import re
 import ssl
 import subprocess
 
-def inspect_profiles(status):
+def inspect_profiles(status, draft_probe=None):
     origin = status["url"]
     url = urlsplit(origin)
     assert url.hostname == "127.0.0.1" and status["owned"] and status["mailMode"] == "local"
@@ -44,11 +45,13 @@ for(let n=0;n<40;n++){
         result,_,cookie=request("/api/v1/auth/sign-in",data={"email":email,"code":code})
         assert result==200 and cookie
         return cookie
-    email="profile-owner-"+uuid4().hex+"@example.test"
+    email=draft_probe["email"] if draft_probe else "profile-owner-"+uuid4().hex+"@example.test"
     owner=login(email)
     learner=login("profile-learner-"+uuid4().hex+"@example.test")
     role=["docker","exec","-i",container,"node","dist/apps/server/author.js"]
-    command(*role,"grant",data=email)
+    reopening = bool(draft_probe)
+    if not reopening:
+        command(*role,"grant",data=email)
     menu="/author/profiles"
     def array(path,jar):
         code,body,_=request(path,jar)
@@ -59,6 +62,27 @@ for(let n=0;n<40;n++){
         assert code==303 and choice=="platform_profile="+key,(key,code,body[:150])
         return owner+"; "+choice
     try:
+        if draft_probe is not None:
+            def material(action, **fields):
+                code, payload, _ = request("/api/v1/materials", owner, dict(action=action, **fields))
+                assert code == 200, (action, code)
+                return json.loads(payload)
+            title, content = "Проба сохранения", "Synthetic workbook 111"
+            if not draft_probe:
+                mid = material("create", title=title)["id"]
+                asset = material("upload", materialId=mid, mime="application/octet-stream",
+                                 data=base64.b64encode(content.encode()).decode())["assetId"]
+                material("append", materialId=mid, body=dict(kind="file", text="workbook.txt", assetId=asset))
+                draft_probe.update(mid=mid, asset=asset, email=email)
+            mid, asset = draft_probe["mid"], draft_probe["asset"]
+            draft = material("read", materialId=mid)["draft"]
+            assert draft["title"] == title and draft["blocks"][0]["body"]["assetId"] == asset
+            path = f"/api/v1/materials/{mid}/assets/{asset}"
+            code, page, _ = request("/author/materials/" + mid, owner)
+            assert code == 200 and path in page and "workbook.txt" in page
+            assert request(path, owner)[:2] == (200, content)
+            assert request(path, learner)[0] == 403
+            return
         assert request(menu,learner)[0]==403 and request(menu)[0]==401
         assert request(menu+"/buyer",learner,method="POST")[0]==403
         assert request(menu+"/"+array("/api/v1/account",learner)["accountId"],owner,method="POST")[0]==404
@@ -109,7 +133,8 @@ for(let n=0;n<40;n++){
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
         return {"revision":status["revision"],"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
-        command(*role,"revoke",data=email)
+        if draft_probe is None or reopening:
+            command(*role,"revoke",data=email)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

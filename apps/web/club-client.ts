@@ -13,6 +13,7 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
       if (!button.isConnected) return;
       const status =
         button.form?.querySelector("[data-club-status]") ??
+        button.closest("section")?.querySelector("[data-sale-status]") ??
         document.querySelector("[data-club-status]");
       if (status)
         status.textContent = "Не удалось сохранить изменение. Повтори попытку.";
@@ -147,3 +148,17 @@ proposal?.addEventListener("click", () =>
     proposal,
   ),
 );
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-course-sale],[data-member-sale]",
+)) {
+  button.addEventListener("click", () => {
+    const { courseSale, memberSale, enable } = button.dataset;
+    command(
+      "commerce/course-sales",
+      courseSale
+        ? { course: courseSale, selling: enable === "true" }
+        : { offer: memberSale, members: enable === "true" },
+      button,
+    );
+  });
+}
