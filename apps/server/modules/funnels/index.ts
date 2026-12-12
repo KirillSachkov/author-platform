@@ -197,3 +197,7 @@ export async function handleWorkshop(request: Request) {
   const result = await runWorkshop(subject, author, cmd);
   return result ? Response.json(result) : error(409, "workshop_unavailable");
 }
+import { dispatchNotice } from "./adapters/workshop-notices.js";
+export function dispatchWorkshopNotice() {
+  return dispatchNotice();
+}

@@ -40,7 +40,8 @@ jobs:
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/manual-grants-stand.py && ./stand clean --light'
+          mkdir -p .evidence/stand
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/workshop-notices-stand.py > .evidence/stand/workshop-notices.json && TEST_LIGHT_STAND=1 python3 tests/manual-grants-stand.py && ./stand clean --light'
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
@@ -69,6 +70,7 @@ jobs:
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
+      - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
       - run: python3 tests/live-stand.py > .evidence/stand/live.json
       - run: python3 tests/club-guides-stand.py > .evidence/stand/club-guides.json
       - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
