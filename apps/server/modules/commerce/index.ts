@@ -8,6 +8,7 @@ import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
+  monthlyClub,
   paymentStatus,
   subscriptionView,
   offerInput,
@@ -212,10 +213,12 @@ export async function handleCommerce(
       : new Set<string>();
     return (parts: Part[], configured: boolean, offer: string) => {
       const club = parts.find((p) => p.kind === "club");
+      const blocked =
+        club &&
+        (rights?.lifetime || (monthlyClub(parts) && rights?.hasLifetimeGrant));
       return {
         methods:
-          (club && rights?.lifetime) ||
-          (parts.some((p) => p.kind === "course") && !configured)
+          blocked || (parts.some((p) => p.kind === "course") && !configured)
             ? []
             : enabledMethods(parts),
         ...courseDestination(
@@ -225,7 +228,7 @@ export async function handleCommerce(
             memberOffers.has(offer) &&
             enabledMethods(parts).length > 0,
         ),
-        ...(club && rights && !rights.lifetime
+        ...(club && rights && !blocked
           ? {
               ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
               clubExpiry: (club.months === 1

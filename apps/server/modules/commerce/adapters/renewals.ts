@@ -1,4 +1,4 @@
-import { clubTerm } from "../../access/index.js";
+import { clubTerm, clubRights } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -42,22 +42,38 @@ export async function cancelSubscription(account: string, parent: string) {
     ).rowCount === 1
   );
 }
+// The consent is already locked. Avoid taking the account lock in reverse order.
+// Older subscriptions may predate the lifetime check at checkout.
+async function stopLifetimeRenewal(
+  c: NonNullable<Parameters<typeof clubRights>[1]>,
+  account: string,
+  parent: string,
+) {
+  if (!(await clubRights(account, c)).hasLifetimeGrant) return false;
+  await c.query(
+    "UPDATE commerce_club_consents SET state='cancelled',stopped_at=now() WHERE parent_attempt=$1 AND state='active'",
+    [parent],
+  );
+  return true;
+}
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
     const s = (
       await c.query<{
         parent_attempt: string;
+        account_id: string;
         next_due: Date;
         order_id: string;
       }>(
         `
-      SELECT s.parent_attempt,s.next_due,a.order_id FROM commerce_due_renewals s
-      JOIN commerce_attempts a ON a.id=s.parent_attempt WHERE s.terminal=$1
+      SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals s
+      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
-    if (!s) return;
+    if (!s || (await stopLifetimeRenewal(c, s.account_id, s.parent_attempt)))
+      return;
     // Re-read under the consent lock: the candidate SELECT can have taken
     // its snapshot immediately before a competing worker committed.
     const existing = (
@@ -193,11 +209,13 @@ export async function dispatchCharge(
     const target = (
       await c.query<{
         attempt_id: string;
+        parent_attempt: string;
+        account_id: string;
         external_id: string;
         rebill_id: string;
       }>(
         `
-      SELECT r.attempt_id,a.external_id,s.rebill_id FROM commerce_club_renewals r
+      SELECT r.attempt_id,a.external_id,s.rebill_id,s.parent_attempt,s.account_id FROM commerce_club_renewals r
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=r.attempt_id
       JOIN commerce_attempts parent ON parent.id=s.parent_attempt
@@ -213,6 +231,8 @@ export async function dispatchCharge(
       )
     ).rows[0];
     if (!target || !(await tryBankLock(c, target.attempt_id))) return false;
+    if (await stopLifetimeRenewal(c, target.account_id, target.parent_attempt))
+      return false;
     const claimed = await db.query(
       `WITH ready AS (SELECT attempt_id FROM commerce_club_renewals WHERE attempt_id=$1
         AND stage IN ('created','initializing') FOR UPDATE SKIP LOCKED)

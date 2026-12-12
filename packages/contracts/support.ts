@@ -115,7 +115,7 @@ export const student = z.strictObject({
     }),
   ),
   purchases: z.array(reference),
-  offers: z.array(reference),
+  offers: z.array(reference.extend({ summary: z.string() })),
   bases: z.array(
     z.strictObject({
       id: z.uuid(),
@@ -156,6 +156,8 @@ const grantInput = {
   days: z.int().min(1).max(36500).nullable(),
 };
 const grantPreview = z.strictObject({
+  offer: z.uuid(),
+  summary: z.string(),
   token: z.string(),
   title: z.string(),
   reason: z.string(),

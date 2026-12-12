@@ -146,7 +146,7 @@ await test("an author can search orders and read the fiscal and delivery states"
               ],
             },
           ],
-          offers: [{ id: orderId, title: order.title }],
+          offers: [{ id: orderId, title: order.title, summary: "Курс" }],
         },
         attempts: [
           {

@@ -372,7 +372,7 @@ export async function startAttempt(
     const term = o.parts.some((p) => p.kind === "club")
       ? await clubTerm(c, account)
       : null;
-    if (term?.lifetime) return null;
+    if (term?.lifetime || (monthly && term?.hasLifetimeGrant)) return null;
     if (monthly && term) {
       if (
         !consent ||

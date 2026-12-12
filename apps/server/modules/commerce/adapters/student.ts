@@ -1,3 +1,8 @@
+import {
+  grantOfferFields,
+  grantSummary,
+  type GrantOffer,
+} from "./grant-offer.js";
 import { Pool } from "pg";
 import { transaction, refreshSupportClubPeriod } from "./database.js";
 import type { SupportCommand } from "../../../../../packages/contracts/support.js";
@@ -15,8 +20,8 @@ export async function studentRecords(account: string) {
         `SELECT m.id,m.title,m.offer_id AS offer,coalesce(b.starts_at,m.created_at) AS "startsAt",coalesce(b.reason,'По условиям предложения') AS reason,m.revoked_at IS NOT NULL AS revoked FROM commerce_manual_bases m LEFT JOIN commerce_grant_batches b ON b.request_key=m.batch WHERE account_id=$1 ORDER BY m.created_at DESC,m.id`,
         [account],
       ),
-      db.query<{ id: string; title: string }>(
-        "SELECT id,title FROM commerce_offers ORDER BY title,id",
+      db.query<GrantOffer>(
+        `SELECT ${grantOfferFields} FROM commerce_offers ORDER BY title,id`,
       ),
       db.query<{ kind: string; at: string; state: string }>(
         `SELECT m.kind,m.created_at::text AS at,m.state FROM commerce_support_messages m LEFT JOIN commerce_orders o ON o.id=m.order_id WHERE coalesce(m.account_id,o.account_id)=$1
@@ -53,7 +58,11 @@ export async function studentRecords(account: string) {
     changes: changes.rows,
     purchases: purchases.rows,
     manual: manual.rows,
-    offers: offers.rows,
+    offers: offers.rows.map((o) => ({
+      id: o.id,
+      title: o.title,
+      summary: grantSummary(o),
+    })),
     history: history.rows,
   };
 }

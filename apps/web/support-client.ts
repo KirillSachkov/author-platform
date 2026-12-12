@@ -614,6 +614,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         value ? new Date(value).toLocaleString("ru-RU") : "бессрочно";
       preview.replaceChildren(
         part("rtt", result.title + " · " + result.reason),
+        part("rts", result.summary + " · " + result.offer),
         part(
           "rts",
           basis
