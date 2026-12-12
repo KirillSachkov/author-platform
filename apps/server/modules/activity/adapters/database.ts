@@ -1,3 +1,4 @@
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
@@ -18,8 +19,12 @@ export async function recordVisit(
   );
 }
 
-export async function readEvents(after: string, limit: number) {
-  const { rows } = await db.query<{
+export async function readEvents(
+  after: string,
+  limit: number | null,
+  reader: { query: TransactionQuery } = db,
+) {
+  const { rows } = await reader.query<{
     cursor: string;
     id: string;
     type: string;
@@ -79,4 +84,30 @@ export async function accountHistory(account: string) {
       [account],
     )
   ).rows;
+}
+
+export async function recordViews(source: string, views: number) {
+  await db.query("SELECT activity.append('video.views_recorded',$1,$2)", [
+    randomUUID(),
+    { source, views },
+  ]);
+}
+
+// Keep club access and the journal on the same side of a concurrent refund.
+export async function reportSnapshot(
+  activeMembers: (query: TransactionQuery) => Promise<Set<string>>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const { events } = await readEvents("0", null, client);
+    const members = await activeMembers(client.query.bind(client));
+    await client.query("COMMIT");
+    return { events, members };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }

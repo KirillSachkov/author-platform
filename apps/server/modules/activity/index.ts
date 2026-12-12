@@ -49,3 +49,66 @@ import { accountHistory as readBasis } from "./adapters/database.js";
 export function accountHistory(account: string) {
   return readBasis(account);
 }
+
+import { z } from "zod";
+import {
+  reportPath,
+  contactPath,
+  viewsPath,
+} from "../../../../packages/contracts/event-feed.js";
+import { sourceTag } from "../../../../packages/contracts/funnels.js";
+import { readJson } from "../../../../packages/runtime/read-json.js";
+import { recordViews, reportSnapshot } from "./adapters/database.js";
+import { salesReport, contactHistory } from "./report.js";
+
+const manualViews = z.strictObject({
+  source: sourceTag,
+  views: z.int().nonnegative(),
+});
+
+export async function handleReport(
+  request: Request,
+  knownSource: (tag: string) => Promise<string | null>,
+  activeMembers: Parameters<typeof reportSnapshot>[0],
+) {
+  const error = (status: number) =>
+    Response.json(
+      {
+        error:
+          status === 401 || status === 403
+            ? "author_required"
+            : "invalid_request",
+      },
+      { status },
+    );
+  if (request.headers.has("authorization")) return error(403);
+  const author = await requireAuthor(request.headers);
+  if (!author.ok) return error(author.status);
+  const { pathname, searchParams: query } = new URL(request.url);
+  if (pathname === viewsPath) {
+    if (request.method !== "POST") return error(405);
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return error(415);
+    const input = manualViews.safeParse(await readJson(request));
+    if (!input.success || query.size || !(await knownSource(input.data.source)))
+      return error(400);
+    await recordViews(input.data.source, input.data.views);
+    return Response.json(input.data);
+  }
+  if (request.method !== "GET") return error(405);
+  if (pathname === reportPath && !query.size) {
+    const { events, members } = await reportSnapshot(activeMembers);
+    return Response.json(salesReport(events, members));
+  }
+  const contact = z.uuid().safeParse(query.get("contact"));
+  if (pathname === contactPath && contact.success && query.size === 1) {
+    const { events, nextCursor } = await readEvents("0", null);
+    return Response.json({
+      events: contactHistory(events, contact.data),
+      nextCursor,
+    });
+  }
+  return error(400);
+}
