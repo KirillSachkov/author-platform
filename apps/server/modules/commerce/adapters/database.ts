@@ -1274,9 +1274,12 @@ export async function recordMissing(
 ) {
   await transaction(async (c) => {
     const absent = await c.query(
-      `SELECT FROM commerce_attempts
-      WHERE id=$1 AND method<>'card-renewal' AND status='unknown' AND external_id IS NULL AND cardinality(discovered)=0
-      AND created_at<now()-interval '2 minutes' FOR UPDATE`,
+      // A renewal may still be initialized on its original date unless superseded.
+      `SELECT FROM commerce_attempts a
+      WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
+        SELECT FROM commerce_club_renewals r WHERE r.attempt_id=a.id AND r.superseded_due IS NOT NULL))
+      AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
+      AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],
     );
     // Serialize the final negative lookup with a delayed first Init.

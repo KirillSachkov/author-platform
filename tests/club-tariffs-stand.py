@@ -173,6 +173,7 @@ try:
     expiry = call_club(buyer)["expires"]
     renewal = renew(parent, 52000, old_due)
     verify_superseded(parent, old_due, buyer)
+    checks.append("Две сверки с банком подтвердили отсутствие прежнего заказа. В его журнале нет списаний, в истории нет неопределённости, очередь очищена.")
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'r'", r=renewal) == "1"
     checks.append("После переноса даты на неделю, согласия на 520 ₽ и возврата исходной даты банк списал 520 ₽ один раз. Старый заказ на 650 ₽ остался неоплаченным.")
     assert call_club(buyer)["expires"] > expiry
