@@ -195,28 +195,36 @@ for(let n=0;n<40;n++){
         event("member","finish")
         assert not trialdb()
         subscriber=trial("subscriber")
+        def subscription():
+            return array("/api/v1/commerce/subscription",subscriber)
         first=event("subscriber","open")
+        assert subscription()["state"]=="active" and subscription()["next_due"]==first["expires"]
         assert first["active"] and first["remaining"]==1 and first["amount"]==6000
         last=event("subscriber","discount")
         assert last["remaining"]==0 and last["amount"]==12000 and last["now"]==first["expires"]
         assert last["active"] and last["charges"]==1
+        assert subscription()["amount"]==12000 and subscription()["discounted_remaining"]==0
         pending=event("subscriber","pending")
         assert not pending["active"] and pending["payment"]=="pending" and pending["charges"]==2
+        assert subscription()["reconciling"]
         paid=event("subscriber","confirm")
         assert paid["active"] and paid["charges"]==2
         def cycle():
+            orders=array("/api/v1/commerce/orders",subscriber)
+            assert len(orders)==3 and all(o["paid"] and o["issued"] for o in orders)
             assert observe("SELECT string_agg(amount::text,',' ORDER BY confirmed_at) FROM commerce_payments")=="6000,6000,12000"
             assert observe("SELECT count(*) FROM commerce_club_renewals WHERE stage='closed'")=="2"
             assert observe("SELECT count(*) FROM commerce_purchases WHERE issued")=="3"
         cycle()
         assert event("subscriber","cancel")["active"]
+        assert subscription()["state"]=="cancelled"
         assert not event("subscriber","boundary")["active"]
         assert event("subscriber","reset")["remaining"]==1
         assert event("subscriber","year")["charges"]==2
         cycle()
         declined=event("subscriber","decline")
         assert declined["payment"]=="failed" and not declined["active"]
-        assert observe("SELECT state FROM commerce_club_consents")=="declined"
+        assert subscription()["state"]=="declined"
         event("subscriber","finish")
         for profile in ["guest","registered","recipient","buyer","lifetime","former","multiple","declined"]:
             view=trial(profile)
