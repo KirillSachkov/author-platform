@@ -74,10 +74,13 @@ export const tariffCommand = z
   })
   .refine((t) => !t.notify || t.recurring);
 export type Part = z.infer<typeof part>;
+export function renewsAutomatically(
+  plan: Pick<Extract<Part, { kind: "club" }>, "months" | "recurring">,
+) {
+  return plan.recurring ?? plan.months === 1;
+}
 export function recurringClub(parts: Part[]) {
-  return parts.some(
-    (p) => p.kind === "club" && (p.recurring ?? p.months === 1),
-  );
+  return parts.some((p) => p.kind === "club" && renewsAutomatically(p));
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
@@ -108,6 +111,7 @@ export const offer = offerSnapshot.extend({
   nextDate: z.iso.date().optional(),
   nextAmount: z.int().positive().optional(),
   clubExpiry: z.string().optional(),
+  activeRenewal: z.literal(true).optional(),
 });
 export const paymentStatus = z.strictObject({
   state: z.enum([

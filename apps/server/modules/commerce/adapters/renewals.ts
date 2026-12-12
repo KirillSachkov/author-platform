@@ -1,3 +1,4 @@
+import { actionableNotice } from "./tariffs.js";
 import { clubTerm } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
@@ -24,8 +25,7 @@ export async function subscription(account: string) {
       }>(
         `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,months,amount,next_due,regular_amount,discounted_remaining,
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
-         WHERE n.parent_attempt=s.parent_attempt AND s.state='active' AND n.accepted_at IS NULL
-           AND s.next_due>now() AND NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=t.offer_id)) AS proposal,
+         WHERE ${actionableNotice}) AS proposal,
        EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,

@@ -531,3 +531,39 @@ await test("before the discount ends the club shows how many discounted renewals
   const html = await (await fetch(web.url + "/club")).text();
   assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
 });
+
+await test("annual checkout asks a subscriber to stop the earlier renewal before ordering", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Год",
+          amount: 60000,
+          currency: "RUB",
+          parts: [
+            {
+              kind: "club",
+              id: "00000000-0000-4000-8000-000000000040",
+              title: "Клуб",
+              days: null,
+              months: 12,
+              recurring: true,
+            },
+          ],
+          methods: ["tbank"],
+          nextAmount: 60000,
+          nextDate: "2028-07-14",
+          activeRenewal: true,
+        },
+      ],
+      methods: ["tbank"],
+    }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.match(html, /Сначала отключи прежнее автопродление/);
+  assert.match(html, /href="\/club#renewal-name"/);
+  assert.doesNotMatch(html, /Оплатить ·|data-offer=/);
+});

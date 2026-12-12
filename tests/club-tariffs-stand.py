@@ -137,10 +137,24 @@ try:
     renew(parent, 52000)
     assert call("subscription", buyer)["amount"] == 65000
     checks.append("Участник получил предложение в кабинете и подтвердил новый график. Льготная цена действовала один раз.")
+    checks.append("Во время подготовки платежа смена цены недоступна. После переноса даты прежняя отложенная попытка не блокирует согласие.")
+    year = plan(12, 48000, None)
+    agent(year)
+    expiry = call_club(buyer)["expires"]
+    with urlopen(Request(web + "/offers/" + year["id"], headers={"Cookie": buyer})) as page:
+        html = page.read().decode()
+        assert "Сначала отключи прежнее автопродление" in html and "data-offer=" not in html
     if "--browser" in sys.argv:
         from club_tariff_browser import publish_and_accept
         publish_and_accept(author, buyer, lambda: call("subscription", buyer), change)
         checks.append("Владелец опубликовал тариф в кабинете. Покупатель подтвердил условия на экране телефона.")
+    else:
+        call("subscription/cancel", buyer, dict(id=parent))
+    assert call_club(buyer)["expires"] == expiry
+    assert call("subscription", buyer)["state"] == "cancelled"
+    checkout(buyer, year, 48000)
+    assert call_club(buyer)["expires"] > expiry
+    checks.append("При переходе на год покупатель отключил прежнее продление и сохранил оплату за предыдущий срок.")
     for months in [1, 6, 12]:
         single = dict(plan(months, 34500, 1), recurring=False)
         agent(single)
@@ -158,8 +172,6 @@ try:
         assert sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=payment["attempt"]) == "0"
     checks.append("Три срока оплачены разово без нового согласия. Подтверждённая предоплата остановила продление.")
     _, annual = account()
-    year = plan(12, 48000, None)
-    agent(year)
     yearly = checkout(annual, year, 48000)
     original_expiry = call_club(annual)["expires"]
     paid = renew(yearly, 48000)

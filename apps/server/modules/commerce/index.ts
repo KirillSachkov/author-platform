@@ -215,7 +215,12 @@ export async function handleCommerce(
   }
   const account = await resolveAccount(req.headers);
   const checkoutTerms = async () => {
-    const access = account ? await offerRights(account.accountId) : null;
+    const [access, renewal] = account
+      ? await Promise.all([
+          offerRights(account.accountId),
+          subscriptions.subscription(account.accountId),
+        ])
+      : [null, null];
     const rights = access?.membership;
     return (parts: Part[], configured: boolean, amount: number) => {
       const club = parts.find((p) => p.kind === "club");
@@ -239,6 +244,9 @@ export async function handleCommerce(
               clubExpiry: expiry,
               ...(recurringClub(parts)
                 ? {
+                    ...(renewal?.state === "active"
+                      ? { activeRenewal: true as const }
+                      : {}),
                     nextDate: expiry.slice(0, 10),
                     nextAmount: db.renewalSchedule(club, amount).amount,
                   }

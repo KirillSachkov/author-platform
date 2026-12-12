@@ -1,5 +1,6 @@
 import {
   orderView,
+  renewsAutomatically,
   type offer,
   type OrderView,
   type Part,
@@ -61,7 +62,7 @@ export function discountTerms(
   if (!discount) return "";
   if (discount.periods === null)
     return `До прерывания подписки – ${price(amount)} вместо ${price(discount.regularAmount)}.`;
-  if (part && !(part.recurring ?? part.months === 1))
+  if (part && !renewsAutomatically(part))
     return `Обычная цена – ${price(discount.regularAmount)}.`;
   return `Платежей со скидкой – ${discount.periods} по ${price(amount)}, затем по ${price(discount.regularAmount)}.`;
 }
