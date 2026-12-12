@@ -302,6 +302,7 @@ await test("the settings lead to every working section of the author", async (t)
     "/author/funnels",
     "/author/clients",
     "/author/events",
+    "/author/diagnostics",
     "/author/profiles",
     "/author/live",
     "/author/announcements/new",
@@ -312,4 +313,53 @@ await test("the settings lead to every working section of the author", async (t)
   assert.match(page, /Карты · Т-Банк/);
   // The verification routes belong to a local stand.
   assert.doesNotMatch(page, /href="\/author\/verification"/);
+});
+
+await test("author sees the same failed check and restore point as the diagnostic API", async (t) => {
+  const report = {
+    revision: "a".repeat(40),
+    state: "current",
+    report: {
+      revision: "a".repeat(40),
+      botMode: "controlled",
+      checkedAt: "2026-03-01T10:00:00Z",
+      recordedAt: "2026-03-01T09:52:00Z",
+      restoredAt: "2026-03-01T09:55:00Z",
+      restoredRecord: "2026-03-01T09:52:00Z",
+      lossSeconds: 180,
+      dailyCopies: 30,
+      checks: {
+        site: true,
+        bot: false,
+        payments: true,
+        access: true,
+        mail: true,
+        video: null,
+        backup: true,
+        disk: true,
+        critical: true,
+      },
+      telegram: "confirmed",
+    },
+  };
+  const web = await startWebFixture((req, res) => {
+    if (req.url !== "/api/v1/diagnostics") return json(res, 404, {});
+    if (
+      req.headers.cookie !== "session=author" &&
+      req.headers.authorization !== "Bearer fixture"
+    )
+      return json(res, 403, {});
+    return json(res, 200, report);
+  });
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/diagnostics")).text();
+  assert.match(page, /Авторский бот.*Сбой/);
+  assert.match(page, /управляемый бот/);
+  assert.match(page, /Видео.*Нет данных/);
+  assert.match(page, /180 с/);
+  const api = await fetch(web.url + "/api/v1/diagnostics", {
+    headers: { authorization: "Bearer fixture" },
+  });
+  assert.deepEqual(await api.json(), report);
+  assert.equal((await fetch(web.url + "/author/diagnostics")).status, 403);
 });

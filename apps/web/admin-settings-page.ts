@@ -149,6 +149,13 @@ ${group("Команда", [
 ])}
 <section>${adminTitle("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes.map(([key, label]) => `<button type="button" class="segb" data-theme-choice="${key}" aria-pressed="false">${label}</button>`).join("")}</div></section>
 ${group("Проверка", [
+  {
+    icon: "chart",
+    title: "Диагностика",
+    sub: "Сервисы, резервные копии и оповещения",
+    route: "/author/diagnostics",
+    aside: open,
+  },
   ...(profilesEnabled
     ? [
         {
