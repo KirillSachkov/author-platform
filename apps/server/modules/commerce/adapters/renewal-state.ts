@@ -21,8 +21,8 @@ export function clubPaymentBlock(
   return recurring ? block?.reason : undefined;
 }
 
-// Cancellation does not settle a bank operation. Consider every agreement,
-// including earlier ones, both for quotes and under the checkout lock.
+// A club payment can outlive a cancelled agreement or have no agreement
+// at all. Read the same account-wide set for quotes and under the checkout lock.
 export async function renewalBlock(
   client: Pick<PoolClient, "query">,
   account: string,
@@ -41,6 +41,12 @@ export async function renewalBlock(
         END AS reason
         FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
         WHERE s.account_id=$1
+        UNION ALL
+        SELECT a.order_id,a.created_at,'reconciling'
+        FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
+        WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'::jsonb
+          AND a.method NOT IN ('card-parent','card-renewal')
+          AND (a.recheck_order OR a.status=ANY($2::text[]))
       ) blockers WHERE reason IS NOT NULL ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
       [account, blockingStates],
     )
