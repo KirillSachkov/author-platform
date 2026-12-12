@@ -20,6 +20,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     await db.query("SELECT pg_advisory_xact_lock(71)");
     await db.query(`CREATE TABLE IF NOT EXISTS rehearsal_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), revision integer, digest text);
       ALTER TABLE rehearsal_state ADD COLUMN IF NOT EXISTS cutover timestamptz;
+      ALTER TABLE rehearsal_state ADD COLUMN IF NOT EXISTS term text;
       CREATE TABLE IF NOT EXISTS rehearsal_cohort_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_rows (key text PRIMARY KEY, payload jsonb NOT NULL, basis uuid NOT NULL, stamp text)`);
@@ -33,6 +34,11 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     const cutover = snapshot.transfer?.cutover ?? null;
     if (prior?.cutover && prior.cutover.toISOString() !== cutover)
       throw Error("Cohort cutover cannot change");
+    const term = snapshot.transfer
+      ? (snapshot.transfer.term ?? "annual")
+      : null;
+    if (prior?.cutover && (prior.term ?? "annual") !== term)
+      throw Error("Cohort term cannot change");
     const rows = new Map(
       (await db.query("SELECT * FROM rehearsal_rows ORDER BY key")).rows.map(
         (r) => [r.key, r],
@@ -115,8 +121,8 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       const inserted =
         "kind" in r
           ? await db.query(
-              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover,starts_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,coalesce($7::timestamptz,'-infinity')) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
               [
                 basis,
                 r.account,
@@ -147,9 +153,9 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     }
     if (!rollback)
       await db.query(
-        `INSERT INTO rehearsal_state(singleton,revision,digest,cutover) VALUES(true,$1,$2,$3)
-      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest,cutover=EXCLUDED.cutover`,
-        [revision, digest, cutover],
+        `INSERT INTO rehearsal_state(singleton,revision,digest,cutover,term) VALUES(true,$1,$2,$3,$4)
+      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest,cutover=EXCLUDED.cutover,term=EXCLUDED.term`,
+        [revision, digest, cutover, term],
       );
     await db.query("COMMIT");
     return tally;

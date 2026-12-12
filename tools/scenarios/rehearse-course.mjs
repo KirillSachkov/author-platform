@@ -115,7 +115,20 @@ export async function rehearse({
   );
   const target = targetForProgramme(corrected);
   const plan = () => planSnapshot(source, target, Date.now());
-  const sync = () => syncSnapshot(db, source.revision, source, plan());
+  const sync = async () => {
+    if (source.transfer?.term === "lifetime") {
+      target.renewingAccounts = (
+        await db.query(
+          "SELECT account_id FROM commerce_club_consents WHERE state IN ('active','pending')",
+        )
+      ).rows.map((r) => r.account_id);
+    }
+    const snapshot = plan();
+    return {
+      ...(await syncSnapshot(db, source.revision, source, snapshot)),
+      review: snapshot.review,
+    };
+  };
   const rollback = () => syncSnapshot(db, source.revision, source, null);
   const lesson = "courses/" + courseId + "/lessons/" + materialId;
   const read = async () =>
@@ -231,6 +244,7 @@ export async function rehearse({
     cutover: new Date(
       process.env.SCENARIO_CUTOVER + "T00:00:00Z",
     ).toISOString(),
+    lifetime: process.argv[3] === "migration-lifetime",
     boundary: process.argv[3] === "migration-boundary",
   });
   return {

@@ -144,7 +144,7 @@ if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
     if args.migration_only:
-        for key in ("migration", "migration-boundary"):
+        for key in ("migration-lifetime", "migration", "migration-boundary"):
             link = start(key)
             cookie = enter(link)
             try:
@@ -159,6 +159,22 @@ try:
                     "console.log(JSON.stringify(require(process.argv[1]).proof))",
                     "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
                 ]))
+                if key == "migration-lifetime":
+                    lifetime = proof["cohort"]
+                    code, _, report = owner_request(control + "/report")
+                    assert code == 200 and json.loads(report)["revision"] == status["revision"]
+                    assert json.loads(report)["cohort"]["phase"] == lifetime["phase"]
+                    if datetime.fromisoformat(lifetime["cutover"].replace("Z","+00:00")) <= datetime.now(timezone.utc):
+                        assert lifetime["phase"] == "lifetime" and lifetime["lifetimeCount"] == 2
+                        assert lifetime["unchangedBilling"] and lifetime["progressRetained"]
+                        assert len(lifetime["members"]) == 4
+                        assert "renewal:overlap" in json.loads(report)["cohort"]["review"]
+                        assert b"renewal:overlap" in owner_request(control)[2]
+                        assert "Клуб · Бессрочный доступ" in request(link.netloc, "/account", cookie)[2].decode()
+                        assert request(link.netloc, "/materials/morning-light?from=mail", cookie)[0] == 302
+                        assert request(link.netloc, "/materials/morning-light")[0] == 403
+                    else:
+                        assert lifetime["phase"] == "scheduled"
                 if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
                     restart_migration_child(run_id)
                     deadline = time.monotonic() + 10
@@ -179,7 +195,7 @@ try:
         assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
         if proof["cohort"]["phase"] == "active":
             assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
-        print(json.dumps({**proof, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
+        print(json.dumps({**proof, "lifetime":lifetime, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
     fail_transition("UPDATE")

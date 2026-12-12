@@ -31,6 +31,17 @@ const ready = z.object({
   start: z.string().regex(/^\/(?!\/)/),
   cookie: z.string(),
   caption: z.string().optional(),
+  proof: z
+    .object({
+      revision: z.string(),
+      cohort: z.object({
+        phase: z.string(),
+        cutover: z.string(),
+        review: z.array(z.string()).optional(),
+        observedAt: z.string().optional(),
+      }),
+    })
+    .optional(),
   aliases: z
     .record(
       z.string().regex(/^\/materials\/[a-z0-9-]+$/),
@@ -116,8 +127,9 @@ async function runtime(run: Run) {
     SCENARIO_CHILD: "1",
     SCENARIO_CUTOVER: run.cutover ?? undefined,
     SCENARIO_ROOT: directory,
-    SCENARIO_SITUATION:
-      run.situation === "migration-boundary" ? "migration" : run.situation,
+    SCENARIO_SITUATION: run.situation.startsWith("migration-")
+      ? "migration"
+      : run.situation,
     SCENARIO_INBOX: join(directory, "mail"),
     MATERIAL_OBJECT_ROOT: join(directory, "objects"),
     BETTER_AUTH_SECRET: key,
@@ -136,7 +148,7 @@ async function runtime(run: Run) {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
-    run.situation === "migration-boundary" ? 90000 : 30000,
+    run.situation.startsWith("migration-") ? 90000 : 30000,
   );
   try {
     const options = { signal: controller.signal };
@@ -191,7 +203,7 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
     const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
     if (!run && req.method === "POST" && key && isSituation(key)) {
       let cutover: string | null = null;
-      if (key === "migration" || key === "migration-boundary") {
+      if (key.startsWith("migration")) {
         let form = "";
         for await (const chunk of req as AsyncIterable<Buffer>) {
           if (form.length + chunk.length > 128) {
@@ -220,12 +232,36 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       res.writeHead(403).end();
       return;
     }
+    if (
+      req.method === "GET" &&
+      path === "/report" &&
+      run?.phase === "active" &&
+      run.situation === "migration-lifetime"
+    ) {
+      const { proof } = await runtime(run);
+      res
+        .writeHead(200, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+        })
+        .end(JSON.stringify(proof));
+      return;
+    }
     if (req.method === "GET" && path === "") {
+      let report = "";
+      if (run?.situation === "migration-lifetime" && run.phase === "active") {
+        const { proof } = await runtime(run);
+        if (proof)
+          report =
+            proof.cohort.phase === "scheduled"
+              ? "<p>Дата перехода ещё не наступила.</p>"
+              : `<p>Проверено на ${escape(proof.cohort.observedAt ?? "")}. На сверку переданы спорные совпадения и платные продления. Списания не изменены.</p><ul>${proof.cohort.review?.map((item) => `<li>${escape(item)}</li>`).join("")}</ul><a href="${scenarioControl}/report">Отчёт JSON</a>`;
+      }
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(
         res,
         run
-          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p><form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
+          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p>${report}<form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
           : "<h1>Активного прогона нет</h1>" + link,
       );
       return;
@@ -360,7 +396,7 @@ async function view(
     return;
   }
   if (
-    (run.situation === "migration" || run.situation === "migration-boundary") &&
+    run.situation.startsWith("migration") &&
     req.method === "GET" &&
     path.startsWith("/materials/")
   ) {

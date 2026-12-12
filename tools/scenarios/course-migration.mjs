@@ -129,6 +129,7 @@ function planLegacy(source, target, now) {
         (other) => other.source === g.source && other.sourceRef === g.sourceRef,
       ) ||
       !instant(g.startsAt) ||
+      (g.refundedAt != null && !instant(g.refundedAt)) ||
       (g.validUntil !== null && !instant(g.validUntil)) ||
       (g.revokedAt !== null && !instant(g.revokedAt))
     ) {
@@ -137,6 +138,7 @@ function planLegacy(source, target, now) {
     }
     if (
       Date.parse(g.revokedAt) <= now ||
+      Date.parse(g.refundedAt) <= now ||
       Date.parse(g.startsAt) > now ||
       Date.parse(g.validUntil) <= now
     )
@@ -153,7 +155,7 @@ function planLegacy(source, target, now) {
       continue;
     }
     const grantEnd =
-      [g.validUntil, g.revokedAt]
+      [g.validUntil, g.revokedAt, g.refundedAt]
         .filter(Boolean)
         .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
     const add = (kind, id, expires = grantEnd) =>
@@ -211,8 +213,9 @@ function planLegacy(source, target, now) {
 export function planSnapshot(source, target, now) {
   const plan = planLegacy(source, target, now);
   if (!source.transfer) return plan;
-  const { cutover, participants } = source.transfer;
+  const { cutover, participants, term = "annual" } = source.transfer;
   if (
+    !["annual", "lifetime"].includes(term) ||
     !instant(cutover) ||
     new Date(cutover).toISOString() !== cutover ||
     !Array.isArray(participants) ||
@@ -229,16 +232,26 @@ export function planSnapshot(source, target, now) {
   end.setUTCFullYear(end.getUTCFullYear() + 1);
   // A leap-day anniversary falls on the final day of February.
   if (end.getUTCMonth() !== new Date(start).getUTCMonth()) end.setUTCDate(0);
-  const expires = end.toISOString();
+  const expires = term === "lifetime" ? null : end.toISOString();
   const eligible = new Set(
     planLegacy(source, target, start)
       .rights.filter((r) => r.kind === "course")
       .map((r) => r.account),
   );
-  for (const id of new Set(participants)) {
+  const selected = new Set(participants);
+  if (term === "lifetime") {
+    for (const { id } of source.accounts)
+      if (eligible.has(target.accounts[id]) && !selected.has(id))
+        plan.review.push("missing:" + id);
+  }
+  for (const id of selected) {
     const account = target.accounts[id];
     if (!eligible.has(account)) {
       plan.review.push("participant:" + id);
+      continue;
+    }
+    if (term === "lifetime" && target.renewingAccounts?.includes(account)) {
+      plan.review.push("renewal:" + id);
       continue;
     }
     const add = (kind, targetId, term, title) =>
@@ -251,7 +264,7 @@ export function planSnapshot(source, target, now) {
         expires: term,
         title,
       });
-    add("course", target.course, null, "Курс");
+    if (term === "annual") add("course", target.course, null, "Курс");
     add("club", target.club, expires, "Клуб");
     add("community", target.group, expires, "Общая группа");
     add("community", target.channel, expires, "Закрытый канал");

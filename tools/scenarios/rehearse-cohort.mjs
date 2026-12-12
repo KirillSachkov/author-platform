@@ -19,6 +19,7 @@ export async function rehearseCohort({
   rollback,
   lesson,
   material,
+  lifetime,
   boundary,
   cutover,
 }) {
@@ -56,7 +57,32 @@ export async function rehearseCohort({
     id: material,
   });
   source.grants[0].validUntil = null;
-  source.transfer = { cutover, participants: ["reader"] };
+  source.transfer = {
+    cutover,
+    participants: ["reader"],
+    term: lifetime ? "lifetime" : "annual",
+  };
+  if (lifetime) {
+    const { rehearseLifetime } = await import("./rehearse-lifetime.mjs");
+    return rehearseLifetime({
+      source,
+      target,
+      targets,
+      operation,
+      author,
+      preparePurchase,
+      login,
+      cookie,
+      db,
+      sync,
+      rollback,
+      lesson,
+      material,
+      read,
+      status,
+      screen,
+    });
+  }
   source.revision++;
   await sync();
   const first = await read("courses/club", cookie);

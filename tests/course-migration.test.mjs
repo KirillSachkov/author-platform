@@ -100,3 +100,66 @@ test("будущий отзыв ограничивает прежний курс
     Array(2).fill(snapshot.grants[0].revokedAt),
   );
 });
+
+test("после годовщины две действующие выдачи дают одно бессрочное членство", () => {
+  const snapshot = syntheticSnapshot();
+  const cutover = "2024-02-29T10:00:00.000Z";
+  snapshot.transfer = {
+    cutover,
+    participants: ["reader", "reader"],
+    term: "lifetime",
+  };
+  const manual = snapshot.grants[0];
+  manual.validUntil = "2024-03-01T10:00:00.000Z";
+  const paid = {
+    ...manual,
+    source: "purchase",
+    id: "paid",
+    sourceRef: "paid",
+    capabilities: ["materials"],
+    validUntil: null,
+  };
+  snapshot.grants.push(paid);
+  const config = { ...target, club: "club", channel: "channel" };
+  const plan = (at = "2025-03-01") =>
+    planSnapshot(snapshot, config, Date.parse(at));
+  const terms = () =>
+    plan()
+      .rights.filter((r) => r.transfer)
+      .map((r) => [r.kind, r.id, r.expires]);
+  assert.deepEqual(terms(), [
+    ["club", "club", null],
+    ["community", "group", null],
+    ["community", "channel", null],
+  ]);
+  assert.ok(!plan("2024-02-28").rights.some((r) => r.transfer));
+  paid.refundedAt = cutover;
+  assert.equal(terms().length, 3);
+  manual.revokedAt = cutover;
+  assert.deepEqual(terms(), []);
+  assert.ok(plan().review.includes("participant:reader"));
+  manual.revokedAt = null;
+  snapshot.transfer.participants = [];
+  assert.ok(plan().review.includes("missing:reader"));
+});
+
+test("платное продление попадает на сверку без выдачи поверх подписки", () => {
+  const snapshot = syntheticSnapshot();
+  snapshot.transfer = {
+    cutover: "2024-01-01T00:00:00.000Z",
+    participants: ["reader"],
+    term: "lifetime",
+  };
+  const config = {
+    ...target,
+    club: "club",
+    channel: "channel",
+    renewingAccounts: ["student"],
+  };
+  const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
+  assert.ok(plan.review.includes("renewal:reader"));
+  assert.deepEqual(
+    plan.rights.map((r) => r.kind),
+    ["course", "community"],
+  );
+});

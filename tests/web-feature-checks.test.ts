@@ -267,10 +267,11 @@ await test("an owner can start each prepared situation from verification", async
     "Приглашение в Telegram",
     "Репетиция переноса курса",
     "Окончание включённого года клуба",
+    "Бессрочное членство после переноса",
   ]) {
     assert.ok(page.includes(name), name);
   }
-  assert.equal(page.match(/>Начать<\/button>/g)?.length, 6);
+  assert.equal(page.match(/>Начать<\/button>/g)?.length, 7);
 });
 
 await test("only the signed-in owner can manage local runs with same-origin forms", async (t) => {
