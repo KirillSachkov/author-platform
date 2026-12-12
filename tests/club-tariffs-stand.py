@@ -76,6 +76,14 @@ def verify_unsettled_prepayment(recurring):
     notice = "Уточняем результат списания в банке"
     blocked_checkout(buyer, once, notice, second)
     blocked_checkout(buyer, recurring, notice)
+    for route in ["/offers/" + once["id"], "/orders/" + second]:
+        with urlopen(Request(web + route, headers={"Cookie": buyer})) as page:
+            html = page.read().decode()
+            assert f'href="/orders/{first}"' in html and "/club#renewal-name" not in html
+    if "--browser" in sys.argv:
+        from club_tariff_browser import check_prepayment
+        check_prepayment(buyer, once["id"], first)
+        checks.append("На телефоне покупатель открыл статус первого заказа прямо со страницы разовой оплаты.")
     for state, recheck in [("authorized", False), ("failed", True)]:
         sql("UPDATE commerce_attempts SET status=:'state',recheck_order=:'r' WHERE id=:'a'", state=state, r=recheck, a=attempt)
         blocked_checkout(buyer, once, notice, second)

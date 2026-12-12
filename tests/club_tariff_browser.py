@@ -1,4 +1,5 @@
 """Verify publishing and buyer confirmation on the same isolated stand as the API."""
+from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
 
@@ -6,7 +7,8 @@ from cabinet_fixture import output, revision, web
 from support_bank_fixture import wait
 
 
-def publish_and_accept(author, buyer, current, proposed):
+@contextmanager
+def tariff_browser():
     session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "club-117")
     output("agent-worktree", "own", "--browser", "kirill-agents/" + session)
     proof = Path(".evidence") / ("stand-" + revision)
@@ -26,6 +28,25 @@ def publish_and_accept(author, buyer, current, proposed):
         browser("screenshot", str((proof / (name + ".png")).resolve()))
 
     try:
+        yield browser, login, capture
+    finally:
+        browser("close")
+
+
+def check_prepayment(buyer, offer, order):
+    with tariff_browser() as (browser, login, capture):
+        login(buyer, "/offers/" + offer)
+        browser("set", "viewport", "390", "844")
+        browser("wait", "--text", "Проверить статус заказа")
+        capture("prepayment-link")
+        browser("click", f'a[href="/orders/{order}"]')
+        browser("wait", "--text", "Проверяем оплату")
+        assert browser("get", "url") == web + "/orders/" + order
+        capture("prepayment-order")
+
+
+def publish_and_accept(author, buyer, current, proposed):
+    with tariff_browser() as (browser, login, capture):
         login(author, "/author/payments")
         browser("set", "viewport", "1440", "1000")
         browser("click", 'a[href="#tariff"]')
@@ -73,5 +94,3 @@ def publish_and_accept(author, buyer, current, proposed):
         browser("wait", '[name="consent"]')
         assert "Оплатить" in browser("snapshot", "-i")
         capture("annual-checkout")
-    finally:
-        browser("close")

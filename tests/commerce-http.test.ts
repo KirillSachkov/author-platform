@@ -532,14 +532,15 @@ await test("before the discount ends the club shows how many discounted renewals
   assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
 });
 
-for (const [renewalBlocked, notice] of [
+for (const [renewalBlocked, notice, paymentOrder] of [
   ["active", /Сначала отключи прежнее автопродление/],
   ["pending", /Ждём подтверждения оплаты/],
   ["binding_missing", /Банк пока не подтвердил привязку карты/],
   ["reconciling", /Уточняем результат списания в банке/],
+  ["reconciling", /Проверить статус заказа/, randomUUID()],
   ["lifetime", /бессрочный доступ/],
 ] as const)
-  await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}`, async (t) => {
+  await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}${paymentOrder ? " for prepayment" : ""}`, async (t) => {
     const id = randomUUID();
     const web = await startWebFixture((_req, res) =>
       json(res, 200, {
@@ -563,6 +564,7 @@ for (const [renewalBlocked, notice] of [
             nextAmount: 60000,
             nextDate: "2028-07-14",
             renewalBlocked,
+            paymentOrder,
           },
         ],
         methods: ["tbank"],
@@ -571,11 +573,15 @@ for (const [renewalBlocked, notice] of [
     t.after(web.close);
     const html = await (await fetch(web.url + "/offers/" + id)).text();
     assert.match(html, notice);
-    assert.match(
-      html,
-      renewalBlocked === "lifetime"
-        ? /href="\/club"/
-        : /href="\/club#renewal-name"/,
-    );
+    if (paymentOrder) {
+      assert.ok(html.includes(`href="/orders/${paymentOrder}"`));
+      assert.doesNotMatch(html, /href="\/club#renewal-name"/);
+    } else
+      assert.match(
+        html,
+        renewalBlocked === "lifetime"
+          ? /href="\/club"/
+          : /href="\/club#renewal-name"/,
+      );
     assert.doesNotMatch(html, /Оплатить ·|data-offer=/);
   });
