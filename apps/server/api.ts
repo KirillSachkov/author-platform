@@ -1,3 +1,4 @@
+import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { activeClubAccounts } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
 import { feedPath, eventRoutes } from "../../packages/contracts/event-feed.js";
@@ -25,7 +26,7 @@ import {
 } from "../../packages/contracts/video.js";
 import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
-import { getStandSample } from "./modules/stand/index.js";
+import { getStandSample, handleDiagnostics } from "./modules/stand/index.js";
 
 import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
@@ -85,6 +86,13 @@ export const apiServer = createServer((req, res) => {
   ) {
     res.setHeader("Cache-Control", "no-store");
     communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url === diagnosticsPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    toNodeHandler(handleDiagnostics)(req, res).catch(() =>
+      res.writeHead(503).end(),
+    );
     return;
   }
   if (eventRoutes.includes(req.url?.split("?")[0] ?? "")) {
