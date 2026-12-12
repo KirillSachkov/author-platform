@@ -1,3 +1,4 @@
+import { manualGrant } from "./adapters/grants.js";
 import {
   supportCommand,
   type SupportCommand,
@@ -17,6 +18,7 @@ export async function supportRequest(
   refundPayment: (
     input: Omit<Extract<SupportCommand, { action: "refund" }>, "action">,
   ) => Promise<{ status: string } | null>,
+  materials?: Parameters<typeof studentCard>[1],
 ) {
   const author = await authorizeAuthor(request.headers);
   if (author instanceof Response) return author;
@@ -24,10 +26,16 @@ export async function supportRequest(
     return Response.json({ error: "not_found" }, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return Response.json({ error: "json_required" }, { status: 415 });
-  const parsed = supportCommand.safeParse(await readJson(request));
+  const parsed = supportCommand.safeParse(await readJson(request, 65536));
   if (!parsed.success)
     return Response.json({ error: "invalid_command" }, { status: 400 });
   const c = parsed.data;
+  if (c.action === "previewGrant" || c.action === "applyGrant") {
+    const result = await manualGrant(c, author.accountId);
+    return result
+      ? Response.json(result)
+      : Response.json({ error: "grant_conflict" }, { status: 409 });
+  }
   if (c.action === "preferences")
     return Response.json(await preferences(c.update));
   if (c.action === "list") return Response.json(await listSupport(c));
@@ -56,20 +64,23 @@ export async function supportRequest(
     const contacts = await supportContacts(account);
     if (!contacts.email && !contacts.telegram) return missing();
     if (c.action === "student")
-      return Response.json(await studentCard(account));
+      return Response.json(await studentCard(account, materials));
     if (c.action === "remind") {
       const receipt = await remind(account, c);
       return receipt ? Response.json(receipt) : missing();
     }
-    const basis = await changeBasis(account, c);
-    return basis ? Response.json(basis) : missing();
+    const basis = await changeBasis(account, c, author.accountId);
+    if (basis) return Response.json(basis);
+    return c.action === "grant"
+      ? Response.json({ error: "preview_required" }, { status: 409 })
+      : missing();
   }
   const result = await readSupport(c.id);
   if (!result) return missing();
   if (c.action === "read")
     return Response.json({
       ...result,
-      student: await studentCard(result.order.accountId),
+      student: await studentCard(result.order.accountId, materials),
     });
   if (!result.order.paid)
     return Response.json({ error: "purchase_required" }, { status: 409 });

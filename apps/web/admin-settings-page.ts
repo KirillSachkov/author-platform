@@ -132,7 +132,9 @@ ${noticeSettings}
 ${group("Команда", [
   {
     icon: "users",
-    title: author ? h(author.email) : "Автор",
+    title: author
+      ? `<span style="overflow-wrap:anywhere">${h(author.email)}</span>`
+      : "Автор",
     sub: "Владелец",
     route: "/account",
     aside: rowLink("Аккаунт"),

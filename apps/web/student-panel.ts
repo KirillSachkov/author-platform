@@ -1,3 +1,4 @@
+import { grantForm } from "./grant-form.js";
 import type { SupportDetail } from "../../packages/contracts/support.js";
 import { adminDate, adminTitle, emptyRow } from "./admin-shell.js";
 import { workIcon } from "./graphics.js";
@@ -13,6 +14,14 @@ const labels: Record<string, string> = {
   group_reminder: "Приглашение в группу",
   link_email: "Письмо о подключении Telegram",
   manual_grant: "Ручная выдача",
+  manual_extend: "Продление выдачи",
+  active: "Активна",
+  cancelled: "Отключена",
+  declined: "Отклонена",
+  prepaid: "Предоплата",
+  refunded: "Возврат",
+  confirmed: "Подтверждён",
+  failed: "Отклонён",
   manual_revoke: "Ручной отзыв",
   delivered: "Выполнено",
   rejected: "Отклонено",
@@ -70,7 +79,14 @@ function basisRow(b: Basis) {
   return `<div class="row"><span class="pl${club ? " gold" : ""}">${workIcon(club ? "crown" : "grid", 16)}</span><span class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${term}</span></span></div>`;
 }
 function basisDetails(b: Basis, account: string) {
-  return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.rights.map((r) => `<span class="rts">${r.label ? h(r.label) : label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : " · бессрочно"}</span>`).join("")}${
+  return `<div class="row"><div class="rt"><span class="rtt">${h(b.title)}</span><span class="rts">${origin(b)} · ${h(b.id)}</span>${b.reason ? `<span class="rts">${h(b.reason)}${b.startsAt ? " · с " + date(b.startsAt, true) : ""}</span>` : ""}${b.rights.map((r) => `<span class="rts">${r.label ? h(r.label) : label(r.kind)} · ${h(r.target)} · ${r.active ? "Действует" : b.revoked ? "Отозвано" : b.startsAt && Date.parse(b.startsAt) > Date.now() ? "Запланировано" : "Срок истёк"}${r.expires ? " · " + date(r.expires) : " · бессрочно"}</span>`).join("")}${
+    b.manual &&
+    !b.revoked &&
+    b.offer &&
+    b.rights.some((r) => r.expires && r.active)
+      ? `<details><summary class="link">Продлить выдачу</summary>${grantForm(account, { offer: b.offer, basis: b.id })}</details>`
+      : ""
+  }${
     b.manual && !b.revoked
       ? actionForm(
           account,
@@ -127,8 +143,74 @@ export function studentPanel(
 <div class="rows">${active.map(basisRow).join("") || emptyRow("Действующего доступа нет.")}</div>
 ${actions ? `<div style="display: flex; gap: 8px; flex-wrap: wrap">${actions}</div>` : ""}${remind}</section>
 <section id="basis">${adminTitle("Основания доступа")}<div class="rows">${s.bases.map((b) => basisDetails(b, account)).join("") || emptyRow("Оснований пока нет.")}</div></section>
-${s.offers.length ? `<section class="card adm-after" id="grant">${actionForm(account, "grant", `<label class="field"><span class="flab">Продукт и условия доступа</span><select class="inp" name="offer">${s.offers.map((o) => `<option value="${o.id}">${h(o.title)}</option>`).join("")}</select></label>`, "Выдать доступ", "pri")}</section>` : ""}
+${s.offers.length ? `<section class="card adm-after" id="grant">${adminTitle("Выдать доступ одному или нескольким ученикам")}${grantForm(account, s.offers)}</section>` : ""}
+${studentActivity(s)}
 <section>${adminTitle("Сообщества")}<div class="rows">${s.groups.map((g) => `<div class="row"><span class="pl tg">${workIcon("chat", 16)}</span><div class="rt"><span class="rtt">${h(g.title)}</span><span class="rts">${label(g.state)}</span>${s.telegram && g.state === "outside" ? actionForm(account, "remind", field("group", g.id), "Напомнить о вступлении") : ""}</div></div>`).join("") || emptyRow("Сообществ с действующим доступом нет.")}</div></section>
 <section>${adminTitle("Покупки ученика")}<div class="rows">${s.purchases.map((p) => `<a class="row" href="/author/support/${p.id}"><span class="rt"><span class="rtt">${h(p.title)}</span></span><span class="link">Открыть</span></a>`).join("") || emptyRow("Покупок пока нет.")}</div></section>
 <section id="history">${adminTitle("История ученика")}<div class="rows">${s.history.map((e) => `<div class="row"><span class="rt"><span class="rtt">${label(e.kind)}${e.state ? " · " + label(e.state) : ""}</span><span class="rts">${date(e.at, true)}</span></span></div>`).join("") || emptyRow("Записей пока нет.")}</div></section>`;
+}
+
+function studentActivity(s: NonNullable<SupportDetail["student"]>) {
+  const money = (amount: number) =>
+    new Intl.NumberFormat("ru-RU", {
+      style: "currency",
+      currency: "RUB",
+    }).format(amount / 100);
+  const section = (title: string, rows: string[] | undefined) =>
+    rows?.length
+      ? `<section>${adminTitle(title)}<div class="rows">${rows.join("")}</div></section>`
+      : "";
+  const row = (name: string, description: string) =>
+    `<div class="row"><div class="rt"><span class="rtt">${name}</span><span class="rts">${description}</span></div></div>`;
+  return [
+    section(
+      "Почему доступны материалы",
+      s.materials?.map((m) => row(h(m.title), m.sources.map(h).join(" · "))),
+    ),
+    section(
+      "Изменения доступа",
+      s.changes?.map((c) =>
+        row(
+          label(c.kind) + " · " + h(c.title),
+          [
+            date(c.at, true),
+            c.reason && h(c.reason),
+            c.expires && "до " + date(c.expires, true),
+            c.actor && "Автор " + h(c.actor),
+            h(c.basis),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
+    ),
+    section(
+      "Подписки",
+      s.subscriptions?.map((c) =>
+        row(
+          label(c.state) + " · " + money(c.amount),
+          "С " +
+            date(c.agreed, true) +
+            (c.nextDue ? " · Списание " + date(c.nextDue, true) : "") +
+            (c.stopped ? " · Остановлена " + date(c.stopped, true) : ""),
+        ),
+      ),
+    ),
+    section(
+      "Платежи ученика",
+      s.payments?.map((p) =>
+        row(
+          `<a href="/author/support/${p.order}">${money(p.amount)}</a>`,
+          date(p.at, true) +
+            (p.refund ? " · Возврат · " + label(p.refund) : ""),
+        ),
+      ),
+    ),
+    section(
+      "Прогресс",
+      s.progress?.map((p) =>
+        row(h(p.title), p.completed ? "Пройдено" : "Начато"),
+      ),
+    ),
+  ].join("");
 }

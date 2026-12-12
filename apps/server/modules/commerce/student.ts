@@ -1,3 +1,5 @@
+import { activity } from "../learning/index.js";
+import { publishedMaterialTitles } from "../materials/index.js";
 import type { SupportCommand } from "../../../../packages/contracts/support.js";
 import { accountAccessBases } from "../access/index.js";
 import { accountHistory } from "../activity/index.js";
@@ -11,13 +13,24 @@ import {
 import { sendSupportTelegram } from "../../../../packages/runtime/telegram-relay.js";
 import * as db from "./adapters/student.js";
 
-export async function studentCard(account: string) {
-  const [contacts, records, rights, events] = await Promise.all([
+export async function studentCard(
+  account: string,
+  readMaterials?: (
+    account: string,
+  ) => Promise<{ id: string; title: string; sources: string[] }[]>,
+) {
+  const [contacts, records, rights, events, progress] = await Promise.all([
     supportContacts(account),
     db.studentRecords(account),
     accountAccessBases(account),
     accountHistory(account),
+    activity(account),
   ]);
+  const titles = new Map(
+    (await publishedMaterialTitles(progress.map((p) => p.material))).map(
+      (m) => [m.id, m.title],
+    ),
+  );
   const paid = new Map(
     rights.filter((b) => b.source === "purchase").map((b) => [b.id, b]),
   );
@@ -32,6 +45,15 @@ export async function studentCard(account: string) {
   });
   return {
     ...contacts,
+    materials: await readMaterials?.(account),
+    payments: records.payments,
+    subscriptions: records.subscriptions,
+    changes: records.changes,
+    progress: progress.map(({ material, completed }) => ({
+      material,
+      completed,
+      title: titles.get(material) ?? material,
+    })),
     groups: await supportGroups(account, contacts.telegram),
     bases: [
       ...bases,
