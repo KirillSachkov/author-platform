@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 import argparse
 import base64
+import hashlib
+import secrets
 import json
 import re
 import ssl
@@ -20,11 +22,13 @@ def inspect_profiles(status, draft_probe=None, browser=None):
         return subprocess.check_output(args, input=data, text=True).strip()
     def sql(statement):
         return command("docker","exec","-i",project+"-postgres-1","psql","-d","platform","-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=statement)
-    def request(path, cookie="", data=None, method=None):
+    def request(path, cookie="", data=None, method=None, token=None):
         conn = (HTTPSConnection(url.hostname,url.port,context=ssl.create_default_context(cafile=status["certificate"]),timeout=70)
                 if url.scheme=="https" else HTTPConnection(url.hostname,url.port,timeout=70))
         try:
             headers = {"Cookie":cookie,"Origin":origin,"Content-Type":"application/json"}
+            if token:
+                headers["Authorization"]="Bearer "+token
             conn.request(method or ("GET" if data is None else "POST"),path,json.dumps(data) if data is not None else None,headers)
             res = conn.getresponse()
             jar = SimpleCookie()
@@ -131,6 +135,16 @@ for(let n=0;n<40;n++){
         assert request("/api/v1/author",owner)[0]==200
         assert baseline==sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
+        def original(action,**fields):
+            code,payload,_=request("/api/v1/materials",owner,dict(action=action,**fields))
+            assert code==200
+            return json.loads(payload)
+        material_id=original("create",title="До проверки членства")["id"]
+        asset_id=original("upload",materialId=material_id,mime="application/octet-stream",
+                          data=base64.b64encode(b"Unchanged").decode())["assetId"]
+        original("append",materialId=material_id,body=dict(kind="file",text="check.txt",assetId=asset_id))
+        asset_path=f"/api/v1/materials/{material_id}/assets/{asset_id}"
+        assert request(asset_path,owner)[:2]==(200,"Unchanged")
         second=login(email)
         assert second!=owner
         trial_api="/api/v1/author/simulation/"
@@ -228,7 +242,19 @@ for(let n=0;n<40;n++){
         event("buyer","finish")
         event("buyer","finish",second)
         assert not trialdb()
+        assert request(asset_path,owner)[:2]==(200,"Unchanged")
         report_api="/api/v1/author/checks"
+        token=secrets.token_urlsafe(32)
+        assert request("/api/v1/delegation/connect",owner,dict(fingerprint=hashlib.sha256(token.encode()).hexdigest()))[0]==200
+        delegated=trial_api+"member/"
+        assert json.loads(request(delegated+"open",method="POST",token=token)[1])["active"]
+        assert not json.loads(request(delegated+"year",method="POST",token=token)[1])["active"]
+        assert request(delegated+"finish",method="POST",token=token)[0]==200
+        assert request(report_api,token=token)[0]==200
+        assert request("/api/v1/delegation/revoke",owner,{})[0]==200
+        assert request(delegated+"open",method="POST",token=token)[0]==401
+        assert request(report_api,token=token)[0]==401
+        assert snapshot()==main_before
         report=dict(issue=113,revision=status["revision"],result="passed",provider="controlled",
                     channel="automatic",reference="profiles.json",actual="Проверены 9 профилей, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
         assert request(report_api,learner,report)[0]==403
@@ -244,7 +270,9 @@ for(let n=0;n<40;n++){
             assert observation["actual"] in request("/author/verification",owner)[1]
         assert snapshot()==main_before
         assert 'data-completed="true"' in request(route,again)[1]
-        return {"revision":status["revision"],"trialRoles":9,"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
+        return {"revision":status["revision"],"browserWidths":[390,1366] if browser else [],
+                "isolatedReset":True,"assetUnchanged":True,"mailUnchanged":True,"revokedDelegationDenied":True,
+                "payments":[6000,12000],"refunds":1,"revokedRights":1,"lifetimeMonthsObserved":13,"trialRoles":9,"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
         if draft_probe is None or reopening:
             command(*role,"revoke",data=email)

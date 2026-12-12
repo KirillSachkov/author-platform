@@ -37,6 +37,6 @@ def exercise(origin, owner, destination):
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                 finally:
                     context.close()
-                page.video.path().replace(destination / f"annual-{width}.webm")
+                Path(page.video.path()).replace(destination / f"annual-{width}.webm")
         finally:
             browser.close()
