@@ -119,7 +119,7 @@ try:
     browser("wait","--text","Подтвердить выдачу")
     assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
     browser("click",'#grant button')
-    browser("wait",'[data-student-action="revoke"]')
+    browser("wait","#basis details summary")
     active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
     assert len(active_manual)==1
     old_end = active_manual[0]["rights"][0]["expires"]
