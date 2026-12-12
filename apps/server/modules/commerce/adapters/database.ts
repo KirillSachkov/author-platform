@@ -1,11 +1,12 @@
 import { quotePurchase } from "../purchase-terms.js";
-import { courseDestination } from "../overlap.js";
+import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
   type Method,
   type RenewalConsent,
   offerInput,
+  type courseSales,
   type purchaseTerms,
   type PurchaseQuote,
   monthlyClub,
@@ -98,6 +99,66 @@ const editionJoin = (offer: string) => `LEFT JOIN LATERAL
 interface Edition {
   edition: number | null;
   terms: unknown;
+}
+export async function memberOffers() {
+  return new Set(
+    (
+      await db.query<{ offer_id: string }>(
+        "SELECT offer_id FROM commerce_member_sales",
+      )
+    ).rows.map((r) => r.offer_id),
+  );
+}
+export async function courseSettings() {
+  const { rows } = await db.query<
+    Order & {
+      course: string;
+      course_title: string;
+      selling: boolean;
+      members: boolean;
+    }
+  >(`
+    SELECT o.id,o.title,o.amount,o.parts,lower(p->>'id') AS course,p->>'title' AS course_title,
+      coalesce(s.selling,true) AS selling,m.offer_id IS NOT NULL AS members
+    FROM commerce_offers o CROSS JOIN LATERAL jsonb_array_elements(o.parts) p
+    LEFT JOIN commerce_course_sales s ON s.course_id::text=lower(p->>'id')
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.id
+    WHERE p->>'kind'='course' ORDER BY course_title,o.title,o.id`);
+  const settings = new Map<string, z.infer<typeof courseSales>[number]>();
+  for (const row of rows) {
+    if (!settings.has(row.course))
+      settings.set(row.course, {
+        course: row.course,
+        title: row.course_title,
+        selling: row.selling,
+        offers: [],
+      });
+    settings
+      .get(row.course)!
+      .offers.push({
+        id: row.id,
+        title: row.title,
+        amount: row.amount,
+        members: lifetimeCourse(row.parts) ? row.members : null,
+      });
+  }
+  return [...settings.values()];
+}
+export async function setMemberSale(offer: string, members: boolean) {
+  const row = (
+    await db.query<{ parts: Part[] }>(
+      "SELECT parts FROM commerce_offers WHERE id=$1",
+      [offer],
+    )
+  ).rows[0];
+  if (!row || !lifetimeCourse(row.parts)) return false;
+  await db.query(
+    members
+      ? "INSERT INTO commerce_member_sales(offer_id) VALUES ($1) ON CONFLICT DO NOTHING"
+      : "DELETE FROM commerce_member_sales WHERE offer_id=$1",
+    [offer],
+  );
+  return true;
 }
 export async function setCourseSale(course: string, selling: boolean) {
   return Boolean(
@@ -224,18 +285,18 @@ async function courseCheckout(client: PoolClient, order: Order) {
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
   if (!courses.length) return "pay";
-  if (
-    !(
-      await client.query(
-        "SELECT FROM commerce_orders WHERE id=$1 AND commerce_selling(parts)",
-        [order.id],
-      )
-    ).rowCount
-  )
-    return "closed";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
+  const sale = (
+    await client.query<{ members: boolean }>(
+      `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
+    WHERE o.id=$1 AND commerce_selling(o.parts)`,
+      [order.id],
+    )
+  ).rows[0];
+  if (!sale) return "closed";
   // Check in-flight money first: a worker may issue its rights between the two reads.
   const pending = await client.query<{ id: string }>(
     `SELECT DISTINCT lower(part->>'id') AS id FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id
@@ -247,7 +308,10 @@ async function courseCheckout(client: PoolClient, order: Order) {
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  if (courseDestination(order.parts, rights)) return "owned";
+  const destination = courseDestination(order.parts, rights, sale.members);
+  if (destination?.lifetimePurchase)
+    return pending.rows.length ? "pending" : "pay";
+  if (destination) return "owned";
   const covered = new Set([
     ...rights.direct,
     ...rights.clubCourses,
@@ -273,7 +337,7 @@ export async function startAttempt(
     if (!o) return null;
     const checkout = await courseCheckout(c, o);
     if (checkout === "owned") return { existingAccess: true } as const;
-    if (checkout === "pending") return null;
+    if (checkout !== "pay") return null;
     if (
       (
         await c.query("SELECT FROM commerce_purchases WHERE order_id=$1", [

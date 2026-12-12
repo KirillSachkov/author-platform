@@ -10,3 +10,7 @@ CREATE FUNCTION commerce_selling(parts jsonb) RETURNS boolean LANGUAGE sql STABL
    WHERE part->>'kind'='course' AND NOT s.selling
  )
 $$;
+
+CREATE TABLE commerce_member_sales (
+ offer_id uuid PRIMARY KEY REFERENCES commerce_offers
+);

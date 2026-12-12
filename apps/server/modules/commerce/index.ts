@@ -185,14 +185,23 @@ export async function handleCommerce(
   const checkoutTerms = async () => {
     const access = account ? await offerRights(account.accountId) : null;
     const rights = access?.membership;
-    return (parts: Part[], configured: boolean) => {
+    const memberOffers = access?.clubCourses.size
+      ? await db.memberOffers()
+      : new Set<string>();
+    return (parts: Part[], configured: boolean, offer: string) => {
       const club = parts.find((p) => p.kind === "club");
       return {
         methods:
           parts.some((p) => p.kind === "course") && !configured
             ? []
             : enabledMethods(parts),
-        ...courseDestination(parts, access),
+        ...courseDestination(
+          parts,
+          access,
+          configured &&
+            memberOffers.has(offer) &&
+            enabledMethods(parts).length > 0,
+        ),
         ...(club && rights
           ? {
               ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
@@ -211,7 +220,7 @@ export async function handleCommerce(
     const terms = await checkoutTerms();
     return (await db.offers()).map((o) => ({
       ...o,
-      ...terms(o.parts, Boolean(o.purchaseQuote)),
+      ...terms(o.parts, Boolean(o.purchaseQuote), o.id),
     }));
   };
   if (req.method === "GET" && route === "offers")
@@ -233,6 +242,10 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
+  if (route === "course-sales" && req.method === "GET")
+    return account.role === "author"
+      ? Response.json(await db.courseSettings())
+      : fail(403);
   if (route === "subscription" && req.method === "GET") {
     const sub = await subscriptions.subscription(account.accountId);
     return Response.json(
@@ -261,7 +274,11 @@ export async function handleCommerce(
         ...order,
         methods: enabledMethods(order.parts),
         ...(!order.paid
-          ? terms(order.parts, Boolean(order.purchaseQuote))
+          ? terms(
+              order.parts,
+              selling && Boolean(order.purchaseQuote),
+              order.offer,
+            )
           : {}),
         ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
         club:
@@ -291,6 +308,13 @@ export async function handleCommerce(
   }
   if (route === "course-sales") {
     if (account.role !== "author") return fail(403);
+    const member = z
+      .strictObject({ offer: z.uuid(), members: z.boolean() })
+      .safeParse(body);
+    if (member.success)
+      return (await db.setMemberSale(member.data.offer, member.data.members))
+        ? Response.json({ ok: true })
+        : fail(409);
     const input = z
       .strictObject({ course: z.uuid(), selling: z.boolean() })
       .safeParse(body);
@@ -333,7 +357,9 @@ export async function handleCommerce(
       .strictObject({ id: z.uuid(), offer: z.uuid().toLowerCase() })
       .safeParse(body);
     if (!b.success) return fail(400);
-    if ((await catalog()).find((o) => o.id === b.data.offer)?.openCourse)
+    const selected = (await catalog()).find((o) => o.id === b.data.offer);
+    if (!selected) return fail(404);
+    if (selected.openCourse && !selected.lifetimePurchase)
       return Response.json({ existingAccess: true }, { status: 409 });
     const order = await db.reserve(
       b.data.id,
