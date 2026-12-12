@@ -629,21 +629,21 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         ]
           .filter(Boolean)
           .join(" · ");
-        preview.append(
-          lines(
-            identity,
-            part(
-              "rts",
-              row.previous.length
-                ? "Уже есть доступ · " + row.previous.map(date).join(", ")
-                : "Новый доступ",
-            ),
-            part("rts", "Новый срок · " + date(row.expires)),
-            ...(row.nextDue
-              ? [part("rts", "Следующее списание · " + date(row.nextDue))]
-              : []),
+        const recipient = part("rt", "");
+        recipient.append(
+          part("rtt", identity),
+          part(
+            "rts",
+            row.previous.length
+              ? "Уже есть доступ · " + row.previous.map(date).join(", ")
+              : "Новый доступ",
           ),
+          part("rts", "Новый срок · " + date(row.expires)),
+          ...(row.nextDue
+            ? [part("rts", "Следующее списание · " + date(row.nextDue))]
+            : []),
         );
+        preview.append(recipient);
       }
       if (result.conflicts.length) {
         showStatus(status, result.conflicts.join(". "), true);

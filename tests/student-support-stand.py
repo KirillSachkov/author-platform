@@ -134,6 +134,7 @@ try:
         browser("wait","--text","Подтвердить выдачу")
         assert second_email in browser("get","text","#grant [data-preview]")
         capture("GrantPreview","#grant")
+        assert json.loads(browser("eval","[...document.querySelectorAll('#grant [data-preview] .rtt')].every(e=>e.scrollWidth<=e.clientWidth)","--json"))["data"]["result"]
         browser("click","#grant button")
         browser("wait","--text","Выдач выполнено · 2")
         assert len([b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]])==1
