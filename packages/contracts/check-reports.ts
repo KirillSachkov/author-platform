@@ -23,6 +23,7 @@ export function validProvider(entry: {
 }
 export const report = z
   .strictObject({
+    command: z.uuid().toLowerCase(),
     issue: z.int().positive(),
     revision: revisionSchema,
     channel: z.enum(["automatic", "browser", "external", "owner"]),
@@ -42,6 +43,7 @@ export const storedReports = z.array(
   z
     .strictObject({
       ...report.shape,
+      command: report.shape.command.optional(),
       expected: report.shape.expected.optional(),
       problems: report.shape.problems.optional(),
       next: report.shape.next.optional(),

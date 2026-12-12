@@ -296,7 +296,7 @@ for(let n=0;n<40;n++){
         assert not expired["active"]
         assert request(delegated+"finish",method="POST",token=token,operation=expired["operation"])[0]==200
         assert request(report_api,token=token)[0]==200
-        rejected=dict(issue=113,revision=status["revision"],result="failed",provider="controlled",
+        rejected=dict(command=str(uuid4()),issue=113,revision=status["revision"],result="failed",provider="controlled",
                       channel="owner",reference="blocked.json",expected="Отказ делегату",actual="Проба отказа",
                       problems="Контрольный запрос",next="Сверить отказ")
         before=array(report_api,owner)
@@ -318,18 +318,26 @@ for(let n=0;n<40;n++){
         assert request(delegated+"open",method="POST",token=token)[0]==401
         assert request(report_api,token=token)[0]==401
         assert snapshot()==main_before
-        report=dict(issue=113,revision=status["revision"],result="passed",provider="controlled",
+        report=dict(command=str(uuid4()),issue=113,revision=status["revision"],result="passed",provider="controlled",
                     expected="Платёж за год даёт доступ до годовщины, возврат снимает только его право.",
                     problems="Банк и почта управляемые.",next="Проверить внешний сервис отдельно.",
                     channel="automatic",reference="profiles.json",actual="Проверены 10 профилей и подписка, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
         assert request(report_api,learner,report)[0]==403
         assert request(report_api,owner,dict(report,revision="0"*40))[0]==409
         assert request(report_api,owner,report)[0]==200
-        assert array(report_api,owner)[-1]["actual"]==report["actual"]
+        saved=array(report_api,owner)
+        assert saved[-1]["actual"]==report["actual"] and saved[-1]["command"]==report["command"]
+        assert request(report_api,owner,report)[0]==200
+        assert array(report_api,owner)==saved
+        assert request(report_api,owner,dict(report,result="failed"))[0]==409
+        assert array(report_api,owner)==saved
+        retry=dict(report,command=str(uuid4()))
+        assert request(report_api,owner,retry)[0]==200
+        assert len(array(report_api,owner))==len(saved)+1
         if browser:
             from trial_browser import exercise
             exercise(origin,owner,browser)
-            observation=dict(report,channel="browser",reference="annual-390.webm",
+            observation=dict(report,command=str(uuid4()),channel="browser",reference="annual-390.webm",
                              actual="Годовой цикл через кабинет на ширине 390 и 1366 пикселей. Банк управляемый.")
             assert request(report_api,owner,observation)[0]==200
             assert observation["actual"] in request("/author/verification",owner)[1]

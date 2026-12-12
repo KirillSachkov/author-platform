@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   report,
@@ -27,6 +28,7 @@ export async function readReports(cookie: string) {
 }
 export function reportForm(rows: Scenario[], revision: string) {
   return `<details class="card adm-after"><summary class="link">Записать результат проверки</summary><form method="post" class="adm-stack" action="${recordForm}">
+  <input type="hidden" name="command" value="${randomUUID()}">
   <input type="hidden" name="revision" value="${revision}">
   <label class="field">Сценарий<select class="inp" name="issue" required><option value="">Выбери сценарий</option>${rows.map((row) => `<option value="${row.issue}">#${row.issue} · ${escapeHtml(row.title)}</option>`).join("")}</select></label>
   <label class="field">Вид проверки<select class="inp" name="channel" required><option value="">Выбери вид проверки</option><option value="automatic">Автотест</option><option value="browser">Браузер</option><option value="external">Проверка с сервисом</option><option value="owner">Личная приёмка владельцем</option></select></label>

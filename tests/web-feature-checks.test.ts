@@ -349,7 +349,15 @@ await test("an author can record a run for this build from the registry and read
   );
   t.after(web.close);
   const headers = { cookie: "session=owner", origin: web.url };
+  const formId = async () =>
+    (await (await fetch(web.url + route, { headers })).text()).match(
+      /name="command" value="([a-f0-9-]{36})"/,
+    )?.[1];
+  const command = await formId();
+  assert.ok(command);
+  assert.notEqual(await formId(), command);
   const fields = {
+    command,
     revision,
     issue: "26",
     channel: "browser",
