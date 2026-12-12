@@ -556,3 +556,36 @@ export { authorizePlayback as providerAuthorization };
 export function publicationCourses(materialId: string) {
   return publishedCoursesFor(materialId);
 }
+
+// Resolve the same published placements and direct rights as a buyer opening a lesson.
+export async function supportMaterials(accountId: string) {
+  const access = await lessonAccess({ accountId, role: "buyer" });
+  const programmes = await publishedProgrammes([...access.grants]);
+  const summaries = await publishedLessonSummaries();
+  const sources = new Map<string, Set<string>>();
+  function add(id: string, source: string) {
+    const values = sources.get(id) ?? new Set<string>();
+    values.add(source);
+    sources.set(id, values);
+  }
+  for (const course of programmes) {
+    const viaClub = access.club?.entries.some(
+      (entry) => entry.kind === "course" && entry.id === course.id,
+    );
+    for (const id of publishedComposition(course, summaries).materials) {
+      if (viaClub) add(id, "Клуб · " + course.title);
+      if (access.direct.has(course.id)) add(id, "Курс · " + course.title);
+    }
+  }
+  for (const grant of access.received)
+    if (grant.active)
+      add(grant.material_id, grant.direct ? "Личная выдача" : grant.source);
+  for (const id of access.clubMaterials) add(id, "Коллекция клуба");
+  for (const id of access.recordings) add(id, "Запись эфира");
+  return summaries.flatMap(({ id, title, open }) => {
+    if (open) add(id, "Открыто гостям");
+    return sources.has(id)
+      ? [{ id, title, sources: [...sources.get(id)!] }]
+      : [];
+  });
+}

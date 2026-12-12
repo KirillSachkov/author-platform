@@ -289,3 +289,8 @@ export function withOwnerRecipient(
 export function searchStudents(query: string, cursor?: string) {
   return lookupStudents(query, cursor);
 }
+
+import { grantRecipients as resolveRecipients } from "./adapters/database.js";
+export function grantRecipients(...args: Parameters<typeof resolveRecipients>) {
+  return resolveRecipients(...args);
+}

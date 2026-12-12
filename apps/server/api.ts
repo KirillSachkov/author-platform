@@ -11,6 +11,7 @@ import {
   handleCourses,
   courseUsages,
   publicationCourses,
+  supportMaterials,
   providerAuthorization,
 } from "./modules/catalogue/index.js";
 import {
@@ -38,7 +39,9 @@ const delegation = toNodeHandler(handleDelegation);
 const commerce = toNodeHandler((request: Request) =>
   handleCommerce(request, knownSource),
 );
-const support = toNodeHandler(handleSupport);
+const support = toNodeHandler((request: Request) =>
+  handleSupport(request, supportMaterials),
+);
 const identity = toNodeHandler(handleIdentity);
 export const apiServer = createServer((req, res) => {
   if (

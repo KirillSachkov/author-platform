@@ -1,3 +1,4 @@
+import { lifetimeBlocksCheckout } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -8,6 +9,7 @@ import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
   methods,
+  monthlyClub,
   paymentStatus,
   subscriptionView,
   offerInput,
@@ -212,9 +214,11 @@ export async function handleCommerce(
       : new Set<string>();
     return (parts: Part[], configured: boolean, offer: string) => {
       const club = parts.find((p) => p.kind === "club");
+      const blocked =
+        club && rights && lifetimeBlocksCheckout(rights, monthlyClub(parts));
       return {
         methods:
-          parts.some((p) => p.kind === "course") && !configured
+          blocked || (parts.some((p) => p.kind === "course") && !configured)
             ? []
             : enabledMethods(parts),
         ...courseDestination(
@@ -224,7 +228,7 @@ export async function handleCommerce(
             memberOffers.has(offer) &&
             enabledMethods(parts).length > 0,
         ),
-        ...(club && rights
+        ...(club && rights && !blocked
           ? {
               ...(club.months === 1 ? { nextDate: rights.next_date } : {}),
               clubExpiry: (club.months === 1
@@ -432,6 +436,9 @@ export function hasConfirmedPurchase(
   return db.readConfirmedPurchase(query, account, offer);
 }
 
-export function handleSupport(request: Request) {
-  return supportRequest(request, requestRefund);
+export function handleSupport(
+  request: Request,
+  materials?: Parameters<typeof supportRequest>[2],
+) {
+  return supportRequest(request, requestRefund, materials);
 }
