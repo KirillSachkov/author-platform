@@ -40,11 +40,21 @@ const offerSnapshot = z.strictObject({
 // Read historical snapshots as recorded. For new offers a UUID denotes one target
 // regardless of its textual spelling.
 export const offerInput = offerSnapshot.extend({
-  parts: offerSnapshot.shape.parts.refine(
-    (parts) =>
-      new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
-      parts.length,
-  ),
+  parts: z
+    .array(z.union([regularPart.partial({ days: true }), part]))
+    .max(50)
+    .transform((parts) => {
+      const courses = parts.filter((p) => p.kind === "course");
+      if (courses.length !== 1) return parts;
+      const days = courses[0]?.days ?? null;
+      return parts.map((p) => ({ days, ...p }));
+    })
+    .pipe(offerSnapshot.shape.parts)
+    .refine(
+      (parts) =>
+        new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
+        parts.length,
+    ),
 });
 export type Part = z.infer<typeof part>;
 export function monthlyClub(parts: Part[]) {
@@ -91,6 +101,7 @@ export const paymentStatus = z.strictObject({
   ]),
 });
 export const orderView = offer.extend({
+  saleClosed: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),
@@ -132,3 +143,20 @@ export const subscriptionView = z
     next_due: z.iso.datetime().nullable(),
   })
   .nullable();
+
+export const courseSales = z.array(
+  z.strictObject({
+    course: z.uuid(),
+    title: z.string(),
+    selling: z.boolean(),
+    offers: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        title: z.string(),
+        amount: z.int().positive(),
+        // null means this offer is not eligible for a lifetime purchase.
+        members: z.boolean().nullable(),
+      }),
+    ),
+  }),
+);

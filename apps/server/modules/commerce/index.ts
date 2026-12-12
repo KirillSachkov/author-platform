@@ -257,12 +257,13 @@ export async function handleCommerce(
       checkoutTerms(),
     ]);
     return Response.json(
-      orders.map((order) => ({
+      orders.map(({ selling, ...order }) => ({
         ...order,
         methods: enabledMethods(order.parts),
         ...(!order.paid
           ? terms(order.parts, Boolean(order.purchaseQuote))
           : {}),
+        ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
         club:
           order.issued &&
           order.parts.some(
@@ -285,6 +286,16 @@ export async function handleCommerce(
         account.accountId,
         parsed.data.id,
       ))
+      ? Response.json({ ok: true })
+      : fail(404);
+  }
+  if (route === "course-sales") {
+    if (account.role !== "author") return fail(403);
+    const input = z
+      .strictObject({ course: z.uuid(), selling: z.boolean() })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    return (await db.setCourseSale(input.data.course, input.data.selling))
       ? Response.json({ ok: true })
       : fail(404);
   }

@@ -23,5 +23,8 @@ try:
     expect(403, sale, off, member)
     expect(200, sale, off, author)
     expect(404, "commerce/offers/"+offer, session=member)
+    expect(200, sale, dict(course=cid, selling=True), author)
+    expect(200, "commerce/offers/"+offer, session=member)
+    expect(200, sale, dict(offer=offer, members=True), author)
 finally:
     output(*role, "revoke", data=email)

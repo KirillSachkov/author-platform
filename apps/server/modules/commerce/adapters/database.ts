@@ -99,9 +99,22 @@ interface Edition {
   edition: number | null;
   terms: unknown;
 }
+export async function setCourseSale(course: string, selling: boolean) {
+  return Boolean(
+    (
+      await db.query(
+        `INSERT INTO commerce_course_sales(course_id,selling)
+    SELECT $1::uuid, $2 WHERE EXISTS (SELECT FROM commerce_offers CROSS JOIN LATERAL jsonb_array_elements(parts) part
+      WHERE part->>'kind'='course' AND lower(part->>'id')=$1::uuid::text)
+    ON CONFLICT(course_id) DO UPDATE SET selling=excluded.selling`,
+        [course, selling],
+      )
+    ).rowCount,
+  );
+}
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} ORDER BY title,id`,
+    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} WHERE commerce_selling(o.parts) ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -153,7 +166,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND commerce_selling(parts) ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -169,6 +182,7 @@ export async function orders(account: string, order?: string) {
     await db.query<
       Order &
         Edition & {
+          selling: boolean;
           acceptedTerms: unknown;
           pendingQuote: PurchaseQuote | null;
           issued: boolean;
@@ -181,7 +195,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT e.edition,e.terms,
+      `SELECT commerce_selling(o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -210,6 +224,15 @@ async function courseCheckout(client: PoolClient, order: Order) {
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
   if (!courses.length) return "pay";
+  if (
+    !(
+      await client.query(
+        "SELECT FROM commerce_orders WHERE id=$1 AND commerce_selling(parts)",
+        [order.id],
+      )
+    ).rowCount
+  )
+    return "closed";
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);

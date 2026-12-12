@@ -59,3 +59,49 @@ await test("a club member can open first or explicitly buy lifetime access from 
     }
   }
 });
+
+await test("the author can resume a course sale and choose lifetime purchase per eligible offer", async (t) => {
+  const course = randomUUID(),
+    id = randomUUID(),
+    limited = randomUUID();
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/course-sales")
+      return json(res, 200, [
+        {
+          course,
+          title: "Палитра",
+          selling: false,
+          offers: [
+            { id, title: "Ритм", amount: 15000, members: false },
+            { id: limited, title: "На месяц", amount: 3000, members: null },
+          ],
+        },
+      ]);
+    if (req.url === "/api/v1/commerce/payments") return json(res, 200, []);
+    return json(res, 200, { offers: [], methods: [] });
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/author/payments")).text();
+  assert.ok(html.includes('data-course-sale="' + course + '"'));
+  assert.ok(html.includes('data-member-sale="' + id + '"'));
+  assert.ok(!html.includes('data-member-sale="' + limited + '"'));
+  assert.match(html, /Возобновить продажу/);
+  assert.match(html, /Разрешить покупку навсегда/);
+});
+
+import { offerInput } from "../packages/contracts/commerce.js";
+await test("new course offers default to lifetime and the group inherits the course term", () => {
+  const course = { kind: "course", title: "Ритм", id: randomUUID() };
+  const group = { kind: "community", title: "Группа", id: randomUUID() };
+  const input = { title: "Ритм", amount: 1000, parts: [course, group] };
+  assert.deepEqual(
+    offerInput.parse(input).parts.map((p) => p.days),
+    [null, null],
+  );
+  assert.deepEqual(
+    offerInput
+      .parse({ ...input, parts: [group, { ...course, days: 10 }] })
+      .parts.map((p) => p.days),
+    [10, 10],
+  );
+});
