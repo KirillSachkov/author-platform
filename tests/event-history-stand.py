@@ -785,6 +785,27 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
                    sale["reference"], unattributed_sale["reference"], *private_fiscal, *private_refund,
                    invitation, LESSON_TEXT, MATERIAL_TEXT, REMINDER, unknown):
         assert secret not in serialized, "Event feed exposed data outside the public contract"
+    # A signed-in buyer follows a placement directly, without opening the bot.
+    _, direct = account()
+    direct_id = expect(200, "account", session=direct)[1]["accountId"]
+    placement = "post-" + suffix
+    author("funnels", "entry", source=placement, versionId=first_version)
+    assert "Курс и практикум" in http(f"/offers/{offer}?{urlencode({'source': placement})}", cookie=direct)
+    direct_sale = reserve(direct, "test")
+    direct_order = direct_sale["order"]
+    assert notify(direct_sale) == (200, "OK")
+    direct_events, tail = history(after=tail, bearer=token)
+    assert not select(direct_events, "account.linked", account=direct_id)
+    assert not select(direct_events, "bot.entered", source=placement)
+    visit = only(direct_events, "offer.opened", account=direct_id, offer=offer, linkSource=placement)
+    confirmed = only(direct_events, "purchase.confirmed", account=direct_id, order=direct_order, offer=offer)
+    assert direct_events.index(visit) < direct_events.index(confirmed)
+    direct_report = expect(200, "events/report", session=owner)[1]
+    assert {"order": direct_order, "first": placement, "last": placement} in direct_report["orders"]
+    assert {"order": other_order, "first": None, "last": None} in direct_report["orders"]
+    direct_source, = [row for row in direct_report["bySource"] if row["source"] == placement]
+    assert direct_source["uniqueStarts"] == 0 and direct_source["offerOpens"] == 1
+
     # A marked contact connects only after the order, before its bank confirmation.
     _, late_buyer = account()
     late_order = str(uuid4())

@@ -156,7 +156,10 @@ export function salesReport(
 
 function newSession() {
   return {
-    choices: new Map<string, string>(),
+    participants: {
+      byContact: new Map<string, string>(),
+      choices: new Map<string, string>(),
+    },
     botRegistrations: 0,
     siteRegistrations: 0,
     botLiveClicks: 0,
@@ -173,19 +176,22 @@ function journey(events: Fact[]) {
     { starts: Set<string>; views: number | null; offerOpens: number }
   >();
   const sessions = new Map<string, ReturnType<typeof newSession>>();
-  const accounts = new Map<string, string>();
-  // An unbound registration can be identified by the first subsequent binding.
+  // Each unlink starts a new interval. Only its first verified link may
+  // identify bot registrations made while the contact was unbound.
+  const accounts = new Map<string, string[]>();
   for (const {
     type,
     objects: { contact, account },
-  } of events) {
+  } of events.toReversed()) {
     if (
       (type === "account.linked" || type === "account.link_observed") &&
       contact &&
-      account &&
-      !accounts.has(contact)
-    )
-      accounts.set(contact, account);
+      account
+    ) {
+      const links = accounts.get(contact) ?? [];
+      links.push(account);
+      accounts.set(contact, links);
+    }
   }
   let materialsDelivered = 0,
     lessonOpens = 0,
@@ -215,25 +221,35 @@ function journey(events: Fact[]) {
         row.views = o.views;
       sources.set(source, row);
     }
-    if (type === "account.unlinked" && o.contact) accounts.delete(o.contact);
-    if (type === "account.linked" && o.contact && o.account)
-      accounts.set(o.contact, o.account);
+    if (
+      type === "account.unlinked" &&
+      o.contact &&
+      accounts.get(o.contact)?.at(-1) === o.account
+    )
+      accounts.get(o.contact)?.pop();
     if (!o.workshop) continue;
     const session = sessions.get(o.workshop) ?? newSession();
-    const account = o.account ?? (o.contact && accounts.get(o.contact));
-    const identity = account
-      ? "account/" + account
-      : o.contact
-        ? "contact/" + o.contact
-        : null;
+    const account = o.account ?? (o.contact && accounts.get(o.contact)?.at(-1));
+    const previous =
+      type === "workshop.changed" && o.contact
+        ? session.participants.byContact.get(o.contact)
+        : undefined;
+    const identity =
+      previous ??
+      (account
+        ? "account/" + account
+        : o.contact
+          ? "contact/" + o.contact
+          : null);
     if (
       (type === "workshop.registered" || type === "workshop.changed") &&
       identity &&
       o.choice
     ) {
-      if (!session.choices.has(identity))
+      if (!session.participants.choices.has(identity))
         session[o.account ? "siteRegistrations" : "botRegistrations"]++;
-      session.choices.set(identity, o.choice);
+      if (o.contact) session.participants.byContact.set(o.contact, identity);
+      session.participants.choices.set(identity, o.choice);
     }
     if (type === "workshop.live_clicked")
       session[o.account ? "siteLiveClicks" : "botLiveClicks"]++;
@@ -255,16 +271,24 @@ function journey(events: Fact[]) {
       views,
       offerOpens,
     })),
-    workshops: [...sessions].map(([workshop, { choices, ...clicks }]) => ({
-      workshop,
-      registrations: choices.size,
-      live: [...choices.values()].filter((c) => c === "live").length,
-      replay: [...choices.values()].filter((c) => c === "replay").length,
-      liveClicks: clicks.botLiveClicks + clicks.siteLiveClicks,
-      replayClicks: clicks.botReplayClicks + clicks.siteReplayClicks,
-      ...clicks,
-      attendees: null,
-      viewers: null,
-    })),
+    workshops: [...sessions].map(
+      ([
+        workshop,
+        {
+          participants: { choices },
+          ...clicks
+        },
+      ]) => ({
+        workshop,
+        registrations: choices.size,
+        live: [...choices.values()].filter((c) => c === "live").length,
+        replay: [...choices.values()].filter((c) => c === "replay").length,
+        liveClicks: clicks.botLiveClicks + clicks.siteLiveClicks,
+        replayClicks: clicks.botReplayClicks + clicks.siteReplayClicks,
+        ...clicks,
+        attendees: null,
+        viewers: null,
+      }),
+    ),
   };
 }

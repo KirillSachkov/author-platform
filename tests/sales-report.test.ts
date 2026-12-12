@@ -208,3 +208,45 @@ await test("anonymous bot registrations stay separate from site accounts until c
   assert.equal(linked.botRegistrations, 1);
   assert.equal(linked.siteRegistrations, 0);
 });
+
+await test("changing a bot registration after unlink keeps its original registration", () => {
+  const workshop = "march";
+  const { workshops } = salesReport(
+    [
+      link,
+      event("workshop.registered", 6, { workshop, contact, choice: "live" }),
+      unlink,
+      event("workshop.changed", 16, { workshop, contact, choice: "replay" }),
+    ],
+    new Set(),
+  );
+  const row = workshops[0]!;
+  assert.equal(row.registrations, 1);
+  assert.equal(row.botRegistrations, 1);
+  assert.equal(row.live, 0);
+  assert.equal(row.replay, 1);
+});
+
+await test("a bot registration between bindings follows the next verified account", () => {
+  const workshop = "march";
+  const next = "second";
+  const { workshops } = salesReport(
+    [
+      link,
+      unlink,
+      event("workshop.registered", 16, { workshop, contact, choice: "live" }),
+      event("account.linked", 17, { account: next, contact }),
+      event("workshop.changed", 18, {
+        workshop,
+        account: next,
+        choice: "replay",
+      }),
+    ],
+    new Set(),
+  );
+  const row = workshops[0]!;
+  assert.equal(row.registrations, 1);
+  assert.equal(row.botRegistrations, 1);
+  assert.equal(row.siteRegistrations, 0);
+  assert.equal(row.replay, 1);
+});
