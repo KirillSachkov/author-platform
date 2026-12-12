@@ -14,6 +14,10 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from reliability import Watch, transport
+from reliability_source import probe
+from reliability_fixture import controlled_telegram
+from unittest.mock import patch
+import subprocess
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from support_bank_fixture import checkout, notify, setup
 
@@ -87,10 +91,7 @@ with tempfile.TemporaryDirectory() as scratch:
     assert drill["restoredRecord"] == record["recordedAt"] and drill["lossSeconds"] <= 900
     messages = []
 
-    def receive(text):
-        messages.append(text)
-        return True
-
+    receive = controlled_telegram(messages)
     report = watch.monitor(receive)
     assert report["checks"]["backup"] and not report["checks"]["bot"]
     assert messages and "авторский бот" in messages[0]
@@ -138,11 +139,49 @@ with tempfile.TemporaryDirectory() as scratch:
         raise AssertionError("Revoked access")
     except HTTPError as denied:
         assert denied.code == 401
+    # Exercise live queue queries in the disposable DB. Only the absent background
+    # processes and Telegram transport are controlled in these failure cases.
+    services = status["services"] | dict(worker="healthy", telegram="healthy")
+    check_output = subprocess.check_output
+
+    def docker(argv, **kwargs):
+        if argv[:2] == ["docker", "logs"] and argv[-1].endswith(("-worker-1", "-telegram-1")):
+            return b""
+        return check_output(argv, **kwargs)
+
+    def observe():
+        with patch("subprocess.check_output", side_effect=docker):
+            reading = probe(status | dict(services=services), status["project"])
+        return watch.monitor(receive, reading)["checks"]
+
+    before = observe()
+    assert all(before[key] for key in ["payments", "access", "mail", "video"])
+    faults = {
+        "payments": (
+            "платежи",
+            "UPDATE commerce_attempts SET recheck_order=true, created_at=now()-interval '11 minutes'",
+        ),
+        "access": ("права", "UPDATE commerce_purchases SET issued=false, paid_at=now()-interval '6 minutes'"),
+        "mail": (
+            "почта",
+            "UPDATE commerce_purchases SET mail_state='pending', paid_at=now()-interval '16 minutes'",
+        ),
+        "video": (
+            "видео",
+            """INSERT INTO materials_video_uploads(material,block,project,filename,bytes,fingerprint,state)
+           VALUES(:'material',gen_random_uuid(),gen_random_uuid(),'fixture.webm',1,repeat('a',64),'rejected')""",
+        ),
+    }
+    for key, (label, statement) in faults.items():
+        messages.clear()
+        sql(statement, material=material)
+        assert observe()[key] is False and len(messages) == 1 and label in messages[0], key
     print(
         json.dumps(
             dict(
                 revision=revision,
                 provider="controlled",
+                queueAlerts=list(faults),
                 report=report,
                 amount=36000,
                 payments=1,

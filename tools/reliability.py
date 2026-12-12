@@ -42,6 +42,17 @@ def age(now, stamp):
     return math.ceil(seconds)
 
 
+def read_probe(adapter, author_bot=None):
+    try:
+        reading = adapter("probe")
+    except (OSError, subprocess.SubprocessError):
+        # If the whole node is down we still have the independent local configuration.
+        return {}
+    if author_bot is not None:
+        require(type(reading.get("botId")) is int and reading["botId"] == author_bot)
+    return reading
+
+
 class Watch:
     def __init__(self, vault, adapter, host, clock=lambda: datetime.now(timezone.utc)):
         require(vault.is_dir() and vault.stat().st_uid == os.getuid() and not vault.stat().st_mode & 0o077)
@@ -136,12 +147,12 @@ class Watch:
         write(self.vault / "drill.json", dict(revision=receipt["manifest"]["revision"], **result))
         return result
 
-    def monitor(self, send):
+    def monitor(self, send, reading=None):
         now = self.clock()
         alerts = self.vault / "alerts.json"
         last = read(alerts) if alerts.exists() else {}
         try:
-            probe = self.adapter("probe")
+            probe = read_probe(self.adapter) if reading is None else reading
             require(re.fullmatch("[a-f0-9]{40}", probe["revision"]))
             checks = dict(probe["checks"])
             require(set(checks) == set(LABELS) and all(v is None or type(v) is bool for v in checks.values()))
@@ -300,24 +311,26 @@ def main():
     parser.add_argument("vault", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    vault = args.vault.resolve(strict=True)
-    require(
-        subprocess.check_output(["findmnt", "-no", "FSTYPE", "-T", vault], text=True).strip()
-        in ("ext4", "xfs")
-    )
-    device = subprocess.check_output(["findmnt", "-no", "SOURCE", "-T", vault], text=True).strip()
-    require("crypt" in subprocess.check_output(["lsblk", "-sno", "TYPE", device], text=True).split())
-    host = hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
-    watch = Watch(vault, transport(args.adapter.resolve(strict=True)), host)
-    with (vault / (args.job + ".lock")).open("a") as lock:
+    adapter = transport(args.adapter.resolve(strict=True))
+    notify = None
+    if args.job == "monitor":
+        author_bot = int(os.environ["RELIABILITY_AUTHOR_BOT_ID"])
+        reading = read_probe(adapter, author_bot)
+        notify = telegram(
+            os.environ["RELIABILITY_BOT_TOKEN"], int(os.environ["RELIABILITY_CHAT_ID"]), author_bot
+        )
+    try:
+        watch = open_vault(args.vault, adapter)
+        lock = (watch.vault / (args.job + ".lock")).open("a")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if notify is not None:
+            notify("Сбой – хранилище резервных копий недоступно или не прошло проверку защиты")
+        raise
+    vault = watch.vault
+    with lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if args.job == "monitor":
-            notify = telegram(
-                os.environ["RELIABILITY_BOT_TOKEN"],
-                int(os.environ["RELIABILITY_CHAT_ID"]),
-                int(os.environ["RELIABILITY_AUTHOR_BOT_ID"]),
-            )
-            report = watch.monitor(notify)
+        if notify is not None:
+            report = watch.monitor(notify, reading)
             print(json.dumps(report))
             if report["telegram"] == "pending" or False in report["checks"].values():
                 sys.exit(1)
@@ -329,6 +342,20 @@ def main():
                 failed.touch()
                 raise
             failed.unlink(missing_ok=True)
+
+
+def open_vault(path, adapter):
+    vault = path.resolve(strict=True)
+    require(
+        subprocess.check_output(["findmnt", "-no", "FSTYPE", "-T", vault], text=True, timeout=5).strip()
+        in ("ext4", "xfs")
+    )
+    device = subprocess.check_output(["findmnt", "-no", "SOURCE", "-T", vault], text=True, timeout=5).strip()
+    require(
+        "crypt" in subprocess.check_output(["lsblk", "-sno", "TYPE", device], text=True, timeout=5).split()
+    )
+    host = hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest()
+    return Watch(vault, adapter, host)
 
 
 if __name__ == "__main__":

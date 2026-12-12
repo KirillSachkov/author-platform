@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from reliability import Watch, telegram
 
 
+from reliability_fixture import controlled_telegram
+
+
 class Reliability(unittest.TestCase):
     def setUp(self):
         self.vault = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -104,25 +107,7 @@ class Reliability(unittest.TestCase):
         self.watch.drill()
         messages = []
 
-        class ControlledTelegram:
-            status = 200
-
-            def request(self, method, path, body, headers):
-                assert path.startswith("/bot112:") and path.endswith("/sendMessage")
-                payload = json.loads(body)
-                assert payload["chat_id"] == 431
-                messages.append(payload["text"])
-
-            def getresponse(self):
-                return self
-
-            def read(self, limit):
-                return b'{"ok":true,"result":{"chat":{"id":431},"message_id":112}}'
-
-            def close(self):
-                pass
-
-        send = telegram("112:" + "t" * 35, 431, 43, ControlledTelegram)
+        send = controlled_telegram(messages)
         for key, label in (
             ("site", "сайт"),
             ("bot", "бот"),
@@ -264,6 +249,112 @@ class Reliability(unittest.TestCase):
 
             with patch("subprocess.check_output", side_effect=docker):
                 self.assertFalse(probe(state, "lp-test")["checks"]["site"])
+
+    def test_monitor_reports_missing_vault_without_leaking_paths_or_using_author_bot(self):
+        import os
+        from reliability import main
+        from unittest.mock import patch
+
+        adapter = self.vault / "adapter"
+        adapter.write_text('#!/bin/sh\ncat "$0.json"\n')
+        adapter.chmod(0o700)
+        replies = self.vault / "adapter.json"
+        missing = self.vault / "private"
+        with (
+            patch.dict(
+                os.environ,
+                RELIABILITY_BOT_TOKEN="112:" + "t" * 35,
+                RELIABILITY_CHAT_ID="431",
+                RELIABILITY_AUTHOR_BOT_ID="43",
+            ),
+            patch.object(sys, "argv", ["test", "monitor", str(adapter), str(missing)]),
+            patch("http.client.HTTPSConnection") as remote,
+        ):
+            for bot in (112, 99):
+                replies.write_text(json.dumps(self.probe | dict(botId=bot)))
+                with self.assertRaises(ValueError):
+                    main()
+                remote.assert_not_called()
+            replies.write_text(json.dumps(self.probe))
+            remote.return_value.getresponse.return_value.read.return_value = b'{"ok":false}'
+            with self.assertRaises(FileNotFoundError):
+                main()
+            request = remote.return_value.request
+            request.assert_called_once()
+            text = json.loads(request.call_args.args[2])["text"]
+            self.assertIn("резерв", text)
+            self.assertNotIn(str(self.vault), text)
+
+    def test_service_failures_reach_telegram_without_inventing_a_successful_https_check(self):
+        from reliability_source import probe
+        from unittest.mock import patch
+
+        self.watch.capture()
+        self.watch.drill()
+        services = dict.fromkeys(
+            ["api", "worker", "web", "telegram", "postgres", "ingress", "mailpit"], "healthy"
+        )
+        state = dict(
+            services=services,
+            health="ready",
+            mailMode="local",
+            telegramMode="controlled",
+            revision=self.revision,
+        )
+        logs = b""
+        usage = "19%"
+
+        def docker(argv, **kwargs):
+            if "df" in argv:
+                return f"disk 0 0 2000000 {usage} /"
+            if "logs" in argv:
+                return logs
+            return b'{"payments":true,"access":true,"mail":true,"video":true}'
+
+        messages = []
+        record = controlled_telegram(messages)
+        with (
+            patch.dict("os.environ", RELIABILITY_AUTHOR_BOT_ID="43"),
+            patch("subprocess.check_output", side_effect=docker),
+        ):
+
+            def tick():
+                self.probe = probe(state, "lp-test")
+                return self.watch.monitor(record)["checks"]
+
+            state["health"] = "unavailable"
+            services["telegram"] = "exited"
+            self.assertIsNone(tick()["site"])
+            self.assertIn("авторский бот", messages[-1])
+            services["ingress"] = "unhealthy"
+            self.assertFalse(tick()["site"])
+            self.assertIn("сайт", messages[-1])
+            usage = "96%"
+            self.assertFalse(tick()["disk"])
+            self.assertIn("диск", messages[-1])
+            logs = b"FATAL: incident"
+            self.assertFalse(tick()["critical"])
+            self.assertIn("критическая ошибка", messages[-1])
+            (self.vault / "capture.failed").touch()
+            self.assertFalse(tick()["backup"])
+            self.assertIn("резервные копии", messages[-1])
+
+    def test_external_identity_comes_from_the_installed_bot(self):
+        from reliability_source import probe
+        from unittest.mock import patch
+
+        state = dict(
+            services={},
+            health="unavailable",
+            mailMode="external",
+            telegramMode="external",
+            revision=self.revision,
+        )
+        with (
+            patch.dict("os.environ", RELIABILITY_AUTHOR_BOT_ID="43"),
+            patch("subprocess.check_output", return_value="112"),
+        ):
+            self.assertEqual(probe(state, "lp-test")["botId"], 112)
 
 
 if __name__ == "__main__":

@@ -158,10 +158,17 @@ def probe(status, project):
     host = (
         socket.gethostname().encode() if project.startswith("lp-") else Path("/etc/machine-id").read_bytes()
     )
+    site = status["health"] == "ready"
+    if (
+        not all(services.get(name) == "healthy" for name in ("web", "api", "postgres"))
+        or services.get("ingress", "healthy") != "healthy"
+    ):
+        site = False
+    elif not site and any(value != "healthy" for value in services.values()):
+        # stand status stops before the HTTPS request when a different service fails.
+        site = None
     checks = dict(
-        site=all(services.get(name) == "healthy" for name in ("web", "api", "postgres"))
-        and services.get("ingress", "healthy") == "healthy"
-        and (status["health"] == "ready" or any(value != "healthy" for value in services.values())),
+        site=site,
         bot=services.get("telegram") == "healthy",
         critical=services.get("worker") == "healthy",
         backup=None,
@@ -207,11 +214,21 @@ def probe(status, project):
         )
         if re.search(rb"(?im)^(?:fatal|critical|uncaught|unhandled|.*queue unavailable)", logs):
             checks["critical"] = False
+    if status["telegramMode"] == "external":
+        # The API carries the same installed ID even while the bot process is down.
+        selector = '{{range .Config.Env}}{{$pair := split . "="}}{{if eq (index $pair 0) "TELEGRAM_BOT_ID"}}{{index $pair 1}}{{end}}{{end}}'
+        bot_id = int(
+            subprocess.check_output(
+                ["docker", "inspect", "--format", selector, project + "-api-1"], text=True
+            )
+        )
+    else:
+        bot_id = int(os.environ["RELIABILITY_AUTHOR_BOT_ID"])
     return dict(
         revision=status["revision"],
         host=hashlib.sha256(host).hexdigest(),
         botMode=status["telegramMode"],
-        botId=int(os.environ["RELIABILITY_AUTHOR_BOT_ID"]),
+        botId=bot_id,
         checks=checks,
     )
 
