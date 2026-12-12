@@ -380,6 +380,10 @@ createServer(async (req, res) => {
     }
     if (matched && existsSync("/tmp/resolve-" + matched.OrderId))
       matched.Status = "CONFIRMED";
+    else if (matched?.Amount === 41055) {
+      matched.Status = "AUTHORIZING";
+      observe(matched.OrderId, { action: "state", status: matched.Status });
+    }
     const reversed = [...payments.values()].find(
       (p) => p.PaymentId === b.PaymentId && p.Amount === 36004,
     );
