@@ -1,3 +1,7 @@
+import {
+  lifetimeBlocksCheckout,
+  renewalBlock,
+} from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { clubId } from "../../../../packages/contracts/club-id.js";
 import { tariffCommand } from "../../../../packages/contracts/commerce.js";
@@ -239,7 +243,7 @@ export async function handleCommerce(
     const [access, renewal] = account
       ? await Promise.all([
           offerRights(account.accountId),
-          subscriptions.subscription(account.accountId),
+          renewalBlock(db.db, account.accountId),
         ])
       : [null, null];
     const rights = access?.membership;
@@ -251,13 +255,18 @@ export async function handleCommerce(
       configured: boolean,
       offer: string,
       amount: number,
+      order?: string,
     ) => {
       const club = parts.find((p) => p.kind === "club");
-      const blocked =
-        club &&
-        (rights?.lifetime || (recurringClub(parts) && rights?.hasLifetimeGrant));
+      const recurring = recurringClub(parts);
+      const lifetime =
+        club && rights && lifetimeBlocksCheckout(rights, recurring);
+      const resuming =
+        renewal?.reason === "pending" && renewal.order_id === order;
+      const renewalBlocked =
+        recurring && !resuming ? renewal?.reason : undefined;
       const expiry =
-        club && rights && !blocked
+        club && rights && !lifetime
           ? (club.months === 1
               ? rights.month
               : club.months === 6
@@ -267,7 +276,9 @@ export async function handleCommerce(
           : undefined;
       return {
         methods:
-          blocked || (parts.some((p) => p.kind === "course") && !configured)
+          lifetime ||
+          renewalBlocked ||
+          (parts.some((p) => p.kind === "course") && !configured)
             ? []
             : enabledMethods(parts),
         ...courseDestination(
@@ -280,11 +291,9 @@ export async function handleCommerce(
         ...(club && expiry
           ? {
               clubExpiry: expiry,
-              ...(recurringClub(parts)
+              ...(recurring
                 ? {
-                    ...(renewal?.state === "active"
-                      ? { activeRenewal: true as const }
-                      : {}),
+                    renewalBlocked,
                     nextDate: expiry.slice(0, 10),
                     nextAmount: db.renewalSchedule(club, amount).amount,
                   }
@@ -353,6 +362,7 @@ export async function handleCommerce(
               selling && Boolean(order.purchaseQuote),
               order.offer,
               order.amount,
+              order.id,
             )
           : {}),
         ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),

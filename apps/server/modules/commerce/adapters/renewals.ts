@@ -1,3 +1,4 @@
+import { subscriptionState, chargePending } from "./renewal-state.js";
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
@@ -23,10 +24,10 @@ export async function subscription(account: string) {
         reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,months,amount,next_due,regular_amount,discounted_remaining,
+        `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
-       EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
+       ${chargePending} AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,
         [account],

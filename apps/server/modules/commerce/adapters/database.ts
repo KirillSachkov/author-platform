@@ -1,3 +1,4 @@
+import { lifetimeBlocksCheckout, renewalBlock } from "./renewal-state.js";
 import { quotePurchase } from "../purchase-terms.js";
 import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
@@ -382,7 +383,7 @@ export async function startAttempt(
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club ? await clubTerm(c, account, club.months) : null;
-    if (term?.lifetime || (recurring && term?.hasLifetimeGrant)) return null;
+    if (term && lifetimeBlocksCheckout(term, recurring)) return null;
     if (recurring && club && schedule && term) {
       if (
         !consent ||
@@ -449,18 +450,7 @@ export async function startAttempt(
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
-    if (
-      recurring &&
-      (
-        await c.query(
-          `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
-            WHERE account_id=$1 AND (state IN ('pending','active') OR parent.status IN ('unknown','authorized') OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) OR EXISTS(
-            SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND stage='charging'))`,
-          [account],
-        )
-      ).rowCount
-    )
-      return null;
+    if (recurring && (await renewalBlock(c, account))) return null;
     const a = (
       await c.query<Attempt>(
         "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
