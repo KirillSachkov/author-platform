@@ -77,8 +77,18 @@ function renderReference(reference: Scenario["evidence"][number]["reference"]) {
     : safe;
 }
 
+function channel(entry: Scenario["evidence"][number]) {
+  return (
+    entry.channel ?? (entry.provider === "external" ? "external" : "automatic")
+  );
+}
+const channels = {
+  automatic: "Автотест",
+  browser: "Браузер",
+  external: "Проверка с сервисом",
+};
 function renderEvidence(entry: Scenario["evidence"][number]) {
-  return `<li><strong>${statuses[entry.result]} · ${providers[entry.provider]}</strong>
+  return `<li><strong>${channels[channel(entry)]} · ${statuses[entry.result]} · ${providers[entry.provider]}</strong>
   <p>${escapeHtml(entry.actual)}</p>
   <p><time>${entry.date}</time> · <code>${entry.revision}</code> · ${renderReference(entry.reference)}</p></li>`;
 }
@@ -95,12 +105,17 @@ export function renderScenario(
 ) {
   const technical = forRevision(row.evidence, revision);
   const owner = forRevision(row.ownerAcceptance, revision);
-  const latestByProvider = Object.keys(providers).map((provider) =>
-    technical.current.find((entry) => entry.provider === provider),
+  const latestByProvider = new Map(
+    technical.current
+      .toReversed()
+      .map((entry) => [channel(entry) + ":" + entry.provider, entry]),
   );
+
   let status: keyof typeof statuses = row.status;
   if (row.status === "available" && !unreadable && technical.current.length) {
-    status = latestByProvider.some((entry) => entry?.result === "failed")
+    status = [...latestByProvider.values()].some(
+      (entry) => entry?.result === "failed",
+    )
       ? "failed"
       : "passed";
   }

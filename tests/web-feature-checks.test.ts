@@ -191,6 +191,15 @@ await test("verification displays legacy records, current results, and separate 
         },
         {
           revision,
+          date: "2026-11-28",
+          result: "failed",
+          provider: "none",
+          channel: "browser",
+          actual: "Нет кнопки",
+          reference: "access.json",
+        },
+        {
+          revision,
           date: "2026-11-27",
           result: "failed",
           provider: "none",
@@ -209,7 +218,9 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(email, /Принято владельцем/);
   assert.match(email, new RegExp(revision));
   const verification = card(page, 26);
-  assert.match(verification, /data-status="passed"/);
+  assert.match(verification, /Браузер/);
+  assert.match(verification, /Автотест/);
+  assert.match(verification, /data-status="failed"/);
   assert.match(verification, new RegExp(revision));
   assert.match(verification, /Личная приёмка ожидается/);
   assert.doesNotMatch(verification, /Принято владельцем/);

@@ -63,11 +63,11 @@ export function cabinetOrNull(
 }
 
 export const isMember = (cabinet: Cabinet | null) =>
-  Boolean(cabinet?.club.expires);
+  Boolean(cabinet?.club.lifetime || cabinet?.club.expires);
 // Without a course or the club a reader has the open part only, as a guest does.
 export const isPublic = (cabinet: Cabinet | null) =>
   !cabinet ||
-  (!cabinet.author && !cabinet.club.expires && !cabinet.courses.length);
+  (!cabinet.author && !isMember(cabinet) && !cabinet.courses.length);
 export function longDate(value: string, year = false) {
   return new Intl.DateTimeFormat("ru", {
     timeZone: "Europe/Moscow",

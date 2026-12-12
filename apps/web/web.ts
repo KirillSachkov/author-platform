@@ -6,6 +6,11 @@ import {
   refuseProfiles,
   serveProfile,
 } from "./profile-gateway.js";
+import { serveTrial } from "./trial-gateway.js";
+import {
+  trialForm,
+  simulationApi,
+} from "../../packages/contracts/verification-profiles.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -149,6 +154,10 @@ const handleRequest: RequestListener = (req, res) => {
   const asset = req.method === "GET" && assets.get(req.url ?? "");
   if (asset) {
     res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    return;
+  }
+  if (req.url?.startsWith(trialForm) || req.url?.startsWith(simulationApi)) {
+    serveTrial(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (

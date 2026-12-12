@@ -142,3 +142,103 @@ await test("where the profiles are off no page offers them", async (t) => {
   assert.equal(direct.status, 404);
   assert.match(await direct.text(), /href="\/account"/);
 });
+
+await test("only the closed stand offers the same rehearsal through forms and the author API", async (t) => {
+  const actions: string[] = [];
+  const api: Parameters<typeof startWebFixture>[0] = (req, res) => {
+    if (req.url?.startsWith("/api/v1/author/simulation/")) {
+      actions.push(req.url);
+      return json(res, 200, { status: "paid" });
+    }
+    return owner(req, res);
+  };
+  const path = "/api/v1/author/simulation/member/open";
+  for (const enabled of [false, true]) {
+    const web = await startWebFixture(api, {
+      PLATFORM_VERIFICATION: enabled ? "local" : "",
+    });
+    t.after(web.close);
+    const post = (route: string, origin = web.url) =>
+      fetch(web.url + route, {
+        method: "POST",
+        headers: { cookie: "session=owner", origin },
+        redirect: "manual",
+      });
+    const menu = await (
+      await fetch(web.url + "/author/profiles", {
+        headers: { cookie: "session=owner" },
+      })
+    ).text();
+    assert.equal(menu.includes("Годовой цикл"), enabled);
+    const form = "/author/profiles/trial/member/open";
+    assert.equal((await post(form)).status, enabled ? 303 : 404);
+    assert.equal((await post(path)).status, enabled ? 200 : 404);
+    if (enabled) {
+      assert.equal(
+        (await post(path, "https://other.example.test")).status,
+        403,
+      );
+      assert.equal(
+        (await post(form, "https://other.example.test")).status,
+        403,
+      );
+      assert.equal(
+        (await post("/author/profiles/trial/unknown/open")).status,
+        404,
+      );
+    }
+  }
+  assert.deepEqual(actions, [path, path]);
+});
+
+await test("the API hides simulation in public and child processes and requires an owner on preview", async (t) => {
+  process.env.SCENARIO_CHILD = "1";
+  const { apiServer } = await import("../apps/server/api.js");
+  await new Promise<void>((resolve) =>
+    apiServer.listen(0, "127.0.0.1", resolve),
+  );
+  t.after(() => apiServer.close());
+  const address = apiServer.address();
+  assert(address && typeof address !== "string");
+  const act = async () =>
+    (
+      await fetch(
+        "http://127.0.0.1:" +
+          address.port +
+          "/api/v1/author/simulation/member/open",
+        { method: "POST" },
+      )
+    ).status;
+  process.env.PLATFORM_VERIFICATION = "local";
+  assert.equal(await act(), 404);
+  delete process.env.SCENARIO_CHILD;
+  delete process.env.PLATFORM_VERIFICATION;
+  assert.equal(await act(), 404);
+  process.env.PLATFORM_VERIFICATION = "local";
+  assert.equal(await act(), 401);
+});
+
+await test("lifetime member sees the club without a renewal date", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/courses/club":
+        return json(res, 200, {
+          author: false,
+          lifetime: true,
+          expires: null,
+          previous: null,
+          items: [],
+        });
+      case "/api/v1/commerce/offers":
+        return json(res, 200, { offers: [] });
+      default:
+        return json(res, 401, { error: "unauthorized" });
+    }
+  });
+  t.after(web.close);
+  const reply = await fetch(web.url + "/club", {
+    headers: { cookie: "session=member" },
+  });
+  assert.equal(reply.status, 200);
+  assert.match(await reply.text(), /Клуб · Бессрочный доступ/);
+});

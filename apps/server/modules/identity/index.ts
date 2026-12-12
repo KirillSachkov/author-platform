@@ -289,3 +289,7 @@ export function withOwnerRecipient(
 export function searchStudents(query: string, cursor?: string) {
   return lookupStudents(query, cursor);
 }
+
+export async function sessionIdentity(headers: Headers) {
+  return (await auth().api.getSession({ headers }))?.session.id;
+}

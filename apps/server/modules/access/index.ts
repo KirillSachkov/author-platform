@@ -64,7 +64,7 @@ export async function lessonAccess(
     clubMaterials.add(item.id);
   }
   const clubRecordings = new Set<string>();
-  if (club?.expires)
+  if (club?.active)
     for (const row of await sessionMaterials([], true))
       clubRecordings.add(row.material_id);
   if (grants.size)

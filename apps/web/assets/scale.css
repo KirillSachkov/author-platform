@@ -82,3 +82,11 @@ body {
 @media (hover: hover) {
   :is(.cbar, .course-path) .back-link:hover { color: var(--fg); }
 }
+.probar.trial {
+  width: min(94%, 520px);
+  max-height: 60dvh;
+  overflow: auto;
+}
+.probar.trial summary { cursor: pointer; font-weight: 700; }
+.trial-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.probar.trial :is(a,button,summary) { min-height: 36px; align-content: center; }

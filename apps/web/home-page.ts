@@ -316,9 +316,11 @@ export function homePage(data: HomeData) {
       .join("");
   // A side column alone would leave the main one empty.
   const two = all.some((p) => p.side) && all.some((p) => !p.side);
-  const quiet = cabinet.club.expires
-    ? `<a class="quiet" href="/club">${icon("crown", 14)}Участник клуба · до ${longDate(cabinet.club.expires)}</a>`
-    : "";
+  const quiet = cabinet.club.lifetime
+    ? '<a class="quiet" href="/club">Клуб · Бессрочный доступ</a>'
+    : cabinet.club.expires
+      ? `<a class="quiet" href="/club">${icon("crown", 14)}Участник клуба · до ${longDate(cabinet.club.expires)}</a>`
+      : "";
   return cabinetPage({
     title: "Главная",
     cabinet,

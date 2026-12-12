@@ -4,6 +4,7 @@ import {
   isProfile,
   profileMenu,
   profiles,
+  isTrialProfile,
 } from "../../packages/contracts/verification-profiles.js";
 import {
   adminHead,
@@ -12,6 +13,7 @@ import {
   sendAdmin,
   sendClosed,
 } from "./admin-shell.js";
+import { trialMenu, trialsEnabled } from "./trial-gateway.js";
 import { workIcon } from "./graphics.js";
 import { hasSameOrigin, readAuthorAccess } from "./auth-proxy.js";
 
@@ -72,7 +74,7 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
             ([key, title]) =>
               `<form class="row" method="post" action="${profileMenu}/${key}"><span class="pl">${workIcon(key === "member" ? "crown" : "users", 18)}</span><span class="rt"><span class="rtt">${title}</span></span><button class="btn sm sec" aria-label="Открыть профиль «${title}»">Открыть</button></form>`,
           )
-          .join("")}</div>`,
+          .join("")}</div>${trialMenu()}`,
       }),
     );
     return;
@@ -127,7 +129,15 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const profile = profileSelection(req);
-  if (!profile || !isProfile(profile)) {
+  if (
+    !profile ||
+    !(
+      isProfile(profile) ||
+      (trialsEnabled &&
+        profile.startsWith("trial-") &&
+        isTrialProfile(profile.slice(6)))
+    )
+  ) {
     res.writeHead(403).end();
     return;
   }

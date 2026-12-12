@@ -20,6 +20,7 @@ export const cabinetView = z.object({
   email: z.email(),
   author: z.boolean(),
   club: z.object({
+    lifetime: z.literal(true).optional(),
     expires: z.string().nullable(),
     previous: z.string().nullable(),
   }),

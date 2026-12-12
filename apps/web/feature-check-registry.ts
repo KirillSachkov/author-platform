@@ -25,6 +25,7 @@ const datedResult = {
 const evidence = z.strictObject({
   ...datedResult,
   result: z.enum(["passed", "failed"]),
+  channel: z.enum(["automatic", "browser", "external"]).optional(),
   provider: z.enum(["none", "controlled", "external"]),
   actual: z.string().min(1),
 });

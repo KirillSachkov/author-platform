@@ -12,6 +12,7 @@ export const selectionCommand = item
   .strict();
 export const clubView = z.object({
   author: z.boolean(),
+  lifetime: z.literal(true).optional(),
   expires: z.string().nullable(),
   previous: z.string().nullable().optional(),
   items: z.array(item),

@@ -131,7 +131,79 @@ for(let n=0;n<40;n++){
         assert request("/api/v1/author",owner)[0]==200
         assert baseline==sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
-        return {"revision":status["revision"],"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
+        trial_api="/api/v1/author/simulation/"
+        assert request(trial_api+"member/open",learner,method="POST")[0]==403
+        assert request(trial_api+"member/open",method="POST")[0]==401
+        def event(profile,action,auth=owner):
+            code,body,_=request(trial_api+profile+"/"+action,auth,method="POST")
+            assert code==200,(profile,action,code,body[:120])
+            return json.loads(body)
+        def trial(profile,auth=owner):
+            code,_,cookie=request(menu+"/trial/"+profile+"/open",auth,method="POST")
+            assert code==303 and cookie=="platform_profile=trial-"+profile,(profile,code)
+            return auth+"; "+cookie
+        def snapshot():
+            return sql("""SELECT (SELECT md5(string_agg(to_jsonb(d)::text,',' ORDER BY id)) FROM materials_drafts d),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY external_id)) FROM commerce_payments p),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY purchase_id)) FROM access_purchase_rights p),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY order_id)) FROM commerce_purchases p)""")
+        main_before=snapshot()
+        def trialdb():
+            return sql("SELECT 'scenario_'||replace(id::text,'-','') FROM stand.trial_run")
+        def observe(query):
+            db=trialdb()
+            assert re.fullmatch("scenario_[0-9a-f]{32}",db),db
+            return command("docker","exec","-i",project+"-postgres-1","psql","-d",db,"-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=query)
+        period=trial("member")
+        start=event("member","open")
+        assert start["active"] and start["payment"]=="paid" and start["amount"]==6000
+        assert "Через год" in request("/",period)[1]
+        assert event("member","month")["active"]
+        assert event("member","discount")["amount"]==12000
+        expired=event("member","boundary")
+        assert expired["now"]==start["expires"] and not expired["active"]
+        assert not array("/api/v1/courses/club",period)["expires"]
+        assert event("member","pending")["payment"]=="pending"
+        assert request(trial_api+"member/pay",owner,method="POST")[0]==409
+        assert event("member","confirm")["active"]
+        assert observe("SELECT string_agg(amount::text,',' ORDER BY amount) FROM commerce_payments")=="6000,12000"
+        assert event("member","refund")["payment"]=="refunded"
+        assert observe("SELECT count(*) FROM commerce_refunds WHERE status='confirmed'")=="1"
+        assert observe("SELECT count(*) FROM access_purchase_rights WHERE revoked_at IS NOT NULL")=="1"
+        assert not array("/api/v1/courses/club",period)["expires"]
+        event("member","finish")
+        assert not trialdb()
+        for profile in ["guest","registered","recipient","buyer","lifetime","former","multiple","declined"]:
+            view=trial(profile)
+            if profile=="guest":
+                assert request("/api/v1/account",view)[0]==401
+            elif profile=="recipient":
+                assert len(array("/api/v1/courses/knowledge?filter=received",view)["cards"])==1
+            elif profile=="lifetime":
+                assert event(profile,"year")["active"] and event(profile,"month")["active"]
+                assert array("/api/v1/courses/club",view)["lifetime"]
+                assert "Бессрочный доступ" in request("/club",view)[1]
+                assert observe("SELECT count(*) FROM commerce_orders")=="0"
+                assert observe("SELECT count(*) FROM access_purchase_rights WHERE kind='club' AND expires_at IS NULL")=="1"
+            elif profile=="former":
+                assert not array("/api/v1/courses/club",view)["expires"]
+                assert array("/api/v1/courses/club",view)["previous"]
+            elif profile=="registered":
+                assert not array("/api/v1/commerce/orders",view)
+                assert event(profile,"decline")["payment"]=="failed"
+                assert event(profile,"pay")["active"]
+            elif profile=="declined":
+                assert array("/api/v1/commerce/orders",view)[0]["state"]=="failed"
+                assert observe("SELECT count(*) FROM commerce_payments")=="0"
+            else:
+                if profile=="multiple":
+                    assert event(profile,"open")["active"]
+                    assert not event(profile,"year")["active"]
+                assert len(array("/api/v1/courses/library",view)["courses"])==1
+            event(profile,"finish")
+        assert snapshot()==main_before
+        assert 'data-completed="true"' in request(route,again)[1]
+        return {"revision":status["revision"],"trialRoles":9,"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
         if draft_probe is None or reopening:
             command(*role,"revoke",data=email)
