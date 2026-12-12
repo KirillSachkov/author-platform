@@ -43,13 +43,15 @@ export function publishTariff(
   });
 }
 
-// Match the worker's reservation rule. A deferred order for another due date
+// A deferred order for another due date
 // cannot be dispatched, but an order for this date can be resumed.
+export const reservedRenewal = `(r.due=s.next_due OR r.stage NOT IN ('closed','deferred'))`;
+
 export const actionableNotice = `s.parent_attempt=n.parent_attempt AND s.state='active'
   AND s.next_due>clock_timestamp() AND n.accepted_at IS NULL
   AND NOT EXISTS (SELECT FROM commerce_retired_tariffs WHERE offer_id=n.offer_id)
   AND NOT EXISTS (SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
-    AND (r.due=s.next_due OR r.stage NOT IN ('closed','deferred')))`;
+    AND ${reservedRenewal})`;
 
 export function acceptTariff(
   account: string,

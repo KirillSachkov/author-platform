@@ -1,4 +1,4 @@
-import { actionableNotice } from "./tariffs.js";
+import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
@@ -69,7 +69,7 @@ export async function reserveRenewal(terminal: string) {
         stage: string;
       }>(
         `SELECT r.attempt_id,r.stage FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
-       WHERE r.parent_attempt=$1 AND (r.due=s.next_due OR r.stage NOT IN ('closed','deferred'))
+       WHERE r.parent_attempt=$1 AND ${reservedRenewal}
        ORDER BY (r.stage NOT IN ('closed','deferred')) DESC LIMIT 1`,
         [s.parent_attempt],
       )
