@@ -263,8 +263,11 @@ export async function handleCommerce(
         club && rights && lifetimeBlocksCheckout(rights, recurring);
       const resuming =
         renewal?.reason === "pending" && renewal.order_id === order;
-      const renewalBlocked =
-        recurring && !resuming ? renewal?.reason : undefined;
+      const renewalBlocked = lifetime
+        ? ("lifetime" as const)
+        : recurring && !resuming
+          ? renewal?.reason
+          : undefined;
       const expiry =
         club && rights && !lifetime
           ? (club.months === 1
@@ -275,8 +278,8 @@ export async function handleCommerce(
             ).toISOString()
           : undefined;
       return {
+        renewalBlocked,
         methods:
-          lifetime ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
@@ -293,7 +296,6 @@ export async function handleCommerce(
               clubExpiry: expiry,
               ...(recurring
                 ? {
-                    renewalBlocked,
                     nextDate: expiry.slice(0, 10),
                     nextAmount: db.renewalSchedule(club, amount).amount,
                   }

@@ -131,7 +131,7 @@ export const offer = offerSnapshot.extend({
   nextAmount: z.int().positive().optional(),
   clubExpiry: z.string().optional(),
   renewalBlocked: z
-    .enum(["active", "pending", "binding_missing", "reconciling"])
+    .enum(["active", "pending", "binding_missing", "reconciling", "lifetime"])
     .optional(),
 });
 export const paymentStatus = z.strictObject({

@@ -1,4 +1,9 @@
-import { lifetimeBlocksCheckout, renewalBlock } from "./renewal-state.js";
+import { sellingOffer } from "./offer-sale.js";
+import {
+  lifetimeBlocksCheckout,
+  renewalBlock,
+  blockingStates,
+} from "./renewal-state.js";
 import { quotePurchase } from "../purchase-terms.js";
 import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
@@ -174,7 +179,7 @@ export async function setCourseSale(course: string, selling: boolean) {
 }
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} WHERE commerce_selling(o.parts) AND NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=o.id) ORDER BY title,id`,
+    `SELECT commerce_offers.*,e.edition,e.terms FROM commerce_offers ${editionJoin("commerce_offers.id")} WHERE ${sellingOffer} ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -226,7 +231,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND commerce_selling(parts) AND NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=$4) ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -236,7 +241,6 @@ export async function reserve(
     )
   ).rows[0];
 }
-const blockingStates = ["unknown", "authorized"];
 export async function orders(account: string, order?: string) {
   return (
     await db.query<

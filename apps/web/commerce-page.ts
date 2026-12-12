@@ -221,6 +221,8 @@ const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
 
 function renewalChange(reason: NonNullable<Offer["renewalBlocked"]>) {
+  if (reason === "lifetime")
+    return '<p class="lead">Тебе уже назначен бессрочный доступ в клуб. Автопродление не требуется.</p><a class="btn btn-acc" href="/club">Перейти в клуб</a>';
   const message = {
     active:
       "Сначала отключи прежнее автопродление в клубе. Оплаченный срок сохранится. Затем выбери новый тариф и подтверди его условия.",

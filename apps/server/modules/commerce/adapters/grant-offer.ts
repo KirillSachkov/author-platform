@@ -1,3 +1,4 @@
+import { sellingOffer } from "./offer-sale.js";
 import type { Part } from "../../../../../packages/contracts/commerce.js";
 
 export type GrantOffer = {
@@ -7,8 +8,7 @@ export type GrantOffer = {
   selling: boolean;
 };
 
-export const grantOfferFields =
-  "id,title,parts,commerce_selling(parts) AS selling";
+export const grantOfferFields = `id,title,parts,${sellingOffer} AS selling`;
 
 export function grantSummary({ parts, selling }: GrantOffer) {
   const contents = parts

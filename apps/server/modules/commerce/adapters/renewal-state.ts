@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { OrderView } from "../../../../../packages/contracts/commerce.js";
 
+export const blockingStates = ["unknown", "authorized"];
 export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
@@ -29,13 +30,13 @@ export async function renewalBlock(
         SELECT parent.order_id,s.agreed_on,CASE
           WHEN ${chargePending} THEN 'reconciling'
           WHEN s.state IN ('pending','active') THEN ${subscriptionState}
-          WHEN parent.status IN ('unknown','authorized') OR
+          WHEN parent.status=ANY($2::text[]) OR
             (parent.recheck_order AND parent.status NOT IN ('paid','refunded')) THEN 'reconciling'
         END AS reason
         FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
         WHERE s.account_id=$1
       ) blockers WHERE reason IS NOT NULL ORDER BY agreed_on DESC LIMIT 1`,
-      [account],
+      [account, blockingStates],
     )
   ).rows[0];
 }
