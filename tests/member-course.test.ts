@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { offerInput } from "../packages/contracts/commerce.js";
 import test from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
@@ -47,6 +48,7 @@ await test("a club member can open first or explicitly buy lifetime access from 
     );
     assert.match(html, /Открыть курс[\s\S]*Купить навсегда/);
     if (path !== "/offers") {
+      assert.ok(html.includes('name="lifetimePurchase" value="true"'));
       assert.match(html, /по клубу/);
       assert.match(html, /после окончания членства/);
       assert.ok(
@@ -89,7 +91,6 @@ await test("the author can resume a course sale and choose lifetime purchase per
   assert.match(html, /Разрешить покупку навсегда/);
 });
 
-import { offerInput } from "../packages/contracts/commerce.js";
 await test("new course offers default to lifetime and the group inherits the course term", () => {
   const course = { kind: "course", title: "Ритм", id: randomUUID() };
   const group = { kind: "community", title: "Группа", id: randomUUID() };

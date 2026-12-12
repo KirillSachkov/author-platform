@@ -94,6 +94,9 @@ function prepare(form: HTMLFormElement) {
     const r = await post(
       "attempts",
       {
+        ...(form.elements.namedItem("lifetimePurchase")
+          ? { lifetimePurchase: true }
+          : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
         ...(consent?.checked
           ? {

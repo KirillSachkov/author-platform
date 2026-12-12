@@ -133,14 +133,12 @@ export async function courseSettings() {
         selling: row.selling,
         offers: [],
       });
-    settings
-      .get(row.course)!
-      .offers.push({
-        id: row.id,
-        title: row.title,
-        amount: row.amount,
-        members: lifetimeCourse(row.parts) ? row.members : null,
-      });
+    settings.get(row.course)!.offers.push({
+      id: row.id,
+      title: row.title,
+      amount: row.amount,
+      members: lifetimeCourse(row.parts) ? row.members : null,
+    });
   }
   return [...settings.values()];
 }
@@ -280,7 +278,11 @@ export async function orders(account: string, order?: string) {
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
-async function courseCheckout(client: PoolClient, order: Order) {
+async function courseCheckout(
+  client: PoolClient,
+  order: Order,
+  lifetimePurchase: boolean,
+) {
   const courses = order.parts
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
@@ -308,7 +310,11 @@ async function courseCheckout(client: PoolClient, order: Order) {
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  const destination = courseDestination(order.parts, rights, sale.members);
+  const destination = courseDestination(
+    order.parts,
+    rights,
+    sale.members && lifetimePurchase,
+  );
   if (destination?.lifetimePurchase)
     return pending.rows.length ? "pending" : "pay";
   if (destination) return "owned";
@@ -326,6 +332,7 @@ export async function startAttempt(
   connection: Method,
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -335,7 +342,7 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
-    const checkout = await courseCheckout(c, o);
+    const checkout = await courseCheckout(c, o, lifetimePurchase);
     if (checkout === "owned") return { existingAccess: true } as const;
     if (checkout !== "pay") return null;
     if (
@@ -494,6 +501,7 @@ export async function startAttempt(
 export async function initializeCheckout(
   attempt: Attempt,
   init: () => Promise<{ external: string; url: string }>,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const order = (
@@ -507,7 +515,7 @@ export async function initializeCheckout(
       [attempt.id],
     );
     if (!ready.rowCount || !order) return;
-    const checkout = await courseCheckout(c, order);
+    const checkout = await courseCheckout(c, order, lifetimePurchase);
     if (
       checkout !== "pay" ||
       (

@@ -147,7 +147,12 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
     : "";
 type Payable = Pick<
   Offer,
-  "amount" | "parts" | "methods" | "nextDate" | "purchaseQuote"
+  | "amount"
+  | "parts"
+  | "methods"
+  | "nextDate"
+  | "purchaseQuote"
+  | "lifetimePurchase"
 >;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
@@ -174,7 +179,10 @@ function terms(o: Payable) {
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
     : "";
-  return method + consent + switching + purchase;
+  const member = o.lifetimePurchase
+    ? '<input type="hidden" name="lifetimePurchase" value="true">'
+    : "";
+  return member + method + consent + switching + purchase;
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;

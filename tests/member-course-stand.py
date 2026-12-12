@@ -104,6 +104,9 @@ try:
     expect(200, sale, dict(offer=offer,members=False), author)
     expect(409, "commerce/attempts", attempt, member)
     expect(200, sale, enable, author)
+    # A browser tab opened before membership must refresh to show the difference.
+    expect(409,"commerce/attempts",attempt,member)
+    attempt["lifetimePurchase"] = another["lifetimePurchase"] = True
     url = expect(200,"commerce/attempts",attempt,member)[1]["url"]
     expect(409,"commerce/attempts",another,member)
     confirm(url,order)

@@ -375,6 +375,7 @@ export async function handleCommerce(
         order: z.uuid(),
         connection: methods,
         consent: renewalConsent.optional(),
+        lifetimePurchase: z.literal(true).optional(),
         purchaseAcceptance: z.hash("sha256").optional(),
       })
       .safeParse(body);
@@ -386,6 +387,7 @@ export async function handleCommerce(
       b.data.connection,
       b.data.consent,
       b.data.purchaseAcceptance,
+      b.data.lifetimePurchase,
     );
     if (!start) return fail(409);
     if ("existingAccess" in start)
@@ -396,8 +398,10 @@ export async function handleCommerce(
       return start.attempt.payment_url
         ? Response.json({ url: start.attempt.payment_url })
         : fail(409);
-    const result = await db.initializeCheckout(start.attempt, () =>
-      initialize(start.attempt, account.accountId),
+    const result = await db.initializeCheckout(
+      start.attempt,
+      () => initialize(start.attempt, account.accountId),
+      b.data.lifetimePurchase,
     );
     return result
       ? Response.json(result, {

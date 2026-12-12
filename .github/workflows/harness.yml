@@ -133,7 +133,7 @@ jobs:
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
           else
-            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py'
+            ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:
