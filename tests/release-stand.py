@@ -80,11 +80,28 @@ def rehearse(bundle):
         if service != "ingress":
             assert not any((details["HostConfig"]["PortBindings"] or {}).values())
     assert json.loads(run("docker", "network", "inspect", project + "_default").stdout)[0]["Internal"]
-    profiles = runpy.run_path(str(ROOT / "tests/verification-profiles-stand.py"))["inspect_profiles"](first)
+    check_profiles = runpy.run_path(str(ROOT / "tests/verification-profiles-stand.py"))["inspect_profiles"]
+    profiles = check_profiles(first)
     again, _ = deploy()
     assert again["manifest"] == manifest and containers(project) == container_ids
     psql = ["docker", "exec", "-i", project + "-postgres-1", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform"]
     run(*psql, "-c", "UPDATE stand.samples SET title='synthetic-retained' WHERE id=1")
+    # The release rehearsal owns this project and its synthetic data.
+    def inspect():
+        return json.loads(run("python3", "tools/preview-snapshot.py", project, "local").stdout)
+    probe = {}
+    check_profiles(first, probe)
+    baseline = inspect()
+    services = [project+"-"+name+"-1" for name in ("web","worker","telegram","api")]
+    run("docker", "stop", *services)
+    try:
+        assert run("python3", "tools/preview-snapshot.py", project, "local", check=False).returncode
+        inventory = runpy.run_path(str(ROOT / "tools/preview-snapshot.py"))["inventory"]
+        assert all(baseline[k] == v for k,v in inventory(project, stopped=True).items())
+    finally:
+        run("docker", "start", *services)
+    deploy()
+    assert inspect() == baseline
     broken = commit_migration("UPDATE stand.samples SET title='should-roll-back';\nSELECT 1 / 0;\n", "Synthetic failed deployment")
     # Hold the migration at its normal PostgreSQL advisory lock until the contender has returned.
     with subprocess.Popen(psql, cwd=checkout, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as db:
@@ -122,7 +139,17 @@ def rehearse(bundle):
     repaired = commit_migration("SELECT 1;\n", "Synthetic forward repair")
     restored, sample = deploy()
     assert restored["revision"] == repaired and restored["project"] == project and sample["sample"] == "synthetic-retained"
-    return dict(revision=first["revision"], profiles=profiles, bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
+    check_profiles(restored, probe)
+    run("docker", "stop", project+"-worker-1")
+    try:
+        assert run("python3", "tools/preview-snapshot.py", project, "local", check=False).returncode
+    finally:
+        run("docker", "start", project+"-worker-1")
+    deploy()
+    final = inspect()
+    for key in ("drafts", "objects", "volumes"):
+        assert baseline[key] == final[key]
+    return dict(previewPreserved=True, revision=first["revision"], profiles=profiles, bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
                 concurrent="refused", migration=dict(revision=broken, sqlstate="22012", rolledBack=True),
                 repair=dict(revision=repaired, sample=sample["sample"]), https="verified", provider="controlled")
 
