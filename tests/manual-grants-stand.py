@@ -243,7 +243,7 @@ try:
       if(sent.length!==1 || sent[0]!==prepared.rows[0].id) throw Error('Expected one synthetic charge');
     """)
     expect(200,"commerce/subscription/cancel",dict(id=attempt),buyer)
-    current = dict(opposite,startsAt=iso(datetime.now(timezone.utc)))
+    current = dict(opposite,startsAt=iso(datetime.now(timezone.utc)-timedelta(minutes=1)))
     held = support(current)
     assert held["conflicts"] == ["Платёж на сверке · " + holder], held["conflicts"]
     support(apply(current, held), 409)
