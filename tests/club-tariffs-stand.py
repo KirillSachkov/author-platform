@@ -123,7 +123,7 @@ try:
         blocked = call("subscription", buyer)
         assert not blocked.get("proposal"), stage
         expect(409, "commerce/subscription/accept", dict(id=parent, offer=change["id"], due=blocked["next_due"]), buyer)
-    old_due = sql("""UPDATE commerce_club_renewals SET due=now()-interval '1 second',stage='charging'
+    old_due = sql("""UPDATE commerce_club_renewals SET due=now(),stage='charging'
       WHERE parent_attempt=:'p' AND stage='deferred' RETURNING due""", p=parent)
     sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz+interval '7 days' WHERE parent_attempt=:'p'", p=parent, due=old_due)
     assert not call("subscription", buyer).get("proposal")
