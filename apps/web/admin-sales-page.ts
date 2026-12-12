@@ -223,7 +223,7 @@ const term = (o: z.infer<typeof offer>) => {
     return (
       (recurringClub(o.parts)
         ? cadence(club.months)
-        : `разово на ${club.months} мес.`) +
+        : `на ${club.months} мес.`) +
       " " +
       discountTerms(club, o.amount)
     );

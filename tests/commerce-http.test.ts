@@ -474,3 +474,38 @@ await test("the club separates the agreed schedule from the author's proposed pr
   assert.match(html, /Принять новые условия/);
   assert.ok(html.includes(proposal));
 });
+
+await test("the buyer confirms a proposed tariff through the public web endpoint", async (t) => {
+  const web = await startWebFixture((req, res) =>
+    json(res, 200, { path: req.url }),
+  );
+  t.after(web.close);
+  const path = "/api/v1/commerce/subscription/accept";
+  const reply = await fetch(web.url + path, {
+    method: "POST",
+    headers: { origin: web.url, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), { path });
+});
+
+await test("the club keeps the UTC date agreed at checkout across Moscow midnight", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id: randomUUID(),
+        state: "active",
+        months: 12,
+        amount: 65000,
+        reconciling: false,
+        next_due: "2028-07-14T23:10:00.000Z",
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
+});

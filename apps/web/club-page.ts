@@ -49,6 +49,9 @@ export function paymentRow(order: OrderView) {
   return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
 }
 
+const chargeDate = (due: string) =>
+  longDate(due.slice(0, 10) + "T00:00:00Z", true).replace(/\s*г\.$/, "") +
+  " (UTC)";
 function renewal(sub: Subscription) {
   if (!sub) return "";
   const text = {
@@ -64,12 +67,12 @@ function renewal(sub: Subscription) {
   const next = sub.reconciling
     ? "Уточняем результат списания в банке. Здесь появится итог проверки."
     : sub.state === "active" && sub.next_due
-      ? `Следующее списание ${price(sub.amount)} · ${longDate(sub.next_due)}`
+      ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
       : "";
   const proposal = sub.proposal;
   const change =
     proposal && sub.state === "active" && sub.next_due && !sub.reconciling
-      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${longDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
+      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${chargeDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
       : "";
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
   const status = [text, next].filter(Boolean).join(". ");
@@ -82,7 +85,10 @@ function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
     return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
   const year = new Date(until).getFullYear() !== new Date().getFullYear();
   const active = sub && ["active", "pending"].includes(sub.state);
-  const plan = active ? price(sub.amount) + " " + cadence(sub.months ?? 1) : "";
+  const plan = active
+    ? price(sub.amount) +
+      (sub.months && sub.months !== 1 ? " " + cadence(sub.months) : " в месяц")
+    : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
 
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";

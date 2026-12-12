@@ -414,7 +414,7 @@ export function cases(f) {
   const due = new Date();
   due.setUTCMonth(due.getUTCMonth() + 1);
   const dueText = new Intl.DateTimeFormat("ru", {
-    timeZone: "Europe/Moscow",
+    timeZone: "UTC",
     day: "numeric",
     month: "long",
   }).format(due);
@@ -435,7 +435,7 @@ export function cases(f) {
         ],
         ["[цена] в месяц", priceOf(6000) + " в месяц"],
       ],
-      next: `Следующее списание ${priceOf(6000)} · ${dueText}`,
+      next: `Следующее списание ${priceOf(6000)} · ${dueText} ${due.getUTCFullYear()} (UTC)`,
       payments: [
         [true, "Клуб · 6 месяцев", today, priceOf(6000)],
         [false, "Первый выпуск", today, priceOf(4900)],
