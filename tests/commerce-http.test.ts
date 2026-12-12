@@ -537,6 +537,7 @@ for (const [renewalBlocked, notice] of [
   ["pending", /Ждём подтверждения оплаты/],
   ["binding_missing", /Банк пока не подтвердил привязку карты/],
   ["reconciling", /Уточняем результат списания в банке/],
+  ["lifetime", /бессрочный доступ/],
 ] as const)
   await test(`annual checkout explains why a new renewal is blocked: ${renewalBlocked}`, async (t) => {
     const id = randomUUID();
@@ -570,6 +571,11 @@ for (const [renewalBlocked, notice] of [
     t.after(web.close);
     const html = await (await fetch(web.url + "/offers/" + id)).text();
     assert.match(html, notice);
-    assert.match(html, /href="\/club#renewal-name"/);
+    assert.match(
+      html,
+      renewalBlocked === "lifetime"
+        ? /href="\/club"/
+        : /href="\/club#renewal-name"/,
+    );
     assert.doesNotMatch(html, /Оплатить ·|data-offer=/);
   });

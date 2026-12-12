@@ -143,7 +143,7 @@ def verify_superseded(parent, due, buyer):
 output(*role, "grant", data=email)
 try:
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
-    _, buyer = account()
+    buyer_email, buyer = account()
     half = plan(6, 47000, 2)
     expect(403, path, half, buyer)
     assert agent(half) == {"id": half["id"]}
@@ -154,7 +154,13 @@ try:
     parent = checkout(buyer, half, 47000, alternative)
     checks.append("До оплаты и привязки карты видна причина блокировки нового тарифа. Исходный заказ можно продолжить.")
     checks.append("Два подтверждения одной оплаты за полгода. Следующий платёж 470 ₽.")
-    agent(plan(6, 48000, None))
+    replacement = plan(6, 48000, None)
+    agent(replacement)
+    account_id = expect(200, "support", dict(action="students", query=buyer_email), author)[1]["students"][0]["accountId"]
+    card = expect(200, "support", dict(action="student", accountId=account_id), author)[1]
+    versions = {row["id"]: row["summary"] for row in card["offers"]}
+    assert "Продажи остановлены" in versions[half["id"]]
+    assert "Продажи остановлены" not in versions[replacement["id"]]
     assert call("subscription", buyer)["amount"] == 47000
     assert call("subscription", buyer)["discounted_remaining"] == 1
     renewal = renew(parent, 47000)
