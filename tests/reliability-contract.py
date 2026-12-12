@@ -270,11 +270,17 @@ class Reliability(unittest.TestCase):
             patch.object(sys, "argv", ["test", "monitor", str(adapter), str(missing)]),
             patch("http.client.HTTPSConnection") as remote,
         ):
-            for bot in (112, 99):
-                replies.write_text(json.dumps(self.probe | dict(botId=bot)))
+            for reading in (self.probe | dict(botId=112), dict(botId=99, checks=None)):
+                replies.write_text(json.dumps(reading))
                 with self.assertRaises(ValueError):
                     main()
                 remote.assert_not_called()
+            for raw in ("null", "[]", '{"botId":', '{"botId":false}', "{}"):
+                replies.write_text(raw)
+                with self.subTest(raw=raw), self.assertRaises(FileNotFoundError):
+                    main()
+                remote.return_value.request.assert_called_once()
+                remote.reset_mock()
             replies.write_text(json.dumps(self.probe))
             remote.return_value.getresponse.return_value.read.return_value = b'{"ok":false}'
             with self.assertRaises(FileNotFoundError):
@@ -284,6 +290,34 @@ class Reliability(unittest.TestCase):
             text = json.loads(request.call_args.args[2])["text"]
             self.assertIn("резерв", text)
             self.assertNotIn(str(self.vault), text)
+
+    def test_invalid_probe_never_reports_healthy_or_suppresses_the_outage(self):
+        from reliability import read_probe
+
+        self.watch.capture()
+        self.watch.drill()
+        for bad in (
+            None,
+            [],
+            {},
+            {"botId": None},
+            {"host": "bad"},
+            {"revision": []},
+            {"checks": list(self.checks.items())},
+            {"checks": self.checks | {"mail": 1}},
+            {"botMode": ["external"]},
+        ):
+            with self.subTest(bad=bad):
+                messages = []
+                send = controlled_telegram(messages)
+                self.watch.monitor(send)
+                messages.clear()
+                response = self.probe | bad if bad else bad
+                observed = read_probe(lambda _: response, 43)
+                report = self.watch.monitor(send, observed)
+                self.assertFalse(report["checks"]["site"])
+                self.assertTrue(report["checks"]["backup"])
+                self.assertIn("сайт", messages[0])
 
     def test_service_failures_reach_telegram_without_inventing_a_successful_https_check(self):
         from reliability_source import probe

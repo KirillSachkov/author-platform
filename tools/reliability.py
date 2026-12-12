@@ -45,11 +45,17 @@ def age(now, stamp):
 def read_probe(adapter, author_bot=None):
     try:
         reading = adapter("probe")
-    except (OSError, subprocess.SubprocessError):
-        # If the whole node is down we still have the independent local configuration.
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        # Transport and malformed JSON both leave the independent watchdog operational.
         return {}
+    if not isinstance(reading, dict):
+        return {}
+    bot = reading.get("botId")
+    if type(bot) is not int or bot <= 0:
+        return {}
+    # A confirmed identity conflict blocks all delivery even if the remaining fields are invalid.
     if author_bot is not None:
-        require(type(reading.get("botId")) is int and reading["botId"] == author_bot)
+        require(bot == author_bot)
     return reading
 
 
@@ -154,7 +160,9 @@ class Watch:
         try:
             probe = read_probe(self.adapter) if reading is None else reading
             require(re.fullmatch("[a-f0-9]{40}", probe["revision"]))
-            checks = dict(probe["checks"])
+            require(re.fullmatch("[a-f0-9]{64}", probe["host"]))
+            require(isinstance(probe["checks"], dict))
+            checks = probe["checks"].copy()
             require(set(checks) == set(LABELS) and all(v is None or type(v) is bool for v in checks.values()))
             revision = probe["revision"]
             mode = probe.get("botMode")
