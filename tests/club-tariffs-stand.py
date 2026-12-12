@@ -45,7 +45,21 @@ def plan(months, amount, periods):
                 discount=dict(regularAmount=65000, periods=periods), notify=False)
 
 
-def checkout(buyer, tariff, next_amount):
+def blocked_checkout(buyer, tariff, message):
+    offer = tariff["id"]
+    quote = call("offers/" + offer, buyer)["offers"][0]
+    draft = str(uuid4())
+    call("orders", buyer, dict(id=draft, offer=offer))
+    consent = dict(mode="recurring-card", offer=offer, amount=quote["nextAmount"], nextDate=quote["nextDate"])
+    expect(409, "commerce/attempts", dict(order=draft, connection="tbank", consent=consent), buyer)
+    assert quote["methods"] == [], (message, quote["methods"])
+    for route in ["/offers/" + offer, "/orders/" + draft]:
+        with urlopen(Request(web + route, headers={"Cookie": buyer})) as page:
+            html = page.read().decode()
+            assert message in html and "data-offer=" not in html and "data-order=" not in html, route
+
+
+def checkout(buyer, tariff, next_amount, alternative=None):
     offer = tariff["id"]
     quote = call("offers/" + offer, buyer)["offers"][0]
     assert quote["methods"] == ["tbank"]
@@ -58,6 +72,16 @@ def checkout(buyer, tariff, next_amount):
     expect(409, "commerce/attempts", dict(body, consent=dict(consent, amount=1)), buyer)
     attempt, ref = call("attempts", buyer, body)["url"].split("/")[-2:]
     payment = dict(attempt=attempt, reference=ref, amount=tariff["amount"], connection="tbank")
+    if alternative:
+        assert call("subscription", buyer)["state"] == "pending"
+        blocked_checkout(buyer, alternative, "Ждём подтверждения оплаты")
+        assert call("attempts", buyer, body)["url"].endswith(attempt + "/" + ref)
+        with urlopen(Request(web + "/orders/" + order, headers={"Cookie": buyer})) as page:
+            assert 'data-order="' + order + '"' in page.read().decode()
+        assert notify(payment) == (200, "OK")
+        assert call("subscription", buyer)["state"] == "binding_missing"
+        blocked_checkout(buyer, alternative, "Банк пока не подтвердил привязку карты")
+        assert notify(payment, "AUTHORIZED", RebillId=ref) == (200, "OK")
     for _ in range(2):
         assert notify(payment, RebillId=ref) == (200, "OK")
     sub = call("subscription", buyer)
@@ -125,7 +149,10 @@ try:
     assert agent(half) == {"id": half["id"]}
     assert agent(half) == {"id": half["id"]}
     expect(409, path, dict(half, amount=40000), author)
-    parent = checkout(buyer, half, 47000)
+    alternative = plan(12, 48000, None)
+    agent(alternative)
+    parent = checkout(buyer, half, 47000, alternative)
+    checks.append("До оплаты и привязки карты видна причина блокировки нового тарифа. Исходный заказ можно продолжить.")
     checks.append("Два подтверждения одной оплаты за полгода. Следующий платёж 470 ₽.")
     agent(plan(6, 48000, None))
     assert call("subscription", buyer)["amount"] == 47000
@@ -241,6 +268,8 @@ try:
             assert call("subscription", member)["reconciling"]
             call("subscription/cancel", member, dict(id=subscription))
             assert call("subscription", member)["state"] == "cancelled"
+            blocked_checkout(member, year, "Уточняем результат списания в банке")
+            checks.append("После отмены продления витрина и заказ ждут сверки уже отправленного списания.")
         assert call_club(member)["expires"] == initial
         assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=subscription) == "1"
     checks.append("После отказа и отмены при задержке банк не получил повторного запроса. Оплаченный срок сохранился.")
