@@ -9,9 +9,9 @@ def exercise(origin, owner, destination):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome")
-        try:
-            for width, height in [(390, 844), (1366, 850)]:
+        for width, height in [(390, 844), (1366, 850)]:
+            browser = pw.chromium.launch(channel="chrome")
+            try:
                 viewport = dict(width=width, height=height)
                 context = browser.new_context(viewport=viewport, record_video_dir=destination,
                                               record_video_size=viewport)
@@ -55,5 +55,5 @@ def exercise(origin, owner, destination):
                 finally:
                     context.close()
                 Path(page.video.path()).replace(destination / f"annual-{width}.webm")
-        finally:
-            browser.close()
+            finally:
+                browser.close()
