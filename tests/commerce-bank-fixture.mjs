@@ -103,12 +103,12 @@ createServer(async (req, res) => {
       res.writeHead(503).end();
       return;
     }
-    const reference =
-      amount === 41053 && method === "test"
-        ? "lost-" + id
-        : existsSync("/tmp/collision-" + id)
-          ? readFileSync("/tmp/collision-" + id, "utf8").trim()
-          : String(++counters[method]);
+    const lost = [41053, 41054].includes(amount) && method === "test";
+    const reference = lost
+      ? "lost-" + id
+      : existsSync("/tmp/collision-" + id)
+        ? readFileSync("/tmp/collision-" + id, "utf8").trim()
+        : String(++counters[method]);
     const url = "https://bank.example.test/form/" + id + "/" + reference;
     const fact = {
       TerminalKey: b.TerminalKey,
@@ -119,8 +119,8 @@ createServer(async (req, res) => {
       Amount: amount,
     };
     payments.set(id, fact);
-    if (amount === 41053 && method === "test") {
-      fact.Status = "REJECTED";
+    if (lost) {
+      fact.Status = amount === 41053 ? "REJECTED" : "CONFIRMED";
       res.writeHead(503).end();
       return;
     }
