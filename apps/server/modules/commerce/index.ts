@@ -242,7 +242,7 @@ export async function handleCommerce(
           offerRights(account.accountId),
           renewalBlock(db.db, account.accountId),
         ])
-      : [null, null];
+      : [null, undefined];
     const rights = access?.membership;
     const memberOffers = access?.clubCourses.size
       ? await db.memberOffers()
