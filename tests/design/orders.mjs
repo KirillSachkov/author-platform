@@ -4,12 +4,16 @@ import { randomUUID } from "node:crypto";
 
 export async function seedOrders({ sql, offers, accounts }) {
   const orders = {};
-  const add = async (name, offer, { attempt, purchase, revoked } = {}) => {
+  const add = async (
+    name,
+    offer,
+    { attempt, purchase, revoked, role = "new" } = {},
+  ) => {
     const id = randomUUID();
     await sql("order", {
       id,
-      account: accounts.new,
-      email: "new@example.test",
+      account: accounts[role],
+      email: role + "@example.test",
       offer,
     });
     if (attempt)
@@ -31,7 +35,7 @@ export async function seedOrders({ sql, offers, accounts }) {
     revoked: true,
   });
   await add("clubAwaiting", offers.club6, { attempt: "pending" });
-  await add("clubUnknown", offers.club6, { attempt: "unknown" });
+  await add("clubUnknown", offers.club6, { attempt: "unknown", role: "checking" });
   for (const [name, role, offer] of [
     ["issued", "bought", offers.first],
     ["clubIssued", "joined", offers.club6],

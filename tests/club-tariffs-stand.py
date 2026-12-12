@@ -73,6 +73,10 @@ def verify_unsettled_prepayment(recurring):
     expect(503, "commerce/attempts", dict(order=first, connection="test"), buyer)
     attempt = sql("SELECT id FROM commerce_attempts WHERE order_id=:'o' AND status='unknown'", o=first)
     assert attempt and call("subscription", buyer) is None
+    own = next(o for o in call("orders", buyer) if o["id"] == first)
+    assert own["state"] == "unknown" and own["methods"] == []
+    assert "paymentOrder" not in own and "renewalBlocked" not in own
+    expect(409, "commerce/attempts", dict(order=first, connection="test"), buyer)
     notice = "Уточняем результат списания в банке"
     blocked_checkout(buyer, once, notice, second)
     blocked_checkout(buyer, recurring, notice)

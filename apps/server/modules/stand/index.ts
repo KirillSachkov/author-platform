@@ -11,5 +11,6 @@ export async function getStandSample() {
 
 export { serveScenario } from "./scenarios.js";
 export { openProfileSpace, serveProfileView } from "./profiles.js";
+export { handleDiagnostics } from "./diagnostics.js";
 export { handleTrial } from "./trials.js";
 export { handleReports } from "./reports.js";

@@ -269,12 +269,16 @@ export async function handleCommerce(
                 : rights.year
             ).toISOString()
           : undefined;
+      const paymentOrder =
+        renewalBlocked === "reconciling" && renewal?.prepayment
+          ? renewal.order_id
+          : undefined;
+      // The order being checked already has its own status. Only other
+      // checkouts need a reason and a link back to that order.
+      const checking = !!paymentOrder && order === paymentOrder;
       return {
-        renewalBlocked,
-        paymentOrder:
-          renewalBlocked === "reconciling" && renewal?.prepayment
-            ? renewal.order_id
-            : undefined,
+        renewalBlocked: checking ? undefined : renewalBlocked,
+        paymentOrder: checking ? undefined : paymentOrder,
         methods:
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)

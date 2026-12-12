@@ -1,3 +1,5 @@
+import { serveDiagnostics } from "./diagnostics-page.js";
+import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
 import {
   isProfileRoute,
@@ -192,6 +194,10 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (isProfileRoute(req)) {
     refuseProfiles(res);
+    return;
+  }
+  if (req.url === diagnosticsPath || req.url === "/author/diagnostics") {
+    serveDiagnostics(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (

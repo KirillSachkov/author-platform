@@ -1,3 +1,4 @@
+import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { handleEvents } from "./modules/activity/index.js";
 import { feedPath } from "../../packages/contracts/event-feed.js";
 const events = toNodeHandler(handleEvents);
@@ -24,6 +25,7 @@ import { reportsPath } from "../../packages/contracts/check-reports.js";
 import { simulationApi } from "../../packages/contracts/verification-profiles.js";
 import {
   getStandSample,
+  handleDiagnostics,
   handleTrial,
   handleReports,
 } from "./modules/stand/index.js";
@@ -96,6 +98,13 @@ export const apiServer = createServer((req, res) => {
   ) {
     res.setHeader("Cache-Control", "no-store");
     communities(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url === diagnosticsPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    toNodeHandler(handleDiagnostics)(req, res).catch(() =>
+      res.writeHead(503).end(),
+    );
     return;
   }
   if (req.url?.split("?")[0] === feedPath) {

@@ -227,6 +227,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - run: python3 tests/reliability-contract.py
+      - run: ./stand heavy -- python3 tests/reliability-check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reliability-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-*/reliability.json
+          if-no-files-found: error
+          include-hidden-files: true
       - name: Восстановить PostgreSQL и медиа на отдельном стенде
         run: ./stand heavy -- python3 tests/backup-stand.py
       - uses: actions/upload-artifact@v4
