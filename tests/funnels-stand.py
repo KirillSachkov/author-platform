@@ -151,6 +151,24 @@ update(31001,"/stop")
 assert dispatch(reserved_broadcast) == "suppressed"
 assert command("status",operationId=operation)["deliveries"] == {"suppressed":1}
 
+# Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
+operation = str(uuid4())
+mass = dict(operationId=operation, recipients="all", text="Все подписчики")
+command("broadcast", **mass)
+command("broadcast", **mass)
+command("broadcast", 409, **(mass | {"recipients":["31003"]}))
+recipients = []
+while True:
+    message = tick()
+    if message.get("kind") == "idle":
+        break
+    assert message["text"] == mass["text"]
+    recipients.append(message["chat"])
+assert len(set(recipients)) == len(recipients)
+assert set(recipients) & {"31001","31002","31003","31004","31005"} == {"31003","31005"}
+command("broadcast", **mass)
+assert tick()["kind"] == "idle"
+
 with TemporaryDirectory() as directory:
     env = {**os.environ, "XDG_CONFIG_HOME": directory}
     fingerprint = subprocess.check_output(["./author-mcp", "setup", status["project"]], text=True, env=env).strip()
@@ -172,4 +190,4 @@ print(json.dumps({"revision": revision, "provider": "controlled", "database": "P
     "parallelVersions": True, "repeatMaterial": True, "duplicateUpdate": True,
     "branchAfterUnknown": True, "foreignBranchRefused": True, "branchDelay": True,
     "invalidDraftRefused": True, "stop": True, "unsubscribe": True,
-    "ownerTestSkipsOneHour": True, "broadcast": True, "mcpRevocation": True}))
+    "ownerTestSkipsOneHour": True, "massBroadcast": True, "broadcast": True, "mcpRevocation": True}))

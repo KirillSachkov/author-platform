@@ -22,7 +22,27 @@ const choice = z.strictObject({
     .regex(/^[^\r\n]+$/),
   next: stepId,
 });
+const destinations = { yes: stepId, no: stepId };
+export const funnelBranch = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("entered"),
+    target: sourceTag,
+    ...destinations,
+  }),
+  z.strictObject({
+    kind: z.literal("access"),
+    target: z.union([z.uuid(), z.literal("club")]),
+    ...destinations,
+  }),
+  z.strictObject({
+    kind: z.enum(["lessonOpened", "offerOpened", "purchased"]),
+    target: z.uuid(),
+    ...destinations,
+  }),
+]);
+export type FunnelBranch = z.infer<typeof funnelBranch>;
 const step = z.strictObject({
+  branch: funnelBranch.optional(),
   id: stepId,
   text,
   delaySeconds: z
@@ -37,11 +57,19 @@ const step = z.strictObject({
 export const funnelDraft = z.strictObject({
   title,
   material: z.union([
-    z.strictObject({
-      publicationId: z.uuid(),
-      days: z.int().min(1).max(3650).optional(),
-      renewable: z.boolean().optional(),
-    }),
+    z
+      .strictObject({
+        publicationId: z.uuid(),
+        following: z.array(z.uuid()).min(1).max(9).optional(),
+        days: z.int().min(1).max(3650).optional(),
+        renewable: z.boolean().optional(),
+      })
+      .refine(
+        ({ publicationId, following = [] }) =>
+          new Set([publicationId, ...following].map((id) => id.toLowerCase()))
+            .size ===
+          1 + following.length,
+      ),
     z.strictObject({
       title,
       content: z.string().trim().min(1).max(20000),
@@ -80,7 +108,8 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("broadcast"),
     operationId: z.uuid(),
-    recipients: z.array(contactId).min(1).max(100),
+    recipients: z.union([z.literal("all"), z.array(contactId).min(1).max(100)]),
+    offerId: z.uuid().optional(),
     text,
   }),
   z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),

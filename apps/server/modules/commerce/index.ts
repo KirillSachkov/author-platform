@@ -442,3 +442,12 @@ export function handleSupport(
 ) {
   return supportRequest(request, requestRefund, materials);
 }
+
+import { purchaseSnapshot as readSnapshot } from "./adapters/database.js";
+export function purchaseSnapshot(
+  query: TransactionQuery,
+  account: string,
+  offer: string,
+) {
+  return readSnapshot(query, account, offer);
+}

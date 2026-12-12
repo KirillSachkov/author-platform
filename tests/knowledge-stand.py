@@ -138,7 +138,40 @@ try:
         assert len(shared)==1 and sorted(shared[0]["courses"],key=lambda c:c["title"])==contexts[:2],shared
         assert contexts[2]["id"] not in json.dumps(shared)
     assert cards(desktop,q=titles[2])==[]
-    print(json.dumps({"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
+    check = "actions_"+uuid4().hex[:10]
+    def branch(kind,target,yes):
+        return {"id":kind.lower(),"text":kind,"delaySeconds":0,
+                "branch":{"kind":kind,"target":target,"yes":yes,"no":"wrong"}}
+    actions = draft | {"first":"entered","steps":[branch("entered",ref,"lessonopened"),
+        branch("lessonOpened",mid,"access"),branch("access",hidden_course,"yes"),
+        {"id":"yes","text":"Есть доступ","delaySeconds":0},
+        {"id":"wrong","text":"Условие не выполнено","delaySeconds":0}]}
+    author_command("funnels","save",slug=check,expectedRevision=0,draft=actions)
+    version = author_command("funnels","publish",slug=check,expectedRevision=1)["versionId"]
+    author_command("funnels","entry",source=check,versionId=version)
+    issue(check)
+    for expected in ["entered","lessonOpened","access","Есть доступ"]:
+        assert tick()["text"] == expected
+    mini = "mini_"+uuid4().hex[:10]
+    mini_draft = draft | {"material":{"publicationId":mid,"following":[hidden]}}
+    author_command("funnels","save",slug=mini,expectedRevision=0,draft=mini_draft)
+    version = author_command("funnels","publish",slug=mini,expectedRevision=1)["versionId"]
+    author_command("funnels","entry",source=mini,versionId=version)
+    contact = 12800001
+    update(contact,"/start f_"+mini)
+    delivered = []
+    for _ in range(30):
+        job = tick()
+        if job.get("chat") == str(contact):
+            delivered.append(job["text"])
+            if len(delivered) == 3:
+                break
+    assert len(delivered) == 3 and delivered[2] == "Продолжение", delivered
+    for message,material,content in zip(delivered,[mid,hidden],["Рабочий шаблон","Закрытая страница"]):
+        link = message.splitlines()[-1]
+        assert urlparse(link).path == "/lessons/"+material
+        assert content in build_opener(HTTPCookieProcessor(CookieJar())).open(link).read().decode()
+    print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
     output(*role,"revoke",data=email)

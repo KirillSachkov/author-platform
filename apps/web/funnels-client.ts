@@ -1,5 +1,6 @@
 import {
   funnelCatalog,
+  funnelBranch,
   funnelCommand,
   funnelPath,
   funnelPreview,
@@ -197,6 +198,15 @@ function addStep(step?: FunnelDraft["steps"][number]) {
         fieldset,
       ).value = values[name] ?? "";
     }
+    if (step.branch) {
+      required<HTMLDetailsElement>("details", fieldset).open = true;
+      for (const field of ["kind", "target", "yes", "no"] as const) {
+        required<HTMLInputElement | HTMLSelectElement>(
+          '[data-field="' + field + '"]',
+          fieldset,
+        ).value = step.branch[field];
+      }
+    }
     for (const choice of step.choices ?? []) addChoice(choices, choice);
   }
   required<HTMLButtonElement>("[data-add-choice]", fieldset).onclick = () =>
@@ -218,6 +228,8 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
     input(editor, "first").value = draft.first;
     if ("publicationId" in draft.material) {
       input(editor, "publicationId").value = draft.material.publicationId;
+      input(editor, "following").value =
+        draft.material.following?.join(", ") ?? "";
       input(editor, "days").value = draft.material.days?.toString() ?? "";
       required<HTMLInputElement>("[name=renewable]", editor).checked = Boolean(
         draft.material.renewable,
@@ -233,11 +245,18 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
 }
 
 function editDraft(): FunnelDraft {
+  const following = input(editor, "following")
+    .value.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (following.length && !input(editor, "publicationId").value)
+    throw new Error("Выбери первый материал мини-курса.");
   return {
     title: input(editor, "title").value,
     material: input(editor, "publicationId").value
       ? {
           publicationId: input(editor, "publicationId").value.trim(),
+          ...(following.length ? { following } : {}),
           ...(input(editor, "days").value
             ? { days: Number(input(editor, "days").value) }
             : {}),
@@ -255,6 +274,18 @@ function editDraft(): FunnelDraft {
           '[data-field="' + field + '"]',
           fieldset,
         ).value.trim();
+      const branch = value("kind")
+        ? funnelBranch.safeParse({
+            kind: value("kind"),
+            target: value("target"),
+            yes: value("yes"),
+            no: value("no"),
+          })
+        : null;
+      if (branch && !branch.success)
+        throw new Error(
+          "Проверь условие и коды переходов в шаге " + value("id"),
+        );
       const next = value("next");
       const offerId = value("offerId");
       const choices = Array.from(
@@ -272,6 +303,7 @@ function editDraft(): FunnelDraft {
         text: value("text"),
         delaySeconds: Number(value("delaySeconds")),
         ...(next ? { next } : {}),
+        ...(branch ? { branch: branch.data } : {}),
         ...(offerId ? { offerId } : {}),
         ...(choices.length ? { choices } : {}),
       };
@@ -385,21 +417,47 @@ entry.onsubmit = (event) => {
     await refresh();
   });
 };
+const allSubscribers = required<HTMLInputElement>("[name=all]", broadcast);
+allSubscribers.onchange = () => {
+  input(broadcast, "recipients").disabled = allSubscribers.checked;
+};
 broadcast.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {
-    const recipients = input(broadcast, "recipients")
-      .value.split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
+    const recipients = allSubscribers.checked
+      ? "all"
+      : input(broadcast, "recipients")
+          .value.split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
     const text = input(broadcast, "text").value;
-    if (!window.confirm("Запустить отправку указанным контактам?")) return;
-    const key = JSON.stringify({ action: "broadcast", recipients, text });
+    const offerId = input(broadcast, "offerId").value.trim();
+    if (
+      !window.confirm(
+        recipients === "all"
+          ? "Отправить сообщение всем подписчикам бота?"
+          : "Запустить отправку указанным контактам?",
+      )
+    )
+      return;
+    const key = JSON.stringify({
+      action: "broadcast",
+      recipients,
+      text,
+      ...(offerId ? { offerId } : {}),
+    });
     const id = operation(key);
-    await request({ action: "broadcast", operationId: id, recipients, text });
+    await request({
+      action: "broadcast",
+      operationId: id,
+      recipients,
+      text,
+      ...(offerId ? { offerId } : {}),
+    });
     attempts.delete(key);
     operationId.value = id;
     broadcast.reset();
+    input(broadcast, "recipients").disabled = false;
     required("#broadcast-result").textContent =
       "Рассылка поставлена в очередь.";
   });

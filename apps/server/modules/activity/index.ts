@@ -49,3 +49,8 @@ import { accountHistory as readBasis } from "./adapters/database.js";
 export function accountHistory(account: string) {
   return readBasis(account);
 }
+
+import { hasOpened as opened } from "./adapters/database.js";
+export function hasOpened(...args: Parameters<typeof opened>) {
+  return opened(...args);
+}

@@ -180,6 +180,22 @@ def check(owner, buyer, later_buyer):
     assert telegram("tick")["text"] == "Другое предложение"
     assert telegram("tick")["text"] == "Обычное сообщение"
 
+    expect(200, "funnels", {"action":"broadcast", "operationId":str(uuid4()),
+                            "offerId":target,"recipients":[str(user)],"text":"Напоминание подписчику"}, owner)
+    assert dispatch(telegram("reserve")) == "suppressed"
+
+    def branch(kind, target, yes, no):
+        return step(kind.lower(), kind) | {"branch":dict(kind=kind, target=target, yes=yes, no=no)}
+
+    expect(200,"commerce/offers/"+target,session=buyer)
+    enter(user, [branch("offerOpened",target,"purchased","wrong"),branch("purchased",target,"purchased_yes","wrong"),
+                 step("purchased_yes","Покупка подтверждена",next_step="access"),
+                 branch("access","club","wrong","no_club"),
+                 step("no_club","Нет клуба"), step("wrong","Неверная ветвь")])
+    for text in ["offerOpened","purchased","Покупка подтверждена","access","Нет клуба"]:
+        assert telegram("tick")["text"] == text
+    assert telegram("tick") == {"kind":"idle"}
+
     refunded = reserve(user, "Предложение после возврата", target)
     assert expect(200, "support", {
         "action": "refund", "connection": payment["connection"], "external_id": payment["reference"],
