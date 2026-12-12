@@ -73,16 +73,47 @@ def workers():
     output("docker", "exec", container, "node", "--input-type=module", "-e", script)
 
 
-def renew(parent, amount, due='now'):
-    sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz WHERE parent_attempt=:'p'", p=parent, due=due)
+def bank_events(attempt):
+    events = output("docker", "exec", container, "cat", "/tmp/renewal-" + attempt + ".jsonl")
+    return [json.loads(e) for e in events.splitlines()]
+
+
+def charges(attempt):
+    return [e["amount"] for e in bank_events(attempt) if e["action"] == "charge"]
+
+
+def renew(parent, amount, due="now", *, paid=True):
+    exact_due = sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz WHERE parent_attempt=:'p' RETURNING next_due",
+                    p=parent, due=due)
     workers()
     row = wait(lambda: sql("""SELECT r.attempt_id FROM commerce_club_renewals r
-        JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
-        WHERE parent_attempt=:'p' AND stage<>'deferred' AND due IS NOT NULL ORDER BY due DESC LIMIT 1""", p=parent))
-    events = output("docker", "exec", container, "cat", "/tmp/renewal-" + row + ".jsonl")
-    charges = [json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"]
-    assert charges == [amount], charges
+        WHERE parent_attempt=:'p' AND due=:'due'
+          AND (NOT :'paid'::boolean OR EXISTS (SELECT FROM commerce_payments m
+            WHERE m.attempt_id=r.attempt_id AND m.amount=:'amount'))""", p=parent, due=exact_due, paid=paid, amount=amount))
+    actual = charges(row)
+    assert actual == [amount], actual
     return row
+
+
+def verify_superseded(parent, due, buyer):
+    old, order = sql("""SELECT a.id,a.order_id FROM commerce_club_renewals r
+        JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
+        WHERE parent_attempt=:'p' AND superseded_due=:'due' AND o.amount=65000 AND stage='closed'
+        AND NOT EXISTS (SELECT FROM commerce_payments WHERE attempt_id=a.id)""", p=parent, due=due).split("|")
+    def history():
+        return call("orders/" + order + "/status", buyer)["state"]
+
+    def pending():
+        return sql("SELECT count(*) FROM commerce_recovery_queue WHERE id=:'old'", old=old)
+
+    assert (history(), pending()) == ("unknown", "1")
+    output("docker", "exec", container, "touch", "/tmp/watch-missing-" + old)
+    sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at='epoch' WHERE id=:'old'", old=old)
+    workers()
+    result = (history(), pending())
+    assert result == ("failed", "0"), result
+    assert charges(old) == []
+    assert sum(e["action"] == "missing" for e in bank_events(old)) >= 2
 
 
 output(*role, "grant", data=email)
@@ -141,10 +172,7 @@ try:
     assert call("subscription", buyer)["amount"] == 52000
     expiry = call_club(buyer)["expires"]
     renewal = renew(parent, 52000, old_due)
-    assert sql("""SELECT count(*) FROM commerce_club_renewals r
-        JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
-        WHERE parent_attempt=:'p' AND superseded_due=:'due' AND o.amount=65000 AND stage='closed'
-        AND NOT EXISTS (SELECT FROM commerce_payments WHERE attempt_id=a.id)""", p=parent, due=old_due) == "1"
+    verify_superseded(parent, old_due, buyer)
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'r'", r=renewal) == "1"
     checks.append("После переноса даты на неделю, согласия на 520 ₽ и возврата исходной даты банк списал 520 ₽ один раз. Старый заказ на 650 ₽ остался неоплаченным.")
     assert call_club(buyer)["expires"] > expiry
@@ -204,7 +232,7 @@ try:
         agent(monthly)
         subscription = checkout(member, monthly, amount)
         initial = call_club(member)["expires"]
-        payment = renew(subscription, amount)
+        payment = renew(subscription, amount, paid=False)
         workers()
         if amount == 41002:
             assert call("subscription", member)["state"] == "declined"

@@ -214,6 +214,8 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (!fact && existsSync("/tmp/watch-missing-" + b.OrderId))
+      observe(b.OrderId, { action: "missing" });
     if (fact && existsSync("/tmp/sibling-" + b.OrderId)) {
       const [Status, order] = readFileSync("/tmp/sibling-" + b.OrderId, "utf8")
         .trim()
