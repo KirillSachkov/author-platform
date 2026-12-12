@@ -83,7 +83,12 @@ await test("the author can resume a course sale and choose lifetime purchase per
     return json(res, 200, { offers: [], methods: [] });
   });
   t.after(web.close);
-  const html = await (await fetch(web.url + "/author/payments")).text();
+  const overview = await (await fetch(web.url + "/author/payments")).text();
+  assert.ok(!overview.includes("data-member-sale"));
+  assert.ok(overview.includes('href="/author/payments?courses=1"'));
+  const html = await (
+    await fetch(web.url + "/author/payments?courses=1")
+  ).text();
   assert.ok(html.includes('data-course-sale="' + course + '"'));
   assert.ok(html.includes('data-member-sale="' + id + '"'));
   assert.ok(!html.includes('data-member-sale="' + limited + '"'));
@@ -138,4 +143,28 @@ await test("the author course sales API accepts delegated reads and writes witho
     ).status,
     403,
   );
+});
+
+await test("before paying for a partly owned bundle, the buyer sees which course is already theirs", async (t) => {
+  const id = randomUUID(),
+    course = randomUUID();
+  const sale = {
+    id,
+    title: "Два курса",
+    amount: 15000,
+    currency: "RUB",
+    parts: [
+      { kind: "course", title: "Ритм", id: course, days: null },
+      { kind: "course", title: "Палитра", id: randomUUID(), days: null },
+    ],
+    methods: ["test"],
+    existingCourses: [{ id: course, basis: "lifetime" }],
+  };
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, { offers: [sale], methods: ["test"] }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.ok(html.includes("«Ритм» уже доступен навсегда."));
+  assert.ok(html.includes('data-offer="' + id + '"'));
 });

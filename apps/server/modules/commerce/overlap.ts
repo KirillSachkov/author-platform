@@ -14,7 +14,8 @@ export function courseDestination(
   members: boolean,
 ):
   | {
-      openCourse: string;
+      openCourse?: string;
+      existingCourses?: { id: string; basis: "lifetime" | "direct" | "club" }[];
       singleCourse?: true;
       groupSupport?: true;
       lifetimePurchase?: true;
@@ -42,7 +43,20 @@ export function courseDestination(
     // A separate course group cannot be acquired as an upgrade to club access.
     if (clubCourse && missingGroup)
       return { openCourse: clubCourse.id.toLowerCase(), singleCourse: true };
-    return;
+    if (!available.length) return;
+    return {
+      existingCourses: available.map((course) => {
+        const id = course.id.toLowerCase();
+        return {
+          id,
+          basis: rights.lifetime.has(id)
+            ? "lifetime"
+            : rights.direct.has(id)
+              ? "direct"
+              : "club",
+        };
+      }),
+    };
   }
   return {
     openCourse: courses[0]!.id.toLowerCase(),

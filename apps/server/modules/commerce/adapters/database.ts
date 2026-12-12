@@ -317,7 +317,7 @@ async function courseCheckout(
   );
   if (destination?.lifetimePurchase)
     return pending.rows.length ? "pending" : "pay";
-  if (destination) return "owned";
+  if (destination?.openCourse) return "owned";
   const covered = new Set([
     ...rights.direct,
     ...rights.clubCourses,

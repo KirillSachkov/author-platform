@@ -152,6 +152,7 @@ type Payable = Pick<
   | "methods"
   | "nextDate"
   | "purchaseQuote"
+  | "existingCourses"
   | "lifetimePurchase"
 >;
 // The choices a payment needs besides the order itself.
@@ -182,7 +183,23 @@ function terms(o: Payable) {
   const member = o.lifetimePurchase
     ? '<input type="hidden" name="lifetimePurchase" value="true">'
     : "";
-  return member + method + consent + switching + purchase;
+  const existing =
+    o.existingCourses
+      ?.map(({ id, basis }) => {
+        const course = o.parts.find(
+          (p) => p.kind === "course" && p.id.toLowerCase() === id,
+        );
+        const term = {
+          lifetime: "навсегда",
+          direct: "по отдельному праву",
+          club: "по клубу",
+        }[basis];
+        return course
+          ? `<p>«${h(course.title)}» уже доступен ${term}.</p>`
+          : "";
+      })
+      .join("") ?? "";
+  return existing + member + method + consent + switching + purchase;
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;

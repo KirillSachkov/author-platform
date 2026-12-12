@@ -87,6 +87,14 @@ export const offer = offerSnapshot.extend({
   groupSupport: z.boolean().optional(),
   lifetimePurchase: z.literal(true).optional(),
   openCourse: z.uuid().optional(),
+  existingCourses: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        basis: z.enum(["lifetime", "direct", "club"]),
+      }),
+    )
+    .optional(),
   nextDate: z.iso.date().optional(),
   clubExpiry: z.string().optional(),
 });

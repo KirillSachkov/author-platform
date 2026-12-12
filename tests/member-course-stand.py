@@ -121,7 +121,7 @@ try:
         expect(200, sale, enable, author)
     settings = next(c for c in expect(200,sale,session=author)[1] if c["course"]==cid)
     assert {o["id"]:o["members"] for o in settings["offers"]}=={offer:True,limited:None}
-    assert f'data-member-sale="{offer}" data-enable="false"' in page("/author/payments",author)[1]
+    assert f'data-member-sale="{offer}" data-enable="false"' in page("/author/payments?courses=1",author)[1]
     for path in ["/offers", "/offers/"+offer, "/orders/"+order]:
         html = page(path)[1]
         assert "Открыть курс" in html and "Купить навсегда" in html
@@ -148,6 +148,21 @@ try:
     assert not expect(200,"courses/club",session=member)[1]["expires"]
     assert expect(200, lesson, session=member)[1]["completed"]
     expect(409,"commerce/orders",dict(id=str(uuid4()),offer=offer),member)
+    second=course("create",title="Тон")["id"]
+    extra={**part,"id":second,"title":"Тон"}
+    bundle=publish_test_offer(dict(title="Два курса",parts=[part,extra],amount=15000),author)["id"]
+    bundle_offer="commerce/offers/"+bundle
+    assert expect(200,bundle_offer,session=member)[1]["offers"][0]["existingCourses"]==[dict(id=cid,basis="lifetime")]
+    assert "«Цвет и ритм» уже доступен навсегда." in page("/offers/"+bundle)[1]
+    stale=str(uuid4())
+    expect(200,"commerce/orders",dict(id=stale,offer=bundle),member)
+    second_sale=publish_test_offer(dict(title="Тон",parts=[extra],amount=15000),author)["id"]
+    paid=str(uuid4())
+    expect(200,"commerce/orders",dict(id=paid,offer=second_sale),member)
+    confirm(expect(200,"commerce/attempts",dict(order=paid,connection="test",**accepted_purchase(paid,member)),member)[1]["url"],paid)
+    expect(409,"commerce/orders",dict(id=str(uuid4()),offer=bundle),member)
+    expect(409,"commerce/attempts",dict(order=stale,connection="test",**accepted_purchase(stale,member)),member)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=stale)=="0"
     expect(200, sale, off, author)
     assert expect(200, lesson, session=member)[1]["completed"]
 finally:
@@ -155,7 +170,7 @@ finally:
 
 report=Path(".evidence")/("stand-"+revision)/"member-course.json"
 report.parent.mkdir(parents=True,exist_ok=True)
-actual="Четыре сочетания настроек, кабинет автора и API, старая ссылка и заказ проверены на синтетических данных. Две вкладки дали одну попытку оплаты. В PostgreSQL одно бессрочное право. После завершения клуба и остановки продаж отметка урока сохранилась. Внешний банк и личная приёмка не проверялись."
+actual="Четыре сочетания настроек, кабинет автора и API, старая ссылка и заказ проверены на синтетических данных. Две вкладки дали одну попытку оплаты. В PostgreSQL одно бессрочное право на этот курс. Отозванное подключение получает отказ на чтение и запись. В комплекте виден ранее оплаченный курс, повторная продажа целого комплекта закрыта. После завершения клуба и остановки продаж отметка урока сохранилась. Внешний банк и личная приёмка не проверялись."
 entry=dict(revision=revision,date=datetime.now(timezone.utc).date().isoformat(),result="passed",provider="controlled",actual=actual,reference=report.name)
 report.write_text(json.dumps(entry,ensure_ascii=False,indent=2))
 registry=Path(".evidence/feature-checks/116.json")

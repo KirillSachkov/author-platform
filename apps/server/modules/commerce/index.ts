@@ -1,3 +1,4 @@
+import { authorizeAuthor } from "../delegation/index.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
@@ -181,6 +182,27 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  if (route === "course-sales") {
+    const auth = await authorizeAuthor(req.headers);
+    if (auth instanceof Response) return auth;
+    if (req.method === "GET") return Response.json(await db.courseSettings());
+    if (req.method !== "POST") return fail(405);
+    const body: unknown = await readJson(req, commerceBodyBytes(route));
+    const member = z
+      .strictObject({ offer: z.uuid(), members: z.boolean() })
+      .safeParse(body);
+    if (member.success)
+      return (await db.setMemberSale(member.data.offer, member.data.members))
+        ? Response.json({ ok: true })
+        : fail(409);
+    const input = z
+      .strictObject({ course: z.uuid(), selling: z.boolean() })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    return (await db.setCourseSale(input.data.course, input.data.selling))
+      ? Response.json({ ok: true })
+      : fail(404);
+  }
   const account = await resolveAccount(req.headers);
   const checkoutTerms = async () => {
     const access = account ? await offerRights(account.accountId) : null;
@@ -242,10 +264,6 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
-  if (route === "course-sales" && req.method === "GET")
-    return account.role === "author"
-      ? Response.json(await db.courseSettings())
-      : fail(403);
   if (route === "subscription" && req.method === "GET") {
     const sub = await subscriptions.subscription(account.accountId);
     return Response.json(
@@ -303,23 +321,6 @@ export async function handleCommerce(
         account.accountId,
         parsed.data.id,
       ))
-      ? Response.json({ ok: true })
-      : fail(404);
-  }
-  if (route === "course-sales") {
-    if (account.role !== "author") return fail(403);
-    const member = z
-      .strictObject({ offer: z.uuid(), members: z.boolean() })
-      .safeParse(body);
-    if (member.success)
-      return (await db.setMemberSale(member.data.offer, member.data.members))
-        ? Response.json({ ok: true })
-        : fail(409);
-    const input = z
-      .strictObject({ course: z.uuid(), selling: z.boolean() })
-      .safeParse(body);
-    if (!input.success) return fail(400);
-    return (await db.setCourseSale(input.data.course, input.data.selling))
       ? Response.json({ ok: true })
       : fail(404);
   }
