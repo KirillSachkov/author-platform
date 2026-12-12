@@ -273,3 +273,25 @@ jobs:
           name: release-${{ github.event.pull_request.head.sha || github.sha }}
           path: .ci/checked
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
+  club-tariffs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Проверить тарифы клуба и сохранённые платежи
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/club-tariffs-stand.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/stand-*/club-tariffs.json
+            .evidence/feature-checks/117.json
+          include-hidden-files: true
+          if-no-files-found: error
+      - run: ./stand clean --light
+        if: always()

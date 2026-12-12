@@ -97,6 +97,7 @@ try:
     checks.append("Два подтверждения одной оплаты за полгода. Следующий платёж 470 ₽.")
     agent(plan(6, 48000, None))
     assert call("subscription", buyer)["amount"] == 47000
+    assert call("subscription", buyer)["discounted_remaining"] == 1
     renewal = renew(parent, 47000)
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'r'", r=renewal) == "1"
     assert call("subscription", buyer)["amount"] == 65000
@@ -110,8 +111,10 @@ try:
         assert "Принять новые условия" in page.read().decode()
     acceptance = dict(id=parent, offer=change["id"], due=before["next_due"])
     expect(409, "commerce/subscription/accept", acceptance, author)
+    expect(409, "commerce/subscription/accept", dict(acceptance, due="2001-01-01T00:00:00.000Z"), buyer)
     for _ in range(2):
         call("subscription/accept", buyer, acceptance)
+    assert sql("SELECT count(*) FROM commerce_tariff_notices WHERE parent_attempt=:'p' AND notified_at<=accepted_at", p=parent) == "1"
     assert call("subscription", buyer)["amount"] == 52000
     renew(parent, 52000)
     assert call("subscription", buyer)["amount"] == 65000

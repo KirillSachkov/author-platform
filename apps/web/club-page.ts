@@ -75,7 +75,16 @@ function renewal(sub: Subscription) {
       ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${chargeDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
       : "";
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
-  const status = [text, next].filter(Boolean).join(". ");
+  const discount =
+    sub.state === "active" &&
+    sub.regular_amount &&
+    !sub.reconciling &&
+    sub.amount !== sub.regular_amount
+      ? sub.discounted_remaining
+        ? `Осталось платежей со скидкой – ${sub.discounted_remaining}, затем по ${price(sub.regular_amount)}`
+        : "Скидка действует до прерывания подписки"
+      : "";
+  const status = [text, next, discount].filter(Boolean).join(". ");
   return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${change}`;
 }
 function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
@@ -231,6 +240,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}<div class="adm-after">${tariffForm}</div>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}</div>`,
   });
 }

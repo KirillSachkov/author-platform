@@ -98,6 +98,8 @@ async function cabinet(refunded = false, programme: object = {}, count = 1) {
               ],
             });
       }
+      case "/api/v1/courses/club":
+        return json(res, 200, { author: true, items: [], expires: null });
       case "/api/v1/courses/live":
         return json(res, 200, {
           items: [
@@ -327,4 +329,14 @@ await test("the author can configure a club price schedule and optionally notify
   ])
     assert.ok(page.includes(`name="${field}"`), field);
   assert.match(page, /До прерывания подписки/);
+});
+
+await test("the author can open the tariff editor from both club and sales", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  for (const path of ["/author/club", "/author/payments"]) {
+    const html = await (await read(web.url + path)).text();
+    assert.ok(html.includes('href="#tariff"'), path);
+    assert.ok(html.includes("data-club-tariff"), path);
+  }
 });

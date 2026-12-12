@@ -28,11 +28,15 @@ def publish_and_accept(author, buyer, current, proposed):
     try:
         login(author, "/author/payments")
         browser("set", "viewport", "1440", "1000")
+        browser("click", 'a[href="#tariff"]')
+        browser("wait", "--fn", "document.querySelector('[data-club-tariff]').offsetHeight > 0")
+        browser("snapshot", "-i")
         browser("select", '[name="months"]', "6")
         browser("select", '[name="recurring"]', "auto")
         browser("fill", '[name="price"]', "650")
         browser("fill", '[name="discountPrice"]', "520")
         browser("check", '[name="notify"]')
+        browser("eval", "document.querySelector('[data-club-tariff]').scrollIntoView({block:'center'})")
         browser("snapshot", "-i")
         capture("tariff-author")
         browser("click", "[data-club-tariff] button")
@@ -44,11 +48,14 @@ def publish_and_accept(author, buyer, current, proposed):
         browser("set", "viewport", "390", "844")
         browser("wait", "[data-accept-tariff]")
         assert "Принять новые условия" in browser("snapshot", "-i")
+        browser("eval", "document.querySelector('[data-accept-tariff]').scrollIntoView({block:'center'})")
+        browser("record", "start", str((proof / "price-change.webm").resolve()))
         capture("tariff-buyer")
         browser("click", "[data-accept-tariff]")
         browser("wait", "--fn", "!document.querySelector('[data-accept-tariff]') && document.querySelector('#renewal-state')?.textContent.includes('520')")
         assert current()["amount"] == 52000
         capture("tariff-accepted")
+        browser("record", "stop")
         return proposal
     finally:
         browser("close")

@@ -162,6 +162,8 @@ export const subscriptionView = z
     amount: z.int().positive(),
     months: months.optional(),
     proposal: tariffCommand.nullish(),
+    regular_amount: z.int().positive().nullish(),
+    discounted_remaining: z.int().nonnegative().nullish(),
     reconciling: z.boolean(),
     next_due: z.iso.datetime().nullable(),
   })

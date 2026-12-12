@@ -509,3 +509,25 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
   const html = await (await fetch(web.url + "/club")).text();
   assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
 });
+
+await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id: randomUUID(),
+        state: "active",
+        months: 6,
+        amount: 47000,
+        regular_amount: 65000,
+        discounted_remaining: 1,
+        reconciling: false,
+        next_due: "2028-07-14T23:10:00.000Z",
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
+});

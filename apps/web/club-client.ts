@@ -11,7 +11,9 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
     })
     .catch(() => {
       if (!button.isConnected) return;
-      const status = document.querySelector("[data-club-status]");
+      const status =
+        button.form?.querySelector("[data-club-status]") ??
+        document.querySelector("[data-club-status]");
       if (status)
         status.textContent = "Не удалось сохранить изменение. Повтори попытку.";
       button.disabled = false;
