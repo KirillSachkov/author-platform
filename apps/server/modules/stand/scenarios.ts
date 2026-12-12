@@ -8,6 +8,7 @@ import { z } from "zod";
 import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
+  lifetimeReport,
   ownerHost,
   runHost,
   scenarioControl,
@@ -31,22 +32,6 @@ const ready = z.object({
   start: z.string().regex(/^\/(?!\/)/),
   cookie: z.string(),
   caption: z.string().optional(),
-  proof: z
-    .object({
-      revision: z.string(),
-      cohort: z.object({
-        phase: z.string(),
-        cutover: z.string(),
-        review: z.array(z.string()).optional(),
-        observedAt: z.string().optional(),
-        lifetimeCount: z.number().optional(),
-        paymentDelta: z.number().optional(),
-        unchangedBilling: z.boolean().optional(),
-        progressRetained: z.boolean().optional(),
-        learnerAndSupport: z.boolean().optional(),
-      }),
-    })
-    .optional(),
   aliases: z
     .record(
       z.string().regex(/^\/materials\/[a-z0-9-]+$/),
@@ -54,7 +39,12 @@ const ready = z.object({
     )
     .optional(),
 });
-type Runtime = z.infer<typeof ready> & { child: ChildProcess; id: string };
+const lifetimeReady = ready.extend({ proof: lifetimeReport });
+type Runtime = z.infer<typeof ready> & {
+  child: ChildProcess;
+  id: string;
+  proof?: z.infer<typeof lifetimeReport>;
+};
 let live: Runtime | undefined;
 let grant:
   | {
@@ -163,7 +153,9 @@ async function runtime(run: Run) {
         throw Error("Scenario runtime exited");
       }),
     ]);
-    const result = ready.parse(messages[0]);
+    const result = (
+      run.situation === "migration-lifetime" ? lifetimeReady : ready
+    ).parse(messages[0]);
     if (fresh) await setPhase(run.id, "active");
     live = { ...result, child, id: run.id };
     return live;
@@ -194,8 +186,8 @@ function transferReport(proof: NonNullable<Runtime["proof"]>) {
   const details =
     cohort.phase === "scheduled"
       ? "Дата перехода ещё не наступила."
-      : `Проверено на ${escape(cohort.observedAt ?? "")}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
-  const review = (cohort.review ?? [])
+      : `Проверено на ${escape(cohort.observedAt)}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
+  const review = (cohort.phase === "lifetime" ? cohort.review : [])
     .map(
       (item) =>
         `<li>${escape(reasons[item.split(":")[0]!] ?? "Проверить данные")} (${escape(item)})</li>`,
@@ -263,7 +255,7 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       run?.phase === "active" &&
       run.situation === "migration-lifetime"
     ) {
-      const { proof } = await runtime(run);
+      const proof = lifetimeReport.parse((await runtime(run)).proof);
       res
         .writeHead(200, {
           "content-type": "application/json",
@@ -275,8 +267,8 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
     if (req.method === "GET" && path === "") {
       let report = "";
       if (run?.situation === "migration-lifetime" && run.phase === "active") {
-        const { proof } = await runtime(run);
-        if (proof) report = transferReport(proof);
+        const proof = lifetimeReport.parse((await runtime(run)).proof);
+        report = transferReport(proof);
       }
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(

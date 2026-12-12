@@ -158,6 +158,7 @@ test("платное продление попадает на сверку бе�
   };
   const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
   assert.ok(plan.review.includes("renewal:reader"));
+  assert.deepEqual(plan.hold, ["reader"]);
   assert.deepEqual(
     plan.rights.map((r) => r.kind),
     ["course", "community"],

@@ -295,3 +295,17 @@ await test("only the signed-in owner can manage local runs with same-origin form
     assert.equal(response.status, status);
   }
 });
+
+await test("отчёт о бессрочном переносе требует подтверждения результатов после перехода", async () => {
+  const { lifetimeReport } = await import("../packages/contracts/scenarios.js");
+  const cutover = "2026-01-01T00:00:00.000Z";
+  const report = { revision, cohort: { phase: "scheduled", cutover } };
+  assert.ok(lifetimeReport.safeParse(report).success);
+  for (const phase of ["lifetime", "unknown"]) {
+    assert.ok(
+      !lifetimeReport.safeParse({ ...report, cohort: { phase, cutover } })
+        .success,
+    );
+  }
+  assert.ok(!lifetimeReport.safeParse(undefined).success);
+});

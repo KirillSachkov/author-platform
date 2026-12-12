@@ -1,3 +1,4 @@
+import { z } from "zod";
 export const runHost = /^run-([a-f0-9]{32})\.localhost(?::\d+)?$/;
 export const ownerHost =
   /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?localhost)(?::\d+)?$/;
@@ -61,3 +62,22 @@ export type Situation = keyof typeof situations;
 export function isSituation(value: string): value is Situation {
   return Object.hasOwn(situations, value);
 }
+
+export const lifetimeReport = z.object({
+  revision: z.string().regex(/^[a-f0-9]{40}$/),
+  cohort: z.discriminatedUnion("phase", [
+    z.object({ phase: z.literal("scheduled"), cutover: z.iso.datetime() }),
+    z.object({
+      phase: z.literal("lifetime"),
+      cutover: z.iso.datetime(),
+      observedAt: z.iso.datetime(),
+      review: z.array(z.string()),
+      lifetimeCount: z.int().nonnegative(),
+      paymentDelta: z.literal(0),
+      unchangedBilling: z.literal(true),
+      progressRetained: z.literal(true),
+      learnerAndSupport: z.literal(true),
+      existingMembershipHeld: z.literal(true),
+    }),
+  ]),
+});

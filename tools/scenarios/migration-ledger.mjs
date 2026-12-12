@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { planSnapshot } from "./course-migration.mjs";
+import { renewalBlock } from "../../dist/apps/server/modules/commerce/adapters/renewal-state.js";
+import { lockClub } from "../../dist/apps/server/modules/access/adapters/club.js";
+
 // Only the supervisor-created disposable database and its own restricted login can run a rehearsal.
-export async function syncSnapshot(db, revision, snapshot, plan) {
+export async function syncSnapshot(db, revision, snapshot, target) {
   const identity = (
     await db.query("SELECT current_database() AS name, current_user AS login")
   ).rows[0];
@@ -11,7 +15,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     process.env.SCENARIO_SITUATION !== "migration"
   )
     throw Error("Isolated migration rehearsal required");
-  const rollback = plan === null;
+  const rollback = target === null;
   const digest = createHash("sha256")
     .update(JSON.stringify(snapshot))
     .digest("hex");
@@ -44,6 +48,25 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
         (r) => [r.key, r],
       ),
     );
+    // Resolve paid renewals under the same account locks as new purchases.
+    const accounts = new Set([
+      ...Array.from(rows.values(), (r) => r.payload.account),
+      ...Object.values(target?.accounts ?? {}),
+    ]);
+    const renewingAccounts = [];
+    for (const account of [...accounts].sort()) {
+      await lockClub(db, account);
+      if (!rollback && term === "lifetime") {
+        await db.query(
+          "SELECT FROM commerce_club_consents WHERE account_id=$1 FOR UPDATE",
+          [account],
+        );
+        if (await renewalBlock(db, account)) renewingAccounts.push(account);
+      }
+    }
+    const plan = rollback
+      ? null
+      : planSnapshot(snapshot, { ...target, renewingAccounts }, Date.now());
     const desired = new Map();
     for (const r of plan?.rights ?? [])
       desired.set(
@@ -56,19 +79,20 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       );
     for (const r of plan?.reads ?? [])
       desired.set(JSON.stringify(["read", r.account, r.id]), r);
-    // Serialize these accounts with purchases and the bot's final removal check.
-    const accounts = new Set([
-      ...Array.from(rows.values(), (r) => r.payload.account),
-      ...Array.from(desired.values(), (r) => r.account),
-    ]);
-    for (const account of [...accounts].sort())
-      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
-        account,
-      ]);
-    const tally = { inserted: 0, removed: 0, preserved: [], unchanged: 0 };
+    const tally = {
+      review: plan?.review ?? [],
+      inserted: 0,
+      removed: 0,
+      preserved: [],
+      unchanged: 0,
+    };
     for (const [key, old] of rows) {
       const want = desired.get(key);
       const r = old.payload;
+      if (r.transfer && plan?.hold.includes(r.source)) {
+        tally.preserved.push(key);
+        continue;
+      }
       const isRight = "kind" in r;
       const table = isRight ? "access_purchase_rights" : "learning_lessons";
       const condition = isRight

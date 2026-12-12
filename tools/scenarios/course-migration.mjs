@@ -207,7 +207,7 @@ function planLegacy(source, target, now) {
     }
     if (r.isRead) reads.push({ account, id, readAt: r.readAt });
   }
-  return { rights, reads, aliases, review };
+  return { rights, reads, aliases, review, hold: [] };
 }
 
 export function planSnapshot(source, target, now) {
@@ -252,6 +252,7 @@ export function planSnapshot(source, target, now) {
     }
     if (term === "lifetime" && target.renewingAccounts?.includes(account)) {
       plan.review.push("renewal:" + id);
+      plan.hold.push(id);
       continue;
     }
     const add = (kind, targetId, term, title) =>

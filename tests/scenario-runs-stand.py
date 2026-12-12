@@ -167,6 +167,7 @@ try:
                     if datetime.fromisoformat(lifetime["cutover"].replace("Z","+00:00")) <= datetime.now(timezone.utc):
                         assert lifetime["phase"] == "lifetime" and lifetime["lifetimeCount"] == 2
                         assert lifetime["unchangedBilling"] and lifetime["progressRetained"]
+                        assert json.loads(report)["cohort"]["existingMembershipHeld"] is True
                         assert len(lifetime["members"]) == 4
                         assert "renewal:overlap" in json.loads(report)["cohort"]["review"]
                         assert b"renewal:overlap" in owner_request(control)[2]
