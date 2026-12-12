@@ -22,11 +22,12 @@ def inspect_profiles(status, draft_probe=None, browser=None):
         return subprocess.check_output(args, input=data, text=True).strip()
     def sql(statement):
         return command("docker","exec","-i",project+"-postgres-1","psql","-d","platform","-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=statement)
-    def request(path, cookie="", data=None, method=None, token=None):
+    def request(path, cookie="", data=None, method=None, token=None, operation=None):
         conn = (HTTPSConnection(url.hostname,url.port,context=ssl.create_default_context(cafile=status["certificate"]),timeout=70)
                 if url.scheme=="https" else HTTPConnection(url.hostname,url.port,timeout=70))
         try:
             headers = {"Cookie":cookie,"Origin":origin,"Content-Type":"application/json"}
+            if operation: headers["Idempotency-Key"]=operation
             if token:
                 headers["Authorization"]="Bearer "+token
             conn.request(method or ("GET" if data is None else "POST"),path,json.dumps(data) if data is not None else None,headers)
@@ -151,7 +152,8 @@ for(let n=0;n<40;n++){
         assert request(trial_api+"member/open",learner,method="POST")[0]==403
         assert request(trial_api+"member/open",method="POST")[0]==401
         def event(profile,action,auth=owner):
-            code,body,_=request(trial_api+profile+"/"+action,auth,method="POST")
+            operation=None if action=="open" else event(profile,"open",auth)["operation"]
+            code,body,_=request(trial_api+profile+"/"+action,auth,method="POST",operation=operation)
             assert code==200,(profile,action,code,body[:120])
             return json.loads(body)
         def trial(profile,auth=owner):
@@ -183,7 +185,7 @@ for(let n=0;n<40;n++){
         assert expired["now"]==start["expires"] and not expired["active"]
         assert not array("/api/v1/courses/club",period)["expires"]
         assert event("member","pending")["payment"]=="pending"
-        assert request(trial_api+"member/pay",owner,method="POST")[0]==409
+        assert request(trial_api+"member/pay",owner,method="POST",operation=event("member","open")["operation"])[0]==409
         assert event("member","confirm")["active"]
         assert observe("SELECT string_agg(amount::text,',' ORDER BY amount) FROM commerce_payments")=="6000,12000"
         assert event("member","refund")["payment"]=="refunded"
@@ -210,7 +212,16 @@ for(let n=0;n<40;n++){
             elif profile=="registered":
                 assert not array("/api/v1/commerce/orders",view)
                 assert event(profile,"decline")["payment"]=="failed"
-                assert event(profile,"pay")["active"]
+                operation=event(profile,"open")["operation"]
+                def replay():
+                    code,payload,_=request(trial_api+profile+"/pay",owner,method="POST",operation=operation)
+                    assert code==200
+                    return json.loads(payload)
+                first_result=replay()
+                assert first_result["active"] and replay()==first_result
+                assert request(trial_api+profile+"/refund",owner,method="POST",operation=operation)[0]==409
+                assert observe("SELECT count(*) FROM commerce_payments")=="1"
+                assert observe("SELECT count(*) FROM commerce_orders")=="2"
             elif profile=="declined":
                 assert array("/api/v1/commerce/orders",view)[0]["state"]=="failed"
                 assert observe("SELECT count(*) FROM commerce_payments")=="0"
@@ -247,15 +258,29 @@ for(let n=0;n<40;n++){
         token=secrets.token_urlsafe(32)
         assert request("/api/v1/delegation/connect",owner,dict(fingerprint=hashlib.sha256(token.encode()).hexdigest()))[0]==200
         delegated=trial_api+"member/"
-        assert json.loads(request(delegated+"open",method="POST",token=token)[1])["active"]
-        assert not json.loads(request(delegated+"year",method="POST",token=token)[1])["active"]
-        assert request(delegated+"finish",method="POST",token=token)[0]==200
+        opened=json.loads(request(delegated+"open",method="POST",token=token)[1])
+        assert opened["active"]
+        expired=json.loads(request(delegated+"year",method="POST",token=token,operation=opened["operation"])[1])
+        assert not expired["active"]
+        assert request(delegated+"finish",method="POST",token=token,operation=expired["operation"])[0]==200
         assert request(report_api,token=token)[0]==200
         rejected=dict(issue=113,revision=status["revision"],result="failed",provider="controlled",
                       channel="owner",reference="blocked.json",expected="Отказ делегату",actual="Проба отказа",
                       problems="Контрольный запрос",next="Сверить отказ")
         before=array(report_api,owner)
         assert request(report_api,data=rejected,token=token)[0]==403
+        for invalid in [dict(rejected,channel="external"),dict(rejected,channel="automatic",issue=999999)]:
+            assert request(report_api,data=invalid,token=token)[0]==400
+            code=command("docker","exec","-i",container,"node","--input-type=module","-e","""
+              import {readFileSync} from "node:fs";
+              const {token,invalid}=JSON.parse(readFileSync(0,"utf8"));
+              const reply=await fetch("http://127.0.0.1:8080/api/v1/author/checks",{
+                method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+                body:JSON.stringify(invalid)
+              });
+              console.log(reply.status)
+            """,data=json.dumps(dict(token=token,invalid=invalid)))
+            assert code=="400"
         assert array(report_api,owner)==before
         assert request("/api/v1/delegation/revoke",owner,{})[0]==200
         assert request(delegated+"open",method="POST",token=token)[0]==401

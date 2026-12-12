@@ -272,3 +272,34 @@ await test("an expired trial sends the owner back to the profile menu", async (t
   assert.equal(reply.headers.get("location"), "/author/profiles");
   assert.match(reply.headers.get("set-cookie") ?? "", /Max-Age=0/);
 });
+
+await test("the toolbar and API submit the same operation ID, a mutation without it is denied", async (t) => {
+  const id = "c43e0db0-1c4d-45cd-8b2f-cb08312784de";
+  const actions: string[] = [];
+  const web = await startWebFixture(
+    (req, res) => {
+      actions.push(String(req.headers["idempotency-key"]));
+      return json(res, 200, { payment: "paid" });
+    },
+    { PLATFORM_VERIFICATION: "local" },
+  );
+  t.after(web.close);
+  const post = async (path: string, key?: string) =>
+    fetch(web.url + path, {
+      method: "POST",
+      headers: {
+        origin: web.url,
+        cookie: "session=owner",
+        ...(key ? { "idempotency-key": key } : {}),
+      },
+      redirect: "manual",
+    });
+  const api = "/api/v1/author/simulation/member/pay";
+  assert.equal((await post(api)).status, 400);
+  assert.equal((await post(api, id)).status, 200);
+  assert.equal(
+    (await post("/author/profiles/trial/member/pay/" + id)).status,
+    303,
+  );
+  assert.deepEqual(actions, [id, id]);
+});

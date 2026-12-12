@@ -225,6 +225,25 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(verification, /Личная приёмка ожидается/);
   assert.doesNotMatch(verification, /Принято владельцем/);
 
+  await writeFile(
+    join(evidence, "25.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision,
+          date: "2026-11-28",
+          result: "passed",
+          provider: "controlled",
+          channel: "external",
+          actual: "Имитация банка",
+          reference: "controlled.json",
+        },
+      ],
+    }),
+  );
+  const mislabeled = card(await read(), 25);
+  assert.match(mislabeled, /Не удалось прочитать локальное доказательство/);
+  assert.doesNotMatch(mislabeled, /Проверка с сервисом · Проверено/);
   await writeFile(join(evidence, "25.json"), "{");
   const damaged = card(await read(), 25);
   assert.match(damaged, /Не удалось прочитать локальное доказательство/);
@@ -342,6 +361,12 @@ await test("an author can record a run for this build from the registry and read
     problems: "Не указано число",
     next: "Повторить после исправления",
   };
+  const invalid = await fetch(web.url + api, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ ...fields, issue: 26, channel: "external" }),
+  });
+  assert.equal(invalid.status, 400);
   const submit = await fetch(web.url + route + "/record", {
     method: "POST",
     headers,

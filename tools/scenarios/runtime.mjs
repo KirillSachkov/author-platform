@@ -243,12 +243,13 @@ async function seed() {
       { action: "include", kind: "course", id },
       author,
     );
+    const amount=6000;
     const clubOffer = await (
       await operation(
         "commerce/offers",
         {
           title: "Клуб наблюдателей",
-          amount: 6000,
+          amount,
           parts: [
             { kind: "club", id: clubId, title: "Клуб", days: null, months: 12 },
           ],
@@ -258,7 +259,7 @@ async function seed() {
     ).json();
     if(situation==="trial"){
       const {beginTrial}=await import("./trial.mjs");
-      return beginTrial({db,login,listen,operation,preparePurchase,author,offer,materialId,standalone,clubOffer});
+      return beginTrial({db,login,listen,operation,preparePurchase,author,offer,materialId,standalone,clubOffer:{id:clubOffer.id,amount}});
     }
     const accounts = {};
     for (const role of ["recipient", "buyer", "member"]) {

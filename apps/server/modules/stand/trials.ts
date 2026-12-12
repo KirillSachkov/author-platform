@@ -45,6 +45,8 @@ type Trial = z.infer<typeof fixture> & {
   child: ChildProcess;
   id: string;
   last: number;
+  operation: string;
+  previous?: { operation: string; action: TrialAction };
 };
 const trials = new Map<string, Trial>();
 const root = "/var/lib/scenarios";
@@ -127,6 +129,7 @@ async function create(role: TrialProfile): Promise<Trial> {
       id,
       child,
       last: Date.now(),
+      operation: randomUUID(),
     };
   } catch (error) {
     await dispose(id, child);
@@ -162,6 +165,9 @@ export async function handleTrial(req: Request) {
     return new Response(null, { status: 404 });
   const key = await session(req.headers, role);
   if (key instanceof Response) return key;
+  const operation = req.headers.get("idempotency-key");
+  if (action !== "open" && !z.uuid().safeParse(operation).success)
+    return Response.json({ error: "operation_required" }, { status: 400 });
   return exclusive(async () => {
     if (!initialized) {
       for (const row of await abandonedTrials()) await dispose(row.id);
@@ -176,7 +182,18 @@ export async function handleTrial(req: Request) {
     }
     await sweep();
     let trial = trials.get(key);
-    if (action === "reset" || action === "finish") {
+    const replay =
+      trial?.previous?.operation === operation &&
+      trial?.previous?.action === action;
+    if (action !== "open" && !replay && operation !== trial?.operation) {
+      if (!trial && action === "finish")
+        return Response.json({ finished: true });
+      return Response.json(
+        { error: "stale_operation" },
+        { status: trial ? 409 : 410 },
+      );
+    }
+    if (!replay && (action === "reset" || action === "finish")) {
       if (trial) await dispose(trial.id, trial.child);
       trials.delete(key);
       trial = undefined;
@@ -189,7 +206,7 @@ export async function handleTrial(req: Request) {
         return Response.json({ error: "busy" }, { status: 503 });
       trial = await create(role);
       trials.set(key, trial);
-    } else if (action !== "open") {
+    } else if (!replay && action !== "open") {
       if (!trial.state.actions.includes(action))
         return Response.json({ error: "unavailable" }, { status: 409 });
       try {
@@ -201,10 +218,15 @@ export async function handleTrial(req: Request) {
         throw error;
       }
     }
+    if (!replay && operation && action !== "open") {
+      trial.previous = { operation, action };
+      trial.operation = randomUUID();
+    }
     trial.last = Date.now();
     return Response.json({
       revision: process.env.REVISION,
       role,
+      operation: trial.operation,
       ...trial.state,
     });
   });
@@ -228,7 +250,7 @@ export async function trialView(headers: Headers, role: TrialProfile) {
   const toolbar = `<aside class="probar trial"><details><summary>Проверка · ${trialProfiles[role]} · ${now.slice(0, 10)} UTC</summary>
   <p>${paymentLabel[payment]} · ${trial.state.active ? "Клуб доступен" : "Нет членства"}</p>
   ${actions.includes("pay") ? `<p>Следующий год · ${amount / 100} ₽</p>` : ""}
-  <div class="trial-actions">${controls.map((action) => `<form method="post" action="${trialForm}${role}/${action}"><button>${trialActions[action]}</button></form>`).join("")}</div></details>
+  <div class="trial-actions">${controls.map((action) => `<form method="post" action="${trialForm}${role}/${action}/${trial.operation}"><button>${trialActions[action]}</button></form>`).join("")}</div></details>
   <a href="/lessons/${trial.publicLesson}">Открытый урок</a><form method="post" action="/author/profiles/exit"><button>К профилям</button></form></aside>`;
   return { origin: trial.origin, cookie: trial.cookie, toolbar };
 }

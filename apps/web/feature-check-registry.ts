@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import {
   artifact,
+  validProvider,
+  checkRegistry as registry,
   link,
   revisionSchema,
 } from "../../packages/contracts/check-reports.js";
@@ -20,13 +22,15 @@ const datedResult = {
   next: z.string().optional(),
   reference,
 };
-const evidence = z.strictObject({
-  ...datedResult,
-  result: z.enum(["passed", "failed"]),
-  channel: z.enum(["automatic", "browser", "external"]).optional(),
-  provider: z.enum(["none", "controlled", "external"]),
-  actual: z.string().min(1),
-});
+const evidence = z
+  .strictObject({
+    ...datedResult,
+    result: z.enum(["passed", "failed"]),
+    channel: z.enum(["automatic", "browser", "external"]).optional(),
+    provider: z.enum(["none", "controlled", "external"]),
+    actual: z.string().min(1),
+  })
+  .refine(validProvider);
 const ownerAcceptance = z.strictObject({
   ...datedResult,
   actual: z.string().optional(),
@@ -56,11 +60,6 @@ const scenario = z.strictObject({
 });
 
 export type Scenario = z.infer<typeof scenario>;
-
-const registry = new URL(
-  "../../../docs/design/feature-checks/",
-  import.meta.url,
-);
 
 async function loadScenarios(): Promise<Scenario[]> {
   const files = (await readdir(registry)).filter((file) =>

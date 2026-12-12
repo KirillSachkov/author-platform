@@ -1,7 +1,9 @@
 import {
   report,
+  checkRegistry,
   storedReports,
 } from "../../../../packages/contracts/check-reports.js";
+import { readdir } from "node:fs/promises";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { simulationEnabled } from "./trials.js";
@@ -15,7 +17,10 @@ export async function handleReports(request: Request) {
     return Response.json(storedReports.parse(await checkReports()));
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const parsed = report.safeParse(await readJson(request, 32768));
-  if (!parsed.success)
+  if (
+    !parsed.success ||
+    !(await readdir(checkRegistry)).includes(`${parsed.data.issue}.json`)
+  )
     return Response.json({ error: "invalid_report" }, { status: 400 });
   if (parsed.data.channel === "owner" && owner.fingerprint)
     return Response.json({ error: "owner_session_required" }, { status: 403 });

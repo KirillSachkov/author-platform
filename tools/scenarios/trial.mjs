@@ -135,7 +135,7 @@ export async function beginTrial({
       "UPDATE rehearsal_clock SET instant=instant+make_interval(months=>$1)",
       [months],
     );
-  let amount = 6000;
+  let amount = clubOffer.amount;
   if (["member", "former", "multiple"].includes(role)) await purchase("pay");
   if (role === "former") await advance(12);
   if (role === "declined") await purchase("decline");
@@ -147,7 +147,7 @@ export async function beginTrial({
       if (current?.state === "pending") actions.push("confirm");
       else {
         actions.push("pay", "decline", "pending");
-        if (amount === 6000) actions.push("discount");
+        if (amount === clubOffer.amount) actions.push("discount");
         if (current?.state === "paid") actions.push("refund");
       }
     }

@@ -11,6 +11,16 @@ export const link = z
 export const revisionSchema = z
   .hash("sha1")
   .transform((sha) => sha.toLowerCase());
+export const checkRegistry = new URL(
+  "../../../docs/design/feature-checks/",
+  import.meta.url,
+);
+export function validProvider(entry: {
+  channel?: string | undefined;
+  provider: string;
+}) {
+  return entry.channel !== "external" || entry.provider === "external";
+}
 export const report = z
   .strictObject({
     issue: z.int().positive(),
@@ -27,13 +37,15 @@ export const report = z
       .max(512)
       .pipe(z.union([artifact, link])),
   })
-  .refine((r) => r.channel !== "external" || r.provider === "external");
+  .refine(validProvider);
 export const storedReports = z.array(
-  z.strictObject({
-    ...report.shape,
-    expected: report.shape.expected.optional(),
-    problems: report.shape.problems.optional(),
-    next: report.shape.next.optional(),
-    date: z.iso.date(),
-  }),
+  z
+    .strictObject({
+      ...report.shape,
+      expected: report.shape.expected.optional(),
+      problems: report.shape.problems.optional(),
+      next: report.shape.next.optional(),
+      date: z.iso.date(),
+    })
+    .refine(validProvider),
 );

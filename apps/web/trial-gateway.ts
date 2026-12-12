@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { TLSSocket } from "node:tls";
 import {
@@ -30,7 +31,7 @@ export async function serveTrial(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("cache-control", "private, no-store");
   const path = req.url ?? "";
   const api = path.startsWith(simulationApi);
-  const [role, action, ...extra] = path
+  const [role, action, formKey, ...extra] = path
     .slice((api ? simulationApi : trialForm).length)
     .split("/");
   if (
@@ -40,6 +41,7 @@ export async function serveTrial(req: IncomingMessage, res: ServerResponse) {
     !isTrialProfile(role) ||
     !action ||
     !isTrialAction(action) ||
+    (formKey !== undefined && (api || action === "open")) ||
     extra.length
   ) {
     res.writeHead(404).end();
@@ -50,13 +52,20 @@ export async function serveTrial(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(403).end();
     return;
   }
+  const operation = api ? req.headers["idempotency-key"] : formKey;
+  if (action !== "open" && !z.uuid().safeParse(operation).success) {
+    res.writeHead(400).end();
+    return;
+  }
+  const headers = new Headers(
+    authorization ? { authorization } : { cookie: req.headers.cookie ?? "" },
+  );
+  if (typeof operation === "string") headers.set("idempotency-key", operation);
   const reply = await fetch(
     new URL(simulationApi + role + "/" + action, process.env.API_URL),
     {
       method: "POST",
-      headers: authorization
-        ? { authorization }
-        : { cookie: req.headers.cookie ?? "" },
+      headers,
       signal: AbortSignal.timeout(65000),
       redirect: "error",
     },
