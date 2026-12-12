@@ -13,7 +13,12 @@ import {
 import { sendSupportTelegram } from "../../../../packages/runtime/telegram-relay.js";
 import * as db from "./adapters/student.js";
 
-export async function studentCard(account: string) {
+export async function studentCard(
+  account: string,
+  readMaterials?: (
+    account: string,
+  ) => Promise<{ id: string; title: string; sources: string[] }[]>,
+) {
   const [contacts, records, rights, events, progress] = await Promise.all([
     supportContacts(account),
     db.studentRecords(account),
@@ -40,6 +45,7 @@ export async function studentCard(account: string) {
   });
   return {
     ...contacts,
+    materials: await readMaterials?.(account),
     payments: records.payments,
     subscriptions: records.subscriptions,
     changes: records.changes,

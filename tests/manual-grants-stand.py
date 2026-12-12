@@ -30,6 +30,8 @@ def offer(part):
 output(*role, "grant", data=owner_email)
 try:
     course = expect(200, "courses", dict(action="create", title="Графика"), owner)[1]["id"]
+    lesson = expect(200, "courses", dict(action="addLesson",courseId=course,version=1,title="Перспектива",text="Линии",publish=True),owner)[1]["materialId"]
+    expect(200, "courses", dict(action="publishProgramme",courseId=course,version=2),owner)
     product = offer(dict(kind="course", id=course, title="Графика", days=10))
     account_id = support(dict(action="students", query=email))["students"][0]["accountId"]
     def card():
@@ -56,6 +58,8 @@ try:
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.map(support, [issue, issue])
     assert a == b and len(a["issued"]) == 2 and has_course()
+    expect(200,"lessons/"+lesson,session=reader)
+    assert any(item["id"] == lesson and item["title"] == "Перспектива" and item["sources"] for item in card()["materials"])
     support(dict(issue, reason="Подмена"), 409)
     support(dict(issue, idempotencyKey=str(uuid4())), 409)
     assert sql("SELECT count(*) FROM commerce_manual_bases WHERE offer_id=:'id'", id=product) == "2"
@@ -67,6 +71,7 @@ try:
     basis = next(row["basis"] for row in a["issued"] if row["accountId"] == account_id)
     support(dict(action="revoke", accountId=account_id, basis=basis))
     assert not has_course()
+    expect(403,"lessons/"+lesson,session=reader)
     support(apply(command, support(command)))
 
     club = "00000000-0000-4000-8000-000000000040"

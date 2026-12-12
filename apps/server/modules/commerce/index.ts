@@ -391,6 +391,9 @@ export function hasConfirmedPurchase(
   return db.readConfirmedPurchase(query, account, offer);
 }
 
-export function handleSupport(request: Request) {
-  return supportRequest(request, requestRefund);
+export function handleSupport(
+  request: Request,
+  materials?: Parameters<typeof supportRequest>[2],
+) {
+  return supportRequest(request, requestRefund, materials);
 }

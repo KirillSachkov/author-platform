@@ -18,6 +18,7 @@ export async function supportRequest(
   refundPayment: (
     input: Omit<Extract<SupportCommand, { action: "refund" }>, "action">,
   ) => Promise<{ status: string } | null>,
+  materials?: Parameters<typeof studentCard>[1],
 ) {
   const author = await authorizeAuthor(request.headers);
   if (author instanceof Response) return author;
@@ -63,7 +64,7 @@ export async function supportRequest(
     const contacts = await supportContacts(account);
     if (!contacts.email && !contacts.telegram) return missing();
     if (c.action === "student")
-      return Response.json(await studentCard(account));
+      return Response.json(await studentCard(account, materials));
     if (c.action === "remind") {
       const receipt = await remind(account, c);
       return receipt ? Response.json(receipt) : missing();
@@ -76,7 +77,7 @@ export async function supportRequest(
   if (c.action === "read")
     return Response.json({
       ...result,
-      student: await studentCard(result.order.accountId),
+      student: await studentCard(result.order.accountId, materials),
     });
   if (!result.order.paid)
     return Response.json({ error: "purchase_required" }, { status: 409 });

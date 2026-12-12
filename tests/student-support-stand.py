@@ -109,10 +109,34 @@ try:
     browser("wait",'[data-student-action="revoke"]')
     active_manual=[b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]]
     assert len(active_manual)==1
+    old_end = active_manual[0]["rights"][0]["expires"]
+    browser("click","#basis details summary")
+    browser("fill","#basis [name=reason]","Дополнительная неделя")
+    browser("fill","#basis [name=days]","7")
+    browser("click","#basis [data-grant] button")
+    browser("wait","--text","Подтвердить выдачу")
+    browser("click","#basis [data-grant] button")
+    browser("wait","--text","Продление выдачи")
+    current=next(b for b in support(**read)["student"]["bases"] if b["id"]==active_manual[0]["id"])
+    assert current["rights"][0]["expires"]!=old_end
     browser("check",'[data-student-action="revoke"] input[type=checkbox]')
     browser("click",'[data-student-action="revoke"] button')
     browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
     assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    second_email,_=account()
+    with TemporaryDirectory() as upload_dir:
+        recipients=Path(upload_dir)/"students.csv"
+        recipients.write_text(buyer_email+"\n"+second_email+"\n")
+        browser("select","#grant [name=mode]","file")
+        browser("upload","#grant [name=file]",str(recipients))
+        browser("fill","#grant [name=reason]","Участники выставки")
+        browser("click","#grant button")
+        browser("wait","--text","Подтвердить выдачу")
+        assert second_email in browser("get","text","#grant [data-preview]")
+        capture("GrantPreview","#grant")
+        browser("click","#grant button")
+        browser("wait","--text","Выдач выполнено · 2")
+        assert len([b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]])==1
     browser("open",web+"/author/support/orders")
     browser("wait","#support-orders .tr")
     capture("AdminOverview","#support-orders")
@@ -134,6 +158,16 @@ try:
           input="".join(json.dumps(c)+"\n" for c in [read,grant,revoke]),timeout=60)
         card,replayed,revoked=[json.loads(line)["structuredContent"] for line in replies.splitlines()]
         assert card==support(**read) and replayed==revoked==a
+        def delegated(command):
+            response=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],env=env,text=True,
+                input=json.dumps(command)+"\n",timeout=60)
+            return json.loads(response)["structuredContent"]
+        batch=dict(action="previewGrant",offer=product,recipients=dict(list=[buyer_email,second_email]),
+                   startsAt="2026-03-01T10:00:00.000Z",days=None,reason="Проверка повтора")
+        planned=delegated(batch)
+        assert planned==support(**batch)
+        confirmed=dict(batch,action="applyGrant",token=planned["token"],idempotencyKey=str(uuid4()))
+        assert delegated(confirmed)==support(**confirmed)
         expect(200,"delegation/revoke",{},owner)
     link(buyer_email,buyer_tg)
     club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])

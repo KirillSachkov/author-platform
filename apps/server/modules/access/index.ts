@@ -40,7 +40,7 @@ import * as publications from "./adapters/publications.js";
 export async function lessonAccess(
   subject: { accountId: string; role: "buyer" | "author" } | null,
 ) {
-  const { grants, club, clubCourses } = await programmeRights(
+  const { grants, club, clubCourses, direct } = await programmeRights(
     subject?.accountId,
   );
   const { receipts, received } = subject
@@ -69,6 +69,7 @@ export async function lessonAccess(
     subject?.role === "author" || grants.has(course);
   return {
     receipts,
+    direct,
     received,
     allowsCourse,
     clubCourses,
@@ -163,7 +164,7 @@ export async function programmeRights(account?: string) {
     grants.add(item.id);
     if (!item.archived) clubCourses.add(item.id);
   }
-  return { grants, clubCourses, club: membership };
+  return { grants, direct: new Set(direct), clubCourses, club: membership };
 }
 
 import { courseAndPurchaseRights } from "./adapters/database.js";

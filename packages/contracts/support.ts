@@ -52,6 +52,9 @@ export const studentDirectory = z.strictObject({
 });
 export type StudentDirectory = z.infer<typeof studentDirectory>;
 export const student = z.strictObject({
+  materials: z
+    .array(reference.extend({ sources: z.array(z.string()) }))
+    .optional(),
   progress: z
     .array(
       z.strictObject({

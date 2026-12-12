@@ -166,6 +166,10 @@ function studentActivity(s: NonNullable<SupportDetail["student"]>) {
     `<div class="row"><div class="rt"><span class="rtt">${name}</span><span class="rts">${description}</span></div></div>`;
   return [
     section(
+      "Почему доступны материалы",
+      s.materials?.map((m) => row(h(m.title), m.sources.map(h).join(" · "))),
+    ),
+    section(
       "Изменения доступа",
       s.changes?.map((c) =>
         row(
