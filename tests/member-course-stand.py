@@ -1,5 +1,8 @@
 """A separate course sale and club selection on a synthetic stand."""
 from datetime import datetime, timezone
+import hashlib
+import secrets
+from urllib.error import HTTPError
 import hmac
 import json
 import os
@@ -55,6 +58,32 @@ try:
     expect(200, "commerce/orders", dict(id=order, offer=offer), member)
     attempt = dict(order=order, connection="test", **accepted_purchase(order,member))
     off = dict(course=cid, selling=False)
+    token = secrets.token_urlsafe(32)
+    def delegated(code, body=None, cookie=None):
+        headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+        if cookie:
+            headers["Cookie"]=cookie
+        request=Request(web+"/api/v1/"+sale,headers=headers,data=json.dumps(body).encode() if body else None)
+        try:
+            response=urlopen(request,timeout=10)
+        except HTTPError as error:
+            response=error
+        with response:
+            assert response.status==code, (response.status,code)
+            return json.load(response)
+    expect(200,"delegation/connect",{"fingerprint":hashlib.sha256(token.encode()).hexdigest()},author)
+    try:
+        assert delegated(200)==expect(200,sale,session=author)[1]
+        delegated(200,off)
+        assert not next(c for c in delegated(200) if c["course"]==cid)["selling"]
+        delegated(200,dict(offer=offer,members=True))
+        assert next(c for c in expect(200,sale,session=author)[1] if c["course"]==cid)["offers"][0]["members"]
+        delegated(200,dict(offer=offer,members=False))
+    finally:
+        expect(200,"delegation/revoke",{},author)
+    delegated(401)
+    delegated(401,dict(course=cid,selling=True),cookie=author)
+    assert not next(c for c in expect(200,sale,session=author)[1] if c["course"]==cid)["selling"]
     expect(403, sale, off, member)
     expect(200, sale, off, author)
     expect(404, "commerce/offers/"+offer, session=member)

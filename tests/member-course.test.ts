@@ -106,3 +106,36 @@ await test("new course offers default to lifetime and the group inherits the cou
     [10, 10],
   );
 });
+
+await test("the author course sales API accepts delegated reads and writes without a browser session", async (t) => {
+  const token = "Bearer " + "a".repeat(43);
+  const web = await startWebFixture((req, res) =>
+    json(
+      res,
+      req.headers.authorization === token && !req.headers.cookie ? 200 : 401,
+      {},
+    ),
+  );
+  t.after(web.close);
+  const path = web.url + "/api/v1/commerce/course-sales";
+  const headers = { authorization: token, "content-type": "application/json" };
+  const body = JSON.stringify({ course: randomUUID(), selling: true });
+  assert.equal((await fetch(path, { headers })).status, 200);
+  assert.equal(
+    (await fetch(path, { headers, method: "POST", body })).status,
+    200,
+  );
+  assert.equal(
+    (
+      await fetch(path, {
+        headers: {
+          "content-type": "application/json",
+          cookie: "example=author",
+        },
+        method: "POST",
+        body,
+      })
+    ).status,
+    403,
+  );
+});

@@ -12,7 +12,7 @@ import {
 } from "../../packages/contracts/commerce.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { serveSales } from "./admin-sales-page.js";
-import { readPostBody } from "./auth-proxy.js";
+import { readJsonBody, readPostBody } from "./auth-proxy.js";
 import { buyerSupportLink } from "./buyer-support.js";
 import {
   backBar,
@@ -574,6 +574,10 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       redirect: "error",
     });
   if (api || callback) {
+    const authorization =
+      path === "/api/v1/commerce/course-sales"
+        ? req.headers.authorization
+        : undefined;
     if (req.method !== "GET" && req.method !== "POST") {
       res.writeHead(405).end();
       return;
@@ -593,7 +597,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         }
         body = Buffer.concat(chunks).toString("utf8");
       } else {
-        body = await readPostBody(req, res, commerceBodyBytes(path));
+        const read = authorization !== undefined ? readJsonBody : readPostBody;
+        body = await read(req, res, commerceBodyBytes(path));
         if (body === undefined) return;
       }
     }
@@ -607,7 +612,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                 req.headers["x-payment-signature"] ?? "",
               ),
             }
-          : { cookie: req.headers.cookie ?? "" }),
+          : authorization !== undefined
+            ? { authorization }
+            : { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
       redirect: "error",
