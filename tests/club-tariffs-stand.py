@@ -169,6 +169,57 @@ def renew(parent, amount, due="now", *, paid=True):
     return row
 
 
+def verify_due_prepayment(year):
+    def due(parent):
+        sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'p'", p=parent)
+
+    def renewal(parent):
+        return sql("SELECT attempt_id FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent)
+
+    def prepay(member, amount):
+        once = dict(plan(6, amount, 1), recurring=False)
+        agent(once)
+        order = str(uuid4())
+        call("orders", member, dict(id=order, offer=once["id"]))
+        expect(503, "commerce/attempts", dict(order=order, connection="test"), member)
+        attempt = sql("SELECT id FROM commerce_attempts WHERE order_id=:'o' AND status='unknown'", o=order)
+        assert attempt
+        return dict(attempt=attempt, reference="lost-" + attempt, connection="test", amount=amount)
+
+    _, first = account()
+    _, second = account()
+    _, third = account()
+    prepared, retry, neighbor = [checkout(member, year, 48000) for member in [first, second, third]]
+    due(prepared)
+    output("docker", "exec", container, "node", "--input-type=module", "-e", """
+        const r = await import('./dist/apps/server/modules/commerce/adapters/renewals.js');
+        await r.reserveRenewal(process.env.TBANK_TERMINAL);
+        await r.prepareRenewal(process.env.TBANK_TERMINAL);""")
+    ready = renewal(prepared)
+    assert [event["action"] for event in bank_events(ready)] == ["init"]
+    confirmed = prepay(first, 41054)
+    declined = prepay(second, 41053)
+    due(retry)
+    due(neighbor)
+    # Run only the renewal loop while the bank's replies are outstanding.
+    output("docker", "exec", container, "node", "--input-type=module", "-e", """
+        const {processRenewal} = await import('./dist/apps/server/modules/commerce/index.js');
+        for (let i=0; i<3; i++) await processRenewal();""")
+    actual = charges(ready)
+    assert actual == [], actual
+    assert not renewal(retry) or charges(renewal(retry)) == []
+    assert charges(renewal(neighbor)) == [48000]
+    assert notify(confirmed) == (200, "OK")
+    assert call("subscription", first)["state"] == "prepaid"
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'", a=declined["attempt"])
+    workers()
+    assert sql("SELECT status FROM commerce_attempts WHERE id=:'a'", a=declined["attempt"]) == "failed"
+    workers()
+    assert charges(renewal(retry)) == [48000]
+    assert charges(ready) == [] and charges(renewal(neighbor)) == [48000]
+    checks.append("Сверка разовой оплаты приостановила списание даже после подготовки продления. Соседняя подписка продлилась. Позднее подтверждение остановило продление, отказ банка разрешил одно списание.")
+
+
 def verify_superseded(parent, due, buyer):
     old, order = sql("""SELECT a.id,a.order_id FROM commerce_club_renewals r
         JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
@@ -351,6 +402,7 @@ try:
         assert call_club(member)["expires"] == initial
         assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=subscription) == "1"
     checks.append("После отказа и отмены при задержке банк не получил повторного запроса. Оплаченный срок сохранился.")
+    verify_due_prepayment(year)
     verify_unsettled_prepayment(year)
     expect(200, "delegation/revoke", {}, author)
     agent(plan(1, 45000, 1), 401)

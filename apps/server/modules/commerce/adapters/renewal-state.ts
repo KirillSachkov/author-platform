@@ -2,6 +2,18 @@ import type { PoolClient } from "pg";
 import type { OrderView } from "../../../../../packages/contracts/commerce.js";
 
 export const blockingStates = ["unknown", "authorized"];
+const unsettledPrepayments = `SELECT o.account_id,a.order_id,a.created_at
+  FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
+  WHERE o.parts @> '[{"kind":"club"}]'::jsonb
+    AND a.method NOT IN ('card-parent','card-renewal')
+    AND (a.recheck_order OR a.status=ANY($2::text[]))`;
+
+export function noUnsettledPrepayment(
+  account: "o.account_id" | "s.account_id",
+) {
+  return `NOT EXISTS (SELECT FROM (${unsettledPrepayments}) u WHERE u.account_id=${account})`;
+}
+
 export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
@@ -43,11 +55,8 @@ export async function renewalBlock(
         FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
         WHERE s.account_id=$1
         UNION ALL
-        SELECT a.order_id,true,a.created_at,'reconciling'
-        FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
-        WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'::jsonb
-          AND a.method NOT IN ('card-parent','card-renewal')
-          AND (a.recheck_order OR a.status=ANY($2::text[]))
+        SELECT order_id,true,created_at,'reconciling'
+        FROM (${unsettledPrepayments}) u WHERE u.account_id=$1
       ) blockers WHERE reason IS NOT NULL ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
       [account, blockingStates],
     )
