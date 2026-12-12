@@ -98,7 +98,8 @@ function prepare(form: HTMLFormElement) {
         ...(consent?.checked
           ? {
               consent: {
-                mode: "recurring-card",offer:consent.dataset.plan,
+                mode: "recurring-card",
+                offer: consent.dataset.plan,
                 amount: Number(consent.dataset.amount),
                 nextDate: consent.dataset.date,
               },

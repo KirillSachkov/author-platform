@@ -1,8 +1,12 @@
-import {tariffForm} from "./tariff-form.js";
-import {cadence,discountTerms} from "./orders.js";
+import { tariffForm } from "./tariff-form.js";
+import { cadence, discountTerms } from "./orders.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { methods, offer, recurringClub } from "../../packages/contracts/commerce.js";
+import {
+  methods,
+  offer,
+  recurringClub,
+} from "../../packages/contracts/commerce.js";
 import {
   supportList,
   type SupportList,
@@ -216,7 +220,13 @@ export function periodSwitch(
 const term = (o: z.infer<typeof offer>) => {
   const club = o.parts.find((p) => p.kind === "club");
   if (club)
-    return (recurringClub(o.parts)? cadence(club.months): `разово на ${club.months} мес.`) + " " + discountTerms(club,o.amount);
+    return (
+      (recurringClub(o.parts)
+        ? cadence(club.months)
+        : `разово на ${club.months} мес.`) +
+      " " +
+      discountTerms(club, o.amount)
+    );
   const days = o.parts[0]?.days;
   return days === null || days === undefined ? "навсегда" : `${days} дн.`;
 };
@@ -235,7 +245,6 @@ function plans(offers: z.infer<typeof offer>[]) {
     })
     .join("");
 }
-
 
 function paymentsTable(
   payments: Payment[],

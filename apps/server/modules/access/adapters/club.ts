@@ -92,12 +92,19 @@ export async function changeSelection(
   return changeSelections([{ kind, id }], action);
 }
 
-export async function clubTerm(client: Transaction, account: string, months=1) {
+export async function clubTerm(
+  client: Transaction,
+  account: string,
+  months = 1,
+) {
   await lockClub(client, account);
   const { rows } = await client.query<{
     expires: string | null;
     next_date: string;
-  }>(`${membership} SELECT expires::text,((base+make_interval(months=>$2)) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`, [account,months]);
+  }>(
+    `${membership} SELECT expires::text,((base+make_interval(months=>$2)) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
+    [account, months],
+  );
   return rows[0]!;
 }
 

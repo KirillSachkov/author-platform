@@ -405,31 +405,72 @@ await test("a buyer with only the course can open it and ask about the group fro
   }
 });
 
-await test("six month checkout distinguishes initial payment, next amount and cadence", async t=>{
-  const id=randomUUID();
-  const web=await startWebFixture((_req,res)=>json(res,200,{offers:[{
-    id,title:"Полгода",amount:47000,currency:"RUB",parts:[{kind:"club",id:"00000000-0000-4000-8000-000000000040",title:"Клуб",days:null,months:6,recurring:true,discount:{regularAmount:65000,periods:1}}],
-    nextDate:"2028-07-14",nextAmount:65000,methods:["tbank"]
-  }],methods:["tbank"]}));
+await test("six month checkout distinguishes initial payment, next amount and cadence", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Полгода",
+          amount: 47000,
+          currency: "RUB",
+          parts: [
+            {
+              kind: "club",
+              id: "00000000-0000-4000-8000-000000000040",
+              title: "Клуб",
+              days: null,
+              months: 6,
+              recurring: true,
+              discount: { regularAmount: 65000, periods: 1 },
+            },
+          ],
+          nextDate: "2028-07-14",
+          nextAmount: 65000,
+          methods: ["tbank"],
+        },
+      ],
+      methods: ["tbank"],
+    }),
+  );
   t.after(web.close);
-  const html=await(await fetch(web.url+"/offers/"+id)).text();
-  assert.match(html,/data-amount="65000"/);
-  assert.match(html,/каждые 6 месяцев/);
-  assert.match(html,/Оплатить · 470\s₽/);
-  assert.match(html,/650\s₽/);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.match(html, /data-amount="65000"/);
+  assert.match(html, /каждые 6 месяцев/);
+  assert.match(html, /Оплатить · 470\s₽/);
+  assert.match(html, /650\s₽/);
 });
 
-await test("the club separates the agreed schedule from the author's proposed price",async t=>{
- const id=randomUUID(),proposal=randomUUID();
- const web=await startWebFixture((req,res)=>{
- if(req.url==="/api/v1/commerce/subscription") return json(res,200,{id,state:"active",months:6,amount:65000,reconciling:false,next_due:"2028-07-14T00:00:00.000Z",proposal:{id:proposal,amount:52000,months:6,recurring:true,notify:true,discount:{periods:null,regularAmount:70000}}});
- if(req.url==="/api/v1/commerce/offers")return json(res,200,{offers:[],methods:[]});
- return json(res,401,{});
- });
- t.after(web.close);
- const html=await(await fetch(web.url+"/club")).text();
- assert.match(html,/Следующее списание 650\s₽/);
- assert.match(html,/520\s₽ каждые 6 месяцев/);
- assert.match(html,/Принять новые условия/);
- assert.ok(html.includes(proposal));
+await test("the club separates the agreed schedule from the author's proposed price", async (t) => {
+  const id = randomUUID(),
+    proposal = randomUUID();
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/commerce/subscription")
+      return json(res, 200, {
+        id,
+        state: "active",
+        months: 6,
+        amount: 65000,
+        reconciling: false,
+        next_due: "2028-07-14T00:00:00.000Z",
+        proposal: {
+          id: proposal,
+          amount: 52000,
+          months: 6,
+          recurring: true,
+          notify: true,
+          discount: { periods: null, regularAmount: 70000 },
+        },
+      });
+    if (req.url === "/api/v1/commerce/offers")
+      return json(res, 200, { offers: [], methods: [] });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Следующее списание 650\s₽/);
+  assert.match(html, /520\s₽ каждые 6 месяцев/);
+  assert.match(html, /Принять новые условия/);
+  assert.ok(html.includes(proposal));
 });

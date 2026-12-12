@@ -23,6 +23,9 @@ export async function subscription(account: string) {
         next_due: Date | null;
       }>(
         `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,months,amount,next_due,
+       (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
+         WHERE n.parent_attempt=s.parent_attempt AND s.state='active' AND n.accepted_at IS NULL
+           AND s.next_due>now() AND NOT EXISTS(SELECT FROM commerce_retired_tariffs WHERE offer_id=t.offer_id)) AS proposal,
        EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,
@@ -108,9 +111,9 @@ export async function reserveRenewal(terminal: string) {
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-      SELECT $1,o.account_id,o.email,o.offer_id,o.title,s.amount,o.currency,o.parts FROM commerce_orders o
-      JOIN commerce_club_consents s ON s.parent_attempt=$3 WHERE o.id=$2`,
-      [order, s.order_id,s.parent_attempt],
+      SELECT $1,o.account_id,o.email,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
+      JOIN commerce_club_consents s ON s.parent_attempt=$3 LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
+      [order, s.order_id, s.parent_attempt],
     );
     const attempt = randomUUID();
     await c.query(

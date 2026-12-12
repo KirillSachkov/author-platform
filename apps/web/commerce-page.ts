@@ -30,7 +30,9 @@ import { readGuides } from "./guides-page.js";
 import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
-  clubPart,cadence,discountTerms,
+  clubPart,
+  cadence,
+  discountTerms,
   clubTerm,
   coursesIn,
   partKind,
@@ -147,7 +149,14 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
     : "";
 type Payable = Pick<
   OrderView,
-  "amount" | "parts" | "methods" | "nextDate" | "nextAmount" | "purchaseQuote" | "id" | "offer"
+  | "amount"
+  | "parts"
+  | "methods"
+  | "nextDate"
+  | "nextAmount"
+  | "purchaseQuote"
+  | "id"
+  | "offer"
 >;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
@@ -162,7 +171,7 @@ function terms(o: Payable) {
         : "";
   const consent =
     recurring && club && o.nextDate
-      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount??o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
+      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount ?? o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
     club && !recurring
@@ -174,7 +183,15 @@ function terms(o: Payable) {
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
     : "";
-  return method + (club?.discount ? `<p class="fine">${discountTerms(club,o.amount)}</p>`:"") + consent + switching + purchase;
+  return (
+    method +
+    (club?.discount
+      ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
+      : "") +
+    consent +
+    switching +
+    purchase
+  );
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
@@ -577,7 +594,9 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
                 req.headers["x-payment-signature"] ?? "",
               ),
             }
-          : path==="/api/v1/commerce/tariffs" && req.headers.authorization ? {authorization:req.headers.authorization}: { cookie: req.headers.cookie ?? "" }),
+          : path === "/api/v1/commerce/tariffs" && req.headers.authorization
+            ? { authorization: req.headers.authorization }
+            : { cookie: req.headers.cookie ?? "" }),
       },
       ...(body === undefined ? {} : { body }),
       redirect: "error",

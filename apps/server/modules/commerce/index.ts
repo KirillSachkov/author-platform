@@ -1,7 +1,7 @@
-import {authorizeAuthor} from "../delegation/index.js";
-import {clubId} from "../../../../packages/contracts/club-id.js";
-import {tariffCommand} from "../../../../packages/contracts/commerce.js";
-import {publishTariff} from "./adapters/tariffs.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import { clubId } from "../../../../packages/contracts/club-id.js";
+import { tariffCommand } from "../../../../packages/contracts/commerce.js";
+import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordVisit } from "../activity/index.js";
@@ -10,7 +10,8 @@ import { supportRequest } from "./support.js";
 import { clubCommunityIds, clubCommunityParts } from "../community/index.js";
 import { z } from "zod";
 import {
-  methods,recurringClub,
+  methods,
+  recurringClub,
   paymentStatus,
   subscriptionView,
   offerInput,
@@ -185,30 +186,65 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
-  if(route==="tariffs"&&req.method==="POST"){
-    const actor=await authorizeAuthor(req.headers);
-    if(actor instanceof Response) return actor;
-    const parsed=tariffCommand.safeParse(await readJson(req));
-    if(!parsed.success) return fail(400);
-    const {id,months,amount,recurring,discount}=parsed.data;
-    const input=offerInput.safeParse({title:months===1?"Клуб на месяц":`Клуб на ${months} месяцев`,amount,parts:[{kind:"club",id:clubId,title:"Членство в клубе",days:null,months,recurring,discount},...clubCommunityParts()]});
-    if(!input.success) return fail(400);
-    return await publishTariff(actor.accountId,parsed.data,input.data)? Response.json({id}):fail(409);
+  if (route === "tariffs" && req.method === "POST") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    const parsed = tariffCommand.safeParse(await readJson(req));
+    if (!parsed.success) return fail(400);
+    const { id, months, amount, recurring, discount } = parsed.data;
+    const input = offerInput.safeParse({
+      title: months === 1 ? "Клуб на месяц" : `Клуб на ${months} месяцев`,
+      amount,
+      parts: [
+        {
+          kind: "club",
+          id: clubId,
+          title: "Членство в клубе",
+          days: null,
+          months,
+          recurring,
+          discount,
+        },
+        ...clubCommunityParts(),
+      ],
+    });
+    if (!input.success) return fail(400);
+    return (await publishTariff(actor.accountId, parsed.data, input.data))
+      ? Response.json({ id })
+      : fail(409);
   }
   const account = await resolveAccount(req.headers);
   const checkoutTerms = async () => {
     const access = account ? await offerRights(account.accountId) : null;
     const rights = access?.membership;
-    return (parts: Part[], configured: boolean, amount:number) => {
+    return (parts: Part[], configured: boolean, amount: number) => {
       const club = parts.find((p) => p.kind === "club");
-      const expiry=club && rights ? (club.months===1?rights.month:club.months===6?rights.halfYear:rights.year).toISOString():undefined;
+      const expiry =
+        club && rights
+          ? (club.months === 1
+              ? rights.month
+              : club.months === 6
+                ? rights.halfYear
+                : rights.year
+            ).toISOString()
+          : undefined;
       return {
         methods:
           parts.some((p) => p.kind === "course") && !configured
             ? []
             : enabledMethods(parts),
         ...courseDestination(parts, access),
-        ...(club && expiry ? {clubExpiry:expiry,...(recurringClub(parts)?{nextDate:expiry.slice(0,10),nextAmount:db.renewalSchedule(club,amount).amount}:{})}:{}),
+        ...(club && expiry
+          ? {
+              clubExpiry: expiry,
+              ...(recurringClub(parts)
+                ? {
+                    nextDate: expiry.slice(0, 10),
+                    nextAmount: db.renewalSchedule(club, amount).amount,
+                  }
+                : {}),
+            }
+          : {}),
       };
     };
   };
@@ -216,7 +252,7 @@ export async function handleCommerce(
     const terms = await checkoutTerms();
     return (await db.offers()).map((o) => ({
       ...o,
-      ...terms(o.parts, Boolean(o.purchaseQuote),o.amount),
+      ...terms(o.parts, Boolean(o.purchaseQuote), o.amount),
     }));
   };
   if (req.method === "GET" && route === "offers")
@@ -266,7 +302,7 @@ export async function handleCommerce(
         ...order,
         methods: enabledMethods(order.parts),
         ...(!order.paid
-          ? terms(order.parts, Boolean(order.purchaseQuote),order.amount)
+          ? terms(order.parts, Boolean(order.purchaseQuote), order.amount)
           : {}),
         club:
           order.issued &&
@@ -283,6 +319,15 @@ export async function handleCommerce(
       : fail(403);
   if (req.method !== "POST") return fail(404);
   const body: unknown = await readJson(req, commerceBodyBytes(route));
+  if (route === "subscription/accept") {
+    const input = z
+      .strictObject({ id: z.uuid(), offer: z.uuid(), due: z.iso.datetime() })
+      .safeParse(body);
+    if (!input.success) return fail(400);
+    return (await acceptTariff(account.accountId, input.data))
+      ? Response.json({ ok: true })
+      : fail(409);
+  }
   if (route === "subscription/cancel") {
     const parsed = z.strictObject({ id: z.uuid() }).safeParse(body);
     return parsed.success &&

@@ -1,4 +1,4 @@
-import {tariffForm} from "./tariff-form.js";
+import { tariffForm } from "./tariff-form.js";
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
@@ -22,7 +22,9 @@ import { artwork, icon, workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { onboarding } from "./onboarding.js";
 import {
-  clubPart,cadence,discountTerms,
+  clubPart,
+  cadence,
+  discountTerms,
   clubTerm,
   orderDate,
   orderStates,
@@ -64,9 +66,11 @@ function renewal(sub: Subscription) {
     : sub.state === "active" && sub.next_due
       ? `Следующее списание ${price(sub.amount)} · ${longDate(sub.next_due)}`
       : "";
-  const proposal=sub.proposal;
-  const change=proposal && sub.state==="active" && sub.next_due && !sub.reconciling?
-    `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${longDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal,proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`:"";
+  const proposal = sub.proposal;
+  const change =
+    proposal && sub.state === "active" && sub.next_due && !sub.reconciling
+      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${longDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
+      : "";
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
   const status = [text, next].filter(Boolean).join(". ");
   return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${change}`;
@@ -78,9 +82,9 @@ function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
     return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
   const year = new Date(until).getFullYear() !== new Date().getFullYear();
   const active = sub && ["active", "pending"].includes(sub.state);
-  const plan = active ? price(sub.amount) + " " + cadence(sub.months??1) : "";
+  const plan = active ? price(sub.amount) + " " + cadence(sub.months ?? 1) : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
-  
+
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
   const buttons = [
     data.expires && annual
@@ -118,7 +122,7 @@ function tariffList(tariffs: Offer[]) {
   const list = tariffs
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts),o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;

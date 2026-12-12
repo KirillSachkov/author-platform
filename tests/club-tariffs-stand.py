@@ -4,12 +4,13 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import secrets
+import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
-from support_bank_fixture import container, setup, notify, wait
+from support_bank_fixture import container, setup, notify, wait, attempt as start_payment
 
 setup()
 email, author = account()
@@ -33,6 +34,10 @@ def agent(command, code=200):
 
 def call(route, buyer, body=None):
     return expect(200, "commerce/" + route, body, buyer)[1]
+
+
+def call_club(buyer):
+    return expect(200, "courses/club", session=buyer)[1]
 
 
 def plan(months, amount, periods):
@@ -111,7 +116,69 @@ try:
     renew(parent, 52000)
     assert call("subscription", buyer)["amount"] == 65000
     checks.append("Участник получил предложение в кабинете и подтвердил новый график. Льготная цена действовала один раз.")
+    if "--browser" in sys.argv:
+        from club_tariff_browser import publish_and_accept
+        publish_and_accept(author, buyer, lambda: call("subscription", buyer), change)
+        checks.append("Владелец опубликовал тариф в кабинете. Покупатель подтвердил условия на экране телефона.")
+    for months in [1, 6, 12]:
+        single = dict(plan(months, 34500, 1), recurring=False)
+        agent(single)
+        quote = call("offers/" + single["id"], buyer)["offers"][0]
+        assert "test" in quote["methods"] and "nextDate" not in quote
+        order = str(uuid4())
+        call("orders", buyer, dict(id=order, offer=single["id"]))
+        payment = start_payment(buyer, order, 34500, "test")
+        if months == 1:
+            assert call("subscription", buyer)["state"] == "active"
+        for _ in range(2):
+            assert notify(payment) == (200, "OK")
+        assert call("subscription", buyer)["state"] == "prepaid"
+        assert call_club(buyer)["expires"] == quote["clubExpiry"]
+        assert sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=payment["attempt"]) == "0"
+    checks.append("Три срока оплачены разово без нового согласия. Подтверждённая предоплата остановила продление.")
+    _, annual = account()
+    year = plan(12, 48000, None)
+    agent(year)
+    yearly = checkout(annual, year, 48000)
+    original_expiry = call_club(annual)["expires"]
+    paid = renew(yearly, 48000)
+    assert call("subscription", annual)["amount"] == 48000
+    ref = sql("SELECT external_id FROM commerce_payments WHERE attempt_id=:'r'", r=paid)
+    refund = dict(action="refund", connection="tbank", external_id=ref)
+    assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
+    assert call("subscription", annual)["state"] == "refunded"
+    assert call_club(annual)["expires"] == original_expiry
+    checks.append("После возврата годового продления первый оплаченный год остался доступен.")
+    for amount in [41002, 41004]:
+        _, member = account()
+        monthly = plan(1, amount, None)
+        agent(monthly)
+        subscription = checkout(member, monthly, amount)
+        initial = call_club(member)["expires"]
+        payment = renew(subscription, amount)
+        workers()
+        if amount == 41002:
+            assert call("subscription", member)["state"] == "declined"
+        else:
+            assert call("subscription", member)["reconciling"]
+            call("subscription/cancel", member, dict(id=subscription))
+            assert call("subscription", member)["state"] == "cancelled"
+        assert call_club(member)["expires"] == initial
+        assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=subscription) == "1"
+    checks.append("После отказа и отмены при задержке банк не получил повторного запроса. Оплаченный срок сохранился.")
     expect(200, "delegation/revoke", {}, author)
     agent(plan(1, 45000, 1), 401)
 finally:
     output(*role, "revoke", data=email)
+
+report = Path(".evidence") / ("stand-" + revision) / "club-tariffs.json"
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text(json.dumps(dict(revision=revision, result="passed", provider="controlled", checks=checks,
+    limitations="Только синтетические данные и управляемые ответы банка. Внешний терминал и касса не проверялись."), ensure_ascii=False, indent=2))
+entry = Path(".evidence/feature-checks/117.json")
+entry.parent.mkdir(parents=True, exist_ok=True)
+history = json.loads(entry.read_text()) if entry.exists() else {"evidence": []}
+history["evidence"].append(dict(revision=revision, date=datetime.now(timezone.utc).date().isoformat(),
+    result="passed", provider="controlled", actual=" ".join(checks), reference=report.name))
+entry.write_text(json.dumps(history, ensure_ascii=False, indent=2))
+print("PASS", revision, *checks, sep="\n")

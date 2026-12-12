@@ -233,9 +233,15 @@ async function courseCheckout(client: PoolClient, order: Order) {
   return courses.every((id) => covered.has(id)) ? "pending" : "pay";
 }
 
-export function renewalSchedule(club:Extract<Part,{kind:"club"}>,firstAmount:number){
- const discount=club.discount;
- return {amount:discount?.periods===1 ? discount.regularAmount:firstAmount,remaining:discount?.periods ? discount.periods-1:null};
+export function renewalSchedule(
+  club: Extract<Part, { kind: "club" }>,
+  firstAmount: number,
+) {
+  const discount = club.discount;
+  return {
+    amount: discount?.periods === 1 ? discount.regularAmount : firstAmount,
+    remaining: discount?.periods ? discount.periods - 1 : null,
+  };
 }
 export async function startAttempt(
   order: string,
@@ -279,13 +285,15 @@ export async function startAttempt(
     if (!course && purchaseAcceptance !== undefined) return null;
     const recurring = recurringClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
-    const club=o.parts.find(p=>p.kind==="club");
-    const schedule=club ? renewalSchedule(club,o.amount):undefined;
+    const club = o.parts.find((p) => p.kind === "club");
+    const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     if (recurring && club && schedule) {
-      const term = await clubTerm(c, account,club.months);
+      const term = await clubTerm(c, account, club.months);
       if (
         !consent ||
-        (consent.mode==="monthly-card"?club.months!==1||!!club.discount:consent.offer!==o.offer_id) ||
+        (consent.mode === "monthly-card"
+          ? club.months !== 1 || !!club.discount
+          : consent.offer !== o.offer_id) ||
         consent.amount !== schedule.amount ||
         consent.nextDate !== term.next_date
       )
@@ -402,7 +410,11 @@ export async function startAttempt(
           account,
           process.env.TBANK_TERMINAL,
           consent.amount,
-          consent.nextDate,consent.mode,club.months,club.discount?.regularAmount,schedule.remaining,
+          consent.nextDate,
+          consent.mode,
+          club.months,
+          club.discount?.regularAmount,
+          schedule.remaining,
         ],
       );
     return {
@@ -872,13 +884,16 @@ async function recordPayment(
         }
         const { expires } = await clubTerm(c, a.account_id);
         if (recurringClub(a.parts)) {
-          if (!purchase.issued && a.method==="card-renewal"){
+          if (!purchase.issued && a.method === "card-renewal") {
             // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
-            await c.query(`UPDATE commerce_club_consents s SET
+            await c.query(
+              `UPDATE commerce_club_consents s SET
               amount=CASE WHEN discounted_remaining=1 THEN regular_amount ELSE amount END,
               discounted_remaining=discounted_remaining-1
               FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
-              AND r.attempt_id=$1 AND discounted_remaining>0`,[aid]);
+              AND r.attempt_id=$1 AND discounted_remaining>0`,
+              [aid],
+            );
           }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
@@ -901,7 +916,8 @@ async function recordPayment(
     }
   }
   if (
-    club && recurringClub(a.parts) &&
+    club &&
+    recurringClub(a.parts) &&
     a.method === "card-parent" &&
     (status === "paid" || (status === "authorized" && rebill))
   ) {
