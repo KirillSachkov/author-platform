@@ -293,3 +293,8 @@ export function searchStudents(query: string, cursor?: string) {
 export async function sessionIdentity(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
 }
+
+import { grantRecipients as resolveRecipients } from "./adapters/database.js";
+export function grantRecipients(...args: Parameters<typeof resolveRecipients>) {
+  return resolveRecipients(...args);
+}

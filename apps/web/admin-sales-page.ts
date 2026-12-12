@@ -1,8 +1,11 @@
+import { tariffForm } from "./tariff-form.js";
+import { cadence, discountTerms } from "./orders.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   methods,
   offer,
+  recurringClub,
   courseSales,
 } from "../../packages/contracts/commerce.js";
 import {
@@ -218,7 +221,12 @@ export function periodSwitch(
 const term = (o: z.infer<typeof offer>) => {
   const club = o.parts.find((p) => p.kind === "club");
   if (club)
-    return club.months === 1 ? "каждый месяц" : `на ${club.months} мес.`;
+    return (
+      (recurringClub(o.parts)
+        ? cadence(club.months)
+        : `на ${club.months} мес.`) +
+      (club.discount ? ". " + discountTerms(club, o.amount) : "")
+    );
   const days = o.parts[0]?.days;
   return days === null || days === undefined ? "навсегда" : `${days} дн.`;
 };
@@ -237,7 +245,6 @@ function plans(offers: z.infer<typeof offer>[]) {
     })
     .join("");
 }
-const tariffForm = `<form class="card adm-form" id="tariff" data-club-tariff><h3 class="h2">Тариф клуба</h3><label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц с автопродлением</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option></select></label><label class="field"><span class="flab">Цена, ₽</span><input class="inp" name="price" type="number" min="0.01" step="0.01" max="21474836.47" required></label><button class="btn acc">Опубликовать предложение</button><p class="fine" data-club-status role="status"></p></form>`;
 
 function courseSettings(sales: z.infer<typeof courseSales> | null) {
   if (!sales) return emptyRow("Не удалось загрузить настройки курсов.");

@@ -7,6 +7,26 @@ const { renderSteps } = createRequire(import.meta.url)(
   "../../dist/apps/web/onboarding.js",
 );
 
+// Supply #117 copy only to the pinned layout. Keep the product and both layouts intact.
+async function acceptedCopy(page, selector, before, after) {
+  if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB) return;
+  const target = page.locator(selector);
+  if ((await target.count()) !== 1)
+    throw Error("Expected one accepted " + selector);
+  await target.evaluate(
+    (node, { before, after }) => {
+      if (
+        node.childNodes.length !== 1 ||
+        node.firstChild.nodeType !== Node.TEXT_NODE ||
+        node.textContent !== before
+      )
+        throw Error("Unexpected accepted club copy");
+      node.firstChild.data = after;
+    },
+    { before, after },
+  );
+}
+
 const acceptedSteps = new Map();
 function stepsFor(page, data, options) {
   if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB)
@@ -232,10 +252,12 @@ export function cases(f) {
   const courseConsent = (checked) =>
     courseTerms +
     `<label class="pcons"><input type="checkbox"${checked ? " checked" : ""}><span>Принимаю тестовую оферту разовой покупки, редакция 1</span></label>`;
+  const prepayment =
+    "После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.";
   const clubTerms = [
     [
       '<button class="v4 {{ py.busyCls }}"',
-      '<p class="fine">После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p><button class="v4 {{ py.busyCls }}"',
+      `<p class="fine">${prepayment}</p><button class="v4 {{ py.busyCls }}"`,
     ],
     [
       '<p class="fine">Оплачивая',
@@ -411,13 +433,8 @@ export function cases(f) {
     day: "numeric",
     month: "long",
   }).format(new Date());
-  const due = new Date();
-  due.setUTCMonth(due.getUTCMonth() + 1);
-  const dueText = new Intl.DateTimeFormat("ru", {
-    timeZone: "Europe/Moscow",
-    day: "numeric",
-    month: "long",
-  }).format(due);
+  // The consent seeded by orders.mjs crosses midnight in Moscow.
+  const next = `Следующее списание ${priceOf(6000)} · 11 декабря 2031 (UTC)`;
   const club = {
     name: "club-subscription",
     role: "member",
@@ -435,7 +452,7 @@ export function cases(f) {
         ],
         ["[цена] в месяц", priceOf(6000) + " в месяц"],
       ],
-      next: `Следующее списание ${priceOf(6000)} · ${dueText}`,
+      next,
       payments: [
         [true, "Клуб · 6 месяцев", today, priceOf(6000)],
         [false, "Первый выпуск", today, priceOf(4900)],
@@ -443,6 +460,12 @@ export function cases(f) {
     },
     // The navigation around the page and the existing sections below the board are compared elsewhere.
     act: async (page) => {
+      await acceptedCopy(
+        page,
+        "#renewal-state",
+        `Следующее списание ${priceOf(6000)} · 12 декабря`,
+        next,
+      );
       await page.evaluate(() => {
         document
           .querySelectorAll(".side,.nav,.bars")
@@ -615,7 +638,16 @@ export function cases(f) {
       "form",
       "/offers/" + offers.club6,
       "Клуб",
-      { text: clubTerms },
+      {
+        text: clubTerms,
+        act: (page) =>
+          acceptedCopy(
+            page,
+            '.pform > p.fine:has-text("После подтверждения предоплаты")',
+            "После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.",
+            prepayment,
+          ),
+      },
     ),
     order("pay-wait", "awaiting", "wait"),
     order("pay-check", "unknown", "check"),

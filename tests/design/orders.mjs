@@ -46,6 +46,8 @@ export async function seedOrders({ sql, offers, accounts }) {
   await sql("club-consent", {
     id: randomUUID(),
     order: orders.clubMember,
+    // At this instant the accepted Moscow date is one day ahead of the UTC billing date.
+    due: "2031-12-11T23:10:00.000Z",
     account: accounts.member,
   });
   return orders;

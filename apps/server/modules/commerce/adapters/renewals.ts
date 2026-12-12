@@ -1,4 +1,6 @@
-import { clubTerm } from "../../access/index.js";
+import { subscriptionState, chargePending } from "./renewal-state.js";
+import { actionableNotice, reservedRenewal } from "./tariffs.js";
+import { clubTerm, clubRights } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -22,8 +24,10 @@ export async function subscription(account: string) {
         reconciling: boolean;
         next_due: Date | null;
       }>(
-        `SELECT parent_attempt AS id,CASE WHEN state='pending' AND EXISTS(SELECT FROM commerce_payments m WHERE m.attempt_id=parent_attempt) THEN 'binding_missing' ELSE state END AS state,amount,next_due,
-       EXISTS(SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging') AS reconciling
+        `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+       (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
+         WHERE ${actionableNotice}) AS proposal,
+       ${chargePending} AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
      ORDER BY agreed_on DESC LIMIT 1`,
         [account],
@@ -42,22 +46,38 @@ export async function cancelSubscription(account: string, parent: string) {
     ).rowCount === 1
   );
 }
+// The consent is already locked. Avoid taking the account lock in reverse order.
+// Older subscriptions may predate the lifetime check at checkout.
+async function stopLifetimeRenewal(
+  c: NonNullable<Parameters<typeof clubRights>[1]>,
+  account: string,
+  parent: string,
+) {
+  if (!(await clubRights(account, c)).hasLifetimeGrant) return false;
+  await c.query(
+    "UPDATE commerce_club_consents SET state='cancelled',stopped_at=now() WHERE parent_attempt=$1 AND state='active'",
+    [parent],
+  );
+  return true;
+}
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
     const s = (
       await c.query<{
         parent_attempt: string;
+        account_id: string;
         next_due: Date;
         order_id: string;
       }>(
         `
-      SELECT s.parent_attempt,s.next_due,a.order_id FROM commerce_due_renewals s
-      JOIN commerce_attempts a ON a.id=s.parent_attempt WHERE s.terminal=$1
+      SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals s
+      JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal],
       )
     ).rows[0];
-    if (!s) return;
+    if (!s || (await stopLifetimeRenewal(c, s.account_id, s.parent_attempt)))
+      return;
     // Re-read under the consent lock: the candidate SELECT can have taken
     // its snapshot immediately before a competing worker committed.
     const existing = (
@@ -66,7 +86,7 @@ export async function reserveRenewal(terminal: string) {
         stage: string;
       }>(
         `SELECT r.attempt_id,r.stage FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
-       WHERE r.parent_attempt=$1 AND (r.due=s.next_due OR r.stage NOT IN ('closed','deferred'))
+       WHERE r.parent_attempt=$1 AND ${reservedRenewal}
        ORDER BY (r.stage NOT IN ('closed','deferred')) DESC LIMIT 1`,
         [s.parent_attempt],
       )
@@ -76,15 +96,31 @@ export async function reserveRenewal(terminal: string) {
       // A reconciliation may already hold the attempt and need the consent.
       // Skip its work rather than waiting while holding that consent.
       const ready = (
-        await c.query<{ status: string; recheck_order: boolean }>(
-          `SELECT a.status,a.recheck_order
+        await c.query<{
+          status: string;
+          recheck_order: boolean;
+          obsolete: boolean;
+        }>(
+          `SELECT a.status,a.recheck_order,
+          (o.amount<>s.amount OR (s.current_tariff IS NOT NULL AND o.offer_id<>s.current_tariff)) AS obsolete
         FROM commerce_attempts a JOIN commerce_club_renewals r ON r.attempt_id=a.id
-        WHERE a.id=$1 AND r.stage='deferred' FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
+        JOIN commerce_orders o ON o.id=a.order_id
+        JOIN commerce_club_consents s USING(parent_attempt)
+        WHERE a.id=$1 AND r.stage='deferred'
+          AND NOT EXISTS (SELECT FROM commerce_payments p WHERE p.attempt_id=a.id)
+          AND NOT EXISTS (SELECT FROM commerce_refunds f WHERE f.attempt_id=a.id)
+        FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
           [existing.attempt_id],
         )
       ).rows[0];
       if (!ready) return;
-      if (ready.status === "failed" && !ready.recheck_order) {
+      if (ready.obsolete) {
+        // The date returned after a tariff change. Never reuse the old bank reference.
+        await c.query(
+          "UPDATE commerce_club_renewals SET stage='closed',superseded_due=due,due=NULL WHERE attempt_id=$1",
+          [existing.attempt_id],
+        );
+      } else if (ready.status === "failed" && !ready.recheck_order) {
         await c.query(
           "UPDATE commerce_club_renewals SET stage='closed' WHERE attempt_id=$1",
           [existing.attempt_id],
@@ -93,6 +129,7 @@ export async function reserveRenewal(terminal: string) {
           "UPDATE commerce_club_consents SET state='declined',stopped_at=now() WHERE parent_attempt=$1",
           [s.parent_attempt],
         );
+        return;
       } else {
         await c.query(
           "UPDATE commerce_club_renewals SET stage='created',prepare_after='-infinity' WHERE attempt_id=$1",
@@ -102,14 +139,15 @@ export async function reserveRenewal(terminal: string) {
           "UPDATE commerce_attempts SET recheck_order=true WHERE id=$1 AND external_id IS NOT NULL",
           [existing.attempt_id],
         );
+        return;
       }
-      return;
     }
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-      SELECT $1,account_id,email,offer_id,title,amount,currency,parts FROM commerce_orders WHERE id=$2`,
-      [order, s.order_id],
+      SELECT $1,o.account_id,o.email,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
+      JOIN commerce_club_consents s ON s.parent_attempt=$3 LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
+      [order, s.order_id, s.parent_attempt],
     );
     const attempt = randomUUID();
     await c.query(
@@ -193,11 +231,13 @@ export async function dispatchCharge(
     const target = (
       await c.query<{
         attempt_id: string;
+        parent_attempt: string;
+        account_id: string;
         external_id: string;
         rebill_id: string;
       }>(
         `
-      SELECT r.attempt_id,a.external_id,s.rebill_id FROM commerce_club_renewals r
+      SELECT r.attempt_id,a.external_id,s.rebill_id,s.parent_attempt,s.account_id FROM commerce_club_renewals r
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=r.attempt_id
       JOIN commerce_attempts parent ON parent.id=s.parent_attempt
@@ -213,6 +253,8 @@ export async function dispatchCharge(
       )
     ).rows[0];
     if (!target || !(await tryBankLock(c, target.attempt_id))) return false;
+    if (await stopLifetimeRenewal(c, target.account_id, target.parent_attempt))
+      return false;
     const claimed = await db.query(
       `WITH ready AS (SELECT attempt_id FROM commerce_club_renewals WHERE attempt_id=$1
         AND stage IN ('created','initializing') FOR UPDATE SKIP LOCKED)
