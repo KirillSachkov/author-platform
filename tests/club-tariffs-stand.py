@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
-from support_bank_fixture import container, setup, notify, wait, attempt as start_payment
+from support_bank_fixture import checkout as course_checkout, container, setup, notify, wait, attempt as start_payment
 
 setup()
 email, author = account()
@@ -60,6 +60,40 @@ def blocked_checkout(buyer, tariff, message, draft=None):
         with urlopen(Request(web + route, headers={"Cookie": buyer})) as page:
             html = page.read().decode()
             assert message in html and "data-offer=" not in html and "data-order=" not in html, route
+
+
+def verify_unsettled_prepayment(recurring):
+    _, buyer = account()
+    once = dict(plan(6, 41053, 1), recurring=False)
+    agent(once)
+    first, second = str(uuid4()), str(uuid4())
+    for order in [first, second]:
+        call("orders", buyer, dict(id=order, offer=once["id"]))
+    # The bank accepted the first request but lost its reply. No recurring consent exists.
+    expect(503, "commerce/attempts", dict(order=first, connection="test"), buyer)
+    attempt = sql("SELECT id FROM commerce_attempts WHERE order_id=:'o' AND status='unknown'", o=first)
+    assert attempt and call("subscription", buyer) is None
+    notice = "Уточняем результат списания в банке"
+    blocked_checkout(buyer, once, notice, second)
+    blocked_checkout(buyer, recurring, notice)
+    for state, recheck in [("authorized", False), ("failed", True)]:
+        sql("UPDATE commerce_attempts SET status=:'state',recheck_order=:'r' WHERE id=:'a'", state=state, r=recheck, a=attempt)
+        blocked_checkout(buyer, once, notice, second)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=second) == "0"
+
+    # An unrelated course can be paid while the club is on hold, and vice versa.
+    course = expect(200, "courses", dict(action="create", title="Рисунок"), author)[1]["id"]
+    expect(200, "courses", dict(action="addLesson", courseId=course, version=1, title="Линии", text="Тест", publish=True), author)
+    expect(200, "courses", dict(action="publishProgramme", courseId=course, version=2), author)
+    other = course_checkout(author, buyer, course, 15000)
+    sql("UPDATE commerce_attempts SET recheck_order=true,checked_at=now() WHERE id=:'a'", a=other["attempt"])
+    sql("UPDATE commerce_attempts SET status='unknown',recheck_order=false,checked_at='-infinity' WHERE id=:'a'", a=attempt)
+    workers()
+    assert sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'", a=attempt) == "t"
+    assert call("orders/" + other["order"] + "/status", buyer)["state"] == "unknown"
+    assert "tbank" in call("offers/" + once["id"], buyer)["offers"][0]["methods"]
+    start_payment(buyer, second, 41053, "tbank")
+    checks.append("После потери ответа разовая оплата клуба ждала сверки. Другой заказ клуба стал доступен после отказа банка. Заказ курса не мешал.")
 
 
 def checkout(buyer, tariff, next_amount, alternative=None):
@@ -309,6 +343,7 @@ try:
         assert call_club(member)["expires"] == initial
         assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=subscription) == "1"
     checks.append("После отказа и отмены при задержке банк не получил повторного запроса. Оплаченный срок сохранился.")
+    verify_unsettled_prepayment(year)
     expect(200, "delegation/revoke", {}, author)
     agent(plan(1, 45000, 1), 401)
 finally:
