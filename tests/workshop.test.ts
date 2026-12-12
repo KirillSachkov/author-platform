@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  workshopCommand,
+  workshopPhase,
+} from "../packages/contracts/workshop.js";
+
+await test("each workshop intake closes exactly 72 hours after the meeting unless configured otherwise", () => {
+  const schedule = {
+    action: "schedule",
+    slug: "april",
+    title: "Практика",
+    startsAt: "2028-04-04T17:00:00Z",
+    endsAt: "2028-04-04T18:00:00Z",
+    liveUrl: "https://meet.example/open",
+    offerId: "10000000-0000-4000-8000-000000000001",
+  };
+  const cmd = workshopCommand.parse(schedule);
+  assert(cmd.action === "schedule");
+  const phase = (now: string, hours = cmd.windowHours) =>
+    workshopPhase(
+      Date.parse(cmd.startsAt),
+      Date.parse(cmd.endsAt),
+      hours,
+      Date.parse(now),
+    );
+  assert.equal(phase("2028-04-04T16:59:59Z"), "upcoming");
+  assert.equal(phase("2028-04-04T17:00:00Z"), "live");
+  assert.equal(phase("2028-04-04T18:00:00Z"), "offer");
+  assert.equal(phase("2028-04-07T17:59:59.999Z"), "offer");
+  assert.equal(phase("2028-04-07T18:00:00Z"), "closed");
+  assert.equal(phase("2028-04-05T18:00:00Z", 24), "closed");
+  for (const bad of [
+    { windowHours: 0 },
+    { liveUrl: "javascript:void(0)" },
+    { endsAt: schedule.startsAt },
+    { seats: 1 },
+  ])
+    assert(!workshopCommand.safeParse({ ...schedule, ...bad }).success);
+});
+import { handleWorkshop } from "../apps/server/modules/funnels/index.js";
+await test("anonymous visitors cannot create an intake, register someone else or retrieve links", async () => {
+  const submit = (body: unknown) =>
+    handleWorkshop(
+      new Request("http://localhost/api/v1/workshop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  assert.equal((await submit({ action: "wait" })).status, 401);
+  assert.equal(
+    (
+      await submit({
+        action: "register",
+        slug: "april",
+        choice: "live",
+        subject: "other",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await submit({ action: "open", slug: "april", target: "offer" })).status,
+    401,
+  );
+  assert.equal(
+    (
+      await submit({
+        action: "record",
+        slug: "april",
+        version: 1,
+        replayUrl: "https://meet.example/open",
+      })
+    ).status,
+    401,
+  );
+});
+import { workshopContent } from "../apps/web/workshop-content.js";
+import { learningDestination } from "../apps/web/entry-route.js";
+await test("public page returns after sign-in, offers waitlist between intakes and keeps consents separate", () => {
+  assert.equal(learningDestination("/workshop"), "/workshop");
+  const empty = { items: [], waiting: null };
+  assert.match(
+    workshopContent({ ...empty, identity: "guest" }),
+    /returnTo=%2Fworkshop/,
+  );
+  const waiting = workshopContent({ ...empty, identity: "account" });
+  assert.match(waiting, /лист ожидания/);
+  assert.match(waiting, /name="emailBackup"/);
+  assert.match(waiting, /name="marketing"/);
+  assert.doesNotMatch(waiting, /name="(marketing|emailBackup)" checked/);
+  assert.doesNotMatch(
+    workshopContent({ ...empty, identity: "telegram" }),
+    /name="emailBackup"/,
+  );
+});

@@ -5,7 +5,12 @@ import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
-import { handleFunnels, knownSource } from "./modules/funnels/index.js";
+import { workshopPath } from "../../packages/contracts/workshop.js";
+import {
+  handleWorkshop,
+  handleFunnels,
+  knownSource,
+} from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -26,6 +31,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const workshop = toNodeHandler(handleWorkshop);
 const funnels = toNodeHandler((request: Request) =>
   handleFunnels(request, publicationCourses),
 );
@@ -85,6 +91,11 @@ export const apiServer = createServer((req, res) => {
   if (req.url?.split("?")[0] === feedPath) {
     res.setHeader("Cache-Control", "private, no-store");
     events(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url === workshopPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    workshop(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);

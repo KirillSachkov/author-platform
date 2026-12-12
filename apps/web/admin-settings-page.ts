@@ -99,6 +99,13 @@ ${group("Школа", [
 ])}
 ${group("Telegram", [
   {
+    icon: "live",
+    title: "Открытый практикум",
+    sub: "Лист ожидания, даты, эфир и запись",
+    route: "/author/workshop",
+    aside: open,
+  },
+  {
     icon: "tg",
     tone: "tg",
     title: "Бот платформы",
