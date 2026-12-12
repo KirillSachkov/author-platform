@@ -396,6 +396,10 @@ createServer(async (req, res) => {
       reply({ ...fields, Token });
       return;
     }
+    if (matched?.Amount === 41055) {
+      matched.Status = "AUTHORIZING";
+      observe(matched.OrderId, { action: "state", status: matched.Status });
+    }
     if (matched && existsSync("/tmp/resolve-" + matched.OrderId))
       matched.Status = "CONFIRMED";
     const reversed = [...payments.values()].find(

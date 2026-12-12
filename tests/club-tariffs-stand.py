@@ -169,6 +169,36 @@ def renew(parent, amount, due="now", *, paid=True):
     return row
 
 
+def verify_authorizing(year):
+    _, buyer = account()
+    parent = checkout(buyer, year, 48000)
+    once = dict(plan(6, 41055, 1), recurring=False)
+    agent(once)
+    order = str(uuid4())
+    call("orders", buyer, dict(id=order, offer=once["id"]))
+    card = start_payment(buyer, order, 41055, "tbank")
+    for status in ["NEW", "FORM_SHOWED"]:
+        assert notify(card, status) == (200, "OK")
+        assert start_payment(buyer, order, 41055, "tbank") == card
+
+    # Only CheckOrder + GetState sees that authorization started on the open form.
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'", a=card["attempt"])
+    workers()
+    assert dict(action="state", status="AUTHORIZING") in bank_events(card["attempt"])
+    sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'p'", p=parent)
+    workers()
+    renewal = sql("SELECT attempt_id FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent)
+    actual = charges(renewal) if renewal else []
+    assert actual == [], actual
+    assert call("orders/" + order + "/status", buyer)["state"] == "unknown"
+    blocked_checkout(buyer, once, "Уточняем результат списания в банке")
+    output("docker", "exec", container, "touch", "/tmp/resolve-" + card["attempt"])
+    sql("UPDATE commerce_attempts SET checked_at='-infinity' WHERE id=:'a'", a=card["attempt"])
+    workers()
+    assert call("subscription", buyer)["state"] == "prepaid"
+    checks.append("Открытую форму можно продолжить. После начала авторизации банк не получил запрос на продление. Сверка подтвердила предоплату.")
+
+
 def verify_due_prepayment(year):
     def due(parent):
         sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'p'", p=parent)
@@ -402,6 +432,7 @@ try:
         assert call_club(member)["expires"] == initial
         assert sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=subscription) == "1"
     checks.append("После отказа и отмены при задержке банк не получил повторного запроса. Оплаченный срок сохранился.")
+    verify_authorizing(year)
     verify_due_prepayment(year)
     verify_unsettled_prepayment(year)
     expect(200, "delegation/revoke", {}, author)
