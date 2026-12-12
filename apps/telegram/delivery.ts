@@ -31,6 +31,7 @@ export async function processUpdate(raw: unknown) {
   const event = readUpdate(raw);
   if (!event) return null;
   if (
+    event.action === "workshop" ||
     event.action === "entry" ||
     event.action === "unsubscribe" ||
     event.action === "choose"

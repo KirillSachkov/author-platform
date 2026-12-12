@@ -404,3 +404,34 @@ await test("a buyer with only the course can open it and ask about the group fro
     assert.doesNotMatch(html, /data-(order|offer)=/);
   }
 });
+
+await test("changing club term retains the placement through a direct visit", async (t) => {
+  const id = randomUUID(),
+    annual = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      offers: [id, annual].map((offer, index) => ({
+        id: offer,
+        title: "Клуб",
+        amount: 60000,
+        currency: "RUB",
+        parts: [
+          {
+            kind: "club",
+            id: "00000000-0000-4000-8000-000000000040",
+            title: "Клуб",
+            days: null,
+            months: index ? 12 : 6,
+          },
+        ],
+        methods: ["test"],
+      })),
+      methods: ["test"],
+    }),
+  );
+  t.after(web.close);
+  const html = await (
+    await fetch(web.url + "/offers/" + id + "?source=partner_128&unexpected=1")
+  ).text();
+  assert.ok(html.includes('href="/offers/' + annual + '?source=partner_128"'));
+});

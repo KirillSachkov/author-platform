@@ -1,3 +1,4 @@
+import { sourceTag } from "../../packages/contracts/funnels.js";
 import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -204,7 +205,14 @@ function terms(o: Payable) {
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
 
-function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
+function offerPage(
+  o: Offer,
+  clubOffers: Offer[],
+  cabinet: Cabinet | null,
+  source: string | null,
+) {
+  const tag = sourceTag.safeParse(source);
+  const suffix = tag.success ? "?source=" + tag.data : "";
   const club = clubPart(o.parts);
   const courses = coursesIn(o);
   const title = club
@@ -216,7 +224,7 @@ function offerPage(o: Offer, clubOffers: Offer[], cabinet: Cabinet | null) {
       : "Оформление заказа";
   const periods =
     club && clubOffers.length > 1
-      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const email = `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value="${h(cabinet?.email ?? "")}"${cabinet ? " readonly" : ""}></label>`;
   const course = courses[0];
@@ -713,7 +721,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             (clubPart(a.parts)?.months ?? 0) - (clubPart(b.parts)?.months ?? 0),
         )
     : [];
-  res.end(offerPage(item, clubOffers, cabinet));
+  res.end(offerPage(item, clubOffers, cabinet, url.searchParams.get("source")));
 }
 async function serveOrders(
   path: string,
