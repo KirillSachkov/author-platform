@@ -1,3 +1,4 @@
+import { renewalBlock } from "./renewal-state.js";
 import {
   grantOfferFields,
   grantSummary,
@@ -114,16 +115,13 @@ export function manualGrant(c: Grant, actor: string) {
             )
           ).rows[0]
         : undefined;
-      if (consent) {
-        const charging = (
-          await client.query(
-            "SELECT FROM commerce_club_renewals WHERE parent_attempt=$1 AND stage='charging'",
-            [consent.parent_attempt],
-          )
-        ).rowCount;
-        if (charging || consent.state === "pending")
+      if (club) {
+        // Read after locking the current agreement. An earlier cancelled one
+        // can still have a charge in flight.
+        const block = await renewalBlock(client, accountId);
+        if (block?.reason === "reconciling" || consent?.state === "pending")
           conflicts.push("Платёж на сверке · " + accountId);
-        if (c.days === null)
+        if (consent && c.days === null)
           conflicts.push("Сначала отключи автопродление · " + accountId);
       }
       if (
