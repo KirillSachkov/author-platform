@@ -133,6 +133,12 @@ def received(buyer,subject,fragment):
                 if fragment in json.load(r)["Text"]: return True
     return False
 
+def expire_cancelled_form(old):
+    output(*exec_api,"touch","/tmp/expire-"+old)
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=old)
+    wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=old)=="t")
+    output(*exec_api,"rm","/tmp/expire-"+old)
+
 def confirm_late(a):
     output(*exec_api,"touch","/tmp/resolve-"+a)
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=a)
@@ -180,9 +186,7 @@ try:
     date=call("offers/"+alternative,buyer)["offers"][0]["nextDate"]
     expect(409,"commerce/attempts",dict(order=draft,connection="tbank",
         consent=dict(mode="monthly-card",amount=41025,nextDate=date)),buyer)
-    output(*exec_api,"touch","/tmp/expire-"+old)
-    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=old)
-    wait(lambda:sql("SELECT status='failed' AND NOT recheck_order FROM commerce_attempts WHERE id=:'a'",a=old)=="t")
+    expire_cancelled_form(old)
     _,current,_,current_order=parent(41025,buyer)
     notify(old,old_ref,41024,"CONFIRMED",RebillId=old_ref)
     assert sql("""SELECT s.next_due=r.expires_at+interval '1 month' AND s.amount=41025
@@ -340,6 +344,7 @@ try:
     for expire in (False,True):
         buyer,old,old_ref,_=parent(41034,settle=False)
         call("subscription/cancel",buyer,dict(id=old))
+        expire_cancelled_form(old)
         _,current,_,current_order=parent(41035,buyer)
         output("docker","stop","--time","1",status["project"]+"-worker-1")
         sql("""UPDATE access_club_periods SET paid_at=now()-interval '2 months' WHERE purchase_id=:'o';

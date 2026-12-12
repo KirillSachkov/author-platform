@@ -268,7 +268,11 @@ createServer(async (req, res) => {
       return;
     }
     if (fact?.Amount === 41008) fact.Status = "REJECTED";
-    if (fact?.Amount === 41024 && existsSync("/tmp/expire-" + b.OrderId))
+    if (
+      fact &&
+      [41024, 41034].includes(fact.Amount) &&
+      existsSync("/tmp/expire-" + b.OrderId)
+    )
       fact.Status = "DEADLINE_EXPIRED";
     if (fact?.Amount === 41048) fact.Status = "REFUNDED";
     if (fact?.Amount === 41007 && initiators.get(fact.PaymentId) === "1") {
