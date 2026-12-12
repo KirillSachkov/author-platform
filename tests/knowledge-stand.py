@@ -153,7 +153,7 @@ try:
     for expected in ["entered","lessonOpened","access","Есть доступ"]:
         assert tick()["text"] == expected
     mini = "mini_"+uuid4().hex[:10]
-    mini_draft = draft | {"material":{"publicationId":mid,"following":[hidden]}}
+    mini_draft = draft | {"material":{"publicationId":mid,"following":[hidden],"days":1,"renewable":False}}
     author_command("funnels","save",slug=mini,expectedRevision=0,draft=mini_draft)
     version = author_command("funnels","publish",slug=mini,expectedRevision=1)["versionId"]
     author_command("funnels","entry",source=mini,versionId=version)
@@ -171,6 +171,14 @@ try:
         link = message.splitlines()[-1]
         assert urlparse(link).path == "/lessons/"+material
         assert content in build_opener(HTTPCookieProcessor(CookieJar())).open(link).read().decode()
+    sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE source=:'source' AND received_at IS NOT NULL",source=mini)
+    for stopped in (False, True):
+        if stopped:
+            author_command("funnels","stop",versionId=version)
+        update(contact,"/start f_"+mini)
+        notice=tick()
+        assert notice["chat"]==str(contact) and notice["text"]=="Выдача этого материала завершена.",notice
+        assert tick()["kind"]=="idle"
     print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:

@@ -4,6 +4,7 @@ import {
   funnelCommand,
   funnelPath,
   funnelPreview,
+  funnelSaved,
   type FunnelCommand,
   type FunnelDraft,
 } from "../../packages/contracts/funnels.js";
@@ -34,7 +35,7 @@ const attempts = new Map<string, string>();
 const errors: Record<string, string> = {
   stale_draft:
     "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
-  publication_required: "Выбери опубликованный материал.",
+  publication_required: "Проверь, что все выбранные материалы опубликованы.",
   invalid_graph:
     "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
   source_conflict: "Эта метка уже ведёт к другой версии.",
@@ -311,10 +312,21 @@ function editDraft(): FunnelDraft {
   };
 }
 
-function operation(key: string) {
+async function runOperation(
+  body:
+    | Omit<Extract<FunnelCommand, { action: "test" }>, "operationId">
+    | Omit<Extract<FunnelCommand, { action: "broadcast" }>, "operationId">,
+) {
+  const key = JSON.stringify(body);
   const id = attempts.get(key) ?? crypto.randomUUID();
   attempts.set(key, id);
-  return id;
+  await request({ ...body, operationId: id });
+  attempts.delete(key);
+  operationId.value = id;
+}
+
+function readinessMessage(view: { reason?: string | undefined }) {
+  return (view.reason && errors[view.reason]) || "Проверь черновик.";
 }
 
 function saved() {
@@ -342,20 +354,20 @@ editor.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {
     const slug = input(editor, "slug").value;
-    const result = await request({
-      action: "save",
-      slug,
-      expectedRevision: currentRevision,
-      draft: editDraft(),
-    });
-    if (typeof result.revision !== "number")
-      throw new Error("Ответ сервера неполный.");
+    const result = funnelSaved.parse(
+      await request({
+        action: "save",
+        slug,
+        expectedRevision: currentRevision,
+        draft: editDraft(),
+      }),
+    );
     currentSlug = slug;
     currentRevision = result.revision;
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
       ? "Черновик сохранён."
-      : "Черновик сохранён. " + errors.invalid_graph;
+      : "Черновик сохранён. " + readinessMessage(result);
     await refresh();
   });
 };
@@ -367,7 +379,7 @@ required<HTMLButtonElement>("#preview").onclick = () =>
     );
     draftResult.textContent = view.valid
       ? "Редакция " + view.revision + " готова к публикации."
-      : (errors.invalid_graph ?? "");
+      : readinessMessage(view);
   });
 required<HTMLButtonElement>("#publish").onclick = () =>
   run(async () => {
@@ -387,12 +399,7 @@ required<HTMLButtonElement>("#publish").onclick = () =>
   });
 required<HTMLButtonElement>("#test-run").onclick = () =>
   run(async () => {
-    const version = saved();
-    const key = JSON.stringify({ action: "test", ...version });
-    const id = operation(key);
-    await request({ action: "test", ...version, operationId: id });
-    attempts.delete(key);
-    operationId.value = id;
+    await runOperation({ action: "test", ...saved() });
     draftResult.textContent =
       "Открой свой Telegram. Ожидание между шагами пропущено.";
   });
@@ -440,22 +447,12 @@ broadcast.onsubmit = (event) => {
       )
     )
       return;
-    const key = JSON.stringify({
+    await runOperation({
       action: "broadcast",
       recipients,
       text,
       ...(offerId ? { offerId } : {}),
     });
-    const id = operation(key);
-    await request({
-      action: "broadcast",
-      operationId: id,
-      recipients,
-      text,
-      ...(offerId ? { offerId } : {}),
-    });
-    attempts.delete(key);
-    operationId.value = id;
     broadcast.reset();
     input(broadcast, "recipients").disabled = false;
     required("#broadcast-result").textContent =

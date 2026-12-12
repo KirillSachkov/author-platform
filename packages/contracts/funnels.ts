@@ -194,8 +194,9 @@ export const funnelCatalog = z.strictObject({
   ),
   sources: z.array(z.strictObject({ source: sourceTag, versionId: z.uuid() })),
 });
-export const funnelPreview = z.strictObject({
+export const funnelSaved = z.strictObject({
   revision: z.number().int(),
-  draft: funnelDraft,
   valid: z.boolean(),
+  reason: z.enum(["publication_required", "invalid_graph"]).optional(),
 });
+export const funnelPreview = funnelSaved.extend({ draft: funnelDraft });

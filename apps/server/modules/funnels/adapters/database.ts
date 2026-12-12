@@ -180,11 +180,13 @@ function publications(material: FunnelDraft["material"]) {
     : [];
 }
 
-async function validPublication(draft: FunnelDraft) {
+async function readiness(draft: FunnelDraft) {
   const ids = publications(draft.material);
-  return (
-    !ids.length || (await publishedLessonSummaries(ids)).length === ids.length
-  );
+  if (ids.length && (await publishedLessonSummaries(ids)).length !== ids.length)
+    return { valid: false, reason: "publication_required" } as const;
+  if (!validateGraph(draft))
+    return { valid: false, reason: "invalid_graph" } as const;
+  return { valid: true } as const;
 }
 
 async function enqueueMaterials(
@@ -208,6 +210,7 @@ async function enqueueMaterials(
     });
   }
   const ids = publications(material);
+  let notified = false;
   for (const [index, publicationId] of ids.entries()) {
     const id = randomUUID();
     const token =
@@ -222,6 +225,8 @@ async function enqueueMaterials(
           )
         : undefined;
     if (source && !token) {
+      if (notified) continue;
+      notified = true;
       await enqueue(db, {
         bot: recipient.bot,
         contact: recipient.contact,
@@ -441,9 +446,8 @@ async function commandOperation(
     if (!draft) return error(404, "draft_not_found");
     if (draft.revision !== command.expectedRevision)
       return error(409, "stale_draft");
-    if (!(await validPublication(draft.content)))
-      return error(422, "publication_required");
-    if (!validateGraph(draft.content)) return error(422, "invalid_graph");
+    const check = await readiness(draft.content);
+    if (!check.valid) return error(422, check.reason);
     await db.query(
       "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
       [operationId, request, bot],
@@ -542,9 +546,7 @@ export function applyFunnelCommand(
           ? ok({
               revision: draft.revision,
               draft: draft.content,
-              valid:
-                validateGraph(draft.content) &&
-                (await validPublication(draft.content)),
+              ...(await readiness(draft.content)),
             })
           : error(404, "draft_not_found");
       }
@@ -559,7 +561,7 @@ export function applyFunnelCommand(
            ON CONFLICT (slug) DO UPDATE SET revision = EXCLUDED.revision, content = EXCLUDED.content`,
           [command.slug, revision, JSON.stringify(command.draft)],
         );
-        return ok({ revision, valid: validateGraph(command.draft) });
+        return ok({ revision, ...(await readiness(command.draft)) });
       }
       case "publish": {
         const draft = await readDraft(db, command.slug);
@@ -571,9 +573,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
-        if (!(await validPublication(draft.content)))
-          return error(422, "publication_required");
-        if (!validateGraph(draft.content)) return error(422, "invalid_graph");
+        const check = await readiness(draft.content);
+        if (!check.valid) return error(422, check.reason);
         const versionId = randomUUID();
         await db.query(
           "INSERT INTO funnels.version (id, slug, revision, content) VALUES ($1,$2,$3,$4)",
