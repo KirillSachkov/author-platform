@@ -73,14 +73,15 @@ def workers():
     output("docker", "exec", container, "node", "--input-type=module", "-e", script)
 
 
-def renew(parent, amount):
-    sql("UPDATE commerce_club_consents SET next_due=now()-interval '1 second' WHERE parent_attempt=:'p'", p=parent)
+def renew(parent, amount, due='now'):
+    sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz WHERE parent_attempt=:'p'", p=parent, due=due)
     workers()
     row = wait(lambda: sql("""SELECT r.attempt_id FROM commerce_club_renewals r
         JOIN commerce_attempts a ON a.id=r.attempt_id JOIN commerce_orders o ON o.id=a.order_id
         WHERE parent_attempt=:'p' AND stage<>'deferred' ORDER BY due DESC LIMIT 1""", p=parent))
     events = output("docker", "exec", container, "cat", "/tmp/renewal-" + row + ".jsonl")
-    assert [json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"] == [amount]
+    charges = [json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"]
+    assert charges == [amount], charges
     return row
 
 
@@ -123,6 +124,10 @@ try:
         assert not blocked.get("proposal"), stage
         expect(409, "commerce/subscription/accept", dict(id=parent, offer=change["id"], due=blocked["next_due"]), buyer)
     sql("UPDATE commerce_club_consents SET next_due=next_due+interval '7 days' WHERE parent_attempt=:'p'", p=parent)
+    old_due = sql("""UPDATE commerce_club_renewals SET due=now()-interval '1 second',stage='charging'
+      WHERE parent_attempt=:'p' AND stage='deferred' RETURNING due""", p=parent)
+    assert not call("subscription", buyer).get("proposal")
+    sql("UPDATE commerce_club_renewals SET stage='deferred' WHERE parent_attempt=:'p' AND stage='charging'", p=parent)
     before = call("subscription", buyer)
     assert before["amount"] == 65000 and before["proposal"] == change
     with urlopen(Request(web + "/club", headers={"Cookie": buyer})) as page:
@@ -134,7 +139,9 @@ try:
         call("subscription/accept", buyer, acceptance)
     assert sql("SELECT count(*) FROM commerce_tariff_notices WHERE parent_attempt=:'p' AND notified_at<=accepted_at", p=parent) == "1"
     assert call("subscription", buyer)["amount"] == 52000
-    renew(parent, 52000)
+    expiry = call_club(buyer)["expires"]
+    renew(parent, 52000, old_due)
+    assert call_club(buyer)["expires"] > expiry
     assert call("subscription", buyer)["amount"] == 65000
     checks.append("Участник получил предложение в кабинете и подтвердил новый график. Льготная цена действовала один раз.")
     checks.append("Во время подготовки платежа смена цены недоступна. После переноса даты прежняя отложенная попытка не блокирует согласие.")
