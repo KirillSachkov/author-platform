@@ -244,6 +244,27 @@ class Reliability(unittest.TestCase):
         self.probe["revision"] = "d" * 40
         self.assertFalse(self.watch.monitor(lambda _: True)["checks"]["backup"])
 
+    def test_gateway_failure_reaches_the_site_signal(self):
+        from reliability_source import probe
+        from unittest.mock import patch
+
+        with patch.dict("os.environ", RELIABILITY_AUTHOR_BOT_ID="43"):
+            state = dict(
+                services=dict(web="healthy", api="healthy", postgres="healthy", ingress="unhealthy"),
+                health="unavailable",
+                mailMode="local",
+                telegramMode="controlled",
+                revision=self.revision,
+            )
+
+            def docker(argv, **kwargs):
+                if "df" in argv:
+                    return "disk 0 0 2000000 1% /"
+                return b"{}"
+
+            with patch("subprocess.check_output", side_effect=docker):
+                self.assertFalse(probe(state, "lp-test")["checks"]["site"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -159,7 +159,9 @@ def probe(status, project):
         socket.gethostname().encode() if project.startswith("lp-") else Path("/etc/machine-id").read_bytes()
     )
     checks = dict(
-        site=all(services.get(name) == "healthy" for name in ("web", "api", "postgres")),
+        site=all(services.get(name) == "healthy" for name in ("web", "api", "postgres"))
+        and services.get("ingress", "healthy") == "healthy"
+        and (status["health"] == "ready" or any(value != "healthy" for value in services.values())),
         bot=services.get("telegram") == "healthy",
         critical=services.get("worker") == "healthy",
         backup=None,
