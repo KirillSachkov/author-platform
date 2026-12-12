@@ -1,11 +1,12 @@
 import { quotePurchase } from "../purchase-terms.js";
-import { courseDestination } from "../overlap.js";
+import { courseDestination, lifetimeCourse } from "../overlap.js";
 import { Pool, type PoolClient } from "pg";
 import {
   type Part,
   type Method,
   type RenewalConsent,
   offerInput,
+  type courseSales,
   type purchaseTerms,
   type PurchaseQuote,
   monthlyClub,
@@ -99,9 +100,80 @@ interface Edition {
   edition: number | null;
   terms: unknown;
 }
+export async function memberOffers() {
+  return new Set(
+    (
+      await db.query<{ offer_id: string }>(
+        "SELECT offer_id FROM commerce_member_sales",
+      )
+    ).rows.map((r) => r.offer_id),
+  );
+}
+export async function courseSettings() {
+  const { rows } = await db.query<
+    Order & {
+      course: string;
+      course_title: string;
+      selling: boolean;
+      members: boolean;
+    }
+  >(`
+    SELECT o.id,o.title,o.amount,o.parts,lower(p->>'id') AS course,p->>'title' AS course_title,
+      coalesce(s.selling,true) AS selling,m.offer_id IS NOT NULL AS members
+    FROM commerce_offers o CROSS JOIN LATERAL jsonb_array_elements(o.parts) p
+    LEFT JOIN commerce_course_sales s ON s.course_id::text=lower(p->>'id')
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.id
+    WHERE p->>'kind'='course' ORDER BY course_title,o.title,o.id`);
+  const settings = new Map<string, z.infer<typeof courseSales>[number]>();
+  for (const row of rows) {
+    if (!settings.has(row.course))
+      settings.set(row.course, {
+        course: row.course,
+        title: row.course_title,
+        selling: row.selling,
+        offers: [],
+      });
+    settings.get(row.course)!.offers.push({
+      id: row.id,
+      title: row.title,
+      amount: row.amount,
+      members: lifetimeCourse(row.parts) ? row.members : null,
+    });
+  }
+  return [...settings.values()];
+}
+export async function setMemberSale(offer: string, members: boolean) {
+  const row = (
+    await db.query<{ parts: Part[] }>(
+      "SELECT parts FROM commerce_offers WHERE id=$1",
+      [offer],
+    )
+  ).rows[0];
+  if (!row || !lifetimeCourse(row.parts)) return false;
+  await db.query(
+    members
+      ? "INSERT INTO commerce_member_sales(offer_id) VALUES ($1) ON CONFLICT DO NOTHING"
+      : "DELETE FROM commerce_member_sales WHERE offer_id=$1",
+    [offer],
+  );
+  return true;
+}
+export async function setCourseSale(course: string, selling: boolean) {
+  return Boolean(
+    (
+      await db.query(
+        `INSERT INTO commerce_course_sales(course_id,selling)
+    SELECT $1::uuid, $2 WHERE EXISTS (SELECT FROM commerce_offers CROSS JOIN LATERAL jsonb_array_elements(parts) part
+      WHERE part->>'kind'='course' AND lower(part->>'id')=$1::uuid::text)
+    ON CONFLICT(course_id) DO UPDATE SET selling=excluded.selling`,
+        [course, selling],
+      )
+    ).rowCount,
+  );
+}
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} ORDER BY title,id`,
+    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} WHERE commerce_selling(o.parts) ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -153,7 +225,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND commerce_selling(parts) ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -169,6 +241,7 @@ export async function orders(account: string, order?: string) {
     await db.query<
       Order &
         Edition & {
+          selling: boolean;
           acceptedTerms: unknown;
           pendingQuote: PurchaseQuote | null;
           issued: boolean;
@@ -181,7 +254,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT e.edition,e.terms,
+      `SELECT commerce_selling(o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -205,7 +278,11 @@ export async function orders(account: string, order?: string) {
       : (pendingQuote ?? quotePurchase(o.offer, o, edition, terms)),
   }));
 }
-async function courseCheckout(client: PoolClient, order: Order) {
+async function courseCheckout(
+  client: PoolClient,
+  order: Order,
+  lifetimePurchase: boolean,
+) {
   const courses = order.parts
     .filter((part) => part.kind === "course")
     .map((part) => part.id.toLowerCase());
@@ -213,6 +290,15 @@ async function courseCheckout(client: PoolClient, order: Order) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,85))", [
     order.account_id,
   ]);
+  const sale = (
+    await client.query<{ members: boolean }>(
+      `SELECT m.offer_id IS NOT NULL AS members FROM commerce_orders o
+    LEFT JOIN commerce_member_sales m ON m.offer_id=o.offer_id
+    WHERE o.id=$1 AND commerce_selling(o.parts)`,
+      [order.id],
+    )
+  ).rows[0];
+  if (!sale) return "closed";
   // Check in-flight money first: a worker may issue its rights between the two reads.
   const pending = await client.query<{ id: string }>(
     `SELECT DISTINCT lower(part->>'id') AS id FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id
@@ -224,7 +310,14 @@ async function courseCheckout(client: PoolClient, order: Order) {
     [order.account_id, order.id, courses],
   );
   const rights = await offerRights(order.account_id, client);
-  if (courseDestination(order.parts, rights)) return "owned";
+  const destination = courseDestination(
+    order.parts,
+    rights,
+    sale.members && lifetimePurchase,
+  );
+  if (destination?.lifetimePurchase)
+    return pending.rows.length ? "pending" : "pay";
+  if (destination?.openCourse) return "owned";
   const covered = new Set([
     ...rights.direct,
     ...rights.clubCourses,
@@ -239,6 +332,7 @@ export async function startAttempt(
   connection: Method,
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -248,9 +342,9 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
-    const checkout = await courseCheckout(c, o);
+    const checkout = await courseCheckout(c, o, lifetimePurchase);
     if (checkout === "owned") return { existingAccess: true } as const;
-    if (checkout === "pending") return null;
+    if (checkout !== "pay") return null;
     if (
       (
         await c.query("SELECT FROM commerce_purchases WHERE order_id=$1", [
@@ -407,6 +501,7 @@ export async function startAttempt(
 export async function initializeCheckout(
   attempt: Attempt,
   init: () => Promise<{ external: string; url: string }>,
+  lifetimePurchase = false,
 ) {
   return transaction(async (c) => {
     const order = (
@@ -420,7 +515,7 @@ export async function initializeCheckout(
       [attempt.id],
     );
     if (!ready.rowCount || !order) return;
-    const checkout = await courseCheckout(c, order);
+    const checkout = await courseCheckout(c, order, lifetimePurchase);
     if (
       checkout !== "pay" ||
       (
