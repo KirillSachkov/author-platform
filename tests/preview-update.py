@@ -35,13 +35,14 @@ print((root/action).read_text())
     respond('verify', **dict(after, worker='unhealthy'))
     result,calls=update()
     assert result.returncode and 'worker' in result.stderr and calls[-1]=='verify', (result.stderr,calls)
+    respond('inspect', **after)
     for field in ('drafts','objects','volumes'):
         respond('verify', **dict(after, **{field:'0'*64}))
         result,calls=update()
         assert result.returncode and field in result.stderr, result
     respond('verify', **after)
     result,calls=update()
-    assert result.returncode==0 and calls.count('activate')==1, result
+    assert result.returncode==0 and calls==['verify'], result
     respond('inspect', **after)
     result,calls=update()
     assert result.returncode==0 and calls==['candidate','inspect'], result
