@@ -6,6 +6,11 @@ import {
   refuseProfiles,
   serveProfile,
 } from "./profile-gateway.js";
+import {
+  reportsPath,
+  recordForm,
+} from "../../packages/contracts/check-reports.js";
+import { serveReports } from "./check-reports.js";
 import { serveTrial } from "./trial-gateway.js";
 import {
   trialForm,
@@ -151,6 +156,10 @@ const assets = new Map([
 ]);
 
 const handleRequest: RequestListener = (req, res) => {
+  if (req.url === recordForm || req.url === reportsPath) {
+    serveReports(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   const asset = req.method === "GET" && assets.get(req.url ?? "");
   if (asset) {
     res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);

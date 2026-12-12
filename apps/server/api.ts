@@ -19,8 +19,13 @@ import {
 } from "../../packages/contracts/video.js";
 import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
+import { reportsPath } from "../../packages/contracts/check-reports.js";
 import { simulationApi } from "../../packages/contracts/verification-profiles.js";
-import { getStandSample, handleTrial } from "./modules/stand/index.js";
+import {
+  getStandSample,
+  handleTrial,
+  handleReports,
+} from "./modules/stand/index.js";
 
 import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
@@ -41,11 +46,14 @@ const commerce = toNodeHandler((request: Request) =>
 );
 const support = toNodeHandler(handleSupport);
 const identity = toNodeHandler(handleIdentity);
+const reports = toNodeHandler(handleReports);
 const trial = toNodeHandler(handleTrial);
 export const apiServer = createServer((req, res) => {
-  if (req.url?.startsWith(simulationApi)) {
+  if (req.url === reportsPath || req.url?.startsWith(simulationApi)) {
     res.setHeader("cache-control", "private, no-store");
-    trial(req, res).catch(() => res.writeHead(503).end());
+    (req.url === reportsPath ? reports : trial)(req, res).catch(() =>
+      res.writeHead(503).end(),
+    );
     return;
   }
   if (

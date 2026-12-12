@@ -305,3 +305,53 @@ await test("only the signed-in owner can manage local runs with same-origin form
     assert.equal(response.status, status);
   }
 });
+
+await test("an author can record a run for this build from the registry and read it by API", async (t) => {
+  const reports: unknown[] = [];
+  const api = "/api/v1/author/checks";
+  const web = await startWebFixture(
+    async (req, res) => {
+      if (req.url === api) {
+        if (req.method === "GET") return json(res, 200, reports);
+        let body = "";
+        for await (const chunk of req as AsyncIterable<Buffer>)
+          body += chunk.toString();
+        const entry: unknown = JSON.parse(body);
+        reports.push({ ...(entry as object), date: "2026-12-12" });
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, {
+        accountId: "fixture",
+        email: "author@example.test",
+        role: "author",
+      });
+    },
+    { REVISION: revision, PLATFORM_VERIFICATION: "local" },
+  );
+  t.after(web.close);
+  const headers = { cookie: "session=owner", origin: web.url };
+  const fields = {
+    revision,
+    issue: "26",
+    channel: "browser",
+    provider: "controlled",
+    result: "failed",
+    reference: "review.webm",
+    actual: "Нет даты окончания",
+  };
+  const submit = await fetch(web.url + route + "/record", {
+    method: "POST",
+    headers,
+    body: new URLSearchParams(fields),
+    redirect: "manual",
+  });
+  assert.equal(submit.status, 303);
+  const page = await (await fetch(web.url + route, { headers })).text();
+  assert.match(page, /Нет даты окончания/);
+  assert.match(page, /Браузер · Проверка не прошла/);
+  const read = await fetch(web.url + api, { headers });
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), [
+    { ...fields, issue: 26, date: "2026-12-12" },
+  ]);
+});

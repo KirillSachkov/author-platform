@@ -152,6 +152,22 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
       },
     },
     (reply) => {
+      if (
+        profile.startsWith("trial-") &&
+        reply.statusCode === 410 &&
+        req.method === "GET" &&
+        !path.startsWith("/api/")
+      ) {
+        reply.resume();
+        res
+          .writeHead(303, {
+            "set-cookie":
+              "platform_profile=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+            location: profileMenu,
+          })
+          .end();
+        return;
+      }
       res.writeHead(reply.statusCode ?? 503, reply.headers);
       reply.pipe(res);
     },

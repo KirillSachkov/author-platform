@@ -242,3 +242,21 @@ await test("lifetime member sees the club without a renewal date", async (t) => 
   assert.equal(reply.status, 200);
   assert.match(await reply.text(), /Клуб · Бессрочный доступ/);
 });
+
+await test("an expired trial sends the owner back to the profile menu", async (t) => {
+  const web = await startWebFixture(
+    (req, res) =>
+      req.url === "/internal/profiles/trial-member/"
+        ? res.writeHead(410).end()
+        : owner(req, res),
+    { PLATFORM_VERIFICATION: "local" },
+  );
+  t.after(web.close);
+  const reply = await fetch(web.url + "/", {
+    headers: { cookie: "session=owner; platform_profile=trial-member" },
+    redirect: "manual",
+  });
+  assert.equal(reply.status, 303);
+  assert.equal(reply.headers.get("location"), "/author/profiles");
+  assert.match(reply.headers.get("set-cookie") ?? "", /Max-Age=0/);
+});

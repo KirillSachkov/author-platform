@@ -84,13 +84,13 @@ async function receive(child: ChildProcess) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
   try {
-    const [message]: unknown[] = await Promise.race([
+    const messages: unknown[] = await Promise.race([
       once(child, "message", { signal: controller.signal }),
       once(child, "exit", { signal: controller.signal }).then(() => {
         throw Error("Trial ended");
       }),
     ]);
-    return message;
+    return messages[0];
   } finally {
     clearTimeout(timeout);
     controller.abort();

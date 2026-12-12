@@ -10,10 +10,12 @@ import { readAuthorAccess } from "./auth-proxy.js";
 import { workIcon } from "./graphics.js";
 import {
   forRevision,
+  reference,
   readFeatureChecks,
   revisionSchema,
 } from "./feature-check-registry.js";
 import type { Scenario } from "./feature-check-registry.js";
+import { readReports, reportForm } from "./check-reports.js";
 import { escapeHtml } from "./html.js";
 
 export const verificationRoute = "/author/verification";
@@ -94,7 +96,7 @@ function renderEvidence(entry: Scenario["evidence"][number]) {
 }
 
 function renderAcceptance(entry: Scenario["ownerAcceptance"][number]) {
-  return `<li>${decisions[entry.result]} · <time>${entry.date}</time> ·
+  return `<li>${decisions[entry.result]} ${escapeHtml(entry.actual ?? "")} · <time>${entry.date}</time> ·
   <code>${entry.revision}</code> · ${renderReference(entry.reference)}</li>`;
 }
 
@@ -153,7 +155,41 @@ export async function serveFeatureChecks(
     const scenarios = await readFeatureChecks(
       process.env.PLATFORM_VERIFICATION_EVIDENCE,
     );
-    content = `<p class="rts">Ревизия стенда <code>${revision}</code></p>
+    const reports = await readReports(req.headers.cookie ?? "").catch(
+      () => null,
+    );
+    for (const entry of reports ?? []) {
+      const row = scenarios.find((item) => item.row.issue === entry.issue)?.row;
+      if (!row) continue;
+      const base = {
+        date: entry.date,
+        revision: entry.revision,
+        reference: reference.parse(entry.reference),
+        actual: entry.actual,
+      };
+      if (entry.channel === "owner")
+        row.ownerAcceptance.push({
+          ...base,
+          result: entry.result === "passed" ? "accepted" : "changes-requested",
+        });
+      else
+        row.evidence.push({
+          ...base,
+          result: entry.result,
+          channel: entry.channel,
+          provider: entry.provider,
+        });
+    }
+    content = `<a class="btn pri auto" href="/author/profiles">Открыть проверочные профили</a>
+    ${
+      reports
+        ? reportForm(
+            scenarios.map((item) => item.row),
+            revision,
+          )
+        : '<p class="adm-err">Записи проверок со стенда временно недоступны.</p>'
+    }
+    <p class="rts">Ревизия стенда <code>${revision}</code></p>
     ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
     ${adminTitle("Реестр функций")}<div class="adm-checks">${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}</div>`;
   } catch {

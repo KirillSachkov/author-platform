@@ -59,6 +59,9 @@ jobs:
       - run: python3 tests/stand-smoke.py --evidence .evidence/stand --browser google-chrome
       - run: python3 tests/identity-stand.py > .evidence/stand/identity.json
       - run: python3 tests/feature-checks-stand.py --report .evidence/stand/feature-checks.json
+      - name: Проверить изоляцию и год членства через кабинет и API
+        run: |
+          "$RUNNER_TEMP/migration-browser/bin/python" tests/verification-profiles-stand.py --browser .evidence/stand/trials > .evidence/stand/profiles.json
       - run: python3 tests/scenario-runs-stand.py > .evidence/stand/scenario-runs.json
       - run: python3 tests/video-stand.py
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json

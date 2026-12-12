@@ -1,0 +1,30 @@
+import { z } from "zod";
+export const reportsPath = "/api/v1/author/checks";
+export const recordForm = "/author/verification/record";
+export const artifact = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/);
+export const link = z
+  .string()
+  .regex(/^https:\/\//)
+  .pipe(z.url({ protocol: /^https$/ }));
+export const revisionSchema = z
+  .hash("sha1")
+  .transform((sha) => sha.toLowerCase());
+export const report = z
+  .strictObject({
+    issue: z.int().positive(),
+    revision: revisionSchema,
+    channel: z.enum(["automatic", "browser", "external", "owner"]),
+    result: z.enum(["passed", "failed"]),
+    provider: z.enum(["none", "controlled", "external"]),
+    actual: z.string().trim().min(1).max(1000),
+    reference: z
+      .string()
+      .max(512)
+      .pipe(z.union([artifact, link])),
+  })
+  .refine((r) => r.channel !== "external" || r.provider === "external");
+export const storedReports = z.array(
+  z.strictObject({ ...report.shape, date: z.iso.date() }),
+);

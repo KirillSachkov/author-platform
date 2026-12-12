@@ -2,20 +2,15 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
-export const revisionSchema = z
-  .hash("sha1")
-  .transform((sha) => sha.toLowerCase());
-
-const reference = z.union([
-  z
-    .string()
-    .regex(/^https:\/\//)
-    .pipe(z.url({ protocol: /^https$/ }))
-    .transform((value) => ({ kind: "link" as const, value })),
-  z
-    .string()
-    .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/)
-    .transform((value) => ({ kind: "artifact" as const, value })),
+import {
+  artifact,
+  link,
+  revisionSchema,
+} from "../../packages/contracts/check-reports.js";
+export { revisionSchema };
+export const reference = z.union([
+  link.transform((value) => ({ kind: "link" as const, value })),
+  artifact.transform((value) => ({ kind: "artifact" as const, value })),
 ]);
 const datedResult = {
   revision: revisionSchema,
@@ -31,6 +26,7 @@ const evidence = z.strictObject({
 });
 const ownerAcceptance = z.strictObject({
   ...datedResult,
+  actual: z.string().optional(),
   result: z.enum(["accepted", "changes-requested"]),
 });
 const results = z.strictObject({

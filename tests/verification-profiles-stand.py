@@ -10,7 +10,7 @@ import re
 import ssl
 import subprocess
 
-def inspect_profiles(status, draft_probe=None):
+def inspect_profiles(status, draft_probe=None, browser=None):
     origin = status["url"]
     url = urlsplit(origin)
     assert url.hostname == "127.0.0.1" and status["owned"] and status["mailMode"] == "local"
@@ -131,6 +131,8 @@ for(let n=0;n<40;n++){
         assert request("/api/v1/author",owner)[0]==200
         assert baseline==sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
+        second=login(email)
+        assert second!=owner
         trial_api="/api/v1/author/simulation/"
         assert request(trial_api+"member/open",learner,method="POST")[0]==403
         assert request(trial_api+"member/open",method="POST")[0]==401
@@ -143,9 +145,12 @@ for(let n=0;n<40;n++){
             assert code==303 and cookie=="platform_profile=trial-"+profile,(profile,code)
             return auth+"; "+cookie
         def snapshot():
-            return sql("""SELECT (SELECT md5(string_agg(to_jsonb(d)::text,',' ORDER BY id)) FROM materials_drafts d),
+            mail=command("docker","exec",container,"node","--input-type=module","-e",
+                "console.log((await (await fetch('http://mailpit:8025/api/v1/messages')).json()).total)")
+            return mail,sql("""SELECT (SELECT md5(string_agg(to_jsonb(d)::text,',' ORDER BY id)) FROM materials_drafts d),
                 (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY external_id)) FROM commerce_payments p),
                 (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY purchase_id)) FROM access_purchase_rights p),
+                (SELECT md5(string_agg(to_jsonb(s)::text,',' ORDER BY id)) FROM commerce_support_messages s),
                 (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY order_id)) FROM commerce_purchases p)""")
         main_before=snapshot()
         def trialdb():
@@ -201,6 +206,42 @@ for(let n=0;n<40;n++){
                     assert not event(profile,"year")["active"]
                 assert len(array("/api/v1/courses/library",view)["courses"])==1
             event(profile,"finish")
+        first=trial("buyer")
+        peer=trial("buyer",second)
+        def private_path(jar):
+            course=array("/api/v1/courses/library",jar)["courses"][0]["id"]
+            lessons=array("/api/v1/courses/"+course+"?published=1",jar)["materials"]
+            closed=next(m["id"] for m in lessons if m["title"]=="Вечерний свет")
+            return "/courses/"+course+"/lessons/"+closed
+        own_route=private_path(first)
+        peer_route=private_path(peer)
+        assert own_route!=peer_route
+        assert request("/api/v1"+peer_route+"/progress",peer,{"completed":True})[0]==200
+        other_orders=array("/api/v1/commerce/orders",peer)
+        other_time=event("buyer","open",second)
+        event("buyer","year")
+        event("buyer","reset")
+        assert private_path(first)!=own_route
+        assert event("buyer","open",second)==other_time
+        assert array("/api/v1/commerce/orders",peer)==other_orders
+        assert 'data-completed="true"' in request(peer_route,peer)[1]
+        event("buyer","finish")
+        event("buyer","finish",second)
+        assert not trialdb()
+        report_api="/api/v1/author/checks"
+        report=dict(issue=113,revision=status["revision"],result="passed",provider="controlled",
+                    channel="automatic",reference="profiles.json",actual="Проверены 9 профилей, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
+        assert request(report_api,learner,report)[0]==403
+        assert request(report_api,owner,dict(report,revision="0"*40))[0]==409
+        assert request(report_api,owner,report)[0]==200
+        assert array(report_api,owner)[-1]["actual"]==report["actual"]
+        if browser:
+            from trial_browser import exercise
+            exercise(origin,owner,browser)
+            observation=dict(report,channel="browser",reference="annual-390.webm",
+                             actual="Годовой цикл через кабинет на ширине 390 и 1366 пикселей. Банк управляемый.")
+            assert request(report_api,owner,observation)[0]==200
+            assert observation["actual"] in request("/author/verification",owner)[1]
         assert snapshot()==main_before
         assert 'data-completed="true"' in request(route,again)[1]
         return {"revision":status["revision"],"trialRoles":9,"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
@@ -211,7 +252,8 @@ for(let n=0;n<40;n++){
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--light",action="store_true")
+    p.add_argument("--browser")
     args=p.parse_args()
     status=json.loads(subprocess.check_output(["./stand","status"]+(["--light"] if args.light else [])))
     assert status["revision"]==subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-    print(json.dumps(inspect_profiles(status)))
+    print(json.dumps(inspect_profiles(status,browser=args.browser)))
