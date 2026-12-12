@@ -172,6 +172,9 @@ try:
         assert sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=payment["attempt"]) == "0"
     checks.append("Три срока оплачены разово без нового согласия. Подтверждённая предоплата остановила продление.")
     _, annual = account()
+    expect(404, "commerce/offers/" + year["id"], session=annual)
+    year = plan(12, 48000, None)
+    agent(year)
     yearly = checkout(annual, year, 48000)
     original_expiry = call_club(annual)["expires"]
     paid = renew(yearly, 48000)
