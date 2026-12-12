@@ -1,4 +1,5 @@
 """Synthetic bank and order helpers for the owned full stand."""
+from bank_server import start_bank
 
 from hashlib import sha256
 import hmac
@@ -37,9 +38,7 @@ def setup(profile_path=None):
     assert profile["TEST_BANK_URL"] == "http://api:9866/test"
     assert profile["TBANK_TERMINAL"] == "synthetic36"
     if subprocess.run(ready, capture_output=True).returncode:
-        fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-        output("docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/bank-fixture.mjs", data=fixture)
-        output("docker", "exec", "-d", "--env-file", profile_path or os.environ["STAND_BANK_CONFIG_FILE"], container, "node", "/tmp/bank-fixture.mjs")
+        start_bank(container, profile_path or os.environ["STAND_BANK_CONFIG_FILE"])
     wait(lambda: subprocess.run(ready, capture_output=True).returncode == 0)
 
 

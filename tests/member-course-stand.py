@@ -1,4 +1,5 @@
 """A separate course sale and club selection on a synthetic stand."""
+from bank_server import start_bank
 from datetime import datetime, timezone
 import hashlib
 import secrets
@@ -20,9 +21,7 @@ def node(code):
 def ready():
     return node("console.log(await fetch('http://127.0.0.1:9866/ready').then(r=>r.text()).catch(()=>''))") == "ready"
 if not ready():
-    fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-    output("docker","exec","-i",container,"sh","-c","cat > /tmp/member-bank.mjs",data=fixture)
-    output("docker","exec","-d",container,"node","/tmp/member-bank.mjs")
+    start_bank(container)
     wait(ready)
 email, author = account()
 _, member = account()

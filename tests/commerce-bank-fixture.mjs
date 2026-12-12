@@ -1,11 +1,7 @@
 // Isolated stand only. Serve the bank protocol inside the task's API container.
-import { resolve } from "node:path";
+import { bankSignature } from "../tools/scenarios/bank-signature.mjs";
 import { existsSync, appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-// Tests copy this fixture to /tmp. Resolve from the application workdir.
-const { bankSignature } = await import(
-  resolve("tools/scenarios/bank-signature.mjs")
-);
 const payments = new Map();
 const initiators = new Map();
 function observe(id, action) {
