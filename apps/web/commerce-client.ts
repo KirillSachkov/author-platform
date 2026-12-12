@@ -98,7 +98,7 @@ function prepare(form: HTMLFormElement) {
         ...(consent?.checked
           ? {
               consent: {
-                mode: "monthly-card",
+                mode: "recurring-card",offer:consent.dataset.plan,
                 amount: Number(consent.dataset.amount),
                 nextDate: consent.dataset.date,
               },
@@ -129,7 +129,7 @@ function prepare(form: HTMLFormElement) {
       return;
     }
     if (consent && !consent.checked) {
-      fail("Подтверди ежемесячное списание", consent);
+      fail("Подтверди автопродление", consent);
       return;
     }
     fail("");

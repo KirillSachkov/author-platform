@@ -404,3 +404,17 @@ await test("a buyer with only the course can open it and ask about the group fro
     assert.doesNotMatch(html, /data-(order|offer)=/);
   }
 });
+
+await test("six month checkout distinguishes initial payment, next amount and cadence", async t=>{
+  const id=randomUUID();
+  const web=await startWebFixture((_req,res)=>json(res,200,{offers:[{
+    id,title:"Полгода",amount:47000,currency:"RUB",parts:[{kind:"club",id:"00000000-0000-4000-8000-000000000040",title:"Клуб",days:null,months:6,recurring:true,discount:{regularAmount:65000,periods:1}}],
+    nextDate:"2028-07-14",nextAmount:65000,methods:["tbank"]
+  }],methods:["tbank"]}));
+  t.after(web.close);
+  const html=await(await fetch(web.url+"/offers/"+id)).text();
+  assert.match(html,/data-amount="65000"/);
+  assert.match(html,/каждые 6 месяцев/);
+  assert.match(html,/Оплатить · 470\s₽/);
+  assert.match(html,/650\s₽/);
+});

@@ -8,7 +8,7 @@ import {
   offerInput,
   type purchaseTerms,
   type PurchaseQuote,
-  monthlyClub,
+  recurringClub,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -273,7 +273,7 @@ export async function startAttempt(
       ? quotePurchase(o.offer_id, o, o.edition, o.terms)
       : undefined;
     if (!course && purchaseAcceptance !== undefined) return null;
-    const monthly = monthlyClub(o.parts);
+    const monthly = recurringClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
     if (monthly) {
       const term = await clubTerm(c, account);

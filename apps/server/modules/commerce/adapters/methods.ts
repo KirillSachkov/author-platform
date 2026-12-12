@@ -1,5 +1,5 @@
 import {
-  monthlyClub,
+  recurringClub,
   type Method,
   type Part,
 } from "../../../../../packages/contracts/commerce.js";
@@ -14,7 +14,7 @@ export function configuredMethods(): Method[] {
   ];
 }
 export function enabledMethods(parts: Part[] = []) {
-  const monthly = monthlyClub(parts);
+  const monthly = recurringClub(parts);
   const disabled = (process.env.BANK_DISABLED_METHODS ?? "").split(",");
   return configuredMethods().filter(
     (m) => !disabled.includes(m) && (!monthly || m === "tbank"),

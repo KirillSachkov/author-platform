@@ -12,12 +12,18 @@ const regularPart = z.strictObject({
   title: z.string().trim().min(1).max(200),
   days: z.int().positive().max(36500).nullable(),
 });
+const discount = z.strictObject({
+  regularAmount:z.int().positive().max(2147483647),
+  periods:z.int().positive().max(2147483647).nullable()
+});
 export const part = z.discriminatedUnion("kind", [
   regularPart,
   regularPart.extend({
     kind: z.literal("club"),
     id: z.literal(clubId),
     days: z.null(),
+    recurring:z.boolean().optional(),
+    discount:discount.optional(),
     months: z.union([z.literal(1), z.literal(6), z.literal(12)]),
   }),
 ]);
@@ -45,10 +51,11 @@ export const offerInput = offerSnapshot.extend({
       new Set(parts.map((p) => p.kind + p.id.toLowerCase())).size ===
       parts.length,
   ),
-});
+}).refine(({amount,parts})=>parts.every(p=>p.kind!=="club" || !p.discount ||
+    (p.discount.regularAmount>amount && (recurringClub(parts)||p.discount.periods===1))));
 export type Part = z.infer<typeof part>;
-export function monthlyClub(parts: Part[]) {
-  return parts.some((p) => p.kind === "club" && p.months === 1);
+export function recurringClub(parts: Part[]) {
+  return parts.some((p) => p.kind === "club" && (p.recurring ?? (p.months === 1)));
 }
 export const methods = z.enum(["tbank", "test"]);
 export type Method = z.infer<typeof methods>;
@@ -77,6 +84,7 @@ export const offer = offerSnapshot.extend({
   groupSupport: z.boolean().optional(),
   openCourse: z.uuid().optional(),
   nextDate: z.iso.date().optional(),
+  nextAmount:z.int().positive().optional(),
   clubExpiry: z.string().optional(),
 });
 export const paymentStatus = z.strictObject({

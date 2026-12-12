@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
-  monthlyClub,
+  recurringClub,
   offer,
   subscriptionView,
   type OrderView,
@@ -76,7 +76,7 @@ function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
   const active = sub && ["active", "pending"].includes(sub.state);
   const plan = active ? price(sub.amount) + " в месяц" : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
-  const monthly = tariffs.find((t) => monthlyClub(t.parts));
+  const monthly = tariffs.find((t) => recurringClub(t.parts));
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
   const buttons = [
     data.expires && annual
@@ -114,7 +114,7 @@ function tariffList(tariffs: Offer[]) {
   const list = tariffs
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${monthlyClub(o.parts) ? "С автопродлением" : "Разовая оплата"}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;

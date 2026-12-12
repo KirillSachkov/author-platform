@@ -45,6 +45,16 @@ export const coursesIn = (item: { parts: Part[] }) =>
 export function clubTerm(months: 1 | 6 | 12) {
   return { 1: "Месяц", 6: "6 месяцев", 12: "Год" }[months];
 }
+export function cadence(months:1|6|12) {
+ return {1:"каждый месяц", 6:"каждые 6 месяцев",12:"каждый год"}[months];
+}
+export function discountTerms(part: ReturnType<typeof clubPart>,amount:number){
+ const discount=part?.discount;
+ if(!discount) return "";
+ if(discount.periods===null) return `До прерывания подписки – ${price(amount)} вместо ${price(discount.regularAmount)}.`;
+ if(part && !(part.recurring??part.months===1)) return `Обычная цена – ${price(discount.regularAmount)}.`;
+ return `Платежей со скидкой – ${discount.periods} по ${price(amount)}, затем по ${price(discount.regularAmount)}.`;
+}
 export function partTerm(part: Part) {
   if (part.kind === "club") return clubTerm(part.months);
   return part.days === null

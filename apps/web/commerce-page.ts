@@ -2,7 +2,7 @@ import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
-  monthlyClub,
+  recurringClub,
   offer,
   commerceBodyBytes,
   orderView,
@@ -30,7 +30,7 @@ import { readGuides } from "./guides-page.js";
 import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
-  clubPart,
+  clubPart,cadence,discountTerms,
   clubTerm,
   coursesIn,
   partKind,
@@ -146,13 +146,13 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
     ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
     : "";
 type Payable = Pick<
-  Offer,
-  "amount" | "parts" | "methods" | "nextDate" | "purchaseQuote"
+  OrderView,
+  "amount" | "parts" | "methods" | "nextDate" | "nextAmount" | "purchaseQuote" | "id" | "offer"
 >;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
   const club = clubPart(o.parts);
-  const monthly = monthlyClub(o.parts);
+  const recurring = recurringClub(o.parts);
   const [only] = o.methods;
   const method =
     o.methods.length > 1
@@ -161,12 +161,12 @@ function terms(o: Payable) {
         ? `<input type="hidden" name="method" value="${only}">`
         : "";
   const consent =
-    monthly && o.nextDate
-      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.amount}"><span>Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
+    recurring && club && o.nextDate
+      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount??o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
-    club && !monthly
-      ? '<p class="fine">После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
+    club && !recurring
+      ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
       : "";
   const q = o.purchaseQuote;
   const purchase = q
@@ -174,7 +174,7 @@ function terms(o: Payable) {
       purchaseSummary(q) +
       `<label class="pcons"><input type="checkbox" required name="purchaseAcceptance" value="${q.token}"><span>${h(q.label)}</span></label>`
     : "";
-  return method + consent + switching + purchase;
+  return method + (club?.discount ? `<p class="fine">${discountTerms(club,o.amount)}</p>`:"") + consent + switching + purchase;
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
