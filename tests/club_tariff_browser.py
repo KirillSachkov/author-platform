@@ -28,13 +28,13 @@ def tariff_browser():
         browser("screenshot", str((proof / (name + ".png")).resolve()))
 
     try:
-        yield browser, login, capture
+        yield browser, login, capture, proof
     finally:
         browser("close")
 
 
 def check_prepayment(buyer, offer, order):
-    with tariff_browser() as (browser, login, capture):
+    with tariff_browser() as (browser, login, capture, proof):
         login(buyer, "/offers/" + offer)
         browser("set", "viewport", "390", "844")
         browser("wait", "--text", "Проверить статус заказа")
@@ -46,7 +46,7 @@ def check_prepayment(buyer, offer, order):
 
 
 def publish_and_accept(author, buyer, current, proposed):
-    with tariff_browser() as (browser, login, capture):
+    with tariff_browser() as (browser, login, capture, proof):
         login(author, "/author/payments")
         browser("set", "viewport", "1440", "1000")
         browser("click", 'a[href="#tariff"]')
