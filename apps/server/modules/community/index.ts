@@ -366,7 +366,7 @@ export async function handleCommunity(request: Request) {
     const allowed = targetId
       ? rights.has(targetId)
       : scope === "club"
-        ? !!(await clubRights(account.accountId)).expires
+        ? !!(await clubRights(account.accountId)).active
         : (await lessonAccess(account)).allowsCourse(scope);
     if (!allowed) introduction = null;
   }
