@@ -241,6 +241,7 @@ jobs:
           jq '.features["containerd-snapshotter"] = true' <<< "$settings" | sudo tee /etc/docker/daemon.json >/dev/null
           sudo systemctl restart docker
       - run: python3 tests/release-contract.py
+      - run: python3 tests/preview-update.py
       - run: ./stand heavy -- python3 tests/release-stand.py --evidence .evidence/release --bundle-output "$RUNNER_TEMP/release-bundle"
       - uses: actions/upload-artifact@v4
         with:
