@@ -48,11 +48,14 @@ def bind(row):
 
 sql("CREATE DATABASE "+database,admin=True)
 try:
-    apply([Path("apps/server/modules/identity/migrations/001-identity.sql"),Path("apps/server/modules/delegation/migrations/001-connections.sql")])
+    connections = sorted(Path("apps/server/modules/delegation/migrations").glob("*.sql"))
+    apply([Path("apps/server/modules/identity/migrations/001-identity.sql"), connections[0]])
     token="a"*43
     sql("""INSERT INTO identity."user"(id,name,email,"createdAt","updatedAt") VALUES ('test','Автор','author@example.test',now(),now());
         INSERT INTO identity.author(user_id) VALUES ('test');
         INSERT INTO delegation_connections(account_id,fingerprint) VALUES ('test',:'fingerprint')""",fingerprint=hashlib.sha256(token.encode()).hexdigest())
+    # The fixture must keep authenticating with the pre-upgrade connection.
+    apply(connections[1:])
     apply(p for p in migrations if p.name<"007")
     mid=lesson(True)
     retired=ready(mid)

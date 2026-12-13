@@ -5,12 +5,14 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
+import { authorizeAuthor, delegationActive } from "../delegation/index.js";
 import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
   lifetimeReport,
   migrationReason,
-  ownerHost,
+  validScenarioHost,
+  validScenarioOrigin,
   runHost,
   scenarioControl,
   scenarioMenu,
@@ -47,15 +49,14 @@ type Runtime = z.infer<typeof ready> & {
   proof?: z.infer<typeof lifetimeReport>;
 };
 let live: Runtime | undefined;
-let grant:
-  | {
-      id: string;
-      ownerCookie: string;
-      ownerOrigin: string;
-      tickets: Map<string, number>;
-      browser: string;
-    }
-  | undefined;
+type Grant = {
+  id: string;
+  source: { ownerCookie: string } | { connectionId: string };
+  ownerOrigin: string;
+  tickets: Map<string, number>;
+  browser: string;
+};
+const grants = new Map<"owner" | "agent", Grant>();
 let pending = Promise.resolve();
 function exclusive<T>(operation: () => Promise<T>) {
   const result = pending.then(operation);
@@ -170,7 +171,7 @@ async function runtime(run: Run) {
 }
 async function clean(run: Run) {
   await setPhase(run.id, "cleaning");
-  grant = undefined;
+  grants.clear();
   if (live) await stop(live.child);
   await resetDatabase(run.id, false);
   await rm(join(root, run.id), { recursive: true, force: true });
@@ -215,78 +216,138 @@ function transferReport(proof: NonNullable<Runtime["proof"]>) {
 function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;
 }
-async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
-  const host = req.headers.host ?? "";
-  if (!ownerHost.test(host) || runHost.test(host)) {
-    res.writeHead(403).end();
+const command = z
+  .discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("current") }),
+    z.strictObject({ action: z.literal("report"), id: z.uuid().optional() }),
+    z.strictObject({ action: z.enum(["resume", "finish"]), id: z.uuid() }),
+    z.strictObject({
+      action: z.literal("start"),
+      situation: z.string().refine(isSituation),
+      cutover: z.iso
+        .date()
+        .refine((day) => day >= "2020-01-01")
+        .optional(),
+    }),
+  ])
+  .refine(
+    (input) =>
+      input.action !== "start" ||
+      input.situation.startsWith("migration") === (input.cutover !== undefined),
+  );
+
+async function parseCommand(
+  req: IncomingMessage,
+  path: string | null,
+): Promise<unknown> {
+  if (path !== null && req.method === "GET") {
+    if (path === "") return { action: "current" };
+    if (path === "/report") return { action: "report" };
     return;
   }
-  const origin = "http://" + host;
-  if (req.method !== "GET" && req.headers.origin !== origin) {
-    res.writeHead(403).end();
-    return;
+  if (req.method !== "POST") return;
+  if (path !== null) {
+    const match = /^\/(resume|finish)\/([^/]+)$/.exec(path);
+    if (match) return { action: match[1], id: match[2] };
   }
-  const ownerCookie = req.headers.cookie ?? "";
-  const auth = await requireAuthor(new Headers({ cookie: ownerCookie }));
-  if (!auth.ok) {
-    res.writeHead(auth.status).end();
-    return;
+  let body = "";
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    if (body.length + chunk.length > 1024) return;
+    body += chunk.toString();
   }
-  await exclusive(async () => {
-    let run = await currentRun();
-    const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
-    if (!run && req.method === "POST" && key && isSituation(key)) {
-      let cutover: string | null = null;
-      if (key.startsWith("migration")) {
-        let form = "";
-        for await (const chunk of req as AsyncIterable<Buffer>) {
-          if (form.length + chunk.length > 128) {
-            res.writeHead(413).end();
-            return;
-          }
-          form += chunk.toString();
-        }
-        cutover = new URLSearchParams(form).get("cutover");
-        if (
-          !cutover ||
-          !z.iso.date().safeParse(cutover).success ||
-          cutover < "2020-01-01"
-        ) {
-          res
-            .writeHead(400)
-            .end(
-              "Для синтетического курса укажи дату перехода с 2020-01-01 в формате ГГГГ-ММ-ДД.",
-            );
-          return;
-        }
-      }
-      run = await reserveRun(auth.account.accountId, key, cutover);
+  if (path === null) {
+    if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+      return;
+    try {
+      return JSON.parse(body) as unknown;
+    } catch {
+      return;
     }
-    if (run && run.owner_id !== auth.account.accountId) {
+  }
+  const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
+  if (key && isSituation(key))
+    return {
+      action: "start",
+      situation: key,
+      cutover: new URLSearchParams(body).get("cutover") ?? undefined,
+    };
+  return;
+}
+function json(res: ServerResponse, data: unknown, status = 200) {
+  res
+    .writeHead(status, { "content-type": "application/json" })
+    .end(JSON.stringify(data));
+}
+function summary(run: Run | undefined) {
+  if (!run) return null;
+  const { id, situation, phase, cutover } = run;
+  return { id, situation, phase, cutover };
+}
+async function manage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string | null,
+) {
+  const host = req.headers.host ?? "";
+  const api = path === null;
+  const origin = "http://" + host;
+  if (
+    !validScenarioHost(host) ||
+    runHost.test(host) ||
+    (req.method !== "GET" &&
+      !validScenarioOrigin(host, req.headers.origin, api))
+  ) {
+    res.writeHead(403).end();
+    return;
+  }
+  const input = command.safeParse(await parseCommand(req, path));
+  const ownerCookie = req.headers.cookie ?? "";
+  await exclusive(async () => {
+    const auth = await authorizeAuthor(
+      new Headers(
+        api
+          ? { authorization: req.headers.authorization ?? "" }
+          : { cookie: ownerCookie },
+      ),
+    );
+    if (auth instanceof Response) {
+      res.writeHead(auth.status).end();
+      return;
+    }
+    if (!input.success) {
+      if (api) json(res, { error: "invalid_command" }, 400);
+      else
+        res
+          .writeHead(400)
+          .end(
+            "Проверь ситуацию и дату перехода с 2020-01-01 в формате ГГГГ-ММ-ДД.",
+          );
+      return;
+    }
+    const action = input.data;
+    let run = await currentRun();
+    if (!run && action.action === "start") {
+      run = await reserveRun(
+        auth.accountId,
+        action.situation,
+        action.cutover ?? null,
+      );
+    }
+    if (run && run.owner_id !== auth.accountId) {
       res.writeHead(403).end();
       return;
     }
-    if (
-      req.method === "GET" &&
-      path === "/report" &&
-      run?.phase === "active" &&
-      run.situation === "migration-lifetime"
-    ) {
-      const proof = lifetimeReport.parse((await runtime(run)).proof);
-      res
-        .writeHead(200, {
-          "content-type": "application/json",
-          "cache-control": "no-store",
-        })
-        .end(JSON.stringify(proof));
-      return;
-    }
-    if (req.method === "GET" && path === "") {
-      let report = "";
-      if (run?.situation === "migration-lifetime" && run.phase === "active") {
-        const proof = lifetimeReport.parse((await runtime(run)).proof);
-        report = transferReport(proof);
-      }
+    if (action.action === "current") {
+      if (api)
+        return json(res, {
+          run: summary(run),
+          revision: process.env.REVISION,
+          situations,
+        });
+      const report =
+        run?.situation === "migration-lifetime" && run.phase === "active"
+          ? transferReport(lifetimeReport.parse((await runtime(run)).proof))
+          : "";
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(
         res,
@@ -296,26 +357,45 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       );
       return;
     }
-    if (!run || req.method !== "POST") {
+    if (!run || ("id" in action && action.id && action.id !== run.id)) {
       res.writeHead(404).end();
       return;
     }
-    if (path === "/finish/" + run.id) {
+    if (action.action === "report") {
+      if (run.phase !== "active" || run.situation !== "migration-lifetime") {
+        res.writeHead(404).end();
+        return;
+      }
+      return json(res, lifetimeReport.parse((await runtime(run)).proof));
+    }
+    if (action.action === "finish") {
       await clean(run);
+      if (api) return json(res, { finished: true });
       redirect(res, scenarioMenu);
       return;
     }
-    if (!(key && isSituation(key)) && path !== "/resume/" + run.id) {
-      res.writeHead(404).end();
-      return;
-    }
-    if (run.phase === "cleaning" || (key && key !== run.situation)) {
+    if (
+      run.phase === "cleaning" ||
+      (action.action === "start" &&
+        (action.situation !== run.situation ||
+          (action.cutover ?? null) !== run.cutover))
+    ) {
+      if (api)
+        return json(res, { error: "run_conflict", run: summary(run) }, 409);
       redirect(res, scenarioControl);
       return;
     }
     await runtime(run);
     const short = run.id.replaceAll("-", "");
-    const previous = grant?.id === run.id ? grant : undefined;
+    const kind = auth.connectionId ? "agent" : "owner";
+    const grant = grants.get(kind);
+    const previous =
+      grant?.id === run.id &&
+      ("connectionId" in grant.source
+        ? grant.source.connectionId === auth.connectionId
+        : grant.source.ownerCookie === ownerCookie)
+        ? grant
+        : undefined;
     const ticket = token();
     const tickets = new Map(
       [...(previous?.tickets ?? [])]
@@ -323,13 +403,15 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
         .slice(-7),
     );
     tickets.set(ticket, Date.now() + 60000);
-    grant = {
+    grants.set(kind, {
       id: run.id,
-      ownerCookie,
+      source: auth.connectionId
+        ? { connectionId: auth.connectionId }
+        : { ownerCookie },
       ownerOrigin: origin,
       tickets,
       browser: previous?.browser ?? token(),
-    };
+    });
     const port = new URL(origin).hostname.endsWith(".localhost")
       ? (await readFile("/tmp/scenario-web-port", "utf8")).trim()
       : new URL(origin).port || "80";
@@ -337,16 +419,21 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       res.writeHead(400).end();
       return;
     }
-    navigate(
-      res,
-      `http://run-${short}.localhost${port ? ":" + port : ""}/__scenario/enter/${ticket}`,
-      "Открыть сценарий",
-    );
+    const entry = `http://run-${short}.localhost:${port}/__scenario/enter/${ticket}`;
+    if (api)
+      return json(res, { run: summary({ ...run, phase: "active" }), entry });
+    navigate(res, entry, "Открыть сценарий");
   });
 }
 function toolbar(run: Run) {
   const situation = situations[run.situation];
   return `<aside aria-label="Проверка платформы" style="background:#e6f0e7;color:#172d21;padding:12px;font:16px/1.45 system-ui"><strong>${situation.title} · ${situation.role}</strong><p>${situation.steps}</p><a href="/__scenario/mail" target="_blank" rel="noopener">Тестовая почта</a> ${run.situation === "telegram" ? '<a href="/__scenario/message">Сообщение Telegram</a>' : ""} ${finishForm("/__scenario/finish")}</aside>`;
+}
+async function authorized(source: Grant["source"], owner: string) {
+  if ("connectionId" in source)
+    return delegationActive(owner, source.connectionId);
+  const auth = await requireAuthor(new Headers({ cookie: source.ownerCookie }));
+  return auth.ok && auth.account.accountId === owner;
 }
 async function view(
   req: IncomingMessage,
@@ -354,16 +441,14 @@ async function view(
   short: string,
   path: string,
 ) {
-  const access = grant;
   const target = live;
   const run = await currentRun();
   if (
     !run ||
-    !access ||
     run.phase !== "active" ||
     run.id.replaceAll("-", "") !== short ||
-    access.id !== run.id ||
     target?.id !== run.id ||
+    !validScenarioHost(req.headers.host ?? "") ||
     !new RegExp("^run-" + short + "\\.localhost(?::\\d+)?$").test(
       req.headers.host ?? "",
     )
@@ -371,17 +456,24 @@ async function view(
     res.writeHead(410).end("Прогон завершён. Вернись в меню проверки.");
     return;
   }
-  const auth = await requireAuthor(new Headers({ cookie: access.ownerCookie }));
-  if (!auth.ok || auth.account.accountId !== run.owner_id) {
+  const ticket = path.match(/^\/__scenario\/enter\/([a-f0-9]{64})$/)?.[1];
+  const cookies = (req.headers.cookie ?? "").split(/;\s*/);
+  const access = [...grants.values()].find(
+    (g) =>
+      g.id === run.id &&
+      (ticket
+        ? g.tickets.has(ticket)
+        : cookies.includes("scenario_access=" + g.browser)),
+  );
+  if (!access || !(await authorized(access.source, run.owner_id))) {
     res.writeHead(403).end();
     return;
   }
+  const grant = grants.get("connectionId" in access.source ? "agent" : "owner");
   if (target !== live || grant?.browser !== access.browser) {
     res.writeHead(410).end();
     return;
   }
-  const ticket = path.match(/^\/__scenario\/enter\/([a-f0-9]{64})$/)?.[1];
-  const cookies = (req.headers.cookie ?? "").split(/;\s*/);
   if (
     req.method === "GET" &&
     ticket &&
@@ -409,7 +501,7 @@ async function view(
   }
   if (
     req.method !== "GET" &&
-    req.headers.origin !== "http://" + req.headers.host
+    !validScenarioOrigin(req.headers.host ?? "", req.headers.origin, false)
   ) {
     res.writeHead(403).end();
     return;
@@ -534,6 +626,7 @@ export async function serveScenario(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("cache-control", "no-store");
   res.setHeader("referrer-policy", "same-origin");
   const path = (req.url ?? "").slice("/internal/scenarios/".length);
+  if (path === "api") return manage(req, res, null);
   if (path === "manage" || path.startsWith("manage/")) {
     await manage(req, res, path.slice(6));
     return;

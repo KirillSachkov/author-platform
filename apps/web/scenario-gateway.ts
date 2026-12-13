@@ -1,25 +1,31 @@
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { readAuthorAccess } from "./auth-proxy.js";
 import {
-  ownerHost,
+  validScenarioHost,
+  validScenarioOrigin,
   runHost,
   scenarioControl,
+  scenarioApi,
 } from "../../packages/contracts/scenarios.js";
 
 export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   const host = req.headers.host ?? "";
   const run = runHost.exec(host)?.[1];
   const path = req.url ?? "/";
+  const delegated = path === scenarioApi;
   res.setHeader("Cache-Control", "no-store");
-  if (!run && !ownerHost.test(host)) {
+  if ((delegated && run) || !validScenarioHost(host)) {
     res.writeHead(403).end();
     return;
   }
-  if (req.method !== "GET" && req.headers.origin !== "http://" + host) {
+  if (
+    req.method !== "GET" &&
+    !validScenarioOrigin(host, req.headers.origin, delegated)
+  ) {
     res.writeHead(403).end();
     return;
   }
-  if (!run) {
+  if (!run && !delegated) {
     const access = await readAuthorAccess(req.headers.cookie);
     if (access !== 200) {
       res.writeHead(access).end();
@@ -29,14 +35,20 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   const upstream = request(
     new URL(process.env.API_URL!),
     {
-      path: run
-        ? "/internal/scenarios/view/" + run + path
-        : "/internal/scenarios/manage" + path.slice(scenarioControl.length),
+      path: delegated
+        ? "/internal/scenarios/api"
+        : run
+          ? "/internal/scenarios/view/" + run + path
+          : "/internal/scenarios/manage" + path.slice(scenarioControl.length),
       method: req.method,
       headers: {
         host,
-        cookie: req.headers.cookie ?? "",
-        origin: req.headers.origin ?? "",
+        ...(delegated
+          ? { authorization: req.headers.authorization ?? "" }
+          : { cookie: req.headers.cookie ?? "" }),
+        ...(req.headers.origin === undefined
+          ? {}
+          : { origin: req.headers.origin }),
         "content-type":
           req.headers["content-type"] ?? "application/octet-stream",
       },

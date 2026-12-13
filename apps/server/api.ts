@@ -87,7 +87,11 @@ export const apiServer = createServer((req, res) => {
     return;
   }
   if (req.url?.startsWith("/internal/scenarios/")) {
-    if (process.env.PLATFORM_SCENARIOS !== "local") {
+    if (
+      process.env.PLATFORM_SCENARIOS !== "local" ||
+      process.env.STAND_TLS === "1" ||
+      process.env.SCENARIO_CHILD
+    ) {
       res.writeHead(404).end();
       return;
     }

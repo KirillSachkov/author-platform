@@ -6,6 +6,8 @@ from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from pathlib import Path
 import argparse
+import hashlib
+import secrets
 import json
 import re
 import runpy
@@ -42,9 +44,11 @@ project = status["project"]
 email = args.existing_owner or f"owner-{uuid4().hex}@example.test"
 owner = helpers["sign_in"](status, email)
 
-def request(host, path, cookie="", method="GET", data=None):
+def request(host, path, cookie="", method="GET", data=None, token=None):
     client = HTTPConnection("127.0.0.1", port, timeout=100)
     headers = {"Host": host, "Origin": "http://" + host, "Cookie": cookie}
+    if token:
+        headers = {"Host": host, "Authorization": "Bearer " + token}
     if data is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded" if isinstance(data, str) else "application/json"
     client.request(method, path, data if isinstance(data,str) else json.dumps(data) if data is not None else None, headers)
@@ -72,6 +76,88 @@ def enter(link):
         jar.load(value)
     return "; ".join(k + "=" + v.value for k, v in jar.items())
 
+scenario_api = "/api/v1/author/scenarios"
+
+def connect(token=None):
+    token = token or secrets.token_urlsafe(32)
+    fingerprint = hashlib.sha256(token.encode()).hexdigest()
+    assert owner_request("/api/v1/delegation/connect", "POST", {"fingerprint": fingerprint})[0] == 200
+    return token
+
+def delegated(token, action, expected=200, **fields):
+    code, headers, body = request(owner_host, scenario_api, method="POST",
+                                  data=dict(action=action, **fields), token=token)
+    assert code == expected, (action, code)
+    assert "no-store" in headers["Cache-Control"]
+    assert token.encode() not in body
+    if code == 200:
+        return json.loads(body)
+
+def delegated_start(key):
+    token = connect()
+    buyer = helpers["sign_in"](status, f"buyer-{uuid4().hex}@example.test")
+    for cookie in ("", buyer, owner):
+        assert request(owner_host, scenario_api, cookie, "POST", {"action":"current"})[0] == 401
+    assert request("example.test", scenario_api, method="POST", data={"action":"current"}, token=token)[0] == 403
+    for host in ("localhost:0", "localhost:65536"):
+        result = request(host, scenario_api, method="POST", data={"action":"start","situation":"visit"}, token=token)
+        assert delegated(token, "current")["run"] is None
+        assert result[0] == 403
+    delegated(token, "start", 400, situation=key, cutover="2024-02-30")
+    delegated(token, "start", 400, situation="visit", cutover=args.cutover)
+    delegated(token, "start", 400, situation="invalid")
+    assert delegated(token, "current")["run"] is None
+    def begin(_):
+        return delegated(token, "start", situation=key, cutover=args.cutover)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(begin, range(2))
+    run = first["run"]
+    assert run == second["run"] and run["phase"] == "active"
+    assert run["situation"] == key and run["cutover"] == args.cutover
+    delegated(token, "start", 409, situation="author")
+    delegated(token, "start", 409, situation=key, cutover="2020-01-02" if args.cutover=="2020-01-01" else "2020-01-01")
+    delegated(token, "finish", 404, id=str(uuid4()))
+    state = delegated(token, "current")
+    assert state["run"] == run and state["revision"] == status["revision"]
+    return token, run["id"], urlsplit(first["entry"])
+
+def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
+    assert link.netloc == agent_link.netloc and run_id in owner_request(control)[2].decode()
+    agent_cookie = enter(agent_link)
+    assert request(agent_link.netloc, agent_link.path)[0] == 403
+    old_path = "/materials/morning-light"
+    assert request(link.netloc, old_path, agent_cookie)[1]["location"] == request(link.netloc, old_path, cookie)[1]["location"]
+    if key == "migration-lifetime":
+        assert delegated(token, "report", id=run_id) == json.loads(owner_request(control + "/report")[2])
+    if key == "migration":
+        check_library(lambda path: request(link.netloc, path, agent_cookie), proof["library"], proof["cohort"]["phase"] == "active")
+    repeated = urlsplit(delegated(token, "resume", id=run_id)["entry"])
+    immediate = urlsplit(delegated(token, "resume", id=run_id)["entry"])
+    unused = urlsplit(delegated(token, "resume", id=run_id)["entry"])
+    assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
+    assert request(link.netloc, immediate.path)[0] == 403
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    assert owner_request(control + "/resume/" + run_id, "POST")[0] == 200
+    assert request(link.netloc, "/account", cookie)[0] == 200
+    connect(token)
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    assert request(link.netloc, repeated.path)[0] == 403
+    renewed = urlsplit(delegated(token, "resume", id=run_id)["entry"])
+    assert request(link.netloc, "/account", enter(renewed))[0] == 200
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
+    replacement = connect()
+    resumed = urlsplit(delegated(replacement, "resume", id=run_id)["entry"])
+    assert request(link.netloc, "/account", enter(resumed))[0] == 200
+    assert request(link.netloc, unused.path)[0] == 403
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    for action in ("resume", "finish", "report"):
+        delegated(token, action, 401, id=run_id)
+    delegated(token, "start", 401, situation=key, cutover=args.cutover)
+    delegated(token, "current", 401)
+    assert delegated(replacement, "current")["run"]["id"] == run_id
+    return replacement
+
 def material(host, cookie, action, **fields):
     code, _, body = request(host, "/api/v1/materials", cookie, "POST", {"action":action, **fields})
     assert code == 200, (action, code)
@@ -80,9 +166,16 @@ def material(host, cookie, action, **fields):
 def sql(statement, database="platform"):
     return subprocess.check_output(["docker","exec","-i",project+"-postgres-1","psql","-U","platform","-d",database,"-XAtq","-v","ON_ERROR_STOP=1"],input=statement,text=True).strip()
 
-def finish(link, cookie):
-    code, _, page = request(link.netloc,"/__scenario/finish",cookie,"POST")
-    assert code == 200 and (origin + "/author/verification").encode() in page
+def finish(link, cookie, token=None):
+    if token:
+        run_id = str(UUID(link.hostname.split(".")[0][4:]))
+        assert delegated(token, "finish", id=run_id)["finished"]
+        assert delegated(token, "current")["run"] is None
+        assert "Активного прогона нет" in owner_request(control)[2].decode()
+        assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
+    else:
+        code, _, page = request(link.netloc,"/__scenario/finish",cookie,"POST")
+        assert code == 200 and (origin + "/author/verification").encode() in page
     assert request(link.netloc, "/account", cookie)[0] == 410
     run = UUID(link.hostname.split(".")[0].removeprefix("run-"))
     assert sql(f"SELECT count(*) FROM pg_database WHERE datname='scenario_{run.hex}'") == "0"
@@ -165,6 +258,9 @@ if not args.existing_owner:
 try:
     if args.migration_only:
         for key in ("migration-lifetime", "migration", "migration-boundary"):
+            token = None
+            if not args.existing_owner and key != "migration-boundary":
+                token, delegated_id, agent_link = delegated_start(key)
             link = start(key)
             cookie = enter(link)
             try:
@@ -180,6 +276,8 @@ try:
                     "console.log(JSON.stringify(require(process.argv[1]).proof))",
                     "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
                 ]))
+                if token:
+                    token = verify_delegation(key, token, delegated_id, link, cookie, agent_link, proof)
                 if key == "migration-lifetime":
                     lifetime = proof["cohort"]
                     code, _, report = owner_request(control + "/report")
@@ -232,7 +330,7 @@ try:
                     record_terms(link, cookie, key, phase, proof["library"])
                 assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
             finally:
-                finish(link, cookie)
+                finish(link, cookie, token)
         proof["library"] = {
             **library,
             "browser": library.get("browser", "Не запускался"),
@@ -242,7 +340,7 @@ try:
         assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
         if proof["cohort"]["phase"] == "active":
             assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
-        print(json.dumps({**proof, "lifetime":lifetime, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
+        print(json.dumps({**proof, "delegatedParity":not args.existing_owner, "lifetime":lifetime, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
     fail_transition("UPDATE")
