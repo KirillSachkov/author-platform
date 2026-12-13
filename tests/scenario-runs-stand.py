@@ -13,6 +13,7 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
+from library_rehearsal import check_library, record_library
 
 course_labels = ("Курс по прежним условиям · Покупка", "Курс по прежним условиям · Ручная выдача")
 
@@ -115,7 +116,7 @@ process.kill(Number(matches[0]), "SIGTERM");
 """
     subprocess.run(["docker", "exec", project+"-api-1", "node", "-e", script, str(run_id)], check=True)
 
-def record_terms(link, cookie, key, phase):
+def record_terms(link, cookie, key, phase, library):
     from playwright.sync_api import sync_playwright
     directory = args.video_dir.resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -129,6 +130,8 @@ def record_terms(link, cookie, key, phase):
             page = context.new_page()
             page.goto(base + "/materials/morning-light")
             page.get_by_text("Утренний свет", exact=True).first.wait_for()
+            if key == "migration":
+                record_library(page, base, library, directory, phase == "active")
             page.goto(base + "/account")
             terms = page.get_by_text("Условия переноса", exact=True)
             terms.scroll_into_view_if_needed()
@@ -170,6 +173,7 @@ try:
                 assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
                 code, _, page = request(link.netloc, headers["location"], cookie)
                 assert code == 200 and "Утренний свет" in page.decode()
+                assert "Дневник.txt" in page.decode() and "Рассвет.webm" in page.decode()
                 assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
                 proof = json.loads(subprocess.check_output([
                     "docker", "exec", project+"-api-1", "node", "-e",
@@ -220,11 +224,21 @@ try:
                     code, _, groups = request(link.netloc, "/api/v1/community/club", cookie)
                     assert code == 200 and [g["state"] for g in json.loads(groups)["rows"]] == ["member"]
                     proof["cohort"]["resumedLifetimeGroup"] = True
+                phase = proof["cohort"]["phase"]
+                if key == "migration":
+                    library = proof["library"]
+                    check_library(lambda path: request(link.netloc, path, cookie), library, phase == "active")
                 if args.video_dir:
-                    record_terms(link, cookie, key, proof["cohort"]["phase"])
+                    record_terms(link, cookie, key, phase, proof["library"])
                 assert proof["revision"] == status["revision"] and proof["replay"]["unchanged"] == 3
             finally:
                 finish(link, cookie)
+        proof["library"] = {
+            **library,
+            "browser": library.get("browser", "Не запускался"),
+            "external": "Не проверялось",
+            "owner": "Личная приёмка ожидается",
+        }
         assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
         if proof["cohort"]["phase"] == "active":
             assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]

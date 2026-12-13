@@ -1,3 +1,4 @@
+import { rehearseLibrary } from "./rehearse-library.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { planSnapshot, syntheticSnapshot } from "./course-migration.mjs";
@@ -131,6 +132,9 @@ export async function rehearse({
     assert.equal(r.status, expected);
     assert.ok(!(await r.text()).includes("Посмотри, куда падает тень"));
   }
+  const {verify: verifyLibrary, ...library} = await rehearseLibrary({
+    operation, origin, author, courseId, materialId, extra: extra.materialId,
+  });
   await checkDenied(cookie, 403);
   const initial = await sync();
   assert.equal(initial.inserted, 3);
@@ -143,6 +147,8 @@ export async function rehearse({
   await checkDenied(stranger, 403);
   const replay = await sync();
   assert.equal(replay.unchanged, 3);
+  await verifyLibrary(cookie, true);
+  await verifyLibrary(stranger, false);
   const bases = async () =>
     (
       await db.query(
@@ -248,6 +254,10 @@ export async function rehearse({
       rollback: undo,
       restored: final,
       finiteExpiry: end,
+      library: {
+        courseId, materialId, supplement: extra.materialId,
+        ...library, denied: 403,
+      },
       expandedProgrammeDenied: true,
       confirmedOnControlledBot: true,
       independentPurchaseRetained: true,

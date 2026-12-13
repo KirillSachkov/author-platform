@@ -10,3 +10,5 @@
 !tools/
 !tools/scenarios/
 !tools/scenarios/*.mjs
+
+!tests/fixtures/recovery.webm
