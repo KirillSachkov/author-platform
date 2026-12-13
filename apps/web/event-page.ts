@@ -1,6 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { feedPath } from "../../packages/contracts/event-feed.js";
+import { readPostBody } from "./auth-proxy.js";
+import { salesPage } from "./sales-report.js";
+import {
+  feedPath,
+  viewsPath,
+  contactPath,
+  reportPath,
+} from "../../packages/contracts/event-feed.js";
 import {
   adminHead,
   adminShell,
@@ -12,6 +19,17 @@ import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const eventLabels: Record<string, string> = {
+  "workshop.waitlisted": "Вступление в лист ожидания",
+  "workshop.left": "Выход из листа ожидания",
+  "workshop.registered": "Регистрация на практикум",
+  "workshop.changed": "Смена формата участия",
+  "workshop.live_clicked": "Переход к эфиру",
+  "workshop.replay_clicked": "Переход к записи",
+  "workshop.offer_clicked": "Переход к предложению",
+  "workshop.scheduled": "Практикум запланирован",
+  "workshop.rescheduled": "Практикум перенесён",
+  "workshop.recorded": "Запись практикума доступна",
+  "video.views_recorded": "Владелец записал просмотры",
   "bot.entered": "Вход в бот",
   "bot.chosen": "Выбор ветви",
   "bot.unsubscribed": "Отписка",
@@ -37,6 +55,9 @@ export const eventLabels: Record<string, string> = {
   "community.joined": "Подтверждено членство",
 };
 const fields: Record<string, string> = {
+  workshop: "Практикум",
+  choice: "Формат",
+  views: "Просмотры ролика",
   contact: "Контакт",
   account: "Кабинет",
   source: "Источник",
@@ -82,18 +103,37 @@ const reply = z.object({
 
 export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
-  const screen = url.pathname === "/author/events";
-  const target = new URL(feedPath, process.env.API_URL);
+  const screen = url.pathname.startsWith("/author/");
+  const report = url.pathname === "/author/events/report";
+  const contact = url.pathname === "/author/events/contact";
+  const path = screen
+    ? report
+      ? reportPath
+      : contact
+        ? contactPath
+        : feedPath
+    : url.pathname;
+  const target = new URL(path, process.env.API_URL);
   target.search = url.search;
   res.setHeader("Cache-Control", "private, no-store");
-  if (req.method !== "GET") {
+  if (req.method !== (path === viewsPath ? "POST" : "GET")) {
     res.writeHead(405).end();
     return;
   }
   const headers: Record<string, string> = { cookie: req.headers.cookie ?? "" };
   if (!screen && req.headers.authorization)
     headers.authorization = req.headers.authorization;
-  const result = await fetch(target, { headers, redirect: "error" });
+  let payload: string | undefined;
+  if (path === viewsPath) {
+    payload = await readPostBody(req, res);
+    if (payload === undefined) return;
+    headers["Content-Type"] = "application/json";
+  }
+  const result = await fetch(target, {
+    headers,
+    redirect: "error",
+    ...(payload !== undefined ? { method: "POST", body: payload } : {}),
+  });
   if (!screen) {
     res
       .writeHead(result.status, { "Content-Type": "application/json" })
@@ -107,6 +147,10 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
+  if (report) {
+    sendAdmin(res, 200, salesPage(await result.json()));
+    return;
+  }
   const page = reply.parse(await result.json());
   const body =
     page.events
@@ -115,7 +159,7 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
           .filter(([key]) => fields[key])
           .map(
             ([key, value]) =>
-              `<div class="sum"><dt class="mut">${h(fields[key]!)}</dt><dd>${h(Array.isArray(value) ? value.map((v) => ({ course: "Курс ", club: "Клуб ", community: "Сообщество " })[v.kind] + v.id).join(", ") : String(value))}</dd></div>`,
+              `<div class="sum"><dt class="mut">${h(fields[key]!)}</dt><dd>${key === "contact" && typeof value === "string" && !contact ? `<a class="link" href="/author/events/contact?contact=${encodeURIComponent(value)}">${h(value)}</a>` : h(Array.isArray(value) ? value.map((v) => ({ course: "Курс ", club: "Клуб ", community: "Сообщество " })[v.kind] + v.id).join(", ") : String(value))}</dd></div>`,
           )
           .join("");
         const money =
@@ -126,17 +170,19 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
       })
       .join("") ||
     `<div class="rows">${emptyRow("Новых событий пока нет.")}</div>`;
-  const next = page.events.length
-    ? `<a class="btn sec adm-after" href="/author/events?after=${page.nextCursor}">Продолжить чтение</a>`
-    : "";
+  const next =
+    !contact && page.events.length
+      ? `<a class="btn sec adm-after" href="/author/events?after=${page.nextCursor}">Продолжить чтение</a>`
+      : "";
+  const title = contact ? "История контакта" : "История событий";
   sendAdmin(
     res,
     200,
     adminShell({
-      title: "История событий",
+      title,
       active: "settings",
       narrow: true,
-      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("История событий")}<div class="adm-after">${body}</div>${next}`,
+      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead(title, contact ? '<a class="link" href="/author/events">Все события</a>' : '<a class="btn sec" href="/author/events/report">Отчёт</a>')}<div class="adm-after">${body}</div>${next}`,
     }),
   );
 }

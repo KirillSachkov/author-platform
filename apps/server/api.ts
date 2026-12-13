@@ -1,7 +1,12 @@
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
-import { handleEvents } from "./modules/activity/index.js";
-import { feedPath } from "../../packages/contracts/event-feed.js";
-const events = toNodeHandler(handleEvents);
+import { activeClubAccounts } from "./modules/access/index.js";
+import { handleEvents, handleReport } from "./modules/activity/index.js";
+import { feedPath, eventRoutes } from "../../packages/contracts/event-feed.js";
+const events = toNodeHandler((request: Request) =>
+  new URL(request.url).pathname === feedPath
+    ? handleEvents(request)
+    : handleReport(request, knownSource, activeClubAccounts),
+);
 import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
@@ -90,7 +95,7 @@ export const apiServer = createServer((req, res) => {
     );
     return;
   }
-  if (req.url?.split("?")[0] === feedPath) {
+  if (eventRoutes.includes(req.url?.split("?")[0] ?? "")) {
     res.setHeader("Cache-Control", "private, no-store");
     events(req, res).catch(() => res.writeHead(503).end());
     return;
