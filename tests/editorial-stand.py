@@ -30,14 +30,18 @@ def browser(*args):
     return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
 
 
-def page(path, cookie, code=200):
+def fetch_bytes(path, cookie, code=200):
     try:
         response = urlopen(Request(web + path, headers={"Cookie": cookie} if cookie else {}), timeout=10)
     except HTTPError as error:
         response = error
     with response:
         assert response.status == code, (path, response.status, code)
-        return response.read().decode()
+        return response.read()
+
+
+def page(path, cookie, code=200):
+    return fetch_bytes(path, cookie, code).decode()
 
 
 def edit(block, text):
@@ -119,6 +123,9 @@ async def rehearse(client, author, student):
     conflict, = conflicted["draft"]["blocks"]
     assert conflict["alternatives"] == [alternative] and conflict["body"]["text"] == current
     await release(conflicted, error="edition_conflict")
+    for course in placements:
+        old = page(course + "/lessons/" + mid, student)
+        assert source["body"]["text"] in old and current not in old and proposed not in old
     browser("reload")
     for label in ("Конфликт версий", current, proposed):
         browser("wait", "--text", label)
@@ -136,7 +143,7 @@ async def rehearse(client, author, student):
     browser("record", "stop")
     assert (folder / "editor.webm").stat().st_size > 0
     download = f'/api/v1/materials/{mid}/assets/{asset["assetId"]}'
-    assert page(download, author) == raw.decode()
+    assert fetch_bytes(download, author) == raw
     for actor, denied in [(None, 401), (student, 403)]:
         for path in (route, preview, download):
             assert selected not in page(path, actor, denied)
@@ -148,7 +155,9 @@ async def rehearse(client, author, student):
     published = (await read())["publication"]["released"]
     assert published == final["publication"]["version"]
     for course in placements:
-        new = page(course + "/lessons/" + mid, student)
+        lesson = course + "/lessons/" + mid
+        new = page(lesson, student)
+        assert fetch_bytes(f'/api/v1{lesson}/assets/{asset["assetId"]}', student) == raw
         assert selected in new and "sketch.txt" in new and source["body"]["text"] not in new
         assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
     expect(200, "delegation/revoke", {}, author)
@@ -162,6 +171,17 @@ async def rehearse(client, author, student):
                 acceptedAt=None, synthetic=True)
 
 
+registry = Path(".evidence/feature-checks/114.json")
+
+
+def write_registry(data):
+    with NamedTemporaryFile(dir=registry.parent, delete=False) as stream:
+        stream.write(data)
+        temp = Path(stream.name)
+    temp.chmod(0o644)
+    temp.replace(registry)
+
+
 def record(receipt, author):
     day = datetime.now(timezone.utc).date().isoformat()
     path = folder / "receipt.json"
@@ -171,25 +191,51 @@ def record(receipt, author):
               "После отзыва MCP отказал в чтении и записи. Внешнее подключение и личная приёмка не проверялись.")
     entry = dict(revision=revision, date=day, result="passed", provider="controlled", actual=actual, reference=reference)
     results = {
-        "automatic": "Два размещения, блокировка выпуска при конфликте, закрытый файл, прогресс и отзыв MCP.",
+        "automatic": "При конфликте оба курса сохранили прежний текст. После выпуска ученик скачал исходные байты файла в обоих курсах. Прогресс сохранён. Отозванный клиент получил отказ.",
         "browser": "Автор исправил блок, увидел оба варианта, разрешил конфликт и открыл предпросмотр.",
         "external": None,
         "owner": None,
     }
-    path.write_text(json.dumps({**entry, **receipt, "results": results, "video": "editor.webm", "source": "source.json"},
-                               ensure_ascii=False, indent=2))
-    registry = Path(".evidence/feature-checks/114.json")
+    report = {**entry, **receipt, "results": results, "video": "editor.webm", "source": "source.json"}
     registry.parent.mkdir(parents=True, exist_ok=True)
-    records = json.loads(registry.read_text()) if registry.exists() else {}
-    records.setdefault("evidence", []).append(entry)
-    with NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as stream:
-        json.dump(records, stream, ensure_ascii=False, indent=2)
-        temp = Path(stream.name)
-    temp.chmod(0o644)
-    temp.replace(registry)
-    card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
-    assert reference in card and revision in card and 'data-status="in-progress"' in card
+    previous = registry.read_bytes() if registry.exists() else None
+    records = json.loads(previous) if previous is not None else {}
+    records.setdefault("evidence", []).append({
+        **entry, "result": "failed", "actual": "Сверка карточки пока не завершена.",
+    })
+
+    def verify_card():
+        card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
+        assert reference in card and revision in card and 'data-status="in-progress"' in card
+        return card
+
+    write_registry(json.dumps(records, ensure_ascii=False, indent=2).encode())
+    try:
+        verify_card()
+        path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
+        records["evidence"][-1] = entry
+        write_registry(json.dumps(records, ensure_ascii=False, indent=2).encode())
+        assert actual in verify_card()
+    except BaseException:
+        path.unlink(missing_ok=True)
+        if previous is None:
+            registry.unlink()
+        else:
+            write_registry(previous)
+        raise
     print(path)
+
+
+def check_denied_verification(receipt, student):
+    before = registry.read_bytes() if registry.exists() else None
+    try:
+        record(receipt, student)
+    except AssertionError as error:
+        assert error.args == (("/author/verification", 403, 200),), error
+    else:
+        raise AssertionError("A student verified the editorial rehearsal")
+    assert (registry.read_bytes() if registry.exists() else None) == before, "Verification changed history"
+    assert not (folder / "receipt.json").exists(), "Failed verification left a receipt"
 
 
 async def run():
@@ -210,6 +256,7 @@ async def run():
             finally:
                 if expect(200, "delegation/context", session=author)[1]["connected"]:
                     expect(200, "delegation/revoke", {}, author)
+            check_denied_verification(receipt, student)
             record(receipt, author)
     finally:
         try:
