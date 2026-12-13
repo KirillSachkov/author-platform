@@ -5,12 +5,14 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 import argparse
 import base64
+import hashlib
+import secrets
 import json
 import re
 import ssl
 import subprocess
 
-def inspect_profiles(status, draft_probe=None):
+def inspect_profiles(status, draft_probe=None, browser=None):
     origin = status["url"]
     url = urlsplit(origin)
     assert url.hostname == "127.0.0.1" and status["owned"] and status["mailMode"] == "local"
@@ -20,11 +22,14 @@ def inspect_profiles(status, draft_probe=None):
         return subprocess.check_output(args, input=data, text=True).strip()
     def sql(statement):
         return command("docker","exec","-i",project+"-postgres-1","psql","-d","platform","-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=statement)
-    def request(path, cookie="", data=None, method=None):
+    def request(path, cookie="", data=None, method=None, token=None, operation=None):
         conn = (HTTPSConnection(url.hostname,url.port,context=ssl.create_default_context(cafile=status["certificate"]),timeout=70)
                 if url.scheme=="https" else HTTPConnection(url.hostname,url.port,timeout=70))
         try:
             headers = {"Cookie":cookie,"Origin":origin,"Content-Type":"application/json"}
+            if operation: headers["Idempotency-Key"]=operation
+            if token:
+                headers["Authorization"]="Bearer "+token
             conn.request(method or ("GET" if data is None else "POST"),path,json.dumps(data) if data is not None else None,headers)
             res = conn.getresponse()
             jar = SimpleCookie()
@@ -131,7 +136,222 @@ for(let n=0;n<40;n++){
         assert request("/api/v1/author",owner)[0]==200
         assert baseline==sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
-        return {"revision":status["revision"],"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
+        def original(action,**fields):
+            code,payload,_=request("/api/v1/materials",owner,dict(action=action,**fields))
+            assert code==200
+            return json.loads(payload)
+        material_id=original("create",title="До проверки членства")["id"]
+        asset_id=original("upload",materialId=material_id,mime="application/octet-stream",
+                          data=base64.b64encode(b"Unchanged").decode())["assetId"]
+        original("append",materialId=material_id,body=dict(kind="file",text="check.txt",assetId=asset_id))
+        asset_path=f"/api/v1/materials/{material_id}/assets/{asset_id}"
+        assert request(asset_path,owner)[:2]==(200,"Unchanged")
+        second=login(email)
+        assert second!=owner
+        trial_api="/api/v1/author/simulation/"
+        assert request(trial_api+"member/open",learner,method="POST")[0]==403
+        assert request(trial_api+"member/open",method="POST")[0]==401
+        def event(profile,action,auth=owner):
+            operation=None if action=="open" else event(profile,"open",auth)["operation"]
+            code,body,_=request(trial_api+profile+"/"+action,auth,method="POST",operation=operation)
+            assert code==200,(profile,action,code,body[:120])
+            return json.loads(body)
+        def trial(profile,auth=owner):
+            code,_,cookie=request(menu+"/trial/"+profile+"/open",auth,method="POST")
+            assert code==303 and cookie=="platform_profile=trial-"+profile,(profile,code)
+            return auth+"; "+cookie
+        def snapshot():
+            mail=command("docker","exec",container,"node","--input-type=module","-e",
+                "console.log((await (await fetch('http://mailpit:8025/api/v1/messages')).json()).total)")
+            return mail,sql("""SELECT (SELECT md5(string_agg(to_jsonb(d)::text,',' ORDER BY id)) FROM materials_drafts d),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY external_id)) FROM commerce_payments p),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY purchase_id)) FROM access_purchase_rights p),
+                (SELECT md5(string_agg(to_jsonb(s)::text,',' ORDER BY id)) FROM commerce_support_messages s),
+                (SELECT md5(string_agg(to_jsonb(p)::text,',' ORDER BY order_id)) FROM commerce_purchases p)""")
+        main_before=snapshot()
+        def trialdb():
+            return sql("SELECT 'scenario_'||replace(id::text,'-','') FROM stand.trial_run")
+        def observe(query):
+            db=trialdb()
+            assert re.fullmatch("scenario_[0-9a-f]{32}",db),db
+            return command("docker","exec","-i",project+"-postgres-1","psql","-d",db,"-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=query)
+        period=trial("member")
+        start=event("member","open")
+        assert start["active"] and start["payment"]=="paid" and start["amount"]==6000
+        def check_home(jar):
+            code,body,_=request("/",jar)
+            assert code==200 and "Через год" in body, (code,body[:120])
+            assert 'class="errcard"' not in body, re.findall(r"Не удалось загрузить [^<]+",body)
+        check_home(period)
+        assert event("member","month")["active"]
+        assert event("member","discount")["amount"]==12000
+        expired=event("member","boundary")
+        assert expired["now"]==start["expires"] and not expired["active"]
+        assert not array("/api/v1/courses/club",period)["expires"]
+        assert event("member","pending")["payment"]=="pending"
+        assert request(trial_api+"member/pay",owner,method="POST",operation=event("member","open")["operation"])[0]==409
+        assert event("member","confirm")["active"]
+        assert observe("SELECT string_agg(amount::text,',' ORDER BY amount) FROM commerce_payments")=="6000,12000"
+        assert event("member","refund")["payment"]=="refunded"
+        assert observe("SELECT count(*) FROM commerce_refunds WHERE status='confirmed'")=="1"
+        assert observe("SELECT count(*) FROM access_purchase_rights WHERE revoked_at IS NOT NULL")=="1"
+        assert not array("/api/v1/courses/club",period)["expires"]
+        event("member","finish")
+        assert not trialdb()
+        subscriber=trial("subscriber")
+        def subscription():
+            return array("/api/v1/commerce/subscription",subscriber)
+        first=event("subscriber","open")
+        assert subscription()["state"]=="active" and subscription()["next_due"]==first["expires"]
+        assert first["active"] and first["remaining"]==1 and first["amount"]==6000
+        last=event("subscriber","discount")
+        assert last["remaining"]==0 and last["amount"]==12000 and last["now"]==first["expires"]
+        assert last["active"] and last["charges"]==1
+        assert subscription()["amount"]==12000 and subscription()["discounted_remaining"]==0
+        pending=event("subscriber","pending")
+        assert not pending["active"] and pending["payment"]=="pending" and pending["charges"]==2
+        assert subscription()["reconciling"]
+        paid=event("subscriber","confirm")
+        assert paid["active"] and paid["charges"]==2
+        def cycle():
+            orders=array("/api/v1/commerce/orders",subscriber)
+            assert len(orders)==3 and all(o["paid"] and o["issued"] for o in orders)
+            assert observe("SELECT string_agg(amount::text,',' ORDER BY confirmed_at) FROM commerce_payments")=="6000,6000,12000"
+            assert observe("SELECT count(*) FROM commerce_club_renewals WHERE stage='closed'")=="2"
+            assert observe("SELECT count(*) FROM commerce_purchases WHERE issued")=="3"
+        cycle()
+        assert event("subscriber","cancel")["active"]
+        assert subscription()["state"]=="cancelled"
+        assert not event("subscriber","boundary")["active"]
+        assert event("subscriber","reset")["remaining"]==1
+        assert event("subscriber","year")["charges"]==2
+        cycle()
+        declined=event("subscriber","decline")
+        assert declined["payment"]=="failed" and not declined["active"]
+        assert subscription()["state"]=="declined"
+        event("subscriber","finish")
+        for profile in ["guest","registered","recipient","buyer","lifetime","former","multiple","declined"]:
+            view=trial(profile)
+            if profile=="guest":
+                assert request("/api/v1/account",view)[0]==401
+            elif profile=="recipient":
+                assert len(array("/api/v1/courses/knowledge?filter=received",view)["cards"])==1
+            elif profile=="lifetime":
+                assert event(profile,"year")["active"] and event(profile,"month")["active"]
+                assert array("/api/v1/courses/club",view)["lifetime"]
+                assert "Бессрочный доступ" in request("/club",view)[1]
+                assert observe("SELECT count(*) FROM commerce_orders")=="0"
+                assert observe("SELECT count(*) FROM access_purchase_rights WHERE kind='club' AND expires_at IS NULL")=="1"
+            elif profile=="former":
+                assert not array("/api/v1/courses/club",view)["expires"]
+                assert array("/api/v1/courses/club",view)["previous"]
+            elif profile=="registered":
+                assert not array("/api/v1/commerce/orders",view)
+                assert event(profile,"decline")["payment"]=="failed"
+                operation=event(profile,"open")["operation"]
+                def replay():
+                    code,payload,_=request(trial_api+profile+"/pay",owner,method="POST",operation=operation)
+                    assert code==200
+                    return json.loads(payload)
+                first_result=replay()
+                assert first_result["active"] and replay()==first_result
+                assert request(trial_api+profile+"/refund",owner,method="POST",operation=operation)[0]==409
+                assert observe("SELECT count(*) FROM commerce_payments")=="1"
+                assert observe("SELECT count(*) FROM commerce_orders")=="2"
+            elif profile=="declined":
+                assert array("/api/v1/commerce/orders",view)[0]["state"]=="failed"
+                assert observe("SELECT count(*) FROM commerce_payments")=="0"
+            else:
+                if profile=="multiple":
+                    assert event(profile,"open")["active"]
+                    assert not event(profile,"year")["active"]
+                assert len(array("/api/v1/courses/library",view)["courses"])==1
+            event(profile,"finish")
+        first=trial("buyer")
+        peer=trial("buyer",second)
+        check_home(first)
+        check_home(peer)
+        def private_path(jar):
+            course=array("/api/v1/courses/library",jar)["courses"][0]["id"]
+            lessons=array("/api/v1/courses/"+course+"?published=1",jar)["materials"]
+            closed=next(m["id"] for m in lessons if m["title"]=="Вечерний свет")
+            return "/courses/"+course+"/lessons/"+closed
+        own_route=private_path(first)
+        peer_route=private_path(peer)
+        assert own_route!=peer_route
+        assert request("/api/v1"+peer_route+"/progress",peer,{"completed":True})[0]==200
+        other_orders=array("/api/v1/commerce/orders",peer)
+        other_time=event("buyer","open",second)
+        event("buyer","year")
+        event("buyer","reset")
+        assert private_path(first)!=own_route
+        assert event("buyer","open",second)==other_time
+        assert array("/api/v1/commerce/orders",peer)==other_orders
+        assert 'data-completed="true"' in request(peer_route,peer)[1]
+        event("buyer","finish")
+        event("buyer","finish",second)
+        assert not trialdb()
+        assert request(asset_path,owner)[:2]==(200,"Unchanged")
+        report_api="/api/v1/author/checks"
+        token=secrets.token_urlsafe(32)
+        assert request("/api/v1/delegation/connect",owner,dict(fingerprint=hashlib.sha256(token.encode()).hexdigest()))[0]==200
+        delegated=trial_api+"member/"
+        opened=json.loads(request(delegated+"open",method="POST",token=token)[1])
+        assert opened["active"]
+        expired=json.loads(request(delegated+"year",method="POST",token=token,operation=opened["operation"])[1])
+        assert not expired["active"]
+        assert request(delegated+"finish",method="POST",token=token,operation=expired["operation"])[0]==200
+        assert request(report_api,token=token)[0]==200
+        rejected=dict(command=str(uuid4()),issue=113,revision=status["revision"],result="failed",provider="controlled",
+                      channel="owner",reference="blocked.json",expected="Отказ делегату",actual="Проба отказа",
+                      problems="Контрольный запрос",next="Сверить отказ")
+        before=array(report_api,owner)
+        assert request(report_api,data=rejected,token=token)[0]==403
+        for invalid in [dict(rejected,channel="external"),dict(rejected,channel="automatic",issue=999999)]:
+            assert request(report_api,data=invalid,token=token)[0]==400
+            code=command("docker","exec","-i",container,"node","--input-type=module","-e","""
+              import {readFileSync} from "node:fs";
+              const {token,invalid}=JSON.parse(readFileSync(0,"utf8"));
+              const reply=await fetch("http://127.0.0.1:8080/api/v1/author/checks",{
+                method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+                body:JSON.stringify(invalid)
+              });
+              console.log(reply.status)
+            """,data=json.dumps(dict(token=token,invalid=invalid)))
+            assert code=="400"
+        assert array(report_api,owner)==before
+        assert request("/api/v1/delegation/revoke",owner,{})[0]==200
+        assert request(delegated+"open",method="POST",token=token)[0]==401
+        assert request(report_api,token=token)[0]==401
+        assert snapshot()==main_before
+        report=dict(command=str(uuid4()),issue=113,revision=status["revision"],result="passed",provider="controlled",
+                    expected="Платёж за год даёт доступ до годовщины, возврат снимает только его право.",
+                    problems="Банк и почта управляемые.",next="Проверить внешний сервис отдельно.",
+                    channel="automatic",reference="profiles.json",actual="Проверены 10 профилей и подписка, граница года, задержка, отказ и возврат. Отправки и списания имитировались.")
+        assert request(report_api,learner,report)[0]==403
+        assert request(report_api,owner,dict(report,revision="0"*40))[0]==409
+        assert request(report_api,owner,report)[0]==200
+        saved=array(report_api,owner)
+        assert saved[-1]["actual"]==report["actual"] and saved[-1]["command"]==report["command"]
+        assert request(report_api,owner,report)[0]==200
+        assert array(report_api,owner)==saved
+        assert request(report_api,owner,dict(report,result="failed"))[0]==409
+        assert array(report_api,owner)==saved
+        retry=dict(report,command=str(uuid4()))
+        assert request(report_api,owner,retry)[0]==200
+        assert len(array(report_api,owner))==len(saved)+1
+        if browser:
+            from trial_browser import exercise
+            exercise(origin,owner,browser)
+            observation=dict(report,command=str(uuid4()),channel="browser",reference="annual-390.webm",
+                             actual="Годовой цикл через кабинет на ширине 390 и 1366 пикселей. Банк управляемый.")
+            assert request(report_api,owner,observation)[0]==200
+            assert observation["actual"] in request("/author/verification",owner)[1]
+        assert snapshot()==main_before
+        assert 'data-completed="true"' in request(route,again)[1]
+        return {"revision":status["revision"],"browserWidths":[390,1366] if browser else [],
+                "isolatedReset":True,"assetUnchanged":True,"mailUnchanged":True,"revokedDelegationDenied":True,
+                "payments":[6000,12000],"refunds":1,"revokedRights":1,"lifetimeMonthsObserved":13,"trialRoles":10,"subscription":[6000,6000,12000],"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
         if draft_probe is None or reopening:
             command(*role,"revoke",data=email)
@@ -139,7 +359,8 @@ for(let n=0;n<40;n++){
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--light",action="store_true")
+    p.add_argument("--browser")
     args=p.parse_args()
     status=json.loads(subprocess.check_output(["./stand","status"]+(["--light"] if args.light else [])))
     assert status["revision"]==subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-    print(json.dumps(inspect_profiles(status)))
+    print(json.dumps(inspect_profiles(status,browser=args.browser)))

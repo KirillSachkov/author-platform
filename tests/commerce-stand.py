@@ -1,4 +1,5 @@
 """One-time purchase through the public site on an isolated PostgreSQL stand."""
+from bank_server import start_bank
 from cabinet_fixture import publish_test_offer, accepted_purchase
 from identity_fixture import account, expect, web
 from urllib.request import urlopen
@@ -20,9 +21,7 @@ profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG
 assert profile["TBANK_URL"] == "http://api:9866/v2" and profile["TEST_BANK_URL"] == "http://api:9866/test"
 container = status["project"]+"-api-1"
 worker = status["project"]+"-worker-1"
-fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-output("docker","exec","-i",container,"sh","-c","cat > /tmp/bank-fixture.mjs",data=fixture)
-output("docker","exec","-d",container,"node","/tmp/bank-fixture.mjs")
+start_bank(container)
 def wait(check):
     for _ in range(160):
         result = check()

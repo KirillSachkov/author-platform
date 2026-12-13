@@ -4,6 +4,7 @@ import {
   isProfile,
   profileMenu,
   profiles,
+  isTrialProfile,
 } from "../../packages/contracts/verification-profiles.js";
 import {
   adminHead,
@@ -12,11 +13,12 @@ import {
   sendAdmin,
   sendClosed,
 } from "./admin-shell.js";
+import { trialMenu, trialsEnabled } from "./trial-gateway.js";
 import { workIcon } from "./graphics.js";
 import { hasSameOrigin, readAuthorAccess } from "./auth-proxy.js";
 
 // An isolated run has no profiles of its own.
-export const profilesEnabled = !process.env.SCENARIO_CHILD;
+export const profilesEnabled = trialsEnabled;
 const pathOf = (req: IncomingMessage) => (req.url ?? "/").split("?")[0] ?? "";
 export function isProfileRoute(req: IncomingMessage) {
   const path = pathOf(req);
@@ -72,7 +74,7 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
             ([key, title]) =>
               `<form class="row" method="post" action="${profileMenu}/${key}"><span class="pl">${workIcon(key === "member" ? "crown" : "users", 18)}</span><span class="rt"><span class="rtt">${title}</span></span><button class="btn sm sec" aria-label="Открыть профиль «${title}»">Открыть</button></form>`,
           )
-          .join("")}</div>`,
+          .join("")}</div>${trialMenu()}`,
       }),
     );
     return;
@@ -127,7 +129,15 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const profile = profileSelection(req);
-  if (!profile || !isProfile(profile)) {
+  if (
+    !profile ||
+    !(
+      isProfile(profile) ||
+      (trialsEnabled &&
+        profile.startsWith("trial-") &&
+        isTrialProfile(profile.slice(6)))
+    )
+  ) {
     res.writeHead(403).end();
     return;
   }
@@ -142,6 +152,22 @@ export async function serveProfile(req: IncomingMessage, res: ServerResponse) {
       },
     },
     (reply) => {
+      if (
+        profile.startsWith("trial-") &&
+        reply.statusCode === 410 &&
+        req.method === "GET" &&
+        !path.startsWith("/api/")
+      ) {
+        reply.resume();
+        res
+          .writeHead(303, {
+            "set-cookie":
+              "platform_profile=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+            location: profileMenu,
+          })
+          .end();
+        return;
+      }
       res.writeHead(reply.statusCode ?? 503, reply.headers);
       reply.pipe(res);
     },

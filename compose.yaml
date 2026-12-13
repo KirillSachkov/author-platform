@@ -61,6 +61,7 @@ services:
       CRM_READER_SHA256: ${CRM_READER_SHA256:-}
       RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
       PLATFORM_SCENARIOS: local
+      PLATFORM_VERIFICATION: local
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
     volumes: ["material-objects:/var/lib/material-objects", "scenario-files:/var/lib/scenarios"]

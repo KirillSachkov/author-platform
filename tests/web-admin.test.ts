@@ -305,7 +305,6 @@ await test("the settings lead to every working section of the author", async (t)
     "/author/clients",
     "/author/events",
     "/author/diagnostics",
-    "/author/profiles",
     "/author/live",
     "/author/announcements/new",
     "/account",
@@ -313,33 +312,9 @@ await test("the settings lead to every working section of the author", async (t)
     assert.ok(page.includes(`href="${route}"`), route);
   assert.match(page, /id="owner-notices"/);
   assert.match(page, /Карты · Т-Банк/);
+  assert.doesNotMatch(page, /href="\/author\/profiles"/);
   // The verification routes belong to a local stand.
   assert.doesNotMatch(page, /href="\/author\/verification"/);
-});
-
-await test("the author can configure a club price schedule and optionally notify current subscribers", async (t) => {
-  const web = await cabinet(true);
-  t.after(web.close);
-  const page = await (await read(web.url + "/author/payments")).text();
-  for (const field of [
-    "recurring",
-    "price",
-    "discountPrice",
-    "periods",
-    "notify",
-  ])
-    assert.ok(page.includes(`name="${field}"`), field);
-  assert.match(page, /До прерывания подписки/);
-});
-
-await test("the author can open the tariff editor from both club and sales", async (t) => {
-  const web = await cabinet();
-  t.after(web.close);
-  for (const path of ["/author/club", "/author/payments"]) {
-    const html = await (await read(web.url + path)).text();
-    assert.ok(html.includes('href="#tariff"'), path);
-    assert.ok(html.includes("data-club-tariff"), path);
-  }
 });
 
 await test("author sees the same failed check and restore point as the diagnostic API", async (t) => {
@@ -389,4 +364,29 @@ await test("author sees the same failed check and restore point as the diagnosti
   });
   assert.deepEqual(await api.json(), report);
   assert.equal((await fetch(web.url + "/author/diagnostics")).status, 403);
+});
+
+await test("the author can configure a club price schedule and optionally notify current subscribers", async (t) => {
+  const web = await cabinet(true);
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/payments")).text();
+  for (const field of [
+    "recurring",
+    "price",
+    "discountPrice",
+    "periods",
+    "notify",
+  ])
+    assert.ok(page.includes(`name="${field}"`), field);
+  assert.match(page, /До прерывания подписки/);
+});
+
+await test("the author can open the tariff editor from both club and sales", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  for (const path of ["/author/club", "/author/payments"]) {
+    const html = await (await read(web.url + path)).text();
+    assert.ok(html.includes('href="#tariff"'), path);
+    assert.ok(html.includes("data-club-tariff"), path);
+  }
 });

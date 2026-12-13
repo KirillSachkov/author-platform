@@ -97,3 +97,15 @@ export async function withProfileSpace<T>(
     client.release();
   }
 }
+
+export async function abandonedTrials() {
+  return (await pool.query<{ id: string }>("SELECT id FROM stand.trial_run"))
+    .rows;
+}
+export async function startTrialDatabase(id: string) {
+  await pool.query("INSERT INTO stand.trial_run(id) VALUES ($1)", [id]);
+  await resetDatabase(id, true);
+}
+export async function forgetTrial(id: string) {
+  await pool.query("DELETE FROM stand.trial_run WHERE id=$1", [id]);
+}

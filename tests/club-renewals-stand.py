@@ -1,4 +1,5 @@
 """Drive monthly checkout, the scheduled worker and signed bank notifications."""
+from bank_server import start_bank
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -18,8 +19,7 @@ profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG
 assert profile["TBANK_URL"] == "http://api:9866/v2" and profile["TEST_BANK_URL"] == "http://api:9866/test"
 container = status["project"] + "-api-1"
 exec_api = ["docker", "exec", container]
-output("docker","exec","-i",container,"sh","-c","cat > /tmp/renewal-bank.mjs",data=Path(__file__).with_name("commerce-bank-fixture.mjs").read_text())
-output("docker","exec","-d",container,"node","/tmp/renewal-bank.mjs")
+start_bank(container)
 email, author = account()
 role = ["docker","exec","-i",container,"node","dist/apps/server/author.js"]
 output(*role,"grant",data=email)
