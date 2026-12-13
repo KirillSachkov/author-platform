@@ -2,10 +2,8 @@
 from hashlib import sha256
 import json
 import secrets
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
-from cabinet_fixture import expect, sql, status, web
+from cabinet_fixture import expect, output, sql, status
 
 PUBLISHED = "Практика со светом"
 LAST_EDIT = "Свет перед переносом"
@@ -13,16 +11,12 @@ AFTER_SWITCH = "Свет после переключения"
 
 
 def editor(token, command, expected=200):
-    request = Request(web + "/api/v1/materials", data=json.dumps(command).encode(),
-                      headers={"Content-Type": "application/json", "Origin": web,
-                               "Authorization": "Bearer " + token})
-    try:
-        response = urlopen(request, timeout=10)
-    except HTTPError as error:
-        response = error
-    with response:
-        assert response.status == expected, (command["action"], response.status, expected)
-        return json.load(response)
+    # Use the same loopback API transport as author-mcp. The web editor forwards cookies only.
+    reply = json.loads(output("docker", "exec", "-i", status["project"] + "-api-1",
+                              "node", "dist/apps/server/delegated-read.js", "material",
+                              data=json.dumps(dict(token=token, command=command))))
+    assert reply["status"] == expected, (command["action"], reply["status"], expected)
+    return reply["view"]
 
 
 def purchase_state(course, order, buyer):
