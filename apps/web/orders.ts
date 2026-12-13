@@ -54,6 +54,23 @@ export function clubTerm(months: 1 | 6 | 12) {
 export function cadence(months: 1 | 6 | 12) {
   return { 1: "каждый месяц", 6: "каждые 6 месяцев", 12: "каждый год" }[months];
 }
+export function limitedPayments(
+  periods: number,
+  amount: number,
+  regularAmount: number,
+  months: 1 | 6 | 12,
+  stage: "new" | "remaining",
+) {
+  const count = plural(periods, ["платёж", "платежа", "платежей"]);
+  const label =
+    stage === "remaining"
+      ? `Ещё ${count} со скидкой`
+      : periods === 1
+        ? "Первый платёж"
+        : count;
+  const first = `${label} ${periods === 1 ? "–" : "по"} ${price(amount)}`;
+  return `${first}, затем по ${price(regularAmount)} ${cadence(months)}`;
+}
 export function discountTerms(
   part:
     | Pick<
@@ -63,13 +80,21 @@ export function discountTerms(
     | undefined,
   amount: number,
 ) {
-  const discount = part?.discount;
-  if (!discount) return "";
+  if (!part?.discount) return "";
+  const { discount } = part;
   if (discount.periods === null)
     return `До прерывания подписки – ${price(amount)} вместо ${price(discount.regularAmount)}.`;
-  if (part && !renewsAutomatically(part))
+  if (!renewsAutomatically(part))
     return `Обычная цена – ${price(discount.regularAmount)}.`;
-  return `Платежей со скидкой – ${discount.periods} по ${price(amount)}, затем по ${price(discount.regularAmount)}.`;
+  return (
+    limitedPayments(
+      discount.periods,
+      amount,
+      discount.regularAmount,
+      part.months,
+      "new",
+    ) + "."
+  );
 }
 export function partTerm(part: Part) {
   if (part.kind === "club") return clubTerm(part.months);

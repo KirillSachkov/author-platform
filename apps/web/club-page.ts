@@ -25,6 +25,7 @@ import {
   clubPart,
   cadence,
   discountTerms,
+  limitedPayments,
   clubTerm,
   orderDate,
   orderStates,
@@ -70,10 +71,14 @@ function renewal(sub: Subscription) {
       ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
       : "";
   const proposal = sub.proposal;
-  const change =
-    proposal && sub.state === "active" && sub.next_due && !sub.reconciling
-      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${chargeDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
-      : "";
+  let change = "";
+  if (proposal && sub.state === "active" && sub.next_due && !sub.reconciling) {
+    const date = chargeDate(sub.next_due);
+    const start = proposal.discount?.periods
+      ? `Списания с ${date}.`
+      : `С ${date} – ${price(proposal.amount)} ${cadence(proposal.months)}.`;
+    change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`;
+  }
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
   const discount =
     sub.state === "active" &&
@@ -97,8 +102,18 @@ function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
   const year = new Date(until).getFullYear() !== new Date().getFullYear();
   const active = sub && ["active", "pending"].includes(sub.state);
   const plan = active
-    ? price(sub.amount) +
-      (sub.months && sub.months !== 1 ? " " + cadence(sub.months) : " в месяц")
+    ? sub.discounted_remaining && sub.regular_amount
+      ? limitedPayments(
+          sub.discounted_remaining,
+          sub.amount,
+          sub.regular_amount,
+          sub.months ?? 1,
+          "remaining",
+        )
+      : price(sub.amount) +
+        (sub.months && sub.months !== 1
+          ? " " + cadence(sub.months)
+          : " в месяц")
     : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
 

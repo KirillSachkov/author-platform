@@ -218,17 +218,23 @@ export function periodSwitch(
   return `<span class="seg" style="flex: none" role="group" aria-label="Период">${item("month", month)}${item("year", year)}</span>`;
 }
 
-const term = (o: z.infer<typeof offer>) => {
+const planPrice = (o: z.infer<typeof offer>) => {
   const club = o.parts.find((p) => p.kind === "club");
+  if (club?.discount?.periods && recurringClub(o.parts))
+    return discountTerms(club, o.amount);
+  const prefix = price(o.amount) + " · ";
   if (club)
     return (
+      prefix +
       (recurringClub(o.parts)
         ? cadence(club.months)
         : `на ${club.months} мес.`) +
       (club.discount ? ". " + discountTerms(club, o.amount) : "")
     );
   const days = o.parts[0]?.days;
-  return days === null || days === undefined ? "навсегда" : `${days} дн.`;
+  return (
+    prefix + (days === null || days === undefined ? "навсегда" : `${days} дн.`)
+  );
 };
 function plans(offers: z.infer<typeof offer>[]) {
   return offers
@@ -238,7 +244,7 @@ function plans(offers: z.infer<typeof offer>[]) {
         icon: club ? "crown" : "grid",
         tone: club ? "gold" : "",
         title: h(o.title),
-        sub: h(`${price(o.amount)} · ${term(o)}`),
+        sub: h(planPrice(o)),
         route: "/offers/" + o.id,
         aside: rowLink("Открыть"),
       });
