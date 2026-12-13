@@ -1,0 +1,209 @@
+"""Rehearse #114 on a disposable light stand. No external originals or owner decisions."""
+import asyncio
+import base64
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.cookies import SimpleCookie
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+
+if not __debug__ or not status["project"].startswith("lp-") or os.getenv("TEST_LIGHT_STAND") != "1":
+    raise SystemExit("Use an isolated light stand and enable Python assertions")
+assert expect(200, "stand")[1]["revision"] == revision
+
+session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "editorial-114")
+folder = Path(".evidence") / ("stand-" + revision) / ("editorial-" + uuid4().hex)
+folder.mkdir(parents=True)
+
+
+def browser(*args):
+    return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
+
+
+def page(path, cookie, code=200):
+    try:
+        response = urlopen(Request(web + path, headers={"Cookie": cookie} if cookie else {}), timeout=10)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == code, (path, response.status, code)
+        return response.read().decode()
+
+
+def edit(block, text):
+    form = f'form[data-block="{block["id"]}"]'
+    browser("click", f'button[data-toggle="edit-{block["id"]}"]')
+    browser("fill", form + " textarea[name=text]", text)
+    browser("click", form + " button")
+    browser("wait", "--fn", f"""document.querySelector('{form}').dataset.version !== '{block["version"]}'
+        && document.querySelector('[data-edit-block="edit-{block["id"]}"]').textContent.includes({json.dumps(text)})""")
+
+
+def place(mid, author, student):
+    def course(action, **fields):
+        return expect(200, "courses", dict(action=action, **fields), author)[1]
+
+    uid = expect(200, "account", session=student)[1]["accountId"]
+    placements = {}
+    for title in ("Основы рисунка", "Пленэр"):
+        created = course("create", title=title)
+        cid = created["id"]
+        saved = course("save", courseId=cid, version=created["version"],
+                       entries=[{"id": str(uuid4()), "materialId": mid}])
+        course("publishProgramme", courseId=cid, version=saved["version"])
+        sql("INSERT INTO access_course_grants(account_id,course_id) VALUES (:'u',:'c')", u=uid, c=cid)
+        placements["/courses/" + cid] = title
+    return placements
+
+
+async def rehearse(client, author, student):
+    async def command(action, *, tool="material_draft", error=None, **fields):
+        result = await client.call_tool(tool, {"command": dict(action=action, **fields)})
+        assert result.isError == (error is not None), (action, result.content)
+        if error:
+            assert result.structuredContent["error"] == error, result.structuredContent
+        return result.structuredContent
+
+    source = {"title": "Свет и тень", "body": {"kind": "text", "style": "heading", "text": "Наметь горизонт"}}
+    original = json.dumps(source, ensure_ascii=False, sort_keys=True).encode()
+    (folder / "source.json").write_bytes(original)
+    created = await command("create", title=source["title"])
+    mid, route = created["id"], created["route"]
+    preview = route + "?preview=1"
+    await command("append", materialId=mid, body=source["body"])
+    placements = place(mid, author, student)
+
+    async def read():
+        draft = await command("read", materialId=mid)
+        via_api = expect(200, "materials", dict(action="read", materialId=mid), author)[1]
+        for key in ("draft", "publication", "courses"):
+            assert draft[key] == via_api[key], key
+        assert {c["route"]: c["title"] for c in draft["courses"]} == placements
+        return draft
+
+    async def release(state, error=None):
+        await command("publishLessons", tool="programme", error=error,
+                      lessons=[{"materialId": mid, "version": state["publication"]["version"]}])
+
+    initial = await read()
+    block, = initial["draft"]["blocks"]
+    assert block["body"] == source["body"]
+    await release(initial)
+    expect(200, f"lessons/{mid}/progress", {"completed": True}, student)
+    for name, value in SimpleCookie(author).items():
+        browser("cookies", "set", name, value.value, "--url", web, "--http-only")
+    browser("open", web + route)
+    browser("record", "start", str((folder / "editor.webm").resolve()))
+    for title in placements.values():
+        browser("wait", "--text", title)
+    current, proposed, selected = "Уточни линию", "Добавь тени", "Уточни линию и добавь тени"
+    edit(block, current)
+    assert (await read())["draft"]["blocks"][0]["body"]["text"] == current
+    alternative = {**source["body"], "text": proposed}
+    await command("edit", materialId=mid, blockId=block["id"], version=block["version"],
+                  body=alternative, error="block_conflict")
+    conflicted = await read()
+    conflict, = conflicted["draft"]["blocks"]
+    assert conflict["alternatives"] == [alternative] and conflict["body"]["text"] == current
+    await release(conflicted, error="edition_conflict")
+    browser("reload")
+    for label in ("Конфликт версий", current, proposed):
+        browser("wait", "--text", label)
+    edit(conflict, selected)
+    raw = b"Synthetic sketch"
+    asset = await command("upload", materialId=mid, mime="application/octet-stream",
+                          data=base64.b64encode(raw).decode())
+    await command("append", materialId=mid, body={"kind": "file", "text": "sketch.txt", "assetId": asset["assetId"]})
+    final = await read()
+    resolved = final["draft"]["blocks"][0]
+    assert not resolved["alternatives"] and resolved["body"]["text"] == selected
+    browser("open", web + preview)
+    browser("wait", "--text", selected)
+    browser("wait", "--text", "sketch.txt")
+    browser("record", "stop")
+    download = f'/api/v1/materials/{mid}/assets/{asset["assetId"]}'
+    assert page(download, author) == raw.decode()
+    for actor, denied in [(None, 401), (student, 403)]:
+        for path in (route, preview, download):
+            assert selected not in page(path, actor, denied)
+    for course in placements:
+        old = page(course + "/lessons/" + mid, student)
+        assert source["body"]["text"] in old and selected not in old and "sketch.txt" not in old
+
+    await release(final)
+    for course in placements:
+        new = page(course + "/lessons/" + mid, student)
+        assert selected in new and "sketch.txt" in new and source["body"]["text"] not in new
+        assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
+    expect(200, "delegation/revoke", {}, author)
+    await command("read", materialId=mid, error="sign_in_required")
+    await command("append", materialId=mid, body=alternative, error="sign_in_required")
+    assert expect(200, "materials", dict(action="read", materialId=mid), author)[1]["draft"] == final["draft"]
+    browser("open", web + route)
+    browser("wait", "--text", selected)
+    return dict(sourceVersion="sha256:" + sha256(original).hexdigest(), materialId=mid, preview=preview,
+                placements=list(placements), publishedVersion=final["publication"]["version"],
+                acceptedAt=None, synthetic=True)
+
+
+def record(receipt, author):
+    day = datetime.now(timezone.utc).date().isoformat()
+    path = folder / "receipt.json"
+    reference = path.relative_to(".evidence").as_posix()
+    actual = ("Локальная репетиция. Кабинет и MCP показали один черновик. Конфликт остановил выпуск. "
+              "Черновик и файл закрыты для гостя и ученика. Оба курса обновились с сохранением прогресса. "
+              "После отзыва MCP отказал в чтении и записи. Внешнее подключение и личная приёмка не проверялись.")
+    entry = dict(revision=revision, date=day, result="passed", provider="controlled", actual=actual, reference=reference)
+    path.write_text(json.dumps({**entry, **receipt, "browser": "editor.webm", "source": "source.json"},
+                               ensure_ascii=False, indent=2))
+    registry = Path(".evidence/feature-checks/114.json")
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    records = json.loads(registry.read_text()) if registry.exists() else {}
+    records.setdefault("evidence", []).append(entry)
+    with NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as stream:
+        json.dump(records, stream, ensure_ascii=False, indent=2)
+        temp = Path(stream.name)
+    temp.chmod(0o644)
+    temp.replace(registry)
+    card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
+    assert reference in card and revision in card and 'data-status="in-progress"' in card
+    print(path)
+
+
+async def run():
+    email, author = account()
+    _, student = account()
+    role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+    output(*role, "grant", data=email)
+    try:
+        with TemporaryDirectory() as directory:
+            env = {**os.environ, "XDG_CONFIG_HOME": directory}
+            fingerprint = output("env", "XDG_CONFIG_HOME=" + directory, "./author-mcp", "setup", status["project"])
+            expect(200, "delegation/connect", {"fingerprint": fingerprint}, author)
+            try:
+                async with stdio_client(StdioServerParameters(command="./author-mcp", env=env)) as pair:
+                    async with ClientSession(*pair) as client:
+                        await client.initialize()
+                        receipt = await rehearse(client, author, student)
+            finally:
+                if expect(200, "delegation/context", session=author)[1]["connected"]:
+                    expect(200, "delegation/revoke", {}, author)
+            record(receipt, author)
+    finally:
+        try:
+            browser("close")
+        finally:
+            output(*role, "revoke", data=email)
+
+
+asyncio.run(run())
