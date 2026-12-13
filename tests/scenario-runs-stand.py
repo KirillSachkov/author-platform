@@ -170,7 +170,10 @@ try:
                         assert json.loads(report)["cohort"]["existingMembershipHeld"] is True
                         assert len(lifetime["members"]) == 4
                         assert "renewal:overlap" in json.loads(report)["cohort"]["review"]
-                        assert b"renewal:overlap" in owner_request(control)[2]
+                        assert "prepayment:prepaid" in json.loads(report)["cohort"]["review"]
+                        review_page = owner_request(control)[2].decode()
+                        assert "Обнаружено платное продление (renewal:overlap)" in review_page
+                        assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in review_page
                         assert "Клуб · Бессрочный доступ" in request(link.netloc, "/account", cookie)[2].decode()
                         assert request(link.netloc, "/materials/morning-light?from=mail", cookie)[0] == 302
                         assert request(link.netloc, "/materials/morning-light")[0] == 403

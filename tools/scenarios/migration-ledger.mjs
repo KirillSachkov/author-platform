@@ -53,7 +53,7 @@ export async function syncSnapshot(db, revision, snapshot, target) {
       ...Array.from(rows.values(), (r) => r.payload.account),
       ...Object.values(target?.accounts ?? {}),
     ]);
-    const renewingAccounts = [];
+    const paymentBlocks = new Map();
     for (const account of [...accounts].sort()) {
       await lockClub(db, account);
       if (!rollback && term === "lifetime") {
@@ -61,7 +61,12 @@ export async function syncSnapshot(db, revision, snapshot, target) {
           "SELECT FROM commerce_club_consents WHERE account_id=$1 FOR UPDATE",
           [account],
         );
-        if (await renewalBlock(db, account)) renewingAccounts.push(account);
+        const block = await renewalBlock(db, account);
+        if (block)
+          paymentBlocks.set(
+            account,
+            block.prepayment ? "prepayment" : "renewal",
+          );
       }
     }
     const now =
@@ -72,7 +77,7 @@ export async function syncSnapshot(db, revision, snapshot, target) {
         : Date.now();
     const plan = rollback
       ? null
-      : planSnapshot(snapshot, { ...target, renewingAccounts }, now);
+      : planSnapshot(snapshot, { ...target, paymentBlocks }, now);
     const desired = new Map();
     for (const r of plan?.rights ?? [])
       desired.set(

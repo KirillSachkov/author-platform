@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { clubId } from "../../dist/packages/contracts/club-id.js";
 import { confirmBot } from "./rehearse-course.mjs";
 import { cohortBot } from "./cohort-bot.mjs";
@@ -6,18 +7,36 @@ import { cohortBot } from "./cohort-bot.mjs";
 async function ledger(db) {
   return (
     await db.query(`SELECT
-    (SELECT count(*)::int FROM commerce_orders) AS orders,
-    (SELECT count(*)::int FROM commerce_attempts) AS attempts,
-    (SELECT count(*)::int FROM commerce_purchases) AS purchases,
+    (SELECT jsonb_agg(o ORDER BY id) FROM commerce_orders o) AS orders,
+    (SELECT jsonb_agg(a ORDER BY id) FROM commerce_attempts a) AS attempts,
+    (SELECT jsonb_agg(p ORDER BY order_id) FROM commerce_purchases p) AS purchases,
     (SELECT count(*)::int FROM commerce_payments) AS payments,
+    (SELECT jsonb_agg(p ORDER BY connection, external_id) FROM commerce_payments p) AS receipts,
     (SELECT sum(amount) FROM commerce_payments) AS revenue,
-    (SELECT count(*)::int FROM commerce_club_renewals) AS renewals,
+    (SELECT jsonb_agg(r ORDER BY parent_attempt, due) FROM commerce_club_renewals r) AS renewals,
     (SELECT jsonb_agg(c ORDER BY parent_attempt) FROM commerce_club_consents c) AS consents`)
   ).rows[0];
 }
 
+function verifyBilling(db, operation) {
+  return async () => {
+    const before = await ledger(db);
+    try {
+      return await operation();
+    } finally {
+      assert.deepEqual(await ledger(db), before);
+    }
+  };
+}
+
 // Only the synthetic billing fixture changes consent. Import must never change it.
-async function replayWithChangedConsent(db, sync, account) {
+async function replayWithChangedConsent(
+  db,
+  sync,
+  account,
+  cutover,
+  checkAccess,
+) {
   await db.query(
     "UPDATE commerce_club_consents SET state='cancelled' WHERE account_id=$1",
     [account],
@@ -31,11 +50,9 @@ async function replayWithChangedConsent(db, sync, account) {
     SELECT parent_attempt,next_due,attempt.id,'charging' FROM commerce_club_consents CROSS JOIN attempt WHERE account_id=$1`,
     [account],
   );
-  const charging = await ledger(db);
   const held = await sync();
   assert.ok(held.review.includes("renewal:overlap"));
   assert.equal(held.inserted + held.removed, 0);
-  assert.deepEqual(await ledger(db), charging);
   await db.query(
     "UPDATE commerce_club_renewals SET stage='closed' WHERE parent_attempt IN (SELECT parent_attempt FROM commerce_club_consents WHERE account_id=$1)",
     [account],
@@ -49,22 +66,27 @@ async function replayWithChangedConsent(db, sync, account) {
   const retained = async () =>
     (
       await db.query(
-        "SELECT purchase_id,kind,target_id FROM access_purchase_rights WHERE cohort_cutover IS NOT NULL AND account_id=$1 ORDER BY kind,target_id",
+        "SELECT purchase_id,kind,target_id,revoked_at,expires_at,starts_at FROM access_purchase_rights WHERE cohort_cutover IS NOT NULL AND account_id=$1 ORDER BY kind,target_id",
         [account],
       )
     ).rows;
   const previous = await retained();
   assert.equal(previous.length, 3);
+  for (const row of previous) {
+    assert.equal(row.starts_at.toISOString(), cutover);
+    assert.equal(row.revoked_at, null);
+    assert.equal(row.expires_at, null);
+  }
+  await checkAccess();
   await db.query(
     "UPDATE commerce_club_consents SET state='active' WHERE account_id=$1",
     [account],
   );
-  const renewed = await ledger(db);
   const repeat = await sync();
   assert.ok(repeat.review.includes("renewal:overlap"));
   assert.equal(repeat.inserted + repeat.removed, 0);
   assert.deepEqual(await retained(), previous);
-  assert.deepEqual(await ledger(db), renewed);
+  await checkAccess();
 }
 
 export async function rehearseLifetime({
@@ -77,8 +99,8 @@ export async function rehearseLifetime({
   login,
   cookie,
   db,
-  sync,
-  rollback,
+  sync: apply,
+  rollback: undoSnapshot,
   lesson,
   material,
   read,
@@ -86,10 +108,10 @@ export async function rehearseLifetime({
   screen,
 }) {
   const { cutover, participants } = source.transfer;
-  const before = await ledger(db);
+  const sync = verifyBilling(db, apply);
+  const rollback = verifyBilling(db, undoSnapshot);
   source.revision++;
   const first = await sync();
-  assert.deepEqual(await ledger(db), before);
   const club = (session) => read("courses/club", session);
   if (Date.now() < Date.parse(cutover)) {
     assert.ok(!(await club(cookie)).lifetime);
@@ -100,10 +122,12 @@ export async function rehearseLifetime({
   const late = await login("late@example.test");
   const overlap = await login("overlap@example.test");
   const outsider = await login("disputed@example.test");
+  const prepaid = await login("prepaid@example.test");
   for (const [id, session] of [
     ["late", late],
     ["overlap", overlap],
     ["ended", outsider],
+    ["prepaid", prepaid],
   ]) {
     target.accounts[id] = (await read("account", session)).accountId;
     source.accounts.push({ id, telegramSubjectRef: null });
@@ -146,7 +170,12 @@ export async function rehearseLifetime({
     FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id WHERE o.account_id=$1`,
     [target.accounts.overlap, quote],
   );
-  const secondBaseline = await ledger(db);
+  const order = randomUUID();
+  await operation("commerce/orders", { id: order, offer: paid.id }, prepaid);
+  await db.query(
+    "INSERT INTO commerce_attempts(order_id,connection,method,status) VALUES($1,'test','card','unknown')",
+    [order],
+  );
   source.revision++;
   const second = await sync();
   const review = second.review;
@@ -154,14 +183,29 @@ export async function rehearseLifetime({
     "account:unmatched",
     "renewal:overlap",
     "participant:ended",
+    "prepayment:prepaid",
   ]);
   assert.equal((await club(overlap)).expires, quote);
   assert.equal(await status("lessons/" + material, outsider), 403);
   assert.equal(await status(lesson, outsider), 403);
+  assert.equal(await status("lessons/" + material, prepaid), 403);
   const replay = await sync();
   assert.equal(replay.inserted + replay.removed, 0);
-  assert.deepEqual(await ledger(db), secondBaseline);
-  await replayWithChangedConsent(db, sync, target.accounts.overlap);
+  await replayWithChangedConsent(
+    db,
+    sync,
+    target.accounts.overlap,
+    cutover,
+    async () => {
+      assert.ok((await club(overlap)).lifetime);
+      assert.equal(await status("lessons/" + material, overlap), 200);
+      const groups = await read("community/club", overlap);
+      assert.deepEqual(
+        groups.rows.map((r) => r.id).sort(),
+        targets.map((t) => t.id).sort(),
+      );
+    },
+  );
   const baseline = await ledger(db);
   source.transfer.term = "annual";
   source.revision++;

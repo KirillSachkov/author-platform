@@ -154,7 +154,7 @@ test("платное продление попадает на сверку бе�
     ...target,
     club: "club",
     channel: "channel",
-    renewingAccounts: ["student"],
+    paymentBlocks: new Map([["student", "renewal"]]),
   };
   const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
   assert.ok(plan.review.includes("renewal:reader"));
@@ -163,4 +163,26 @@ test("платное продление попадает на сверку бе�
     plan.rights.map((r) => r.kind),
     ["course", "community"],
   );
+});
+
+test("неподтверждённая предоплата удерживает выдачу с отдельной причиной сверки", () => {
+  const snapshot = syntheticSnapshot();
+  snapshot.transfer = {
+    cutover: "2024-01-01T00:00:00.000Z",
+    participants: ["reader"],
+    term: "lifetime",
+  };
+  const config = {
+    ...target,
+    club: "club",
+    channel: "channel",
+    paymentBlocks: new Map([["student", "prepayment"]]),
+  };
+  const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
+  assert.deepEqual(
+    plan.review.filter((reason) => reason.endsWith(":reader")),
+    ["prepayment:reader"],
+  );
+  assert.deepEqual(plan.hold, ["reader"]);
+  assert.ok(!plan.rights.some((r) => r.transfer));
 });

@@ -250,8 +250,9 @@ export function planSnapshot(source, target, now) {
       plan.review.push("participant:" + id);
       continue;
     }
-    if (term === "lifetime" && target.renewingAccounts?.includes(account)) {
-      plan.review.push("renewal:" + id);
+    const block = target.paymentBlocks?.get(account);
+    if (term === "lifetime" && block) {
+      plan.review.push(block + ":" + id);
       plan.hold.push(id);
       continue;
     }

@@ -181,6 +181,7 @@ function transferReport(proof: NonNullable<Runtime["proof"]>) {
     account: "Кабинет не сопоставлен",
     participant: "Нет действующего права на курс",
     renewal: "Обнаружено платное продление",
+    prepayment: "Не подтверждена разовая предоплата",
     missing: "Ученик пропущен в списке",
   };
   const details =
