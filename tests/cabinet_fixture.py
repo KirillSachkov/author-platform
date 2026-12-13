@@ -21,7 +21,7 @@ revision = output("git", "rev-parse", "HEAD")
 assert status["owned"] and status["revision"] == revision and status["health"] == "ready"
 assert status["mailMode"] == "local"
 web = status["url"]
-bot = status["project"] + "-telegram-1"
+bot = status["project"] + ("-api-1" if os.getenv("TEST_LIGHT_STAND") == "1" else "-telegram-1")
 db = status["project"] + "-postgres-1"
 def api(path, body=None, session=None):
     headers = {"Content-Type": "application/json", "Origin": web}
