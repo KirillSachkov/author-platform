@@ -143,46 +143,36 @@ test("после годовщины две действующие выдачи �
   assert.ok(plan().review.includes("missing:reader"));
 });
 
-test("платное продление попадает на сверку без выдачи поверх подписки", () => {
-  const snapshot = syntheticSnapshot();
-  snapshot.transfer = {
-    cutover: "2024-01-01T00:00:00.000Z",
-    participants: ["reader"],
-    term: "lifetime",
-  };
-  const config = {
-    ...target,
-    club: "club",
-    channel: "channel",
-    paymentBlocks: new Map([["student", "renewal"]]),
-  };
-  const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
-  assert.ok(plan.review.includes("renewal:reader"));
-  assert.deepEqual(plan.hold, ["reader"]);
-  assert.deepEqual(
-    plan.rights.map((r) => r.kind),
-    ["course", "community"],
+for (const reasons of [
+  ["renewal"],
+  ["prepayment"],
+  ["renewal", "prepayment"],
+]) {
+  test(
+    "выдача приостановлена по всем причинам сверки – " + reasons.join(", "),
+    () => {
+      const snapshot = syntheticSnapshot();
+      snapshot.transfer = {
+        cutover: "2024-01-01T00:00:00.000Z",
+        participants: ["reader"],
+        term: "lifetime",
+      };
+      const config = {
+        ...target,
+        club: "club",
+        channel: "channel",
+        paymentBlocks: new Map([["student", reasons]]),
+      };
+      const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
+      assert.deepEqual(
+        plan.review.filter((reason) => reason.endsWith(":reader")),
+        reasons.map((reason) => reason + ":reader"),
+      );
+      assert.deepEqual(plan.hold, ["reader"]);
+      assert.deepEqual(
+        plan.rights.map((r) => r.kind),
+        ["course", "community"],
+      );
+    },
   );
-});
-
-test("неподтверждённая предоплата удерживает выдачу с отдельной причиной сверки", () => {
-  const snapshot = syntheticSnapshot();
-  snapshot.transfer = {
-    cutover: "2024-01-01T00:00:00.000Z",
-    participants: ["reader"],
-    term: "lifetime",
-  };
-  const config = {
-    ...target,
-    club: "club",
-    channel: "channel",
-    paymentBlocks: new Map([["student", "prepayment"]]),
-  };
-  const plan = planSnapshot(snapshot, config, Date.parse("2026-01-01"));
-  assert.deepEqual(
-    plan.review.filter((reason) => reason.endsWith(":reader")),
-    ["prepayment:reader"],
-  );
-  assert.deepEqual(plan.hold, ["reader"]);
-  assert.ok(!plan.rights.some((r) => r.transfer));
-});
+}

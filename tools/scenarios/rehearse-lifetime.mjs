@@ -170,18 +170,21 @@ export async function rehearseLifetime({
     FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id WHERE o.account_id=$1`,
     [target.accounts.overlap, quote],
   );
-  const order = randomUUID();
-  await operation("commerce/orders", { id: order, offer: paid.id }, prepaid);
-  await db.query(
-    "INSERT INTO commerce_attempts(order_id,connection,method,status) VALUES($1,'test','card','unknown')",
-    [order],
-  );
+  for (const session of [prepaid, overlap]) {
+    const order = randomUUID();
+    await operation("commerce/orders", { id: order, offer: paid.id }, session);
+    await db.query(
+      "INSERT INTO commerce_attempts(order_id,connection,method,status) VALUES($1,'test','card','unknown')",
+      [order],
+    );
+  }
   source.revision++;
   const second = await sync();
   const review = second.review;
   assert.deepEqual(review, [
     "account:unmatched",
     "renewal:overlap",
+    "prepayment:overlap",
     "participant:ended",
     "prepayment:prepaid",
   ]);
@@ -191,6 +194,10 @@ export async function rehearseLifetime({
   assert.equal(await status("lessons/" + material, prepaid), 403);
   const replay = await sync();
   assert.equal(replay.inserted + replay.removed, 0);
+  await db.query(
+    "UPDATE commerce_attempts a SET status='failed' FROM commerce_orders o WHERE o.id=a.order_id AND o.account_id=$1 AND a.method='card' AND a.status='unknown'",
+    [target.accounts.overlap],
+  );
   await replayWithChangedConsent(
     db,
     sync,

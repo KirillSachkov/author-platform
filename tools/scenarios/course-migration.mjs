@@ -250,9 +250,9 @@ export function planSnapshot(source, target, now) {
       plan.review.push("participant:" + id);
       continue;
     }
-    const block = target.paymentBlocks?.get(account);
-    if (term === "lifetime" && block) {
-      plan.review.push(block + ":" + id);
+    const blocks = target.paymentBlocks?.get(account);
+    if (term === "lifetime" && blocks?.length) {
+      for (const block of blocks) plan.review.push(block + ":" + id);
       plan.hold.push(id);
       continue;
     }

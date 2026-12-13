@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { planSnapshot } from "./course-migration.mjs";
-import { renewalBlock } from "../../dist/apps/server/modules/commerce/adapters/renewal-state.js";
+import { clubPaymentReviews } from "../../dist/apps/server/modules/commerce/adapters/renewal-state.js";
 import { lockClub } from "../../dist/apps/server/modules/access/adapters/club.js";
 
 // Only the supervisor-created disposable database and its own restricted login can run a rehearsal.
@@ -61,12 +61,8 @@ export async function syncSnapshot(db, revision, snapshot, target) {
           "SELECT FROM commerce_club_consents WHERE account_id=$1 FOR UPDATE",
           [account],
         );
-        const block = await renewalBlock(db, account);
-        if (block)
-          paymentBlocks.set(
-            account,
-            block.prepayment ? "prepayment" : "renewal",
-          );
+        const reasons = await clubPaymentReviews(db, account);
+        if (reasons.length) paymentBlocks.set(account, reasons);
       }
     }
     const now =
