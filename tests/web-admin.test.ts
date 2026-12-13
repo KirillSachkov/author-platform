@@ -297,6 +297,14 @@ await test("a refunded order leaves the revenue and is marked in the sales", asy
   assert.match(page, /data-club-tariff/);
 });
 
+await test("the author sees the discounted payments and the regular price together", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const html = await (await read(web.url + "/author/payments")).text();
+  assert.match(html, /2 платежа по 520\s₽, затем по 650\s₽ каждые 6 месяцев/);
+  assert.doesNotMatch(html, /520\s₽ · каждые 6 месяцев/);
+});
+
 await test("the content page finds fragments and keeps creation", async (t) => {
   const web = await cabinet();
   t.after(web.close);
@@ -348,14 +356,6 @@ await test("the author can configure a club price schedule and optionally notify
   ])
     assert.ok(page.includes(`name="${field}"`), field);
   assert.match(page, /До прерывания подписки/);
-});
-
-await test("the author sees the discounted payments and the regular price together", async (t) => {
-  const web = await cabinet();
-  t.after(web.close);
-  const html = await (await read(web.url + "/author/payments")).text();
-  assert.match(html, /2 платежа по 520\s₽, затем по 650\s₽ каждые 6 месяцев/);
-  assert.doesNotMatch(html, /520\s₽ · каждые 6 месяцев/);
 });
 
 await test("the author can open the tariff editor from both club and sales", async (t) => {
