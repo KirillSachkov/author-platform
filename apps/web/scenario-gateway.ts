@@ -1,7 +1,7 @@
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { readAuthorAccess } from "./auth-proxy.js";
 import {
-  ownerHost,
+  validScenarioHost,
   validScenarioOrigin,
   runHost,
   scenarioControl,
@@ -14,7 +14,7 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   const path = req.url ?? "/";
   const delegated = path === scenarioApi;
   res.setHeader("Cache-Control", "no-store");
-  if ((delegated && run) || (!run && !ownerHost.test(host))) {
+  if ((delegated && run) || !validScenarioHost(host)) {
     res.writeHead(403).end();
     return;
   }

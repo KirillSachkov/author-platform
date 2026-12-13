@@ -11,7 +11,7 @@ import {
   isSituation,
   lifetimeReport,
   migrationReason,
-  ownerHost,
+  validScenarioHost,
   validScenarioOrigin,
   runHost,
   scenarioControl,
@@ -292,7 +292,7 @@ async function manage(
   const api = path === null;
   const origin = "http://" + host;
   if (
-    !ownerHost.test(host) ||
+    !validScenarioHost(host) ||
     runHost.test(host) ||
     (req.method !== "GET" &&
       !validScenarioOrigin(host, req.headers.origin, api))
@@ -448,6 +448,7 @@ async function view(
     run.phase !== "active" ||
     run.id.replaceAll("-", "") !== short ||
     target?.id !== run.id ||
+    !validScenarioHost(req.headers.host ?? "") ||
     !new RegExp("^run-" + short + "\\.localhost(?::\\d+)?$").test(
       req.headers.host ?? "",
     )

@@ -1,7 +1,13 @@
 import { z } from "zod";
 export const runHost = /^run-([a-f0-9]{32})\.localhost(?::\d+)?$/;
-export const ownerHost =
-  /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?localhost)(?::\d+)?$/;
+const localHost =
+  /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?localhost)(?::(\d{1,5}))?$/;
+export function validScenarioHost(host: string) {
+  const match = localHost.exec(host);
+  if (!match) return false;
+  const port = Number(match[1] ?? 80);
+  return port > 0 && port <= 65535;
+}
 export function validScenarioOrigin(
   host: string,
   origin: string | undefined,

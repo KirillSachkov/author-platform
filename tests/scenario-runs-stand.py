@@ -99,6 +99,10 @@ def delegated_start(key):
     for cookie in ("", buyer, owner):
         assert request(owner_host, scenario_api, cookie, "POST", {"action":"current"})[0] == 401
     assert request("example.test", scenario_api, method="POST", data={"action":"current"}, token=token)[0] == 403
+    for host in ("localhost:0", "localhost:65536"):
+        result = request(host, scenario_api, method="POST", data={"action":"start","situation":"visit"}, token=token)
+        assert delegated(token, "current")["run"] is None
+        assert result[0] == 403
     delegated(token, "start", 400, situation=key, cutover="2024-02-30")
     delegated(token, "start", 400, situation="visit", cutover=args.cutover)
     delegated(token, "start", 400, situation="invalid")
