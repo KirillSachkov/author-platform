@@ -15,7 +15,7 @@ import {
   scenarioControl,
 } from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
-import { feedPath } from "../../packages/contracts/event-feed.js";
+import { eventRoutes } from "../../packages/contracts/event-feed.js";
 import { recoveryRoute, serveRecovery, serveSupport } from "./support-page.js";
 import {
   proxyRecoveryConfirmation,
@@ -61,6 +61,7 @@ const scripts = new Map(
     ...(verificationEnabled
       ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
       : {}),
+    "/views.js": "./views-client.js",
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
@@ -187,7 +188,12 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    [feedPath, "/author/events"].includes((req.url ?? "").split("?")[0] ?? "")
+    [
+      ...eventRoutes,
+      "/author/events",
+      "/author/events/report",
+      "/author/events/contact",
+    ].includes((req.url ?? "").split("?")[0] ?? "")
   ) {
     serveEvents(req, res).catch(() => res.writeHead(503).end());
     return;

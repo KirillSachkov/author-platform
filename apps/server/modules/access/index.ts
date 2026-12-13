@@ -303,3 +303,9 @@ import { extendManual as persistExtension } from "./adapters/database.js";
 export function extendManual(...args: Parameters<typeof persistExtension>) {
   return persistExtension(...args);
 }
+
+export function activeClubAccounts(
+  query: Parameters<typeof club.activeClubAccounts>[0],
+) {
+  return club.activeClubAccounts(query);
+}
