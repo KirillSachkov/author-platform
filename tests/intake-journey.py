@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import build_opener, HTTPCookieProcessor
 from uuid import uuid4
 
-from identity_fixture import account, begin, expect, output, revision, sql, status, updates, user, web
+from identity_fixture import account, begin, expect, output, revision, sql, status, update, user, web
 from support_bank_fixture import attempt, notify, order_row, setup, wait
 
 assert os.getenv("TEST_LIGHT_STAND") == "1"
@@ -24,15 +24,14 @@ def author(path, action, **fields):
 
 
 def telegram(text=None, callback=False):
-    sender = {"id": user, "is_bot": False}
-    chat = {"id": user, "type": "private"}
-    if callback:
-        update = {"callback_query": {"id": "test", "from": sender, "message": {"chat": chat}, "data": text}}
-    else:
-        update = {"message": {"from": sender, "chat": chat, "text": text}}
-    return json.loads(output("docker", "exec", "-i", api, "node", "dist/apps/telegram/controlled.js",
-                             "delivered" if text else "tick",
-                             data=json.dumps(dict(update, update_id=next(updates))) if text else None))
+    if text:
+        return update(user, text, callback)
+    return json.loads(output("docker", "exec", "-i", api, "node", "dist/apps/telegram/controlled.js", "tick"))
+
+
+def cohort(snapshot, month):
+    return next((row for row in snapshot["cohorts"] if row["month"] == month),
+                dict(active=0, repeatBuyers=0))
 
 
 def report():
@@ -99,12 +98,36 @@ def journey():
     expect(403, lesson, session=buyer)
     one = pay(offer, buyer)
     expect(200, lesson, session=buyer)
-    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'p'", p=one)
+    month = sql("SELECT to_char(paid_at AT TIME ZONE 'UTC','YYYY-MM') FROM commerce_purchases WHERE order_id=:'o'", o=one)
+    initial = cohort(before, month)
+    assert cohort(report(), month)["active"] == initial["active"] + 1
+    sql("""UPDATE access_club_periods SET paid_at=now()-interval '7 months' WHERE purchase_id=:'p';
+           UPDATE access_purchase_rights SET expires_at=now()-interval '1 month' WHERE purchase_id=:'p'""", p=one)
+    assert cohort(report(), month)["active"] == initial["active"]
     expect(403, lesson, session=buyer)
     expect(200, "lessons/"+material, session=buyer)
     two = pay(offer, buyer)
     expect(200, lesson, session=buyer)
+    assert sql("SELECT expires_at<now() FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'", o=one)=="t"
+    assert sql("""SELECT r.expires_at=p.paid_at+interval '6 months' FROM access_purchase_rights r
+                  JOIN commerce_purchases p ON p.order_id=r.purchase_id WHERE p.order_id=:'o' AND r.kind='club'""", o=two)=="t"
     after = report()
+    assert cohort(after, month)["active"] == initial["active"] + 1
+    assert cohort(after, month)["repeatBuyers"] == initial["repeatBuyers"] + 1
+    cursor = "0"
+    while True:
+        page = expect(200, "events?limit=100&after=" + cursor, session=owner)[1]
+        assert page["events"]
+        contacts = {e["objects"]["contact"] for e in page["events"]
+                    if e["type"]=="bot.entered" and e["objects"].get("source")==first}
+        if contacts:
+            contact, = contacts
+            break
+        cursor = page["nextCursor"]
+    events = expect(200, "events/contact?contact="+contact, session=owner)[1]["events"]
+    for kind in ("workshop.registered", "workshop.replay_clicked"):
+        assert [e["objects"]["workshop"] for e in events if e["type"]==kind] == [first]
+    assert {e["objects"]["order"] for e in events if e["type"]=="purchase.confirmed"} == {one, two}
     assert after["uniqueStarts"] == before["uniqueStarts"]+1
     assert after["repeatPayments"] == before["repeatPayments"]+1
     workshop, = [w for w in after["workshops"] if w["workshop"]==first]
