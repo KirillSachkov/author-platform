@@ -86,8 +86,15 @@ const help =
   '<div class="sechead"><h2 class="h2">Помощь</h2></div>\n              <div class="rows"><button class="row" onClick="{{ pf.soon }}"><span class="rt"><span class="rtitle">Написать в поддержку</span></span><svg class="i mutc" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></div>';
 const arrow =
   '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>';
-const until = new Date();
-until.setUTCMonth(until.getUTCMonth() + 6);
+const now = new Date();
+const until = new Date(now);
+until.setUTCMonth(now.getUTCMonth() + 6);
+if (until.getUTCDate() !== now.getUTCDate()) until.setUTCDate(0);
+const year = new Intl.DateTimeFormat("ru", {
+  timeZone: "Europe/Moscow",
+  year: "numeric",
+});
+const clubYear = year.format(until);
 const clubUntil = new Intl.DateTimeFormat("ru", {
   timeZone: "Europe/Moscow",
   day: "numeric",
@@ -261,7 +268,7 @@ export function cases(f) {
     ],
     [
       '<p class="fine">Оплачивая',
-      `<p class="fine">При оплате сегодня клуб будет доступен до ${clubUntil} ${until.getUTCFullYear()}.</p><p class="fine">Оплачивая`,
+      `<p class="fine">При оплате сегодня клуб будет доступен до ${clubUntil} ${clubYear}.</p><p class="fine">Оплачивая`,
     ],
     ["Оплатить · " + priceOf(4900), "Оплатить · " + priceOf(6000)],
   ];
@@ -448,7 +455,7 @@ export function cases(f) {
       texts: [
         [
           "До 12 декабря",
-          `До ${clubUntil}${until.getUTCFullYear() === new Date().getUTCFullYear() ? "" : " " + until.getUTCFullYear()}`,
+          `До ${clubUntil}${clubYear === year.format(now) ? "" : " " + clubYear}`,
         ],
         ["[цена] в месяц", priceOf(6000) + " в месяц"],
       ],

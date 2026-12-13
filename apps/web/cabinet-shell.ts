@@ -68,13 +68,23 @@ export const isMember = (cabinet: Cabinet | null) =>
 export const isPublic = (cabinet: Cabinet | null) =>
   !cabinet ||
   (!cabinet.author && !isMember(cabinet) && !cabinet.courses.length);
-export function longDate(value: string, year = false) {
+const timeZone = "Europe/Moscow";
+const calendarYear = new Intl.DateTimeFormat("ru", {
+  timeZone,
+  year: "numeric",
+});
+export function longDate(value: string, year: boolean | "ifDifferent" = false) {
+  const date = new Date(value);
+  const showYear =
+    year === "ifDifferent"
+      ? calendarYear.format(date) !== calendarYear.format(new Date())
+      : year;
   return new Intl.DateTimeFormat("ru", {
-    timeZone: "Europe/Moscow",
+    timeZone,
     day: "numeric",
     month: "long",
-    ...(year ? { year: "numeric" as const } : {}),
-  }).format(new Date(value));
+    ...(showYear ? { year: "numeric" as const } : {}),
+  }).format(date);
 }
 export function plural(n: number, [one, few, many]: [string, string, string]) {
   const tens = n % 100;
