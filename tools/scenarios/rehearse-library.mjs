@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -76,7 +77,18 @@ export async function rehearseLibrary({
       attachments.map((b) => b.body.text),
       [...files.keys()],
     );
+    const { course, materials } = await post("courses", "read", { courseId });
+    const ids = materials.map((m) => m.id).sort();
+    assert.deepEqual(ids, [materialId, extra].sort());
+    assert.equal(course.published.length, 1);
+    const lessons = course.published[0].lessons;
+    assert.deepEqual(
+      lessons.map((l) => l.materialId),
+      [materialId],
+    );
     return {
+      ids,
+      lessons,
       guide: guides[0].id,
       version: saved.publication.version,
       assets: attachments.map((b) => b.body.assetId),
@@ -84,12 +96,6 @@ export async function rehearseLibrary({
   }
   const first = await apply();
   assert.deepEqual(await apply(), first);
-  const { course, materials } = await post("courses", "read", { courseId });
-  assert.equal(materials.length, 2);
-  assert.deepEqual(
-    course.published[0].lessons.map((l) => l.materialId),
-    [materialId],
-  );
   const page = await fetch(origin + "/author/courses/" + courseId, {
     headers: { cookie: author },
   });
@@ -100,7 +106,8 @@ export async function rehearseLibrary({
       !html.includes("/lessons/" + extra),
   );
 
-  return async (session, allowed) => {
+  const checksums = {};
+  async function verify(session, allowed) {
     for (const [index, bytes] of [...files.values()].entries()) {
       const path =
         "/api/v1/lessons/" + materialId + "/assets/" + first.assets[index];
@@ -108,8 +115,13 @@ export async function rehearseLibrary({
         headers: { cookie: session },
       });
       assert.equal(response.status, allowed ? 200 : 403);
-      if (allowed)
-        assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+      if (allowed) {
+        const actual = Buffer.from(await response.arrayBuffer());
+        assert.deepEqual(actual, bytes);
+        checksums[[...files.keys()][index]] = createHash("sha256")
+          .update(actual)
+          .digest("hex");
+      }
     }
     const { cards } = await (
       await operation(
@@ -127,5 +139,11 @@ export async function rehearseLibrary({
       assert.equal(cards[0].fact.kind, "text");
       assert.equal(cards[0].open, false);
     }
+  }
+  return {
+    verify,
+    checksums,
+    attachments: first.assets.length,
+    copiesAfterReplay: first.lessons.length,
   };
 }

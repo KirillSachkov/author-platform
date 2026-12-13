@@ -132,7 +132,7 @@ export async function rehearse({
     assert.equal(r.status, expected);
     assert.ok(!(await r.text()).includes("Посмотри, куда падает тень"));
   }
-  const verifyLibrary = await rehearseLibrary({
+  const {verify: verifyLibrary, ...library} = await rehearseLibrary({
     operation, origin, author, courseId, materialId, extra: extra.materialId,
   });
   await checkDenied(cookie, 403);
@@ -255,7 +255,7 @@ export async function rehearse({
       finiteExpiry: end,
       library: {
         courseId, materialId, supplement: extra.materialId,
-        attachments: 2, copiesAfterReplay: 1, denied: 403,
+        ...library, denied: 403,
       },
       expandedProgrammeDenied: true,
       confirmedOnControlledBot: true,
