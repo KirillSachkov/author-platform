@@ -1,6 +1,5 @@
 """Controlled Telegram and Mailpit on a light stand without a competing worker."""
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import json
 import os
 from urllib.parse import urlparse, parse_qs
@@ -17,7 +16,23 @@ slug = "day-" + uuid4().hex
 chat = str(100000000 + uuid4().int % 10000000)
 
 def drain(outcome="delivered"):
-    script = Path(__file__).with_name("workshop-dispatch.mjs").read_text().replace("../dist/", "./dist/")
+    script = """
+// Run in the light stand API container with synthetic providers only.
+import assert from "node:assert/strict";
+import { dispatchWorkshopNotice } from "./dist/apps/server/modules/funnels/index.js";
+assert.ok(!process.env.TELEGRAM_BOT_ID && !process.env.TELEGRAM_CONFIG_FILE);
+const messages = [];
+globalThis.fetch = async (url, options) => {
+  assert.equal(String(url), "http://telegram:8081/funnel-delivery");
+  messages.push(JSON.parse(options.body).delivery);
+  return new Response(JSON.stringify(process.argv[2] ?? "delivered"), {
+    headers: { "X-Telegram-Dispatch": "started" },
+  });
+};
+for (let i = 0; i < 30 && (await dispatchWorkshopNotice()); i++)
+  assert.ok(i < 29);
+console.log(JSON.stringify(messages));
+"""
     return json.loads(output("docker","exec","-i",container,"node","--input-type=module","-",outcome,data=script))
 
 def command(action, session=reader, **fields):

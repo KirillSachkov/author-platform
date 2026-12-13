@@ -70,7 +70,6 @@ jobs:
       - run: python3 tests/contact-stand.py > .evidence/stand/contact.json
       - run: python3 tests/telegram-stand.py > .evidence/stand/telegram.json
       - run: python3 tests/funnels-stand.py > .evidence/stand/funnels.json
-      - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
       - run: python3 tests/live-stand.py > .evidence/stand/live.json
       - run: python3 tests/club-guides-stand.py > .evidence/stand/club-guides.json
       - run: python3 tests/knowledge-stand.py > .evidence/stand/knowledge.json
@@ -89,6 +88,7 @@ jobs:
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
       - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
       - run: python3 tests/community-introduction-stand.py
+      - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}

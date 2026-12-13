@@ -63,6 +63,7 @@ const page = adminShell({
   narrow: true,
   scripts: ["/funnels.js"],
   body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Цепочки бота")}
+<a class="link" href="/author/workshop">Открытый практикум</a>
 <p class="fine adm-note" id="notice" role="status" aria-live="polite"></p>
 ${card(
   "Черновик",
