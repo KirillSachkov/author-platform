@@ -93,6 +93,9 @@ with ExitStack() as cleanup:
     os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
     run("compare.mjs", "learner", "--set", "learner")
     run("compare.mjs", "admin", "--set", "admin")
+    # A payment under review blocks every other club checkout for the same buyer.
+    cookies["checking"] = account("checking@example.test")[1]
+    facts["accounts"]["checking"] = expect(200, "account", session=cookies["checking"])[1]["accountId"]
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
     run("owned-course.mjs", "owned-course")

@@ -188,7 +188,7 @@ async function seed() {
     version: 2,
     title: "Вечерний свет",
     text: "Сравни направление света.",
-    publish: situation === "profiles" || situation === "migration",
+    publish: situation === "trial" || situation === "profiles" || situation === "migration",
   });
   await course("publishProgramme", { courseId: id, version: 3 });
   const parts = [{ kind: "course", id, title, days: null }];
@@ -219,7 +219,7 @@ async function seed() {
     await operation("auth/sign-out", {}, author);
     return result;
   }
-  if (situation === "profiles") {
+  if (situation === "profiles" || situation === "trial") {
     const { clubId } = await import("../../dist/packages/contracts/club-id.js");
     const standalone = await course("addLesson", {
       courseId: id,
@@ -243,12 +243,13 @@ async function seed() {
       { action: "include", kind: "course", id },
       author,
     );
+    const amount=6000;
     const clubOffer = await (
       await operation(
         "commerce/offers",
         {
           title: "Клуб наблюдателей",
-          amount: 6000,
+          amount,
           parts: [
             { kind: "club", id: clubId, title: "Клуб", days: null, months: 12 },
           ],
@@ -256,6 +257,10 @@ async function seed() {
         author,
       )
     ).json();
+    if(situation==="trial"){
+      const {beginTrial}=await import("./trial.mjs");
+      return beginTrial({db,login,listen,operation,preparePurchase,author,offer,materialId,standalone,clubOffer:{id:clubOffer.id,amount}});
+    }
     const accounts = {};
     for (const role of ["recipient", "buyer", "member"]) {
       const session = await login(role + "@example.test");
@@ -315,7 +320,7 @@ if (situation === "migration") {
     await cohortBot(operation, fixture.proof.cohort.expired?.members ?? fixture.proof.cohort.members);
   }
 }
-if (fresh) await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
+if (fresh && situation!=="trial") await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });
 if (situation === "profiles") {
   // The host chooses only a role key. Prepared account IDs never come from the browser.
   const { identityConnection } =
@@ -371,4 +376,4 @@ if (situation === "profiles") {
   // Renew the internal seven-day sessions on the next visit.
   setTimeout(() => process.exit(0), 6 * 24 * 60 * 60 * 1000).unref();
 } else process.send({ origin, ...fixture });
-await db.end();
+if(situation!=="trial") await db.end();

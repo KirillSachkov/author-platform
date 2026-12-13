@@ -10,10 +10,12 @@ import { readAuthorAccess } from "./auth-proxy.js";
 import { workIcon } from "./graphics.js";
 import {
   forRevision,
+  reference,
   readFeatureChecks,
   revisionSchema,
 } from "./feature-check-registry.js";
 import type { Scenario } from "./feature-check-registry.js";
+import { readReports, reportForm } from "./check-reports.js";
 import { escapeHtml } from "./html.js";
 
 export const verificationRoute = "/author/verification";
@@ -77,14 +79,38 @@ function renderReference(reference: Scenario["evidence"][number]["reference"]) {
     : safe;
 }
 
+function channel(entry: Scenario["evidence"][number]) {
+  return (
+    entry.channel ?? (entry.provider === "external" ? "external" : "automatic")
+  );
+}
+const channels = {
+  automatic: "Автотест",
+  browser: "Браузер",
+  external: "Проверка с сервисом",
+};
+function renderObservations(
+  entry: Scenario["ownerAcceptance"][number] | Scenario["evidence"][number],
+) {
+  return [
+    ["Ожидалось", entry.expected],
+    ["Фактически", entry.actual],
+    ["Проблемы и ограничения", entry.problems],
+    ["Следующий шаг", entry.next],
+  ]
+    .map(([label, value]) =>
+      value ? `<p><strong>${label}</strong> ${escapeHtml(value)}</p>` : "",
+    )
+    .join("");
+}
 function renderEvidence(entry: Scenario["evidence"][number]) {
-  return `<li><strong>${statuses[entry.result]} · ${providers[entry.provider]}</strong>
-  <p>${escapeHtml(entry.actual)}</p>
+  return `<li><strong>${channels[channel(entry)]} · ${statuses[entry.result]} · ${providers[entry.provider]}</strong>
+  ${renderObservations(entry)}
   <p><time>${entry.date}</time> · <code>${entry.revision}</code> · ${renderReference(entry.reference)}</p></li>`;
 }
 
 function renderAcceptance(entry: Scenario["ownerAcceptance"][number]) {
-  return `<li>${decisions[entry.result]} · <time>${entry.date}</time> ·
+  return `<li>${decisions[entry.result]} ${renderObservations(entry)} · <time>${entry.date}</time> ·
   <code>${entry.revision}</code> · ${renderReference(entry.reference)}</li>`;
 }
 
@@ -95,12 +121,17 @@ export function renderScenario(
 ) {
   const technical = forRevision(row.evidence, revision);
   const owner = forRevision(row.ownerAcceptance, revision);
-  const latestByProvider = Object.keys(providers).map((provider) =>
-    technical.current.find((entry) => entry.provider === provider),
+  const latestByProvider = new Map(
+    technical.current
+      .toReversed()
+      .map((entry) => [channel(entry) + ":" + entry.provider, entry]),
   );
+
   let status: keyof typeof statuses = row.status;
   if (row.status === "available" && !unreadable && technical.current.length) {
-    status = latestByProvider.some((entry) => entry?.result === "failed")
+    status = [...latestByProvider.values()].some(
+      (entry) => entry?.result === "failed",
+    )
       ? "failed"
       : "passed";
   }
@@ -113,6 +144,14 @@ export function renderScenario(
 <ol>${row.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
 <p><strong>Ожидаемый результат</strong> ${escapeHtml(row.expected)}</p>
 <h3 class="rtt">Техническая проверка</h3>
+${Object.entries(channels)
+  .map(([key, title]) => {
+    const current = [...latestByProvider.values()].filter(
+      (item) => channel(item) === key,
+    );
+    return `<p>${title} · ${current.length ? (current.some((item) => item.result === "failed") ? "Проверка не прошла" : "Проверено") : "Нет результата для этой версии"}</p>`;
+  })
+  .join("")}
 ${unreadable ? '<p class="adm-err">Не удалось прочитать локальное доказательство.</p>' : ""}
 ${technical.current.length ? `<ul>${technical.current.map(renderEvidence).join("")}</ul>` : "<p>Для этой ревизии доказательств пока нет.</p>"}
 ${technical.historical.length ? `<details><summary class="link">${technical.current.length ? "Проверки прежних сборок" : "Нужна повторная проверка · прежние сборки"}</summary><ul>${technical.historical.map(renderEvidence).join("")}</ul></details>` : ""}
@@ -138,7 +177,44 @@ export async function serveFeatureChecks(
     const scenarios = await readFeatureChecks(
       process.env.PLATFORM_VERIFICATION_EVIDENCE,
     );
-    content = `<p class="rts">Ревизия стенда <code>${revision}</code></p>
+    const reports = await readReports(req.headers.cookie ?? "").catch(
+      () => null,
+    );
+    for (const entry of reports ?? []) {
+      const row = scenarios.find((item) => item.row.issue === entry.issue)?.row;
+      if (!row) continue;
+      const base = {
+        date: entry.date,
+        revision: entry.revision,
+        reference: reference.parse(entry.reference),
+        actual: entry.actual,
+        expected: entry.expected,
+        problems: entry.problems,
+        next: entry.next,
+      };
+      if (entry.channel === "owner")
+        row.ownerAcceptance.push({
+          ...base,
+          result: entry.result === "passed" ? "accepted" : "changes-requested",
+        });
+      else
+        row.evidence.push({
+          ...base,
+          result: entry.result,
+          channel: entry.channel,
+          provider: entry.provider,
+        });
+    }
+    content = `<a class="btn pri auto" href="/author/profiles">Открыть проверочные профили</a>
+    ${
+      reports
+        ? reportForm(
+            scenarios.map((item) => item.row),
+            revision,
+          )
+        : '<p class="adm-err">Записи проверок со стенда временно недоступны.</p>'
+    }
+    <p class="rts">Ревизия стенда <code>${revision}</code></p>
     ${process.env.STAND_TLS === "1" ? "" : launchMenu()}
     ${adminTitle("Реестр функций")}<div class="adm-checks">${scenarios.map(({ row, unreadable }) => renderScenario(row, unreadable, revision)).join("")}</div>`;
   } catch {

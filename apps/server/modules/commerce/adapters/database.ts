@@ -1,6 +1,8 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { sellingOffer } from "./offer-sale.js";
 import {
-  lifetimeBlocksCheckout,
-  unresolvedPayment,
+  clubPaymentBlock,
+  renewalBlock,
   blockingStates,
 } from "./renewal-state.js";
 import { quotePurchase } from "../purchase-terms.js";
@@ -14,7 +16,7 @@ import {
   type courseSales,
   type purchaseTerms,
   type PurchaseQuote,
-  monthlyClub,
+  recurringClub,
 } from "../../../../../packages/contracts/commerce.js";
 import type { z } from "zod";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
@@ -26,7 +28,8 @@ import {
 } from "../../access/index.js";
 import { enabledMethods } from "./methods.js";
 import type { Receipt } from "../receipt.js";
-export const db = new Pool({ allowExitOnIdle: true });
+// Renewal dispatch holds a transaction while reserving a second connection.
+export const db = new Pool({ allowExitOnIdle: true, ...scenarioPool(4) });
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
   const client = await db.connect();
   try {
@@ -178,7 +181,7 @@ export async function setCourseSale(course: string, selling: boolean) {
 }
 export async function offers() {
   const { rows } = await db.query<Order & Edition>(
-    `SELECT o.*,e.edition,e.terms FROM commerce_offers o ${editionJoin("o.id")} WHERE commerce_selling(o.parts) ORDER BY title,id`,
+    `SELECT commerce_offers.*,e.edition,e.terms FROM commerce_offers ${editionJoin("commerce_offers.id")} WHERE ${sellingOffer} ORDER BY title,id`,
   );
   return rows.map(({ edition, terms, ...o }) => ({
     ...o,
@@ -230,7 +233,7 @@ export async function reserve(
 ) {
   await db.query(
     `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND commerce_selling(parts) ON CONFLICT DO NOTHING`,
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
     [id, account, email, offer],
   );
   return (
@@ -330,6 +333,16 @@ async function courseCheckout(
   return courses.every((id) => covered.has(id)) ? "pending" : "pay";
 }
 
+export function renewalSchedule(
+  club: Extract<Part, { kind: "club" }>,
+  firstAmount: number,
+) {
+  const discount = club.discount;
+  return {
+    amount: discount?.periods === 1 ? discount.regularAmount : firstAmount,
+    remaining: discount?.periods ? discount.periods - 1 : null,
+  };
+}
 export async function startAttempt(
   order: string,
   account: string,
@@ -371,16 +384,18 @@ export async function startAttempt(
       ? quotePurchase(o.offer_id, o, o.edition, o.terms)
       : undefined;
     if (!course && purchaseAcceptance !== undefined) return null;
-    const monthly = monthlyClub(o.parts);
+    const recurring = recurringClub(o.parts);
     if (!enabledMethods(o.parts).includes(connection)) return null;
-    const term = o.parts.some((p) => p.kind === "club")
-      ? await clubTerm(c, account)
-      : null;
-    if (term && lifetimeBlocksCheckout(term, monthly)) return null;
-    if (monthly && term) {
+    const club = o.parts.find((p) => p.kind === "club");
+    const schedule = club ? renewalSchedule(club, o.amount) : undefined;
+    const term = club ? await clubTerm(c, account, club.months) : null;
+    if (recurring && club && schedule && term) {
       if (
         !consent ||
-        consent.amount !== o.amount ||
+        (consent.mode === "monthly-card"
+          ? club.months !== 1 || !!club.discount
+          : consent.offer !== o.offer_id) ||
+        consent.amount !== schedule.amount ||
         consent.nextDate !== term.next_date
       )
         return null;
@@ -399,15 +414,25 @@ export async function startAttempt(
       (a) => a.connection === connection && a.payment_url,
     );
     if (
+      term &&
+      clubPaymentBlock(
+        term,
+        recurring,
+        await renewalBlock(c, account),
+        previous ? order : undefined,
+      )
+    )
+      return null;
+    if (
       previous &&
-      monthly &&
+      recurring &&
       !(
         await c.query(
           "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND state='pending' AND agreed_date=$2 AND amount=$3 AND terminal=$4",
           [
             previous.id,
             consent?.nextDate,
-            o.amount,
+            schedule?.amount,
             process.env.TBANK_TERMINAL,
           ],
         )
@@ -440,24 +465,13 @@ export async function startAttempt(
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
-    if (
-      monthly &&
-      (
-        await c.query(
-          `SELECT FROM commerce_club_consents s JOIN commerce_attempts parent ON parent.id=s.parent_attempt
-            WHERE account_id=$1 AND (state IN ('pending','active') OR ${unresolvedPayment})`,
-          [account, blockingStates],
-        )
-      ).rowCount
-    )
-      return null;
     const a = (
       await c.query<Attempt>(
         "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
         [
           order,
           connection,
-          monthly
+          recurring
             ? "card-parent"
             : connection === "tbank"
               ? "card"
@@ -487,15 +501,19 @@ export async function startAttempt(
         [order, quote.token, a.id],
       );
     }
-    if (monthly && consent)
+    if (recurring && consent && club && schedule)
       await c.query(
-        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date) VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,mode,months,regular_amount,discounted_remaining) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [
           a.id,
           account,
           process.env.TBANK_TERMINAL,
           consent.amount,
           consent.nextDate,
+          consent.mode,
+          club.months,
+          club.discount?.regularAmount,
+          schedule.remaining,
         ],
       );
     return {
@@ -738,7 +756,7 @@ export async function recordReconciliation(
 
 // A bank observation includes the complete CheckOrder/GetState sequence and
 // committing its consequences. Keep its lock independent of business rows.
-const observations = new Pool({ allowExitOnIdle: true });
+const observations = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 export async function tryBankLock(client: PoolClient, id: string) {
   return (
     await client.query<{ locked: boolean }>(
@@ -965,7 +983,18 @@ async function recordPayment(
           );
         }
         const { expires } = await clubTerm(c, a.account_id);
-        if (club.months === 1) {
+        if (recurringClub(a.parts)) {
+          if (!purchase.issued && a.method === "card-renewal") {
+            // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
+            await c.query(
+              `UPDATE commerce_club_consents s SET
+              amount=CASE WHEN discounted_remaining=1 THEN regular_amount ELSE amount END,
+              discounted_remaining=discounted_remaining-1
+              FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
+              AND r.attempt_id=$1 AND discounted_remaining>0`,
+              [aid],
+            );
+          }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
           if (expires && !purchase.issued)
@@ -987,7 +1016,8 @@ async function recordPayment(
     }
   }
   if (
-    club?.months === 1 &&
+    club &&
+    recurringClub(a.parts) &&
     a.method === "card-parent" &&
     (status === "paid" || (status === "authorized" && rebill))
   ) {
@@ -1344,9 +1374,12 @@ export async function recordMissing(
 ) {
   await transaction(async (c) => {
     const absent = await c.query(
-      `SELECT FROM commerce_attempts
-      WHERE id=$1 AND method<>'card-renewal' AND status='unknown' AND external_id IS NULL AND cardinality(discovered)=0
-      AND created_at<now()-interval '2 minutes' FOR UPDATE`,
+      // A renewal may still be initialized on its original date unless superseded.
+      `SELECT FROM commerce_attempts a
+      WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
+        SELECT FROM commerce_club_renewals r WHERE r.attempt_id=a.id AND r.superseded_due IS NOT NULL))
+      AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
+      AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],
     );
     // Serialize the final negative lookup with a delayed first Init.

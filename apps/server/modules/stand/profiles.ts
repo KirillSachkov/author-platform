@@ -6,10 +6,12 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   isProfile,
+  isTrialProfile,
   profileMenu,
   profiles,
   type Profile,
 } from "../../../../packages/contracts/verification-profiles.js";
+import { trialView, simulationEnabled } from "./trials.js";
 import { requireAuthor } from "../identity/index.js";
 import {
   databaseName,
@@ -110,12 +112,16 @@ export async function serveProfileView(
     res.writeHead(owner.status).end();
     return;
   }
-  const match = /^\/internal\/profiles\/([a-z]+)(\/.*)$/.exec(req.url ?? "");
-  const key = match?.[1],
+  const match = /^\/internal\/profiles\/((?:trial-)?[a-z]+)(\/.*)$/.exec(
+    req.url ?? "",
+  );
+  const selected = match?.[1];
+  const trial = selected?.startsWith("trial-");
+  const key = trial ? selected?.slice(6) : selected,
     path = match?.[2];
   if (
     !key ||
-    !isProfile(key) ||
+    !(trial ? simulationEnabled() && isTrialProfile(key) : isProfile(key)) ||
     !path ||
     path.startsWith("//") ||
     path.includes("\\") ||
@@ -135,9 +141,23 @@ export async function serveProfileView(
       .end(JSON.stringify({ error: "forbidden" }));
     return;
   }
-  const fixture = await openProfileSpace(
-    process.env.PLATFORM_SCENARIOS === "local",
-  );
+  const fixture =
+    trial && isTrialProfile(key)
+      ? await trialView(new Headers({ cookie: req.headers.cookie ?? "" }), key)
+      : isProfile(key)
+        ? await openProfileSpace(
+            process.env.PLATFORM_SCENARIOS === "local",
+          ).then((p) => ({
+            origin: p.origin,
+            cookie: p.cookies[key],
+            toolbar: toolbar(key, p.publicLesson),
+          }))
+        : undefined;
+  if (!fixture) {
+    res.writeHead(410).end();
+    return;
+  }
+
   if (path === "/__prepared") {
     res.writeHead(204).end();
     return;
@@ -151,7 +171,7 @@ export async function serveProfileView(
       headers: {
         host: inner.host,
         origin: inner.origin,
-        cookie: fixture.cookies[key],
+        cookie: fixture.cookie,
         "content-type": req.headers["content-type"] ?? "",
       },
     },
@@ -178,12 +198,7 @@ export async function serveProfileView(
         body += chunk;
       });
       reply.on("end", () =>
-        res.end(
-          body.replace(
-            /<main\b[^>]*>/i,
-            (m) => m + toolbar(key, fixture.publicLesson),
-          ),
-        ),
+        res.end(body.replace(/<main\b[^>]*>/i, (m) => m + fixture.toolbar)),
       );
     },
   );

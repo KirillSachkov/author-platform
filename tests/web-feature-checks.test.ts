@@ -191,6 +191,15 @@ await test("verification displays legacy records, current results, and separate 
         },
         {
           revision,
+          date: "2026-11-28",
+          result: "failed",
+          provider: "none",
+          channel: "browser",
+          actual: "Нет кнопки",
+          reference: "access.json",
+        },
+        {
+          revision,
           date: "2026-11-27",
           result: "failed",
           provider: "none",
@@ -209,11 +218,32 @@ await test("verification displays legacy records, current results, and separate 
   assert.match(email, /Принято владельцем/);
   assert.match(email, new RegExp(revision));
   const verification = card(page, 26);
-  assert.match(verification, /data-status="passed"/);
+  assert.match(verification, /Браузер/);
+  assert.match(verification, /Автотест/);
+  assert.match(verification, /data-status="failed"/);
   assert.match(verification, new RegExp(revision));
   assert.match(verification, /Личная приёмка ожидается/);
   assert.doesNotMatch(verification, /Принято владельцем/);
 
+  await writeFile(
+    join(evidence, "25.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision,
+          date: "2026-11-28",
+          result: "passed",
+          provider: "controlled",
+          channel: "external",
+          actual: "Имитация банка",
+          reference: "controlled.json",
+        },
+      ],
+    }),
+  );
+  const mislabeled = card(await read(), 25);
+  assert.match(mislabeled, /Не удалось прочитать локальное доказательство/);
+  assert.doesNotMatch(mislabeled, /Проверка с сервисом · Проверено/);
   await writeFile(join(evidence, "25.json"), "{");
   const damaged = card(await read(), 25);
   assert.match(damaged, /Не удалось прочитать локальное доказательство/);
@@ -308,4 +338,74 @@ await test("отчёт о бессрочном переносе требует �
     );
   }
   assert.ok(!lifetimeReport.safeParse(undefined).success);
+});
+
+await test("an author can record a run for this build from the registry and read it by API", async (t) => {
+  const reports: unknown[] = [];
+  const api = "/api/v1/author/checks";
+  const web = await startWebFixture(
+    async (req, res) => {
+      if (req.url === api) {
+        if (req.method === "GET") return json(res, 200, reports);
+        let body = "";
+        for await (const chunk of req as AsyncIterable<Buffer>)
+          body += chunk.toString();
+        const entry: unknown = JSON.parse(body);
+        reports.push({ ...(entry as object), date: "2026-12-12" });
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, {
+        accountId: "fixture",
+        email: "author@example.test",
+        role: "author",
+      });
+    },
+    { REVISION: revision, PLATFORM_VERIFICATION: "local" },
+  );
+  t.after(web.close);
+  const headers = { cookie: "session=owner", origin: web.url };
+  const formId = async () =>
+    (await (await fetch(web.url + route, { headers })).text()).match(
+      /name="command" value="([a-f0-9-]{36})"/,
+    )?.[1];
+  const command = await formId();
+  assert.ok(command);
+  assert.notEqual(await formId(), command);
+  const fields = {
+    command,
+    revision,
+    issue: "26",
+    channel: "browser",
+    provider: "controlled",
+    result: "failed",
+    reference: "review.webm",
+    actual: "Нет даты окончания",
+    expected: "Видна дата",
+    problems: "Не указано число",
+    next: "Повторить после исправления",
+  };
+  const invalid = await fetch(web.url + api, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ ...fields, issue: 26, channel: "external" }),
+  });
+  assert.equal(invalid.status, 400);
+  const submit = await fetch(web.url + route + "/record", {
+    method: "POST",
+    headers,
+    body: new URLSearchParams(fields),
+    redirect: "manual",
+  });
+  assert.equal(submit.status, 303);
+  const page = await (await fetch(web.url + route, { headers })).text();
+  assert.match(page, /Нет даты окончания/);
+  assert.match(page, /Видна дата/);
+  assert.match(page, /Не указано число/);
+  assert.match(page, /Повторить после исправления/);
+  assert.match(page, /Браузер · Проверка не прошла/);
+  const read = await fetch(web.url + api, { headers });
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), [
+    { ...fields, issue: 26, date: "2026-12-12" },
+  ]);
 });

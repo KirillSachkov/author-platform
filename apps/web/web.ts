@@ -8,6 +8,16 @@ import {
   refuseProfiles,
   serveProfile,
 } from "./profile-gateway.js";
+import {
+  reportsPath,
+  recordForm,
+} from "../../packages/contracts/check-reports.js";
+import { serveReports } from "./check-reports.js";
+import { serveTrial } from "./trial-gateway.js";
+import {
+  trialForm,
+  simulationApi,
+} from "../../packages/contracts/verification-profiles.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -148,9 +158,17 @@ const assets = new Map([
 ]);
 
 const handleRequest: RequestListener = (req, res) => {
+  if (req.url === recordForm || req.url === reportsPath) {
+    serveReports(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
   const asset = req.method === "GET" && assets.get(req.url ?? "");
   if (asset) {
     res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    return;
+  }
+  if (req.url?.startsWith(trialForm) || req.url?.startsWith(simulationApi)) {
+    serveTrial(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (
@@ -239,7 +257,7 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/status|subscription\/cancel|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
+    /^\/(?:offers(?:\/[^/?]+)?|orders(?:\/[a-f0-9-]{36})?|checkout|author\/payments|api\/v1\/commerce\/(?:orders\/[a-f0-9-]{36}\/status|subscription\/(?:cancel|accept)|offers\/[a-f0-9-]{36}(?:\/purchase-terms)?|[^/?]+)|billing\/tbank\/notification|integrations\/payments\/test)$/.test(
       (req.url ?? "").split("?")[0] ?? "",
     )
   ) {

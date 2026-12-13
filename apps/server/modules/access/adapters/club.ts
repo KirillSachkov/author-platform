@@ -1,6 +1,7 @@
+import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool, type PoolClient } from "pg";
-const db = new Pool({ allowExitOnIdle: true });
+const db = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
 type Transaction = Pick<PoolClient, "query">;
 // Share the account lock with membership removal, including when no grant exists yet.
 export async function lockClub(
@@ -10,6 +11,17 @@ export async function lockClub(
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
     account,
   ]);
+}
+// A renewal already holds the consent row. Never wait here in reverse lock order.
+export async function tryLockClub(
+  client: { query: TransactionQuery },
+  account: string,
+) {
+  const result = await client.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_xact_lock(hashtextextended($1,40)) AS locked",
+    [account],
+  );
+  return result.rows[0]!.locked;
 }
 // Recompute in payment order under the account lock. A refund drops only the
 // returned months, including when another prepayment has already extended them.

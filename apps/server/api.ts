@@ -21,7 +21,14 @@ import {
 } from "../../packages/contracts/video.js";
 import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
-import { getStandSample, handleDiagnostics } from "./modules/stand/index.js";
+import { reportsPath } from "../../packages/contracts/check-reports.js";
+import { simulationApi } from "../../packages/contracts/verification-profiles.js";
+import {
+  getStandSample,
+  handleDiagnostics,
+  handleTrial,
+  handleReports,
+} from "./modules/stand/index.js";
 
 import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
@@ -44,8 +51,18 @@ const support = toNodeHandler((request: Request) =>
   handleSupport(request, supportMaterials),
 );
 const identity = toNodeHandler(handleIdentity);
+const reports = toNodeHandler(handleReports);
+const trial = toNodeHandler(handleTrial);
 export const apiServer = createServer((req, res) => {
+  if (req.url === reportsPath || req.url?.startsWith(simulationApi)) {
+    res.setHeader("cache-control", "private, no-store");
+    (req.url === reportsPath ? reports : trial)(req, res).catch(() =>
+      res.writeHead(503).end(),
+    );
+    return;
+  }
   if (
+    process.env.PLATFORM_VERIFICATION === "local" &&
     !process.env.SCENARIO_CHILD &&
     req.url?.startsWith("/internal/profiles/")
   ) {

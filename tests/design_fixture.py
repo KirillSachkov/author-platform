@@ -21,6 +21,6 @@ VALUES(:'order','test','one-time',:'external',:'status','https://bank.example.te
     "club-consent": """WITH attempt AS (INSERT INTO commerce_attempts(id,order_id,connection,method,external_id,status)
 VALUES(:'id',:'order','tbank','recurring','design-consent','paid') RETURNING id)
 INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
-SELECT id,:'account','design',600000,current_date,'active',now()+interval '1 month' FROM attempt""",
+SELECT id,:'account','design',600000,current_date,'active',:'due'::timestamptz FROM attempt""",
     "club-ended": """UPDATE access_purchase_rights SET expires_at=now()-interval '1 day' WHERE account_id=:'account' AND (kind='club' OR target_id='00000000-0000-4000-8000-000000000040')""",
 }

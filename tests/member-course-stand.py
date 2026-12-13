@@ -1,4 +1,5 @@
 """A separate course sale and club selection on a synthetic stand."""
+from bank_server import start_bank
 from datetime import datetime, timezone
 import hashlib
 import secrets
@@ -17,13 +18,7 @@ profile = dict(line.split("=", 1) for line in Path(os.environ["STAND_BANK_CONFIG
 assert profile["TEST_BANK_URL"] == "http://api:9866/test"
 def node(code):
     return output("docker", "exec", container, "node", "--input-type=module", "-e", code)
-def ready():
-    return node("console.log(await fetch('http://127.0.0.1:9866/ready').then(r=>r.text()).catch(()=>''))") == "ready"
-if not ready():
-    fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-    output("docker","exec","-i",container,"sh","-c","cat > /tmp/member-bank.mjs",data=fixture)
-    output("docker","exec","-d",container,"node","/tmp/member-bank.mjs")
-    wait(ready)
+start_bank(container)
 email, author = account()
 _, member = account()
 role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]

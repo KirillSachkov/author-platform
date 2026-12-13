@@ -1,11 +1,11 @@
 """Synthetic bank and order helpers for the owned full stand."""
+from bank_server import start_bank
 
 from hashlib import sha256
 import hmac
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -16,8 +16,6 @@ from identity_fixture import expect, output, status, web
 
 container = status["project"] + "-api-1"
 profile = {}
-ready = ["docker", "exec", container, "node", "-e",
-         "fetch('http://127.0.0.1:9866/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 
 
 def wait(check):
@@ -36,11 +34,7 @@ def setup(profile_path=None):
     assert profile["TBANK_URL"] == "http://api:9866/v2"
     assert profile["TEST_BANK_URL"] == "http://api:9866/test"
     assert profile["TBANK_TERMINAL"] == "synthetic36"
-    if subprocess.run(ready, capture_output=True).returncode:
-        fixture = Path(__file__).with_name("commerce-bank-fixture.mjs").read_text()
-        output("docker", "exec", "-i", container, "sh", "-c", "cat > /tmp/bank-fixture.mjs", data=fixture)
-        output("docker", "exec", "-d", "--env-file", profile_path or os.environ["STAND_BANK_CONFIG_FILE"], container, "node", "/tmp/bank-fixture.mjs")
-    wait(lambda: subprocess.run(ready, capture_output=True).returncode == 0)
+    start_bank(container, profile_path or os.environ["STAND_BANK_CONFIG_FILE"])
 
 
 def notify(payment, tbank_status="CONFIRMED", **fields):

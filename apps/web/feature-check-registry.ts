@@ -2,34 +2,38 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
-export const revisionSchema = z
-  .hash("sha1")
-  .transform((sha) => sha.toLowerCase());
-
-const reference = z.union([
-  z
-    .string()
-    .regex(/^https:\/\//)
-    .pipe(z.url({ protocol: /^https$/ }))
-    .transform((value) => ({ kind: "link" as const, value })),
-  z
-    .string()
-    .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/)
-    .transform((value) => ({ kind: "artifact" as const, value })),
+import {
+  artifact,
+  validProvider,
+  checkRegistry as registry,
+  link,
+  revisionSchema,
+} from "../../packages/contracts/check-reports.js";
+export { revisionSchema };
+export const reference = z.union([
+  link.transform((value) => ({ kind: "link" as const, value })),
+  artifact.transform((value) => ({ kind: "artifact" as const, value })),
 ]);
 const datedResult = {
   revision: revisionSchema,
   date: z.iso.date(),
+  expected: z.string().optional(),
+  problems: z.string().optional(),
+  next: z.string().optional(),
   reference,
 };
-const evidence = z.strictObject({
-  ...datedResult,
-  result: z.enum(["passed", "failed"]),
-  provider: z.enum(["none", "controlled", "external"]),
-  actual: z.string().min(1),
-});
+const evidence = z
+  .strictObject({
+    ...datedResult,
+    result: z.enum(["passed", "failed"]),
+    channel: z.enum(["automatic", "browser", "external"]).optional(),
+    provider: z.enum(["none", "controlled", "external"]),
+    actual: z.string().min(1),
+  })
+  .refine(validProvider);
 const ownerAcceptance = z.strictObject({
   ...datedResult,
+  actual: z.string().optional(),
   result: z.enum(["accepted", "changes-requested"]),
 });
 const results = z.strictObject({
@@ -56,11 +60,6 @@ const scenario = z.strictObject({
 });
 
 export type Scenario = z.infer<typeof scenario>;
-
-const registry = new URL(
-  "../../../docs/design/feature-checks/",
-  import.meta.url,
-);
 
 async function loadScenarios(): Promise<Scenario[]> {
   const files = (await readdir(registry)).filter((file) =>
