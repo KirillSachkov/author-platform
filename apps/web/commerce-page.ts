@@ -3,7 +3,7 @@ import { purchaseSummary, purchaseComponents } from "./purchase-terms.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
-  monthlyClub,
+  recurringClub,
   offer,
   commerceBodyBytes,
   orderView,
@@ -32,6 +32,9 @@ import { tiles } from "./home-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
+  renewalMessages,
+  cadence,
+  discountTerms,
   clubTerm,
   coursesIn,
   partKind,
@@ -147,19 +150,22 @@ const clubTerms = (o: Pick<Offer, "clubExpiry">) =>
     ? `<p class="fine">При оплате сегодня клуб будет доступен до ${fullDate(o.clubExpiry)}.</p>`
     : "";
 type Payable = Pick<
-  Offer,
+  OrderView,
   | "amount"
   | "parts"
   | "methods"
   | "nextDate"
+  | "nextAmount"
   | "purchaseQuote"
+  | "id"
+  | "offer"
   | "existingCourses"
   | "lifetimePurchase"
 >;
 // The choices a payment needs besides the order itself.
 function terms(o: Payable) {
   const club = clubPart(o.parts);
-  const monthly = monthlyClub(o.parts);
+  const recurring = recurringClub(o.parts);
   const [only] = o.methods;
   const method =
     o.methods.length > 1
@@ -168,12 +174,12 @@ function terms(o: Payable) {
         ? `<input type="hidden" name="method" value="${only}">`
         : "";
   const consent =
-    monthly && o.nextDate
-      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.amount}"><span>Согласен на ежемесячное списание ${price(o.amount)}. Следующее списание ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
+    recurring && club && o.nextDate
+      ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount ?? o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
-    club && !monthly
-      ? '<p class="fine">После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
+    club && !recurring
+      ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
       : "";
   const q = o.purchaseQuote;
   const purchase = q
@@ -200,11 +206,38 @@ function terms(o: Payable) {
           : "";
       })
       .join("") ?? "";
-  return existing + member + method + consent + switching + purchase;
+  return (
+    existing +
+    member +
+    method +
+    (club?.discount
+      ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
+      : "") +
+    consent +
+    switching +
+    purchase
+  );
 }
 const payButton = (label: string) =>
   `<button class="v4" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>`;
 
+function renewalChange(
+  reason: NonNullable<Offer["renewalBlocked"]>,
+  paymentOrder?: string,
+) {
+  if (reason === "reconciling" && paymentOrder)
+    return `<p class="lead">${renewalMessages.reconciling}. Дождись результата, прежде чем оплачивать клуб ещё раз.</p><a class="btn btn-acc" href="/orders/${paymentOrder}">Проверить статус заказа</a>`;
+  if (reason === "lifetime")
+    return '<p class="lead">Тебе уже назначен бессрочный доступ в клуб. Автопродление не требуется.</p><a class="btn btn-acc" href="/club">Перейти в клуб</a>';
+  const message = {
+    active:
+      "Сначала отключи прежнее автопродление в клубе. Оплаченный срок сохранится. Затем выбери новый тариф и подтверди его условия.",
+    pending: `${renewalMessages.pending}. Продолжи оплату прежнего заказа или отключи автопродление в клубе.`,
+    binding_missing: `${renewalMessages.binding_missing}. Для смены тарифа отключи прежнее автопродление в клубе.`,
+    reconciling: `${renewalMessages.reconciling}. Дождись результата, прежде чем оформлять новое автопродление.`,
+  }[reason];
+  return `<p class="lead">${message}</p><a class="btn btn-acc" href="/club#renewal-name">${reason === "reconciling" ? "Проверить статус в клубе" : "Управлять автопродлением"}</a>`;
+}
 function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -239,11 +272,13 @@ function offerPage(
     grid: "two",
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
-    main: `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
-      o.methods.length
-        ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
-        : '<p class="empty">Способы оплаты пока недоступны.</p>'
-    }</form>`,
+    main: o.renewalBlocked
+      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
+      : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
+          o.methods.length
+            ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
+            : '<p class="empty">Способы оплаты пока недоступны.</p>'
+        }</form>`,
     aside: saleCard(o, cabinet),
   });
 }
@@ -291,6 +326,7 @@ function statusView(s: Status, name = "", hidden = false) {
 }
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
+  if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
@@ -600,7 +636,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     });
   if (api || callback) {
     const authorization =
-      path === "/api/v1/commerce/course-sales"
+      path === "/api/v1/commerce/course-sales" ||
+      path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization
         : undefined;
     if (req.method !== "GET" && req.method !== "POST") {

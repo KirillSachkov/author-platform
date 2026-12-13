@@ -103,12 +103,12 @@ createServer(async (req, res) => {
       res.writeHead(503).end();
       return;
     }
-    const reference =
-      amount === 41053 && method === "test"
-        ? "lost-" + id
-        : existsSync("/tmp/collision-" + id)
-          ? readFileSync("/tmp/collision-" + id, "utf8").trim()
-          : String(++counters[method]);
+    const lost = [41053, 41054].includes(amount) && method === "test";
+    const reference = lost
+      ? "lost-" + id
+      : existsSync("/tmp/collision-" + id)
+        ? readFileSync("/tmp/collision-" + id, "utf8").trim()
+        : String(++counters[method]);
     const url = "https://bank.example.test/form/" + id + "/" + reference;
     const fact = {
       TerminalKey: b.TerminalKey,
@@ -119,8 +119,8 @@ createServer(async (req, res) => {
       Amount: amount,
     };
     payments.set(id, fact);
-    if (amount === 41053 && method === "test") {
-      fact.Status = "REJECTED";
+    if (lost) {
+      fact.Status = amount === 41053 ? "REJECTED" : "CONFIRMED";
       res.writeHead(503).end();
       return;
     }
@@ -214,6 +214,8 @@ createServer(async (req, res) => {
   }
   if (req.url === "/v2/CheckOrder") {
     const fact = payments.get(b.OrderId);
+    if (!fact && existsSync("/tmp/watch-missing-" + b.OrderId))
+      observe(b.OrderId, { action: "missing" });
     if (fact && existsSync("/tmp/sibling-" + b.OrderId)) {
       const [Status, order] = readFileSync("/tmp/sibling-" + b.OrderId, "utf8")
         .trim()
@@ -266,6 +268,12 @@ createServer(async (req, res) => {
       return;
     }
     if (fact?.Amount === 41008) fact.Status = "REJECTED";
+    if (
+      fact &&
+      [41024, 41034].includes(fact.Amount) &&
+      existsSync("/tmp/expire-" + b.OrderId)
+    )
+      fact.Status = "DEADLINE_EXPIRED";
     if (fact?.Amount === 41048) fact.Status = "REFUNDED";
     if (fact?.Amount === 41007 && initiators.get(fact.PaymentId) === "1") {
       res.writeHead(503).end();
@@ -390,6 +398,10 @@ createServer(async (req, res) => {
     }
     if (matched && existsSync("/tmp/resolve-" + matched.OrderId))
       matched.Status = "CONFIRMED";
+    else if (matched?.Amount === 41055) {
+      matched.Status = "AUTHORIZING";
+      observe(matched.OrderId, { action: "state", status: matched.Status });
+    }
     const reversed = [...payments.values()].find(
       (p) => p.PaymentId === b.PaymentId && p.Amount === 36004,
     );
