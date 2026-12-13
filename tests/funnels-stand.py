@@ -38,9 +38,16 @@ def publish(source, content, previous):
 invalid = draft("Цикл")
 invalid["steps"][1]["next"] = "start"
 invalid_saved = command("save", slug="invalid_demo", expectedRevision=0, draft=invalid)
-assert invalid_saved["valid"] is False
-assert command("preview", slug="invalid_demo")["valid"] is False
+for result in (invalid_saved, command("preview", slug="invalid_demo")):
+    assert result["valid"] is False and result["reason"] == "invalid_graph"
 command("publish", 422, slug="invalid_demo", expectedRevision=invalid_saved["revision"])
+
+missing = draft("Неопубликованный урок")
+missing["material"] = {"publicationId": str(uuid4())}
+saved = command("save", slug="missing_demo", expectedRevision=0, draft=missing)
+for result in (saved, command("preview", slug="missing_demo")):
+    assert result["valid"] is False and result["reason"] == "publication_required"
+assert command("publish", 422, slug="missing_demo", expectedRevision=saved["revision"])["error"] == "publication_required"
 
 first, old = publish("demo_old", draft("Первая версия"), 0)
 second, new = publish("demo_new", draft("Вторая версия"), first)
@@ -151,6 +158,27 @@ update(31001,"/stop")
 assert dispatch(reserved_broadcast) == "suppressed"
 assert command("status",operationId=operation)["deliveries"] == {"suppressed":1}
 
+assert tick()["text"] == "Рассылка отключена."
+
+# Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
+operation = str(uuid4())
+mass = dict(operationId=operation, recipients="all", text="Все подписчики")
+command("broadcast", **mass)
+command("broadcast", 409, **(mass | {"recipients":["31003"]}))
+recipients = []
+while True:
+    message = tick()
+    if message.get("kind") == "idle":
+        break
+    assert message["text"] == mass["text"]
+    recipients.append(message["chat"])
+assert len(set(recipients)) == len(recipients)
+assert set(recipients) & {"31001","31002","31003","31004","31005"} == {"31003","31005"}
+assert enter(31006, "demo_old")["document"] == "Первая версия"
+command("broadcast", **mass)
+assert tick()["kind"] == "idle"
+assert command("status", operationId=operation)["deliveries"] == {"delivered": len(recipients)}
+
 with TemporaryDirectory() as directory:
     env = {**os.environ, "XDG_CONFIG_HOME": directory}
     fingerprint = subprocess.check_output(["./author-mcp", "setup", status["project"]], text=True, env=env).strip()
@@ -172,4 +200,4 @@ print(json.dumps({"revision": revision, "provider": "controlled", "database": "P
     "parallelVersions": True, "repeatMaterial": True, "duplicateUpdate": True,
     "branchAfterUnknown": True, "foreignBranchRefused": True, "branchDelay": True,
     "invalidDraftRefused": True, "stop": True, "unsubscribe": True,
-    "ownerTestSkipsOneHour": True, "broadcast": True, "mcpRevocation": True}))
+    "ownerTestSkipsOneHour": True, "massBroadcast": True, "broadcast": True, "mcpRevocation": True}))

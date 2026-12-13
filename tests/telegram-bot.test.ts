@@ -122,3 +122,16 @@ await test("entries reject message times outside the Unix seconds range", () => 
     );
   }
 });
+
+await test("workshop requests need a private chat, no cabinet or email", () => {
+  const request = { ...message, text: "/start workshop" };
+  assert.deepEqual(readUpdate({ update_id: 128, message: request }), {
+    updateId: 128,
+    telegramId: "123",
+    action: "workshop",
+  });
+  assert.equal(
+    readUpdate({ update_id: 129, message: { ...request, forward_origin: {} } }),
+    null,
+  );
+});

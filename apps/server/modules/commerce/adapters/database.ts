@@ -79,6 +79,14 @@ export async function readConfirmedPurchase(
   await query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 39))", [
     purchaseKey(account, offer),
   ]);
+  return purchaseSnapshot(query, account, offer);
+}
+
+export async function purchaseSnapshot(
+  query: TransactionQuery,
+  account: string,
+  offer: string,
+) {
   const result = await query(
     `SELECT 1 FROM commerce_orders o JOIN commerce_purchases p ON p.order_id = o.id
      WHERE o.account_id = $1 AND o.offer_id = $2 AND p.revoked_at IS NULL LIMIT 1`,

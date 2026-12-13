@@ -240,7 +240,11 @@ try:
     call(lesson,later)
     assert "Материалы" in page("/club",early)[1]
     assert "Палитра" in page("/club",early)[1]
+    before_renewal=call("events/report",author)
     renewal=pay(year,early)
+    renewed=call("events/report",author)
+    assert renewed["repeatPayments"]==before_renewal["repeatPayments"]+1
+    assert sum(c["repeatBuyers"] for c in renewed["cohorts"])==sum(c["repeatBuyers"] for c in before_renewal["cohorts"])+1
     assert sql("""SELECT r.expires_at=s.expires_at+interval '12 months' FROM access_purchase_rights r,access_purchase_rights s
     WHERE r.purchase_id=:'new' AND s.purchase_id=:'old' AND r.kind='club' AND s.kind='club'""",new=renewal,old=early_order)=="t"
     payment=next(p for p in call("commerce/payments",author) if p["order_id"]==early_order)
@@ -249,7 +253,12 @@ try:
     assert sql("""SELECT r.expires_at=p.paid_at+interval '12 months' FROM access_purchase_rights r
     JOIN commerce_purchases p ON p.order_id=r.purchase_id WHERE r.purchase_id=:'o' AND kind='club'""",o=renewal)=="t"
     assert items(early)[cid]=="included"
+    def active_buyers():
+        return sum(c["active"] for c in call("events/report",author)["cohorts"])
+    retained=active_buyers()
+    assert retained==sum(c["active"] for c in renewed["cohorts"])
     for order in [renewal,dual_order]:expire(order)
+    assert active_buyers()==retained-2
     expect(403,lesson,session=early)
     expect(403,"lessons/"+resource,session=early)
     assert not call("community/club",early)["rows"] and not items(early)

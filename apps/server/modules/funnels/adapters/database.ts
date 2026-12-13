@@ -1,3 +1,4 @@
+import { workshopLink } from "./workshop-token.js";
 import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
@@ -11,6 +12,7 @@ import type {
 } from "../../../../../packages/contracts/funnels.js";
 import { preparePublication, confirmPublication } from "../../access/index.js";
 import { publishedLessonSummaries } from "../../materials/index.js";
+import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
@@ -173,16 +175,78 @@ function publicationLink(materialId: string, token?: string) {
   if (token) url.searchParams.set("delivery", token);
   return { text: "Открыть материал на платформе\n" + url.href };
 }
-function snapshotMaterial(material: FunnelDraft["material"]) {
+function publications(material: FunnelDraft["material"]) {
   return "publicationId" in material
-    ? publicationLink(material.publicationId)
-    : { text: material.title, document: material.content };
+    ? [material.publicationId, ...(material.following ?? [])]
+    : [];
 }
-async function validPublication(draft: FunnelDraft) {
-  return (
-    !("publicationId" in draft.material) ||
-    (await publishedLessonSummaries([draft.material.publicationId])).length > 0
-  );
+
+async function readiness(draft: FunnelDraft) {
+  const ids = publications(draft.material);
+  if (ids.length && (await publishedLessonSummaries(ids)).length !== ids.length)
+    return { valid: false, reason: "publication_required" } as const;
+  if (!validateGraph(draft))
+    return { valid: false, reason: "invalid_graph" } as const;
+  return { valid: true } as const;
+}
+
+async function enqueueMaterials(
+  db: Db,
+  recipient: {
+    bot: string;
+    contact: string;
+    participation?: string;
+    operation?: string;
+    entryUpdateId?: number;
+  },
+  material: FunnelDraft["material"],
+  source?: string,
+  stopped = false,
+) {
+  if (!("publicationId" in material)) {
+    return enqueue(db, {
+      ...recipient,
+      kind: "material",
+      body: { text: material.title, document: material.content },
+    });
+  }
+  const ids = publications(material);
+  let notified = false;
+  for (const [index, publicationId] of ids.entries()) {
+    const id = randomUUID();
+    const token =
+      source && !stopped
+        ? await preparePublication(
+            db,
+            id,
+            recipient.bot,
+            recipient.contact,
+            source,
+            { ...material, publicationId },
+          )
+        : undefined;
+    if (source && !token) {
+      if (notified) continue;
+      notified = true;
+      await enqueue(db, {
+        bot: recipient.bot,
+        contact: recipient.contact,
+        kind: "service",
+        body: { text: "Выдача этого материала завершена." },
+      });
+      continue;
+    }
+    const body = publicationLink(publicationId, token);
+    if (ids.length > 1)
+      body.text =
+        "Урок " +
+        String(index + 1) +
+        " из " +
+        String(ids.length) +
+        "\n" +
+        body.text;
+    await enqueue(db, { ...recipient, id, kind: "material", body });
+  }
 }
 async function receiveEntry(
   db: Db,
@@ -218,38 +282,18 @@ async function receiveEntry(
       )
     ).rows[0]?.id;
   }
-  const id = randomUUID();
-  const material = version.content.material;
-  let body = snapshotMaterial(material);
-  if ("publicationId" in material) {
-    const token =
-      !version.stopped_at &&
-      (await preparePublication(
-        db,
-        id,
-        bot,
-        event.telegramId,
-        event.source,
-        material,
-      ));
-    if (!token)
-      return enqueue(db, {
-        bot,
-        contact: event.telegramId,
-        kind: "service",
-        body: { text: "Выдача этого материала завершена." },
-      });
-    body = publicationLink(material.publicationId, token);
-  }
-  await enqueue(db, {
-    id,
-    bot,
-    contact: event.telegramId,
-    kind: "material",
-    entryUpdateId: event.updateId,
-    body,
-    ...(participation ? { participation } : {}),
-  });
+  await enqueueMaterials(
+    db,
+    {
+      bot,
+      contact: event.telegramId,
+      entryUpdateId: event.updateId,
+      ...(participation ? { participation } : {}),
+    },
+    version.content.material,
+    event.source,
+    !!version.stopped_at,
+  );
 }
 
 async function activeParticipation(
@@ -329,13 +373,24 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         bot,
         event.updateId,
         event.telegramId,
-        event.action,
+        event.action === "workshop" ? "entry" : event.action,
         version && event.action === "entry" ? event.source : null,
         event.action === "entry" ? (event.messageDate ?? null) : null,
       ],
     );
     if (!recorded.rowCount) return;
     switch (event.action) {
+      case "workshop":
+        return enqueue(db, {
+          bot,
+          contact: event.telegramId,
+          kind: "service",
+          body: {
+            text:
+              "Выбери эфир или запись. Это личная ссылка на сутки, не пересылай её.\n" +
+              (await workshopLink(db, bot, event.telegramId)),
+          },
+        });
       case "entry":
         if (version) await receiveEntry(db, bot, event, version);
         else
@@ -379,7 +434,9 @@ async function commandOperation(
   const { operationId } = command;
   const recipients =
     command.action === "broadcast"
-      ? [...new Set(command.recipients)].sort()
+      ? command.recipients === "all"
+        ? "all"
+        : [...new Set(command.recipients)].sort()
       : [];
   const request = JSON.stringify(
     command.action === "broadcast" ? { ...command, recipients } : command,
@@ -401,9 +458,8 @@ async function commandOperation(
     if (!draft) return error(404, "draft_not_found");
     if (draft.revision !== command.expectedRevision)
       return error(409, "stale_draft");
-    if (!(await validPublication(draft.content)))
-      return error(422, "publication_required");
-    if (!validateGraph(draft.content)) return error(422, "invalid_graph");
+    const check = await readiness(draft.content);
+    if (!check.valid) return error(422, check.reason);
     await db.query(
       "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
       [operationId, request, bot],
@@ -428,25 +484,33 @@ async function commandOperation(
         bot,
       ],
     );
-    await enqueue(db, {
-      bot,
-      contact: ownerTelegram,
-      kind: "material",
-      operation: operationId,
-      participation: participant.id,
-      body: snapshotMaterial(draft.content.material),
-    });
+    await enqueueMaterials(
+      db,
+      {
+        bot,
+        contact: ownerTelegram,
+        operation: operationId,
+        participation: participant.id,
+      },
+      draft.content.material,
+    );
   } else {
     await db.query(
       "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'broadcast',$2,$3)",
       [operationId, request, bot],
     );
     await db.query(
-      `INSERT INTO funnels.delivery (id, contact_id, operation_id, kind, body, due_at, bot)
-       SELECT gen_random_uuid(), id, $1, 'broadcast', $2, clock_timestamp(), bot
-       FROM funnels.contact WHERE id = ANY($3::text[]) AND bot = $4
+      `INSERT INTO funnels.delivery (id, contact_id, operation_id, kind, body, due_at, bot, offer_id)
+       SELECT gen_random_uuid(), id, $1, 'broadcast', $2, clock_timestamp(), bot, $5
+       FROM funnels.contact WHERE ($3::text[] IS NULL OR id = ANY($3)) AND bot = $4
          AND seen_entry_at IS NOT NULL AND unsubscribed_at IS NULL`,
-      [operationId, JSON.stringify({ text: command.text }), recipients, bot],
+      [
+        operationId,
+        JSON.stringify({ text: command.text }),
+        recipients === "all" ? null : recipients,
+        bot,
+        command.offerId,
+      ],
     );
   }
   return ok({ operationId });
@@ -494,7 +558,7 @@ export function applyFunnelCommand(
           ? ok({
               revision: draft.revision,
               draft: draft.content,
-              valid: validateGraph(draft.content),
+              ...(await readiness(draft.content)),
             })
           : error(404, "draft_not_found");
       }
@@ -509,7 +573,7 @@ export function applyFunnelCommand(
            ON CONFLICT (slug) DO UPDATE SET revision = EXCLUDED.revision, content = EXCLUDED.content`,
           [command.slug, revision, JSON.stringify(command.draft)],
         );
-        return ok({ revision, valid: validateGraph(command.draft) });
+        return ok({ revision, ...(await readiness(command.draft)) });
       }
       case "publish": {
         const draft = await readDraft(db, command.slug);
@@ -521,9 +585,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
-        if (!(await validPublication(draft.content)))
-          return error(422, "publication_required");
-        if (!validateGraph(draft.content)) return error(422, "invalid_graph");
+        const check = await readiness(draft.content);
+        if (!check.valid) return error(422, check.reason);
         const versionId = randomUUID();
         await db.query(
           "INSERT INTO funnels.version (id, slug, revision, content) VALUES ($1,$2,$3,$4)",
@@ -778,15 +841,38 @@ async function enqueueFollowingStep(db: Db, job: Delivery) {
   if (!job.participation_id) return;
   const participant = await activeParticipation(db, job.participation_id);
   if (!participant) return;
-  if (job.kind === "material")
+  if (job.kind === "material") {
+    const count = publications(participant.content.material).length;
+    if (count > 1) {
+      const delivered = await db.query(
+        `SELECT 1 FROM funnels.delivery WHERE participation_id=$1 AND kind='material'
+         AND entry_update_id IS NOT DISTINCT FROM $2 AND state='delivered'`,
+        [participant.id, job.entry_update_id],
+      );
+      if (delivered.rowCount !== count) return;
+    }
     return enqueueStep(
       db,
       participant,
       participant.content.first,
       job.entry_update_id,
     );
+  }
   const step = participant.content.steps.find(({ id }) => id === job.step_id);
-  if (step?.next)
+  if (step?.branch) {
+    const yes = await matchesBranch(
+      db,
+      participant.bot,
+      participant.contact_id,
+      step.branch,
+    );
+    await enqueueStep(
+      db,
+      participant,
+      yes ? step.branch.yes : step.branch.no,
+      job.entry_update_id,
+    );
+  } else if (step?.next)
     await enqueueStep(db, participant, step.next, job.entry_update_id);
 }
 

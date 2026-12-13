@@ -1,3 +1,4 @@
+import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
@@ -24,7 +25,7 @@ import {
   scenarioControl,
 } from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
-import { feedPath } from "../../packages/contracts/event-feed.js";
+import { eventRoutes } from "../../packages/contracts/event-feed.js";
 import { recoveryRoute, serveRecovery, serveSupport } from "./support-page.js";
 import {
   proxyRecoveryConfirmation,
@@ -70,9 +71,13 @@ const scripts = new Map(
     ...(verificationEnabled
       ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
       : {}),
+    "/views.js": "./views-client.js",
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
+    "/workshop.js": "./workshop-client.js",
+    "/workshop-content.js": "./workshop-content.js",
+    "/html.js": "./html.js",
     "/funnels.js": "./funnels-client.js",
     "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
     "/club-guides.js": "./club-guides-client.js",
@@ -201,7 +206,12 @@ const handleRequest: RequestListener = (req, res) => {
     return;
   }
   if (
-    [feedPath, "/author/events"].includes((req.url ?? "").split("?")[0] ?? "")
+    [
+      ...eventRoutes,
+      "/author/events",
+      "/author/events/report",
+      "/author/events/contact",
+    ].includes((req.url ?? "").split("?")[0] ?? "")
   ) {
     serveEvents(req, res).catch(() => res.writeHead(503).end());
     return;
@@ -243,6 +253,10 @@ const handleRequest: RequestListener = (req, res) => {
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (isWorkshop(req.url)) {
+    serveWorkshop(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (isFunnelRoute(req)) {

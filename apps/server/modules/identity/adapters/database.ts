@@ -53,6 +53,14 @@ export async function readLinkedAccount(
     "SELECT pg_advisory_xact_lock_shared(identity.telegram_link_key($1, $2))",
     [bot, telegramId],
   );
+  return telegramSnapshot(query, bot, telegramId);
+}
+
+export async function telegramSnapshot(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
   const result = await query<{ account_id: string }>(
     "SELECT account_id FROM identity.telegram_link WHERE bot = $1 AND telegram_id = $2",
     [bot, telegramId],

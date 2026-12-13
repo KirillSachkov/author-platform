@@ -1,12 +1,22 @@
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
-import { handleEvents } from "./modules/activity/index.js";
-import { feedPath } from "../../packages/contracts/event-feed.js";
-const events = toNodeHandler(handleEvents);
+import { activeClubAccounts } from "./modules/access/index.js";
+import { handleEvents, handleReport } from "./modules/activity/index.js";
+import { feedPath, eventRoutes } from "../../packages/contracts/event-feed.js";
+const events = toNodeHandler((request: Request) =>
+  new URL(request.url).pathname === feedPath
+    ? handleEvents(request)
+    : handleReport(request, knownSource, activeClubAccounts),
+);
 import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
 import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
-import { handleFunnels, knownSource } from "./modules/funnels/index.js";
+import { workshopPath } from "../../packages/contracts/workshop.js";
+import {
+  handleWorkshop,
+  handleFunnels,
+  knownSource,
+} from "./modules/funnels/index.js";
 import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
@@ -34,6 +44,7 @@ import { toNodeHandler } from "better-auth/node";
 import { handleIdentity } from "./modules/identity/index.js";
 
 import { handleDelegation } from "./modules/delegation/index.js";
+const workshop = toNodeHandler(handleWorkshop);
 const funnels = toNodeHandler((request: Request) =>
   handleFunnels(request, publicationCourses),
 );
@@ -107,9 +118,14 @@ export const apiServer = createServer((req, res) => {
     );
     return;
   }
-  if (req.url?.split("?")[0] === feedPath) {
+  if (eventRoutes.includes(req.url?.split("?")[0] ?? "")) {
     res.setHeader("Cache-Control", "private, no-store");
     events(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (req.url === workshopPath) {
+    res.setHeader("Cache-Control", "private, no-store");
+    workshop(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);

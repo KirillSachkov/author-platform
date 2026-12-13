@@ -36,11 +36,19 @@ jobs:
       - run: node --test tests/course-migration.test.mjs
       - run: npm run check
       - run: npm run build && node --test dist/tests/*.test.js
-      - name: Проверить ручные выдачи и сроки в отдельной базе
+      - name: Проверить уведомления, ручные выдачи и путь от выпуска до повторного платежа
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/manual-grants.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/manual-grants-stand.py && ./stand clean --light'
+          mkdir -p .evidence/stand
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec '
+            ./stand up --light
+            python3 tests/workshop-notices-stand.py > .evidence/stand/workshop-notices.json
+            python3 tests/manual-grants-stand.py
+            python3 tests/intake-journey.py > .evidence/stand/intake-journey.json
+            ./stand clean --light
+          '
       - run: python3 tests/stand-recovery.py
       - run: python3 tests/test-callback-origin.py
       - run: ./stand up
@@ -90,6 +98,7 @@ jobs:
       - run: '"$RUNNER_TEMP/mcp-verifier/bin/python" tests/materials-stand.py > .evidence/stand/materials.json'
       - run: python3 tests/programmes-stand.py > .evidence/stand/programmes.json
       - run: python3 tests/community-introduction-stand.py
+      - run: python3 tests/workshop-stand.py > .evidence/stand/workshop.json
       - uses: actions/upload-artifact@v4
         with:
           name: stand-${{ github.event.pull_request.head.sha || github.sha }}

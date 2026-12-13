@@ -159,3 +159,12 @@ export async function changeSelections(
       [rows],
     );
 }
+
+export async function activeClubAccounts(query: TransactionQuery) {
+  const { rows } = await query<{
+    account_id: string;
+  }>(`SELECT DISTINCT account_id FROM access_purchase_rights
+ WHERE kind='club' AND revoked_at IS NULL AND starts_at<=access_term_now()
+ AND (expires_at IS NULL OR expires_at>access_term_now())`);
+  return new Set(rows.map((r) => r.account_id));
+}
