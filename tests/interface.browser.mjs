@@ -1433,6 +1433,15 @@ test("course progress and the resume button share a row on a small phone", async
     hasTouch: true,
   });
   await go(programme);
+  // A fractional translation during page entry changes the measured edges of a 44px target.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      document.getAnimations()
+        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+        .map((animation) => animation.finished),
+    );
+  });
   const progress = await page.locator(".course-progress").boundingBox();
   const button = await page.locator(".course-resume .v4").boundingBox();
   assert.ok(progress.x + progress.width <= button.x);
