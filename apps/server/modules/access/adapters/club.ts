@@ -11,6 +11,17 @@ export async function lockClub(
     account,
   ]);
 }
+// A renewal already holds the consent row. Never wait here in reverse lock order.
+export async function tryLockClub(
+  client: { query: TransactionQuery },
+  account: string,
+) {
+  const result = await client.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_xact_lock(hashtextextended($1,40)) AS locked",
+    [account],
+  );
+  return result.rows[0]!.locked;
+}
 // Recompute in payment order under the account lock. A refund drops only the
 // returned months, including when another prepayment has already extended them.
 export async function schedulePeriods(client: Transaction, account: string) {
