@@ -3,6 +3,18 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { notice } from "../apps/server/modules/commerce/adapters/bank.js";
 
+const signedBankReply = (v: Record<string, unknown>) => ({
+  ...v,
+  Token: createHash("sha256")
+    .update(
+      Object.entries({ ...v, Password: "fixture-password" })
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([, x]) => String(x))
+        .join(""),
+    )
+    .digest("hex"),
+});
+
 await test("a signed fiscal receipt identifies its payment without confirming the charge", () => {
   process.env.TBANK_TERMINAL = "terminal-test";
   process.env.TBANK_PASSWORD = "fixture-password";
@@ -19,10 +31,7 @@ await test("a signed fiscal receipt identifies its payment without confirming th
     Type: 1,
     Url: "https://fiscal.example.test/check/754980",
   };
-  const values = Object.entries({ ...payload, Password: "fixture-password" })
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, value]) => value);
-  const token = createHash("sha256").update(values.join("")).digest("hex");
+  const { Token: token } = signedBankReply(payload);
   assert.deepEqual(
     notice(
       "tbank",
@@ -253,16 +262,8 @@ await test("an unusable optional binding preserves a signed payment", () => {
       Success: true,
       RebillId,
     };
-    const Token = createHash("sha256")
-      .update(
-        Object.entries({ ...fields, Password: "fixture-password" })
-          .sort(([a], [b]) => (a < b ? -1 : 1))
-          .map(([, v]) => String(v))
-          .join(""),
-      )
-      .digest("hex");
     assert.deepEqual(
-      notice("tbank", JSON.stringify({ ...fields, Token }), new Headers()),
+      notice("tbank", JSON.stringify(signedBankReply(fields)), new Headers()),
       { id: fields.OrderId, external: "123", amount: 100, status: "paid" },
     );
   }
@@ -312,18 +313,7 @@ await test("a lookup binds only a signed record for the requested order, termina
     states: [payment],
     retry: false,
   });
-  const signed = (v: Record<string, unknown>) => ({
-    ...v,
-    Token: createHash("sha256")
-      .update(
-        Object.entries({ ...v, Password: "fixture-password" })
-          .sort(([a], [b]) => (a < b ? -1 : 1))
-          .map(([, x]) => String(x))
-          .join(""),
-      )
-      .digest("hex"),
-  });
-  record = signed(fields);
+  record = signedBankReply(fields);
   assert.deepEqual(await reconcile(attempt), {
     states: [{ ...payment, rebill: "456" }],
     retry: false,
@@ -338,7 +328,7 @@ await test("a lookup binds only a signed record for the requested order, termina
     { OrderId: crypto.randomUUID() },
     { PaymentId: "789" },
   ]) {
-    record = signed({ ...fields, ...wrong });
+    record = signedBankReply({ ...fields, ...wrong });
     assert.deepEqual(await reconcile(attempt), {
       states: [],
       retry: true,
@@ -397,4 +387,34 @@ await test("GetState error 335 cannot settle a discovered payment even after the
     retry: true,
     unavailable: ["456"],
   });
+});
+
+await test("authorization in progress blocks a second charge without establishing a card binding", () => {
+  process.env.TBANK_TERMINAL = "terminal-test";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const id = crypto.randomUUID();
+  for (const Status of [
+    "AUTHORIZING",
+    "PREAUTHORIZING",
+    "PAY_CHECKING",
+    "3DS_CHECKING",
+    "3DS_CHECKED",
+    "CONFIRM_CHECKING",
+    "REVERSING",
+  ]) {
+    const payload = {
+      Amount: 36000,
+      OrderId: id,
+      PaymentId: "123",
+      RebillId: "456",
+      Status,
+      Success: true,
+      TerminalKey: "terminal-test",
+    };
+    assert.deepEqual(
+      notice("tbank", JSON.stringify(signedBankReply(payload)), new Headers()),
+      { id, external: "123", amount: 36000, status: "authorized" },
+      Status,
+    );
+  }
 });
