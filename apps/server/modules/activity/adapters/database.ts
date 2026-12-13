@@ -80,3 +80,22 @@ export async function accountHistory(account: string) {
     )
   ).rows;
 }
+
+export async function hasOpened(
+  account: string,
+  kind: "lessonOpened" | "offerOpened",
+  target: string,
+) {
+  const lesson = kind === "lessonOpened";
+  const result = await db.query(
+    `SELECT 1 FROM activity.event WHERE kind=$1 AND objects->>'account'=$2
+ AND objects->>($3::text)=$4 LIMIT 1`,
+    [
+      lesson ? "lesson.opened" : "offer.opened",
+      account,
+      lesson ? "lesson" : "offer",
+      target,
+    ],
+  );
+  return result.rows.length > 0;
+}

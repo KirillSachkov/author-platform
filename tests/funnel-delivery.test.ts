@@ -46,3 +46,75 @@ await test("an offer button opens the exact offer and keeps the video entry tag"
     ],
   ]);
 });
+
+import { funnelCommand } from "../packages/contracts/funnels.js";
+
+await test("broadcast requires an explicit audience and accepts an offer for purchase suppression", () => {
+  const request = {
+    action: "broadcast",
+    operationId: crypto.randomUUID(),
+    text: "Напоминание",
+    offerId: crypto.randomUUID(),
+  };
+  assert.ok(funnelCommand.safeParse({ ...request, recipients: "all" }).success);
+  assert.ok(
+    funnelCommand.safeParse({ ...request, recipients: ["111"] }).success,
+  );
+  for (const recipients of [undefined, [], "", "everyone"])
+    assert.equal(
+      funnelCommand.safeParse({ ...request, recipients }).success,
+      false,
+    );
+});
+
+await test("a mini-course preserves the order of distinct published materials", () => {
+  const publicationId = crypto.randomUUID();
+  const following = [crypto.randomUUID(), crypto.randomUUID()];
+  const save = (ids: string[]) =>
+    funnelCommand.safeParse({
+      action: "save",
+      slug: "mini",
+      expectedRevision: 0,
+      draft: {
+        title: "Мини-курс",
+        material: { publicationId, following: ids },
+        first: "end",
+        steps: [{ id: "end", text: "Готово", delaySeconds: 0 }],
+      },
+    });
+  assert.ok(save(following).success);
+  assert.equal(save([...following, publicationId]).success, false);
+  assert.equal(save([...following, ...following]).success, false);
+});
+
+await test("automatic transitions distinguish sources, observed actions, rights and purchases", () => {
+  const id = crypto.randomUUID();
+  function save(kind: string, target: string) {
+    return funnelCommand.safeParse({
+      action: "save",
+      slug: "mini",
+      expectedRevision: 0,
+      draft: {
+        title: "Выбор",
+        material: { publicationId: id },
+        first: "start",
+        steps: [
+          {
+            id: "start",
+            text: "Начало",
+            delaySeconds: 0,
+            branch: { kind, target, yes: "yes", no: "no" },
+          },
+          { id: "yes", text: "Да", delaySeconds: 0 },
+          { id: "no", text: "Нет", delaySeconds: 0 },
+        ],
+      },
+    });
+  }
+  assert.ok(save("entered", "video_1").success);
+  assert.ok(save("access", "club").success);
+  for (const kind of ["access", "purchased", "lessonOpened", "offerOpened"]) {
+    assert.ok(save(kind, id).success);
+    assert.equal(save(kind, "video_1").success, false);
+  }
+});
