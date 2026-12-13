@@ -25,7 +25,7 @@ async function replayWithChangedConsent(db, sync, account) {
   await db.query(
     `WITH attempt AS (
     INSERT INTO commerce_attempts(order_id,connection,method,external_id)
-    SELECT order_id,'test','card','controlled-renewal' FROM commerce_attempts a
+    SELECT order_id,'test','card-renewal','controlled-renewal' FROM commerce_attempts a
     JOIN commerce_club_consents s ON s.parent_attempt=a.id WHERE s.account_id=$1 RETURNING id)
     INSERT INTO commerce_club_renewals(parent_attempt,due,attempt_id,stage)
     SELECT parent_attempt,next_due,attempt.id,'charging' FROM commerce_club_consents CROSS JOIN attempt WHERE account_id=$1`,
@@ -39,6 +39,9 @@ async function replayWithChangedConsent(db, sync, account) {
   await db.query(
     "UPDATE commerce_club_renewals SET stage='closed' WHERE parent_attempt IN (SELECT parent_attempt FROM commerce_club_consents WHERE account_id=$1)",
     [account],
+  );
+  await db.query(
+    "UPDATE commerce_attempts SET status='failed' WHERE connection='test' AND external_id='controlled-renewal'",
   );
   const cleared = await sync();
   assert.equal(cleared.inserted, 3);

@@ -64,9 +64,15 @@ export async function syncSnapshot(db, revision, snapshot, target) {
         if (await renewalBlock(db, account)) renewingAccounts.push(account);
       }
     }
+    const now =
+      term === "lifetime"
+        ? (
+            await db.query("SELECT access_term_now() AS instant")
+          ).rows[0].instant.getTime()
+        : Date.now();
     const plan = rollback
       ? null
-      : planSnapshot(snapshot, { ...target, renewingAccounts }, Date.now());
+      : planSnapshot(snapshot, { ...target, renewingAccounts }, now);
     const desired = new Map();
     for (const r of plan?.rights ?? [])
       desired.set(
