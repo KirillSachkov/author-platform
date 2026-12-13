@@ -2,6 +2,7 @@ import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { readAuthorAccess } from "./auth-proxy.js";
 import {
   ownerHost,
+  validScenarioOrigin,
   runHost,
   scenarioControl,
   scenarioApi,
@@ -19,8 +20,7 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   }
   if (
     req.method !== "GET" &&
-    (!delegated || req.headers.origin !== undefined) &&
-    req.headers.origin !== "http://" + host
+    !validScenarioOrigin(host, req.headers.origin, delegated)
   ) {
     res.writeHead(403).end();
     return;
@@ -46,7 +46,9 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
         ...(delegated
           ? { authorization: req.headers.authorization ?? "" }
           : { cookie: req.headers.cookie ?? "" }),
-        origin: req.headers.origin ?? "",
+        ...(req.headers.origin === undefined
+          ? {}
+          : { origin: req.headers.origin }),
         "content-type":
           req.headers["content-type"] ?? "application/octet-stream",
       },

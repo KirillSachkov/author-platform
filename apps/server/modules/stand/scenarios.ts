@@ -12,6 +12,7 @@ import {
   lifetimeReport,
   migrationReason,
   ownerHost,
+  validScenarioOrigin,
   runHost,
   scenarioControl,
   scenarioMenu,
@@ -294,8 +295,7 @@ async function manage(
     !ownerHost.test(host) ||
     runHost.test(host) ||
     (req.method !== "GET" &&
-      (!api || req.headers.origin) &&
-      req.headers.origin !== origin)
+      !validScenarioOrigin(host, req.headers.origin, api))
   ) {
     res.writeHead(403).end();
     return;
@@ -503,7 +503,7 @@ async function view(
   }
   if (
     req.method !== "GET" &&
-    req.headers.origin !== "http://" + req.headers.host
+    !validScenarioOrigin(req.headers.host ?? "", req.headers.origin, false)
   ) {
     res.writeHead(403).end();
     return;

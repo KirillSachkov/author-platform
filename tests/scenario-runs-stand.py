@@ -127,8 +127,10 @@ def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
         assert delegated(token, "report", id=run_id) == json.loads(owner_request(control + "/report")[2])
     if key == "migration":
         check_library(lambda path: request(link.netloc, path, agent_cookie), proof["library"], proof["cohort"]["phase"] == "active")
+    immediate = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     unused = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
+    assert request(link.netloc, immediate.path)[0] == 403
     assert request(link.netloc, "/account", agent_cookie)[0] == 403
     assert owner_request(control + "/resume/" + run_id, "POST")[0] == 200
     assert request(link.netloc, "/account", cookie)[0] == 200

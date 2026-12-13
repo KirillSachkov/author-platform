@@ -13,7 +13,8 @@ await test("scenario API accepts delegation only on the local stand", async (t) 
         json(
           res,
           req.headers.authorization === "Bearer synthetic" &&
-            !req.headers.cookie
+            !req.headers.cookie &&
+            req.headers.origin === undefined
             ? 200
             : 403,
           {},
@@ -43,13 +44,16 @@ await test("scenario API requires a delegation and refuses public and nested run
   t.after(() => apiServer.close());
   const address = apiServer.address();
   assert(address && typeof address === "object");
-  const current = async () =>
+  const current = async (origin?: string) =>
     (
       await fetch(
         "http://127.0.0.1:" + address.port + "/internal/scenarios/api",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            ...(origin === undefined ? {} : { origin }),
+          },
           body: '{"action":"current"}',
         },
       )
@@ -58,6 +62,9 @@ await test("scenario API requires a delegation and refuses public and nested run
   assert.equal(await current(), 404);
   delete process.env.SCENARIO_CHILD;
   assert.equal(await current(), 401);
+  assert.equal(await current(""), 403);
+  assert.equal(await current("https://external.test"), 403);
+  assert.equal(await current("http://127.0.0.1:" + address.port), 401);
   process.env.STAND_TLS = "1";
   assert.equal(await current(), 404);
   delete process.env.STAND_TLS;
