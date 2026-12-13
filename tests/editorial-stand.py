@@ -97,15 +97,18 @@ async def rehearse(client, author, student):
 
     initial = await read()
     block, = initial["draft"]["blocks"]
-    assert block["body"] == source["body"]
+    assert block["body"] == source["body"] and initial["draft"]["title"] == source["title"]
+    assert initial["publication"]["released"] is None
     await release(initial)
     expect(200, f"lessons/{mid}/progress", {"completed": True}, student)
+    for course in placements:
+        assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
     for name, value in SimpleCookie(author).items():
         browser("cookies", "set", name, value.value, "--url", web, "--http-only")
     browser("open", web + route)
     browser("record", "start", str((folder / "editor.webm").resolve()))
-    for title in placements.values():
-        browser("wait", "--text", title)
+    for course, title in placements.items():
+        assert browser("get", "text", f'.facts2 a[href="{course}"]') == title
     current, proposed, selected = "Уточни линию", "Добавь тени", "Уточни линию и добавь тени"
     edit(block, current)
     assert (await read())["draft"]["blocks"][0]["body"]["text"] == current
@@ -141,6 +144,8 @@ async def rehearse(client, author, student):
         assert source["body"]["text"] in old and selected not in old and "sketch.txt" not in old
 
     await release(final)
+    published = (await read())["publication"]["released"]
+    assert published == final["publication"]["version"]
     for course in placements:
         new = page(course + "/lessons/" + mid, student)
         assert selected in new and "sketch.txt" in new and source["body"]["text"] not in new
@@ -152,7 +157,7 @@ async def rehearse(client, author, student):
     browser("open", web + route)
     browser("wait", "--text", selected)
     return dict(sourceVersion="sha256:" + sha256(original).hexdigest(), materialId=mid, preview=preview,
-                placements=list(placements), publishedVersion=final["publication"]["version"],
+                placements=list(placements), publishedVersion=published,
                 acceptedAt=None, synthetic=True)
 
 
