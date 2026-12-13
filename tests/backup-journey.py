@@ -8,7 +8,7 @@ import sys
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from backup_cutover import handoff
+from backup_cutover import assert_paid_order, handoff
 from backup_commerce_queue import assert_commerce_queue, assert_manual_reminder, seed_commerce_queue, wait_commerce_due
 from backup_identity_queue import assert_identity_queue, seed_identity_queue
 from backup_media_community_queue import assert_media_community, seed_media_community
@@ -161,8 +161,7 @@ else:
     _, buyer = account(sample["buyer"])
     material, block = sample["material"], sample["block"]
     lesson = f"courses/{sample['course']}/lessons/{material}"
-    orders = expect(200, "commerce/orders", session=buyer)[1]
-    assert len(orders) == 1 and orders[0]["id"] == sample["order"] and orders[0]["issued"] and orders[0]["payments"] == 1
+    assert_paid_order(sample["order"], buyer)
     restricted = f"courses/{sample['course']}/lessons/{sample['locked']}"
     expect(401, restricted)
     expect(200, restricted, session=buyer)

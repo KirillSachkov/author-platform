@@ -218,6 +218,7 @@ await test("verification displays legacy records, current results, and separate 
   const page = await read();
   const cutover = card(page, 120);
   assert.match(cutover, /stand\/recovery.json/);
+  assert.match(cutover, /resumedDraftVersion/);
   assert.match(cutover, /data-status="in-progress"/);
   assert.match(cutover, /Личная приёмка ожидается/);
   const email = card(page, 25);

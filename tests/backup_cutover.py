@@ -8,6 +8,7 @@ from cabinet_fixture import expect, output, sql, status
 PUBLISHED = "Практика со светом"
 LAST_EDIT = "Свет перед переносом"
 AFTER_SWITCH = "Свет после переключения"
+RESUMED = "Свет после возврата"
 
 
 def editor(token, command, expected=200):
@@ -19,9 +20,13 @@ def editor(token, command, expected=200):
     return reply["view"]
 
 
-def purchase_state(course, order, buyer):
+def assert_paid_order(order, buyer):
     rows = expect(200, "commerce/orders", session=buyer)[1]
     assert len(rows) == 1 and rows[0]["id"] == order and rows[0]["issued"] and rows[0]["payments"] == 1
+
+
+def purchase_state(course, order, buyer):
+    assert_paid_order(order, buyer)
     account = expect(200, "account", session=buyer)[1]["accountId"]
     receipt = sql("""SELECT o.offer_id, a.id, p.external_id, p.amount, r.target_id
         FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
@@ -44,12 +49,16 @@ def handoff(phase, private, author, buyer, course, lesson, order):
     context = expect(200, "delegation/context", session=author)[1]
     assert context["installation"] == status["project"] and not context["connected"]
     block, = expect(200, "materials", read, author)[1]["draft"]["blocks"]
+    route = f"courses/{course}/lessons/{lesson}"
+    original = expect(200, route, session=buyer)[1]["material"]["blocks"]
     if seed:
+        assert original[0]["body"]["text"] == PUBLISHED
         expect(200, "commerce/course-sales", dict(course=course, selling=False), author)
         state = dict(author=context["accountId"], block=block["id"], installations=[], revoked=[],
-                     receipt=purchase_state(course, order, buyer), versions=[block["version"]])
+                     publication=original, receipt=purchase_state(course, order, buyer), versions=[block["version"]])
     else:
         state = json.loads(state_path.read_text())
+        assert original == state["publication"]
     assert context["accountId"] == state["author"] and context["installation"] not in state["installations"]
     state["installations"].append(context["installation"])
     before = {"seed": PUBLISHED, "restore": LAST_EDIT, "rollback": AFTER_SWITCH}[phase]
@@ -58,17 +67,21 @@ def handoff(phase, private, author, buyer, course, lesson, order):
     token = secrets.token_urlsafe(32)
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
     try:
-        body = dict(block["body"], text=LAST_EDIT if seed else AFTER_SWITCH)
+        after = {"seed": LAST_EDIT, "restore": AFTER_SWITCH, "rollback": RESUMED}[phase]
+        body = dict(block["body"], text=after)
         edit = dict(action="edit", materialId=lesson, blockId=block["id"], version=block["version"], body=body)
         for previous in state["revoked"]:
             editor(previous, read, 401)
             editor(previous, edit, 401)
         assert editor(token, read)["draft"]["blocks"] == [block]
+        if rollback:
+            state["versions"].append(block["version"])
+            assert state["versions"] == [1, 2, 3, 3] and len(state["installations"]) == 3
+        changed, = editor(token, edit)["draft"]["blocks"]
+        assert changed["version"] == block["version"] + 1 and changed["body"] == body
+        block = changed
         if not rollback:
-            changed, = editor(token, edit)["draft"]["blocks"]
-            assert changed["version"] == block["version"] + 1 and changed["body"] == body
-            block = changed
-        state["versions"].append(block["version"])
+            state["versions"].append(block["version"])
     finally:
         expect(200, "delegation/revoke", {}, author)
     state["revoked"].append(token)
@@ -77,17 +90,16 @@ def handoff(phase, private, author, buyer, course, lesson, order):
     assert expect(200, "materials", read, author)[1]["draft"]["blocks"] == [block]
     assert sql("SELECT count(*) FROM delegation_connections WHERE account_id=:'a'", a=state["author"]) == "0"
     assert purchase_state(course, order, buyer) == state["receipt"]
-    route = f"courses/{course}/lessons/{lesson}"
     expect(401, route)
     published = expect(200, route, session=buyer)[1]
-    assert published["material"]["blocks"][0]["body"]["text"] == PUBLISHED
+    assert published["material"]["blocks"] == state["publication"]
     assert published["completed"] is rollback
     if phase == "restore":
         expect(200, route + "/progress", {"completed": True}, buyer)
         assert expect(200, route, session=buyer)[1]["completed"]
     if rollback:
-        assert state["versions"] == [1, 2, 3, 3] and len(state["installations"]) == 3
         report = dict(installations=len(state["installations"]), draftVersions=state["versions"],
+                      resumedDraftVersion=block["version"],
                       oldTokensDenied=True, purchaseRetained=True, progressRetained=True,
                       courseSaleClosed=True, publicationUnchanged=True)
         (private / "cutover.json").write_text(json.dumps(report))
