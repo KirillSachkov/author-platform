@@ -68,7 +68,7 @@ export async function rehearseLibrary({
     }
     const { guides } = await guide("list");
     assert.equal(guides.length, 1);
-    assert.deepEqual(guides[0].published.sections, sections);
+    assert.deepEqual(guides[0].published, { title, sections });
     const saved = await material("read");
     const attachments = saved.draft.blocks.filter(
       (b) => b.body.kind === "file",
@@ -96,11 +96,33 @@ export async function rehearseLibrary({
   }
   const first = await apply();
   assert.deepEqual(await apply(), first);
-  const page = await fetch(origin + "/author/courses/" + courseId, {
-    headers: { cookie: author },
-  });
-  assert.equal(page.status, 200);
-  const html = await page.text();
+  async function editor(path) {
+    const page = await fetch(origin + "/author/" + path, {
+      headers: { cookie: author },
+    });
+    assert.equal(page.status, 200);
+    return page.text();
+  }
+  const collection = await editor("guides/" + first.guide);
+  assert.ok(collection.includes(`name="title" value="${title}"`));
+  const draft = collection.match(/<template data-draft>([^<]+)<\/template>/);
+  assert.ok(draft);
+  const editorSections = JSON.parse(draft[1].replaceAll("&quot;", '"'));
+  assert.deepEqual(editorSections, sections);
+  const editorTopics = [];
+  for (const { id } of editorSections[0].steps) {
+    const html = await editor("materials/" + id);
+    const selected = [
+      ...html.matchAll(
+        /data-topic="([^"]+)" data-material="([^"]+)" aria-pressed="true"/g,
+      ),
+    ];
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0][2], id);
+    editorTopics.push(selected[0][1]);
+  }
+  assert.deepEqual(editorTopics, ["Оптика", "Практикум"]);
+  const html = await editor("courses/" + courseId);
   assert.ok(
     html.includes("/lessons/" + materialId) &&
       !html.includes("/lessons/" + extra),
@@ -143,6 +165,7 @@ export async function rehearseLibrary({
   return {
     verify,
     checksums,
+    editorTopics,
     attachments: first.assets.length,
     copiesAfterReplay: first.lessons.length,
   };
