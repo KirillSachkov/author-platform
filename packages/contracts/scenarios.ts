@@ -2,6 +2,7 @@ import { z } from "zod";
 export const runHost = /^run-([a-f0-9]{32})\.localhost(?::\d+)?$/;
 export const ownerHost =
   /^(?:127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?localhost)(?::\d+)?$/;
+export const scenarioApi = "/api/v1/author/scenarios";
 export const scenarioMenu = "/author/verification";
 export const scenarioControl = scenarioMenu + "/runs";
 export const scenarioEmail = "reader@example.test";

@@ -4,22 +4,28 @@ import {
   ownerHost,
   runHost,
   scenarioControl,
+  scenarioApi,
 } from "../../packages/contracts/scenarios.js";
 
 export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   const host = req.headers.host ?? "";
   const run = runHost.exec(host)?.[1];
   const path = req.url ?? "/";
+  const delegated = path === scenarioApi;
   res.setHeader("Cache-Control", "no-store");
-  if (!run && !ownerHost.test(host)) {
+  if ((delegated && run) || (!run && !ownerHost.test(host))) {
     res.writeHead(403).end();
     return;
   }
-  if (req.method !== "GET" && req.headers.origin !== "http://" + host) {
+  if (
+    req.method !== "GET" &&
+    (!delegated || req.headers.origin !== undefined) &&
+    req.headers.origin !== "http://" + host
+  ) {
     res.writeHead(403).end();
     return;
   }
-  if (!run) {
+  if (!run && !delegated) {
     const access = await readAuthorAccess(req.headers.cookie);
     if (access !== 200) {
       res.writeHead(access).end();
@@ -29,13 +35,17 @@ export async function serveRun(req: IncomingMessage, res: ServerResponse) {
   const upstream = request(
     new URL(process.env.API_URL!),
     {
-      path: run
-        ? "/internal/scenarios/view/" + run + path
-        : "/internal/scenarios/manage" + path.slice(scenarioControl.length),
+      path: delegated
+        ? "/internal/scenarios/api"
+        : run
+          ? "/internal/scenarios/view/" + run + path
+          : "/internal/scenarios/manage" + path.slice(scenarioControl.length),
       method: req.method,
       headers: {
         host,
-        cookie: req.headers.cookie ?? "",
+        ...(delegated
+          ? { authorization: req.headers.authorization ?? "" }
+          : { cookie: req.headers.cookie ?? "" }),
         origin: req.headers.origin ?? "",
         "content-type":
           req.headers["content-type"] ?? "application/octet-stream",

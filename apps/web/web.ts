@@ -23,6 +23,7 @@ import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
   scenarioControl,
+  scenarioApi,
 } from "../../packages/contracts/scenarios.js";
 import { serveEvents } from "./event-page.js";
 import { eventRoutes } from "../../packages/contracts/event-feed.js";
@@ -188,9 +189,14 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (
     runHost.test(req.headers.host ?? "") ||
+    req.url === scenarioApi ||
     req.url?.startsWith(scenarioControl)
   ) {
-    if (!verificationEnabled || process.env.STAND_TLS === "1") {
+    if (
+      !verificationEnabled ||
+      process.env.STAND_TLS === "1" ||
+      process.env.SCENARIO_CHILD
+    ) {
       res.writeHead(404).end();
       return;
     }
