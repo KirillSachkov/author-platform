@@ -129,7 +129,7 @@ def record_terms(link, cookie, key, phase, library):
             page.goto(base + "/materials/morning-light")
             page.get_by_text("Утренний свет", exact=True).first.wait_for()
             if key == "migration":
-                record_library(page, base, library, directory)
+                record_library(page, base, library, directory, phase == "active")
             page.goto(base + "/account")
             terms = page.get_by_text("Условия переноса", exact=True)
             terms.scroll_into_view_if_needed()

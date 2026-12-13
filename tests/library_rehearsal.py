@@ -1,5 +1,6 @@
 """Check the learner's view of the synthetic map in the isolated migration."""
 import json
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode
@@ -10,7 +11,8 @@ class Feed(HTMLParser):
         super().__init__()
         self.depth = 0
         self.materials = self.feed_depth = None
-        self.links = []
+        self.cards = []
+        self.title_depth = 0
         self.found = False
 
     def handle_starttag(self, tag, attrs):
@@ -22,16 +24,43 @@ class Feed(HTMLParser):
             if self.materials and "feed" in values.get("class", "").split():
                 self.feed_depth = self.depth
                 self.found = True
-        if tag == "a" and self.feed_depth:
-            self.links.append(values["href"])
+        if not self.feed_depth:
+            return
+        classes = set(values.get("class", "").split())
+        if classes.intersection({"mcard", "fcard"}):
+            self.cards.append(("", values.get("href") if tag == "a" else None))
+        if tag == "span" and (self.title_depth or "mtitle" in classes):
+            self.title_depth += 1
+
+    def handle_data(self, data):
+        # The nested asterisk marks a new publication and is not part of its title.
+        if self.title_depth == 1:
+            title, route = self.cards[-1]
+            self.cards[-1] = (title + data, route)
 
     def handle_endtag(self, tag):
+        if tag == "span" and self.title_depth:
+            self.title_depth -= 1
         if tag == "div":
             if self.depth == self.feed_depth:
                 self.feed_depth = None
             if self.depth == self.materials:
                 self.materials = None
             self.depth -= 1
+
+
+def expected_cards(library, active):
+    lesson = ("Утренний свет", f"/courses/{library['courseId']}/lessons/{library['materialId']}")
+    supplement = ("Вечерний свет", "/lessons/" + library["supplement"])
+    return [lesson, supplement] if active else [lesson]
+
+
+def check_cards(html, expected):
+    feed = Feed()
+    feed.feed(html)
+    assert feed.found
+    assert Counter(feed.cards) == Counter(expected), (feed.cards, expected)
+    return len(feed.cards)
 
 
 def filtered(library, **changes):
@@ -46,14 +75,10 @@ def check_library(get, library, active):
         return body.decode()
 
     def count(path, expected):
-        feed = Feed()
-        feed.feed(read(path))
-        assert feed.found
-        assert sorted(feed.links) == sorted(expected), (path, feed.links, expected)
-        return len(feed.links)
+        return check_cards(read(path), expected)
 
-    lesson = f"/courses/{library['courseId']}/lessons/{library['materialId']}"
-    both = [lesson, "/lessons/" + library["supplement"]] if active else [lesson]
+    both = expected_cards(library, active)
+    lesson = both[0]
     library["searchResults"] = count("/courses/library?" + urlencode({"q": "свет"}), both)
     library["filteredResults"] = count(filtered(library), [lesson])
     library["freeResults"] = count(filtered(library, access="open"), [])
@@ -67,7 +92,7 @@ def check_library(get, library, active):
         count(filtered(library, topic=""), [lesson])
 
 
-def record_library(page, base, library, directory):
+def record_library(page, base, library, directory, active):
     from playwright.sync_api import expect
 
     for name, expected in (("Дневник.txt", "Время и направление тени\n".encode()),
@@ -94,8 +119,9 @@ def record_library(page, base, library, directory):
     search.fill("СВЕТ")
     search.press("Enter")
     page.wait_for_url("**/courses/library?q=*")
-    cards = page.locator("#materials .feed a")
+    cards = page.locator("#materials .feed :is(.mcard, .fcard)")
     expect(cards).to_have_count(library["searchResults"])
+    check_cards(page.content(), expected_cards(library, active))
     page.get_by_role("link", name="Оптика", exact=True).click()
     page.locator('[data-choice="topic:Оптика"][aria-current="true"]').wait_for()
     filters = page.get_by_role("button", name="Фильтры", exact=True)
@@ -105,8 +131,7 @@ def record_library(page, base, library, directory):
         page.locator(f'[data-choice="{choice}"][aria-current="true"]').wait_for()
     page.locator('[data-choice="show"]').click()
     expect(cards).to_have_count(1)
-    expect(cards).to_have_attribute("href", f"/courses/{library['courseId']}/lessons/{library['materialId']}")
-    expect(cards).to_contain_text("Утренний свет")
+    check_cards(page.content(), expected_cards(library, False))
     page.screenshot(path=directory / "library.png")
     filters.click()
     page.get_by_role("link", name="Бесплатные", exact=True).click()
