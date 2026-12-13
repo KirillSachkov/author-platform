@@ -1,8 +1,10 @@
 import {
   funnelCatalog,
+  funnelBranch,
   funnelCommand,
   funnelPath,
   funnelPreview,
+  funnelSaved,
   type FunnelCommand,
   type FunnelDraft,
 } from "../../packages/contracts/funnels.js";
@@ -33,7 +35,7 @@ const attempts = new Map<string, string>();
 const errors: Record<string, string> = {
   stale_draft:
     "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
-  publication_required: "Выбери опубликованный материал.",
+  publication_required: "Проверь, что все выбранные материалы опубликованы.",
   invalid_graph:
     "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
   source_conflict: "Эта метка уже ведёт к другой версии.",
@@ -197,6 +199,15 @@ function addStep(step?: FunnelDraft["steps"][number]) {
         fieldset,
       ).value = values[name] ?? "";
     }
+    if (step.branch) {
+      required<HTMLDetailsElement>("details", fieldset).open = true;
+      for (const field of ["kind", "target", "yes", "no"] as const) {
+        required<HTMLInputElement | HTMLSelectElement>(
+          '[data-field="' + field + '"]',
+          fieldset,
+        ).value = step.branch[field];
+      }
+    }
     for (const choice of step.choices ?? []) addChoice(choices, choice);
   }
   required<HTMLButtonElement>("[data-add-choice]", fieldset).onclick = () =>
@@ -218,6 +229,8 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
     input(editor, "first").value = draft.first;
     if ("publicationId" in draft.material) {
       input(editor, "publicationId").value = draft.material.publicationId;
+      input(editor, "following").value =
+        draft.material.following?.join(", ") ?? "";
       input(editor, "days").value = draft.material.days?.toString() ?? "";
       required<HTMLInputElement>("[name=renewable]", editor).checked = Boolean(
         draft.material.renewable,
@@ -233,11 +246,18 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
 }
 
 function editDraft(): FunnelDraft {
+  const following = input(editor, "following")
+    .value.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (following.length && !input(editor, "publicationId").value)
+    throw new Error("Выбери первый материал мини-курса.");
   return {
     title: input(editor, "title").value,
     material: input(editor, "publicationId").value
       ? {
           publicationId: input(editor, "publicationId").value.trim(),
+          ...(following.length ? { following } : {}),
           ...(input(editor, "days").value
             ? { days: Number(input(editor, "days").value) }
             : {}),
@@ -255,6 +275,18 @@ function editDraft(): FunnelDraft {
           '[data-field="' + field + '"]',
           fieldset,
         ).value.trim();
+      const branch = value("kind")
+        ? funnelBranch.safeParse({
+            kind: value("kind"),
+            target: value("target"),
+            yes: value("yes"),
+            no: value("no"),
+          })
+        : null;
+      if (branch && !branch.success)
+        throw new Error(
+          "Проверь условие и коды переходов в шаге " + value("id"),
+        );
       const next = value("next");
       const offerId = value("offerId");
       const choices = Array.from(
@@ -272,6 +304,7 @@ function editDraft(): FunnelDraft {
         text: value("text"),
         delaySeconds: Number(value("delaySeconds")),
         ...(next ? { next } : {}),
+        ...(branch ? { branch: branch.data } : {}),
         ...(offerId ? { offerId } : {}),
         ...(choices.length ? { choices } : {}),
       };
@@ -279,10 +312,21 @@ function editDraft(): FunnelDraft {
   };
 }
 
-function operation(key: string) {
+async function runOperation(
+  body:
+    | Omit<Extract<FunnelCommand, { action: "test" }>, "operationId">
+    | Omit<Extract<FunnelCommand, { action: "broadcast" }>, "operationId">,
+) {
+  const key = JSON.stringify(body);
   const id = attempts.get(key) ?? crypto.randomUUID();
   attempts.set(key, id);
-  return id;
+  await request({ ...body, operationId: id });
+  attempts.delete(key);
+  operationId.value = id;
+}
+
+function readinessMessage(view: { reason?: string | undefined }) {
+  return (view.reason && errors[view.reason]) || "Проверь черновик.";
 }
 
 function saved() {
@@ -310,20 +354,20 @@ editor.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {
     const slug = input(editor, "slug").value;
-    const result = await request({
-      action: "save",
-      slug,
-      expectedRevision: currentRevision,
-      draft: editDraft(),
-    });
-    if (typeof result.revision !== "number")
-      throw new Error("Ответ сервера неполный.");
+    const result = funnelSaved.parse(
+      await request({
+        action: "save",
+        slug,
+        expectedRevision: currentRevision,
+        draft: editDraft(),
+      }),
+    );
     currentSlug = slug;
     currentRevision = result.revision;
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
       ? "Черновик сохранён."
-      : "Черновик сохранён. " + errors.invalid_graph;
+      : "Черновик сохранён. " + readinessMessage(result);
     await refresh();
   });
 };
@@ -335,7 +379,7 @@ required<HTMLButtonElement>("#preview").onclick = () =>
     );
     draftResult.textContent = view.valid
       ? "Редакция " + view.revision + " готова к публикации."
-      : (errors.invalid_graph ?? "");
+      : readinessMessage(view);
   });
 required<HTMLButtonElement>("#publish").onclick = () =>
   run(async () => {
@@ -355,12 +399,7 @@ required<HTMLButtonElement>("#publish").onclick = () =>
   });
 required<HTMLButtonElement>("#test-run").onclick = () =>
   run(async () => {
-    const version = saved();
-    const key = JSON.stringify({ action: "test", ...version });
-    const id = operation(key);
-    await request({ action: "test", ...version, operationId: id });
-    attempts.delete(key);
-    operationId.value = id;
+    await runOperation({ action: "test", ...saved() });
     draftResult.textContent =
       "Открой свой Telegram. Ожидание между шагами пропущено.";
   });
@@ -385,21 +424,37 @@ entry.onsubmit = (event) => {
     await refresh();
   });
 };
+const allSubscribers = required<HTMLInputElement>("[name=all]", broadcast);
+allSubscribers.onchange = () => {
+  input(broadcast, "recipients").disabled = allSubscribers.checked;
+};
 broadcast.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {
-    const recipients = input(broadcast, "recipients")
-      .value.split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
+    const recipients = allSubscribers.checked
+      ? "all"
+      : input(broadcast, "recipients")
+          .value.split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
     const text = input(broadcast, "text").value;
-    if (!window.confirm("Запустить отправку указанным контактам?")) return;
-    const key = JSON.stringify({ action: "broadcast", recipients, text });
-    const id = operation(key);
-    await request({ action: "broadcast", operationId: id, recipients, text });
-    attempts.delete(key);
-    operationId.value = id;
+    const offerId = input(broadcast, "offerId").value.trim();
+    if (
+      !window.confirm(
+        recipients === "all"
+          ? "Отправить сообщение всем подписчикам бота?"
+          : "Запустить отправку указанным контактам?",
+      )
+    )
+      return;
+    await runOperation({
+      action: "broadcast",
+      recipients,
+      text,
+      ...(offerId ? { offerId } : {}),
+    });
     broadcast.reset();
+    input(broadcast, "recipients").disabled = false;
     required("#broadcast-result").textContent =
       "Рассылка поставлена в очередь.";
   });

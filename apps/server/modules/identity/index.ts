@@ -294,3 +294,12 @@ import { grantRecipients as resolveRecipients } from "./adapters/database.js";
 export function grantRecipients(...args: Parameters<typeof resolveRecipients>) {
   return resolveRecipients(...args);
 }
+
+import { telegramSnapshot as readSnapshot } from "./adapters/database.js";
+export function telegramSnapshot(
+  query: TransactionQuery,
+  bot: string,
+  telegramId: string,
+) {
+  return readSnapshot(query, bot, telegramId);
+}

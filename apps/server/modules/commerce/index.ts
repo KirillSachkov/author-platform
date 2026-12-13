@@ -448,3 +448,11 @@ export async function publishedClubOffer(id: string) {
     (o) => o.id === id.toLowerCase() && o.parts.some((p) => p.kind === "club"),
   );
 }
+import { purchaseSnapshot as readSnapshot } from "./adapters/database.js";
+export function purchaseSnapshot(
+  query: TransactionQuery,
+  account: string,
+  offer: string,
+) {
+  return readSnapshot(query, account, offer);
+}
