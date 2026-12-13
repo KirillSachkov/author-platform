@@ -176,3 +176,32 @@ for (const reasons of [
     },
   );
 }
+
+test("подписи прав на курс различают покупку и ручную выдачу независимо от порядка", () => {
+  const snapshot = syntheticSnapshot();
+  snapshot.grants.push({
+    ...snapshot.grants[0],
+    source: "purchase",
+    sourceRef: "paid",
+    id: "paid",
+    capabilities: ["materials"],
+  });
+  for (const grants of [snapshot.grants, [...snapshot.grants].reverse()]) {
+    const { rights } = planSnapshot(
+      { ...snapshot, grants },
+      target,
+      Date.parse("2026-01-01"),
+    );
+    assert.deepEqual(
+      Object.fromEntries(
+        rights
+          .filter((r) => r.kind === "course")
+          .map((r) => [r.source, r.title]),
+      ),
+      {
+        original: "Курс по прежним условиям · Ручная выдача",
+        paid: "Курс по прежним условиям · Покупка",
+      },
+    );
+  }
+});

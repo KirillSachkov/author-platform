@@ -158,8 +158,16 @@ function planLegacy(source, target, now) {
       [g.validUntil, g.revokedAt, g.refundedAt]
         .filter(Boolean)
         .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-    const add = (kind, id, expires = grantEnd) =>
-      rights.push({ source: g.id, account, kind, id, expires });
+    const add = (kind, id, expires = grantEnd) => {
+      const right = { source: g.id, account, kind, id, expires };
+      if (kind === "course") {
+        if (g.source === "manual")
+          right.title = "Курс по прежним условиям · Ручная выдача";
+        if (g.source === "purchase")
+          right.title = "Курс по прежним условиям · Покупка";
+      }
+      rights.push(right);
+    };
     if (g.capabilities.includes("materials")) add("course", target.course);
     if (g.capabilities.includes("community")) {
       const old = unique(source.accounts, (x) => x.id === g.accountId);

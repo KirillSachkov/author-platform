@@ -14,6 +14,8 @@ import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+course_labels = ("Курс по прежним условиям · Покупка", "Курс по прежним условиям · Ручная выдача")
+
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
 parser = argparse.ArgumentParser()
 parser.add_argument("--video-dir", type=Path)
@@ -131,6 +133,9 @@ def record_terms(link, cookie, key, phase):
             terms = page.get_by_text("Условия переноса", exact=True)
             terms.scroll_into_view_if_needed()
             page.get_by_text("Группа по прежним условиям", exact=True).first.wait_for()
+            if phase == "lifetime":
+                for label in course_labels:
+                    page.get_by_text(label, exact=True).wait_for()
             if phase != "scheduled":
                 page.get_by_text("Закрытый канал", exact=True).first.wait_for()
             page.screenshot(path=directory / (key + ".png"))
@@ -176,7 +181,10 @@ try:
                         assert "Обнаружено платное продление (renewal:overlap)" in review_page
                         assert "Не подтверждена разовая предоплата (prepayment:overlap)" in review_page
                         assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in review_page
-                        assert "Клуб · Бессрочный доступ" in request(link.netloc, "/account", cookie)[2].decode()
+                        account_page = request(link.netloc, "/account", cookie)[2].decode()
+                        assert "Клуб · Бессрочный доступ" in account_page
+                        for label in course_labels:
+                            assert account_page.count(label) == 1, label
                         assert request(link.netloc, "/materials/morning-light?from=mail", cookie)[0] == 302
                         assert request(link.netloc, "/materials/morning-light")[0] == 403
                     else:
