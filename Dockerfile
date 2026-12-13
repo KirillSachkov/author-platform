@@ -16,6 +16,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/scenario-schema ./scenario-schema
 COPY tools/scenarios ./tools/scenarios
+COPY tests/fixtures/recovery.webm ./tools/scenarios/recovery.webm
 RUN install -d -m 700 -o node -g node /var/lib/material-objects /var/lib/scenarios
 USER node
 FROM application AS telegram
