@@ -1,4 +1,4 @@
-"""Rehearse a backup on two disposable full stands, using controlled providers."""
+"""Rehearse a backup on three sequential disposable full stands, using controlled providers."""
 import argparse
 from datetime import date, datetime
 import json
@@ -42,7 +42,7 @@ def rehearse(private):
     env["STAND_BANK_CONFIG_FILE"] = str(private / "bank.env")
     run("python3", "tests/commerce-profile.py", private / "bank.env")
     run("python3", "tests/community-profile.py", private / "bank.env")
-    for phase in ("seed", "restore"):
+    for phase in ("seed", "restore", "rollback"):
         checkout = private / phase
         run("git", "clone", "-q", "--no-local", root, checkout)
         run("git", "checkout", "-q", "--detach", revision, cwd=checkout)
@@ -86,6 +86,10 @@ def rehearse(private):
                 action = ["up"]
             status = json.loads(run("./stand", *action, cwd=checkout))
             assert status["owned"] and status["revision"] == revision
+            if phase == "rollback":
+                assert status["health"] == "ready"
+                run("python3", "tests/backup-journey.py", phase, exchange, cwd=checkout)
+                continue
             if phase == "restore":
                 redelivery = json.loads(run("./stand", "restore", "--bundle", bundle, cwd=checkout))
                 assert redelivery["project"] == status["project"] and redelivery["health"] == "ready"
@@ -108,6 +112,9 @@ def rehearse(private):
                 assert datetime.fromisoformat(manifest["created"]) < datetime.fromisoformat(json.loads(exchange.read_text())["commerceQueue"]["due_at"])
                 assert manifest == json.loads(run("python3", "tools/backup.py", bundle, cwd=checkout))
             else:
+                # Return from a fresh snapshot so post-switch writes survive.
+                bundle = private / "return-point"
+                run("./stand", "backup", "--bundle", bundle, cwd=checkout)
                 backlog = json.loads((private / "restored-queue.json").read_text())
                 assert backlog
                 run("python3", "tests/stand-smoke.py", "--evidence", proof, cwd=checkout)
@@ -128,6 +135,7 @@ def rehearse(private):
 scratch = Path(tempfile.mkdtemp())
 try:
     manifest, backlog, bank = rehearse(scratch)
+    cutover = json.loads((scratch / "cutover.json").read_text())
 except BaseException:
     print(f"Закрытый каталог репетиции сохранён: {scratch}", file=sys.stderr)
     raise
@@ -141,20 +149,29 @@ actual = ("В новом проекте после рестарта покупа
           "того же периода после восстановления сохранили один платёж, без новых Init и Charge.")
 reference = proof.relative_to(root / ".evidence") / "recovery.json"
 (proof / "recovery.json").write_text(json.dumps(dict(revision=revision, provider="controlled", actual=actual,
-    backup=manifest, reconciliation=backlog, bank=bank), ensure_ascii=False, indent=2))
+    backup=manifest, reconciliation=backlog, bank=bank, cutover=cutover), ensure_ascii=False, indent=2))
+
+
+def register(issue, actual):
+    registry = root / f".evidence/feature-checks/{issue}.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    record = json.loads(registry.read_text()) if registry.exists() else {"evidence":[], "ownerAcceptance":[]}
+
+    record.setdefault("evidence", []).append(dict(revision=revision, result="passed", date=date.today().isoformat(),
+                                   provider="controlled", reference=str(reference), actual=actual))
+    with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temp:
+        json.dump(record,temp,ensure_ascii=False,indent=2)
+    Path(temp.name).chmod(0o644)
+    Path(temp.name).replace(registry)
+
+
+register(120, "При закрытой продаже курса на трёх синтетических установках сохранились покупка и публикация. "
+              "После возврата автор сохранил версию 4. Отметка ученика и все блоки публикации сохранены. Отозванные подключения получили 401. "
+              "Проверены API и сеансы кабинета. Рабочая синхронизация, домен и бот не проверялись.")
 if not args.browser:
-    print(actual + " Для записи результата в реестр проверь воспроизведение с --browser.")
+    print(actual + " Для записи результата #43 в реестр проверь воспроизведение с --browser.")
     sys.exit(0)
 frame = json.loads((proof / "decoded-frame.json").read_text())
 actual += f" Браузер декодировал кадр {frame['width']}×{frame['height']} на {frame['seconds']:.2f} с."
-registry = root / ".evidence/feature-checks/43.json"
-registry.parent.mkdir(parents=True, exist_ok=True)
-record = json.loads(registry.read_text()) if registry.exists() else {"evidence":[], "ownerAcceptance":[]}
-
-record["evidence"].append(dict(revision=revision, result="passed", date=date.today().isoformat(),
-                               provider="controlled", reference=str(reference), actual=actual))
-with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temp:
-    json.dump(record,temp,ensure_ascii=False,indent=2)
-Path(temp.name).chmod(0o644)
-Path(temp.name).replace(registry)
+register(43, actual)
 print(actual)
