@@ -1,3 +1,4 @@
+import { workshopLink } from "./workshop-token.js";
 import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
@@ -372,13 +373,24 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         bot,
         event.updateId,
         event.telegramId,
-        event.action,
+        event.action === "workshop" ? "entry" : event.action,
         version && event.action === "entry" ? event.source : null,
         event.action === "entry" ? (event.messageDate ?? null) : null,
       ],
     );
     if (!recorded.rowCount) return;
     switch (event.action) {
+      case "workshop":
+        return enqueue(db, {
+          bot,
+          contact: event.telegramId,
+          kind: "service",
+          body: {
+            text:
+              "Выбери эфир или запись. Это личная ссылка на сутки, не пересылай её.\n" +
+              (await workshopLink(db, bot, event.telegramId)),
+          },
+        });
       case "entry":
         if (version) await receiveEntry(db, bot, event, version);
         else

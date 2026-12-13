@@ -1,3 +1,4 @@
+import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
@@ -64,6 +65,9 @@ const scripts = new Map(
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
     "/packages/contracts/funnels.js": "../../browser/funnels.js",
+    "/workshop.js": "./workshop-client.js",
+    "/workshop-content.js": "./workshop-content.js",
+    "/html.js": "./html.js",
     "/funnels.js": "./funnels-client.js",
     "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
     "/club-guides.js": "./club-guides-client.js",
@@ -231,6 +235,10 @@ const handleRequest: RequestListener = (req, res) => {
     req.url?.startsWith("/api/v1/community/")
   ) {
     serveCommunity(req, res).catch(() => res.writeHead(503).end());
+    return;
+  }
+  if (isWorkshop(req.url)) {
+    serveWorkshop(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (isFunnelRoute(req)) {
