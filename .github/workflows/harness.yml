@@ -305,10 +305,12 @@ jobs:
           "$RUNNER_TEMP/editorial/bin/pip" install mcp==1.26.0
           npm install --prefix "$RUNNER_TEMP/editorial" --no-audit --no-fund agent-browser@0.43.0
           echo "$RUNNER_TEMP/editorial/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/editorial/bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Проверить общий материал в кабинете и MCP
         run: |
-          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 "$RUNNER_TEMP/editorial/bin/python" tests/editorial-stand.py'
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python tests/editorial-stand.py'
       - uses: actions/upload-artifact@v4
         with:
           name: editorial-${{ github.event.pull_request.head.sha || github.sha }}

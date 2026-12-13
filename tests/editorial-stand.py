@@ -134,6 +134,7 @@ async def rehearse(client, author, student):
     browser("wait", "--text", selected)
     browser("wait", "--text", "sketch.txt")
     browser("record", "stop")
+    assert (folder / "editor.webm").stat().st_size > 0
     download = f'/api/v1/materials/{mid}/assets/{asset["assetId"]}'
     assert page(download, author) == raw.decode()
     for actor, denied in [(None, 401), (student, 403)]:
@@ -169,7 +170,13 @@ def record(receipt, author):
               "Черновик и файл закрыты для гостя и ученика. Оба курса обновились с сохранением прогресса. "
               "После отзыва MCP отказал в чтении и записи. Внешнее подключение и личная приёмка не проверялись.")
     entry = dict(revision=revision, date=day, result="passed", provider="controlled", actual=actual, reference=reference)
-    path.write_text(json.dumps({**entry, **receipt, "browser": "editor.webm", "source": "source.json"},
+    results = {
+        "automatic": "Два размещения, блокировка выпуска при конфликте, закрытый файл, прогресс и отзыв MCP.",
+        "browser": "Автор исправил блок, увидел оба варианта, разрешил конфликт и открыл предпросмотр.",
+        "external": None,
+        "owner": None,
+    }
+    path.write_text(json.dumps({**entry, **receipt, "results": results, "video": "editor.webm", "source": "source.json"},
                                ensure_ascii=False, indent=2))
     registry = Path(".evidence/feature-checks/114.json")
     registry.parent.mkdir(parents=True, exist_ok=True)
