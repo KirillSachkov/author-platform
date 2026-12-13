@@ -117,7 +117,6 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
   const until = data.expires ?? data.previous;
   if (!until)
     return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
-  const year = new Date(until).getFullYear() !== new Date().getFullYear();
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
 
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
@@ -129,7 +128,7 @@ function membership(data: Club | null, plan: string, tariffs: Offer[]) {
       ? `<a class="btn sm" style="${dark}" href="#tariffs">Вернуться в клуб</a>`
       : "",
   ].join("");
-  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, year).replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
+  return `<div class="card ink" style="margin-top: 18px; border: 0; display: flex; flex-direction: column; gap: 6px; padding: 20px"><span style="color: var(--gold)">${icon("crown", 26)}</span><span style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 6px">${data.expires ? "До" : "Закончился"} ${longDate(until, "ifDifferent").replace(/\s*г\.$/, "")}</span>${plan ? `<span class="mut" style="font-size: 15px">${plan}</span>` : ""}${buttons ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px">${buttons}</div>` : ""}</div>`;
 }
 function ownCourses(orders: OrderView[], cabinet: Cabinet | null) {
   const seen = new Set<string>();
