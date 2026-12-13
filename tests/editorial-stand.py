@@ -6,6 +6,7 @@ from hashlib import sha256
 from http.cookies import SimpleCookie
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError
@@ -147,6 +148,9 @@ async def rehearse(client, author, student):
     for actor, denied in [(None, 401), (student, 403)]:
         for path in (route, preview, download):
             assert selected not in page(path, actor, denied)
+    asset_paths = [f'/api/v1{prefix}/lessons/{mid}/assets/{asset["assetId"]}' for prefix in ("", *placements)]
+    for path in asset_paths:
+        assert raw not in fetch_bytes(path, student, 404)
     for course in placements:
         old = page(course + "/lessons/" + mid, student)
         assert source["body"]["text"] in old and selected not in old and "sketch.txt" not in old
@@ -154,10 +158,11 @@ async def rehearse(client, author, student):
     await release(final)
     published = (await read())["publication"]["released"]
     assert published == final["publication"]["version"]
+    for path in asset_paths:
+        assert fetch_bytes(path, student) == raw
     for course in placements:
         lesson = course + "/lessons/" + mid
         new = page(lesson, student)
-        assert fetch_bytes(f'/api/v1{lesson}/assets/{asset["assetId"]}', student) == raw
         assert selected in new and "sketch.txt" in new and source["body"]["text"] not in new
         assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
     expect(200, "delegation/revoke", {}, author)
@@ -182,6 +187,17 @@ def write_registry(data):
     temp.replace(registry)
 
 
+def displays(card, entry):
+    status = {"passed": "Проверено", "failed": "Проверка не прошла"}[entry["result"]]
+    identity = f'<code>{entry["revision"]}</code> · {entry["reference"]}</p>'
+    rows = [row for row in re.findall(r"<li>(.*?)</li>", card, re.S) if identity in row]
+    if len(rows) != 1:
+        return False
+    header, _, body = rows[0].partition("</strong>")
+    actual = re.findall(r"<p>(?:<strong>Фактически</strong> )?([^<]*)</p>", body)
+    return status in header.removeprefix("<strong>").split(" · ") and entry["actual"] in actual
+
+
 def record(receipt, author):
     day = datetime.now(timezone.utc).date().isoformat()
     path = folder / "receipt.json"
@@ -191,7 +207,7 @@ def record(receipt, author):
               "После отзыва MCP отказал в чтении и записи. Внешнее подключение и личная приёмка не проверялись.")
     entry = dict(revision=revision, date=day, result="passed", provider="controlled", actual=actual, reference=reference)
     results = {
-        "automatic": "При конфликте оба курса сохранили прежний текст. После выпуска ученик скачал исходные байты файла в обоих курсах. Прогресс сохранён. Отозванный клиент получил отказ.",
+        "automatic": "При конфликте оба курса сохранили прежний текст. До выпуска три ссылки на вложение вернули 404. После выпуска ученик получил исходный файл по каждой ссылке. Прогресс сохранён. Отозванный клиент получил отказ.",
         "browser": "Автор исправил блок, увидел оба варианта, разрешил конфликт и открыл предпросмотр.",
         "external": None,
         "owner": None,
@@ -206,16 +222,17 @@ def record(receipt, author):
 
     def verify_card():
         card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
-        assert reference in card and revision in card and 'data-status="in-progress"' in card
+        assert 'data-status="in-progress"' in card
+        assert displays(card, records["evidence"][-1]), "Missing or inconsistent editorial evidence"
         return card
 
     write_registry(json.dumps(records, ensure_ascii=False, indent=2).encode())
     try:
-        verify_card()
+        assert not displays(verify_card(), entry), "A previous success masked the failed entry"
         path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
         records["evidence"][-1] = entry
         write_registry(json.dumps(records, ensure_ascii=False, indent=2).encode())
-        assert actual in verify_card()
+        verify_card()
     except BaseException:
         path.unlink(missing_ok=True)
         if previous is None:
