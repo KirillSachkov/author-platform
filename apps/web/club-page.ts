@@ -25,6 +25,7 @@ import {
   clubPart,
   cadence,
   discountTerms,
+  limitedPayments,
   clubTerm,
   orderDate,
   orderStates,
@@ -53,7 +54,34 @@ export function paymentRow(order: OrderView) {
 const chargeDate = (due: string) =>
   longDate(due.slice(0, 10) + "T00:00:00Z", true).replace(/\s*г\.$/, "") +
   " (UTC)";
-function renewal(sub: Subscription) {
+function subscriptionPrices(sub: Subscription) {
+  if (!sub || sub.reconciling || !["active", "pending"].includes(sub.state))
+    return { plan: "", discount: "" };
+  const {
+    amount,
+    regular_amount: regular,
+    discounted_remaining: remaining,
+    months = 1,
+  } = sub;
+  const discounted = regular && amount !== regular;
+  if (discounted && remaining)
+    return {
+      plan: limitedPayments(remaining, amount, regular, months, "remaining"),
+      discount:
+        sub.state === "active"
+          ? `Осталось платежей со скидкой – ${remaining}, затем по ${price(regular)}`
+          : "",
+    };
+  return {
+    plan: price(amount) + (months === 1 ? " в месяц" : " " + cadence(months)),
+    discount:
+      sub.state === "active" && discounted
+        ? "Скидка действует до прерывания подписки"
+        : "",
+  };
+}
+
+function renewal(sub: Subscription, discount: string) {
   if (!sub) return "";
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
@@ -70,24 +98,19 @@ function renewal(sub: Subscription) {
       ? `Следующее списание ${price(sub.amount)} · ${chargeDate(sub.next_due)}`
       : "";
   const proposal = sub.proposal;
-  const change =
-    proposal && sub.state === "active" && sub.next_due && !sub.reconciling
-      ? `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>С ${chargeDate(sub.next_due)} – ${price(proposal.amount)} ${cadence(proposal.months)}. ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`
-      : "";
+  let change = "";
+  if (proposal && sub.state === "active" && sub.next_due && !sub.reconciling) {
+    const date = chargeDate(sub.next_due);
+    const start = proposal.discount?.periods
+      ? `Списания с ${date}.`
+      : `С ${date} – ${price(proposal.amount)} ${cadence(proposal.months)}.`;
+    change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`;
+  }
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
-  const discount =
-    sub.state === "active" &&
-    sub.regular_amount &&
-    !sub.reconciling &&
-    sub.amount !== sub.regular_amount
-      ? sub.discounted_remaining
-        ? `Осталось платежей со скидкой – ${sub.discounted_remaining}, затем по ${price(sub.regular_amount)}`
-        : "Скидка действует до прерывания подписки"
-      : "";
   const status = [text, next, discount].filter(Boolean).join(". ");
   return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${change}`;
 }
-function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
+function membership(data: Club | null, plan: string, tariffs: Offer[]) {
   if (!data) return "";
   if (data.lifetime)
     return '<div class="card ink">Клуб · Бессрочный доступ</div>';
@@ -95,11 +118,6 @@ function membership(data: Club | null, sub: Subscription, tariffs: Offer[]) {
   if (!until)
     return '<p class="lead" style="margin-top: 8px">Активного оплаченного периода нет.</p>';
   const year = new Date(until).getFullYear() !== new Date().getFullYear();
-  const active = sub && ["active", "pending"].includes(sub.state);
-  const plan = active
-    ? price(sub.amount) +
-      (sub.months && sub.months !== 1 ? " " + cadence(sub.months) : " в месяц")
-    : "";
   const annual = tariffs.find((t) => clubPart(t.parts)?.months === 12);
 
   const dark = "background: oklch(0.33 0.014 128); color: var(--inkfg)";
@@ -203,6 +221,7 @@ export async function clubPage(cookie: string) {
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
+  const { plan, discount } = subscriptionPrices(sub);
   const tariffs = z
     .object({ offers: z.array(offer) })
     .parse(await catalog.json())
@@ -218,7 +237,7 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, sub, tariffs)}${renewal(sub)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, plan, tariffs)}${renewal(sub, discount)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

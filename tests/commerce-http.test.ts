@@ -437,43 +437,54 @@ await test("six month checkout distinguishes initial payment, next amount and ca
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
   assert.match(html, /data-amount="65000"/);
-  assert.match(html, /каждые 6 месяцев/);
+  assert.match(
+    html,
+    /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
+  );
   assert.match(html, /Оплатить · 470\s₽/);
   assert.match(html, /650\s₽/);
 });
 
-await test("the club separates the agreed schedule from the author's proposed price", async (t) => {
-  const id = randomUUID(),
-    proposal = randomUUID();
-  const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/subscription")
-      return json(res, 200, {
-        id,
-        state: "active",
-        months: 6,
-        amount: 65000,
-        reconciling: false,
-        next_due: "2028-07-14T00:00:00.000Z",
-        proposal: {
-          id: proposal,
-          amount: 52000,
+for (const periods of [null, 2])
+  await test(`the club separates the agreed schedule from the author's proposed price (periods: ${periods})`, async (t) => {
+    const id = randomUUID(),
+      proposal = randomUUID();
+    const web = await startWebFixture((req, res) => {
+      if (req.url === "/api/v1/commerce/subscription")
+        return json(res, 200, {
+          id,
+          state: "active",
           months: 6,
-          recurring: true,
-          notify: true,
-          discount: { periods: null, regularAmount: 70000 },
-        },
-      });
-    if (req.url === "/api/v1/commerce/offers")
-      return json(res, 200, { offers: [], methods: [] });
-    return json(res, 401, {});
+          amount: 65000,
+          reconciling: false,
+          next_due: "2028-07-14T00:00:00.000Z",
+          proposal: {
+            id: proposal,
+            amount: 52000,
+            months: 6,
+            recurring: true,
+            notify: true,
+            discount: { periods, regularAmount: 70000 },
+          },
+        });
+      if (req.url === "/api/v1/commerce/offers")
+        return json(res, 200, { offers: [], methods: [] });
+      return json(res, 401, {});
+    });
+    t.after(web.close);
+    const html = await (await fetch(web.url + "/club")).text();
+    assert.match(html, /Следующее списание 650\s₽/);
+    if (periods === null) assert.match(html, /520\s₽ каждые 6 месяцев/);
+    else {
+      assert.doesNotMatch(html, /520\s₽ каждые 6 месяцев/);
+      assert.match(
+        html,
+        /2 платежа по 520\s₽, затем по 700\s₽ каждые 6 месяцев/,
+      );
+    }
+    assert.match(html, /Принять новые условия/);
+    assert.ok(html.includes(proposal));
   });
-  t.after(web.close);
-  const html = await (await fetch(web.url + "/club")).text();
-  assert.match(html, /Следующее списание 650\s₽/);
-  assert.match(html, /520\s₽ каждые 6 месяцев/);
-  assert.match(html, /Принять новые условия/);
-  assert.ok(html.includes(proposal));
-});
 
 await test("the buyer confirms a proposed tariff through the public web endpoint", async (t) => {
   const web = await startWebFixture((req, res) =>
@@ -510,8 +521,14 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
   assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
 });
 
-await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+async function clubWithLastDiscount(reconciling: boolean) {
   const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/club")
+      return json(res, 200, {
+        author: false,
+        expires: "2028-07-14T23:10:00.000Z",
+        items: [],
+      });
     if (req.url === "/api/v1/commerce/subscription")
       return json(res, 200, {
         id: randomUUID(),
@@ -520,15 +537,36 @@ await test("before the discount ends the club shows how many discounted renewals
         amount: 47000,
         regular_amount: 65000,
         discounted_remaining: 1,
-        reconciling: false,
+        reconciling,
         next_due: "2028-07-14T23:10:00.000Z",
       });
     if (req.url === "/api/v1/commerce/offers")
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 401, {});
   });
+  return web;
+}
+
+await test("the club hides the remaining discount while the bank checks the last discounted payment", async (t) => {
+  const web = await clubWithLastDiscount(true);
   t.after(web.close);
   const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Уточняем результат списания в банке/);
+  assert.doesNotMatch(
+    html,
+    /Ещё 1 платёж|Осталось платежей|до прерывания подписки|470\s₽|650\s₽/,
+  );
+});
+
+await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+  const web = await clubWithLastDiscount(false);
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.doesNotMatch(html, /470\s₽ каждые 6 месяцев/);
+  assert.match(
+    html,
+    /Ещё 1 платёж со скидкой – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
+  );
   assert.match(html, /Осталось платежей со скидкой – 1, затем по 650\s₽/);
 });
 

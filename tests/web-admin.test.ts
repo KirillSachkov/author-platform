@@ -50,6 +50,24 @@ async function cabinet(refunded = false, programme: object = {}, count = 1) {
         return json(res, 200, {
           offers: [
             {
+              id: live,
+              title: "Клуб на полгода",
+              amount: 52000,
+              currency: "RUB",
+              methods: ["tbank"],
+              parts: [
+                {
+                  kind: "club",
+                  id: "00000000-0000-4000-8000-000000000040",
+                  title: "Клуб",
+                  days: null,
+                  months: 6,
+                  recurring: true,
+                  discount: { periods: 2, regularAmount: 65000 },
+                },
+              ],
+            },
+            {
               id: order,
               title: paid.title,
               amount: 490000,
@@ -277,6 +295,14 @@ await test("a refunded order leaves the revenue and is marked in the sales", asy
   assert.match(page, /Выручка<\/span><span class="kv">0\s₽/);
   assert.match(page, /badge err">Возврат/);
   assert.match(page, /data-club-tariff/);
+});
+
+await test("the author sees the discounted payments and the regular price together", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const html = await (await read(web.url + "/author/payments")).text();
+  assert.match(html, /2 платежа по 520\s₽, затем по 650\s₽ каждые 6 месяцев/);
+  assert.doesNotMatch(html, /520\s₽ · каждые 6 месяцев/);
 });
 
 await test("the content page finds fragments and keeps creation", async (t) => {
