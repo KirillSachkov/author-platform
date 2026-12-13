@@ -35,17 +35,7 @@ export function clubPaymentBlock(
 
 // A club payment can outlive a cancelled agreement or have no agreement
 // at all. Read the same account-wide set for quotes and under the checkout lock.
-export async function renewalBlock(
-  client: Pick<PoolClient, "query">,
-  account: string,
-) {
-  return (
-    await client.query<{
-      reason: NonNullable<OrderView["renewalBlocked"]>;
-      order_id: string;
-      prepayment: boolean;
-    }>(
-      `SELECT reason,order_id,prepayment FROM (
+const blockers = `FROM (
         SELECT parent.order_id,false AS prepayment,s.agreed_on,CASE
           WHEN ${chargePending} OR parent.status=ANY($2::text[])
             OR (parent.recheck_order AND parent.status NOT IN ('paid','refunded'))
@@ -57,7 +47,31 @@ export async function renewalBlock(
         UNION ALL
         SELECT order_id,true,created_at,'reconciling'
         FROM (${unsettledPrepayments}) u WHERE u.account_id=$1
-      ) blockers WHERE reason IS NOT NULL ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
+      ) blockers WHERE reason IS NOT NULL`;
+
+// Checkout selects a single action. Reconciliation needs every category.
+export async function clubPaymentReviews(
+  client: Pick<PoolClient, "query">,
+  account: string,
+) {
+  const { rows } = await client.query<{ prepayment: boolean }>(
+    `SELECT DISTINCT prepayment ${blockers} ORDER BY prepayment`,
+    [account, blockingStates],
+  );
+  return rows.map(({ prepayment }) => (prepayment ? "prepayment" : "renewal"));
+}
+
+export async function renewalBlock(
+  client: Pick<PoolClient, "query">,
+  account: string,
+) {
+  return (
+    await client.query<{
+      reason: NonNullable<OrderView["renewalBlocked"]>;
+      order_id: string;
+      prepayment: boolean;
+    }>(
+      `SELECT reason,order_id,prepayment ${blockers} ORDER BY (reason='reconciling') DESC,agreed_on DESC LIMIT 1`,
       [account, blockingStates],
     )
   ).rows[0];

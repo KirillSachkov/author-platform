@@ -4,24 +4,26 @@ import { clubId } from "../../dist/packages/contracts/club-id.js";
 import { confirmBot } from "./rehearse-course.mjs";
 import { cohortBot } from "./cohort-bot.mjs";
 
-export async function rehearseCohort({
-  source,
-  target,
-  targets,
-  operation,
-  author,
-  origin,
-  preparePurchase,
-  login,
-  cookie,
-  db,
-  sync,
-  rollback,
-  lesson,
-  material,
-  boundary,
-  cutover,
-}) {
+export async function rehearseCohort(context) {
+  const {
+    source,
+    target,
+    targets,
+    operation,
+    author,
+    origin,
+    preparePurchase,
+    login,
+    cookie,
+    db,
+    sync,
+    rollback,
+    lesson,
+    material,
+    lifetime,
+    boundary,
+    cutover,
+  } = context;
   const [group] = targets;
   group.scope = "club";
   group.title = "Общая группа";
@@ -56,7 +58,15 @@ export async function rehearseCohort({
     id: material,
   });
   source.grants[0].validUntil = null;
-  source.transfer = { cutover, participants: ["reader"] };
+  source.transfer = {
+    cutover,
+    participants: ["reader"],
+    term: lifetime ? "lifetime" : "annual",
+  };
+  if (lifetime) {
+    const { rehearseLifetime } = await import("./rehearse-lifetime.mjs");
+    return rehearseLifetime({ ...context, read, status, screen });
+  }
   source.revision++;
   await sync();
   const first = await read("courses/club", cookie);

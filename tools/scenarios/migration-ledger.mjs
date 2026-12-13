@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { planSnapshot } from "./course-migration.mjs";
+import { clubPaymentReviews } from "../../dist/apps/server/modules/commerce/adapters/renewal-state.js";
+import { lockClub } from "../../dist/apps/server/modules/access/adapters/club.js";
+
 // Only the supervisor-created disposable database and its own restricted login can run a rehearsal.
-export async function syncSnapshot(db, revision, snapshot, plan) {
+export async function syncSnapshot(db, revision, snapshot, target) {
   const identity = (
     await db.query("SELECT current_database() AS name, current_user AS login")
   ).rows[0];
@@ -11,7 +15,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     process.env.SCENARIO_SITUATION !== "migration"
   )
     throw Error("Isolated migration rehearsal required");
-  const rollback = plan === null;
+  const rollback = target === null;
   const digest = createHash("sha256")
     .update(JSON.stringify(snapshot))
     .digest("hex");
@@ -20,6 +24,7 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     await db.query("SELECT pg_advisory_xact_lock(71)");
     await db.query(`CREATE TABLE IF NOT EXISTS rehearsal_state (singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), revision integer, digest text);
       ALTER TABLE rehearsal_state ADD COLUMN IF NOT EXISTS cutover timestamptz;
+      ALTER TABLE rehearsal_state ADD COLUMN IF NOT EXISTS term text;
       CREATE TABLE IF NOT EXISTS rehearsal_cohort_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_basis (source text PRIMARY KEY, basis uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
       CREATE TABLE IF NOT EXISTS rehearsal_rows (key text PRIMARY KEY, payload jsonb NOT NULL, basis uuid NOT NULL, stamp text)`);
@@ -33,11 +38,42 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     const cutover = snapshot.transfer?.cutover ?? null;
     if (prior?.cutover && prior.cutover.toISOString() !== cutover)
       throw Error("Cohort cutover cannot change");
+    const term = snapshot.transfer
+      ? (snapshot.transfer.term ?? "annual")
+      : null;
+    if (prior?.cutover && (prior.term ?? "annual") !== term)
+      throw Error("Cohort term cannot change");
     const rows = new Map(
       (await db.query("SELECT * FROM rehearsal_rows ORDER BY key")).rows.map(
         (r) => [r.key, r],
       ),
     );
+    // Resolve paid renewals under the same account locks as new purchases.
+    const accounts = new Set([
+      ...Array.from(rows.values(), (r) => r.payload.account),
+      ...Object.values(target?.accounts ?? {}),
+    ]);
+    const paymentBlocks = new Map();
+    for (const account of [...accounts].sort()) {
+      await lockClub(db, account);
+      if (!rollback && term === "lifetime") {
+        await db.query(
+          "SELECT FROM commerce_club_consents WHERE account_id=$1 FOR UPDATE",
+          [account],
+        );
+        const reasons = await clubPaymentReviews(db, account);
+        if (reasons.length) paymentBlocks.set(account, reasons);
+      }
+    }
+    const now =
+      term === "lifetime"
+        ? (
+            await db.query("SELECT access_term_now() AS instant")
+          ).rows[0].instant.getTime()
+        : Date.now();
+    const plan = rollback
+      ? null
+      : planSnapshot(snapshot, { ...target, paymentBlocks }, now);
     const desired = new Map();
     for (const r of plan?.rights ?? [])
       desired.set(
@@ -50,19 +86,20 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       );
     for (const r of plan?.reads ?? [])
       desired.set(JSON.stringify(["read", r.account, r.id]), r);
-    // Serialize these accounts with purchases and the bot's final removal check.
-    const accounts = new Set([
-      ...Array.from(rows.values(), (r) => r.payload.account),
-      ...Array.from(desired.values(), (r) => r.account),
-    ]);
-    for (const account of [...accounts].sort())
-      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,40))", [
-        account,
-      ]);
-    const tally = { inserted: 0, removed: 0, preserved: [], unchanged: 0 };
+    const tally = {
+      review: plan?.review ?? [],
+      inserted: 0,
+      removed: 0,
+      preserved: [],
+      unchanged: 0,
+    };
     for (const [key, old] of rows) {
       const want = desired.get(key);
       const r = old.payload;
+      if (r.transfer && plan?.hold.includes(r.source)) {
+        tally.preserved.push(key);
+        continue;
+      }
       const isRight = "kind" in r;
       const table = isRight ? "access_purchase_rights" : "learning_lessons";
       const condition = isRight
@@ -115,8 +152,8 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
       const inserted =
         "kind" in r
           ? await db.query(
-              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
+              `INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at,migration_title,cohort_cutover,starts_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,coalesce($7::timestamptz,'-infinity')) ON CONFLICT DO NOTHING RETURNING xmin::text AS stamp`,
               [
                 basis,
                 r.account,
@@ -147,9 +184,9 @@ export async function syncSnapshot(db, revision, snapshot, plan) {
     }
     if (!rollback)
       await db.query(
-        `INSERT INTO rehearsal_state(singleton,revision,digest,cutover) VALUES(true,$1,$2,$3)
-      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest,cutover=EXCLUDED.cutover`,
-        [revision, digest, cutover],
+        `INSERT INTO rehearsal_state(singleton,revision,digest,cutover,term) VALUES(true,$1,$2,$3,$4)
+      ON CONFLICT(singleton) DO UPDATE SET revision=EXCLUDED.revision,digest=EXCLUDED.digest,cutover=EXCLUDED.cutover,term=EXCLUDED.term`,
+        [revision, digest, cutover, term],
       );
     await db.query("COMMIT");
     return tally;

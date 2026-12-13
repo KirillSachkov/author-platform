@@ -115,7 +115,7 @@ export async function rehearse({
   );
   const target = targetForProgramme(corrected);
   const plan = () => planSnapshot(source, target, Date.now());
-  const sync = () => syncSnapshot(db, source.revision, source, plan());
+  const sync = () => syncSnapshot(db, source.revision, source, target);
   const rollback = () => syncSnapshot(db, source.revision, source, null);
   const lesson = "courses/" + courseId + "/lessons/" + materialId;
   const read = async () =>
@@ -170,7 +170,7 @@ export async function rehearse({
     [end, end],
   );
   await assert.rejects(
-    syncSnapshot(db, before.revision, before, plan()),
+    syncSnapshot(db, before.revision, before, target),
     /Stale/,
   );
   source.grants[0].revokedAt = new Date().toISOString();
@@ -231,6 +231,7 @@ export async function rehearse({
     cutover: new Date(
       process.env.SCENARIO_CUTOVER + "T00:00:00Z",
     ).toISOString(),
+    lifetime: process.argv[3] === "migration-lifetime",
     boundary: process.argv[3] === "migration-boundary",
   });
   return {

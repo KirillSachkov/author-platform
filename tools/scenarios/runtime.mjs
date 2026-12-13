@@ -317,7 +317,7 @@ if (situation === "migration") {
   process.env.COMMUNITY_SETTINGS = JSON.stringify({ targets: fixture.targets });
   if (fixture.proof?.cohort && !process.env.SCENARIO_COMMUNITY_PORT) {
     const { cohortBot } = await import("./cohort-bot.mjs");
-    await cohortBot(operation, fixture.proof.cohort.expired?.members);
+    await cohortBot(operation, fixture.proof.cohort.expired?.members ?? fixture.proof.cohort.members);
   }
 }
 if (fresh && situation!=="trial") await writeFile(stateFile, JSON.stringify(fixture), { mode: 0o600 });

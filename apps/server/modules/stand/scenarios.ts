@@ -8,6 +8,8 @@ import { z } from "zod";
 import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
+  lifetimeReport,
+  migrationReason,
   ownerHost,
   runHost,
   scenarioControl,
@@ -38,7 +40,12 @@ const ready = z.object({
     )
     .optional(),
 });
-type Runtime = z.infer<typeof ready> & { child: ChildProcess; id: string };
+const lifetimeReady = ready.extend({ proof: lifetimeReport });
+type Runtime = z.infer<typeof ready> & {
+  child: ChildProcess;
+  id: string;
+  proof?: z.infer<typeof lifetimeReport>;
+};
 let live: Runtime | undefined;
 let grant:
   | {
@@ -116,8 +123,9 @@ async function runtime(run: Run) {
     SCENARIO_CHILD: "1",
     SCENARIO_CUTOVER: run.cutover ?? undefined,
     SCENARIO_ROOT: directory,
-    SCENARIO_SITUATION:
-      run.situation === "migration-boundary" ? "migration" : run.situation,
+    SCENARIO_SITUATION: run.situation.startsWith("migration-")
+      ? "migration"
+      : run.situation,
     SCENARIO_INBOX: join(directory, "mail"),
     MATERIAL_OBJECT_ROOT: join(directory, "objects"),
     BETTER_AUTH_SECRET: key,
@@ -136,7 +144,7 @@ async function runtime(run: Run) {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
-    run.situation === "migration-boundary" ? 90000 : 30000,
+    run.situation.startsWith("migration-") ? 90000 : 30000,
   );
   try {
     const options = { signal: controller.signal };
@@ -146,7 +154,9 @@ async function runtime(run: Run) {
         throw Error("Scenario runtime exited");
       }),
     ]);
-    const result = ready.parse(messages[0]);
+    const result = (
+      run.situation === "migration-lifetime" ? lifetimeReady : ready
+    ).parse(messages[0]);
     if (fresh) await setPhase(run.id, "active");
     live = { ...result, child, id: run.id };
     return live;
@@ -165,6 +175,42 @@ async function clean(run: Run) {
   await resetDatabase(run.id, false);
   await rm(join(root, run.id), { recursive: true, force: true });
   await releaseRun(run.id);
+}
+function transferReport(proof: NonNullable<Runtime["proof"]>) {
+  const { cohort } = proof;
+  const reasons: Record<z.infer<typeof migrationReason>, string> = {
+    account: "Кабинет не сопоставлен",
+    participant: "Нет действующего права на курс",
+    renewal: "Обнаружено платное продление",
+    prepayment: "Не подтверждена разовая предоплата",
+    missing: "Ученик пропущен в списке",
+    publication: "Проверь публикацию",
+    link: "Проверь прежнюю ссылку",
+    programme: "Проверь состав курса",
+    grant: "Проверь основание доступа",
+    scope: "Проверь объём доступа",
+    community: "Проверь доступ к сообществу",
+    reading: "Проверь отметку о прочтении",
+  };
+  const details =
+    cohort.phase === "scheduled"
+      ? "Дата перехода ещё не наступила."
+      : `Проверено на ${escape(cohort.observedAt)}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
+  function section(title: string, items: string[]) {
+    const list = items
+      .map((item) => {
+        const reason = migrationReason.parse(item.split(":")[0]);
+        return `<li>${escape(reasons[reason])} (${escape(item)})</li>`;
+      })
+      .join("");
+    return `<section><h2>${title}</h2>${list ? "<ul>" + list + "</ul>" : "<p>Расхождений нет.</p>"}</section>`;
+  }
+  const report =
+    cohort.phase === "lifetime"
+      ? section("На сверку по итогам проверки", cohort.review) +
+        section("На момент второй партии", cohort.second.review)
+      : "";
+  return `<p>${details}</p>${report}<a href="${scenarioControl}/report">Отчёт JSON</a>`;
 }
 function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;
@@ -191,7 +237,7 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
     const key = path.match(/^\/start\/([a-z-]+)$/)?.[1];
     if (!run && req.method === "POST" && key && isSituation(key)) {
       let cutover: string | null = null;
-      if (key === "migration" || key === "migration-boundary") {
+      if (key.startsWith("migration")) {
         let form = "";
         for await (const chunk of req as AsyncIterable<Buffer>) {
           if (form.length + chunk.length > 128) {
@@ -220,12 +266,32 @@ async function manage(req: IncomingMessage, res: ServerResponse, path: string) {
       res.writeHead(403).end();
       return;
     }
+    if (
+      req.method === "GET" &&
+      path === "/report" &&
+      run?.phase === "active" &&
+      run.situation === "migration-lifetime"
+    ) {
+      const proof = lifetimeReport.parse((await runtime(run)).proof);
+      res
+        .writeHead(200, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+        })
+        .end(JSON.stringify(proof));
+      return;
+    }
     if (req.method === "GET" && path === "") {
+      let report = "";
+      if (run?.situation === "migration-lifetime" && run.phase === "active") {
+        const proof = lifetimeReport.parse((await runtime(run)).proof);
+        report = transferReport(proof);
+      }
       const link = '<a href="' + scenarioMenu + '">К выбору ситуаций</a>';
       page(
         res,
         run
-          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p><form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
+          ? `<h1>${situations[run.situation].title}</h1><p>${situations[run.situation].steps}</p>${report}<form method="post" action="${scenarioControl}/resume/${run.id}"><button>Продолжить прогон</button></form>${finishForm(scenarioControl + "/finish/" + run.id)}${link}`
           : "<h1>Активного прогона нет</h1>" + link,
       );
       return;
@@ -360,7 +426,7 @@ async function view(
     return;
   }
   if (
-    (run.situation === "migration" || run.situation === "migration-boundary") &&
+    run.situation.startsWith("migration") &&
     req.method === "GET" &&
     path.startsWith("/materials/")
   ) {

@@ -14,6 +14,8 @@ import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+course_labels = ("Курс по прежним условиям · Покупка", "Курс по прежним условиям · Ручная выдача")
+
 helpers = runpy.run_path(str(Path(__file__).with_name("feature-checks-stand.py")))
 parser = argparse.ArgumentParser()
 parser.add_argument("--video-dir", type=Path)
@@ -131,9 +133,24 @@ def record_terms(link, cookie, key, phase):
             terms = page.get_by_text("Условия переноса", exact=True)
             terms.scroll_into_view_if_needed()
             page.get_by_text("Группа по прежним условиям", exact=True).first.wait_for()
+            if phase == "lifetime":
+                for label in course_labels:
+                    page.get_by_text(label, exact=True).wait_for()
             if phase != "scheduled":
                 page.get_by_text("Закрытый канал", exact=True).first.wait_for()
             page.screenshot(path=directory / (key + ".png"))
+            if phase == "lifetime":
+                context.add_cookies([{"name": name, "value": morsel.value, "url": origin}
+                                     for name, morsel in SimpleCookie(owner).items()])
+                page.goto(origin + control)
+                final = page.locator("section").filter(has_text="На сверку по итогам проверки")
+                second = page.locator("section").filter(has_text="На момент второй партии")
+                for section in (final, second):
+                    section.get_by_text("renewal:overlap").wait_for()
+                    section.get_by_text("prepayment:prepaid").wait_for()
+                second.get_by_text("prepayment:overlap").wait_for()
+                assert "prepayment:overlap" not in final.inner_text()
+                page.screenshot(path=directory / "migration-review.png", full_page=True)
             video = page.video
         finally:
             context.close()
@@ -144,7 +161,7 @@ if not args.existing_owner:
     helpers["set_author"](status, "grant", email)
 try:
     if args.migration_only:
-        for key in ("migration", "migration-boundary"):
+        for key in ("migration-lifetime", "migration", "migration-boundary"):
             link = start(key)
             cookie = enter(link)
             try:
@@ -159,6 +176,38 @@ try:
                     "console.log(JSON.stringify(require(process.argv[1]).proof))",
                     "/var/lib/scenarios/"+str(run_id)+"/fixture.json",
                 ]))
+                if key == "migration-lifetime":
+                    lifetime = proof["cohort"]
+                    code, _, report = owner_request(control + "/report")
+                    assert code == 200 and json.loads(report)["revision"] == status["revision"]
+                    assert json.loads(report)["cohort"]["phase"] == lifetime["phase"]
+                    if datetime.fromisoformat(lifetime["cutover"].replace("Z","+00:00")) <= datetime.now(timezone.utc):
+                        assert lifetime["phase"] == "lifetime" and lifetime["lifetimeCount"] == 2
+                        assert lifetime["unchangedBilling"] and lifetime["progressRetained"]
+                        assert json.loads(report)["cohort"]["existingMembershipHeld"] is True
+                        assert len(lifetime["members"]) == 4
+                        cohort = json.loads(report)["cohort"]
+                        pending = ["account:unmatched", "renewal:overlap", "participant:ended", "prepayment:prepaid"]
+                        assert cohort["review"] == lifetime["review"] == pending
+                        assert cohort["second"]["review"] == lifetime["second"]["review"] == [
+                            "account:unmatched", "renewal:overlap", "prepayment:overlap", "participant:ended", "prepayment:prepaid"
+                        ]
+                        review_page = owner_request(control)[2].decode()
+                        final, second = review_page.split("<h2>На момент второй партии</h2>")
+                        assert "<h2>На сверку по итогам проверки</h2>" in final
+                        for section in (final, second):
+                            assert "Обнаружено платное продление (renewal:overlap)" in section
+                            assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in section
+                        assert "Не подтверждена разовая предоплата (prepayment:overlap)" in second
+                        assert "prepayment:overlap" not in final
+                        account_page = request(link.netloc, "/account", cookie)[2].decode()
+                        assert "Клуб · Бессрочный доступ" in account_page
+                        for label in course_labels:
+                            assert account_page.count(label) == 1, label
+                        assert request(link.netloc, "/materials/morning-light?from=mail", cookie)[0] == 302
+                        assert request(link.netloc, "/materials/morning-light")[0] == 403
+                    else:
+                        assert lifetime["phase"] == "scheduled"
                 if key == "migration-boundary" and proof["cohort"]["phase"] == "active":
                     restart_migration_child(run_id)
                     deadline = time.monotonic() + 10
@@ -179,7 +228,7 @@ try:
         assert proof["cohort"]["cutover"] == args.cutover + "T00:00:00.000Z"
         if proof["cohort"]["phase"] == "active":
             assert proof["cohort"]["expired"]["lifetimeGroupRejoined"]
-        print(json.dumps({**proof, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
+        print(json.dumps({**proof, "lifetime":lifetime, "oldLink":302, "unknownLink":404, "isolatedDatabaseRemoved":True}))
         raise SystemExit(0)
     outside = material(owner_host,owner,"create",title="Контрольный черновик")
     fail_transition("UPDATE")

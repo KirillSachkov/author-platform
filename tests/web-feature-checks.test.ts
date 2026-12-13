@@ -297,10 +297,11 @@ await test("an owner can start each prepared situation from verification", async
     "Приглашение в Telegram",
     "Репетиция переноса курса",
     "Окончание включённого года клуба",
+    "Бессрочное членство после переноса",
   ]) {
     assert.ok(page.includes(name), name);
   }
-  assert.equal(page.match(/>Начать<\/button>/g)?.length, 6);
+  assert.equal(page.match(/>Начать<\/button>/g)?.length, 7);
 });
 
 await test("only the signed-in owner can manage local runs with same-origin forms", async (t) => {
@@ -322,6 +323,49 @@ await test("only the signed-in owner can manage local runs with same-origin form
       headers: { Origin: origin, Cookie: cookie },
     });
     assert.equal(response.status, status);
+  }
+});
+
+await test("отчёт о бессрочном переносе требует подтверждения результатов после перехода", async () => {
+  const { lifetimeReport } = await import("../packages/contracts/scenarios.js");
+  const cutover = "2026-01-01T00:00:00.000Z";
+  const report = { revision, cohort: { phase: "scheduled", cutover } };
+  assert.ok(lifetimeReport.safeParse(report).success);
+  for (const phase of ["lifetime", "unknown"]) {
+    assert.ok(
+      !lifetimeReport.safeParse({ ...report, cohort: { phase, cutover } })
+        .success,
+    );
+  }
+  assert.ok(!lifetimeReport.safeParse(undefined).success);
+  const review = ["renewal:overlap"];
+  const second = { review: [...review, "prepayment:overlap"] };
+  const cohort = {
+    phase: "lifetime",
+    cutover,
+    observedAt: "2027-01-02T00:00:00.000Z",
+    review,
+    second,
+    lifetimeCount: 2,
+    paymentDelta: 0,
+    unchangedBilling: true,
+    progressRetained: true,
+    learnerAndSupport: true,
+    existingMembershipHeld: true,
+  };
+  assert.deepEqual(lifetimeReport.parse({ revision, cohort }), {
+    revision,
+    cohort,
+  });
+  for (const invalid of [
+    { second: undefined },
+    { review: ["unknown:overlap"] },
+    { second: { review: ["prepayment:"] } },
+  ]) {
+    assert.ok(
+      !lifetimeReport.safeParse({ revision, cohort: { ...cohort, ...invalid } })
+        .success,
+    );
   }
 });
 
