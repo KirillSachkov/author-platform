@@ -112,3 +112,7 @@ export async function handleReport(
   }
   return error(400);
 }
+import { hasOpened as opened } from "./adapters/database.js";
+export function hasOpened(...args: Parameters<typeof opened>) {
+  return opened(...args);
+}

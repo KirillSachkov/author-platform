@@ -8,11 +8,14 @@ export function validateGraph(draft: FunnelDraft): boolean {
   function visit(id: string): boolean {
     if (complete.has(id)) return true;
     const step = steps.get(id);
-    if (!step || active.has(id) || (step.choices && step.next)) return false;
+    if (!step || active.has(id)) return false;
+    if ([step.choices, step.next, step.branch].filter(Boolean).length > 1)
+      return false;
     active.add(id);
-    const next =
-      step.choices?.map((choice) => choice.next) ??
-      (step.next ? [step.next] : []);
+    const next = step.branch
+      ? [step.branch.yes, step.branch.no]
+      : (step.choices?.map((choice) => choice.next) ??
+        (step.next ? [step.next] : []));
     if (!next.every(visit)) return false;
     active.delete(id);
     complete.add(id);
