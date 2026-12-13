@@ -153,6 +153,7 @@ try:
                 assert code == 302 and re.fullmatch(r"/lessons/[0-9a-f-]{36}", headers["location"])
                 code, _, page = request(link.netloc, headers["location"], cookie)
                 assert code == 200 and "Утренний свет" in page.decode()
+                assert "Дневник.txt" in page.decode() and "Рассвет.webm" in page.decode()
                 assert request(link.netloc, "/materials/unknown", cookie)[0] == 404
                 proof = json.loads(subprocess.check_output([
                     "docker", "exec", project+"-api-1", "node", "-e",
