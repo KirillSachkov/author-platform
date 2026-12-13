@@ -11,7 +11,8 @@ import { readJson } from "../../../../packages/runtime/read-json.js";
 import { isAuthor, requireAuthor } from "../identity/index.js";
 import {
   connect,
-  delegatedAccount,
+  connectionActive,
+  readConnection,
   readFingerprint,
   revoke,
 } from "./adapters/database.js";
@@ -45,10 +46,11 @@ export async function authorizeAuthor(headers: Headers) {
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
   if (!token) return denied(401);
   const fingerprint = createHash("sha256").update(token).digest("hex");
-  const accountId = await delegatedAccount(fingerprint);
-  if (!accountId) return denied(401);
+  const connection = await readConnection(fingerprint);
+  if (!connection) return denied(401);
+  const accountId = connection.account_id;
   if (!(await isAuthor(accountId))) return denied(403);
-  return { accountId, fingerprint };
+  return { accountId, fingerprint, connectionId: connection.connection_id };
 }
 
 export async function handleDelegation(request: Request) {
@@ -76,6 +78,8 @@ export async function handleDelegation(request: Request) {
   return Response.json({ ok: true });
 }
 
-export async function delegationActive(account: string, fingerprint: string) {
-  return (await delegatedAccount(fingerprint)) === account;
+export async function delegationActive(account: string, connectionId: string) {
+  return (
+    (await connectionActive(account, connectionId)) && (await isAuthor(account))
+  );
 }

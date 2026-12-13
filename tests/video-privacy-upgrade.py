@@ -48,7 +48,7 @@ def bind(row):
 
 sql("CREATE DATABASE "+database,admin=True)
 try:
-    apply([Path("apps/server/modules/identity/migrations/001-identity.sql"),Path("apps/server/modules/delegation/migrations/001-connections.sql")])
+    apply([Path("apps/server/modules/identity/migrations/001-identity.sql"),*sorted(Path("apps/server/modules/delegation/migrations").glob("*.sql"))])
     token="a"*43
     sql("""INSERT INTO identity."user"(id,name,email,"createdAt","updatedAt") VALUES ('test','Автор','author@example.test',now(),now());
         INSERT INTO identity.author(user_id) VALUES ('test');

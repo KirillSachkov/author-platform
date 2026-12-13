@@ -78,8 +78,8 @@ def enter(link):
 
 scenario_api = "/api/v1/author/scenarios"
 
-def connect():
-    token = secrets.token_urlsafe(32)
+def connect(token=None):
+    token = token or secrets.token_urlsafe(32)
     fingerprint = hashlib.sha256(token.encode()).hexdigest()
     assert owner_request("/api/v1/delegation/connect", "POST", {"fingerprint": fingerprint})[0] == 200
     return token
@@ -127,6 +127,7 @@ def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
         assert delegated(token, "report", id=run_id) == json.loads(owner_request(control + "/report")[2])
     if key == "migration":
         check_library(lambda path: request(link.netloc, path, agent_cookie), proof["library"], proof["cohort"]["phase"] == "active")
+    repeated = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     immediate = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     unused = urlsplit(delegated(token, "resume", id=run_id)["entry"])
     assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
@@ -134,6 +135,13 @@ def verify_delegation(key, token, run_id, link, cookie, agent_link, proof):
     assert request(link.netloc, "/account", agent_cookie)[0] == 403
     assert owner_request(control + "/resume/" + run_id, "POST")[0] == 200
     assert request(link.netloc, "/account", cookie)[0] == 200
+    connect(token)
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    assert request(link.netloc, repeated.path)[0] == 403
+    renewed = urlsplit(delegated(token, "resume", id=run_id)["entry"])
+    assert request(link.netloc, "/account", enter(renewed))[0] == 200
+    assert request(link.netloc, "/account", agent_cookie)[0] == 403
+    assert owner_request("/api/v1/delegation/revoke", "POST", {})[0] == 200
     replacement = connect()
     resumed = urlsplit(delegated(replacement, "resume", id=run_id)["entry"])
     assert request(link.netloc, "/account", enter(resumed))[0] == 200

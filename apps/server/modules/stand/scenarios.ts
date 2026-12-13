@@ -6,7 +6,7 @@ import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { authorizeAuthor, delegationActive } from "../delegation/index.js";
-import { isAuthor, requireAuthor } from "../identity/index.js";
+import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
   lifetimeReport,
@@ -51,7 +51,7 @@ type Runtime = z.infer<typeof ready> & {
 let live: Runtime | undefined;
 type Grant = {
   id: string;
-  source: { ownerCookie: string } | { fingerprint: string };
+  source: { ownerCookie: string } | { connectionId: string };
   ownerOrigin: string;
   tickets: Map<string, number>;
   browser: string;
@@ -387,12 +387,12 @@ async function manage(
     }
     await runtime(run);
     const short = run.id.replaceAll("-", "");
-    const kind = auth.fingerprint ? "agent" : "owner";
+    const kind = auth.connectionId ? "agent" : "owner";
     const grant = grants.get(kind);
     const previous =
       grant?.id === run.id &&
-      ("fingerprint" in grant.source
-        ? grant.source.fingerprint === auth.fingerprint
+      ("connectionId" in grant.source
+        ? grant.source.connectionId === auth.connectionId
         : grant.source.ownerCookie === ownerCookie)
         ? grant
         : undefined;
@@ -405,8 +405,8 @@ async function manage(
     tickets.set(ticket, Date.now() + 60000);
     grants.set(kind, {
       id: run.id,
-      source: auth.fingerprint
-        ? { fingerprint: auth.fingerprint }
+      source: auth.connectionId
+        ? { connectionId: auth.connectionId }
         : { ownerCookie },
       ownerOrigin: origin,
       tickets,
@@ -430,11 +430,8 @@ function toolbar(run: Run) {
   return `<aside aria-label="Проверка платформы" style="background:#e6f0e7;color:#172d21;padding:12px;font:16px/1.45 system-ui"><strong>${situation.title} · ${situation.role}</strong><p>${situation.steps}</p><a href="/__scenario/mail" target="_blank" rel="noopener">Тестовая почта</a> ${run.situation === "telegram" ? '<a href="/__scenario/message">Сообщение Telegram</a>' : ""} ${finishForm("/__scenario/finish")}</aside>`;
 }
 async function authorized(source: Grant["source"], owner: string) {
-  if ("fingerprint" in source)
-    return (
-      (await delegationActive(owner, source.fingerprint)) &&
-      (await isAuthor(owner))
-    );
+  if ("connectionId" in source)
+    return delegationActive(owner, source.connectionId);
   const auth = await requireAuthor(new Headers({ cookie: source.ownerCookie }));
   return auth.ok && auth.account.accountId === owner;
 }
@@ -471,7 +468,7 @@ async function view(
     res.writeHead(403).end();
     return;
   }
-  const grant = grants.get("fingerprint" in access.source ? "agent" : "owner");
+  const grant = grants.get("connectionId" in access.source ? "agent" : "owner");
   if (target !== live || grant?.browser !== access.browser) {
     res.writeHead(410).end();
     return;
