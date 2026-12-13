@@ -521,7 +521,7 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
   assert.match(html, /Следующее списание 650\s₽ · 14 июля 2028 \(UTC\)/);
 });
 
-await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+async function clubWithLastDiscount(reconciling: boolean) {
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/club")
       return json(res, 200, {
@@ -537,13 +537,29 @@ await test("before the discount ends the club shows how many discounted renewals
         amount: 47000,
         regular_amount: 65000,
         discounted_remaining: 1,
-        reconciling: false,
+        reconciling,
         next_due: "2028-07-14T23:10:00.000Z",
       });
     if (req.url === "/api/v1/commerce/offers")
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 401, {});
   });
+  return web;
+}
+
+await test("the club hides the remaining discount while the bank checks the last discounted payment", async (t) => {
+  const web = await clubWithLastDiscount(true);
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/club")).text();
+  assert.match(html, /Уточняем результат списания в банке/);
+  assert.doesNotMatch(
+    html,
+    /Ещё 1 платёж|Осталось платежей|до прерывания подписки|470\s₽|650\s₽/,
+  );
+});
+
+await test("before the discount ends the club shows how many discounted renewals remain", async (t) => {
+  const web = await clubWithLastDiscount(false);
   t.after(web.close);
   const html = await (await fetch(web.url + "/club")).text();
   assert.doesNotMatch(html, /470\s₽ каждые 6 месяцев/);
