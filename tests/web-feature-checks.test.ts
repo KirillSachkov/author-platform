@@ -200,7 +200,26 @@ await test("verification displays legacy records, current results, and separate 
       ],
     }),
   );
+  await writeFile(
+    join(evidence, "120.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision,
+          date: "2026-12-13",
+          result: "passed",
+          provider: "controlled",
+          actual: "Последняя правка сохранена при возврате",
+          reference: "stand/recovery.json",
+        },
+      ],
+    }),
+  );
   const page = await read();
+  const cutover = card(page, 120);
+  assert.match(cutover, /stand\/recovery.json/);
+  assert.match(cutover, /data-status="in-progress"/);
+  assert.match(cutover, /Личная приёмка ожидается/);
   const email = card(page, 25);
   assert.match(email, /data-status="failed"/);
   assert.match(email, /Управляемый тестовый ответ/);

@@ -8,6 +8,7 @@ import sys
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from backup_cutover import handoff
 from backup_commerce_queue import assert_commerce_queue, assert_manual_reminder, seed_commerce_queue, wait_commerce_due
 from backup_identity_queue import assert_identity_queue, seed_identity_queue
 from backup_media_community_queue import assert_media_community, seed_media_community
@@ -126,10 +127,18 @@ if phase == "seed":
     sql("INSERT INTO identity.contact_notification VALUES(:'id','delayed@example.test',now()+interval '1 day')", id=notification)
     media_community = seed_media_community(author)
     identity_queue = seed_identity_queue(expect(200, "account", session=buyer)[1]["accountId"], order, author)
+    handoff(phase, path.parent, author, buyer, course, locked, order)
     commerce_queue = seed_commerce_queue(period)
     path.write_text(json.dumps(dict(commerceQueue=commerce_queue, identityQueue=identity_queue, mediaCommunity=media_community, email=email, buyer=buyer_email, material=material, block=block,
                                     asset=asset, locked=locked, course=course, order=order, operation=operation, pending=pending, delivery=delivery, notification=notification, period=period)))
+elif phase == "rollback":
+    sample = json.loads(path.read_text())
+    _, author = account(sample["email"])
+    _, buyer = account(sample["buyer"])
+    handoff(phase, path.parent, author, buyer, sample["course"], sample["locked"], sample["order"])
+    assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "3"
 else:
+    assert phase == "restore"
     sample = json.loads(path.read_text())
     from support_bank_fixture import setup
     setup(path.parent / "bank.env")
@@ -178,3 +187,4 @@ else:
     assert author_command("funnels", "status", operationId=sample["operation"])["deliveries"] == {"delivered":1}
     assert sql("SELECT count(*) FROM commerce_attempts") == sql("SELECT count(*) FROM commerce_payments") == "3"
     assert_manual_reminder(sample["commerceQueue"])
+    handoff(phase, path.parent, author, buyer, sample["course"], sample["locked"], sample["order"])
