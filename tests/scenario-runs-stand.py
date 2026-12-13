@@ -139,6 +139,18 @@ def record_terms(link, cookie, key, phase):
             if phase != "scheduled":
                 page.get_by_text("Закрытый канал", exact=True).first.wait_for()
             page.screenshot(path=directory / (key + ".png"))
+            if phase == "lifetime":
+                context.add_cookies([{"name": name, "value": morsel.value, "url": origin}
+                                     for name, morsel in SimpleCookie(owner).items()])
+                page.goto(origin + control)
+                final = page.locator("section").filter(has_text="На сверку по итогам проверки")
+                second = page.locator("section").filter(has_text="На момент второй партии")
+                for section in (final, second):
+                    section.get_by_text("renewal:overlap").wait_for()
+                    section.get_by_text("prepayment:prepaid").wait_for()
+                second.get_by_text("prepayment:overlap").wait_for()
+                assert "prepayment:overlap" not in final.inner_text()
+                page.screenshot(path=directory / "migration-review.png", full_page=True)
             video = page.video
         finally:
             context.close()
@@ -174,13 +186,20 @@ try:
                         assert lifetime["unchangedBilling"] and lifetime["progressRetained"]
                         assert json.loads(report)["cohort"]["existingMembershipHeld"] is True
                         assert len(lifetime["members"]) == 4
-                        assert "renewal:overlap" in json.loads(report)["cohort"]["review"]
-                        assert "prepayment:overlap" in json.loads(report)["cohort"]["review"]
-                        assert "prepayment:prepaid" in json.loads(report)["cohort"]["review"]
+                        cohort = json.loads(report)["cohort"]
+                        pending = ["account:unmatched", "renewal:overlap", "participant:ended", "prepayment:prepaid"]
+                        assert cohort["review"] == lifetime["review"] == pending
+                        assert cohort["second"]["review"] == lifetime["second"]["review"] == [
+                            "account:unmatched", "renewal:overlap", "prepayment:overlap", "participant:ended", "prepayment:prepaid"
+                        ]
                         review_page = owner_request(control)[2].decode()
-                        assert "Обнаружено платное продление (renewal:overlap)" in review_page
-                        assert "Не подтверждена разовая предоплата (prepayment:overlap)" in review_page
-                        assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in review_page
+                        final, second = review_page.split("<h2>На момент второй партии</h2>")
+                        assert "<h2>На сверку по итогам проверки</h2>" in final
+                        for section in (final, second):
+                            assert "Обнаружено платное продление (renewal:overlap)" in section
+                            assert "Не подтверждена разовая предоплата (prepayment:prepaid)" in section
+                        assert "Не подтверждена разовая предоплата (prepayment:overlap)" in second
+                        assert "prepayment:overlap" not in final
                         account_page = request(link.netloc, "/account", cookie)[2].decode()
                         assert "Клуб · Бессрочный доступ" in account_page
                         for label in course_labels:

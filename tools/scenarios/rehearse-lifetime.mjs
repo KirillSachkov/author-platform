@@ -180,8 +180,7 @@ export async function rehearseLifetime({
   }
   source.revision++;
   const second = await sync();
-  const review = second.review;
-  assert.deepEqual(review, [
+  assert.deepEqual(second.review, [
     "account:unmatched",
     "renewal:overlap",
     "prepayment:overlap",
@@ -299,6 +298,12 @@ export async function rehearseLifetime({
   assert.equal((await read(lesson, cookie)).completed, false);
   const retry = await sync();
   assert.equal(retry.inserted + retry.removed, 0);
+  assert.deepEqual(retry.review, [
+    "account:unmatched",
+    "renewal:overlap",
+    "participant:ended",
+    "prepayment:prepaid",
+  ]);
   assert.deepEqual(await ledger(db), baseline);
   const saved = await db.query(
     `SELECT account_id FROM access_purchase_rights WHERE kind='club' AND starts_at=$1 AND cohort_cutover=$1 AND expires_at IS NULL AND revoked_at IS NULL`,
@@ -316,7 +321,7 @@ export async function rehearseLifetime({
     second,
     replay,
     rollback: undo,
-    review,
+    review: retry.review,
     members: [...bot.members].sort(),
     lifetimeCount: saved.rowCount,
     unchangedBilling: true,

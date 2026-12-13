@@ -338,6 +338,35 @@ await test("отчёт о бессрочном переносе требует �
     );
   }
   assert.ok(!lifetimeReport.safeParse(undefined).success);
+  const review = ["renewal:overlap"];
+  const second = { review: [...review, "prepayment:overlap"] };
+  const cohort = {
+    phase: "lifetime",
+    cutover,
+    observedAt: "2027-01-02T00:00:00.000Z",
+    review,
+    second,
+    lifetimeCount: 2,
+    paymentDelta: 0,
+    unchangedBilling: true,
+    progressRetained: true,
+    learnerAndSupport: true,
+    existingMembershipHeld: true,
+  };
+  assert.deepEqual(lifetimeReport.parse({ revision, cohort }), {
+    revision,
+    cohort,
+  });
+  for (const invalid of [
+    { second: undefined },
+    { review: ["unknown:overlap"] },
+    { second: { review: ["prepayment:"] } },
+  ]) {
+    assert.ok(
+      !lifetimeReport.safeParse({ revision, cohort: { ...cohort, ...invalid } })
+        .success,
+    );
+  }
 });
 
 await test("an author can record a run for this build from the registry and read it by API", async (t) => {

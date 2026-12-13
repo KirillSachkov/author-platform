@@ -9,6 +9,7 @@ import { requireAuthor } from "../identity/index.js";
 import {
   isSituation,
   lifetimeReport,
+  migrationReason,
   ownerHost,
   runHost,
   scenarioControl,
@@ -177,24 +178,39 @@ async function clean(run: Run) {
 }
 function transferReport(proof: NonNullable<Runtime["proof"]>) {
   const { cohort } = proof;
-  const reasons: Record<string, string> = {
+  const reasons: Record<z.infer<typeof migrationReason>, string> = {
     account: "Кабинет не сопоставлен",
     participant: "Нет действующего права на курс",
     renewal: "Обнаружено платное продление",
     prepayment: "Не подтверждена разовая предоплата",
     missing: "Ученик пропущен в списке",
+    publication: "Проверь публикацию",
+    link: "Проверь прежнюю ссылку",
+    programme: "Проверь состав курса",
+    grant: "Проверь основание доступа",
+    scope: "Проверь объём доступа",
+    community: "Проверь доступ к сообществу",
+    reading: "Проверь отметку о прочтении",
   };
   const details =
     cohort.phase === "scheduled"
       ? "Дата перехода ещё не наступила."
       : `Проверено на ${escape(cohort.observedAt)}. Бессрочных членств – ${cohort.lifetimeCount}. Новых платежей – ${cohort.paymentDelta}.`;
-  const review = (cohort.phase === "lifetime" ? cohort.review : [])
-    .map(
-      (item) =>
-        `<li>${escape(reasons[item.split(":")[0]!] ?? "Проверить данные")} (${escape(item)})</li>`,
-    )
-    .join("");
-  return `<p>${details}</p>${review ? "<h2>На сверку</h2><ul>" + review + "</ul>" : ""}<a href="${scenarioControl}/report">Отчёт JSON</a>`;
+  function section(title: string, items: string[]) {
+    const list = items
+      .map((item) => {
+        const reason = migrationReason.parse(item.split(":")[0]);
+        return `<li>${escape(reasons[reason])} (${escape(item)})</li>`;
+      })
+      .join("");
+    return `<section><h2>${title}</h2>${list ? "<ul>" + list + "</ul>" : "<p>Расхождений нет.</p>"}</section>`;
+  }
+  const report =
+    cohort.phase === "lifetime"
+      ? section("На сверку по итогам проверки", cohort.review) +
+        section("На момент второй партии", cohort.second.review)
+      : "";
+  return `<p>${details}</p>${report}<a href="${scenarioControl}/report">Отчёт JSON</a>`;
 }
 function finishForm(action: string) {
   return `<form method="post" action="${action}"><button>Завершить и очистить</button></form>`;

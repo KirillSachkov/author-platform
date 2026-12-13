@@ -63,6 +63,25 @@ export function isSituation(value: string): value is Situation {
   return Object.hasOwn(situations, value);
 }
 
+export const migrationReason = z.enum([
+  "account",
+  "participant",
+  "renewal",
+  "prepayment",
+  "missing",
+  "publication",
+  "link",
+  "programme",
+  "grant",
+  "scope",
+  "community",
+  "reading",
+]);
+const review = z.array(
+  z
+    .templateLiteral([migrationReason, ":", z.string().min(1)])
+    .refine((item) => !item.endsWith(":")),
+);
 export const lifetimeReport = z.object({
   revision: z.string().regex(/^[a-f0-9]{40}$/),
   cohort: z.discriminatedUnion("phase", [
@@ -71,7 +90,8 @@ export const lifetimeReport = z.object({
       phase: z.literal("lifetime"),
       cutover: z.iso.datetime(),
       observedAt: z.iso.datetime(),
-      review: z.array(z.string()),
+      review,
+      second: z.object({ review }),
       lifetimeCount: z.int().nonnegative(),
       paymentDelta: z.literal(0),
       unchangedBilling: z.literal(true),
