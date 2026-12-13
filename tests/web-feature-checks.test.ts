@@ -139,7 +139,26 @@ await test("verification displays legacy records, current results, and separate 
     return article;
   }
 
+  await writeFile(
+    join(evidence, "114.json"),
+    JSON.stringify({
+      evidence: [
+        {
+          revision,
+          date: "2026-12-13",
+          result: "passed",
+          provider: "controlled",
+          actual: "Два размещения проверены локально",
+          reference: "synthetic/receipt.json",
+        },
+      ],
+    }),
+  );
   const initial = await read();
+  const rehearsal = card(initial, 114);
+  assert.match(rehearsal, /synthetic\/receipt.json/);
+  assert.match(rehearsal, /data-status="in-progress"/);
+  assert.match(rehearsal, /Личная приёмка ожидается/);
   assert.match(card(initial, 25), new RegExp(historicalRevision));
   assert.match(card(initial, 25), /Нужна повторная проверка/);
   assert.match(card(initial, 22), /data-status="available"/);
