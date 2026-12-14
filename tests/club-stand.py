@@ -52,6 +52,40 @@ def has_group(buyer):
 def expire(order):
     sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'o'",o=order)
 
+def check_renewal_dates(buyer, purchase, monthly):
+    # The paid term rolls into January in Moscow. Consent names the UTC charge date.
+    order=str(uuid4())
+    call("commerce/orders",buyer,dict(id=order,offer=monthly))
+    def current_year():
+        return int(sql("SELECT extract(year FROM now() AT TIME ZONE 'Europe/Moscow')"))
+    def set_expiry(instant):
+        sql("UPDATE access_purchase_rights SET expires_at=:'expiry' WHERE purchase_id=:'o' AND kind='club'",expiry=instant,o=purchase)
+
+    year=current_year()+2
+    for clock,until,renewed in [
+        ("20:59:59",f"31 декабря {year}",f"31 января {year+1}"),
+        ("21:00:00",f"1 января {year+1}",f"1 февраля {year+1}"),
+    ]:
+        expiry=f"{year}-12-31T{clock}.000Z"
+        set_expiry(expiry)
+        assert call("courses/club",buyer)["expires"]==expiry
+        quote=next(o for o in call("commerce/orders",buyer) if o["id"]==order)
+        assert quote["clubExpiry"]==f"{year+1}-01-31T{clock}.000Z"
+        assert quote["nextDate"]==f"{year+1}-01-31"
+        html=page("/orders/"+order,buyer)[1]
+        assert f"клуб будет доступен до {renewed}." in html
+        assert f"31 января {year+1} (UTC)" in html and f'data-date="{year+1}-01-31"' in html
+        assert f">До {until}</span>" in page("/club",buyer)[1],until
+
+    # Only the current Moscow year may be omitted. Retry if the request crossed New Year.
+    while True:
+        year=current_year()
+        set_expiry(f"{year}-12-31T21:00:00.000Z")
+        club=page("/club",buyer)[1]
+        if year==current_year():
+            assert f">До 1 января {year+1}</span>" in club
+            break
+
 def check_historical_starts(previous_043):
     # Replay the upgrade with the event shapes and paid periods available in #40.
     scratch="club_upgrade_"+uuid4().hex
@@ -190,8 +224,9 @@ try:
     expect(409,"commerce/attempts",dict(order=pending_course,connection="test"),early)
     pending_renewal=str(uuid4())
     call("commerce/orders",early,dict(id=pending_renewal,offer=year))
-    expiry=sql("""SELECT to_char((expires_at+interval '12 months') AT TIME ZONE 'UTC','DD.MM.YYYY')
+    expiry=sql("""SELECT to_char((expires_at+interval '12 months') AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY')
         FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club'""",o=early_order)
+    forecast=next(o for o in call("commerce/orders",early) if o["id"]==pending_renewal)["clubExpiry"]
     renewal_page=page("/orders/"+pending_renewal,early)[1]
     day,month,year_=expiry.split(".")
     month=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"][int(month)-1]
@@ -224,7 +259,7 @@ try:
     call(f"courses/{cid}/lessons/{preview}",new_member)
     select("archive","course",cid)
     assert items(dual)[cid]=="archived"
-    pay(half,new_member)
+    new_order=pay(half,new_member)
     assert cid not in items(new_member)
     expect(403,lesson,session=new_member)
     expect(403,"lessons/"+mid,session=new_member)
@@ -247,6 +282,7 @@ try:
     assert sum(c["repeatBuyers"] for c in renewed["cohorts"])==sum(c["repeatBuyers"] for c in before_renewal["cohorts"])+1
     assert sql("""SELECT r.expires_at=s.expires_at+interval '12 months' FROM access_purchase_rights r,access_purchase_rights s
     WHERE r.purchase_id=:'new' AND s.purchase_id=:'old' AND r.kind='club' AND s.kind='club'""",new=renewal,old=early_order)=="t"
+    assert call("courses/club",early)["expires"]==forecast
     payment=next(p for p in call("commerce/payments",author) if p["order_id"]==early_order)
     call("support",author,dict(action="refund",connection="test",external_id=payment["external_id"]))
     wait(lambda:any(o["id"]==early_order and o["state"]=="refunded" for o in call("commerce/orders",early)))
@@ -264,6 +300,7 @@ try:
     assert not call("community/club",early)["rows"] and not items(early)
     assert has_group(dual) and not call("community/club",dual)["rows"]
     call(lesson,dual)
+    check_renewal_dates(new_member,new_order,tariff(1))
 finally:
     output(*role,"revoke",data=email)
 report=Path(".evidence")/("stand-"+revision)/"club.json"
