@@ -99,7 +99,7 @@ for(let n=0;n<40;n++){
             code,body,cookie=request(menu+"/buyer",owner,method="POST")
             assert code==503 and not cookie
             assert 'href="'+menu+'"' in body
-        command("docker","exec",container,"node","tools/scenarios/prepare-profiles.mjs")
+        command("docker","exec",container,"node","--throw-deprecation","tools/scenarios/prepare-profiles.mjs")
         baseline = sql("""SELECT (SELECT count(*) FROM commerce_orders),(SELECT count(*) FROM commerce_attempts),
             (SELECT count(*) FROM commerce_purchases),(SELECT count(*) FROM activity.event),(SELECT count(*) FROM identity."user")""")
         guest=enter("guest")

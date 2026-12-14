@@ -9,11 +9,18 @@ export async function offerRights(
   account: string,
   client?: Parameters<typeof activeCourses>[1],
 ) {
-  const [direct, communities, membership] = await Promise.all([
-    activeCourseRights(account, client),
-    readRights(account, client),
-    club.clubRights(account, client),
-  ]);
+  // A transaction shares one connection. Only pooled reads can run concurrently.
+  const [direct, communities, membership] = client
+    ? [
+        await activeCourseRights(account, client),
+        await readRights(account, client),
+        await club.clubRights(account, client),
+      ]
+    : await Promise.all([
+        activeCourseRights(account),
+        readRights(account),
+        club.clubRights(account),
+      ]);
   const clubCourses = new Set(
     membership.entries
       .filter((entry) => entry.kind === "course")
