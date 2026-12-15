@@ -1,5 +1,6 @@
 """Run on a disposable stand with no assigned author."""
 import json
+from pathlib import Path
 from cabinet_fixture import account, web as url, sql
 from http.cookies import SimpleCookie
 from urllib.error import HTTPError
@@ -80,6 +81,20 @@ UPDATE identity.author SET user_id='other-author' WHERE user_id='local-author';
 COMMIT;""")
 try:
     assert not check(switch, 409, body={"role":"author"})[0].get("Set-Cookie")
+    # Rehearse the same account being present *before* the upgrade.
+    migration = Path("apps/server/modules/identity/migrations/146-local-author.sql").read_text()
+    sql("BEGIN; ALTER TABLE identity.legacy_demo_author RENAME TO saved_demo_author;\n" +
+        migration + "\nCOMMIT;")
+    try:
+        legacy = choose("author")
+        assert json.loads(check("/api/v1/account", 200, legacy)[1])["accountId"] == "other-author"
+        check("/author", 200, legacy)
+        choose("guest", legacy)
+    finally:
+        sql("""BEGIN;
+        DROP TABLE identity.legacy_demo_author;
+        ALTER TABLE identity.saved_demo_author RENAME TO legacy_demo_author;
+        COMMIT;""")
 finally:
     sql("""BEGIN;
     UPDATE identity.author SET user_id='local-author' WHERE user_id='other-author';

@@ -3,7 +3,7 @@ const toast = (text: string) =>
 export {};
 let switching = false;
 document.addEventListener("click", (event) => {
-  void changeRole(event);
+  changeRole(event).catch(() => toast("Не удалось сменить роль"));
 });
 async function changeRole(event: MouseEvent) {
   const button = event.target;
@@ -35,11 +35,10 @@ async function changeRole(event: MouseEvent) {
         ? "Проверь назначение ролей на стенде"
         : "Не удалось сменить роль",
     );
-  } catch {
-    toast("Не удалось сменить роль");
+  } finally {
+    switching = false;
+    panel.removeAttribute("aria-busy");
   }
-  switching = false;
-  panel.removeAttribute("aria-busy");
 }
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();

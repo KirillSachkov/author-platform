@@ -325,7 +325,7 @@ if (situation === "profiles") {
   // The host chooses only a role key. Prepared account IDs never come from the browser.
   const { identityConnection } =
     await import("../../dist/apps/server/modules/identity/adapters/database.js");
-  const { issueTelegramSession } =
+  const { issueVerifiedSession } =
     await import("../../dist/apps/server/modules/identity/adapters/better-auth.js");
   const cookies = { guest: "" };
   for (const role of ["recipient", "buyer", "member"]) {
@@ -338,7 +338,7 @@ if (situation === "profiles") {
       throw Error("Verification profile is no longer prepared");
     const reply = await identityConnection
       .transaction()
-      .execute((tx) => issueTelegramSession(id, tx));
+      .execute((tx) => issueVerifiedSession(id, tx));
     if (!reply.ok) throw Error("Verification session unavailable");
     cookies[role] = reply.headers
       .getSetCookie()
