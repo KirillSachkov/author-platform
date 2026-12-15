@@ -8,6 +8,7 @@ services:
     ports: !reset []
   api:
     environment:
+      STAND_ROLE_KEY: ""
       PLATFORM_SCENARIOS: disabled
     build:
       labels:
@@ -20,6 +21,7 @@ services:
     ports: !reset []
     user: "${RELEASE_UID:?}:${RELEASE_GID:?}"
     environment:
+      STAND_ROLE_KEY: ""
       STAND_TLS: "1"
       PLATFORM_LOCAL_DELIVERY: "1"
       PLATFORM_LOCAL_TELEGRAM: "1"

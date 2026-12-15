@@ -119,6 +119,8 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
+    env["STAND_ROLE_KEY"] = "" if state.get("release") or state.get("recovery") else hmac.digest(
+        state["password"].encode(), b"stand-roles-v1", "sha256").hex()
     evidence = Path(state["worktree"]) / ".evidence" / "feature-checks"
     if evidence.is_dir() and evidence.resolve() == evidence:
         env["STAND_FEATURE_EVIDENCE_SOURCE"] = str(evidence)

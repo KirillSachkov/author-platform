@@ -1,3 +1,4 @@
+import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
@@ -163,7 +164,9 @@ const assets = new Map([
   ],
 ]);
 
-const handleRequest: RequestListener = (req, res) => {
+const handleRequest: RequestListener = (req, res) =>
+  localRequest.run(allowLocalRoles(req), () => serve(req, res));
+const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {
     serveReports(req, res).catch(() => res.writeHead(503).end());
     return;

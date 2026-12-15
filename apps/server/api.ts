@@ -61,6 +61,9 @@ const commerce = toNodeHandler((request: Request) =>
 const support = toNodeHandler((request: Request) =>
   handleSupport(request, supportMaterials),
 );
+import { localRolePath } from "../../packages/contracts/local-roles.js";
+import { handleLocalRole } from "./modules/stand/index.js";
+const localRole = toNodeHandler(handleLocalRole);
 const identity = toNodeHandler(handleIdentity);
 const reports = toNodeHandler(handleReports);
 const trial = toNodeHandler(handleTrial);
@@ -172,7 +175,9 @@ export const apiServer = createServer((req, res) => {
                   ? materials
                   : delegated
                     ? delegation
-                    : identity)(req, res).catch(() => {
+                    : req.url === localRolePath
+                      ? localRole
+                      : identity)(req, res).catch(() => {
       res
         .writeHead(503, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: "unavailable" }));
