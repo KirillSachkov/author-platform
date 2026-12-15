@@ -119,7 +119,7 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
     env = dict(os.environ, REVISION=state["revision"], STAND_PASSWORD=state["password"],
                STAND_AUTH_SECRET=hmac.digest(state["password"].encode(), b"identity-session-v1", "sha256").hex(),
                STAND_MODE="light" if state.get("light") else "full", COMPOSE_PROJECT_NAME=state["project"])
-    env["STAND_ROLE_KEY"] = "" if state.get("release") or state.get("recovery") else hmac.digest(
+    env["STAND_ROLE_KEY"] = "" if state.get("release") or state.get("recovery") or state.get("productView") else hmac.digest(
         state["password"].encode(), b"stand-roles-v1", "sha256").hex()
     evidence = Path(state["worktree"]) / ".evidence" / "feature-checks"
     if evidence.is_dir() and evidence.resolve() == evidence:
@@ -573,7 +573,8 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
-    if state and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
+    product_view = os.environ.get("STAND_PRODUCT_VIEW") == "1"
+    if state and state.get("productView") == product_view and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
             publish_scenario_port(state, status, lock)
@@ -595,7 +596,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
     if not new_project:
         prior = describe(state)
         state["previous"] = prior["revision"] if prior["health"] == "ready" else state.get("previous")
-    state.update(recovery=restoring or state.get("recovery", False), transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
+    state.update(productView=product_view, recovery=restoring or state.get("recovery", False), transferred=bool(imported) or (state.get("transferred", False) and state.get("revision") == revision),
                  release=releasing, crmReader=reader, bank=bank, kinescope=kinescope, postbox=postbox, smtp=binding, telegram=telegram, revision=revision, snapshot=str(directory),
                  since=datetime.datetime.now(datetime.timezone.utc).isoformat())
     if restoring:

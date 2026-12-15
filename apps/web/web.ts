@@ -73,6 +73,7 @@ const scripts = new Map(
     ...(verificationEnabled
       ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
       : {}),
+    "/local-roles.js": "./local-roles-client.js",
     "/views.js": "./views-client.js",
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
@@ -143,6 +144,7 @@ const assets = new Map([
     "/cabinet.css",
     style(
       "fonts.css",
+      "local-roles.css",
       "scale.css",
       "design/learner.css",
       "cabinet.css",
@@ -155,6 +157,7 @@ const assets = new Map([
     "/author.css",
     style(
       "fonts.css",
+      "local-roles.css",
       "scale.css",
       "design/author.css",
       "author.css",
@@ -361,6 +364,10 @@ const serve: RequestListener = (req, res) => {
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/account") {
     serveAccount(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.url === "/local-roles.js" && !localRequest.getStore()) {
+    res.writeHead(404).end();
     return;
   }
   const script = req.method === "GET" && scripts.get(req.url ?? "");
