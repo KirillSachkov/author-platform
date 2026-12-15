@@ -574,7 +574,7 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None
     product_view = os.environ.get("STAND_PRODUCT_VIEW") == "1"
-    if state and state.get("productView") == product_view and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
+    if state and state.get("productView", False) == product_view and state["revision"] == revision and state.get("crmReader") == reader and state.get("bank") == bank and state.get("kinescope") == kinescope and state.get("postbox") == postbox and state.get("smtp") == binding and state.get("telegram") == telegram:
         status = describe(state)
         if status["health"] == "ready" and status["revision"] == revision:
             publish_scenario_port(state, status, lock)
