@@ -295,7 +295,8 @@ export async function demoAccount(role: "author" | "buyer") {
   const result = await database.query<{ id: string }>(
     role === "author"
       ? `SELECT id FROM identity."user" JOIN identity.author ON user_id=id
-      WHERE email='author@example.test' AND "emailVerified"`
+      WHERE email='author@example.test' AND "emailVerified"
+        AND (id='local-author' OR id IN (SELECT user_id FROM identity.legacy_demo_author))`
       : `SELECT id FROM identity."user" WHERE id='layout-buyer-106' AND email='layout-buyer@example.test'
       AND "emailVerified" AND NOT EXISTS (SELECT FROM identity.author WHERE user_id=id)`,
   );

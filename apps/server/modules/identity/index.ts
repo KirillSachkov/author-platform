@@ -1,3 +1,4 @@
+import type { LocalRole } from "../../../../packages/contracts/local-roles.js";
 import {
   contactRequest,
   deliverContactNotification as sendPendingNotice,
@@ -218,10 +219,7 @@ async function endSession(headers: Headers) {
 }
 
 import { demoAccount, identityConnection } from "./adapters/database.js";
-export async function switchLocalRole(
-  headers: Headers,
-  role: "guest" | "buyer" | "author",
-) {
+export async function switchLocalRole(headers: Headers, role: LocalRole) {
   if (role === "guest") return endSession(headers);
   const account = await demoAccount(role);
   if (!account) return error(409, "demo_account_unavailable");

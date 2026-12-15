@@ -15,8 +15,9 @@
   border-radius: 14px;
   background: var(--sec);
 }
-.local-roles button {
+.local-roles > div > button {
   padding: 0 15px;
+  text-align: center;
   min-height: 40px;
   font: 700 14px Manrope, sans-serif;
   border: 0;
@@ -36,5 +37,10 @@
 }
 .local-roles[aria-busy] button {
   cursor: wait;
-  opacity: .6;
+  opacity: 0.6;
+}
+@media (max-width: 420px) {
+  .local-roles {
+    flex-direction: column;
+  }
 }

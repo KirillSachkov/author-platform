@@ -144,25 +144,25 @@ const assets = new Map([
     "/cabinet.css",
     style(
       "fonts.css",
-      "local-roles.css",
       "scale.css",
       "design/learner.css",
       "cabinet.css",
       "buyer.css",
       "edit-preview.css",
       "top.css",
+      "local-roles.css",
     ),
   ],
   [
     "/author.css",
     style(
       "fonts.css",
-      "local-roles.css",
       "scale.css",
       "design/author.css",
       "author.css",
       "edit.css",
       "admin.css",
+      "local-roles.css",
     ),
   ],
 ]);

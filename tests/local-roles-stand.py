@@ -1,6 +1,6 @@
 """Run on a disposable stand with no assigned author."""
 import json
-from cabinet_fixture import account, web as url
+from cabinet_fixture import account, web as url, sql
 from http.cookies import SimpleCookie
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -46,6 +46,7 @@ assert "data-local-role" not in check("/", 200, **{"X-Forwarded-Host":"public.ex
 _, ordinary = account()
 check("/api/v1/author", 403, ordinary)
 author = choose("author", ordinary)
+assert json.loads(check("/api/v1/account", 200, author)[1])["accountId"] == "local-author"
 panel("/author", author)
 check("/api/v1/author", 200, author)
 check(switch, 400, author, {"role": "buyer", "email": "other@example.test"})
@@ -56,9 +57,33 @@ check("/api/v1/author", 200, author)
 buyer = choose("buyer", author)
 panel("/", buyer)
 check("/api/v1/author", 403, buyer)
+check("/author", 403, buyer)
 assert json.loads(check("/api/v1/account", 200, buyer)[1])["email"] == "layout-buyer@example.test"
 assert "Практикум полевой записи" in check("/", 200, buyer)[1]
+lesson = "/api/v1/courses/00000106-0000-4000-8000-000000000001/lessons/00000106-0000-4000-8000-000000000012"
+completed = json.loads(check(lesson, 200, buyer)[1])["completed"]
+check(lesson + "/progress", 200, buyer, {"completed": not completed})
 choose("guest", buyer)
 check("/api/v1/account", 401)
-choose("guest", choose("author", choose("buyer")))
+check("/author", 401)
+again = choose("buyer")
+assert json.loads(check(lesson, 200, again)[1])["completed"] != completed
+check(lesson + "/progress", 200, again, {"completed": completed})
+choose("guest", choose("author", again))
+
+# A different user with the same address must not inherit demo sign-in.
+sql("""BEGIN;
+UPDATE identity."user" SET email='former@example.test' WHERE id='local-author';
+INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+VALUES ('other-author','Другой автор','author@example.test',true,now(),now());
+UPDATE identity.author SET user_id='other-author' WHERE user_id='local-author';
+COMMIT;""")
+try:
+    assert not check(switch, 409, body={"role":"author"})[0].get("Set-Cookie")
+finally:
+    sql("""BEGIN;
+    UPDATE identity.author SET user_id='local-author' WHERE user_id='other-author';
+    DELETE FROM identity."user" WHERE id='other-author';
+    UPDATE identity."user" SET email='author@example.test' WHERE id='local-author';
+    COMMIT;""")
 print("PASS: fixed roles, origin, host, permissions and session revocation")

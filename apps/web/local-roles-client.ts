@@ -2,7 +2,10 @@ const toast = (text: string) =>
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 export {};
 let switching = false;
-document.addEventListener("click", async (event) => {
+document.addEventListener("click", (event) => {
+  void changeRole(event);
+});
+async function changeRole(event: MouseEvent) {
   const button = event.target;
   if (
     switching ||
@@ -37,7 +40,7 @@ document.addEventListener("click", async (event) => {
   }
   switching = false;
   panel.removeAttribute("aria-busy");
-});
+}
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
