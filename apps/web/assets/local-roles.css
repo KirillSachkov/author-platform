@@ -1,0 +1,46 @@
+.local-roles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 6px;
+  font: 700 12px/1.4 Manrope, sans-serif;
+  color: var(--mfg);
+}
+.local-roles > div {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--sec);
+}
+.local-roles > div > button {
+  padding: 0 15px;
+  text-align: center;
+  min-height: 40px;
+  font: 700 14px Manrope, sans-serif;
+  border: 0;
+  border-radius: 11px;
+  color: var(--fg);
+  background: transparent;
+  cursor: pointer;
+}
+.local-roles button[aria-pressed="true"] {
+  background: var(--card);
+  box-shadow: 0 1px 4px #0002;
+  color: var(--acct);
+}
+.local-roles button:is(:hover, :focus-visible) {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+.local-roles[aria-busy] button {
+  cursor: wait;
+  opacity: 0.6;
+}
+@media (max-width: 420px) {
+  .local-roles {
+    flex-direction: column;
+  }
+}

@@ -14,6 +14,10 @@ function configureAuth() {
   return betterAuth({
     database,
     secret,
+    // Browsers share cookies across ports of the same host.
+    ...(process.env.STAND_ROLE_KEY && !process.env.SCENARIO_CHILD
+      ? { advanced: { cookiePrefix: process.env.STAND_PROJECT } }
+      : {}),
     telemetry: { enabled: false },
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost",
     session: {
@@ -23,9 +27,9 @@ function configureAuth() {
     },
     plugins: [
       {
-        id: "telegram-session",
+        id: "verified-session",
         endpoints: {
-          issueTelegramSession: createAuthEndpoint.serverOnly(
+          issueVerifiedSession: createAuthEndpoint.serverOnly(
             { method: "POST", body: z.strictObject({ accountId: z.string() }) },
             async (ctx) => {
               const user = await ctx.context.internalAdapter.findUserById(
@@ -94,12 +98,12 @@ export function signInWithEmail(email: string, code: string) {
   });
 }
 
-export function issueTelegramSession(
+export function issueVerifiedSession(
   accountId: string,
   transaction: Transaction<unknown>,
 ) {
   return withAuthTransaction(transaction, (identity) =>
-    identity.api.issueTelegramSession({
+    identity.api.issueVerifiedSession({
       body: { accountId },
       asResponse: true,
     }),

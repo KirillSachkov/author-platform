@@ -46,7 +46,13 @@ try {
   assert.doesNotMatch(await direct.text(), /Вход по почтовому коду/);
   const home = await fetch(origin + "/", { headers });
   assert.equal(home.status, 200);
-  assert.doesNotMatch(await home.text(), /Проверка платформы/);
+  assert.doesNotMatch(await home.text(), /Проверка платформы|data-local-role/);
+  const local = await fetch(origin + "/api/v1/auth/local-role", {
+    method: "POST", headers: {Origin: origin, "Content-Type": "application/json"},
+    body: JSON.stringify({role: "author"}),
+  });
+  assert.equal(local.status, 404);
+  assert.equal(local.headers.get("set-cookie"), null);
   console.log(JSON.stringify({ authorApi: author.status, route: direct.status, homeLink: false }));
 } finally {
   server.kill();

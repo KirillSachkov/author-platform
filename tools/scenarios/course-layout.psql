@@ -1,4 +1,4 @@
--- Run only against the task-owned light database. All seed rows commit together.
+-- Run only against the local demonstration database. All seed rows commit together.
 BEGIN;
 SELECT pg_advisory_xact_lock(106, 1);
 CREATE TEMP TABLE layout_material(n integer, title text, body jsonb);
@@ -7,10 +7,9 @@ $$ SELECT ('00000106-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid $$;
 CREATE FUNCTION pg_temp.lesson(n integer) RETURNS jsonb LANGUAGE SQL IMMUTABLE AS
 $$ SELECT jsonb_build_object('id',pg_temp.fixture_id(n+100),'materialId',pg_temp.fixture_id(n)) $$;
 
-SELECT EXISTS (SELECT FROM catalogue_programmes WHERE id=pg_temp.fixture_id(1)) AS prepared \gset
-\if :prepared
-\echo Программа уже подготовлена.
-\else
+DO $layout$
+BEGIN
+IF NOT EXISTS (SELECT FROM catalogue_programmes WHERE id=pg_temp.fixture_id(1)) THEN
 INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
 VALUES ('layout-buyer-106','Ученик практикума','layout-buyer@example.test',true,now(),now());
 
@@ -51,7 +50,8 @@ INSERT INTO funnels.live_session(id,course_id,title,scheduled_at,link)
 VALUES (pg_temp.fixture_id(51),pg_temp.fixture_id(1),'Разбор полевых записей',now()+interval '3 days','https://meet.example.test/field');
 INSERT INTO funnels.announcement(id,course_id,command,published)
 VALUES (pg_temp.fixture_id(52),pg_temp.fixture_id(1),jsonb_build_object('title','Подготовь запись к разбору','text','Принеси два варианта одной фразы.','link','/courses/live/'||pg_temp.fixture_id(51)),true);
-\endif
+END IF;
+END $layout$;
 -- The course and the club grant the same configured Telegram group.
 INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
 SELECT purchase_id,account_id,'community','00000000-0000-4000-8000-000000000040',expires_at

@@ -14,3 +14,4 @@ export { openProfileSpace, serveProfileView } from "./profiles.js";
 export { handleDiagnostics } from "./diagnostics.js";
 export { handleTrial } from "./trials.js";
 export { handleReports } from "./reports.js";
+export { handleLocalRole } from "./local-roles.js";

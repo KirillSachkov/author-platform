@@ -1,3 +1,5 @@
+import { localRolePath } from "../../packages/contracts/local-roles.js";
+import { localRequest } from "./local-roles.js";
 import {
   contextPath,
   connectPath,
@@ -33,6 +35,8 @@ export function isAccountApiRoute(request: IncomingMessage) {
     case "/api/v1/author":
     case `${telegramPrefix}link`:
       return request.method === "GET";
+    case localRolePath:
+      return request.method === "POST" && localRequest.getStore() === true;
     case connectPath:
     case revokePath:
     case "/api/v1/auth/request-code":
@@ -166,6 +170,12 @@ export async function proxyAccountApi(
       headers.set("Content-Type", "application/json");
     }
 
+    if (
+      request.url === localRolePath &&
+      localRequest.getStore() &&
+      process.env.STAND_ROLE_KEY
+    )
+      headers.set("X-Stand-Role-Key", process.env.STAND_ROLE_KEY);
     const upstream = await fetch(
       new URL(request.url ?? "", process.env.API_URL),
       {

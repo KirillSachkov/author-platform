@@ -35,6 +35,16 @@ def deploy(*options):
 def verify_https_origin(status):
     origin = status["url"]
     tls = ssl.create_default_context(cafile=status["certificate"])
+    with urlopen(origin + "/", context=tls, timeout=10) as home:
+        assert b"data-local-role" not in home.read()
+    request = Request(origin + "/api/v1/auth/local-role", data=b'{"role":"author"}',
+                      headers={"Origin": origin, "Content-Type": "application/json"})
+    try:
+        reply = urlopen(request, context=tls, timeout=10)
+    except HTTPError as error:
+        reply = error
+    with reply:
+        assert reply.status == 404 and not reply.headers.get("Set-Cookie")
     url = origin + "/api/v1/auth/request-code"
     body = json.dumps({"email": "release-reader@example.test"}).encode()
     for source, expected in ((origin.replace("https://", "http://", 1), 403), (origin, 200)):

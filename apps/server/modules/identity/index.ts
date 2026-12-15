@@ -1,3 +1,4 @@
+import type { LocalRole } from "../../../../packages/contracts/local-roles.js";
 import {
   contactRequest,
   deliverContactNotification as sendPendingNotice,
@@ -42,7 +43,7 @@ import {
 import {
   auth,
   issueAndDeliverCode,
-  issueTelegramSession,
+  issueVerifiedSession,
   signInWithEmail,
 } from "./adapters/better-auth.js";
 import {
@@ -176,7 +177,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
       proof.data.attemptId,
       proof.data.browserSecret,
       account?.accountId ?? null,
-      issueTelegramSession,
+      issueVerifiedSession,
     );
   }
   if (path === "/api/v1/auth/request-code") {
@@ -203,15 +204,31 @@ export async function handleIdentity(request: Request): Promise<Response> {
   }
   if (path === "/api/v1/auth/sign-out") {
     if (!signOut.safeParse(body).success) return error(400, "invalid_request");
-    const response = await auth().api.signOut({
-      headers: request.headers,
-      asResponse: true,
-    });
-    if (!response.ok || (await resolveAccount(request.headers)))
-      return error(503, "unavailable");
-    return cookieResponse(response);
+    return endSession(request.headers);
   }
   return error(404, "not_found");
+}
+async function endSession(headers: Headers) {
+  const response = await auth().api.signOut({
+    headers,
+    asResponse: true,
+  });
+  if (!response.ok || (await resolveAccount(headers)))
+    return error(503, "unavailable");
+  return cookieResponse(response);
+}
+
+import { demoAccount, identityConnection } from "./adapters/database.js";
+export async function switchLocalRole(headers: Headers, role: LocalRole) {
+  if (role === "guest") return endSession(headers);
+  const account = await demoAccount(role);
+  if (!account) return error(409, "demo_account_unavailable");
+  const ended = await endSession(headers);
+  if (!ended.ok) return ended;
+  return identityConnection.transaction().execute(async (db) => {
+    const response = await issueVerifiedSession(account, db);
+    return response.ok ? cookieResponse(response) : error(503, "unavailable");
+  });
 }
 function cookieResponse(response: Response) {
   const headers = new Headers();

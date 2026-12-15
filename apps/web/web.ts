@@ -1,3 +1,4 @@
+import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
@@ -72,6 +73,7 @@ const scripts = new Map(
     ...(verificationEnabled
       ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
       : {}),
+    "/local-roles.js": "./local-roles-client.js",
     "/views.js": "./views-client.js",
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
@@ -148,6 +150,7 @@ const assets = new Map([
       "buyer.css",
       "edit-preview.css",
       "top.css",
+      "local-roles.css",
     ),
   ],
   [
@@ -159,11 +162,14 @@ const assets = new Map([
       "author.css",
       "edit.css",
       "admin.css",
+      "local-roles.css",
     ),
   ],
 ]);
 
-const handleRequest: RequestListener = (req, res) => {
+const handleRequest: RequestListener = (req, res) =>
+  localRequest.run(allowLocalRoles(req), () => serve(req, res));
+const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {
     serveReports(req, res).catch(() => res.writeHead(503).end());
     return;
@@ -358,6 +364,10 @@ const handleRequest: RequestListener = (req, res) => {
   }
   if (req.method === "GET" && req.url?.split("?")[0] === "/account") {
     serveAccount(req, res).catch(() => res.destroy());
+    return;
+  }
+  if (req.url === "/local-roles.js" && !localRequest.getStore()) {
+    res.writeHead(404).end();
     return;
   }
   const script = req.method === "GET" && scripts.get(req.url ?? "");

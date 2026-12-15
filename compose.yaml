@@ -62,6 +62,7 @@ services:
       RECOVERY_PUBLIC_ORIGIN: ${TELEGRAM_ACCOUNT_URL:-}
       PLATFORM_SCENARIOS: local
       PLATFORM_VERIFICATION: local
+      STAND_ROLE_KEY: ${STAND_ROLE_KEY:-}
       STAND_PROJECT: ${COMPOSE_PROJECT_NAME:?}
       BETTER_AUTH_SECRET: ${STAND_AUTH_SECRET:?}
     volumes: ["material-objects:/var/lib/material-objects", "scenario-files:/var/lib/scenarios"]
@@ -77,6 +78,7 @@ services:
       BUYER_OFFER_TERMS_URL: ${BUYER_OFFER_TERMS_URL:-}
       BUYER_SUPPORT_URL: ${BUYER_SUPPORT_URL:-}
       PLATFORM_VERIFICATION: local
+      STAND_ROLE_KEY: ${STAND_ROLE_KEY:-}
       PLATFORM_VERIFICATION_EVIDENCE: /feature-check-evidence
     volumes:
       - type: bind

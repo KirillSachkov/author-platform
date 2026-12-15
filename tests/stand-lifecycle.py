@@ -55,6 +55,7 @@ def verify_light_race(roots, full):
     assert sorted(running.stdout.splitlines()) == ["api", "mailpit", "postgres", "web"]
     assert light["url"] != full["url"] and light["project"] != full["project"]
     assert api(light) == api(full)
+    command(owner, "env", "TEST_LIGHT_STAND=1", "python3", "tests/local-roles-stand.py")
     denied = command(other, "./stand", "clean", "--light", check=False)
     assert denied.returncode and light["owner"] in denied.stderr
     marker = "synthetic-light"
@@ -121,6 +122,7 @@ with tempfile.TemporaryDirectory(prefix="platform-stand-test-") as scratch:
         owner, foreign = race_for_slot(roots)
         before = status(owner)
         assert before["health"] == "ready" and before["owned"]
+        command(owner, "python3", "tests/local-roles-stand.py")
         verify_light_race(roots, before)
         moved = Path(scratch) / "original-owner"
         owner.rename(moved)

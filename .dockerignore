@@ -12,3 +12,4 @@
 !tools/scenarios/*.mjs
 
 !tests/fixtures/recovery.webm
+!tools/scenarios/course-layout.psql
