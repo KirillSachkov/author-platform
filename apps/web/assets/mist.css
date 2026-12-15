@@ -70,7 +70,7 @@ body:is(.app, .work) {
   border-radius: 999px;
 }
 :is(.app, .work) :is(.savebtn, .bellb, .gthm, .sthm, .ib, .ibtn, .anx) {
-  border-radius: 50%;
+  border-radius: 999px;
 }
 :is(.app, .work)
   :is(
@@ -629,5 +629,23 @@ body:is(.app, .work) {
   }
   .app .day-page .anDc:only-child {
     flex-basis: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .app .day-flow button.bellb {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0;
+    position: relative;
+  }
+  .app .day-flow button.bellb [data-label] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
