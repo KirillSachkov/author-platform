@@ -38,6 +38,7 @@ export function icon(name: string, size = 20, options: IconOptions = {}) {
   });
 }
 export function workIcon(name: string, size = 20, options: IconOptions = {}) {
+  if (name === "list" || name === "tg") return icon(name, size, options);
   return svg(graphic("work-" + name), size, {
     fill: solid.has(name),
     ...options,
