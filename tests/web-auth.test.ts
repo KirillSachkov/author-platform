@@ -746,8 +746,8 @@ await test("club home puts shortcuts before onboarding and keeps saved items ava
     body.includes('href="/communities/00000106-0000-4000-8000-000000000040"'),
   );
   assert.ok(
-    body.includes("С чего начать") &&
-      body.indexOf("Закладки") < body.indexOf("С чего начать"),
+    body.includes("Знакомство с клубом") &&
+      body.indexOf("Закладки") < body.indexOf("Знакомство с клубом"),
   );
   assert.ok(!body.includes('href="/club/navigation"'));
 });

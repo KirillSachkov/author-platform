@@ -32,6 +32,12 @@ function svg(inner: string, size: number, options: IconOptions) {
 }
 const solid = new Set(["crown", "play", "tg"]);
 export function icon(name: string, size = 20, options: IconOptions = {}) {
+  if (name === "profile")
+    return svg(
+      '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+      size,
+      options,
+    );
   return svg(graphic("icon-" + name), size, {
     fill: solid.has(name),
     ...options,

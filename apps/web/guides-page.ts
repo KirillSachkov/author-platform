@@ -125,7 +125,7 @@ export function navigatorPage(
       ? courseMenu(course, { active: "navigation", lives, guide: true })
       : knowledgeMenu(cabinet, "navigator"),
     ...(course ? { panelCourse: coursePanel(course) } : {}),
-    body: `<div class="page narrow navp"><div class="navh"><span class="rt"><h1 class="h1">${title}</h1></span><a class="iconbtn" data-back aria-label="Закрыть навигатор" href="${back}">${icon("cross", 22)}</a></div><nav class="anch" aria-label="Разделы навигатора">${sections.map(({ section }, i) => `<a class="anb${i ? "" : " on"}" href="#nv-${i}">${h((section.title.split(":")[0] ?? "").trim())}</a>`).join("")}</nav>${
+    body: `<div class="page narrow navp"><div class="navh"><a class="iconbtn" data-back aria-label="${course ? "Назад к курсу" : "Назад к материалам"}" href="${back}">${icon("arrow", 22)}</a><span class="rt"><h1 class="h1">${title}</h1></span></div><nav class="anch" aria-label="Разделы навигатора">${sections.map(({ section }, i) => `<a class="anb${i ? "" : " on"}" href="#nv-${i}">${h((section.title.split(":")[0] ?? "").trim())}</a>`).join("")}</nav>${
       sections
         .map(
           ({ guide, section }, i) =>

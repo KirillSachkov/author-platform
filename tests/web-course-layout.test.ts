@@ -406,7 +406,7 @@ await test("knowledge highlights the current guide and returns to the library", 
   }
   assert.ok(
     navigator.includes(
-      'aria-label="Закрыть навигатор" href="/courses/library"',
+      'aria-label="Назад к материалам" href="/courses/library"',
     ),
   );
 });

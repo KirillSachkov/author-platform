@@ -1106,19 +1106,19 @@ test("resizing switches between the phone bar and a header with a persistent sid
         .locator("a:visible")
         .allInnerTexts()
         .then((texts) => texts.map((s) => s.trim())),
-      ["Главная", "Курсы", "Знания"],
+      phone ? ["Главная", "Курсы", "Знания", "Профиль"] : ["Главная", "Курсы", "Знания"],
       String(width),
     );
-    assert.equal(await nav.locator("a:visible svg:visible").count(), 3);
+    assert.equal(await nav.locator("a:visible svg:visible").count(), phone ? 4 : 3);
     assert.equal(
       await page.locator(phone ? ".gnav a:visible" : ".nav a:visible").count(),
       0,
     );
     assert.equal(
       await page.locator(".ghead .logo").isVisible(),
-      phone || width >= 1200,
+      width >= 1200,
     );
-    assert.equal(await page.locator(".ghead .gcab").isVisible(), true);
+    assert.equal(await page.locator(".ghead .gcab").isVisible(), !phone);
     assert.equal(await page.locator(".section-tabs").isVisible(), phone);
     assert.equal(await side.isVisible(), !phone);
     assert.equal(
@@ -1128,7 +1128,7 @@ test("resizing switches between the phone bar and a header with a persistent sid
     if (phone) {
       const bar = await nav.boundingBox();
       assert.ok(
-        Math.abs(bar.y + bar.height - 844) <= 1,
+        Math.abs(bar.y + bar.height - 834) <= 1,
         "fixed bottom bar at " + width,
       );
     } else {
@@ -1298,12 +1298,9 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
     ["Главная", "/", "/?tab=materials"],
     ["Курсы", "/courses", "/courses?mine=1"],
     ["Знания", "/courses/library", "/courses/library?filter=saved"],
-    ["Кабинет", "/account", "/account?tab=notifications"],
+    ["Профиль", "/account", "/account?tab=notifications"],
   ]) {
-    const entry =
-      label === "Кабинет"
-        ? page.locator(".ghead .gcab")
-        : nav.getByRole("link", { name: label });
+    const entry = nav.getByRole("link", { name: label });
     await entry.tap();
     await page.waitForURL((url) => url.pathname === section && !url.search);
     assert.equal(await entry.getAttribute("aria-current"), "page", label);
