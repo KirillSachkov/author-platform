@@ -1,3 +1,4 @@
+import { welcomeSeen } from "./onboarding.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { communityView } from "../../packages/contracts/community.js";
 import {
@@ -83,7 +84,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
         ),
       ),
       member ? part(readGuides(cookie)) : null,
-      part(api("community/mine", cookie).then((v) => communityView.parse(v))),
+      part(
+        api(member ? "community/club" : "community/mine", cookie).then((v) =>
+          communityView.parse(v),
+        ),
+      ),
     ]);
   const hidden = hiddenNews(cookie);
   res.end(
@@ -96,6 +101,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       files: (recent?.cards ?? []).flatMap((c) => ("file" in c ? [c] : [])),
       guides: guides ?? [],
       community,
+      seen: welcomeSeen(cookie, "club"),
       payment: paymentStrip(await part(readOrders(cookie))),
     }),
   );

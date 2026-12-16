@@ -722,9 +722,9 @@ await test("club home puts shortcuts before onboarding and keeps saved items ava
         club: { lifetime: true, expires: null, previous: null },
         lives: true,
       });
-    if (req.url === "/api/v1/community/mine")
+    if (req.url === "/api/v1/community/club")
       return json(res, 200, {
-        introduction: null,
+        introduction: { video: "https://media.example.test/welcome" },
         linked: false,
         rows: [
           {
@@ -745,9 +745,15 @@ await test("club home puts shortcuts before onboarding and keeps saved items ava
   assert.ok(
     body.includes('href="/communities/00000106-0000-4000-8000-000000000040"'),
   );
-  assert.ok(
-    body.includes("Знакомство с клубом") &&
-      body.indexOf("Закладки") < body.indexOf("Знакомство с клубом"),
+  assert.match(
+    body,
+    /class="navtiles".*href="\/courses\/library\?filter=saved"[^>]*>.*>Закладки<.*class="start-club" href="\/club#community".*>0\/3<.*>Знакомство с клубом</s,
   );
+  const seen = await (
+    await fetch(web.url, {
+      headers: { cookie: "session=reader; welcome_seen=club" },
+    })
+  ).text();
+  assert.match(seen, /class="start-club".*?>1\/3</s);
   assert.ok(!body.includes('href="/club/navigation"'));
 });

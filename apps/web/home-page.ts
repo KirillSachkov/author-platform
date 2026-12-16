@@ -1,3 +1,4 @@
+import { clubProgress } from "./onboarding.js";
 import type { z } from "zod";
 import type { announcement } from "../../packages/contracts/announcements.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
@@ -47,6 +48,7 @@ export interface HomeData {
   }[];
   guides: ReaderGuide[];
   community: z.infer<typeof communityView> | null;
+  seen: boolean;
   payment?: string;
 }
 interface Part {
@@ -63,6 +65,12 @@ interface Tile {
   icon: string;
   cls?: string;
 }
+const liveTile: Tile = {
+  label: "Эфиры",
+  route: "/courses/live?from=knowledge",
+  icon: "radio",
+  cls: "live-link",
+};
 export function tiles(items: Tile[]) {
   return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
 }
@@ -87,16 +95,7 @@ function heroCourse(course: CourseCard, data: HomeData) {
   const go = resume?.route ?? courseRoute(course.id);
   const items: Tile[] = [
     { label: "Программа", route: courseRoute(course.id), icon: "first" },
-    ...(data.lives?.length
-      ? [
-          {
-            label: "Эфиры",
-            route: "/courses/live?from=knowledge",
-            icon: "radio",
-            cls: "live-link",
-          },
-        ]
-      : []),
+    ...(data.lives?.length ? [liveTile] : []),
   ];
   return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("chcov-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
 }
@@ -307,13 +306,7 @@ function clubHome(data: HomeData) {
           : "/communities/" + chat.id,
       icon: "chat",
     });
-  if (cabinet.lives || lives?.length)
-    shortcuts.push({
-      label: "Эфиры",
-      route: "/courses/live?from=knowledge",
-      icon: "radio",
-      cls: "live-link",
-    });
+  if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
   shortcuts.push({
     label: "Закладки",
     route: "/courses/library?filter=saved",
@@ -325,14 +318,11 @@ function clubHome(data: HomeData) {
       route: "/club/navigation",
       icon: "compass",
     });
-  const pending = community?.rows.find((c) => c.state !== "member");
-  const steps = community ? community.rows.length + 1 : 0;
-  const done = community
-    ? Number(community.linked) +
-      community.rows.filter((c) => c.state === "member").length
-    : 0;
+  const { steps, done } = community
+    ? clubProgress(community, data.seen)
+    : { steps: 0, done: 0 };
   const start =
-    pending && community
+    done < steps
       ? `<a class="start-club" href="/club#community"><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span><span class="rt"><span class="rtitle">Знакомство с клубом</span></span>${icon("chevron", 18)}</a>`
       : "";
   const current = cabinet.courses.find(courseInProgress);
@@ -352,7 +342,7 @@ function clubHome(data: HomeData) {
     .slice(0, 6);
   const covers = ["sound", "light", "first", "free"];
   const notices = news?.length
-    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news, lives ?? [])}</section>`
+    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
     : "";
   const latest = fresh.length
     ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card, i) => `<a href="${h(card.route!)}"><span class="art">${card.fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">` : artwork("cover-" + covers[i % covers.length])}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`

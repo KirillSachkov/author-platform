@@ -90,10 +90,10 @@ function chatStep(row: Row, linked: boolean): Step {
       };
 }
 
-export function renderSteps(raw: unknown, options: StepOptions = {}) {
+function onboardingItems(raw: unknown, options: StepOptions) {
   const { linked, rows, introduction } = communityView.parse(raw);
   const { scope = "course", seen = false, navigation } = options;
-  if (!introduction && !rows.length) return "";
+  if (!introduction && !rows.length) return null;
   const welcome: Step[] = introduction
     ? [
         {
@@ -142,9 +142,27 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
       ]
     : [];
   const steps = [...welcome, ...telegram, ...chats].filter((s) => s.step);
+  return {
+    steps,
+    ordered: [...chats, ...welcome, ...telegram, ...guide],
+    scope,
+  };
+}
+
+export function clubProgress(raw: unknown, seen: boolean) {
+  const steps = onboardingItems(raw, { scope: "club", seen })?.steps ?? [];
+  return {
+    steps: steps.length,
+    done: steps.filter((step) => step.done).length,
+  };
+}
+
+export function renderSteps(raw: unknown, options: StepOptions = {}) {
+  const items = onboardingItems(raw, options);
+  if (!items) return "";
+  const { steps, ordered, scope } = items;
   const index = steps.findIndex((s) => !s.done);
   const current = steps[index];
-  const ordered = [...chats, ...welcome, ...telegram, ...guide];
   const view = (item: Step, first = false) => {
     const now = item === current;
     const mark = item.chat

@@ -796,3 +796,21 @@ body:is(.app, .work) {
     font-size: clamp(10px, 2.9vw, 12px);
   }
 }
+.app .day-page .navt:not(.live-link) .navti {
+  color: var(--fg);
+}
+.app .day-page .anDc:only-child {
+  grid-column: 1/-1;
+}
+@media (width < 960px) {
+  .app.library-nav .main > .section-tabs {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 4px;
+    gap: 0;
+  }
+  .app.library-nav .main > .section-tabs a {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}

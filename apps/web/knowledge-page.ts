@@ -164,18 +164,25 @@ export function knowledgePage(data: KnowledgeData) {
   if (filter === "live") active.push(["Записи эфиров", "filter"]);
   const marked = [type, access, course].filter(Boolean).length;
   const plain =
-    parsed.success && !q && !topic && !marked && !filter && collections.length;
-  const pins =
-    (member && cabinet.navigator
-      ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
-      : "") +
-    (() => {
-      const next = nextSession(data.lives);
-      return next && !course
-        ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
-        : "";
-    })();
-  const side = !isPublic(cabinet) && Boolean(pins || plain);
+    isPublic(cabinet) &&
+    parsed.success &&
+    !q &&
+    !topic &&
+    !marked &&
+    !filter &&
+    collections.length;
+  const pins = !isPublic(cabinet)
+    ? ""
+    : (member && cabinet.navigator
+        ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
+        : "") +
+      (() => {
+        const next = nextSession(data.lives);
+        return next && !course
+          ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
+          : "";
+      })();
+
   const chip = (
     key: string,
     value: string,
@@ -220,7 +227,7 @@ export function knowledgePage(data: KnowledgeData) {
     cabinet,
     section: "knowledge",
     menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
-    body: `<div class="page">${hero(title, cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
+    body: `<div class="page">${hero(title, cabinet)}<div class="kgrid one"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
     sheets: sheet + topicSheet,
     scripts: ["/knowledge.js"],
   });

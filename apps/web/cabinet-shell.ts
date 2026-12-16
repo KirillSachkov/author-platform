@@ -185,6 +185,7 @@ export function cabinetPage(page: CabinetPage) {
     "app",
     "nv-mix",
     "nv-top",
+    section === "knowledge" && !page.profile ? "library-nav" : "",
     cabinet?.email && !cabinet.author ? "reader" : "",
     menuHtml ? "fm" : "",
     solo ? "solo" : "",
