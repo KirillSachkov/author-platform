@@ -81,7 +81,7 @@ async function open(t, options = {}) {
     if (path === "/api/v1/courses/knowledge") {
       if (options.slow) await options.slow();
       return json(res, 200, {
-        topics: [],
+        topics: options.topics ?? [],
         programmes: [{ id: course, title: "Подкаст" }],
         cards: [],
       });
@@ -600,6 +600,25 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
       targetPosition: { x: 60, y: 8 },
     });
   assert.equal(await steps(), "123");
+});
+
+await test("topic search opens without focusing the input and preserves the format", async (t) => {
+  const title = "Запись голоса в домашних условиях без отдельной студии";
+  const topics = ["Монтаж", "Клуб", "Звук", "Свет", "Город", "Практика", title];
+  const { page } = await opened(
+    await open(t, { topics }),
+    "/courses/library?type=video",
+  );
+  await page.locator('[data-open-sheet="topics"]').click();
+  const sheet = page.locator("#topics");
+  assert.ok(await sheet.locator("button:focus").count());
+  await sheet.getByRole("searchbox").fill("голос");
+  assert.deepEqual(await sheet.getByRole("link").allTextContents(), ["Все темы", title]);
+  await sheet.getByText(title).click();
+  await page.waitForURL((u) => u.searchParams.get("topic") === title);
+  assert.equal(new URL(page.url()).searchParams.get("type"), "video");
+  assert.equal(await sheet.isVisible(), false);
+  assert.equal(await page.locator(".main").evaluate((e) => e.inert), false);
 });
 
 await test("a choice in the filters keeps the focus on itself, whatever else is chosen", async (t) => {
