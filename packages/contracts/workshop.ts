@@ -20,6 +20,36 @@ const preferences = {
 };
 const choice = z.enum(["live", "replay"]);
 const revision = { slug, version: z.int().positive() };
+const authorWorkshopOptions = [
+  z.strictObject({
+    action: z.literal("schedule"),
+    slug,
+    title: z.string().trim().min(1).max(140),
+    ...timing,
+    windowHours: z.int().min(1).max(8760).default(72),
+    liveUrl: link,
+    offerId: z.uuid(),
+  }),
+  z.strictObject({ action: z.literal("reschedule"), ...revision, ...timing }),
+  z.strictObject({
+    action: z.literal("record"),
+    ...revision,
+    replayUrl: link,
+  }),
+] as const;
+function chronological(
+  cmd: { startsAt: string; endsAt: string } | { action: string },
+) {
+  return (
+    !("startsAt" in cmd) || Date.parse(cmd.startsAt) < Date.parse(cmd.endsAt)
+  );
+}
+export const authorWorkshop = z
+  .discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("list") }),
+    ...authorWorkshopOptions,
+  ])
+  .refine(chronological);
 export const workshopCommand = z
   .discriminatedUnion("action", [
     z.strictObject({ action: z.literal("list"), token }),
@@ -38,26 +68,9 @@ export const workshopCommand = z
       slug,
       target: z.enum(["live", "replay", "offer"]),
     }),
-    z.strictObject({
-      action: z.literal("schedule"),
-      slug,
-      title: z.string().trim().min(1).max(140),
-      ...timing,
-      windowHours: z.int().min(1).max(8760).default(72),
-      liveUrl: link,
-      offerId: z.uuid(),
-    }),
-    z.strictObject({ action: z.literal("reschedule"), ...revision, ...timing }),
-    z.strictObject({
-      action: z.literal("record"),
-      ...revision,
-      replayUrl: link,
-    }),
+    ...authorWorkshopOptions,
   ])
-  .refine(
-    (cmd) =>
-      !("startsAt" in cmd) || Date.parse(cmd.startsAt) < Date.parse(cmd.endsAt),
-  );
+  .refine(chronological);
 export type WorkshopCommand = z.infer<typeof workshopCommand>;
 export function workshopPhase(
   start: number,

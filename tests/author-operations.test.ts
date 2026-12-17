@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { authorCall } from "../packages/contracts/author-api.js";
+import { requiredPermissions } from "../packages/contracts/author-permissions.js";
+
+function allowed(tool: string, command: unknown, ...permissions: string[]) {
+  const operation = authorCall.parse({ tool, command });
+  return requiredPermissions(operation).every((p) => permissions.includes(p));
+}
+
+await test("draft rights never include publishing a lesson, notifying readers or sending a test", () => {
+  const lesson = {
+    action: "addLesson",
+    courseId: randomUUID(),
+    title: "Первый урок",
+    text: "Задача",
+    version: 1,
+    publish: false,
+  };
+  assert.ok(allowed("programme", lesson, "draft"));
+  assert.equal(
+    allowed("programme", { ...lesson, publish: true }, "draft"),
+    false,
+  );
+  assert.equal(
+    allowed(
+      "funnel",
+      {
+        action: "test",
+        slug: "lesson",
+        expectedRevision: 2,
+        operationId: randomUUID(),
+      },
+      "draft",
+    ),
+    false,
+  );
+  const live = {
+    action: "live",
+    command: { action: "start", id: randomUUID(), version: 1, notify: true },
+  };
+  assert.equal(allowed("programme", live, "publish"), false);
+  assert.ok(allowed("programme", live, "publish", "send"));
+});
+
+await test("consulting a sales plan cannot change it and client rights cannot be supplied in a call", () => {
+  assert.ok(allowed("sales", { action: "enrollment" }, "read"));
+  const plan = { revision: 0, mode: "closed", window: null };
+  assert.equal(
+    allowed("sales", { action: "setEnrollment", plan }, "read", "draft"),
+    false,
+  );
+  assert.ok(allowed("sales", { action: "setEnrollment", plan }, "sales"));
+  assert.equal(
+    authorCall.safeParse({
+      tool: "sales",
+      command: { action: "setEnrollment", plan },
+      permissions: ["sales"],
+    }).success,
+    false,
+  );
+  assert.equal(
+    authorCall.safeParse({ tool: "workshop", command: { action: "wait" } })
+      .success,
+    false,
+  );
+  assert.equal(
+    authorCall.safeParse({
+      tool: "workshop",
+      command: { action: "list", token: "other" },
+    }).success,
+    false,
+  );
+  assert.equal(
+    authorCall.safeParse({ tool: "settings", command: { action: "connect" } })
+      .success,
+    false,
+  );
+});
+
+await test("a message editor cannot bypass an exact review, trial or approval", () => {
+  const id = randomUUID();
+  const version = { id, expectedRevision: 1 };
+  const test = {
+    action: "trial",
+    target: "preview",
+    operationId: randomUUID(),
+    ...version,
+  };
+  assert.ok(allowed("funnel", test, "trial"));
+  assert.equal(allowed("funnel", test, "draft", "read"), false);
+  for (const action of ["cancelMessage", "review"]) {
+    assert.ok(allowed("funnel", { action, ...version }, "send"));
+    assert.equal(
+      allowed("funnel", { action, ...version }, "draft", "trial", "publish"),
+      false,
+    );
+  }
+  const legacy = {
+    action: "broadcast",
+    operationId: randomUUID(),
+    recipients: "all",
+    text: "Урок",
+  };
+  assert.equal(
+    authorCall.safeParse({ tool: "funnel", command: legacy }).success,
+    false,
+  );
+});
+
+await test("events use the same signed-bigint cursor bound as the cabinet", () => {
+  const accepts = (after: string) =>
+    authorCall.safeParse({
+      tool: "analytics",
+      command: { action: "events", after },
+    }).success;
+  assert.equal(accepts("9223372036854775807"), true);
+  for (const value of [
+    "9223372036854775808",
+    "9999999999999999999",
+    "-1",
+    "00",
+    "1x",
+  ])
+    assert.equal(accepts(value), false);
+});
+
+await test("a grant for writing cannot read private attachment bytes and cannot supply a path", () => {
+  const id = randomUUID();
+  const asset = { action: "material", materialId: randomUUID(), assetId: id };
+  assert.equal(allowed("attachments", asset, "draft"), false);
+  assert.ok(allowed("attachments", asset, "read"));
+  assert.ok(allowed("attachments", { action: "message", assetId: id }, "read"));
+  assert.equal(
+    authorCall.safeParse({
+      tool: "attachments",
+      command: { ...asset, path: "/unexpected" },
+    }).success,
+    false,
+  );
+});
+
+await test("adding a live recording changes access to its materials", () => {
+  const record = {
+    action: "live",
+    command: {
+      action: "record",
+      id: randomUUID(),
+      version: 1,
+      materials: [randomUUID()],
+    },
+  };
+  assert.equal(allowed("programme", record, "publish"), false);
+  assert.ok(allowed("programme", record, "publish", "rights"));
+});
+
+await test("an author can grant access to personal session reminders separately", () => {
+  const reminder = { action: "reminder", id: randomUUID(), enabled: true };
+  assert.ok(allowed("settings", reminder, "settings"));
+  assert.ok(!allowed("settings", reminder, "publish", "read", "draft"));
+});

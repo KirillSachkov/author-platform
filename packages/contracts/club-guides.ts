@@ -106,6 +106,47 @@ export const guideReply = z.discriminatedUnion("status", [
     view: z.strictObject({ error: z.string() }),
   }),
 ]);
+export function parseGuideReply(command: GuideCommand, raw: unknown) {
+  const reply = guideReply.parse(raw);
+  if (reply.status !== 200) return reply;
+  const { view } = reply;
+  switch (command.action) {
+    case "list":
+      if ("guides" in view) return reply;
+      break;
+    case "include":
+    case "archive":
+    case "categorize":
+      if ("ok" in view) return reply;
+      break;
+    case "create":
+      if (
+        "id" in view &&
+        view.kind === command.kind &&
+        view.scope === (command.scope ?? null) &&
+        view.version === 1 &&
+        view.draft.title === command.title &&
+        !view.draft.sections.length &&
+        view.published === null
+      )
+        return reply;
+      break;
+    case "save":
+    case "publish":
+      if (
+        "id" in view &&
+        view.id === command.id &&
+        view.version === command.version + 1 &&
+        JSON.stringify(view.draft) ===
+          JSON.stringify(
+            command.action === "save" ? command.draft : view.published,
+          )
+      )
+        return reply;
+      break;
+  }
+  throw new Error("Unexpected guide operation result");
+}
 export function visibleSections(
   sections: z.infer<typeof guideSections>,
   targets: TargetCard[],

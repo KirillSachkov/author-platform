@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { eventPage } from "../../../../packages/contracts/event-feed.js";
-import { requireAuthor } from "../identity/index.js";
+import { authorizeAuthor } from "../delegation/index.js";
 import { readEvents, recordVisit as appendVisit } from "./adapters/database.js";
 export function recordVisit(
   type: "programme.opened" | "lesson.opened" | "offer.opened",
@@ -27,8 +27,8 @@ export async function handleEvents(request: Request) {
     )
       return Response.json({ error: "reader_required" }, { status: 401 });
   } else {
-    const author = await requireAuthor(request.headers);
-    if (!author.ok)
+    const author = await authorizeAuthor(request.headers);
+    if (author instanceof Response)
       return Response.json(
         { error: "author_required" },
         { status: author.status },
@@ -56,15 +56,10 @@ import {
   contactPath,
   viewsPath,
 } from "../../../../packages/contracts/event-feed.js";
-import { sourceTag } from "../../../../packages/contracts/funnels.js";
+import { manualViews } from "../../../../packages/contracts/analytics.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { recordViews, reportSnapshot } from "./adapters/database.js";
 import { salesReport, contactHistory } from "./report.js";
-
-const manualViews = z.strictObject({
-  source: sourceTag,
-  views: z.int().nonnegative(),
-});
 
 export async function handleReport(
   request: Request,
@@ -82,8 +77,8 @@ export async function handleReport(
       { status },
     );
   if (request.headers.has("authorization")) return error(403);
-  const author = await requireAuthor(request.headers);
-  if (!author.ok) return error(author.status);
+  const author = await authorizeAuthor(request.headers);
+  if (author instanceof Response) return error(author.status);
   const { pathname, searchParams: query } = new URL(request.url);
   if (pathname === viewsPath) {
     if (request.method !== "POST") return error(405);

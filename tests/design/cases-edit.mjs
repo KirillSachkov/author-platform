@@ -3,6 +3,16 @@
 // differences) and receives the same synthetic text.
 import { randomUUID } from "node:crypto";
 
+export async function assertRecording(page) {
+  const note = page
+    .locator("[data-sections] .erow")
+    .filter({ hasText: "Разбор первых выпусков участников" })
+    .locator(".rts");
+  await note.waitFor({ state: "visible" });
+  if ((await note.textContent()) !== "Запись эфира")
+    throw Error("The guide must identify the attached recording");
+}
+
 // Author drafts the learner's catalogue does not need.
 export async function prepareAuthor({ call, sql, project, ids }) {
   const command = (action, fields = {}) =>
@@ -261,8 +271,9 @@ export function cases(f) {
       `/author/guides/${e.navigation}`,
       `
       const heads = $(".sh"); heads[0].nextElementSibling.remove(); heads[0].remove();
-      text("Материал · 3 мин", "Материал · 1 мин"); text("Разбор первых выпусков", "Разбор первых выпусков участников"); text("Запись эфира", "Материал");
+      text("Материал · 3 мин", "Материал · 1 мин"); text("Разбор первых выпусков", "Разбор первых выпусков участников");
       drop($(".segb").slice(2)); drop($(".chip").filter((c) => ["Эфиры", "Тема"].includes(c.textContent)));`,
+      { act: assertRecording },
     ),
     item(
       "author-lives",

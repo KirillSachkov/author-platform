@@ -68,8 +68,9 @@ const errors: Record<string, string> = {
 };
 
 async function request(command: FunnelCommand) {
-  if (!funnelCommand.safeParse(command).success)
-    throw new Error(errors.invalid_request);
+  const input = funnelCommand.safeParse(command);
+  if (!input.success) throw new Error(errors.invalid_request);
+  command = input.data;
   const response = await fetch(funnelPath, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { z } from "zod";
+import { activityPage as reply } from "../../packages/contracts/analytics.js";
 import { readPostBody } from "./auth-proxy.js";
 import { salesPage } from "./sales-report.js";
 import {
@@ -78,29 +78,6 @@ const fields: Record<string, string> = {
   attempt: "Попытка оплаты",
   targets: "Состав",
 };
-const reply = z.object({
-  events: z.array(
-    z.object({
-      type: z.string(),
-      occurredAt: z.iso.datetime(),
-      objects: z.record(
-        z.string(),
-        z.union([
-          z.string(),
-          z.number(),
-          z.array(
-            z.object({
-              kind: z.enum(["course", "community", "club"]),
-              id: z.uuid(),
-            }),
-          ),
-        ]),
-      ),
-    }),
-  ),
-  nextCursor: z.string().regex(/^\d+$/),
-});
-
 export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
   const screen = url.pathname.startsWith("/author/");

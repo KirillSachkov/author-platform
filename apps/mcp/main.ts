@@ -1,101 +1,113 @@
-import { guideCommand } from "../../packages/contracts/club-guides.js";
+import { supportCommand } from "../../packages/contracts/support.js";
+import { authorFunnelCommand } from "../../packages/contracts/funnels.js";
+import { authorWorkshop } from "../../packages/contracts/workshop.js";
 import {
-  supportCommand,
-  type SupportCommand,
-} from "../../packages/contracts/support.js";
-import { funnelCommand } from "../../packages/contracts/funnels.js";
-import { programmeCommand } from "../../packages/contracts/programmes.js";
-import { materialCommand } from "../../packages/contracts/materials.js";
+  attachmentCommand,
+  authorMaterialCommand as materialCommand,
+  authorProgrammeCommand as programmeCommand,
+  authorGuideCommand as guideCommand,
+  analyticsCommand,
+  checksCommand,
+  salesCommand,
+  settingsCommand,
+  type AuthorCall,
+} from "../../packages/contracts/author-api.js";
+import { environment } from "../../packages/contracts/author-connections.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { authorContext } from "../../packages/contracts/delegation.js";
+import { invokeFromStand } from "./stand.js";
+import { invokeRemote } from "./remote.js";
 import {
-  readFromStand,
-  draftFromStand,
-  funnelFromStand,
-  clubFromStand,
-} from "./stand.js";
-import { readConnection, setup } from "./connection.js";
+  readConnection,
+  readRemote,
+  setup,
+  setupRemote,
+} from "./connection.js";
 
 function failure(text: string) {
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
-async function context() {
+async function run(call: AuthorCall, profile: string | undefined) {
   let connection;
   try {
-    connection = readConnection();
+    connection = profile ? readRemote(profile) : readConnection();
   } catch {
-    return failure("Подключение не настроено.");
-  }
-  try {
-    const result = await readFromStand(connection.project, connection.token);
-    if (result.status !== 200) return failure("Доступ закрыт.");
-    const view = result.view;
-    return {
-      content: [{ type: "text" as const, text: JSON.stringify(view) }],
-      structuredContent: view,
-    };
-  } catch {
-    return failure("Стенд недоступен.");
-  }
-}
-
-async function runCommand(
-  command:
-    | z.infer<typeof programmeCommand>
-    | z.infer<typeof materialCommand>
-    | SupportCommand,
-  operation: "programme" | "material" | "support",
-) {
-  try {
-    const { project, token } = readConnection();
-    const { status, view } = await draftFromStand(
-      project,
-      token,
-      command,
-      operation,
+    return failure(
+      call.tool === "author_context"
+        ? "Подключение не настроено."
+        : profile
+          ? "Проверь настройку выбранной установки."
+          : "Проверь подключение и доступность стенда.",
     );
+  }
+  try {
+    const result =
+      "origin" in connection
+        ? await invokeRemote(connection, call)
+        : await invokeFromStand(connection.project, connection.token, call);
+    if (call.tool === "author_context" && result.status !== 200)
+      return failure("Доступ закрыт.");
     return {
-      isError: status !== 200,
-      content: [{ type: "text" as const, text: JSON.stringify(view) }],
-      structuredContent: view,
+      isError: result.status !== 200,
+      content: [{ type: "text" as const, text: JSON.stringify(result.view) }],
+      structuredContent: result.view,
     };
   } catch {
-    return failure("Проверь подключение и доступность стенда.");
+    return failure(
+      "Проверь подключение и доступность установки. Если команда меняла данные, сначала сверь сохранённый результат.",
+    );
   }
 }
 try {
-  if (process.argv.length === 2) {
+  if (
+    process.argv.length === 2 ||
+    (process.argv.length === 4 && process.argv[2] === "serve")
+  ) {
+    const profile =
+      process.argv.length === 2
+        ? undefined
+        : environment.parse(process.argv[3]);
     const server = new McpServer({ name: "author-platform", version: "1.0.0" });
     server.registerTool(
       "author_context",
       {
         description:
-          "Прочитать кабинет автора и состояние подключения рабочей среды.",
+          "Прочитать кабинет автора и состояние подключения выбранной установки.",
         inputSchema: z.strictObject({}),
         outputSchema: authorContext,
         annotations: { readOnlyHint: true },
       },
-      context,
+      () => run({ tool: "author_context" }, profile),
+    );
+    server.registerTool(
+      "attachments",
+      {
+        description:
+          "Прочитать файл из черновика материала (material, materialId, assetId) или сообщения (message, assetId) через тот же доступ, что в кабинете. Поле data содержит Base64. Запрашивай следующую часть с offset из nextOffset, пока значение не станет null. Сверь SHA-256 собранного файла с sha256.",
+        inputSchema: z.strictObject({ command: attachmentCommand }),
+        annotations: { readOnlyHint: true },
+      },
+      ({ command }) => run({ tool: "attachments", command }, profile),
     );
     server.registerTool(
       "material_draft",
       {
         description:
-          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_annotations читает главы и дорожки выбранного блока. video_annotations_save сохраняет полный набор chapters (секунды и название) и tracks (язык и WebVTT) с recordingId и version из чтения. Пустой список снимает добавленные дорожки или главы. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint — SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+          "library показывает доступ и сведения о выпущенных материалах. Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_annotations читает главы и дорожки выбранного блока. video_annotations_save сохраняет полный набор chapters (секунды и название) и tracks (язык и WebVTT) с recordingId и version из чтения. Пустой список снимает добавленные дорожки или главы. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint – SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
         inputSchema: z.strictObject({ command: materialCommand }),
       },
-      ({ command }) => runCommand(command, "material"),
+      ({ command }) => run({ tool: "material_draft", command }, profile),
     );
     server.registerTool(
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной. Для доставки через бот сначала передай notify=true в reviewAnnouncement. Покажи автору текст и адресатов. Только по разрешению автора передай approval с тем же объявлением и confirmed=true в announce. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId. live управляет эфирами курса и клуба: list, schedule, reschedule, announce, start и record. Перед изменением прочитай версию. Для announce и start укажи решение об отправке через бот.",
+          "published показывает опубликованные версии. Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной. Для доставки через бот сначала передай notify=true в reviewAnnouncement. Покажи автору текст и адресатов. Только по разрешению автора передай approval с тем же объявлением и confirmed=true в announce. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId. live управляет эфирами курса и клуба: list, schedule, reschedule, announce, start и record. Перед изменением прочитай версию. Для announce и start укажи решение об отправке через бот.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
-      ({ command }) => runCommand(command, "programme"),
+      ({ command }) => run({ tool: "programme", command }, profile),
     );
     server.registerTool(
       "support",
@@ -104,53 +116,70 @@ try {
           "students ищет ученика по подтверждённой почте или ID, student открывает его карточку по accountId даже без заказа. grant, revoke и remind принимают accountId ученика или id заказа. Найти заказ по почте, номеру заказа, попытки, платежа или чека. Прочитать карточку ученика, основания, группы и историю. previewGrant показывает сроки и конфликты для offer, recipients (list, file или query и contact), startsAt, days (null для бессрочного права), reason и при продлении basis. По поручению передай те же данные в applyGrant с token и неизменным при повторе idempotencyKey. grant возвращает только ранее созданную квитанцию, revoke отзывает ручное основание, remind направляет письмо о подключении Telegram или напоминание по конкретной группе. Повторяй grant и remind с прежним idempotencyKey. preferences управляет личными уведомлениями о продажах и продлениях. Возврат и восстановление доступны поддержке.",
         inputSchema: z.strictObject({ command: supportCommand }),
       },
-      ({ command }) => runCommand(command, "support"),
+      ({ command }) => run({ tool: "support", command }, profile),
     );
     server.registerTool(
       "funnel",
       {
         description:
           "Управлять цепочками бота. Шаг с format=rich принимает невложенные парные теги b, i, u, s, code, pre, blockquote, spoiler, a с href в двойных кавычках (HTTPS). Для знака < используй &lt;. Без format текст буквальный. list показывает версии и источники. save сохраняет черновик, material.following перечисляет следующие уроки мини-курса. branch задаёт переход после сообщения по метке входа, открытию, доступу или покупке. preview проверяет граф. publish выпускает указанную редакцию. entry связывает новую метку с версией и возвращает ссылку бота. stop прекращает оставшиеся отправки версии. test отправляет только в подтверждённый Telegram автора, без ожидания. history и preview читают редакции. uploadMedia сохраняет файл. messages, compose и message управляют версиями рассылок и постов. trial отправляет только автору или в закрытый канал. review показывает точный план. Только по отдельному поручению владельца передай результат review в confirm с теми же id, expectedRevision, approval, уникальным operationId и confirmed=true. После потери ответа используй тот же operationId. cancelMessage останавливает отправку. Прямая команда broadcast отключена. status читает результат операции.",
-        inputSchema: z.strictObject({ command: funnelCommand }),
+        inputSchema: z.strictObject({ command: authorFunnelCommand }),
       },
-      async ({ command }) => {
-        try {
-          const { project, token } = readConnection();
-          const { status, view } = await funnelFromStand(
-            project,
-            token,
-            command,
-          );
-          return {
-            isError: status !== 200,
-            content: [{ type: "text" as const, text: JSON.stringify(view) }],
-            structuredContent: view,
-          };
-        } catch {
-          return failure("Проверь подключение и доступность стенда.");
-        }
-      },
+      ({ command }) => run({ tool: "funnel", command }, profile),
     );
     server.registerTool(
       "club",
       {
         description:
-          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
         inputSchema: z.strictObject({ command: guideCommand }),
       },
-      async ({ command }) => {
-        try {
-          const { project, token } = readConnection();
-          const { status, view } = await clubFromStand(project, token, command);
-          return {
-            isError: status !== 200,
-            content: [{ type: "text" as const, text: JSON.stringify(view) }],
-            structuredContent: view,
-          };
-        } catch {
-          return failure("Проверь подключение и доступность стенда.");
-        }
+      ({ command }) => run({ tool: "club", command }, profile),
+    );
+    server.registerTool(
+      "sales",
+      {
+        description:
+          "Читать и изменять предложения, видимость сроков, набор в клуб, условия покупки и продажи курсов. Сначала сверь действующую редакцию. Публикуй тариф, меняй продажи или отправляй уведомления только по отдельному поручению. payments читает подтверждённые платежи.",
+        inputSchema: z.strictObject({ command: salesCommand }),
       },
+      ({ command }) => run({ tool: "sales", command }, profile),
+    );
+    server.registerTool(
+      "workshop",
+      {
+        description:
+          "Читать расписание и число регистраций, планировать и переносить практикум, добавлять запись. Для изменения прочитай текущую редакцию. Выпуск затрагивает участников.",
+        inputSchema: z.strictObject({ command: authorWorkshop }),
+      },
+      ({ command }) => run({ tool: "workshop", command }, profile),
+    );
+    server.registerTool(
+      "analytics",
+      {
+        description:
+          "Читать ленту событий по курсору, историю контакта и отчёт по источникам, заказам и группам. recordViews изменяет число просмотров известной метки.",
+        inputSchema: z.strictObject({ command: analyticsCommand }),
+      },
+      ({ command }) => run({ tool: "analytics", command }, profile),
+    );
+    server.registerTool(
+      "settings",
+      {
+        description:
+          "Прочитать права и идентификатор этого подключения, историю операций и объявления. reminder меняет личное напоминание автора о конкретном эфире. disconnect отзывает только своё подключение по точному connectionId. Выдавать права может только владелец из кабинета.",
+        inputSchema: z.strictObject({ command: settingsCommand }),
+      },
+      ({ command }) => run({ tool: "settings", command }, profile),
+    );
+    server.registerTool(
+      "checks",
+      {
+        description:
+          "Сверить состояние сервисов и в проверочной среде открыть профиль, выполнить шаг, посмотреть или записать технический отчёт. Для simulate передай профиль, шаг и operationId. Начни с open и нового UUID, затем передавай operation из предыдущего ответа. Заверши через finish. Не отмечай приёмку владельца.",
+        inputSchema: z.strictObject({ command: checksCommand }),
+      },
+      ({ command }) => run({ tool: "checks", command }, profile),
     );
     await server.connect(new StdioServerTransport());
   } else if (
@@ -159,6 +188,18 @@ try {
     process.argv[3]
   ) {
     console.log(setup(process.argv[3]));
+  } else if (
+    process.argv.length === 6 &&
+    (process.argv[2] === "setup-remote" || process.argv[2] === "rotate-remote")
+  ) {
+    console.log(
+      await setupRemote(
+        process.argv[3]!,
+        process.argv[4]!,
+        process.argv[5]!,
+        process.argv[2] === "rotate-remote",
+      ),
+    );
   } else throw new Error();
 } catch {
   console.error(

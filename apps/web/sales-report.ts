@@ -1,60 +1,6 @@
-import { z } from "zod";
+import { salesReport as report } from "../../packages/contracts/analytics.js";
 import { adminHead, adminShell, adminTitle } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
-const count = z.int().nonnegative();
-const report = z.object({
-  uniqueStarts: count,
-  materialsDelivered: count,
-  accessIssued: count,
-  lessonOpens: count,
-  programmeOpens: count,
-  offerOpens: count,
-  checkouts: count,
-  refunds: count,
-  repeatPayments: count,
-  orders: z.array(
-    z.object({
-      order: z.uuid(),
-      first: z.string().nullable(),
-      last: z.string().nullable(),
-    }),
-  ),
-  bySource: z.array(
-    z.object({
-      source: z.string(),
-      views: count.nullable(),
-      uniqueStarts: count,
-      offerOpens: count,
-    }),
-  ),
-  cohorts: z.array(
-    z.object({
-      month: z.string(),
-      buyers: count,
-      active: count,
-      repeatBuyers: count,
-    }),
-  ),
-  workshops: z.array(
-    z.object({
-      workshop: z.string(),
-      registrations: count,
-      botRegistrations: count,
-      siteRegistrations: count,
-      siteLiveClicks: count,
-      botLiveClicks: count,
-      botReplayClicks: count,
-      siteReplayClicks: count,
-      live: count,
-      replay: count,
-      liveClicks: count,
-      replayClicks: count,
-      offerClicks: count,
-      attendees: count.nullable(),
-      viewers: count.nullable(),
-    }),
-  ),
-});
 function card(title: string, values: Record<string, string | number | null>) {
   return `<article class="card adm-record"><h3 class="rtt">${h(title)}</h3><dl>${Object.entries(
     values,

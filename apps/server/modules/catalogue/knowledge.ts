@@ -1,8 +1,15 @@
 import { deliveredFiles } from "./delivered-files.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
-import type { KnowledgeCard } from "../../../../packages/contracts/learning.js";
+import {
+  libraryView,
+  type KnowledgeCard,
+} from "../../../../packages/contracts/learning.js";
 import { publishedLessonSummaries } from "../materials/index.js";
-import { renewableSources, funnelEntryUrl } from "../funnels/index.js";
+import {
+  renewableSources,
+  funnelEntryUrl,
+  liveSessions,
+} from "../funnels/index.js";
 import { bookmarks, courseHistory } from "../learning/index.js";
 import { factCards } from "./cards.js";
 import { lessonAccess } from "../access/index.js";
@@ -10,6 +17,50 @@ import {
   materialCategories,
   publishedProgrammes,
 } from "./adapters/database.js";
+
+function placementsByMaterial(
+  programmes: Awaited<ReturnType<typeof publishedProgrammes>>,
+  allowed: (id: string) => boolean,
+) {
+  const coursesByMaterial = new Map<string, KnowledgeCard["courses"]>();
+  for (const course of programmes) {
+    if (!allowed(course.id)) continue;
+    const ids = new Set(
+      placements(course.published ?? []).map((item) => item.materialId),
+    );
+    for (const id of ids) {
+      const courses = coursesByMaterial.get(id) ?? [];
+      courses.push({ id: course.id, title: course.title });
+      coursesByMaterial.set(id, courses);
+    }
+  }
+  return coursesByMaterial;
+}
+
+// Author catalogues depend only on publications and session assignments.
+// Personal bookmarks, history, grants and playback positions are reader state.
+export async function authorLibrary(accountId: string) {
+  const [publications, programmes, sessions] = await Promise.all([
+    publishedLessonSummaries(),
+    publishedProgrammes(),
+    liveSessions({ accountId, role: "author" }),
+  ]);
+  const courses = placementsByMaterial(programmes, () => true);
+  const recordings = new Set(sessions.items.flatMap((s) => s.materials));
+  const facts = await factCards(publications.map((p) => p.id));
+  const cards = publications.map(({ id, title, open }) => ({
+    id,
+    title,
+    open,
+    courses: courses.get(id) ?? [],
+    live: recordings.has(id),
+    fact: facts.get(id),
+  }));
+  cards.sort(
+    (a, b) => a.title.localeCompare(b.title, "ru") || a.id.localeCompare(b.id),
+  );
+  return libraryView.parse({ author: true, cards });
+}
 
 // A publication stays marked as new for five days, until it is opened.
 const freshFor = 5 * 24 * 3600 * 1000;
@@ -26,18 +77,9 @@ export async function knowledge(
   const savedById = new Map(
     savedRows.map((row) => [row.material_id, row.saved_at]),
   );
-  const coursesByMaterial = new Map<string, KnowledgeCard["courses"]>();
-  for (const course of programmes) {
-    if (!access.allowsCourse(course.id)) continue;
-    const ids = new Set(
-      placements(course.published ?? []).map((item) => item.materialId),
-    );
-    for (const id of ids) {
-      const courses = coursesByMaterial.get(id) ?? [];
-      courses.push({ id: course.id, title: course.title });
-      coursesByMaterial.set(id, courses);
-    }
-  }
+  const coursesByMaterial = placementsByMaterial(programmes, (id) =>
+    access.allowsCourse(id),
+  );
   const renewals = await renewableSources(
     access.received.filter((g) => g.renewable).map((g) => g.source),
   );

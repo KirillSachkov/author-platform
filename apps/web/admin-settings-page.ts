@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
-  authorContext,
-  contextPath,
-} from "../../packages/contracts/delegation.js";
+  profilesPath,
+  profilesView,
+} from "../../packages/contracts/author-connections.js";
 import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 import {
   adminHead,
@@ -32,12 +32,14 @@ const group = (title: string, rows: AdminRow[], id = "") =>
     : "";
 
 async function delegated(cookie: string) {
-  const reply = await fetch(new URL(contextPath, process.env.API_URL), {
+  const reply = await fetch(new URL(profilesPath, process.env.API_URL), {
     headers: { cookie },
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
-  return reply.ok ? authorContext.parse(await reply.json()).connected : false;
+  if (!reply.ok) return false;
+  const data = profilesView.parse(await reply.json());
+  return data.localConnected || data.profiles.length > 0;
 }
 
 export async function serveSettings(req: IncomingMessage, res: ServerResponse) {

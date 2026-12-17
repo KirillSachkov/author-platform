@@ -13,7 +13,7 @@ import { cabinet } from "./cabinet.js";
 import { factCards } from "./cards.js";
 import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
-import { knowledge } from "./knowledge.js";
+import { knowledge, authorLibrary } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
 import { publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
@@ -43,7 +43,7 @@ import {
   publicationAsset,
   attachmentSizes,
 } from "../materials/index.js";
-import { authorizeAuthor } from "../delegation/index.js";
+import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
@@ -97,7 +97,7 @@ export async function handleCourses(req: Request) {
     if (id !== null && !z.uuid().safeParse(id).success)
       return error(404, "not_found");
     const items = await announcementsFor(
-      await resolveAccount(req.headers),
+      await accountForAuthorRoute(req.headers),
       id,
       new URL(req.url).searchParams.get("q")?.trim() ?? "",
     );
@@ -120,9 +120,17 @@ export async function handleCourses(req: Request) {
       : error(401, "sign_in_required");
   }
   if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
-    const account = await resolveAccount(req.headers);
+    const account = await accountForAuthorRoute(req.headers);
+    const params = new URL(req.url).searchParams;
+    if (params.get("author") === "1") {
+      if (!account) return error(401, "sign_in_required");
+      if (account.role !== "author") return error(403, "author_required");
+      return Response.json(await authorLibrary(account.accountId), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     return account
-      ? Response.json(await knowledge(account, new URL(req.url).searchParams), {
+      ? Response.json(await knowledge(account, params), {
           headers: { "Cache-Control": "private, no-store" },
         })
       : error(401, "sign_in_required");
@@ -250,7 +258,7 @@ export async function handleCourses(req: Request) {
     return row ? Response.json(row) : error(409, "programme_conflict");
   }
   if (req.method !== "GET") return error(405, "method");
-  const account = await resolveAccount(req.headers);
+  const account = await accountForAuthorRoute(req.headers);
   const author = account?.role === "author";
   if (!parts.length) {
     const list = await courses(

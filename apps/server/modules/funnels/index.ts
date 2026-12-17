@@ -11,7 +11,7 @@ import {
 } from "../../../../packages/contracts/funnels.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
-import { authorizeAuthor } from "../delegation/index.js";
+import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
 import { hasConfirmedPurchase, publishedClubOffer } from "../commerce/index.js";
 import {
   confirmedTelegram,
@@ -68,6 +68,10 @@ export async function handleFunnels(
       command.data,
       actor.accountId,
       owner,
+      {
+        send: actor.grants?.includes("send") ?? true,
+        trial: actor.grants?.includes("trial") ?? true,
+      },
     );
     if (status === 200 && command.data.action === "entry") {
       view.botUrl = funnelEntryUrl(command.data.source);
@@ -199,7 +203,6 @@ export function liveSetting(...args: Parameters<typeof live.preference>) {
 }
 
 import { workshopCommand } from "../../../../packages/contracts/workshop.js";
-import { resolveAccount } from "../identity/index.js";
 import { runWorkshop } from "./adapters/workshops.js";
 export async function handleWorkshop(request: Request) {
   if (request.method !== "POST") return error(405, "post_required");
@@ -208,7 +211,7 @@ export async function handleWorkshop(request: Request) {
   const parsed = workshopCommand.safeParse(await readJson(request));
   if (!parsed.success) return error(400, "invalid_request");
   const cmd = parsed.data;
-  const actor = await resolveAccount(request.headers);
+  const actor = await accountForAuthorRoute(request.headers);
   const author = actor?.role === "author";
   if (!actor && !("token" in cmd) && cmd.action !== "list")
     return error(401, "sign_in");

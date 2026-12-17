@@ -174,6 +174,26 @@ export const messageApproval = z.strictObject({
   sendAt: z.iso.datetime().nullable(),
 });
 export type MessageApproval = z.infer<typeof messageApproval>;
+const summary = { revision, title: messageDraft.shape.title };
+const messageState = {
+  id: z.uuid(),
+  revision,
+  operation: z.uuid().nullable(),
+  cancelled: z.boolean(),
+};
+export const messageEdition = z.strictObject({
+  ...messageState,
+  draft: messageDraft,
+  history: z.array(z.strictObject({ ...summary, savedAt: z.iso.datetime() })),
+});
+export const messageList = z.array(
+  z.strictObject({
+    ...messageState,
+    ...summary,
+    sendAt: messageDraft.shape.sendAt,
+    target: z.enum(["channel", "broadcast"]),
+  }),
+);
 export const messageCommands = [
   z.strictObject({
     action: z.literal("uploadMedia"),

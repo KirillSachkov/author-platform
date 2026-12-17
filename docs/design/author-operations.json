@@ -1,0 +1,286 @@
+{
+  "routes": {
+    "/author": [
+      "programme.list",
+      "programme.live.list",
+      "sales.payments",
+      "sales.offers",
+      "support.list",
+      "programme.read",
+      "author_context"
+    ],
+    "/author/announcements/new": [
+      "programme.reviewAnnouncement",
+      "programme.announce",
+      "settings.announcements",
+      "programme.published",
+      "club.list"
+    ],
+    "/author/clients": [
+      "author_context",
+      "settings.connection",
+      "settings.history",
+      "settings.disconnect"
+    ],
+    "/author/club": [
+      "club.categorize",
+      "club.include",
+      "club.archive",
+      "sales.enrollment",
+      "sales.setEnrollment",
+      "sales.clubSales",
+      "sales.setClubSales",
+      "sales.tariff",
+      "club.contents"
+    ],
+    "/author/courses": [
+      "programme.list",
+      "programme.create"
+    ],
+    "/author/courses/:course": [
+      "programme.read",
+      "programme.rename",
+      "programme.save",
+      "programme.cover",
+      "programme.addLesson",
+      "programme.publishProgramme",
+      "programme.publishLessons",
+      "programme.syncVideoPrivacy",
+      "club.list",
+      "programme.live.list"
+    ],
+    "/author/courses/:course/lessons/:material": [
+      "programme.read",
+      "material_draft.read",
+      "material_draft.edit",
+      "programme.publishLessons",
+      "attachments.material",
+      "club.categorize",
+      "club.list",
+      "programme.save",
+      "programme.syncVideoPrivacy",
+      "material_draft.append",
+      "material_draft.move",
+      "material_draft.rename",
+      "material_draft.upload",
+      "material_draft.video_start",
+      "material_draft.video_status",
+      "material_draft.video_preview",
+      "material_draft.video_annotations",
+      "material_draft.video_annotations_save",
+      "material_draft.video_replace",
+      "material_draft.video_resolve",
+      "material_draft.video_detach",
+      "material_draft.video_delete"
+    ],
+    "/author/diagnostics": [
+      "checks.diagnostics"
+    ],
+    "/author/events": [
+      "analytics.events"
+    ],
+    "/author/events/report": [
+      "analytics.report",
+      "analytics.recordViews"
+    ],
+    "/author/events/contact": [
+      "analytics.contact"
+    ],
+    "/author/funnels": [
+      "funnel.list",
+      "funnel.save",
+      "funnel.preview",
+      "funnel.history",
+      "funnel.publish",
+      "funnel.entry",
+      "funnel.stop",
+      "funnel.test",
+      "funnel.status",
+      "funnel.uploadMedia",
+      "funnel.messages",
+      "funnel.message",
+      "funnel.compose",
+      "funnel.trial",
+      "funnel.review",
+      "funnel.confirm",
+      "funnel.cancelMessage",
+      "attachments.message"
+    ],
+    "/author/guides": [
+      "club.list",
+      "club.create"
+    ],
+    "/author/guides/:guide": [
+      "club.list",
+      "club.save",
+      "club.publish",
+      "material_draft.library"
+    ],
+    "/author/live": [
+      "programme.live.list",
+      "programme.live.schedule",
+      "programme.live.record",
+      "club.list"
+    ],
+    "/author/live/:event": [
+      "programme.live.list",
+      "programme.live.reschedule",
+      "settings.reminder",
+      "programme.live.announce",
+      "programme.live.start",
+      "programme.live.record",
+      "club.list"
+    ],
+    "/author/materials": [
+      "programme.list",
+      "programme.create",
+      "material_draft.search",
+      "material_draft.create",
+      "programme.read",
+      "club.list",
+      "sales.offers",
+      "material_draft.library"
+    ],
+    "/author/materials/:material": [
+      "material_draft.read",
+      "material_draft.append",
+      "material_draft.move",
+      "material_draft.edit",
+      "material_draft.rename",
+      "material_draft.upload",
+      "material_draft.video_start",
+      "material_draft.video_status",
+      "material_draft.video_preview",
+      "material_draft.video_annotations",
+      "material_draft.video_annotations_save",
+      "material_draft.video_replace",
+      "material_draft.video_resolve",
+      "material_draft.video_detach",
+      "material_draft.video_delete",
+      "programme.publishLessons",
+      "attachments.material",
+      "club.categorize",
+      "club.list",
+      "club.save",
+      "programme.syncVideoPrivacy"
+    ],
+    "/author/payments": [
+      "sales.offers",
+      "sales.payments",
+      "sales.tariff",
+      "sales.clubSales",
+      "sales.setClubSales",
+      "sales.courseSales",
+      "sales.setCourseSales",
+      "sales.setMemberSales",
+      "support.list"
+    ],
+    "/author/profiles": [
+      "checks.simulate"
+    ],
+    "/author/settings": [
+      "settings.connection",
+      "author_context",
+      "sales.offers",
+      "support.preferences"
+    ],
+    "/author/support": [
+      "support.students"
+    ],
+    "/author/support/orders": [
+      "support.list"
+    ],
+    "/author/support/:order": [
+      "support.read",
+      "support.refund",
+      "support.revoke",
+      "support.remind",
+      "support.recover",
+      "support.previewGrant",
+      "support.applyGrant"
+    ],
+    "/author/support/students": [
+      "support.students"
+    ],
+    "/author/support/students/:account": [
+      "support.student",
+      "support.recover",
+      "support.previewGrant",
+      "support.applyGrant",
+      "support.revoke",
+      "support.remind",
+      "support.students"
+    ],
+    "/author/verification": [
+      "checks.reports",
+      "checks.record"
+    ],
+    "/author/verification/record": [
+      "checks.record"
+    ],
+    "/author/verification/runs": [
+      "checks.reports"
+    ],
+    "/author/workshop": [
+      "workshop.list",
+      "workshop.schedule",
+      "workshop.reschedule",
+      "workshop.record"
+    ]
+  },
+  "other": [
+    {
+      "route": "/author/clients",
+      "operation": "Подключить среду, изменить права или отозвать чужое подключение",
+      "api": "POST /api/v1/delegation/connect, /revoke, /profiles",
+      "access": "Автор подтверждает отпечаток и назначает полномочия из своей сессии. Клиенту доступен отзыв собственного подключения."
+    },
+    {
+      "route": "/author/verification/runs",
+      "operation": "Выбрать ситуацию, открыть, продолжить, посмотреть отчёт или завершить прогон",
+      "api": "POST /api/v1/author/scenarios",
+      "actions": [
+        "current",
+        "start",
+        "resume",
+        "report",
+        "finish"
+      ],
+      "access": "Только локальная проверочная установка и её отдельная авторизация."
+    },
+    {
+      "route": "/author/verification/record",
+      "operation": "Лично принять результат",
+      "api": "POST /api/v1/author/checks",
+      "access": "Отметка owner доступна только из сессии владельца. Технический отчёт принимает и MCP."
+    },
+    {
+      "route": "/author/profiles",
+      "operation": "Переключить представление в браузере и вернуться в кабинет",
+      "api": "POST /author/profiles/exit",
+      "access": "Личная сессия владельца. Проверочные действия отдельного профиля доступны через checks.simulate."
+    },
+    {
+      "route": "/author/settings",
+      "operation": "Выбрать тему на этом устройстве",
+      "access": "Локальное состояние браузера, без изменения установки."
+    },
+    {
+      "route": "/author",
+      "operation": "Перенести данные или отменить перенос по проверенному плану",
+      "api": "node dist/apps/server/transfer.js",
+      "actions": [
+        "preview",
+        "apply",
+        "preview-rollback",
+        "undo"
+      ],
+      "access": "Локальная операция администратора установки. Источники и ключ сверки остаются вне клиентского API."
+    }
+  ],
+  "programmatic": {
+    "support.grant": "Совместимая одиночная выдача. В карточках используется предварительная проверка и подтверждение.",
+    "sales.publishOffer": "Создание отдельного предложения через API",
+    "sales.setTerms": "Редакция условий разовой покупки через API"
+  }
+}

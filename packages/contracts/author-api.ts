@@ -1,0 +1,130 @@
+import { z } from "zod";
+import { eventCursor, eventLimit } from "./event-feed.js";
+import { mediaBytes } from "./communications.js";
+import { manualViews } from "./analytics.js";
+import { guideCommand } from "./club-guides.js";
+import { supportCommand } from "./support.js";
+import { authorFunnelCommand } from "./funnels.js";
+import { programmeCommand, courseSummary } from "./programmes.js";
+import { clubView } from "./club.js";
+
+import { materialCommand } from "./materials.js";
+import {
+  offerInput,
+  tariffCommand,
+  courseSale,
+  memberSale,
+  editionInput,
+  clubSales,
+} from "./commerce.js";
+import { clubEnrollmentPlan } from "./club-enrollment.js";
+import { authorWorkshop } from "./workshop.js";
+import { report } from "./check-reports.js";
+import { trialActions, trialProfiles } from "./verification-profiles.js";
+
+const action = <T extends string>(name: T) =>
+  z.strictObject({ action: z.literal(name) });
+// The catalogue screens use reader endpoints too. Project just the fields
+// shown by the authoring views, excluding personal progress and purchases.
+export const clubContents = clubView
+  .pick({ items: true })
+  .extend({ author: z.literal(true) });
+export const publishedView = z.object({
+  author: z.literal(true),
+  courses: z.array(courseSummary),
+});
+export const authorMaterialCommand = z.discriminatedUnion("action", [
+  ...materialCommand.options,
+  action("library"),
+]);
+export const authorProgrammeCommand = z.discriminatedUnion("action", [
+  ...programmeCommand.options,
+  action("published"),
+]);
+export const authorGuideCommand = z.discriminatedUnion("action", [
+  ...guideCommand.options,
+  action("contents"),
+]);
+export const salesCommand = z.discriminatedUnion("action", [
+  action("clubSales"),
+  action("setClubSales").extend({ plan: clubSales }),
+  action("enrollment"),
+  action("setEnrollment").extend({ plan: clubEnrollmentPlan }),
+  action("offers"),
+  action("publishOffer").extend({ offer: offerInput }),
+  action("tariff").extend({ tariff: tariffCommand }),
+  action("setTerms").extend({ offer: z.uuid(), ...editionInput.shape }),
+  action("payments"),
+  action("courseSales"),
+  action("setCourseSales").extend(courseSale.shape),
+  action("setMemberSales").extend(memberSale.shape),
+]);
+export const analyticsCommand = z.discriminatedUnion("action", [
+  action("events").extend({
+    after: eventCursor.optional(),
+    limit: eventLimit.optional(),
+  }),
+  action("report"),
+  action("contact").extend({ contact: z.uuid() }),
+  action("recordViews").extend(manualViews.shape),
+]);
+export const settingsCommand = z.discriminatedUnion("action", [
+  action("connection"),
+  action("announcements"),
+  action("reminder").extend({
+    id: z.uuid().toLowerCase(),
+    enabled: z.boolean(),
+  }),
+  action("history"),
+  action("disconnect").extend({ connectionId: z.uuid() }),
+]);
+export const checksCommand = z.discriminatedUnion("action", [
+  action("diagnostics"),
+  action("reports"),
+  action("record").extend({
+    report: report.safeExtend({
+      channel: z.enum(["automatic", "browser", "external"]),
+    }),
+  }),
+  action("simulate").extend({
+    profile: z.enum(Object.keys(trialProfiles)),
+    step: z.enum(Object.keys(trialActions)),
+    operationId: z.uuid(),
+  }),
+]);
+export const attachmentChunk = 96 * 1024;
+const attachment = {
+  assetId: z.uuid().toLowerCase(),
+  offset: z.int().nonnegative().max(mediaBytes).default(0),
+};
+export const attachmentCommand = z.discriminatedUnion("action", [
+  action("material").extend({
+    ...attachment,
+    materialId: z.uuid().toLowerCase(),
+  }),
+  action("message").extend(attachment),
+]);
+export const authorCall = z.discriminatedUnion("tool", [
+  z.strictObject({ tool: z.literal("author_context") }),
+  z.strictObject({
+    tool: z.literal("attachments"),
+    command: attachmentCommand,
+  }),
+  z.strictObject({
+    tool: z.literal("programme"),
+    command: authorProgrammeCommand,
+  }),
+  z.strictObject({
+    tool: z.literal("material_draft"),
+    command: authorMaterialCommand,
+  }),
+  z.strictObject({ tool: z.literal("club"), command: authorGuideCommand }),
+  z.strictObject({ tool: z.literal("funnel"), command: authorFunnelCommand }),
+  z.strictObject({ tool: z.literal("support"), command: supportCommand }),
+  z.strictObject({ tool: z.literal("sales"), command: salesCommand }),
+  z.strictObject({ tool: z.literal("workshop"), command: authorWorkshop }),
+  z.strictObject({ tool: z.literal("analytics"), command: analyticsCommand }),
+  z.strictObject({ tool: z.literal("settings"), command: settingsCommand }),
+  z.strictObject({ tool: z.literal("checks"), command: checksCommand }),
+]);
+export type AuthorCall = z.infer<typeof authorCall>;

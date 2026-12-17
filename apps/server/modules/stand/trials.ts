@@ -16,6 +16,7 @@ import {
 } from "./adapters/runs.js";
 import {
   simulationApi,
+  simulationState as state,
   trialActions,
   trialForm,
   trialProfiles,
@@ -25,19 +26,6 @@ import {
   type TrialAction,
 } from "../../../../packages/contracts/verification-profiles.js";
 
-const state = z.strictObject({
-  now: z.iso.datetime(),
-  active: z.boolean(),
-  expires: z.iso.datetime().nullable(),
-  amount: z.int().positive(),
-  remaining: z.int().nonnegative().optional(),
-  charges: z.int().nonnegative().optional(),
-  due: z.iso.datetime().nullable().optional(),
-  payment: z.enum(["none", "pending", "paid", "failed", "refunded"]),
-  actions: z.array(
-    z.custom<TrialAction>((v) => typeof v === "string" && isTrialAction(v)),
-  ),
-});
 const fixture = z.strictObject({
   origin: z.url().regex(/^http:\/\/127\.0\.0\.1:\d+$/),
   publicLesson: z.uuid(),

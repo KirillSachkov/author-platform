@@ -2,6 +2,11 @@ import { formatTelegram } from "./telegram-format.js";
 import {
   channelId,
   messageCommands,
+  messageList,
+  messageEdition,
+  messageAsset,
+  messageDraft,
+  messageApproval,
   messageExtras,
   messageText as text,
   recipients,
@@ -99,7 +104,7 @@ export const funnelDraft = z.strictObject({
   steps: z.array(step).min(1).max(30),
 });
 export type FunnelDraft = z.infer<typeof funnelDraft>;
-export const funnelCommand = z.discriminatedUnion("action", [
+const supported = [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({
     action: z.literal("save"),
@@ -131,6 +136,13 @@ export const funnelCommand = z.discriminatedUnion("action", [
     expectedRevision: revision,
     operationId: z.uuid(),
   }),
+  z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),
+] as const;
+export const authorFunnelCommand = z.discriminatedUnion("action", supported);
+// Accept the former shape only on the versioned HTTP route so a legacy caller
+// receives the explicit refusal to send without confirmation.
+export const funnelCommand = z.discriminatedUnion("action", [
+  ...supported,
   z.strictObject({
     action: z.literal("broadcast"),
     operationId: z.uuid(),
@@ -138,7 +150,6 @@ export const funnelCommand = z.discriminatedUnion("action", [
     offerId: z.uuid().optional(),
     text,
   }),
-  z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),
 ]);
 export type FunnelCommand = z.infer<typeof funnelCommand>;
 
@@ -210,29 +221,110 @@ export const funnelReply = z.strictObject({
   view: z.record(z.string(), z.unknown()),
 });
 
-export function parseFunnelReply(command: FunnelCommand, value: unknown) {
-  const reply = funnelReply.parse(value);
-  if (reply.status !== 200) return reply;
-  const { view } = reply;
+function responseShape(
+  command: FunnelCommand,
+): z.ZodType<Record<string, unknown>> {
   switch (command.action) {
+    case "list":
+      return funnelCatalog;
+    case "preview":
+      return command.revision === undefined
+        ? funnelPreview
+        : funnelPreview.extend({ revision: z.literal(command.revision) });
+    case "save":
+      return funnelSaved.extend({
+        revision: z.literal(command.expectedRevision + 1),
+      });
+    case "history":
+      return z.strictObject({
+        revisions: z.array(z.strictObject({ revision, title: z.string() })),
+      });
+    case "publish":
+      return z.strictObject({ versionId: z.uuid() });
+    case "entry":
+      return z.strictObject({
+        source: z.literal(command.source),
+        start: z.literal("f_" + command.source),
+        botUrl: z.string().refine((value) => {
+          const link = URL.parse(value);
+          return (
+            !!link &&
+            ((link.origin === "https://t.me" &&
+              /^\/[a-zA-Z0-9_]{1,32}$/.test(link.pathname)) ||
+              (link.origin === "https://telegram.invalid" &&
+                link.pathname === "/author_platform_bot")) &&
+            value === link.origin + link.pathname + "?start=f_" + command.source
+          );
+        }),
+      });
+    case "stop":
+      return z.strictObject({
+        versionId: z.literal(command.versionId),
+        stopped: z.literal(true),
+      });
+    case "uploadMedia":
+      return z.strictObject({
+        asset: messageAsset.refine(
+          (a) =>
+            a.name === command.name.trim() &&
+            a.kind === command.kind &&
+            a.bytes === atob(command.data).length,
+        ),
+      });
+    case "messages":
+      return z.strictObject({ messages: messageList });
+    case "message":
+      return messageEdition.extend({
+        id: z.literal(command.id.toLowerCase()),
+        revision:
+          command.revision === undefined
+            ? revision
+            : z.literal(command.revision),
+      });
+    case "review":
+      return z.strictObject({
+        draft: messageDraft,
+        approval: messageApproval.extend({
+          id: z.literal(command.id.toLowerCase()),
+          revision: z.literal(command.expectedRevision),
+        }),
+      });
     case "test":
     case "trial":
     case "confirm":
-      if (view.operationId === command.operationId) return reply;
-      break;
+      return z.strictObject({ operationId: z.literal(command.operationId) });
     case "cancelMessage":
-      if (view.cancelled === true) return reply;
-      break;
+      return z.strictObject({ cancelled: z.literal(true) });
     case "compose":
-      if (
-        view.id === command.id &&
-        view.revision === command.expectedRevision + 1
-      )
-        return reply;
-      break;
-    default:
-      return reply;
+      return z.strictObject({
+        id: z.literal(command.id),
+        revision: z.literal(command.expectedRevision + 1),
+      });
+    case "status":
+      return z.strictObject({
+        operationId: z.literal(command.operationId),
+        action: z.enum(["test", "broadcast"]),
+        deliveries: z.partialRecord(
+          z.enum([
+            "pending",
+            "sending",
+            "delivered",
+            "rejected",
+            "suppressed",
+            "unknown",
+          ]),
+          z.int().nonnegative(),
+        ),
+      });
+    case "broadcast":
+      return z.never();
   }
+}
+export function parseFunnelReply(command: FunnelCommand, value: unknown) {
+  const reply = funnelReply.parse(value);
+  if (reply.status !== 200) return reply;
+  const result = responseShape(command).safeParse(reply.view);
+  if (result.success) return { status: reply.status, view: result.data };
   throw new Error(
     "Не удалось подтвердить результат. Проверь статус операции перед повтором.",
   );
@@ -240,7 +332,14 @@ export function parseFunnelReply(command: FunnelCommand, value: unknown) {
 
 export const funnelCatalog = z.strictObject({
   publications: z
-    .array(z.object({ id: z.uuid(), title: z.string() }))
+    .array(
+      z.object({
+        id: z.uuid(),
+        title: z.string(),
+        open: z.boolean(),
+        videoBlocks: z.array(z.uuid()),
+      }),
+    )
     .default([]),
   drafts: z.array(
     z.strictObject({
