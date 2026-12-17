@@ -145,7 +145,7 @@ def unsent_refusal(author, checks):
     assert not charges(child)
     assert not commerce("subscription", who)["reconciling"]
     checks.append(
-        "После запрета списаний зарезервированный заказ без отправки закрыт только после повторной сверки."
+        "После запрета неотправленный заказ закрыт по второй сверке."
     )
 
 
