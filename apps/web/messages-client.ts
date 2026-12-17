@@ -101,6 +101,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
   const cancel = get("#message-cancel");
   let id: string = crypto.randomUUID();
   let revision = 0;
+  let openedRevision = 0;
   let baseline = "";
   let originalTime: string | null = null;
   let busy = false;
@@ -212,6 +213,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
           )
         : [new Option("Нет редакций", "")]),
     );
+    openedRevision = item?.revision ?? 0;
     revisions.value = item ? String(item.revision) : "";
     cancel.hidden =
       !item?.operation || item.cancelled || item.revision !== revision;
@@ -251,12 +253,21 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
     posts.value = revision ? id : "";
   }
   async function open(key: string, version?: number) {
-    const item = key
-      ? edition.parse(
-          await request({ action: "message", id: key, revision: version }),
-        )
-      : undefined;
-    display(item, version === undefined ? undefined : revision);
+    invalidate();
+    try {
+      const item = key
+        ? edition.parse(
+            await request({ action: "message", id: key, revision: version }),
+          )
+        : undefined;
+      display(item, version === undefined ? undefined : revision);
+    } catch {
+      posts.value = revision ? id : "";
+      revisions.value = openedRevision ? String(openedRevision) : "";
+      throw new Error(
+        "Не удалось открыть выбранное сообщение. Осталась предыдущая редакция. Проверь отправку заново.",
+      );
+    }
   }
   posts.onchange = () => execute(() => open(posts.value));
   revisions.onchange = () => execute(() => open(id, Number(revisions.value)));
@@ -269,6 +280,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
   };
   get("#message-reload").onclick = () =>
     execute(async () => {
+      invalidate();
       await refresh();
       await open(posts.value);
     });
@@ -288,6 +300,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
         draft,
       });
       revision = z.int().positive().parse(data.revision);
+      openedRevision = revision;
       baseline = JSON.stringify(draft);
       originalTime = draft.sendAt;
       cancel.hidden = true;

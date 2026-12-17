@@ -110,6 +110,26 @@ def check_message_editor(owner, command, transport):
         browser("wait", "#message-confirm")
         capture("message-review-desktop")
         click("#message-consent")
+        # A failed switch must not leave the previous edition ready for delivery.
+        browser("network", "route", "**/api/v1/funnels", "--abort")
+        try:
+            browser("select", "#message-history", "2")
+            wait(
+                "!document.querySelector('#message-history').disabled && document.querySelector('#broadcast-result').textContent.length > 0"
+            )
+            assert (
+                browser(
+                    "eval",
+                    "document.querySelector('#message-history').value==='3' && document.querySelector('#message-approval').hidden && document.querySelector('#message-confirm').disabled && !document.querySelector('#message-consent').checked",
+                )
+                == "true"
+            )
+            assert transport("tick") == {"kind": "idle"}
+        finally:
+            browser("network", "unroute", "**/api/v1/funnels")
+        click("#message-review")
+        browser("wait", "#message-confirm")
+        click("#message-consent")
         click("#message-confirm")
         result("Передано в очередь")
         published = transport("tick")
