@@ -4,6 +4,7 @@ import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
 import type { Receipt } from "../receipt.js";
+import { receiptContact } from "../../../../../packages/contracts/receipt-contact.js";
 
 const external = z
   .union([z.string().min(1).max(100), z.int().nonnegative()])
@@ -236,7 +237,8 @@ function testBank(action: string, body: unknown) {
 }
 interface Sale {
   amount: number;
-  email: string;
+  email: string | null;
+  receipt_contact?: string | null;
   title: string;
 }
 
@@ -258,9 +260,11 @@ function receiptPayload(sale: Sale) {
   const tax = process.env.TBANK_RECEIPT_TAX;
   if (!taxation && !tax) return {};
   const fiscal = fiscalSettings.parse({ taxation, tax });
+  // Earlier orders used their original email snapshot for the receipt.
+  const contact = receiptContact.parse(sale.receipt_contact ?? sale.email);
   return {
     Receipt: {
-      Email: sale.email,
+      ...(contact.includes("@") ? { Email: contact } : { Phone: contact }),
       Taxation: fiscal.taxation,
       Items: [
         {
