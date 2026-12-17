@@ -31,6 +31,8 @@ export async function beginTrial({
     INSERT INTO rehearsal_clock VALUES (date_trunc('second',now()));
     CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz
       LANGUAGE sql STABLE AS $$ SELECT instant FROM rehearsal_clock $$;
+    CREATE OR REPLACE FUNCTION commerce_agreement_now() RETURNS timestamptz
+      LANGUAGE sql STABLE AS $$ SELECT access_term_now() $$;
     ALTER TABLE commerce_purchases ALTER COLUMN paid_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_payments ALTER COLUMN confirmed_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_orders ALTER COLUMN created_at SET DEFAULT access_term_now();`);

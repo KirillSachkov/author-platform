@@ -175,9 +175,25 @@ for(let n=0;n<40;n++){
             db=trialdb()
             assert re.fullmatch("scenario_[0-9a-f]{32}",db),db
             return command("docker","exec","-i",project+"-postgres-1","psql","-d",db,"-U","platform","-XAtq","-v","ON_ERROR_STOP=1",data=query)
+        def agreement_times(jar, count, moment, recurring=False):
+            orders=array("/api/v1/commerce/orders",jar)
+            assert len(orders)==count
+            history=[array("/api/v1/commerce/orders/"+o["id"]+"/club-agreement",jar)
+                     for o in orders]
+            for proof in history:
+                assert proof["shownAt"]<=proof["actedAt"]<=proof["paidAt"], "inconsistent agreement time"
+            assert len({a["paidAt"] for a in history})==count
+            if not recurring:
+                assert max(a["actedAt"] for a in history)==moment
+                assert max(a["paidAt"] for a in history)==moment
+            else:
+                # February clipping can put the last renewal before the year boundary.
+                assert max(a["paidAt"] for a in history)<=moment
+                assert len({a["presentation"]["id"] for a in history})==1
         period=trial("member")
         start=event("member","open")
         assert start["active"] and start["payment"]=="paid" and start["amount"]==6000
+        agreement_times(period,1,start["now"])
         def check_home(jar):
             code,body,_=request("/",jar)
             assert code==200 and "Через год" in body, (code,body[:120])
@@ -190,7 +206,9 @@ for(let n=0;n<40;n++){
         assert not array("/api/v1/courses/club",period)["expires"]
         assert event("member","pending")["payment"]=="pending"
         assert request(trial_api+"member/pay",owner,method="POST",operation=event("member","open")["operation"])[0]==409
-        assert event("member","confirm")["active"]
+        renewed=event("member","confirm")
+        assert renewed["active"]
+        agreement_times(period,2,renewed["now"])
         assert observe("SELECT string_agg(amount::text,',' ORDER BY amount) FROM commerce_payments")=="6000,12000"
         assert event("member","refund")["payment"]=="refunded"
         assert observe("SELECT count(*) FROM commerce_refunds WHERE status='confirmed'")=="1"
@@ -204,6 +222,7 @@ for(let n=0;n<40;n++){
         first=event("subscriber","open")
         assert subscription()["state"]=="active" and subscription()["next_due"]==first["expires"]
         assert first["active"] and first["remaining"]==1 and first["amount"]==6000
+        agreement_times(subscriber,1,first["now"])
         last=event("subscriber","discount")
         assert last["remaining"]==0 and last["amount"]==12000 and last["now"]==first["expires"]
         assert last["active"] and last["charges"]==1
@@ -213,7 +232,8 @@ for(let n=0;n<40;n++){
         assert subscription()["reconciling"]
         paid=event("subscriber","confirm")
         assert paid["active"] and paid["charges"]==2
-        def cycle():
+        def cycle(moment):
+            agreement_times(subscriber,3,moment,recurring=True)
             orders=array("/api/v1/commerce/orders",subscriber)
             assert len(orders)==3 and all(o["paid"] and o["issued"] for o in orders)
             assert observe("SELECT string_agg(amount::text,',' ORDER BY confirmed_at) FROM commerce_payments")=="6000,6000,12000"
@@ -222,13 +242,14 @@ for(let n=0;n<40;n++){
             assert observe("""SELECT count(*) FROM commerce_club_agreements a
                 JOIN commerce_club_presentations p ON p.id=a.presentation_id
                 WHERE p.edition=1 AND p.shown_at IS NOT NULL AND a.action='accept' AND a.consent IS NOT NULL""")=="1"
-        cycle()
+        cycle(paid["now"])
         assert event("subscriber","cancel")["active"]
         assert subscription()["state"]=="cancelled"
         assert not event("subscriber","boundary")["active"]
         assert event("subscriber","reset")["remaining"]==1
-        assert event("subscriber","year")["charges"]==2
-        cycle()
+        year=event("subscriber","year")
+        assert year["charges"]==2
+        cycle(year["now"])
         declined=event("subscriber","decline")
         assert declined["payment"]=="failed" and not declined["active"]
         assert subscription()["state"]=="declined"

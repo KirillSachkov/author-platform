@@ -268,7 +268,7 @@ export async function acknowledge(
   proof: { id: string; digest: string },
 ) {
   const result = await c.query(
-    `UPDATE commerce_club_presentations SET shown_at=coalesce(shown_at,clock_timestamp())
+    `UPDATE commerce_club_presentations SET shown_at=coalesce(shown_at,commerce_agreement_now())
   WHERE id=$1 AND account_id=$2 AND snapshot->>'digest'=$3`,
     [proof.id, account, proof.digest],
   );
