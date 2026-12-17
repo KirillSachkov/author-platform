@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { enrollmentView } from "./club-enrollment.js";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
 export const offerBodyBytes = 96 * 1024;
 export function commerceBodyBytes(route: string) {
@@ -114,6 +115,7 @@ export const offer = offerSnapshot.extend({
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
+  enrollment: enrollmentView.optional(),
   purchaseQuote: purchaseQuote.optional(),
   singleCourse: z.literal(true).optional(),
   groupSupport: z.boolean().optional(),

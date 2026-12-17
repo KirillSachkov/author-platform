@@ -1,5 +1,6 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { sellingOffer } from "./offer-sale.js";
+import { admitsPayment } from "./enrollment.js";
 import {
   clubPaymentBlock,
   renewalBlock,
@@ -239,17 +240,31 @@ export async function reserve(
   email: string,
   offer: string,
 ) {
-  await db.query(
-    `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
-    [id, account, email, offer],
-  );
-  return (
-    await db.query<{ id: string }>(
-      "SELECT id FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3",
-      [id, account, offer],
+  return transaction(async (c) => {
+    const definition = (
+      await c.query<{ club: boolean }>(
+        `SELECT parts @> '[{"kind":"club"}]'::jsonb AS club FROM commerce_offers WHERE id=$1`,
+        [offer],
+      )
+    ).rows[0];
+    if (!definition) return;
+    if (
+      definition.club &&
+      !(await admitsPayment(c, await clubTerm(c, account)))
     )
-  ).rows[0];
+      return "closed" as const;
+    await c.query(
+      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+ SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
+      [id, account, email, offer],
+    );
+    return (
+      await c.query<{ id: string }>(
+        "SELECT id FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3",
+        [id, account, offer],
+      )
+    ).rows[0];
+  });
 }
 export async function orders(account: string, order?: string) {
   return (
@@ -397,6 +412,7 @@ export async function startAttempt(
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club ? await clubTerm(c, account, club.months) : null;
+    if (term && !(await admitsPayment(c, term))) return null;
     if (recurring && club && schedule && term) {
       if (
         !consent ||
@@ -548,18 +564,18 @@ export async function initializeCheckout(
     );
     if (!ready.rowCount || !order) return;
     const checkout = await courseCheckout(c, order, lifetimePurchase);
+    const club = order.parts.some((part) => part.kind === "club");
     if (
       checkout !== "pay" ||
+      (club &&
+        !(await admitsPayment(c, await clubTerm(c, order.account_id)))) ||
       (
         await c.query("SELECT FROM commerce_purchases WHERE order_id=$1", [
           order.id,
         ])
       ).rowCount
     ) {
-      await c.query(
-        "UPDATE commerce_attempts SET status='failed' WHERE id=$1",
-        [attempt.id],
-      );
+      await failUnsent(c, attempt.id);
       return checkout === "owned"
         ? ({ existingAccess: true } as const)
         : undefined;
@@ -986,6 +1002,10 @@ async function recordPayment(
             c,
           );
           await c.query(
+            "DELETE FROM commerce_club_waitlist WHERE account_id=$1",
+            [a.account_id],
+          );
+          await c.query(
             "UPDATE commerce_purchases SET issued=true WHERE order_id=$1",
             [a.order_id],
           );
@@ -1392,13 +1412,17 @@ export async function recordMissing(
     );
     // Serialize the final negative lookup with a delayed first Init.
     if (!absent.rowCount || !(await confirm())) return;
-    await c.query(
-      "UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=$1",
-      [attempt.id],
-    );
-    await c.query(
-      "UPDATE commerce_club_consents SET state='cancelled',stopped_at=now() WHERE state='pending' AND parent_attempt=$1",
-      [attempt.id],
-    );
+    await failUnsent(c, attempt.id);
   });
+}
+
+async function failUnsent(c: PoolClient, id: string) {
+  await c.query(
+    "UPDATE commerce_attempts SET status='failed',recheck_order=false WHERE id=$1",
+    [id],
+  );
+  await c.query(
+    "UPDATE commerce_club_consents SET state='cancelled',stopped_at=now() WHERE state='pending' AND parent_attempt=$1",
+    [id],
+  );
 }

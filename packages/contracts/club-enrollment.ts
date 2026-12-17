@@ -16,3 +16,20 @@ export const clubEnrollmentPlan = z.strictObject({
   window: enrollmentWindow.nullable(),
 });
 export type ClubEnrollmentPlan = z.infer<typeof clubEnrollmentPlan>;
+export const enrollmentSettings = clubEnrollmentPlan.extend({
+  effective: enrollmentMode,
+  authorized: z.boolean(),
+  waiting: z.int().nonnegative(),
+});
+export const enrollmentView = clubEnrollmentPlan
+  .pick({ revision: true, mode: true })
+  .extend({ waiting: z.boolean() });
+export type EnrollmentView = z.infer<typeof enrollmentView>;
+export const waitlistChange = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("join"),
+    revision: clubEnrollmentPlan.shape.revision,
+  }),
+  z.strictObject({ action: z.literal("leave") }),
+]);
+export type WaitlistChange = z.infer<typeof waitlistChange>;

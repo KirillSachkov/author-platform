@@ -637,6 +637,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   if (api || callback) {
     const authorization =
       path === "/api/v1/commerce/course-sales" ||
+      path === "/api/v1/commerce/club-enrollment" ||
       path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization
         : undefined;

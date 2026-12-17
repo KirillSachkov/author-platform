@@ -1,6 +1,16 @@
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { clubId } from "../../../../packages/contracts/club-id.js";
+import {
+  clubEnrollmentPlan,
+  waitlistChange,
+} from "../../../../packages/contracts/club-enrollment.js";
+import {
+  enrollmentFor,
+  enrollmentSettings,
+  salesAuthorized,
+  updateWaitlist,
+} from "./adapters/enrollment.js";
 import { tariffCommand } from "../../../../packages/contracts/commerce.js";
 import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
 import { courseDestination } from "./overlap.js";
@@ -88,7 +98,7 @@ async function reconcileNext(queue: "active" | "history") {
 }
 export async function processRenewal() {
   const terminal = process.env.TBANK_TERMINAL;
-  if (!terminal || !process.env.TBANK_PASSWORD) return;
+  if (!terminal || !process.env.TBANK_PASSWORD || !salesAuthorized()) return;
   await subscriptions.reserveRenewal(terminal);
   await subscriptions.prepareRenewal(terminal);
   await subscriptions.dispatchCharge(terminal, chargeRenewal);
@@ -187,6 +197,19 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  if (route === "club-enrollment") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    if (req.method === "GET")
+      return Response.json(await enrollmentSettings(db.db));
+    if (req.method !== "POST") return fail(405);
+    const parsed = clubEnrollmentPlan.safeParse(await readJson(req));
+    if (!parsed.success) return fail(400);
+    const saved = await db.transaction((c) =>
+      enrollmentSettings(c, { author: actor.accountId, plan: parsed.data }),
+    );
+    return saved ? Response.json(saved) : fail(409);
+  }
   if (route === "tariffs" && req.method === "POST") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
@@ -244,10 +267,15 @@ export async function handleCommerce(
         ])
       : [null, undefined];
     const rights = access?.membership;
+    const enrollment = await enrollmentFor(
+      db.db,
+      account?.accountId,
+      !!rights?.active,
+    );
     const memberOffers = access?.clubCourses.size
       ? await db.memberOffers()
       : new Set<string>();
-    return (
+    const terms = (
       parts: Part[],
       configured: boolean,
       offer: string,
@@ -279,7 +307,9 @@ export async function handleCommerce(
       return {
         renewalBlocked: checking ? undefined : renewalBlocked,
         paymentOrder: checking ? undefined : paymentOrder,
+        ...(club ? { enrollment } : {}),
         methods:
+          (club && enrollment.mode !== "open") ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
@@ -304,22 +334,21 @@ export async function handleCommerce(
           : {}),
       };
     };
+    return { terms, enrollment };
   };
   const catalog = async () => {
-    const terms = await checkoutTerms();
-    return (await db.offers()).map((o) => ({
+    const { terms, enrollment } = await checkoutTerms();
+    const offers = (await db.offers()).map((o) => ({
       ...o,
       ...terms(o.parts, Boolean(o.purchaseQuote), o.id, o.amount),
     }));
+    return { offers, enrollment, methods: enabledMethods() };
   };
   if (req.method === "GET" && route === "offers")
-    return Response.json({
-      offers: await catalog(),
-      methods: enabledMethods(),
-    });
+    return Response.json(await catalog());
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7).toLowerCase();
-    const offer = (await catalog()).find((o) => o.id === offerId);
+    const offer = (await catalog()).offers.find((o) => o.id === offerId);
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
@@ -350,7 +379,7 @@ export async function handleCommerce(
   }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
-    const [orders, terms] = await Promise.all([
+    const [orders, { terms }] = await Promise.all([
       db.orders(account.accountId),
       checkoutTerms(),
     ]);
@@ -383,6 +412,14 @@ export async function handleCommerce(
       : fail(403);
   if (req.method !== "POST") return fail(404);
   const body: unknown = await readJson(req, commerceBodyBytes(route));
+  if (route === "club-waitlist") {
+    const parsed = waitlistChange.safeParse(body);
+    if (!parsed.success) return fail(400);
+    const result = await db.transaction((c) =>
+      updateWaitlist(c, account.accountId, parsed.data),
+    );
+    return result ? Response.json(result) : fail(409);
+  }
   if (route === "subscription/accept") {
     const input = z
       .strictObject({ id: z.uuid(), offer: z.uuid(), due: z.iso.datetime() })
@@ -436,7 +473,9 @@ export async function handleCommerce(
       .strictObject({ id: z.uuid(), offer: z.uuid().toLowerCase() })
       .safeParse(body);
     if (!b.success) return fail(400);
-    const selected = (await catalog()).find((o) => o.id === b.data.offer);
+    const selected = (await catalog()).offers.find(
+      (o) => o.id === b.data.offer,
+    );
     if (!selected) return fail(404);
     if (selected.openCourse && !selected.lifetimePurchase)
       return Response.json({ existingAccess: true }, { status: 409 });
@@ -446,6 +485,7 @@ export async function handleCommerce(
       account.email,
       b.data.offer,
     );
+    if (order === "closed") return fail(409);
     return order ? Response.json(order) : fail(404);
   }
   if (route === "attempts") {
