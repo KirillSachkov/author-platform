@@ -136,18 +136,27 @@ def browser_checkout(
         browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
         submit = 'form[data-offer] button[type="submit"]'
         recording = consent == "consent"
+
+        def fill_contact(value):
+            if recording:
+                # The clip should show how a buyer corrects the invalid value.
+                browser("type", field, "--clear", "--delay", "85", "--", value)
+            else:
+                browser("fill", field, value)
+            assert browser("get", "value", field) == value
+
         if recording:
-            browser("record", "start", str((proof / "receipt-phone.webm").resolve()))
+            browser("record", "start", str((proof / "receipt-phone.webm").resolve()), "--fps", "10")
         try:
             browser("click", field)
             browser("wait", "--text", "Почта или телефон для чека")
-            browser("fill", field, "+1 202 555-012X")
+            fill_contact("+1 202 555-012X")
             browser("click", submit)
             browser("wait", "input[name=receiptContact][aria-invalid=true]")
             assert browser("eval", "document.activeElement.name") == '"receiptContact"'
             if recording:
                 capture("receipt-error")
-            browser("fill", field, destination)
+            fill_contact(destination)
             browser("check", '[name="' + consent + '"]')
             assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
             if consent == "purchaseAcceptance":
