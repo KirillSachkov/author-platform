@@ -3,6 +3,7 @@ import { enrollmentView } from "./club-enrollment.js";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
 export const offerBodyBytes = 96 * 1024;
 export function commerceBodyBytes(route: string) {
+  if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
   if (route.endsWith("/purchase-terms")) return 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }

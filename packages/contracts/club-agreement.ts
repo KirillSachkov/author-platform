@@ -87,17 +87,20 @@ export function renewalCalendar(
   club: ClubPart,
   amount: number,
   date: string | null,
+  change = false,
 ) {
   if (!renewsAutomatically(club) || club.months === null) return null;
   const nextDate = z.iso.date().parse(date);
   const { amount: nextAmount, remaining } = renewalSchedule(club, amount);
   return calendar.parse({
     nextDate,
-    nextAmount,
+    nextAmount: change ? amount : nextAmount,
     regularAmount: club.discount?.regularAmount ?? amount,
     periods: club.discount?.periods ?? null,
     regularFrom:
-      remaining === null ? null : advance(nextDate, club.months, remaining),
+      remaining === null
+        ? null
+        : advance(nextDate, club.months, remaining + (change ? 1 : 0)),
   });
 }
 
@@ -111,6 +114,9 @@ export const clubPresentation = z.strictObject({
   title: required(200),
   parts: z.array(part).min(1).max(50),
   restoration: z.uuid().nullable(),
+  change: z
+    .strictObject({ parent: z.uuid(), due: z.iso.datetime() })
+    .nullable(),
   expires: z.iso.datetime().nullable(),
   calendar: calendar.nullable(),
   statement: required(100),
@@ -118,3 +124,69 @@ export const clubPresentation = z.strictObject({
   document: clubEdition,
 });
 export type ClubPresentation = z.infer<typeof clubPresentation>;
+
+export const shownPresentation = clubAgreement.pick({ id: true, digest: true });
+export const presentationRequest = z.union([
+  z.strictObject({ order: z.uuid() }),
+  z.strictObject({ offer: z.uuid(), restore: z.uuid().optional() }),
+  z.strictObject({ offer: z.uuid(), parent: z.uuid(), due: z.iso.datetime() }),
+]);
+export type PresentationRequest = z.infer<typeof presentationRequest>;
+
+export function renewalPermission(
+  club: ClubPart,
+  schedule: ClubPresentation["calendar"],
+  change = false,
+) {
+  if (!schedule || club.months === null) return null;
+  const period = cadence(club.months);
+  const consent = change
+    ? "Разрешаю списывать с сохранённой карты"
+    : "Разрешаю сохранить карту для автоплатежей и списывать";
+  const first =
+    "Следующее списание " +
+    dateLabel(schedule.nextDate) +
+    " – " +
+    price(schedule.nextAmount) +
+    ".";
+  const stop = "Отключить можно в кабинете.";
+  if (!club.discount)
+    return [
+      consent + " " + price(schedule.nextAmount) + " " + period + ".",
+      first,
+      stop,
+    ].join(" ");
+  const transition = schedule.regularFrom
+    ? "Платежей со скидкой – " +
+      schedule.periods +
+      (change ? ", начиная со следующего. С " : ", включая первый. С ") +
+      dateLabel(schedule.regularFrom) +
+      " – " +
+      price(schedule.regularAmount) +
+      " " +
+      period +
+      "."
+    : "Скидка действует до перерыва в подписке. Обычная цена – " +
+      price(schedule.regularAmount) +
+      ".";
+  return [
+    consent + " плату " + period + " по этому графику.",
+    first,
+    transition,
+    stop,
+  ].join(" ");
+}
+function dateLabel(date: string) {
+  return date.split("-").reverse().join(".") + " (UTC)";
+}
+
+export function price(amount: number) {
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency: "RUB",
+    minimumFractionDigits: amount % 100 ? 2 : 0,
+  }).format(amount / 100);
+}
+export function cadence(months: 1 | 6 | 12) {
+  return { 1: "каждый месяц", 6: "каждые 6 месяцев", 12: "каждый год" }[months];
+}

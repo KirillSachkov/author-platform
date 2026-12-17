@@ -1,0 +1,323 @@
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import type { PoolClient } from "pg";
+import {
+  clubEdition,
+  clubPresentation,
+  agreedStatement,
+  renewalCalendar,
+  renewalPermission,
+  appliesTo,
+  type ClubEdition,
+  type ClubPart,
+  type ClubPresentation,
+  type ClubAgreement,
+  type PresentationRequest,
+} from "../../../../../packages/contracts/club-agreement.js";
+import type {
+  Part,
+  RenewalConsent,
+} from "../../../../../packages/contracts/commerce.js";
+import { clubTerm } from "../../access/index.js";
+import { restoreOffer } from "./restoration.js";
+import { sellingOffer } from "./offer-sale.js";
+
+type Connection = Pick<PoolClient, "query">;
+type Sale = {
+  offer_id: string;
+  amount: number;
+  currency: "RUB";
+  title: string;
+  parts: Part[];
+  restore_parent: string | null;
+};
+type Term = Awaited<ReturnType<typeof clubTerm>>;
+export async function readEdition(c: Connection, edition?: number) {
+  const row = (
+    await c.query<{ document: unknown }>(
+      "SELECT document FROM commerce_club_editions WHERE ($1::integer IS NULL OR edition=$1) ORDER BY edition DESC LIMIT 1",
+      [edition ?? null],
+    )
+  ).rows[0];
+  return row ? clubEdition.parse(row.document) : null;
+}
+export async function addClubEdition(
+  c: PoolClient,
+  author: string,
+  doc: ClubEdition,
+) {
+  await c.query("SELECT pg_advisory_xact_lock(159,1)");
+  const current = await readEdition(c);
+  if (current?.edition === doc.edition) return isDeepStrictEqual(current, doc);
+  if (current && current.edition > doc.edition) return false;
+  await c.query(
+    "INSERT INTO commerce_club_editions(edition,document,author_id) VALUES($1,$2,$3)",
+    [doc.edition, JSON.stringify(doc), author],
+  );
+  return true;
+}
+export async function applicable(c: PoolClient, club: ClubPart) {
+  await c.query("SELECT pg_advisory_xact_lock_shared(159,1)");
+  const doc = await readEdition(c);
+  return doc && appliesTo(doc, club) ? doc : null;
+}
+
+async function displayedSale(
+  c: PoolClient,
+  account: string,
+  target: PresentationRequest,
+): Promise<Sale | undefined> {
+  if ("order" in target) {
+    return (
+      await c.query<Sale>(
+        "SELECT offer_id,title,amount,currency,parts,restore_parent FROM commerce_orders WHERE id=$1 AND account_id=$2 FOR SHARE",
+        [target.order, account],
+      )
+    ).rows[0];
+  }
+  if ("restore" in target && target.restore) {
+    const offer = await restoreOffer(
+      c,
+      account,
+      await clubTerm(c, account),
+      target.restore,
+    );
+    if (offer?.id !== target.offer) return;
+    return { ...offer, offer_id: offer.id, restore_parent: target.restore };
+  }
+  if ("parent" in target) {
+    const row = await c.query(
+      `SELECT FROM commerce_club_consents s JOIN commerce_tariff_notices n USING(parent_attempt)
+     WHERE s.account_id=$1 AND s.parent_attempt=$2 AND n.offer_id=$3 AND s.state='active' AND n.accepted_at IS NULL
+       AND date_trunc('milliseconds',s.next_due)=$4::timestamptz`,
+      [account, target.parent, target.offer, target.due],
+    );
+    if (!row.rowCount) return;
+  }
+  return (
+    await c.query<Sale>(
+      `SELECT id AS offer_id,title,amount,currency,parts,NULL AS restore_parent
+   FROM commerce_offers WHERE id=$1 AND ${sellingOffer}`,
+      [target.offer],
+    )
+  ).rows[0];
+}
+
+function project(
+  id: string,
+  sale: Sale,
+  club: ClubPart,
+  doc: ClubEdition,
+  expires: string | null,
+  change: ClubPresentation["change"],
+) {
+  const next = (change?.due ?? expires)?.slice(0, 10) ?? null;
+  const calendar = renewalCalendar(club, sale.amount, next, !!change);
+  return {
+    id,
+    edition: doc.edition,
+    offer: sale.offer_id,
+    title: sale.title,
+    amount: sale.amount,
+    currency: sale.currency,
+    parts: sale.parts,
+    restoration: sale.restore_parent,
+    expires,
+    change,
+    calendar,
+    statement: change
+      ? "Принимаю новый график и оферту клуба"
+      : agreedStatement(doc),
+    permission: renewalPermission(club, calendar, !!change),
+    document: doc,
+  };
+}
+
+export async function present(
+  c: PoolClient,
+  account: string,
+  target: PresentationRequest,
+) {
+  const sale = await displayedSale(c, account, target);
+  const club = sale?.parts.find((p) => p.kind === "club");
+  if (!sale || !club) return;
+  const term = await clubTerm(c, account, club.months ?? undefined);
+  const doc = await applicable(c, club);
+  if (!doc) return;
+  const change =
+    "parent" in target ? { parent: target.parent, due: target.due } : null;
+  const expires =
+    club.months === null || change ? null : term.projected.toISOString();
+  const id = randomUUID();
+  const snapshot = project(id, sale, club, doc, expires, change);
+  const digest = createHash("sha256")
+    .update(JSON.stringify(snapshot))
+    .digest("hex");
+  const view = clubPresentation.parse({ ...snapshot, digest });
+  const { document, ...stored } = view;
+  await c.query(
+    `INSERT INTO commerce_club_presentations(id,account_id,order_id,edition,snapshot,basis)
+   VALUES($1,$2,$3,$4,$5,$6)`,
+    [
+      id,
+      account,
+      "order" in target ? target.order : null,
+      document.edition,
+      JSON.stringify(stored),
+      term.expires,
+    ],
+  );
+  return view;
+}
+export async function acknowledge(
+  c: Connection,
+  account: string,
+  proof: { id: string; digest: string },
+) {
+  const result = await c.query(
+    `UPDATE commerce_club_presentations SET shown_at=coalesce(shown_at,clock_timestamp())
+  WHERE id=$1 AND account_id=$2 AND snapshot->>'digest'=$3`,
+    [proof.id, account, proof.digest],
+  );
+  return !!result.rowCount;
+}
+
+type ProofRow = {
+  snapshot: Record<string, unknown>;
+  document: unknown;
+  basis: boolean;
+  attempt_id: string | null;
+  proposal: string | null;
+};
+export async function validateAgreement(
+  c: PoolClient,
+  order: Sale & { id: string; account_id: string },
+  term: Term,
+  proof: ClubAgreement | undefined,
+  attempt?: string,
+  change: ClubPresentation["change"] = null,
+) {
+  const club = order.parts.find((p) => p.kind === "club");
+  if (!club) return !proof;
+  if (!proof || proof.amount !== order.amount) return false;
+  const doc = await applicable(c, club);
+  if (
+    !doc ||
+    doc.edition !== proof.edition ||
+    proof.action !==
+      (change || doc.acceptance === "separate" ? "accept" : "pay")
+  )
+    return false;
+  const row = (
+    await c.query<ProofRow>(
+      `SELECT p.snapshot,e.document,p.basis IS NOT DISTINCT FROM $6::timestamptz AS basis,
+   a.attempt_id,a.proposal FROM commerce_club_presentations p JOIN commerce_club_editions e USING(edition)
+   LEFT JOIN commerce_club_agreements a ON a.presentation_id=p.id
+   WHERE p.id=$1 AND p.account_id=$2 AND p.edition=$3 AND p.snapshot->>'digest'=$4 AND p.shown_at IS NOT NULL
+   AND (p.order_id IS NULL OR p.order_id=$5) FOR UPDATE OF p`,
+      [
+        proof.id,
+        order.account_id,
+        doc.edition,
+        proof.digest,
+        order.id,
+        term.expires,
+      ],
+    )
+  ).rows[0];
+  if (
+    !row ||
+    !row.basis ||
+    row.proposal ||
+    (row.attempt_id && row.attempt_id !== attempt)
+  )
+    return false;
+  const shown = clubPresentation.parse({
+    ...row.snapshot,
+    document: row.document,
+  });
+  // An active right has an exact end. A new term starts on confirmation, so
+  // the forecast can move forward within this date but must never shorten.
+  if (club.months !== null && !change) {
+    const when = term.projected.toISOString();
+    if (
+      !shown.expires ||
+      shown.expires.slice(0, 10) !== term.next_date ||
+      when < shown.expires ||
+      (term.active && shown.expires !== when)
+    )
+      return false;
+  } else if (shown.expires !== null) return false;
+  const expected = project(proof.id, order, club, doc, shown.expires, change);
+  if (!isDeepStrictEqual(shown, { ...expected, digest: proof.digest }))
+    return false;
+  if (attempt) {
+    const accepted = await c.query(
+      `SELECT FROM commerce_club_agreements a JOIN commerce_club_presentations p ON p.id=a.presentation_id
+     WHERE a.attempt_id=$1 AND p.edition=$2 AND p.account_id=$3`,
+      [attempt, proof.edition, order.account_id],
+    );
+    if (!accepted.rowCount) return false;
+  }
+  return true;
+}
+
+export async function recordAgreement(
+  c: PoolClient,
+  proof: ClubAgreement,
+  attempt: string,
+  consent?: RenewalConsent,
+) {
+  await c.query(
+    `INSERT INTO commerce_club_agreements(presentation_id,attempt_id,action,consent)
+   VALUES($1,$2,$3,$4)`,
+    [proof.id, attempt, proof.action, consent ? JSON.stringify(consent) : null],
+  );
+}
+export async function acceptedProof(c: PoolClient, attempt: string) {
+  return (
+    await c.query<ClubAgreement>(
+      `SELECT p.id,p.edition,a.action,(p.snapshot->>'amount')::integer AS amount,
+       p.snapshot->>'digest' AS digest FROM commerce_club_agreements a JOIN commerce_club_presentations p
+       ON a.presentation_id=p.id WHERE a.attempt_id=$1`,
+      [attempt],
+    )
+  ).rows[0];
+}
+
+export async function agreementFor(
+  c: Connection,
+  account: string,
+  order: string,
+) {
+  const result = await c.query<{
+    view: Record<string, unknown>;
+    document: unknown;
+    shown_at: Date;
+    acted_at: Date;
+    action: string;
+    consent: unknown;
+    paid_at: Date | null;
+  }>(
+    `
+ SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,m.confirmed_at AS paid_at
+ FROM commerce_orders o JOIN commerce_attempts t ON t.order_id=o.id
+ JOIN commerce_club_agreements a ON a.attempt_id=t.id JOIN commerce_club_presentations p ON p.id=a.presentation_id
+ JOIN commerce_club_editions e USING(edition) LEFT JOIN commerce_payments m ON m.attempt_id=t.id
+ WHERE o.id=$1 AND o.account_id=$2 ORDER BY m.confirmed_at ASC NULLS LAST,a.acted_at DESC LIMIT 1`,
+    [order, account],
+  );
+  const row = result.rows[0];
+  if (!row) return;
+  return {
+    presentation: clubPresentation.parse({
+      ...row.view,
+      document: row.document,
+    }),
+    shownAt: row.shown_at.toISOString(),
+    actedAt: row.acted_at.toISOString(),
+    paidAt: row.paid_at?.toISOString() ?? null,
+    action: row.action,
+    consent: row.consent,
+  };
+}

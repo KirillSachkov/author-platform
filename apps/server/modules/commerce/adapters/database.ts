@@ -1,4 +1,13 @@
-import { renewalSchedule } from "../../../../../packages/contracts/club-agreement.js";
+import {
+  applicable,
+  acceptedProof,
+  recordAgreement,
+  validateAgreement,
+} from "./club-agreements.js";
+import {
+  type ClubAgreement,
+  renewalSchedule,
+} from "../../../../../packages/contracts/club-agreement.js";
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
@@ -276,6 +285,8 @@ export async function reserve(
         true,
       );
       if (!prior || prior.id !== offer) return "closed" as const;
+      const club = prior.parts.find((p) => p.kind === "club");
+      if (!club || !(await applicable(c, club))) return "termsChanged" as const;
       await c.query(
         `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact,restore_parent)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
@@ -301,6 +312,7 @@ export async function reserve(
       ).rows[0];
       if (!definition) return;
       const club = definition.parts.find((p) => p.kind === "club");
+      if (club && !(await applicable(c, club))) return "termsChanged" as const;
       if (
         club &&
         !(await admitClubCheckout(
@@ -461,6 +473,7 @@ export async function startAttempt(
   purchaseAcceptance?: string,
   lifetimePurchase = false,
   expectedContact?: string,
+  agreement?: ClubAgreement,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -561,6 +574,10 @@ export async function startAttempt(
     )
       return null;
     if (!previous && club?.months === null && attempts.length) return null;
+    if (club && term) {
+      if (!(await validateAgreement(c, o, term, agreement, previous?.id)))
+        return { termsChanged: true } as const;
+    } else if (agreement) return null;
     if (previous && course && !previous.acceptance_id) return null;
     if (
       previous &&
@@ -617,6 +634,7 @@ export async function startAttempt(
         [order, quote.token, a.id],
       );
     }
+    if (agreement) await recordAgreement(c, agreement, a.id, consent);
     if (recurring && consent && club && schedule)
       await c.query(
         "INSERT INTO commerce_club_consents(parent_attempt,account_id,terminal,amount,agreed_date,mode,months,regular_amount,discounted_remaining) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
@@ -657,12 +675,21 @@ export async function initializeCheckout(
     if (!ready.rowCount || !order) return;
     const checkout = await courseCheckout(c, order, lifetimePurchase);
     const club = order.parts.find((part) => part.kind === "club");
-    if (
-      club &&
-      !(await admitOrder(c, order, await clubTerm(c, order.account_id), club))
-    ) {
-      await failUnsent(c, attempt.id);
-      return { enrollmentChanged: true } as const;
+    if (club) {
+      const term = await clubTerm(
+        c,
+        order.account_id,
+        club.months ?? undefined,
+      );
+      if (!(await admitOrder(c, order, term, club))) {
+        await failUnsent(c, attempt.id);
+        return { enrollmentChanged: true } as const;
+      }
+      const proof = await acceptedProof(c, attempt.id);
+      if (!(await validateAgreement(c, order, term, proof, attempt.id))) {
+        await failUnsent(c, attempt.id);
+        return { termsChanged: true } as const;
+      }
     }
     if (
       checkout !== "pay" ||
