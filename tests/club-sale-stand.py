@@ -5,6 +5,7 @@ from urllib.request import Request, urlopen
 
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
+from club_restoration import verify_restoration
 from support_bank_fixture import attempt, container, notify, setup
 
 setup()
@@ -132,6 +133,7 @@ try:
     checks.append(
         "Восемь прямых ссылок открыли клуб. Бессрочный участник не создал новый заказ или попытку со старого экрана."
     )
+    verify_restoration(tariff, order, enrollment_mode, checks)
 finally:
     output(*role, "revoke", data=email)
 

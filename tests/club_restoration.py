@@ -1,0 +1,189 @@
+"""A signed renewal refusal and a separate, manually authorized checkout."""
+
+from uuid import uuid4
+import json
+
+from cabinet_fixture import account, expect, output, sql
+from support_bank_fixture import container, notify
+
+amount = 41002  # The controlled bank rejects only automated charges of this amount.
+regular = 59800
+
+
+def call(path, buyer, body=None, code=200):
+    return expect(code, "commerce/" + path, body, buyer)[1]
+
+
+def renewals():
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+      const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
+      await processRenewal();
+    """,
+    )
+
+
+def settled(attempt):
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+      const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+      const bank=await import('./dist/apps/server/modules/commerce/adapters/bank.js');
+      await d.observeAttempt(process.argv[1],async a=>{
+        const result=await bank.reconcile(a,d.rememberReferences);
+        if(!result || result==="missing") throw Error("missing settlement");
+        await d.recordReconciliation(a,result.states,result.retry,result.unavailable);
+      });
+    """,
+        attempt,
+    )
+
+
+def prepare(tariff, order, cancel=False):
+    _, buyer = account()
+    offered = tariff(
+        6, amount=amount, recurring=True, discount=dict(regularAmount=regular, periods=2)
+    )
+    scheduled = call("offers/" + offered, buyer)["offers"][0]["nextDate"]
+    oid = order(buyer, offered)
+    consent = dict(mode="recurring-card", offer=offered, amount=amount, nextDate=scheduled)
+    parent, reference = call(
+        "attempts", buyer, dict(order=oid, connection="tbank", consent=consent)
+    )["url"].split("/")[-2:]
+    body = dict(order=oid, attempt=parent, reference=reference, amount=amount, connection="tbank")
+    assert notify(body, RebillId=reference) == (200, "OK")
+    assert call("subscription", buyer)["state"] == "active"
+    if cancel:
+        call("subscription/cancel", buyer, dict(id=parent))
+    # Advance only this synthetic agreement and its paid period.
+    sql(
+        """BEGIN;
+       UPDATE access_club_periods SET paid_at=now()-interval '6 months 1 hour' WHERE purchase_id=:'o';
+       UPDATE access_purchase_rights SET expires_at=now()-interval '1 hour',starts_at=now()-interval '6 months 1 hour' WHERE purchase_id=:'o';
+       UPDATE commerce_club_consents SET next_due=now()-interval '1 hour' WHERE parent_attempt=:'p';
+       COMMIT;""",
+        o=oid,
+        p=parent,
+    )
+    return buyer, parent, offered
+
+
+def restorable(buyer):
+    return call("club-restoration", buyer)
+
+
+def verify_restoration(tariff, order, enrollment_mode, checks):
+    early, cancelled, _ = prepare(tariff, order, True)
+    renewals()
+    assert not restorable(early)
+    assert (
+        sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=cancelled)
+        == "0"
+    )
+    buyer, parent, offer = prepare(tariff, order)
+    newer = tariff(6, amount=61400, recurring=True)
+    enrollment_mode("closed")
+    renewals()
+    renewal = sql(
+        "SELECT attempt_id FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent
+    )
+    assert renewal
+    assert not restorable(buyer)
+    assert call("subscription", buyer)["reconciling"]
+    order(buyer, newer, 409)
+    settled(renewal)
+    assert call("subscription", buyer)["state"] == "declined"
+    assert not expect(200, "courses/club", session=buyer)[1]["expires"]
+    quote = restorable(buyer)
+    assert quote["parent"] == parent and quote["offer"] == offer and quote["amount"] == amount
+    assert not restorable(early)
+    path = "offers/" + offer + "?restore=" + parent + "&enrollment=1"
+    assert call(path, early)["openClub"]
+    plan = call(path, buyer)["offers"][0]
+    assert (
+        plan["methods"] == ["tbank"] and plan["amount"] == amount and plan["nextAmount"] == regular
+    )
+    assert plan["parts"][0]["discount"]["periods"] == 1
+    assert plan["restoration"]["parent"] == parent
+    order(buyer, offer, 404)
+    purchase = dict(offer=offer, restore=parent, id=str(uuid4()))
+    call("orders", early, purchase, 409)
+    call("orders", buyer, dict(purchase, offer=newer), 409)
+    call("orders", buyer, purchase)
+    consent = dict(mode="recurring-card", offer=offer, amount=regular, nextDate=plan["nextDate"])
+    attempt = dict(order=purchase["id"], connection="tbank", consent=consent)
+    call("attempts", buyer, dict(attempt, consent=dict(consent, amount=amount)), 409)
+    sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'id'", id=renewal)
+    assert not restorable(buyer)
+    call("attempts", buyer, attempt, 409)
+    sql("UPDATE commerce_attempts SET recheck_order=false WHERE id=:'id'", id=renewal)
+    assert (
+        sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=purchase["id"]) == "0"
+    )
+    checks.append(
+        "Добровольная отмена и невыясненный результат не дают повторной попытки. Окончательный отказ сохраняет последнюю скидку без бесплатного доступа."
+    )
+
+    # A tab opened earlier is not authority to charge after the deadline.
+    def set_age(hours):
+        sql(
+            """WITH shift AS (UPDATE commerce_club_consents SET next_due=now()-make_interval(hours=>:'n'::int)
+                WHERE parent_attempt=:'p' RETURNING next_due)
+           UPDATE commerce_club_renewals SET due=shift.next_due FROM shift WHERE attempt_id=:'r'""",
+            p=parent,
+            r=renewal,
+            n=hours,
+        )
+
+    set_age(72)
+    assert not restorable(buyer)
+    assert call(path, buyer)["openClub"]
+    call("orders", buyer, purchase, 409)
+    call("attempts", buyer, attempt, 409)
+    assert call("orders?enrollment=1", buyer)[0]["saleClosed"]
+    set_age(71)
+    assert restorable(buyer)
+    displayed = next(o for o in call("orders?enrollment=1", buyer) if o["id"] == purchase["id"])
+    assert displayed["methods"] == ["tbank"] and displayed["nextAmount"] == regular
+    call("orders", buyer, purchase)
+    session = call("attempts", buyer, attempt)
+    form, ref = session["url"].split("/")[-2:]
+    assert call("attempts", buyer, attempt)["url"] == session["url"]
+    payment = dict(attempt=form, reference=ref, amount=amount, connection="tbank")
+    assert not expect(200, "courses/club", session=buyer)[1]["expires"]
+    for _ in range(2):
+        assert notify(payment, RebillId=ref) == (200, "OK")
+    history = call("subscription", buyer)
+    assert history["id"] == form and history["amount"] == regular and history["state"] == "active"
+    assert (
+        sql(
+            """SELECT p.paid_at+interval '6 months'=r.expires_at, (SELECT count(*) FROM commerce_attempts WHERE order_id=p.order_id),
+        (SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a')
+        FROM commerce_purchases p JOIN access_purchase_rights r ON r.purchase_id=p.order_id AND r.kind='club'
+        WHERE p.order_id=:'o'""",
+            o=purchase["id"],
+            a=form,
+        )
+        == "t|1|1"
+    )
+    assert not restorable(buyer)
+    call("orders", buyer, dict(purchase, id=str(uuid4())), 409)
+    renewals()
+    events = output("docker", "exec", container, "cat", "/tmp/renewal-" + renewal + ".jsonl")
+    assert [
+        json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"
+    ] == [amount]
+    checks.append(
+        "Устаревший заказ закрыт на границе 72 часов. В окне доступна ручная оплата при закрытом наборе. Одна форма, один платёж, новый срок от подтверждения, следующее списание без повторной скидки."
+    )
