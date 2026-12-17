@@ -27,13 +27,19 @@ export const grants = z
   .min(1)
   .max(permission.options.length)
   .refine((a) => a.length === new Set(a).size);
+const assignedInstallation = installation.extend({
+  accountId: z.string().min(1),
+});
 export const profileChange = z.discriminatedUnion("action", [
-  installation.extend({
+  assignedInstallation.extend({
     action: z.literal("register"),
     ...connectEnvironment.shape,
     grants,
   }),
-  installation.extend({ action: z.literal("revoke"), connectionId: z.uuid() }),
+  assignedInstallation.extend({
+    action: z.literal("revoke"),
+    connectionId: z.uuid(),
+  }),
 ]);
 export const logEntry = z.strictObject({
   date: z.iso.datetime(),
@@ -49,6 +55,7 @@ export const profileDetail = z.strictObject({
   created: z.iso.datetime(),
 });
 export const profilesView = z.strictObject({
+  accountId: z.string().min(1),
   endpoint: installation.nullable(),
   profiles: z.array(profileDetail),
   history: operationLog,

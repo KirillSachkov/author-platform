@@ -19,7 +19,12 @@ import {
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { remoteFingerprint } from "../../../../packages/contracts/author-fingerprint.js";
 import { isAuthor } from "../identity/index.js";
-import { configuredService, localService, unavailable } from "./profiles.js";
+import {
+  configuredService,
+  localService,
+  localConnectionAllowed,
+  unavailable,
+} from "./profiles.js";
 import {
   disconnectLocal,
   readConnection,
@@ -71,7 +76,7 @@ async function authenticate(
     };
   }
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(auth)?.[1];
-  if (!token || process.env.AUTHOR_AGENT_ENVIRONMENT === "live") return;
+  if (!token || !localConnectionAllowed()) return;
   const fingerprint = createHash("sha256").update(token).digest("hex");
   const row = await readConnection(fingerprint);
   if (!row) return;

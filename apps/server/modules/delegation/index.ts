@@ -4,7 +4,12 @@ import {
   invokePath,
   localInvokePath,
 } from "../../../../packages/contracts/author-connections.js";
-import { configuredService, unavailable, profiles } from "./profiles.js";
+import {
+  configuredService,
+  unavailable,
+  profiles,
+  localConnectionAllowed,
+} from "./profiles.js";
 import { createHash } from "node:crypto";
 import {
   installationId,
@@ -27,6 +32,7 @@ import {
   connectionActive,
   readConnection,
   readFingerprint,
+  profilesFor,
   revoke,
 } from "./adapters/database.js";
 
@@ -38,6 +44,15 @@ function denied(status: number) {
 }
 
 async function context(accountId: string, requiredFingerprint?: string) {
+  if (!localConnectionAllowed()) {
+    const service = configuredService();
+    if (!service) return unavailable();
+    return Response.json({
+      accountId,
+      installation: service.installation,
+      connected: (await profilesFor(accountId, service)).length > 0,
+    });
+  }
   const fingerprint = await readFingerprint(accountId);
   if (requiredFingerprint && requiredFingerprint !== fingerprint)
     return denied(401);
@@ -70,8 +85,7 @@ export async function authorizeAuthor(headers: Headers) {
       : denied(decision.status);
   }
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
-  if (!token || process.env.AUTHOR_AGENT_ENVIRONMENT === "live")
-    return denied(401);
+  if (!token || !localConnectionAllowed()) return denied(401);
   const fingerprint = createHash("sha256").update(token).digest("hex");
   const connection = await readConnection(fingerprint);
   if (!connection) return denied(401);
@@ -108,8 +122,7 @@ export async function handleDelegation(request: Request, dispatch?: Dispatch) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return Response.json({ error: "json_required" }, { status: 415 });
   const body = await readJson(request);
-  if (path === connectPath && process.env.AUTHOR_AGENT_ENVIRONMENT === "live")
-    return denied(403);
+  if (path === connectPath && !localConnectionAllowed()) return denied(403);
   if (path === revokePath && emptyRequest.safeParse(body).success) {
     await revoke(accountId);
   } else {

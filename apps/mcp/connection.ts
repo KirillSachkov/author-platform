@@ -16,6 +16,8 @@ import {
   realpathSync,
   statSync,
   writeFileSync,
+  renameSync,
+  unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -117,14 +119,39 @@ export function readRemote(profile: string) {
   if (record.environment !== profile) throw new Error("different environment");
   return record;
 }
-export function setupRemote(value: string, origin: string, id: string) {
+export function setupRemote(
+  value: string,
+  origin: string,
+  id: string,
+  rotate = false,
+) {
   const target = installation.parse({ environment: value, installation: id });
-  createPrivate(remoteFile(value), {
-    ...target,
-    origin: remoteOrigin.parse(origin),
-  });
-  const record = readRemote(value);
+  const name = remoteFile(value);
+  const fields = { ...target, origin: remoteOrigin.parse(origin) };
+  if (!rotate) createPrivate(name, fields);
+  let record = readRemote(value);
   if (record.origin !== origin || record.installation !== target.installation)
     throw new Error("different installation");
+  if (rotate) {
+    const next = location(false, name + ".new");
+    writeFileSync(
+      next,
+      JSON.stringify({
+        ...fields,
+        worktree: record.worktree,
+        token: randomBytes(32).toString("base64url"),
+      }),
+      { mode: 0o600, flag: "wx" },
+    );
+    try {
+      if (readRemote(value).token !== record.token)
+        throw new Error("changed credential");
+      renameSync(next, location(false, name));
+    } catch (error) {
+      unlinkSync(next);
+      throw error;
+    }
+    record = readRemote(value);
+  }
   return remoteFingerprint(target, record.token);
 }

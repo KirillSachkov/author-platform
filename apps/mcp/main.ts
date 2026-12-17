@@ -177,9 +177,17 @@ try {
     process.argv[3]
   ) {
     console.log(setup(process.argv[3]));
-  } else if (process.argv.length === 6 && process.argv[2] === "setup-remote") {
+  } else if (
+    process.argv.length === 6 &&
+    (process.argv[2] === "setup-remote" || process.argv[2] === "rotate-remote")
+  ) {
     console.log(
-      await setupRemote(process.argv[3]!, process.argv[4]!, process.argv[5]!),
+      await setupRemote(
+        process.argv[3]!,
+        process.argv[4]!,
+        process.argv[5]!,
+        process.argv[2] === "rotate-remote",
+      ),
     );
   } else throw new Error();
 } catch {

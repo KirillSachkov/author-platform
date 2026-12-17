@@ -1,0 +1,238 @@
+"""Compare cookie-authorized cabinet requests with restricted MCP calls."""
+
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from uuid import uuid4
+import json
+from cabinet_fixture import expect, revision, sql
+
+
+def uid():
+    return str(uuid4())
+
+
+async def request(client, tool, action=None, error=None, **fields):
+    args = {"command": {"action": action, **fields}} if action else {}
+    result = await client.call_tool(tool, args)
+    view = result.structuredContent
+    assert bool(result.isError) == (error is not None), (
+        tool,
+        action,
+        error,
+        view and view.get("error"),
+    )
+    assert isinstance(view, dict), (tool, action, "missing response")
+    if error:
+        assert view.get("error") == error, (tool, action, view.get("error"))
+    return view
+
+
+async def denied(client, tool, action, **fields):
+    fields.setdefault("error", "permission_required")
+    await request(client, tool, action, **fields)
+
+
+async def exercise(writer, editor, owner, srv):
+    def cabinet(path, body=None, code=200):
+        return expect(code, path, body, owner)[1]
+
+    async def same(tool, path, action, **fields):
+        response = await request(editor, tool, action, **fields)
+        assert response == cabinet(path, dict(action=action, **fields)), (tool, action)
+        return response
+
+    # Both clients and the browser observe and edit one versioned object.
+    material = await request(writer, "material_draft", "create", title="Секрет черновика")
+    mid = material["id"]
+    text = lambda value: dict(kind="text", style="heading", text=value)
+    await request(writer, "material_draft", "append", materialId=mid, body=text("Свет"))
+    saved = await same("material_draft", "materials", "read", materialId=mid)
+    block = saved["draft"]["blocks"][0]
+    edit = dict(materialId=mid, blockId=block["id"], version=block["version"])
+    cabinet("materials", dict(action="edit", body=text("Тень"), **edit))
+    conflict = await request(
+        writer, "material_draft", "edit", body=text("Против света"), error="block_conflict", **edit
+    )
+    assert conflict["draft"]["blocks"][0]["body"] == text("Тень")
+    attached = await request(
+        writer,
+        "material_draft",
+        "upload",
+        materialId=mid,
+        mime="application/octet-stream",
+        data="c3ludGhldGlj",
+    )
+    recovered = conflict["draft"]["blocks"][0]
+    await request(
+        writer,
+        "material_draft",
+        "edit",
+        body=text("Свет и тень"),
+        materialId=mid,
+        blockId=recovered["id"],
+        version=recovered["version"],
+    )
+    attachment = dict(kind="file", text="Тень.txt", assetId=attached["assetId"])
+    await request(writer, "material_draft", "append", materialId=mid, body=attachment)
+    assert (await same("material_draft", "materials", "read", materialId=mid))["draft"]["blocks"][
+        -1
+    ]["body"] == attachment
+    await denied(writer, "material_draft", "video_status", materialId=mid, blockId=uid())
+
+    created = await request(writer, "programme", "create", title="Контраст")
+    course = created["id"]
+    change = dict(courseId=course, version=created["version"], title="Свет в кадре")
+    live = await request(writer, "programme", "rename", **change)
+    failure = cabinet("courses", dict(action="rename", **change), 409)
+    await request(editor, "programme", "rename", **change, error=failure["error"])
+    assert (await same("programme", "courses", "read", courseId=course))["course"] == live
+    saved = await request(
+        writer,
+        "programme",
+        "save",
+        courseId=course,
+        version=live["version"],
+        entries=[dict(id=uid(), materialId=mid)],
+    )
+    await denied(writer, "programme", "publishProgramme", courseId=course, version=saved["version"])
+    await request(
+        editor, "programme", "publishProgramme", courseId=course, version=saved["version"]
+    )
+    assert (await same("programme", "courses", "read", courseId=course))["course"]["published"]
+    await same("programme", "courses", "live", command={"action": "list"})
+    await same("programme", "courses", "list")
+
+    collection = await request(writer, "club", "create", kind="collection", title="Свет")
+    assert any(
+        entry["id"] == collection["id"]
+        for entry in (await same("club", "courses/club/guides", "list"))["guides"]
+    )
+    draft = {
+        "title": "Один шаг",
+        "first": "one",
+        "material": {"title": "Проба", "content": "Луч"},
+        "steps": [{"id": "one", "text": "Тень", "delaySeconds": 0}],
+    }
+    slug = "light_" + uuid4().hex[:8]
+    await request(writer, "funnel", "save", slug=slug, expectedRevision=0, draft=draft)
+    assert (await same("funnel", "funnels", "preview", slug=slug))["draft"] == draft
+    await denied(writer, "funnel", "publish", slug=slug, expectedRevision=1)
+    published = await request(editor, "funnel", "publish", slug=slug, expectedRevision=1)
+    source = "proof_" + uuid4().hex[:8]
+    await request(editor, "funnel", "entry", source=source, versionId=published["versionId"])
+    await same("funnel", "funnels", "list")
+    await same("support", "support", "list")
+    await same("support", "support", "preferences")
+    await same("support", "support", "students", query="example.test")
+    assert await request(editor, "settings", "announcements") == cabinet("courses/announcements")
+    await sales(writer, editor, cabinet, srv, course)
+    await same("workshop", "workshop", "list")
+    await reports(editor, cabinet, source)
+
+
+async def sales(writer, editor, cabinet, srv, course):
+    async def call(action, **fields):
+        return await request(editor, "sales", action, **fields)
+
+    for action, route in [("clubSales", "club-sales"), ("enrollment", "club-enrollment")]:
+        assert await call(action) == cabinet("commerce/" + route)
+    plan = await call("clubSales")
+    changed = {**plan, "year": not plan["year"]}
+    await denied(writer, "sales", "setClubSales", plan=changed)
+    # A completed mutation whose response disappeared must be read back and never retried silently.
+    srv.mode = "lost"
+    before = srv.calls
+    reply = await editor.call_tool(
+        "sales", {"command": {"action": "setClubSales", "plan": changed}}
+    )
+    assert reply.isError and srv.calls == before + 1
+    srv.mode = "normal"
+    assert await call("clubSales") == {**changed, "revision": changed["revision"] + 1}
+    stale = cabinet("commerce/club-sales", changed, 409)
+    await call("setClubSales", plan=changed, error=stale["error"])
+    assert await call("clubSales") == cabinet("commerce/club-sales")
+    plan = await call("enrollment")
+    edit = dict(mode="waitlist", window=None, revision=plan["revision"])
+    assert await call("setEnrollment", plan=edit) == cabinet("commerce/club-enrollment")
+    assert cabinet("commerce/club-enrollment", edit, 409) == await call(
+        "setEnrollment", plan=edit, error="request_rejected"
+    )
+    offer = (
+        await call(
+            "publishOffer",
+            offer=dict(
+                title="Свет",
+                amount=12400,
+                parts=[dict(id=course, kind="course", title="Свет", days=None)],
+            ),
+        )
+    )["id"]
+    terms = json.loads(Path("tools/scenarios/purchase-terms.json").read_text())
+    terms["terms"].update(baseAmount=12400, materialsAmount=12400)
+    await call("setTerms", offer=offer, **terms)
+    await call("setCourseSales", course=course, selling=True)
+    await call("setMemberSales", offer=offer, members=False)
+    assert (await call("courseSales"))["courses"] == cabinet("commerce/course-sales")
+    tariff = dict(id=uid(), months=1, recurring=False, amount=53000, notify=False)
+    assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
+    assert await call("offers") == cabinet("commerce/offers?enrollment=1&plans=2")
+    assert (await call("payments"))["payments"] == cabinet("commerce/payments")
+    starts = datetime.now(timezone.utc) + timedelta(days=10)
+    instant = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
+    event = dict(
+        slug="light_" + uuid4().hex[:8],
+        title="Практикум",
+        startsAt=instant(starts),
+        endsAt=instant(starts + timedelta(hours=1)),
+        offerId=tariff["id"],
+        liveUrl="https://example.test/talk",
+    )
+    await denied(writer, "workshop", "schedule", **event)
+    await request(editor, "workshop", "schedule", **event)
+    assert any(
+        row["slug"] == event["slug"] for row in cabinet("workshop", dict(action="list"))["items"]
+    )
+
+
+async def reports(editor, cabinet, source):
+    assert await request(editor, "analytics", "recordViews", source=source, views=7) == dict(
+        source=source, views=7
+    )
+    assert await request(editor, "analytics", "events", limit=4) == cabinet("events?limit=4")
+    assert await request(editor, "analytics", "report") == cabinet("events/report")
+    contact = uid()
+    assert await request(editor, "analytics", "contact", contact=contact) == cabinet(
+        "events/contact?contact=" + contact
+    )
+    assert await request(editor, "checks", "diagnostics") == cabinet("diagnostics")
+    draft = dict(
+        issue=29,
+        revision=revision,
+        command=uid(),
+        channel="automatic",
+        result="passed",
+        provider="controlled",
+        expected="Два клиента",
+        actual="Оба прочитали один кабинет",
+        problems="Проверка изолирована",
+        next="Отозвать ключ",
+        reference="author-remote.json",
+    )
+    await request(editor, "checks", "record", report=draft)
+    assert cabinet("author/checks", draft) == {"ok": True}
+    assert (await request(editor, "checks", "reports"))["reports"] == cabinet("author/checks")
+    assert (
+        await editor.call_tool(
+            "checks",
+            {
+                "command": {
+                    "action": "record",
+                    "report": {**draft, "channel": "owner", "command": uid()},
+                }
+            },
+        )
+    ).isError
+    assert (
+        sql("SELECT count(*) FROM delegation_history WHERE tool='settings' AND action='register'")
+        != "0"
+    )

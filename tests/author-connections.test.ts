@@ -37,8 +37,17 @@ await test("profiles are off by default and authority cannot register itself", a
     installation: randomUUID(),
     environment: "test",
   };
+  assert.equal(
+    profileChange.safeParse({ ...fields, grants: ["read"] }).success,
+    false,
+  );
+  const owner = { ...fields, accountId: "synthetic" };
+  assert.equal(
+    profileChange.safeParse({ ...owner, grants: ["read"] }).success,
+    true,
+  );
   for (const grants of [undefined, [], ["send", "send"], ["admin"]]) {
-    assert.equal(profileChange.safeParse({ ...fields, grants }).success, false);
+    assert.equal(profileChange.safeParse({ ...owner, grants }).success, false);
   }
 });
 await test("remote credentials are private, stable, segregated by environment and bound to the exact HTTPS installation", () => {
@@ -69,6 +78,18 @@ await test("remote credentials are private, stable, segregated by environment an
     assert.equal(setup("test", origin).stdout, first.stdout);
     assert.notEqual(setup("test", origin, randomUUID()).status, 0);
     assert.notEqual(setup("test", "https://other.example.test").status, 0);
+    const rotate = (environment: string, id: string) =>
+      spawnSync("./author-mcp", ["rotate-remote", environment, origin, id], {
+        encoding: "utf8",
+        env: { ...process.env, XDG_CONFIG_HOME: home },
+      });
+    assert.notEqual(rotate("test", randomUUID()).status, 0);
+    assert.equal(setup("test", origin).stdout, first.stdout);
+    const rotated = rotate("test", project);
+    assert.equal(rotated.status, 0);
+    assert.notEqual(rotated.stdout, first.stdout);
+    assert.equal(setup("test", origin).stdout, rotated.stdout);
+    assert.equal(setup("live", origin).stdout, other.stdout);
     const dir = join(home, "author-platform");
     assert.equal(readdirSync(dir).length, 2);
     for (const name of readdirSync(dir)) {
@@ -79,7 +100,7 @@ await test("remote credentials are private, stable, segregated by environment an
       ).token;
       assert.ok(secret.length >= 43);
       assert.ok(
-        ![first, other].some((item) =>
+        ![first, other, rotated].some((item) =>
           (item.stdout + item.stderr).includes(secret),
         ),
       );

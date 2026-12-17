@@ -19,6 +19,14 @@ export function configuredService() {
     installation: process.env.AUTHOR_AGENT_INSTALLATION,
   }).data;
 }
+export function localConnectionAllowed() {
+  return (
+    process.env.AUTHOR_AGENT_ENVIRONMENT !== "live" &&
+    !process.env.SCENARIO_CHILD &&
+    !process.env.TRIAL_ROLE &&
+    installationId.safeParse(process.env.STAND_PROJECT).success
+  );
+}
 export function localService() {
   return {
     installation: installationId.parse(process.env.STAND_PROJECT),
@@ -30,6 +38,7 @@ export function unavailable() {
 }
 export async function profiles(request: Request, accountId: string) {
   const endpoint = configuredService();
+  if (!endpoint && !localConnectionAllowed()) return unavailable();
   if (request.method === "POST") {
     if (!endpoint) return unavailable();
     if (
@@ -41,6 +50,7 @@ export async function profiles(request: Request, accountId: string) {
       return Response.json({ error: "invalid_request" }, { status: 400 });
     const input = parsed.data;
     if (
+      input.accountId !== accountId ||
       input.environment !== endpoint.environment ||
       input.installation !== endpoint.installation
     )
@@ -62,6 +72,7 @@ export async function profiles(request: Request, accountId: string) {
   } else if (request.method !== "GET") return unavailable();
   return Response.json(
     profilesView.parse({
+      accountId,
       endpoint: endpoint ?? null,
       profiles: endpoint ? await profilesFor(accountId, endpoint) : [],
       history: await historyFor(accountId, endpoint ?? localService()),
