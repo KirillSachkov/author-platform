@@ -235,6 +235,13 @@ export const subscriptionView = z
     amount: z.int().positive(),
     months: months.optional(),
     proposal: tariffCommand.nullish(),
+    notice: z
+      .strictObject({
+        channel: z.enum(["email", "telegram", "cabinet"]),
+        outcome: z.enum(["delivered", "rejected", "unknown"]),
+        message: z.string().min(1).max(1000),
+      })
+      .nullish(),
     prohibited: z.boolean().optional(),
     last4: z
       .string()

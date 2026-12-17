@@ -5,6 +5,7 @@ from cabinet_fixture import account, expect, output, sql
 from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
+from club_renewal_notices import reminders
 from club_terms_fixture import edition, show, acknowledge, agreement
 
 setup()
@@ -222,6 +223,7 @@ try:
     change_price(parent, key)
     one_time()
     protections(author, checks)
+    reminders(author, checks)
     report_passed(159, "club-agreement.json", checks)
 finally:
     output(*role, "revoke", data=email)

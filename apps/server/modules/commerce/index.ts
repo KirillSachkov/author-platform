@@ -57,6 +57,8 @@ import {
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase, offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
+import { processRenewalNotice } from "./adapters/renewal-notices.js";
+export { processRenewalNotice };
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -131,6 +133,7 @@ export async function processPurchases() {
   await Promise.allSettled([
     processSupportMessage(),
     processRenewal(),
+    processRenewalNotice(),
     subscriptions.mailClub(sendTransactionalMail),
     db.issueNext(grantPurchase),
     db.markUnavailableReceipts(),

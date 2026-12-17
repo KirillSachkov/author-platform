@@ -14,18 +14,21 @@ def commerce(path, who, body=None, code=200):
     return expect(code, "commerce/" + path, body, who)[1]
 
 
-def notification(author, who, card, amount=53100, defer=False):
+def notification(author, who, card, amount=53100, defer=False, receipt=None):
     offer = str(uuid4())
     commerce(
         "tariffs", author, dict(id=offer, months=1, recurring=True, amount=amount, notify=False)
     )
     oid = str(uuid4())
-    commerce("orders", who, dict(id=oid, offer=offer))
+    contact = {"receiptContact": receipt} if receipt else {}
+    commerce("orders", who, dict(id=oid, offer=offer, **contact))
     view = show(who, order=oid)
     consent = dict(
         mode="recurring-card", offer=offer, amount=amount, nextDate=view["calendar"]["nextDate"]
     )
-    body = dict(order=oid, connection="tbank", clubAgreement=agreement(view), consent=consent)
+    body = dict(
+        order=oid, connection="tbank", clubAgreement=agreement(view), consent=consent, **contact
+    )
     url = commerce("attempts", who, body)["url"]
     aid, ref = url.split("/")[-2:]
     payment = dict(attempt=aid, reference=ref, amount=amount, connection="tbank")

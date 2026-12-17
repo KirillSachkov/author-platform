@@ -1,3 +1,4 @@
+import { currentNotice } from "./renewal-notices.js";
 import { chargeAllowed } from "./card-refusals.js";
 import {
   subscriptionState,
@@ -33,6 +34,7 @@ export async function subscription(account: string) {
       }>(
         `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
        commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
+       ${currentNotice} AS notice,
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling

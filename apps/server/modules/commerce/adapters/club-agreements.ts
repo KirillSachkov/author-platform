@@ -7,6 +7,7 @@ import {
   agreedStatement,
   renewalCalendar,
   renewalPermission,
+  reminderDisclosure,
   appliesTo,
   type ClubEdition,
   type ClubPart,
@@ -19,6 +20,7 @@ import type {
   Part,
   RenewalConsent,
 } from "../../../../../packages/contracts/commerce.js";
+import { supportContacts } from "../../identity/index.js";
 import { clubTerm } from "../../access/index.js";
 import { restoreOffer } from "./restoration.js";
 import { sellingOffer } from "./offer-sale.js";
@@ -104,7 +106,8 @@ async function displayedSale(
   ).rows[0];
 }
 
-function project(
+async function project(
+  account: string,
   id: string,
   sale: Sale,
   club: ClubPart,
@@ -114,6 +117,17 @@ function project(
 ) {
   const next = (change?.due ?? expires)?.slice(0, 10) ?? null;
   const calendar = renewalCalendar(club, sale.amount, next, !!change);
+  let reminder: ClubPresentation["reminder"] = null;
+  if (calendar) {
+    const contacts = await supportContacts(account);
+    const channel = contacts.email
+      ? "email"
+      : contacts.telegram && process.env.TELEGRAM_INTERNAL_SECRET
+        ? "telegram"
+        : null;
+    if (!channel) return;
+    reminder = { channel, text: reminderDisclosure(channel) };
+  }
   return {
     id,
     edition: doc.edition,
@@ -126,6 +140,7 @@ function project(
     expires,
     change,
     calendar,
+    reminder,
     statement: change
       ? "Принимаю новый график и оферту клуба"
       : agreedStatement(doc),
@@ -150,7 +165,8 @@ export async function present(
   const expires =
     club.months === null || change ? null : term.projected.toISOString();
   const id = randomUUID();
-  const snapshot = project(id, sale, club, doc, expires, change);
+  const snapshot = await project(account, id, sale, club, doc, expires, change);
+  if (!snapshot) return;
   const digest = createHash("sha256")
     .update(JSON.stringify(snapshot))
     .digest("hex");
@@ -249,7 +265,16 @@ export async function validateAgreement(
     )
       return false;
   } else if (shown.expires !== null) return false;
-  const expected = project(proof.id, order, club, doc, shown.expires, change);
+  const expected = await project(
+    order.account_id,
+    proof.id,
+    order,
+    club,
+    doc,
+    shown.expires,
+    change,
+  );
+  if (!expected) return false;
   if (!isDeepStrictEqual(shown, { ...expected, digest: proof.digest }))
     return false;
   if (attempt) {

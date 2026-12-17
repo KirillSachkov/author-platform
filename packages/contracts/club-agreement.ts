@@ -143,6 +143,12 @@ export const clubPresentation = z.strictObject({
     .nullable(),
   expires: z.iso.datetime().nullable(),
   calendar: calendar.nullable(),
+  reminder: z
+    .strictObject({
+      channel: z.enum(["email", "telegram"]),
+      text: required(1000),
+    })
+    .nullable(),
   statement: required(100),
   permission: required(4000).nullable(),
   document: clubEdition,
@@ -200,6 +206,28 @@ export function renewalPermission(
     stop,
   ].join(" ");
 }
+export function reminderDisclosure(channel: "email" | "telegram") {
+  const destination =
+    channel === "email"
+      ? "на подтверждённую почту"
+      : "в личном чате с ботом в Telegram";
+  return (
+    "За три дня до списания напомним " +
+    destination +
+    ". Уведомление также будет в кабинете."
+  );
+}
+
+export function chargeReminder(amount: number, date: string) {
+  return (
+    "Продление клуба запланировано на " +
+    dateLabel(date) +
+    ". К списанию " +
+    price(amount) +
+    ". Отключить автопродление можно в кабинете."
+  );
+}
+
 function dateLabel(date: string) {
   return date.split("-").reverse().join(".") + " (UTC)";
 }
