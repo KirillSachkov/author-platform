@@ -219,6 +219,9 @@ for(let n=0;n<40;n++){
             assert observe("SELECT string_agg(amount::text,',' ORDER BY confirmed_at) FROM commerce_payments")=="6000,6000,12000"
             assert observe("SELECT count(*) FROM commerce_club_renewals WHERE stage='closed'")=="2"
             assert observe("SELECT count(*) FROM commerce_purchases WHERE issued")=="3"
+            assert observe("""SELECT count(*) FROM commerce_club_agreements a
+                JOIN commerce_club_presentations p ON p.id=a.presentation_id
+                WHERE p.edition=1 AND p.shown_at IS NOT NULL AND a.action='accept' AND a.consent IS NOT NULL""")=="1"
         cycle()
         assert event("subscriber","cancel")["active"]
         assert subscription()["state"]=="cancelled"

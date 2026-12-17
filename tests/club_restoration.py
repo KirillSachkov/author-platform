@@ -137,9 +137,10 @@ def unsent(buyer, purchase, consent):
         "-e",
         """
       const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
-      const [order,terms]=process.argv.slice(1);
+      const [order,terms,proof]=process.argv.slice(1);
       const {account_id}= (await d.db.query("SELECT account_id FROM commerce_orders WHERE id=$1",[order])).rows[0];
-      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms));
+      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms),
+        undefined,false,undefined,JSON.parse(proof));
       if(!result?.fresh)throw Error("new checkout required");
       const a=result.attempt;
       await d.db.query("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes' WHERE id=$1",[a.id]);
@@ -148,6 +149,7 @@ def unsent(buyer, purchase, consent):
     """,
         draft["id"],
         json.dumps(consent),
+        json.dumps(agree(buyer, dict(order=draft["id"]))["clubAgreement"]),
     )
     assert restorable(buyer)
     assert (

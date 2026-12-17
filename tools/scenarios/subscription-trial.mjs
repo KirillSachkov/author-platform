@@ -1,3 +1,4 @@
+import { acceptedClub } from "./club-agreement.mjs";
 import { bankSignature } from "./bank-signature.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -130,6 +131,7 @@ export async function subscriptionTrial({
     {
       order,
       connection: "tbank",
+      ...await acceptedClub(operation, cookie, order),
       consent: {
         mode: "recurring-card",
         offer,

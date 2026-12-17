@@ -1,5 +1,6 @@
 // A single disposable process runs the ordinary product handlers against this run's database.
 import { once } from "node:events";
+import { acceptedClub } from "./club-agreement.mjs";
 import {
   glob,
   mkdir,
@@ -24,6 +25,9 @@ if (
   throw Error("An isolated scenario database and supervisor are required");
 }
 process.on("disconnect", () => process.exit(0));
+const clubTerms = JSON.parse(
+  await readFile(new URL("./club-terms.json", import.meta.url), "utf8"),
+);
 async function listen(server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -116,7 +120,13 @@ async function preparePurchase(cookie, offer) {
     await operation("commerce/orders", { id: order, offer }, cookie);
     const {offers} = await (await operation("commerce/offers/"+offer, undefined, cookie)).json();
     const quote = offers[0].purchaseQuote;
-    await operation("commerce/attempts", { order, connection: "test", ...(quote && {purchaseAcceptance:quote.token}) }, cookie);
+    const agreement = offers[0].parts.some((part) => part.kind === "club")
+      ? await acceptedClub(operation, cookie, order)
+      : {};
+    await operation("commerce/attempts", {
+      order, connection: "test", ...agreement,
+      ...(quote && {purchaseAcceptance:quote.token}),
+    }, cookie);
     const body = JSON.stringify(payment);
     const notice = await fetch(
       process.env.API_URL + "/integrations/payments/test",
@@ -175,6 +185,8 @@ async function seed() {
   const { configureAuthor } =
     await import("../../dist/apps/server/modules/identity/index.js");
   await configureAuthor("grant", authorEmail);
+  if (["trial", "profiles", "migration"].includes(situation))
+    await operation("commerce/club-terms", clubTerms, author);
   const course = async (action, fields) =>
     (await operation("courses", { action, ...fields }, author)).json();
   const title = "Наблюдение за светом";
@@ -363,7 +375,7 @@ if (situation === "profiles") {
       ).rowCount
     ) {
       await db.query("SELECT set_config('profile.catalogue',$1,true)", [
-        JSON.stringify(fixture),
+        JSON.stringify({ ...fixture, clubTerms }),
       ]);
       await db.query(await readFile(join("scenario-schema", name), "utf8"));
       await db.query("INSERT INTO verification_updates VALUES($1)", [name]);

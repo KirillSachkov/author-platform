@@ -1,3 +1,4 @@
+import { acceptedClub } from "./club-agreement.mjs";
 import { createServer } from "node:http";
 import { createHmac, randomUUID, randomBytes } from "node:crypto";
 import { clubId } from "../../dist/packages/contracts/club-id.js";
@@ -135,7 +136,9 @@ export async function beginTrial({
       { id: order, offer: clubOffer.id },
       cookie,
     );
-    await operation("commerce/attempts", { order, connection: "test" }, cookie);
+    await operation("commerce/attempts", {
+      order, connection: "test", ...await acceptedClub(operation, cookie, order),
+    }, cookie);
     if (action !== "pending")
       await notify(action === "pay" ? "paid" : "failed");
   }
