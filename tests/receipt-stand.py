@@ -286,11 +286,12 @@ def wrong_offer_link(buyer, order, contact):
 def interrupted_edit(buyer, order, offer, contact):
     from club_tariff_browser import tariff_browser
 
-    path = f"/offers/{offer}#order-{order}"
+    path = f"/offers/{offer}"
     expected = f"/orders/{order}"
     with tariff_browser("receipt-interrupted") as (browser, login, _, _):
         login(buyer, path)
         browser("wait", '[name="receiptContact"]')
+        browser("eval", f"location.hash='order-{order}'")
         browser("fill", '[name="receiptContact"]', contact)
         browser("select", '[name="method"]', "tbank")
         browser("check", '[name="purchaseAcceptance"]')
@@ -301,8 +302,16 @@ def interrupted_edit(buyer, order, offer, contact):
             json.loads(browser("eval", "new URLSearchParams(location.search).get('returnTo')"))
             == expected
         )
-        browser("open", status["url"] + path)
+        browser("open", status["url"] + path + "#order-" + order)
         browser("wait", "[data-sign-in]")
+        destination = (
+            "new URL(document.querySelector('[data-sign-in]').href).searchParams.get('returnTo')"
+        )
+        browser("wait", "--fn", f"{destination} === '{expected}'")
+        browser("eval", "location.hash=''")
+        browser("wait", "--fn", f"{destination} === '{path}'")
+        browser("eval", f"location.hash='order-{order}'")
+        browser("wait", "--fn", f"{destination} === '{expected}'")
         browser("click", "[data-sign-in]")
         browser("wait", "--fn", "location.pathname === '/account'")
         assert (

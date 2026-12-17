@@ -118,8 +118,15 @@ function prepare(form: HTMLFormElement) {
   );
   const signIn = form.querySelector<HTMLAnchorElement>("[data-sign-in]");
   if (!signIn && (!button || !label || !spinner)) return;
-  const editing = /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
-  if (signIn && editing) signIn.href = checkoutSignIn(editing);
+  const editOrderId = () =>
+    /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
+  if (signIn) {
+    const refreshSignIn = () => {
+      signIn.href = checkoutSignIn(editOrderId());
+    };
+    refreshSignIn();
+    window.addEventListener("hashchange", refreshSignIn);
+  }
   const caption = label?.textContent ?? "";
   const wait = (busy: boolean) => {
     if (!button || !label || !spinner) return;
@@ -158,6 +165,7 @@ function prepare(form: HTMLFormElement) {
       // switch the saved order may no longer belong to this buyer.
       // An explicit edit from purchase history also works in a clean tab.
       // The order endpoint checks both buyer and offer before changing it.
+      const editing = editOrderId();
       const prior = editing ?? sessionStorage.getItem(key);
       const missing = prior && (await paymentState(prior)) === "missing";
       if (editing && missing)
