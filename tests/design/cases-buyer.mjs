@@ -7,24 +7,11 @@ const { renderSteps } = createRequire(import.meta.url)(
   "../../dist/apps/web/onboarding.js",
 );
 
-// Supply #117 copy only to the pinned layout. Keep the product and both layouts intact.
-async function acceptedCopy(page, selector, before, after) {
-  if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB) return;
+// Both builds include the current terms. Check the actual copy without rewriting the DOM.
+async function checkClubCopy(page, selector, expected) {
   const target = page.locator(selector);
-  if ((await target.count()) !== 1)
-    throw Error("Expected one accepted " + selector);
-  await target.evaluate(
-    (node, { before, after }) => {
-      if (
-        node.childNodes.length !== 1 ||
-        node.firstChild.nodeType !== Node.TEXT_NODE ||
-        node.textContent !== before
-      )
-        throw Error("Unexpected accepted club copy");
-      node.firstChild.data = after;
-    },
-    { before, after },
-  );
+  if ((await target.count()) !== 1 || (await target.textContent()) !== expected)
+    throw Error("Unexpected club copy in " + selector);
 }
 
 const acceptedSteps = new Map();
@@ -467,12 +454,7 @@ export function cases(f) {
     },
     // The navigation around the page and the existing sections below the board are compared elsewhere.
     act: async (page) => {
-      await acceptedCopy(
-        page,
-        "#renewal-state",
-        `Следующее списание ${priceOf(6000)} · 12 декабря`,
-        next,
-      );
+      await checkClubCopy(page, "#renewal-state", next);
       await page.evaluate(() => {
         document
           .querySelectorAll(".side,.nav,.bars")
@@ -648,10 +630,9 @@ export function cases(f) {
       {
         text: clubTerms,
         act: (page) =>
-          acceptedCopy(
+          checkClubCopy(
             page,
             '.pform > p.fine:has-text("После подтверждения предоплаты")',
-            "После подтверждения предоплаты ежемесячные списания прекратятся. Уже отправленный платёж будет учтён по результату банка.",
             prepayment,
           ),
       },
