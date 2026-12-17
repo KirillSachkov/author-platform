@@ -31,7 +31,7 @@ function find<T extends HTMLElement = HTMLElement>(id: string) {
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return find<T>(id) as T;
 }
-function firstScreen() {
+function fallbackScreen() {
   return find("signed-in") ? "signed-in" : "email-step";
 }
 const codeLifetime = 5 * 60 * 1000;
@@ -39,7 +39,7 @@ const resendPause = 60;
 let screen =
   document.querySelector<HTMLElement>(
     "[data-view]:not([hidden]), .statw:not([hidden])",
-  )?.id ?? firstScreen();
+  )?.id ?? fallbackScreen();
 let deliveryAddress = "";
 let codeSentAt = 0;
 let submitting = false;
@@ -106,7 +106,7 @@ function show(next: string, focus = true) {
     document.body.classList.toggle("solo", next !== "signed-in");
   if (previous !== next && pageView) {
     const back =
-      next === firstScreen() ||
+      next === fallbackScreen() ||
       (order.includes(next) && order.indexOf(next) < order.indexOf(previous));
     pageView.classList.remove("enA", "fwd", "bwd");
     void pageView.offsetWidth;
@@ -488,7 +488,7 @@ async function submit(
       operation === "sign-out"
         ? undefined
         : () => {
-            show(operation === "sign-in" ? "code-step" : firstScreen(), false);
+            show(operation === "sign-in" ? "code-step" : fallbackScreen(), false);
             submit(operation, body, rejected, success).catch(connectionError);
           },
     );
@@ -710,7 +710,7 @@ async function finishTelegram(operation: "cancel" | "complete") {
     }
     clearTelegramAttempt();
     if (operation === "cancel") {
-      show(firstScreen());
+      show(fallbackScreen());
       toast("Запрос отменён. Можно начать заново.");
     } else if (attempt.purpose === "link") reloadWith("Telegram подключён");
     else enterCabinet();
@@ -779,7 +779,7 @@ function leave() {
   else if (contactFlow) submitContact("cancel").catch(connectionError);
   else if (telegramAttempt) finishTelegram("cancel").catch(connectionError);
   else {
-    show(firstScreen(), false);
+    show(fallbackScreen(), false);
     find("email")?.focus();
   }
 }
@@ -868,7 +868,7 @@ if (email && code) {
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
   on("email-login", () => show("email-step"));
   onAll("[data-telegram-login]", () => {
-    if (screen !== "entry-step") show(firstScreen(), false);
+    if (screen !== "entry-step") show(fallbackScreen(), false);
     beginTelegram({ purpose: "login" }).catch(connectionError);
   });
   on("edit-email", leave);
