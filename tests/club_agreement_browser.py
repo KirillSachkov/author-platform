@@ -193,9 +193,13 @@ def checkout(author, checks):
         browser("wait", "--text", "Платёж подтверждён")
         on_screen(browser, "[data-order-agreement]")
         capture("terms-paid-mobile")
-        press(browser, "details:has([data-request-refund]) summary")
-        press(browser, "[data-request-refund]")
-        browser("wait", "--text", "Запрос на возврат №")
+        assert browser("get", "count", "[data-request-refund]") == "0"
+        assert "Запросить возврат" not in browser("get", "text", "body")
+        assert "Для возврата напиши в поддержку" in browser("get", "text", "[data-order-agreement]")
+        assert (
+            browser("get", "attr", '[data-order-agreement] a[href^="mailto:"]', "href")
+            == "mailto:" + edition(5)["support"]
+        )
         assert commerce("subscription", who)["state"] == "active"
         browser("open", web + "/club")
         on_screen(browser, "[data-stop-renewal]")
@@ -214,8 +218,8 @@ def checkout(author, checks):
         finally:
             browser("record", "stop")
         login(author, "/author/support/" + oid)
-        browser("wait", "--text", "Запрос на возврат №")
-        assert "Списания запрещены" in browser("get", "text", "body")
+        browser("wait", "--text", "Списания запрещены")
+        assert "Вернуть платёж" in browser("get", "text", "body")
         _, another = account()
         other, _, _ = notification(author, another, "352002")
         login(author, "/author/support/" + other)
@@ -229,5 +233,5 @@ def checkout(author, checks):
         browser("wait", "--text", "Списания запрещены")
         assert commerce("subscription", another)["prohibited"]
     checks.append(
-        "В браузере проверены редакции 1 и 4–6, отказ при смене условий, заказ, запрос возврата и оба пути запрета."
+        "В браузере проверены редакции 1 и 4–6, отказ при смене условий, адрес поддержки и оба пути запрета."
     )

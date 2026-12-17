@@ -1,11 +1,5 @@
 import { z } from "zod";
-import {
-  methods,
-  purchaseQuote,
-  part,
-  cardBinding,
-  refundTicket,
-} from "./commerce.js";
+import { methods, purchaseQuote, part, cardBinding } from "./commerce.js";
 
 // Read may observe Telegram membership for 12 seconds. A reminder then waits up to 38 seconds for delivery.
 export function supportTimeout(action: string | undefined) {
@@ -20,7 +14,6 @@ export const supportFilter = z.enum([
   "paid",
   "issued",
   "refunded",
-  "requested",
   "receipt_missing",
 ]);
 const reference = z.strictObject({ id: z.uuid(), title: z.string() });
@@ -198,7 +191,6 @@ export const supportCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("previewGrant"), ...grantInput }),
   z.strictObject({
     action: z.literal("list"),
-    clubTerms: z.literal(true).optional(),
     query: z.string().trim().max(256).optional(),
     status: supportFilter.optional(),
     cursor: z.uuid().optional(),
@@ -272,7 +264,6 @@ const summary = z.strictObject({
   paid: z.boolean(),
   issued: z.boolean(),
   refunded: z.boolean(),
-  refundRequest: refundTicket.nullish(),
 });
 export const supportList = z.strictObject({
   orders: z.array(summary),

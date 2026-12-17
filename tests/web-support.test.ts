@@ -65,7 +65,6 @@ await test("an author can search orders and read the fiscal and delivery states"
         order: {
           ...order,
           accountId: "fixture-buyer",
-          refundRequest: { number: 91, requestedAt: "2026-11-28T10:33:00Z" },
         },
         student: {
           telegram: null,
@@ -229,7 +228,7 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Оплата подтверждена/);
   assert.match(page, /Выдача ожидается/);
   assert.match(page, /Попытки оплаты/);
-  assert.match(page, /Запрос на возврат №91/);
+  assert.doesNotMatch(page, /data-refund-ticket|Запрос на возврат №/);
   assert.match(page, /0123/);
   assert.match(page, /data-email-refusal/);
   assert.ok(

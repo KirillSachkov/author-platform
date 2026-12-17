@@ -9,11 +9,8 @@ export const bindingForAttempt = `(SELECT jsonb_build_object('parent',cc.parent_
  FROM commerce_club_consents cc WHERE cc.parent_attempt=coalesce(
  (SELECT r.parent_attempt FROM commerce_club_renewals r WHERE r.attempt_id=a.id),a.id)
  AND NOT cc.checkout_aborted)`;
-export const ticketForOrder = `(SELECT jsonb_build_object('number',ticket.number,'requestedAt',
- to_char(ticket.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
- FROM commerce_refund_requests ticket WHERE ticket.order_id=o.id)`;
 export const orderControls = `CASE WHEN o.parts @> '[{"kind":"club"}]'::jsonb THEN
- jsonb_build_object('refundRequest',${ticketForOrder}, 'bindings',coalesce(
+ jsonb_build_object('bindings',coalesce(
  (SELECT jsonb_agg(binding ORDER BY created_at DESC) FROM
    (SELECT a.created_at,${bindingForAttempt} AS binding FROM commerce_attempts a WHERE a.order_id=o.id) entries
  WHERE binding IS NOT NULL),'[]'::jsonb))
@@ -112,25 +109,4 @@ export async function refuseCharges(c: PoolClient, request: Refusal) {
     refusedAt: refusal.refused_at.toISOString(),
     reconciling: refusal.reconciling,
   };
-}
-
-export async function openRefundRequest(
-  c: PoolClient,
-  account: string,
-  order: string,
-) {
-  const row = (
-    await c.query<{ number: number; requested_at: Date }>(
-      `
-  INSERT INTO commerce_refund_requests(order_id)
-  SELECT o.id FROM commerce_orders o JOIN commerce_purchases p ON p.order_id=o.id
-  WHERE o.account_id=$1 AND o.id=$2 AND o.parts @> '[{"kind":"club"}]'::jsonb
-  AND (p.revoked_at IS NULL OR EXISTS (SELECT FROM commerce_refund_requests r WHERE r.order_id=o.id))
-  ON CONFLICT(order_id) DO UPDATE SET order_id=excluded.order_id RETURNING number,requested_at`,
-      [account, order],
-    )
-  ).rows[0];
-  return row
-    ? { number: row.number, requestedAt: row.requested_at.toISOString() }
-    : null;
 }

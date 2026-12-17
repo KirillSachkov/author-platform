@@ -111,7 +111,7 @@ export function prepareAgreement(form: HTMLFormElement) {
 }
 
 for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-refuse-charges],[data-request-refund]",
+  "[data-refuse-charges]",
 )) {
   button.addEventListener("click", () => {
     if (button.disabled) return;
@@ -121,27 +121,20 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
       .closest("details")!
       .querySelector('[role="status"]')!;
     message.textContent = "Отправляем…";
-    fetch(
-      "/api/v1/commerce/" + (id ? "subscription/refuse" : "refund-request"),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(
-          id ? { id } : { order: button.dataset.requestRefund },
-        ),
-        redirect: "error",
-        signal: AbortSignal.timeout(30000),
-      },
-    )
+    fetch("/api/v1/commerce/subscription/refuse", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    })
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const reply: unknown = await response.json();
         if (
           !reply ||
           typeof reply !== "object" ||
-          (id
-            ? !("prohibited" in reply && reply.prohibited === true)
-            : !("number" in reply && Number.isSafeInteger(reply.number)))
+          !("prohibited" in reply && reply.prohibited === true)
         )
           throw new Error();
         location.reload();

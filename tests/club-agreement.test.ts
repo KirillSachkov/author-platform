@@ -217,9 +217,15 @@ await test("order controls expose a mandate reference and a masked suffix, not b
   };
   const view = {
     bindings: [binding],
-    refundRequest: { number: 4, requestedAt: "2026-03-19T13:00:00.000Z" },
   };
   assert.deepEqual(clubControls.parse(view), view);
+  assert.equal(
+    clubControls.safeParse({
+      ...view,
+      refundRequest: { number: 4, requestedAt: "2026-03-19T13:00:00.000Z" },
+    }).success,
+    false,
+  );
   for (const change of [
     { last4: "unmasked" },
     { rebill: "7" },

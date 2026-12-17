@@ -57,7 +57,6 @@ const statuses = [
   ["paid", "Оплачены"],
   ["issued", "Выданы"],
   ["refunded", "С возвратом"],
-  ["requested", "Запросы возврата"],
   ["receipt_missing", "Чек ожидается или недоступен"],
 ] as const;
 
@@ -301,7 +300,7 @@ function detailPage(detail: SupportDetail) {
       ["Оплата", order.paid ? "Оплата подтверждена" : "Ожидается оплата"],
       ["Выдача по заказу", delivery],
     ],
-  )}${order.refundRequest ? `<p data-refund-ticket>Запрос на возврат №${order.refundRequest.number} · ${timestamp(order.refundRequest.requestedAt)}</p>` : ""}</section>${order.paid && order.parts?.some((p) => p.kind === "course") && !attempts.some((a) => a.acceptance) ? "<p>Сведения о принятии оферты не сохранены.</p>" : ""}${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
+  )}</section>${order.paid && order.parts?.some((p) => p.kind === "course") && !attempts.some((a) => a.acceptance) ? "<p>Сведения о принятии оферты не сохранены.</p>" : ""}${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
 }
 
 export async function serveSupport(req: IncomingMessage, res: ServerResponse) {

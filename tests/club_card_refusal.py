@@ -144,9 +144,7 @@ def unsent_refusal(author, checks):
     )
     assert not charges(child)
     assert not commerce("subscription", who)["reconciling"]
-    checks.append(
-        "После запрета неотправленный заказ закрыт по второй сверке."
-    )
+    checks.append("После запрета неотправленный заказ закрыт по второй сверке.")
 
 
 def protections(author, checks):
@@ -214,9 +212,10 @@ def protections(author, checks):
         == "1"
     )
     commerce("refund-request", someone, dict(order=order2), 404)
-    ticket = commerce("refund-request", who, dict(order=order2))
-    assert ticket["number"] > 0 and ticket["requestedAt"]
-    assert commerce("refund-request", who, dict(order=order2)) == ticket
+    commerce("refund-request", who, dict(order=order2), 404)
+    ref = sql("SELECT external_id FROM commerce_payments WHERE attempt_id=:'id'", id=second)
+    refund = dict(action="refund", connection="tbank", external_id=ref)
+    expect(403, "support", refund, who)
     # The v2 plan catalogue and support readers predate card controls. They
     # use strict decoders and must not receive the new fields implicitly.
     for path in ("orders", "orders?plans=2"):
@@ -230,20 +229,27 @@ def protections(author, checks):
     old_list = expect(200, "support", dict(action="list", query=order2), author)[1]
     assert len(old_list["orders"]) == 1 and "refundRequest" not in old_list["orders"][0]
     card = expect(200, "support", dict(action="read", id=order2, clubTerms=True), author)[1]
-    assert card["order"]["refundRequest"] == ticket
+    assert "refundRequest" not in card["order"]
     mine = next(x for x in commerce("orders?plans=2&agreements=1", who) if x["id"] == order2)
     assert mine["clubControls"] == dict(
-        bindings=[dict(parent=second, last4="4321", prohibited=True)], refundRequest=ticket
+        bindings=[dict(parent=second, last4="4321", prohibited=True)]
     )
     assert any(a.get("binding", {}).get("prohibited") for a in card["attempts"])
-    queue = expect(200, "support", dict(action="list", status="requested", clubTerms=True), author)[
-        1
-    ]["orders"]
-    assert [row["id"] for row in queue] == [order2]
-    assert queue[0]["refundRequest"] == ticket
     assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=second) == "0"
+    assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
+    assert (
+        sql(
+            """SELECT count(*) FILTER(WHERE order_id=:'first' AND revoked_at IS NULL),
+                  count(*) FILTER(WHERE order_id=:'second' AND revoked_at IS NOT NULL)
+           FROM commerce_purchases WHERE order_id IN (:'first',:'second')""",
+            first=order,
+            second=order2,
+        )
+        == "1|1"
+    )
+    assert not charges(child)
     checks.append(
-        "Отказ по той же карте остановил двух обработчиков и ручной запуск. Отмена и запрос возврата проверены отдельно."
+        "Запрет остановил два обработчика и ручной повтор. Возврат через поддержку сохранил первую покупку."
     )
     _, late = account()
     oid, aid, finish = notification(author, late, "345679", defer=True)

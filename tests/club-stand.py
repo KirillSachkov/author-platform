@@ -74,7 +74,7 @@ def check_renewal_dates(buyer, purchase, monthly):
         assert quote["clubExpiry"]==f"{year+1}-01-31T{clock}.000Z"
         assert quote["nextDate"]==f"{year+1}-01-31"
         html=page("/orders/"+order,buyer)[1]
-        assert f"клуб будет доступен до {renewed}." in html
+        assert f"клуб будет доступен до {renewed} (мск)." in html
         assert f"31 января {year+1} (UTC)" in html and f'data-date="{year+1}-01-31"' in html
         assert f">До {until}</span>" in page("/club",buyer)[1],until
 
@@ -232,7 +232,7 @@ try:
     renewal_page=page("/orders/"+pending_renewal,early)[1]
     day,month,year_=expiry.split(".")
     month=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"][int(month)-1]
-    assert f"клуб будет доступен до {int(day)} {month} {year_}" in renewal_page and "Перейти к оплате" in renewal_page
+    assert f"клуб будет доступен до {int(day)} {month} {year_} (мск)" in renewal_page and "Перейти к оплате" in renewal_page
     dual_order=pay(year,dual)
     later_order=pay(half,later)
     assert has_group(dual) and not has_group(early)

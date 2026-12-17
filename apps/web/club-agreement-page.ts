@@ -148,7 +148,7 @@ export function agreementForm(view: ClubPresentation) {
       ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия автопродления")}</span></label>`
       : "";
   const through = view.expires
-    ? `<p>При оплате сегодня клуб будет доступен до ${membershipDate(view.expires)}.</p>`
+    ? `<p>При оплате сегодня клуб будет доступен до ${membershipDate(view.expires)} (мск).</p>`
     : "";
   return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">
  <div><b>${title} · ${price(amount)}</b><p>${clubTerm(club.months)} · ${h(doc.composition)}</p>${through}</div>
@@ -240,32 +240,24 @@ async function receipt(cookie: string, order: string) {
  <p>${termLink(edition, "offer", "Оферта клуба")} · ${termLink(edition, "refund", "Возврат")} · ${termLink(edition, "seller", "Продавец")}</p>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${expires ? `<p>Доступ по расчёту на день показа · до ${membershipDate(expires)}</p>` : ""}
+ ${expires ? `<p>Доступ по расчёту на день показа · до ${membershipDate(expires)} (мск)</p>` : ""}
  <p>${h(doc.composition)} ${h(doc.telegram)} ${h(doc.limitations)}</p>
  <p>${h(statement)}</p>${permission ? `<p>${h(permission)} ${termLink(edition, "renewal", "Условия автопродления")}</p>` : ""}
  ${reminder ? `<p>${h(reminder.text)}</p>` : ""}
  <p>Показ условий · ${at(data.shownAt)}<br>${signed} · ${at(data.actedAt)}${data.paidAt ? `<br>Платёж подтверждён · ${at(data.paidAt)}` : ""}</p>
- <p>Поддержка · ${address(doc)}</p></details>`;
+ <p>Для возврата напиши в поддержку на ${address(doc)}. Укажи номер заказа.</p></details>`;
 }
 
 export async function orderAgreement(cookie: string, order: OrderView) {
   const controls = order.clubControls;
   if (!controls) return "";
-  const { refundRequest: ticket, bindings } = controls;
-  const refund = ticket
-    ? `<p>Запрос на возврат №${ticket.number} · ${at(ticket.requestedAt)}</p>`
-    : order.paid && order.state !== "refunded"
-      ? `<details class="club-request"><summary>Запросить возврат</summary>
- <p>Передадим запрос об отказе от договора и возврате в поддержку. Она проверит заказ и сообщит расчёт. Автопродление можно отключить отдельно в <a class="link" href="/club#renewal-name">клубе</a>.</p>
- <button class="btn btn-line" type="button" data-request-refund="${order.id}">Отправить запрос на возврат</button><p role="status"></p></details>`
-      : "";
+  const { bindings } = controls;
   const text = await receipt(cookie, order.id).catch(
     () => "<p>Условия заказа временно недоступны. Обнови страницу.</p>",
   );
   const body =
     text +
-    bindings.map((b) => refusal(b.parent, b.prohibited, b.last4)).join("") +
-    refund;
+    bindings.map((b) => refusal(b.parent, b.prohibited, b.last4)).join("");
   return body
     ? `<section class="club-conditions club-controls" aria-label="Действия по заказу">${body}</section>`
     : "";

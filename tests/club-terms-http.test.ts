@@ -126,7 +126,7 @@ await test("only a matching presentation can enable club checkout and the exact 
     doc.telegram,
     doc.limitations,
     "Разрешаю сохранить карту",
-    "При оплате сегодня клуб будет доступен до 15 июля 2028.",
+    "При оплате сегодня клуб будет доступен до 15 июля 2028 (мск).",
     "14 июля 2028 (UTC)",
     "14 января 2029 (UTC)",
     "в личном чате с ботом в Telegram",
@@ -276,7 +276,7 @@ await test("a proposed future charge needs a fresh presentation and a separate d
   assert.ok(!enabled.includes(" checked"));
 });
 
-await test("a paid order contains the actual version, binding and refund request, even after a new sale", async (t) => {
+await test("a paid order contains the actual version, binding and support contact without a refund form", async (t) => {
   const order = randomUUID();
   const parent = randomUUID();
   const presentation = shown(doc);
@@ -298,7 +298,6 @@ await test("a paid order contains the actual version, binding and refund request
           methods: [],
           clubControls: {
             bindings: [{ parent, last4: "0123", prohibited: true }],
-            refundRequest: { number: 91, requestedAt: expiry },
           },
         },
       ]);
@@ -327,18 +326,22 @@ await test("a paid order contains the actual version, binding and refund request
     "/club-terms/1#offer",
     "0123",
     "Списания запрещены",
-    "Запрос на возврат №91",
+    "Для возврата напиши в поддержку",
+    "Укажи номер заказа",
     "Редакция 1",
     "Абонемент · 6 месяцев",
     "Цена при согласии · 570",
-    "Доступ по расчёту на день показа · до 15 июля 2028",
+    "Доступ по расчёту на день показа · до 15 июля 2028 (мск)",
     doc.composition,
     doc.support,
     "14 января 2029 (UTC)",
     "Платёж подтверждён",
   ])
     assert.ok(html.includes(part), part);
-  assert.ok(!html.includes("data-request-refund"));
+  assert.doesNotMatch(
+    html,
+    /data-request-refund|Запросить возврат|Отправить запрос на возврат|refund-request/,
+  );
 });
 
 await test("public commerce reads forward only an explicit agreement opt-in", async (t) => {

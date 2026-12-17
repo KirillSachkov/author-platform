@@ -1,4 +1,4 @@
-import { bindingForAttempt, ticketForOrder } from "./card-refusals.js";
+import { bindingForAttempt } from "./card-refusals.js";
 import { Pool } from "pg";
 import {
   supportDetail,
@@ -6,25 +6,18 @@ import {
   type SupportCommand,
 } from "../../../../../packages/contracts/support.js";
 const db = new Pool({ allowExitOnIdle: true });
-const summaryColumns = (
-  clubTerms = false,
-) => `o.id,o.title,o.email,o.amount,o.currency,
+const summaryColumns = `o.id,o.title,o.email,o.amount,o.currency,
   p.order_id IS NOT NULL AS paid,
   coalesce(p.issued AND p.revoked_at IS NULL,false) AS issued,
-  p.revoked_at IS NOT NULL AS refunded${
-    clubTerms
-      ? `,
-  ${ticketForOrder} AS "refundRequest"`
-      : ""
-  }`;
+  p.revoked_at IS NOT NULL AS refunded`;
 const orders =
-  "FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id LEFT JOIN commerce_refund_requests ticket ON ticket.order_id=o.id";
+  "FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id";
 const pageSize = 25;
 export async function listSupport(
   command: Extract<SupportCommand, { action: "list" }>,
 ) {
   const result = await db.query<{ id: string }>(
-    `SELECT ${summaryColumns(command.clubTerms)} ${orders}
+    `SELECT ${summaryColumns} ${orders}
  WHERE ($1::uuid IS NULL OR (o.created_at,o.id)<(SELECT created_at,id FROM commerce_orders WHERE id=$1))
  AND ($2='' OR strpos(lower(o.email),lower($2))>0 OR strpos(lower(o.title),lower($2))>0 OR o.id::text=$2 OR o.account_id=$2 OR EXISTS (
    SELECT FROM commerce_attempts a LEFT JOIN commerce_payments m ON m.attempt_id=a.id
@@ -33,7 +26,6 @@ export async function listSupport(
  AND CASE $3::text WHEN 'awaiting' THEN p.order_id IS NULL WHEN 'paid' THEN p.order_id IS NOT NULL
  WHEN 'issued' THEN p.issued AND p.revoked_at IS NULL WHEN 'refunded' THEN EXISTS (
  SELECT FROM commerce_refunds f JOIN commerce_attempts a ON a.id=f.attempt_id WHERE a.order_id=o.id AND f.status='confirmed')
- WHEN 'requested' THEN ticket.number IS NOT NULL AND p.revoked_at IS NULL
  WHEN 'receipt_missing' THEN EXISTS (
  SELECT FROM commerce_attempts a JOIN commerce_payments m ON m.attempt_id=a.id
  LEFT JOIN commerce_support_receipts r ON r.connection=m.connection AND r.external_id=m.external_id AND r.kind='payment'
@@ -60,7 +52,7 @@ export async function readSupport(id: string, clubTerms = false) {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const order = (
       await client.query<Record<string, unknown>>(
-        `SELECT ${summaryColumns(clubTerms)},o.account_id AS "accountId",o.parts ${orders} WHERE o.id=$1`,
+        `SELECT ${summaryColumns},o.account_id AS "accountId",o.parts ${orders} WHERE o.id=$1`,
         [id],
       )
     ).rows[0];

@@ -1,4 +1,4 @@
-import { refuseCharges, openRefundRequest } from "./adapters/card-refusals.js";
+import { refuseCharges } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
@@ -661,14 +661,6 @@ export async function handleCommerce(
     if (!input.success) return fail(400);
     const result = await db.transaction((c) =>
       refuseCharges(c, { account: account.accountId, parent: input.data.id }),
-    );
-    return result ? Response.json(result) : fail(404);
-  }
-  if (route === "refund-request") {
-    const input = z.strictObject({ order: z.uuid() }).safeParse(body);
-    if (!input.success) return fail(400);
-    const result = await db.transaction((c) =>
-      openRefundRequest(c, account.accountId, input.data.order),
     );
     return result ? Response.json(result) : fail(404);
   }

@@ -191,10 +191,6 @@ export const paymentStatus = z.strictObject({
     "refunded",
   ]),
 });
-export const refundTicket = z.strictObject({
-  number: z.int().positive(),
-  requestedAt: z.iso.datetime(),
-});
 export const cardBinding = z.strictObject({
   parent: z.uuid(),
   prohibited: z.boolean(),
@@ -205,7 +201,6 @@ export const cardBinding = z.strictObject({
 });
 export const clubControls = z.strictObject({
   bindings: z.array(cardBinding),
-  refundRequest: refundTicket.nullable(),
 });
 export const orderView = offer.extend({
   clubControls: clubControls.optional(),

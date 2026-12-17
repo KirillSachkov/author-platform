@@ -27,7 +27,7 @@ export async function clubLayout(page, screen, data) {
           .querySelector(".pstat.pokw")
           .insertAdjacentHTML(
             "afterend",
-            `<section style="${panel};margin-top:16px">${details("Условия заказа · Редакция 1")}${details("Запросить возврат")}</section>`,
+            `<section style="${panel};margin-top:16px">${details("Условия заказа · Редакция 1")}</section>`,
           );
         return;
       }
@@ -64,7 +64,7 @@ export async function clubLayout(page, screen, data) {
       pay.insertAdjacentHTML(
         "beforebegin",
         `<section style="${panel}">
-      <div><b style="color:var(--fg)">К оплате · ${charge}</b><p style="margin:0">6 месяцев · Библиотека и практикум</p><p style="margin:0">При оплате сегодня клуб будет доступен до ${date}.</p></div>
+      <div><b style="color:var(--fg)">К оплате · ${charge}</b><p style="margin:0">6 месяцев · Библиотека и практикум</p><p style="margin:0">При оплате сегодня клуб будет доступен до ${date} (мск).</p></div>
       <p style="margin:0">Для участия в беседе нужен Telegram. Доступ участника без передачи другому лицу</p>
       <p style="margin:0">Редакция 1 · ${link("seller", "Продавец")} · ${link("refund", "Возврат")}</p>
       <label class="pcons" style="font-size:14px;color:var(--fg)"><input type="checkbox" required><span>Принимаю ${link("offer", "оферту клуба")}</span></label>

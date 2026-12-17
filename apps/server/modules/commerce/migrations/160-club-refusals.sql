@@ -25,9 +25,3 @@ RETURNS timestamptz LANGUAGE sql STABLE AS $$
         AND (previous.card_key IS NULL OR candidate.card_key IS NULL)
         AND candidate.rebill_id IS NOT NULL)))
 $$;
-
-CREATE TABLE commerce_refund_requests (
-  number integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  order_id uuid NOT NULL UNIQUE REFERENCES commerce_purchases(order_id),
-  requested_at timestamptz NOT NULL DEFAULT clock_timestamp()
-);

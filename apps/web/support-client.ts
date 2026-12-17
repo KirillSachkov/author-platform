@@ -115,12 +115,7 @@ function orderCard(order: SupportList["orders"][number]) {
       lines(
         order.title,
         part("rts only-m", `${email} · ${money}`),
-        part(
-          "rts adm-cut",
-          (order.refundRequest
-            ? "Запрос на возврат №" + order.refundRequest.number + " · "
-            : "") + order.id,
-        ),
+        part("rts adm-cut", order.id),
       ),
     ),
     part("c2 hide-m adm-cut", email),
@@ -186,10 +181,7 @@ function startSearch(form: HTMLFormElement) {
     feedback.classList.remove("adm-sr");
     showStatus(feedback, `Загружаем список ${noun}…`);
     try {
-      const reply = await post(
-        "/api/v1/support",
-        command.action === "list" ? { ...command, clubTerms: true } : command,
-      );
+      const reply = await post("/api/v1/support", command);
       if (!reply.ok) {
         if (reply.status === 401 || reply.status === 403) {
           results.replaceChildren();
