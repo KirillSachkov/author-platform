@@ -110,10 +110,15 @@ function indexDirectory(directory: SourceDirectory) {
   return { resolve, orphans, verified };
 }
 
+export function withoutCabinet(directory: SourceDirectory) {
+  const linked = new Set(directory.links.map((l) => l.identity));
+  const known = new Set(directory.logins.map((l) => l.telegram));
+  return (contact: SourceDirectory["contacts"][number]) =>
+    !linked.has(contact.identity) && !known.has(contact.telegram);
+}
 export function reconcileBuyers(input: unknown) {
   const directory = sourceDirectory.parse(input);
   const { resolve, orphans, verified } = indexDirectory(directory);
-  const linked = new Set(directory.links.map((l) => l.identity));
   const review: Exception[] = [...orphans];
   const buyers: Buyer[] = [];
   for (const account of directory.accounts) {
@@ -127,7 +132,7 @@ export function reconcileBuyers(input: unknown) {
     review,
     verified,
     unregistered: directory.contacts
-      .filter((c) => !linked.has(c.identity))
+      .filter(withoutCabinet(directory))
       .map((c) => c.identity),
   };
 }

@@ -102,7 +102,13 @@ export async function planImport(
       source.directory.newBot,
       buyer.telegram,
     );
-    if (identity.used || billing.ordered || access.other || workshop.local)
+    if (
+      identity.used ||
+      billing.ordered ||
+      access.other ||
+      workshop.local ||
+      workshop.guest
+    )
       retained.add(account);
     if (!prior && (workshop.guest || workshop.local)) {
       protectedAccounts.add(account);
@@ -116,18 +122,28 @@ export async function planImport(
         (prior.stamp !== identity.stamp ||
           prior.digest !== prepared.hash(binding)))
     ) {
-      protectedAccounts.add(account);
+      // Undo removes only the rows whose own owner and stamp still match.
+      // Protecting the local login must not retain an untouched imported grant.
+      if (reverse) retained.add(account);
+      else protectedAccounts.add(account);
       review.push({ source: buyer.source, reason: "occupied-identity" });
       continue;
     }
     if (reverse) continue;
     const isHolder = holders.has(buyer.source);
-    const member = isHolder && !access.lifetime && !billing.blocking;
-    if (isHolder && !member)
+    const member =
+      isHolder && !access.lifetime && !access.future && !billing.blocking;
+    if (isHolder && !member) {
+      protectedAccounts.add(account);
       review.push({
         source: buyer.source,
-        reason: access.lifetime ? "existing-lifetime" : "payment-review",
+        reason: access.lifetime
+          ? "existing-lifetime"
+          : access.future
+            ? "future-lifetime"
+            : "payment-review",
       });
+    }
     changes.compare(handle, identity.stamp, {
       content: binding,
       insert: () => importBuyer(query, account, buyer),
@@ -224,6 +240,8 @@ export async function planImport(
           "existing-link",
           "unmapped-right",
           "payment-review",
+          "future-lifetime",
+          "existing-lifetime",
           "workshop-conflict",
           "source-subscription",
         ].includes(r.reason),

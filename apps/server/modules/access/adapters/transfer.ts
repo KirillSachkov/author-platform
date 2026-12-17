@@ -11,9 +11,17 @@ export async function inspectTransferAccess(
   writing: boolean,
 ) {
   if (writing) await lockClub({ query }, account);
-  const { rows } = await query<{ lifetime: boolean; other: boolean }>(
-    `SELECT EXISTS(SELECT FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
-    AND expires_at IS NULL AND purchase_id<>$2) AS lifetime,
+  const { rows } = await query<{
+    lifetime: boolean;
+    future: boolean;
+    other: boolean;
+  }>(
+    `WITH independent AS (
+      SELECT starts_at FROM access_purchase_rights WHERE account_id=$1 AND kind='club' AND revoked_at IS NULL
+      AND expires_at IS NULL AND purchase_id<>$2
+    )
+    SELECT EXISTS(SELECT FROM independent WHERE starts_at<=access_term_now()) AS lifetime,
+    EXISTS(SELECT FROM independent WHERE starts_at>access_term_now()) AS future,
     EXISTS(SELECT FROM access_purchase_rights WHERE account_id=$1 AND purchase_id<>ALL($3::uuid[]))
     OR EXISTS(SELECT FROM access_course_grants WHERE account_id=$1)
     OR EXISTS(SELECT FROM access_material_grants WHERE account_id=$1) AS other`,

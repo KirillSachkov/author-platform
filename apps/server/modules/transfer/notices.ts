@@ -1,6 +1,6 @@
 import type { SourceDirectory } from "../../../../packages/contracts/transfer.js";
 import { transferEntry } from "../../../../packages/contracts/transfer-entry.js";
-import { byKey, type Buyer } from "./directory.js";
+import { byKey, withoutCabinet, type Buyer } from "./directory.js";
 
 // This is a private preview, never a delivery list for the new bot.
 // A revoked or conflicting identity cannot be used to address a buyer.
@@ -13,8 +13,7 @@ export function previewTransferNotices(
   const url = transferEntry(username);
   const byActor = byKey(directory.contacts, (c) => c.identity);
   const byTelegram = byKey(directory.contacts, (c) => c.telegram);
-  const linked = new Set(directory.links.map((l) => l.identity));
-  const known = new Set(directory.logins.map((l) => l.telegram));
+  const unregistered = withoutCabinet(directory);
   const buyers = new Map(
     imported.filter((b) => b.telegram).map((b) => [b.telegram, b.source]),
   );
@@ -31,7 +30,7 @@ export function previewTransferNotices(
       c.delivery !== "allowed" ||
       byActor.get(c.identity)?.length !== 1 ||
       byTelegram.get(c.telegram)?.length !== 1 ||
-      (!source && (linked.has(c.identity) || known.has(c.telegram)))
+      (!source && !unregistered(c))
     ) {
       groups.excluded++;
       continue;
