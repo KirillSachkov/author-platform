@@ -332,6 +332,9 @@ jobs:
             .evidence/stand-*/editorial-*/receipt.json
             .evidence/stand-*/editorial-*/source.json
             .evidence/stand-*/editorial-*/editor.webm
+            .evidence/stand-*/editorial-*/conflict.png
+            .evidence/stand-*/editorial-*/current.png
+            .evidence/stand-*/editorial-*/preview.png
             .evidence/feature-checks/114.json
           include-hidden-files: true
           if-no-files-found: error
