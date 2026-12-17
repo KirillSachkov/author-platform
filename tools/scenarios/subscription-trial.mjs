@@ -62,6 +62,7 @@ async function bankFixture(listen) {
       res.writeHead(404).end();
     }),
   );
+  process.env.CLUB_SALES_AUTHORIZED = "1";
   process.env.TBANK_TERMINAL = "synthetic113";
   process.env.TBANK_PASSWORD = randomBytes(32).toString("hex");
   process.env.COMMERCE_ORIGIN = "http://localhost";
