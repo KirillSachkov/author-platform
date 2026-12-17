@@ -7,7 +7,18 @@ import json
 import subprocess
 from uuid import uuid4
 
-from identity_fixture import begin, cookie, decide, expect, prefix, sql, start, status, user
+from identity_fixture import (
+    account,
+    begin,
+    cookie,
+    decide,
+    expect,
+    prefix,
+    sql,
+    start,
+    status,
+    user,
+)
 
 server = status["project"] + "-api-1"
 issuer = "https://login.example.test"
@@ -138,8 +149,17 @@ source["progress"] = [
     dict(kind="position", target="take", account="first", at=earlier, seconds=7.25),
     dict(kind="bookmark", target="lesson", account="first", at=earlier),
 ]
+duplicate_address = uuid4().hex + "@example.test"
+source["directory"]["accounts"].append(actor("occupied"))
+source["directory"]["logins"].append(
+    dict(account="occupied", issuer=issuer, subject="s-occupied", email=duplicate_address)
+)
+candidate = command("preview", source)
+assert any(b["source"] == "occupied" for b in candidate["buyers"])
+account(duplicate_address)
 before = totals()
 initial = counts()
+command("apply", source, candidate["confirmation"], "transfer_confirmation_changed")
 for table, property, value in [
     ("club", "chat", "-12345"),
     ("courses", "materials", ["lesson"]),
@@ -159,12 +179,18 @@ assert len(plan["confirmation"]) == 64
 assert [r["source"] for r in plan["buyers"]] == ["first", "second", "free"]
 assert [r["source"] for r in plan["buyers"] if r["member"]] == ["first"]
 assert plan["notices"]["groups"] == dict(members=["bot-1"], others=["visitor"], excluded=1)
-assert {row["reason"] for row in plan["review"]} == {"blocked", "telegram-mismatch", "orphan-right"}
+assert {row["reason"] for row in plan["review"]} == {
+    "blocked",
+    "telegram-mismatch",
+    "orphan-right",
+    "occupied-identity",
+}
 assert plan["unregistered"] == ["visitor"]
 assert command("preview", source) == plan and counts() == initial
 command("apply", source, "0" * 64, "transfer_confirmation_changed")
 command("preview", dict(source, secret=mail), error="invalid_transfer")
 assert counts() == initial and totals() == before
+assert plan["canApply"]
 saved = command("apply", source, plan["confirmation"])
 assert saved["buyers"] == plan["buyers"] and saved["changes"] == plan["changes"]
 applied = counts()
@@ -222,10 +248,27 @@ assert view["saved"] and view["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 7.25
 expect(200, "courses/" + cid, session=session)
 expect(200, lesson + "/bookmark", dict(saved=False), session)
+for reason in ["blocked", "expired-binding", "mismatch"]:
+    held = deepcopy(source)
+    held["revision"] = 2
+    if reason == "blocked":
+        held["directory"]["accounts"][0]["state"] = "blocked"
+    elif reason == "expired-binding":
+        held["directory"]["links"][0]["state"] = "revoked"
+    else:
+        held["entitlements"]["payments"][0]["state"] = "refunded"
+    review = command("preview", held)
+    assert not review["canApply"], reason
+    command("apply", held, review["confirmation"], "transfer_review_required")
+    assert memberships(first) == "2|1|1"
 incomplete = deepcopy(source)
 incomplete["revision"] = 2
 incomplete["entitlements"]["rights"].pop()
 command("preview", incomplete, error="incomplete_transfer")
+remapped = deepcopy(source)
+remapped["revision"] = 2
+remapped["destinations"]["materials"][0]["slug"] = "bad"
+command("preview", remapped, error="incomplete_transfer")
 next_source = deepcopy(source)
 next_source["progress"][1].update(seconds=18.5, at=cutover)
 next_source["progress"][0].update(completed=False, at=cutover)
@@ -255,7 +298,7 @@ command("preview", source, error="stale_transfer")
 command("preview", dict(next_source, asOf="2024-03-02T00:00:00.000Z"), error="stale_transfer")
 assert totals() == before
 reverse = command("preview-rollback", next_source)
-assert reverse["changes"]["preserve"] >= 3
+assert reverse["changes"]["preserve"] >= 3 and reverse["canApply"]
 command("undo", next_source, reverse["confirmation"])
 assert memberships(second) == "0|0|0"
 assert expect(200, "account", session=session)[1]["accountId"] == first
