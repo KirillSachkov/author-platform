@@ -270,12 +270,28 @@ def one_time():
         sql("SELECT attempt_id FROM commerce_payments WHERE attempt_id=:'id'", id=original)
         == original
     )
-    checks.append(
-        "Поздняя оплата старой попытки сохранила исходные условия."
+    # The transaction that began first may acquire the order lock second.
+    # Its earlier timestamp cannot move the purchase to the newer agreement.
+    second, ref2 = retry["url"].split("/")[-2:]
+    assert notify(dict(payment, attempt=second, reference=ref2)) == (200, "OK")
+    sql(
+        """UPDATE commerce_payments SET confirmed_at=confirmed_at-interval '1 minute'
+           WHERE attempt_id=:'id'""",
+        id=second,
     )
-    checks.append(
-        "Три разовые покупки получили отдельные договоры без сохранения карты."
+    assert (
+        sql(
+            """SELECT count(*) FROM commerce_payments
+           WHERE attempt_id IN (:'one',:'two')""",
+            one=original,
+            two=second,
+        )
+        == "2"
     )
+    call("orders/" + oid + "/club-agreement", stranger, code=404)
+    assert "data-order-agreement" not in order_page(oid, stranger)
+    checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
+    checks.append("Три разовые покупки получили отдельные договоры без сохранения карты.")
 
 
 output(*role, "grant", data=email)

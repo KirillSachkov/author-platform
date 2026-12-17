@@ -443,13 +443,13 @@ export async function agreementFor(
   }>(
     `
  WITH chosen AS (
-    SELECT t.id,o.offer_id,m.confirmed_at FROM commerce_orders o
+    SELECT t.id,o.offer_id,b.paid_at FROM commerce_orders o
     JOIN commerce_attempts t ON t.order_id=o.id
-    LEFT JOIN commerce_payments m ON m.attempt_id=t.id
-    WHERE o.id=$1 AND o.account_id=$2
-    ORDER BY m.confirmed_at ASC NULLS LAST,t.created_at DESC,t.id LIMIT 1
+    LEFT JOIN commerce_purchases b ON b.order_id=o.id
+    WHERE o.id=$1 AND o.account_id=$2 AND (b.order_id IS NULL OR b.paid_attempt=t.id)
+    ORDER BY t.created_at DESC,t.id LIMIT 1
  )
- SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,t.confirmed_at AS paid_at
+ SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,t.paid_at
  FROM chosen t LEFT JOIN commerce_club_renewals r ON r.attempt_id=t.id
  JOIN commerce_club_agreements a ON a.attempt_id=t.id OR a.attempt_id=r.parent_attempt
     OR (a.parent_attempt=r.parent_attempt AND a.proposal=t.offer_id)

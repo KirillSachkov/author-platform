@@ -1107,8 +1107,8 @@ async function recordPayment(
     );
     if (!fact.rowCount) throw Error("Conflicting bank reference");
     await c.query(
-      "INSERT INTO commerce_purchases(order_id,mail_state) SELECT id,CASE WHEN email IS NULL THEN 'skipped' ELSE 'pending' END FROM commerce_orders WHERE id=$1 ON CONFLICT DO NOTHING",
-      [a.order_id],
+      "INSERT INTO commerce_purchases(order_id,mail_state,paid_attempt) SELECT id,CASE WHEN email IS NULL THEN 'skipped' ELSE 'pending' END,$2 FROM commerce_orders WHERE id=$1 ON CONFLICT DO NOTHING",
+      [a.order_id, aid],
     );
     await c.query(
       "INSERT INTO commerce_receipts(connection,external_id,attempt_id,kind,status) VALUES($1,$2,$3,'payment','pending') ON CONFLICT DO NOTHING",
