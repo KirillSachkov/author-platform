@@ -187,9 +187,7 @@ def paid_recheck(tariff, order, checks):
         dict(attempt=pay, reference=ref, connection="test", amount=28300), state="failed"
     ) == (200, "OK")
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=attempt) == "1"
-    checks.append(
-        "Повтор подтверждения уже оплаченного продления не заблокировал предоплату за следующий срок. У продления остался один платёж."
-    )
+    checks.append("Повтор подтверждения не помешал предоплате. Платёж один.")
 
     # Move the next (regular) period to the refusal boundary. Its price
     # is the synthetic bank's definitive-decline amount.
@@ -232,9 +230,7 @@ def paid_recheck(tariff, order, checks):
     assert call("subscription", buyer)["reconciling"]
     assert not restorable(buyer)
     call("orders", buyer, dict(restored, id=str(uuid4())), 409)
-    checks.append(
-        "Дубль одного подтверждения сохранил цену после отказа по следующему периоду. Новый непроверенный идентификатор приостановил восстановление."
-    )
+    checks.append("Дубль сохранил цену. Другой идентификатор остановил оплату до сверки.")
 
 
 def verify_restoration(tariff, order, enrollment_mode, checks):
@@ -363,5 +359,5 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
         json.loads(e)["amount"] for e in events.splitlines() if json.loads(e)["action"] == "charge"
     ] == [amount]
     checks.append(
-        "Устаревший заказ закрыт на границе 72 часов. В окне доступна ручная оплата при закрытом наборе. Одна форма, один платёж, новый срок от подтверждения, следующее списание без повторной скидки."
+        "При закрытом наборе ручная оплата доступна до границы 72 часов. Новый срок от платежа, скидка не повторилась."
     )
