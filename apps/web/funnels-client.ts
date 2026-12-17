@@ -79,9 +79,10 @@ async function request(command: FunnelCommand) {
       "Нет ответа от сервера. Сверь сохранённую редакцию перед повтором.",
     );
   });
+  const view: unknown = await response.json();
   const { view: data } = parseFunnelReply(command, {
     status: response.status,
-    view: await response.json(),
+    view,
   });
   if (response.status !== 200)
     throw new Error(
