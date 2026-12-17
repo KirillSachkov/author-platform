@@ -488,7 +488,10 @@ async function submit(
       operation === "sign-out"
         ? undefined
         : () => {
-            show(operation === "sign-in" ? "code-step" : fallbackScreen(), false);
+            show(
+              operation === "sign-in" ? "code-step" : fallbackScreen(),
+              false,
+            );
             submit(operation, body, rejected, success).catch(connectionError);
           },
     );
