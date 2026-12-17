@@ -143,7 +143,7 @@ def protections(author, checks):
     assert [row["id"] for row in queue] == [order2]
     assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=second) == "0"
     checks.append(
-        "Отключение продления отделено от запрета по карте. Запрет по первой привязке остановил подготовленный платёж по второй у двух обработчиков и ручного вызова. Обращение за возвратом отделено от выплаты."
+        "Отказ по той же карте остановил двух обработчиков и ручной запуск. Отмена и запрос возврата проверены отдельно."
     )
     _, late = account()
     oid, aid, finish = notification(author, late, "345679", defer=True)
@@ -156,7 +156,7 @@ def protections(author, checks):
     assert commerce("subscription", late)["state"] == "cancelled"
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=aid) == "1"
     checks.append(
-        "Поддержка приняла отказ без входа покупателя. Позднее подтверждение оплаченного периода не возобновило списания."
+        "Отказ через поддержку до ответа банка сохранился после подтверждения оплаты."
     )
 
     _, unsure = account()
@@ -180,5 +180,5 @@ def protections(author, checks):
     use_bank("await processRenewal()")
     assert charges(child) == 1
     checks.append(
-        "Запрос ушёл до отказа, банк потерял ответ. Повторные и параллельные запуски не списали второй раз. Две сверки учли подтверждённый период один раз и сохранили запрет."
+        "При потере ответа две сверки учли один период. Списание не повторилось."
     )

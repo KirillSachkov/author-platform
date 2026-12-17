@@ -57,8 +57,7 @@ import {
 } from "../../../../packages/contracts/commerce.js";
 import { grantPurchase, offerRights, clubRights } from "../access/index.js";
 import { sendTransactionalMail } from "../identity/index.js";
-import { processRenewalNotice } from "./adapters/renewal-notices.js";
-export { processRenewalNotice };
+import { processRenewalNotice as remindBeforeCharge } from "./adapters/renewal-notices.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
@@ -128,6 +127,9 @@ export async function processRenewal() {
   await subscriptions.reserveRenewal(terminal);
   await subscriptions.prepareRenewal(terminal);
   await subscriptions.dispatchCharge(terminal, chargeRenewal);
+}
+export function processRenewalNotice() {
+  return remindBeforeCharge();
 }
 export async function processPurchases() {
   await Promise.allSettled([

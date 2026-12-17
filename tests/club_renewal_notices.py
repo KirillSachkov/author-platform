@@ -99,7 +99,7 @@ def reminders(author, checks):
     assert run_notice() == []
     assert not mails(address)
     checks.append(
-        "За три дня до списания два обработчика отправили одно личное сервисное напоминание. Почта для чека писем не получила. При неопределённом ответе уведомление осталось в кабинете без повтора."
+        "Два обработчика отправили одно личное напоминание за три дня. При потере ответа оно осталось в кабинете без повтора."
     )
     email, buyer = account()
     order, parent, _ = notification(author, buyer, "351002", receipt=address)
@@ -117,5 +117,5 @@ def reminders(author, checks):
     assert commerce("subscription", buyer)["notice"]["outcome"] == "delivered"
     assert mails(email).count("Скоро продление клуба") == 1 and not mails(address)
     checks.append(
-        "Проверено доставленное письмо на подтверждённую почту кабинета и независимость от другого адреса чека."
+        "Письмо пришло только на подтверждённую почту кабинета. Контакт чека не использован."
     )
