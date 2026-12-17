@@ -77,9 +77,10 @@ def page(route, buyer):
         return reply.read().decode()
 
 
-def blocked(buyer, checkout):
+def blocked(buyer, checkout, prepared=None):
     before = sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout)
-    expect(409, "commerce/attempts", agree(buyer, dict(order=checkout, connection="test")), buyer)
+    payload = prepared or agree(buyer, dict(order=checkout, connection="test"))
+    expect(409, "commerce/attempts", payload, buyer)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout) == before
 
 
@@ -332,13 +333,15 @@ try:
     assert quote(student)["methods"]
     extension = order(student)
     attempt(student, extension, price, "test")
+    still_open = agree(student, dict(order=extension, connection="test"))
     sql(
         "UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'",
         id=pending,
     )
     assert not quote(student)["methods"]
     order(student, 409)
-    blocked(student, extension)
+    expect(409, "commerce/club-presentation", dict(order=extension), student)
+    blocked(student, extension, still_open)
     checks.append(
         "Два поздних подтверждения дали один платёж и одно право. Активному доступно продление. После окончания действуют общие правила."
     )
