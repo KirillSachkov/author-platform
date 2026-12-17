@@ -120,7 +120,7 @@ export async function handleCourses(req: Request) {
       : error(401, "sign_in_required");
   }
   if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
-    const account = await resolveAccount(req.headers);
+    const account = await accountForAuthorRoute(req.headers);
     return account
       ? Response.json(await knowledge(account, new URL(req.url).searchParams), {
           headers: { "Cache-Control": "private, no-store" },
@@ -250,7 +250,7 @@ export async function handleCourses(req: Request) {
     return row ? Response.json(row) : error(409, "programme_conflict");
   }
   if (req.method !== "GET") return error(405, "method");
-  const account = await resolveAccount(req.headers);
+  const account = await accountForAuthorRoute(req.headers);
   const author = account?.role === "author";
   if (!parts.length) {
     const list = await courses(

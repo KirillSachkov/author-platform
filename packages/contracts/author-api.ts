@@ -5,7 +5,9 @@ import { manualViews } from "./analytics.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
 import { authorFunnelCommand } from "./funnels.js";
-import { programmeCommand } from "./programmes.js";
+import { programmeCommand, courseSummary } from "./programmes.js";
+import { clubView } from "./club.js";
+import { knowledgeView, publicationFact } from "./learning.js";
 import { materialCommand } from "./materials.js";
 import {
   offerInput,
@@ -22,6 +24,38 @@ import { trialActions, trialProfiles } from "./verification-profiles.js";
 
 const action = <T extends string>(name: T) =>
   z.strictObject({ action: z.literal(name) });
+// The catalogue screens use reader endpoints too. Project just the fields
+// shown by the authoring views, excluding personal progress and purchases.
+export const libraryView = z.object({
+  cards: z.array(
+    knowledgeView.shape.cards.element
+      .pick({ id: true, title: true, open: true, courses: true, live: true })
+      .extend({
+        fact: publicationFact
+          .pick({ kind: true, minutes: true, publishedAt: true, topic: true })
+          .optional(),
+      }),
+  ),
+});
+export const clubContents = clubView
+  .pick({ items: true })
+  .extend({ author: z.literal(true) });
+export const publishedView = z.object({
+  author: z.literal(true),
+  courses: z.array(courseSummary),
+});
+export const authorMaterialCommand = z.discriminatedUnion("action", [
+  ...materialCommand.options,
+  action("library"),
+]);
+export const authorProgrammeCommand = z.discriminatedUnion("action", [
+  ...programmeCommand.options,
+  action("published"),
+]);
+export const authorGuideCommand = z.discriminatedUnion("action", [
+  ...guideCommand.options,
+  action("contents"),
+]);
 export const salesCommand = z.discriminatedUnion("action", [
   action("clubSales"),
   action("setClubSales").extend({ plan: clubSales }),
@@ -87,12 +121,15 @@ export const authorCall = z.discriminatedUnion("tool", [
     tool: z.literal("attachments"),
     command: attachmentCommand,
   }),
-  z.strictObject({ tool: z.literal("programme"), command: programmeCommand }),
+  z.strictObject({
+    tool: z.literal("programme"),
+    command: authorProgrammeCommand,
+  }),
   z.strictObject({
     tool: z.literal("material_draft"),
-    command: materialCommand,
+    command: authorMaterialCommand,
   }),
-  z.strictObject({ tool: z.literal("club"), command: guideCommand }),
+  z.strictObject({ tool: z.literal("club"), command: authorGuideCommand }),
   z.strictObject({ tool: z.literal("funnel"), command: authorFunnelCommand }),
   z.strictObject({ tool: z.literal("support"), command: supportCommand }),
   z.strictObject({ tool: z.literal("sales"), command: salesCommand }),

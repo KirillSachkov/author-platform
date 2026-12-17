@@ -31,6 +31,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "material_draft": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "library":
         case "search":
         case "read":
         case "video_annotations":
@@ -58,6 +59,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "programme": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "published":
         case "list":
         case "read":
           return ["read"];
@@ -135,6 +137,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "club": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "contents":
         case "list":
           return ["read"];
         case "create":

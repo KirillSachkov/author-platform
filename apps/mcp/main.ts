@@ -1,11 +1,11 @@
-import { guideCommand } from "../../packages/contracts/club-guides.js";
 import { supportCommand } from "../../packages/contracts/support.js";
 import { authorFunnelCommand } from "../../packages/contracts/funnels.js";
-import { programmeCommand } from "../../packages/contracts/programmes.js";
-import { materialCommand } from "../../packages/contracts/materials.js";
 import { authorWorkshop } from "../../packages/contracts/workshop.js";
 import {
   attachmentCommand,
+  authorMaterialCommand as materialCommand,
+  authorProgrammeCommand as programmeCommand,
+  authorGuideCommand as guideCommand,
   analyticsCommand,
   checksCommand,
   salesCommand,
@@ -95,7 +95,7 @@ try {
       "material_draft",
       {
         description:
-          "Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_annotations читает главы и дорожки выбранного блока. video_annotations_save сохраняет полный набор chapters (секунды и название) и tracks (язык и WebVTT) с recordingId и version из чтения. Пустой список снимает добавленные дорожки или главы. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint – SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
+          "library показывает доступ и сведения о выпущенных материалах. Список и поиск фрагментов с соседями, создание, предпросмотр и точечная правка блоков общего черновика. Для видеоблока video_start возвращает попытку и адрес Tus, video_status сверяет её с провайдером. video_annotations читает главы и дорожки выбранного блока. video_annotations_save сохраняет полный набор chapters (секунды и название) и tracks (язык и WebVTT) с recordingId и version из чтения. Пустой список снимает добавленные дорожки или главы. video_preview выдаёт сеанс предпросмотра. video_replace начинает замену по previous, При конкурирующей замене read возвращает variants; video_resolve выбирает recordingId с версией черновика. video_detach снимает блок по его текущей версии version, video_delete удаляет неиспользуемую запись по recordingId. fingerprint – SHA-256 конкатенации бинарных SHA-256 фрагментов по 4 МиБ. При конфликте прочитай варианты и сохрани решение с текущей версией.",
         inputSchema: z.strictObject({ command: materialCommand }),
       },
       ({ command }) => run({ tool: "material_draft", command }, profile),
@@ -104,7 +104,7 @@ try {
       "programme",
       {
         description:
-          "Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной. Для доставки через бот сначала передай notify=true в reviewAnnouncement. Покажи автору текст и адресатов. Только по разрешению автора передай approval с тем же объявлением и confirmed=true в announce. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId. live управляет эфирами курса и клуба: list, schedule, reschedule, announce, start и record. Перед изменением прочитай версию. Для announce и start укажи решение об отправке через бот.",
+          "published показывает опубликованные версии. Создать, прочитать, изменить или опубликовать программу и выбранные уроки. announce создаёт объявление для курса или клуба. Повторяй с прежним operationId. publish выводит его на главной. Для доставки через бот сначала передай notify=true в reviewAnnouncement. Покажи автору текст и адресатов. Только по разрешению автора передай approval с тем же объявлением и confirmed=true в announce. При publishLessons одного материала notifyReaders включает отдельное оповещение всех его получателей с учётом их текущих прав. Для открытого урока visibility.open=false закрывает опубликованную редакцию без выпуска правок черновика. При embed_privacy_unconfirmed повтори syncVideoPrivacy с materialId. live управляет эфирами курса и клуба: list, schedule, reschedule, announce, start и record. Перед изменением прочитай версию. Для announce и start укажи решение об отправке через бот.",
         inputSchema: z.strictObject({ command: programmeCommand }),
       },
       ({ command }) => run({ tool: "programme", command }, profile),
@@ -131,7 +131,7 @@ try {
       "club",
       {
         description:
-          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
+          "Управлять составом клуба, подборками и навигацией. list читает общие черновики и цели. contents показывает состав клуба с категориями и доступом. create, save и publish принимают явные версии для изменения и публикации. include и archive меняют клубное право на выбранные курсы и материалы.",
         inputSchema: z.strictObject({ command: guideCommand }),
       },
       ({ command }) => run({ tool: "club", command }, profile),

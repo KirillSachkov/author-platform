@@ -134,6 +134,24 @@ async def exercise(writer, editor, publisher, owner, srv):
     assert (await same("programme", "courses", "read", courseId=course))["course"]["published"]
     await session_recording(editor, publisher, course, same)
     await same("programme", "courses", "list")
+    assert await request(writer, "programme", "published") == cabinet("courses?published=1")
+    controller = cabinet("courses/club")
+    content = await request(writer, "club", "contents")
+    assert content == {"author": True, "items": controller["items"]}
+    assert any(item["id"] == course for item in content["items"])
+    cards = cabinet("courses/knowledge")["cards"]
+
+    def visible(item):
+        summary = {key: item[key] for key in ("id", "title", "open", "courses", "live")}
+        if "fact" in item:
+            summary["fact"] = {
+                k: item["fact"][k] for k in ("kind", "minutes", "publishedAt", "topic")
+            }
+        return summary
+
+    assert cards and (await request(writer, "material_draft", "library"))["cards"] == [
+        visible(item) for item in cards
+    ]
 
     collection = await request(writer, "club", "create", kind="collection", title="Свет")
     assert any(

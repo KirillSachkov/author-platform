@@ -254,3 +254,27 @@ await test("funnel catalog sends validated fields only and media receipt matches
   assert.deepEqual(parse(1).view.asset, asset);
   assert.throws(() => parse(2048));
 });
+
+await test("reading publication facts does not return the owner's progress, reading history, or private purchases", () => {
+  const id = "00000000-0000-4000-8000-000000000158";
+  const summary = {
+    id,
+    title: "Свет",
+    open: true,
+    courses: [],
+    live: true,
+    fact: { kind: "text", minutes: 2, publishedAt: null, topic: null },
+  };
+  const full = {
+    ...summary,
+    saved: true,
+    recent: "yesterday",
+    received: [{ source: "private" }],
+    fact: { ...summary.fact, position: 72 },
+  };
+  const result = parseAuthorReply(
+    { tool: "material_draft", command: { action: "library" } },
+    { status: 200, view: { cards: [full] } },
+  );
+  assert.deepEqual(result.view, { cards: [summary] });
+});

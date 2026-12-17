@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { attachmentChunk, type AuthorCall } from "./author-api.js";
+import {
+  attachmentChunk,
+  clubContents,
+  libraryView,
+  publishedView,
+  type AuthorCall,
+} from "./author-api.js";
 import { authorContext } from "./delegation.js";
 import { currentConnection, operationLog } from "./author-connections.js";
 import { parseCommandReply, delegatedRequestTimeout } from "./command-reply.js";
@@ -40,7 +46,8 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
     if (status < 400) throw new Error("Missing operation result");
     const denied = refusal.safeParse(view);
     if (denied.success) return { status, view: denied.data };
-    if (call.tool !== "material_draft") throw new Error("Unexpected failure");
+    if (call.tool !== "material_draft" || call.command.action === "library")
+      throw new Error("Unexpected failure");
   }
   const ok = (data: Record<string, unknown>) => ({ status, view: data });
   switch (call.tool) {
@@ -73,12 +80,17 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
       return ok(item);
     }
     case "material_draft":
+      if (call.command.action === "library") return ok(libraryView.parse(view));
       return parseCommandReply("material", call.command, raw);
     case "programme":
+      if (call.command.action === "published")
+        return ok(publishedView.parse(view));
       return parseCommandReply("programme", call.command, raw);
     case "support":
       return parseCommandReply("support", call.command, raw);
     case "club":
+      if (call.command.action === "contents")
+        return ok(clubContents.parse(view));
       return parseGuideReply(call.command, raw);
     case "funnel":
       return parseFunnelReply(call.command, raw);

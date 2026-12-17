@@ -58,7 +58,10 @@ const api = schema.oneOf
     command ? expand(tool.const, command) : [tool.const],
   )
   .sort();
-const expected = new Set(Object.values(registry.routes).flat());
+const expected = new Set([
+  ...Object.values(registry.routes).flat(),
+  ...Object.keys(registry.programmatic),
+]);
 const inventory = new Set(actions);
 const missing = [...expected].filter((item) => !inventory.has(item)).sort();
 const unknown = [...inventory].filter((item) => !expected.has(item)).sort();
@@ -105,8 +108,8 @@ function browserFamily(file, action) {
   return "unclassified";
 }
 
-// Controllers shared between the material editor and a lesson must expose
-// the same delegated actions in both places. Other screens use a subset.
+// Lessons and independent materials share most editing controls. Only
+// lessons can move between modules, only independent materials add to guides.
 const editors = [
   "/author/materials/:material",
   "/author/courses/:course/lessons/:material",
@@ -120,6 +123,7 @@ function pagesFor(file, command) {
     case "video-client.ts":
       if (["material_draft.create", "material_draft.search"].includes(command))
         return ["/author/materials"];
+      if (command === "club.save") return [editors[0]];
       return editors;
     case "admin-content-page.ts":
       return ["/author/materials"];
@@ -145,8 +149,23 @@ function pagesFor(file, command) {
       if (command === "support.preferences") return ["/author/settings"];
       if (command === "support.student")
         return ["/author/support/students/:account"];
-      if (command === "support.list")
-        return ["/author/support", "/author/support/orders"];
+      if (command === "support.list") return ["/author/support/orders"];
+      if (command === "support.students")
+        return [
+          "/author/support",
+          "/author/support/students",
+          "/author/support/students/:account",
+        ];
+      if (
+        [
+          "support.previewGrant",
+          "support.applyGrant",
+          "support.remind",
+          "support.revoke",
+          "support.recover",
+        ].includes(command)
+      )
+        return ["/author/support/students/:account", "/author/support/:order"];
       return ["/author/support/:order"];
     case "live-client.ts":
       return ["/author/live"];
@@ -156,15 +175,14 @@ function pagesFor(file, command) {
         command === "programme.reviewAnnouncement"
       )
         return ["/author/announcements/new"];
+      if (command === "programme.read" || command === "programme.save")
+        return ["/author/courses/:course", editors[1]];
       if (command === "programme.create")
         return ["/author/materials", "/author/courses"];
       if (
-        [
-          "programme.save",
-          "programme.read",
-          "programme.publishLessons",
-          "programme.syncVideoPrivacy",
-        ].includes(command)
+        ["programme.publishLessons", "programme.syncVideoPrivacy"].includes(
+          command,
+        )
       )
         return ["/author/courses/:course", ...editors];
       return ["/author/courses/:course"];
@@ -195,6 +213,43 @@ for (const file of files) {
   ))
     found.add(full);
   if (!file.startsWith("apps/web/")) continue;
+  // Include actions selected through data attributes and read-only HTTP
+  // views. Literal action fields alone miss these controller paths.
+  function register(command) {
+    browserActions.add(command);
+    for (const page of pagesFor("support-client.ts", command))
+      pair(page, command);
+  }
+  if (file === "apps/web/support-page.ts") {
+    const chooser = source.match(
+      /data-list="\$\{students \? "([a-z]+)" : "([a-z]+)"\}"/,
+    );
+    if (!chooser) throw new Error("Не найден выбор раздела поддержки");
+    for (const action of chooser.slice(1)) register("support." + action);
+  }
+  if (file === "apps/web/student-panel.ts") {
+    for (const [, action] of source.matchAll(
+      /actionForm\(\s*account,\s*"([a-z]+)"/g,
+    ))
+      register("support." + action);
+  }
+  if (
+    file === "apps/web/admin-content-page.ts" &&
+    source.includes("courses/knowledge")
+  )
+    pair("/author/materials", "material_draft.library");
+  if (
+    file === "apps/web/club-guides-page.ts" &&
+    source.includes("knowledgeCards(cookie)")
+  )
+    pair("/author/guides/:guide", "material_draft.library");
+  if (file === "apps/web/club-page.ts" && source.includes("courses/club"))
+    pair("/author/club", "club.contents");
+  if (
+    file === "apps/web/authoring.ts" &&
+    source.includes("courses?published=1")
+  )
+    pair("/author/announcements/new", "programme.published");
   if (file === "apps/web/author-live-page.ts") {
     const schedule = source.indexOf("function schedule(");
     const manage = source.indexOf("function manage(");
@@ -242,7 +297,22 @@ for (const [page, list] of pairs) {
     )
       missingOnPage.push({ page, name });
 }
+const extraOnPage = [];
+for (const page of routes.filter((page) => page.startsWith("/author/support")))
+  for (const name of registry.routes[page]) {
+    if (name.startsWith("support.") && !pairs.get(page)?.has(name))
+      extraOnPage.push({ page, name });
+  }
+for (const page of editors)
+  for (const name of registry.routes[page]) {
+    if (
+      ["programme.read", "programme.save", "club.save"].includes(name) &&
+      !pairs.get(page).has(name)
+    )
+      extraOnPage.push({ page, name });
+  }
 const gaps = {
+  extraOnPage,
   missingOnPage,
   missing,
   unknown,
@@ -272,6 +342,7 @@ writeFileSync(
         [...pairs].map(([page, list]) => [page, [...list].sort()]),
       ),
       routes: registry.routes,
+      programmatic: registry.programmatic,
       other: registry.other,
       gaps,
     },

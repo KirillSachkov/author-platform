@@ -6,15 +6,15 @@
       "sales.payments",
       "sales.offers",
       "support.list",
-      "analytics.report",
       "programme.read",
       "author_context"
     ],
     "/author/announcements/new": [
-      "programme.list",
       "programme.reviewAnnouncement",
       "programme.announce",
-      "settings.announcements"
+      "settings.announcements",
+      "programme.published",
+      "club.list"
     ],
     "/author/clients": [
       "author_context",
@@ -23,7 +23,6 @@
       "settings.disconnect"
     ],
     "/author/club": [
-      "club.list",
       "club.categorize",
       "club.include",
       "club.archive",
@@ -32,7 +31,7 @@
       "sales.clubSales",
       "sales.setClubSales",
       "sales.tariff",
-      "sales.offers"
+      "club.contents"
     ],
     "/author/courses": [
       "programme.list",
@@ -47,7 +46,8 @@
       "programme.publishProgramme",
       "programme.publishLessons",
       "programme.syncVideoPrivacy",
-      "club.list"
+      "club.list",
+      "programme.live.list"
     ],
     "/author/courses/:course/lessons/:material": [
       "programme.read",
@@ -57,7 +57,6 @@
       "attachments.material",
       "club.categorize",
       "club.list",
-      "club.save",
       "programme.save",
       "programme.syncVideoPrivacy",
       "material_draft.append",
@@ -114,12 +113,14 @@
     "/author/guides/:guide": [
       "club.list",
       "club.save",
-      "club.publish"
+      "club.publish",
+      "material_draft.library"
     ],
     "/author/live": [
       "programme.live.list",
       "programme.live.schedule",
-      "programme.live.record"
+      "programme.live.record",
+      "club.list"
     ],
     "/author/live/:event": [
       "programme.live.list",
@@ -127,7 +128,8 @@
       "settings.reminder",
       "programme.live.announce",
       "programme.live.start",
-      "programme.live.record"
+      "programme.live.record",
+      "club.list"
     ],
     "/author/materials": [
       "programme.list",
@@ -135,7 +137,9 @@
       "material_draft.search",
       "material_draft.create",
       "programme.read",
-      "club.list"
+      "club.list",
+      "sales.offers",
+      "material_draft.library"
     ],
     "/author/materials/:material": [
       "material_draft.read",
@@ -158,22 +162,17 @@
       "club.categorize",
       "club.list",
       "club.save",
-      "programme.read",
-      "programme.save",
       "programme.syncVideoPrivacy"
     ],
     "/author/payments": [
       "sales.offers",
       "sales.payments",
-      "sales.publishOffer",
-      "sales.setTerms",
       "sales.tariff",
       "sales.clubSales",
       "sales.setClubSales",
       "sales.courseSales",
       "sales.setCourseSales",
       "sales.setMemberSales",
-      "support.preferences",
       "support.list"
     ],
     "/author/profiles": [
@@ -183,15 +182,10 @@
       "settings.connection",
       "author_context",
       "sales.offers",
-      "checks.diagnostics",
       "support.preferences"
     ],
     "/author/support": [
-      "support.list",
-      "support.students",
-      "support.previewGrant",
-      "support.applyGrant",
-      "support.recover"
+      "support.students"
     ],
     "/author/support/orders": [
       "support.list"
@@ -199,7 +193,6 @@
     "/author/support/:order": [
       "support.read",
       "support.refund",
-      "support.grant",
       "support.revoke",
       "support.remind",
       "support.recover",
@@ -215,7 +208,8 @@
       "support.previewGrant",
       "support.applyGrant",
       "support.revoke",
-      "support.remind"
+      "support.remind",
+      "support.students"
     ],
     "/author/verification": [
       "checks.reports",
@@ -283,5 +277,10 @@
       ],
       "access": "Локальная операция администратора установки. Источники и ключ сверки остаются вне клиентского API."
     }
-  ]
+  ],
+  "programmatic": {
+    "support.grant": "Совместимая одиночная выдача. В карточках используется предварительная проверка и подтверждение.",
+    "sales.publishOffer": "Создание отдельного предложения через API",
+    "sales.setTerms": "Редакция условий разовой покупки через API"
+  }
 }

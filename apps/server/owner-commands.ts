@@ -10,7 +10,13 @@ import { simulationApi } from "../../packages/contracts/verification-profiles.js
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { supportPath } from "../../packages/contracts/support.js";
 import { createHash } from "node:crypto";
-import { attachmentChunk } from "../../packages/contracts/author-api.js";
+import type { z } from "zod";
+import {
+  attachmentChunk,
+  libraryView,
+  clubContents,
+  publishedView,
+} from "../../packages/contracts/author-api.js";
 import {
   funnelPath,
   funnelMediaPath,
@@ -57,8 +63,16 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
     handleCommerce(request("/api/v1/commerce/" + path, body), knownSource);
   const report = (path: string, body?: unknown) =>
     handleReport(request(path, body), knownSource, activeClubAccounts);
+  async function catalogue(path: string, shape: z.ZodType) {
+    const response = await handleCourses(request("/api/v1/courses" + path));
+    return response.ok
+      ? Response.json(shape.parse(await response.json()))
+      : response;
+  }
   switch (call.tool) {
     case "programme":
+      if (call.command.action === "published")
+        return catalogue("?published=1", publishedView);
       return handleCourses(request("/api/v1/courses", call.command));
     case "attachments": {
       const cmd = call.command;
@@ -90,8 +104,12 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
       });
     }
     case "material_draft":
+      if (call.command.action === "library")
+        return catalogue("/knowledge", libraryView);
       return handleMaterials(request(materialPath, call.command), courseUsages);
     case "club":
+      if (call.command.action === "contents")
+        return catalogue("/club", clubContents);
       return handleCourses(
         request("/api/v1/courses/club/guides", call.command),
       );
