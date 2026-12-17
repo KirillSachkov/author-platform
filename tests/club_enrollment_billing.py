@@ -1,36 +1,18 @@
 """Concurrent changes to enrollment, using the public checkout and the owned test bank."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import json
-import subprocess
 from uuid import uuid4
 
-from cabinet_fixture import account, db, expect, output, sql
+from cabinet_fixture import account, expect, output, sql
+from stand_lock import hold_lock
 from support_bank_fixture import container, notify, wait
 
 
-@contextmanager
 def hold_consent_write():
     # Allow quotes and eligibility checks. Stop a new checkout at its final consent
     # write so an author's closure queues on the still-locked enrollment row.
-    with subprocess.Popen(
-        ["docker", "exec", "-i", db, "psql", "-XAtq", "-U", "platform", "-v", "ON_ERROR_STOP=1"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as holder:
-        holder.stdin.write(
-            "BEGIN; LOCK TABLE commerce_club_consents IN SHARE MODE;\n\\echo locked\n"
-        )
-        holder.stdin.flush()
-        assert holder.stdout.readline().strip() == "locked"
-        try:
-            yield
-        finally:
-            holder.stdin.write("ROLLBACK;\n\\q\n")
-            holder.stdin.flush()
-            holder.wait(timeout=5)
+    return hold_lock("LOCK TABLE commerce_club_consents IN SHARE MODE")
 
 
 def verify_subscription(author, save, page, bot_offer):

@@ -1,34 +1,16 @@
 """Two synthetic order histories, a shared lesson and independent access bases."""
 
-import subprocess
-from contextlib import contextmanager
 from uuid import uuid4
 
-from cabinet_fixture import db, expect, output, publish_test_offer, sql
+from cabinet_fixture import expect, output, publish_test_offer, sql
+from stand_lock import hold_lock
 from support_bank_fixture import attempt, container, notify, order_row, setup, wait
 
 
-@contextmanager
 def hold_catalog():
     # The HTTP handler has resolved the email session when it reaches the
     # catalog. Hold that read while the other browser confirms a merge.
-    with subprocess.Popen(
-        ["docker", "exec", "-i", db, "psql", "-XAtq", "-U", "platform", "-v", "ON_ERROR_STOP=1"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as holder:
-        holder.stdin.write(
-            "BEGIN; LOCK TABLE commerce_offers IN ACCESS EXCLUSIVE MODE;\n\\echo locked\n"
-        )
-        holder.stdin.flush()
-        assert holder.stdout.readline().strip() == "locked"
-        try:
-            yield
-        finally:
-            holder.stdin.write("ROLLBACK;\n\\q\n")
-            holder.stdin.flush()
-            holder.wait(timeout=5)
+    return hold_lock("LOCK TABLE commerce_offers IN ACCESS EXCLUSIVE MODE")
 
 
 def waiting_for_catalog():
