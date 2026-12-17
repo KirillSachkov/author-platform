@@ -1,7 +1,6 @@
+import { messageEditor } from "./telegram-editor.js";
 import {
-  formatTelegram,
-  telegramLink,
-  type TelegramStyle,
+  funnelDraft,
   funnelCatalog,
   funnelBranch,
   funnelCommand,
@@ -24,6 +23,8 @@ function required<T extends Element>(
 const editor = required<HTMLFormElement>("#draft");
 const draftSelect = required<HTMLSelectElement>("#drafts");
 const steps = required("#steps");
+const messages = new WeakMap<Element, ReturnType<typeof messageEditor>>();
+let baseline = "";
 const notice = required("#notice");
 const entry = required<HTMLFormElement>("#entry");
 const versionSelect = required<HTMLSelectElement>("[name=versionId]", entry);
@@ -190,13 +191,7 @@ function addStep(step?: FunnelDraft["steps"][number]) {
   const choices = required("[data-choices]", fieldset);
   if (step) {
     const values = { ...step, delaySeconds: String(step.delaySeconds) };
-    for (const name of [
-      "id",
-      "text",
-      "delaySeconds",
-      "next",
-      "offerId",
-    ] as const) {
+    for (const name of ["id", "delaySeconds", "next", "offerId"] as const) {
       required<HTMLInputElement | HTMLTextAreaElement>(
         '[data-field="' + name + '"]',
         fieldset,
@@ -217,7 +212,7 @@ function addStep(step?: FunnelDraft["steps"][number]) {
     addChoice(choices);
   required<HTMLButtonElement>("[data-remove]", fieldset).onclick = () =>
     fieldset.remove();
-  setupFormatting(fieldset, Boolean(step?.format));
+  messages.set(fieldset, messageEditor(fieldset, step));
   steps.append(fieldset);
 }
 
@@ -225,6 +220,7 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
   editor.reset();
   currentSlug = slug;
   currentRevision = revision;
+  baseline = draft ? JSON.stringify(funnelDraft.parse(draft)) : "";
   input(editor, "slug").value = slug;
   input(editor, "slug").readOnly = Boolean(slug);
   steps.replaceChildren();
@@ -305,10 +301,7 @@ function editDraft(): FunnelDraft {
       );
       return {
         id: value("id"),
-        text: value("text"),
-        ...(required<HTMLInputElement>("[data-rich]", fieldset).checked
-          ? { format: "rich" as const }
-          : {}),
+        ...messages.get(fieldset)!.read(),
         delaySeconds: Number(value("delaySeconds")),
         ...(next ? { next } : {}),
         ...(branch ? { branch: branch.data } : {}),
@@ -337,7 +330,13 @@ function readinessMessage(view: { reason?: string | undefined }) {
 }
 
 function saved() {
-  if (!currentSlug) throw new Error("Сначала сохрани черновик.");
+  const current = funnelDraft.safeParse(editDraft());
+  if (
+    !currentSlug ||
+    !current.success ||
+    JSON.stringify(current.data) !== baseline
+  )
+    throw new Error("Сначала сохрани черновик.");
   return { slug: currentSlug, expectedRevision: currentRevision };
 }
 
@@ -361,16 +360,18 @@ editor.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {
     const slug = input(editor, "slug").value;
+    const draft = editDraft();
     const result = funnelSaved.parse(
       await request({
         action: "save",
         slug,
         expectedRevision: currentRevision,
-        draft: editDraft(),
+        draft,
       }),
     );
     currentSlug = slug;
     currentRevision = result.revision;
+    baseline = JSON.stringify(funnelDraft.parse(draft));
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
       ? "Черновик сохранён."
@@ -498,120 +499,3 @@ tracker.onsubmit = (event) => {
 
 resetEditor();
 run(refresh);
-
-function setupFormatting(fieldset: Element, enabled: boolean) {
-  const toggle = required<HTMLInputElement>("[data-rich]", fieldset);
-  const area = required<HTMLTextAreaElement>('[data-field="text"]', fieldset);
-  const tools = required<HTMLElement>("[data-style-tools]", fieldset);
-  const toolbar = required("[data-toolbar]", fieldset);
-  const proof = required<HTMLElement>("[data-proof]", fieldset);
-  toggle.checked = enabled;
-  function appendLines(node: Element, value: string) {
-    value.split("\n").forEach((line, i) => {
-      if (i) node.append(document.createElement("br"));
-      node.append(line);
-    });
-  }
-  function refreshProof() {
-    tools.hidden = !toggle.checked;
-    area.setCustomValidity("");
-    proof.replaceChildren();
-    if (!toggle.checked || !area.value.trim()) return;
-    const message = formatTelegram(area.value.trim());
-    if (!message) {
-      const warning = "Проверь парные теги, адрес ссылки и выделение текста.";
-      proof.textContent = warning;
-      area.setCustomValidity(warning);
-      return;
-    }
-    let cursor = 0;
-    const tags = {
-      bold: "strong",
-      italic: "em",
-      strikethrough: "s",
-      underline: "u",
-      text_link: "a",
-      blockquote: "blockquote",
-      code: "code",
-      pre: "pre",
-      spoiler: "mark",
-    };
-    for (const item of message.entities) {
-      appendLines(proof, message.text.slice(cursor, item.offset));
-      const part = document.createElement(tags[item.type]);
-      if (item.url && part instanceof HTMLAnchorElement) {
-        part.href = item.url;
-        part.target = "_blank";
-        part.rel = "noopener noreferrer";
-      }
-      cursor = item.offset + item.length;
-      appendLines(part, message.text.slice(item.offset, cursor));
-      proof.append(part);
-    }
-    appendLines(proof, message.text.slice(cursor));
-  }
-  for (const [tag, label] of Object.entries({
-    b: "Жирный",
-    i: "Курсив",
-    u: "Подчеркнуть",
-    s: "Зачеркнуть",
-    code: "Код",
-    pre: "Блок кода",
-    blockquote: "Цитата",
-    spoiler: "Спойлер",
-    a: "Ссылка",
-  } satisfies Record<TelegramStyle, string>)) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "btn sm";
-    button.textContent = label;
-    button.onclick = () => {
-      const start = area.selectionStart,
-        end = area.selectionEnd;
-      const content = area.value.slice(start, end);
-      if (!content.trim() || content.includes("<")) {
-        notice.textContent = "Выдели фрагмент без других тегов.";
-        area.focus();
-        return;
-      }
-      const url = tag === "a" ? window.prompt("Адрес ссылки HTTPS") : null;
-      if (tag === "a" && !url) return;
-      if (url && !telegramLink(url)) {
-        notice.textContent = "Проверь адрес ссылки.";
-        area.focus();
-        return;
-      }
-      const replacement =
-        "<" +
-        tag +
-        (url ? ' href="' + url.replaceAll("&", "&amp;") + '"' : "") +
-        ">" +
-        content +
-        "</" +
-        tag +
-        ">";
-      const next =
-        area.value.slice(0, start) + replacement + area.value.slice(end);
-      const before = formatTelegram(area.value);
-      const after = formatTelegram(next);
-      if (
-        !before ||
-        !after ||
-        before.text !== after.text ||
-        next.length > area.maxLength
-      ) {
-        notice.textContent =
-          "Проверь границы выделения, длину текста и адрес ссылки.";
-        return;
-      }
-      area.setRangeText(replacement, start, end, "end");
-      area.focus();
-      notice.textContent = "";
-      area.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    toolbar.append(button);
-  }
-  area.addEventListener("input", refreshProof);
-  toggle.onchange = refreshProof;
-  refreshProof();
-}

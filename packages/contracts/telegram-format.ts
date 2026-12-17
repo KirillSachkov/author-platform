@@ -1,5 +1,5 @@
 // An explicit subset, never interpreted as HTML by the browser or Telegram.
-const styles = {
+export const styles = {
   b: "bold",
   i: "italic",
   u: "underline",

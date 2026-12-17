@@ -1,3 +1,4 @@
+import { messageField } from "./message-field.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { funnelPath } from "../../packages/contracts/funnels.js";
 import {
@@ -104,10 +105,7 @@ ${card(
 )}
 <template id="step"><fieldset class="adm-set"><legend class="flab">Шаг</legend>
 ${field("Код шага", '<input class="inp" data-field="id" required maxlength="32">')}
-${field("Сообщение", '<textarea class="inp big" data-field="text" required maxlength="3500"></textarea>')}
-<label><input data-rich type="checkbox"> Оформление Telegram</label>
-<div data-style-tools hidden><p class="fine">Выдели текст и выбери оформление. Для ссылки укажи адрес HTTPS. Выделения не должны пересекаться. Знак &lt; в тексте вводи как &amp;lt;.</p><div data-toolbar></div>
-<p class="flab">Предпросмотр сообщения</p><div data-proof></div></div>
+${messageField}
 ${field("Задержка, секунд", '<input class="inp" data-field="delaySeconds" type="number" min="0" max="2592000" value="0" required>')}
 ${field("Код предложения", '<input class="inp" data-field="offerId" maxlength="36">', "Укажи UUID, чтобы добавить кнопку к предложению. Купившие его не получат это сообщение.")}
 ${field("Следующий шаг", '<input class="inp" data-field="next" maxlength="32">')}
