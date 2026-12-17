@@ -503,7 +503,12 @@ document.addEventListener("click", (event) => {
           ? focused
           : null;
       const fresh = new DOMParser().parseFromString(text, "text/html");
-      for (const selector of [".view", "#filters .shbody", "#filters .foot"]) {
+      for (const selector of [
+        ".view",
+        "#filters .shbody",
+        "#filters .foot",
+        "#topics .shbody",
+      ]) {
         const from = fresh.querySelector(selector);
         const to = document.querySelector(selector);
         if (from && to) to.replaceChildren(...from.childNodes);
@@ -715,4 +720,20 @@ document.addEventListener("click", (event) => {
   }
   activity.querySelector('[aria-live="polite"]')!.textContent =
     `Верных пар: ${correct} из ${answers.length}.`;
+});
+
+document.addEventListener("input", (event) => {
+  const field = event.target;
+  if (
+    !(field instanceof HTMLInputElement) ||
+    !field.matches("[data-topic-query]")
+  )
+    return;
+  const query = field.value.trim().toLowerCase();
+  for (const option of document.querySelectorAll<HTMLElement>(
+    "#topics .topic-option",
+  ))
+    option.hidden =
+      option.dataset.choice !== "topic:" &&
+      !option.textContent?.toLowerCase().includes(query);
 });

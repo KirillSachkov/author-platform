@@ -164,18 +164,25 @@ export function knowledgePage(data: KnowledgeData) {
   if (filter === "live") active.push(["Записи эфиров", "filter"]);
   const marked = [type, access, course].filter(Boolean).length;
   const plain =
-    parsed.success && !q && !topic && !marked && !filter && collections.length;
-  const pins =
-    (member && cabinet.navigator
-      ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
-      : "") +
-    (() => {
-      const next = nextSession(data.lives);
-      return next && !course
-        ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
-        : "";
-    })();
-  const side = !isPublic(cabinet) && Boolean(pins || plain);
+    isPublic(cabinet) &&
+    parsed.success &&
+    !q &&
+    !topic &&
+    !marked &&
+    !filter &&
+    collections.length;
+  const pins = !isPublic(cabinet)
+    ? ""
+    : (member && cabinet.navigator
+        ? `<a class="npin" href="/club/navigation?from=knowledge" style="margin: 2px 0 12px"><span class="npi">${icon("compass")}</span><span class="rt"><span class="npt">Навигация</span></span>${icon("chevron", 18)}</a>`
+        : "") +
+      (() => {
+        const next = nextSession(data.lives);
+        return next && !course
+          ? `<a class="lstrip" href="/courses/live?from=knowledge" style="margin: -2px 0 12px"><span class="ic ic-gold">${icon("radio")}</span><span class="rt"><span class="rtitle">Эфиры</span><span class="rsub">${shortTime(next.at)}</span></span>${icon("chevron", 18)}</a>`
+          : "";
+      })();
+
   const chip = (
     key: string,
     value: string,
@@ -197,7 +204,16 @@ export function knowledgePage(data: KnowledgeData) {
       return `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
     })
     .join("");
-  const find = `<div class="k-find"><form class="srow" action="/courses/library" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="${scope ? "Найти в курсе" : "Найти в знаниях"}" aria-label="Поиск по знаниям"></div>${hidden}<button type="button" class="fbtn" aria-label="Фильтры" data-open-sheet="filters">${icon("filter")}${marked ? `<span class="nbadge">${marked}</span>` : ""}</button></form>${scope ? `<div class="scoperow"><span class="scope">Курс «${h(scope[1])}»<a class="scx" aria-label="Искать во всех материалах" href="${route(params, { course: "" })}">${icon("cross", 14)}</a></span></div>` : ""}${topics.length ? `<div class="ctrl">${chip("topic", "", topic, "Все темы", "pillb")}${topics.map((t) => chip("topic", t, topic, t, "pillb")).join("")}</div>` : ""}${active.length ? `<div class="active">${active.map(([label, key]) => `<a class="fchip" href="${route(params, { [key]: "" })}">${h(label)}${icon("cross", 18)}</a>`).join("")}</div>` : ""}</div>`;
+  const topicSheet = topics.length
+    ? `<button type="button" class="scrim" data-scrim="topics" data-close-sheet aria-label="Закрыть темы" hidden></button><div class="sheet" id="topics" role="dialog" aria-modal="true" aria-label="Темы" hidden><div class="shd"><span class="h2">Темы</span><button type="button" class="link" data-close-sheet>Закрыть</button></div><div class="shbody">${topics.length > 6 ? '<input type="search" class="search" aria-label="Найти тему" placeholder="Найти тему" data-topic-query>' : ""}${chip("topic", "", topic, "Все темы", "topic-option")}${topics.map((t) => chip("topic", t, topic, t, "topic-option")).join("")}</div></div>`
+    : "";
+  const choices = `<div class="catalog-options"><div class="seg">${types
+    .slice(0, 3)
+    .map(([key, label]) => chip("type", key, type, label, "segb"))
+    .join(
+      "",
+    )}</div>${topics.length ? `<button type="button" class="pillb" data-open-sheet="topics" aria-haspopup="dialog">${h(topic || "Все темы")}${icon("down", 16)}</button>` : ""}</div>`;
+  const find = `<div class="k-find"><form class="srow" action="/courses/library" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="${scope ? "Найти в курсе" : "Найти в знаниях"}" aria-label="Поиск по знаниям"></div>${hidden}<button type="button" class="fbtn" aria-label="Фильтры" data-open-sheet="filters">${icon("filter")}${marked ? `<span class="nbadge">${marked}</span>` : ""}</button></form>${scope ? `<div class="scoperow"><span class="scope">Курс «${h(scope[1])}»<a class="scx" aria-label="Искать во всех материалах" href="${route(params, { course: "" })}">${icon("cross", 14)}</a></span></div>` : ""}${choices}${active.length ? `<div class="active">${active.map(([label, key]) => `<a class="fchip" href="${route(params, { [key]: "" })}">${h(label)}${icon("cross", 18)}</a>`).join("")}</div>` : ""}</div>`;
   const errors =
     '<div class="errcard" role="alert"><div class="bt">Не удалось загрузить материалы</div><a class="btn btn-pri" href="">Повторить</a></div>';
   const shelf = plain
@@ -211,8 +227,8 @@ export function knowledgePage(data: KnowledgeData) {
     cabinet,
     section: "knowledge",
     menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
-    body: `<div class="page">${hero(title, cabinet)}<div class="kgrid ${side ? "two" : "one"}"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
-    sheets: sheet,
+    body: `<div class="page">${hero(title, cabinet)}<div class="kgrid one"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
+    sheets: sheet + topicSheet,
     scripts: ["/knowledge.js"],
   });
 }

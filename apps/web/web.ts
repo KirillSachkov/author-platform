@@ -151,6 +151,7 @@ const assets = new Map([
       "edit-preview.css",
       "top.css",
       "local-roles.css",
+      "mist.css",
     ),
   ],
   [
@@ -163,6 +164,7 @@ const assets = new Map([
       "edit.css",
       "admin.css",
       "local-roles.css",
+      "mist.css",
     ),
   ],
 ]);

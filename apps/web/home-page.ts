@@ -1,3 +1,4 @@
+import { clubProgress } from "./onboarding.js";
 import type { z } from "zod";
 import type { announcement } from "../../packages/contracts/announcements.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
@@ -24,7 +25,6 @@ import {
   courseInProgress,
   courseMeta,
   courseRoute,
-  ownCourses,
   kindLabel,
   lead,
   materialCard,
@@ -48,6 +48,7 @@ export interface HomeData {
   }[];
   guides: ReaderGuide[];
   community: z.infer<typeof communityView> | null;
+  seen: boolean;
   payment?: string;
 }
 interface Part {
@@ -64,6 +65,12 @@ interface Tile {
   icon: string;
   cls?: string;
 }
+const liveTile: Tile = {
+  label: "Эфиры",
+  route: "/courses/live?from=knowledge",
+  icon: "radio",
+  cls: "live-link",
+};
 export function tiles(items: Tile[]) {
   return `<div class="navtiles">${items.map((t) => `<a class="navt${t.cls ? " " + t.cls : ""}" href="${h(t.route)}"><span class="navti">${icon(t.icon, 22)}</span><span class="navtl">${h(t.label)}</span></a>`).join("")}</div>`;
 }
@@ -88,9 +95,7 @@ function heroCourse(course: CourseCard, data: HomeData) {
   const go = resume?.route ?? courseRoute(course.id);
   const items: Tile[] = [
     { label: "Программа", route: courseRoute(course.id), icon: "first" },
-    ...(data.lives?.length
-      ? [{ label: "Эфиры", route: "/courses/live", icon: "radio" }]
-      : []),
+    ...(data.lives?.length ? [liveTile] : []),
   ];
   return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("chcov-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
 }
@@ -173,10 +178,10 @@ function communityLinks(community: HomeData["community"]) {
 }
 function parts(data: HomeData): Part[] {
   const { cabinet, programme, lives } = data;
-  const member = isMember(cabinet);
+
   const out: Part[] = [];
   if (data.payment) out.push(part(data.payment));
-  const started = cabinet.courses.find(courseInProgress);
+
   const next = nextSession(lives ?? []);
   const board = data.news
     ? newsBoard(data.news, lives ?? [])
@@ -204,54 +209,37 @@ function parts(data: HomeData): Part[] {
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
-  if (member) {
-    if (started) out.push(part(continueCard(started, programme)));
-    out.push(community, part(board), part(schedule, true));
-    if (cabinet.courses.length)
-      out.push(
-        part(
-          sectionHead("Мои курсы", { label: "Все", route: "/?tab=courses" }) +
-            `<div class="cshelf">${ownCourses(cabinet.courses).map(courseCard).join("")}</div>`,
-        ),
-      );
-    const fresh = standalone.slice(0, 3);
-    const news = standalone.filter((c) => c.fresh).length;
+  if (cabinet.club.previous && !cabinet.author)
     out.push(
-      part(feed(news ? "Новое · " + news : "Новое", fresh, "Вся лента")),
+      part(
+        `<div class="lapse">${icon("crown", 20)}<b>Клуб закончился</b><a class="btn sm btn-acc" href="/club">Продлить</a></div>`,
+      ),
     );
-  } else {
-    if (cabinet.club.previous && !cabinet.author)
-      out.push(
-        part(
-          `<div class="lapse">${icon("crown", 20)}<b>Клуб закончился</b><a class="btn sm btn-acc" href="/club">Продлить</a></div>`,
+  const [first, ...rest] = cabinet.courses;
+  if (first) out.push(part(heroCourse(first, data)));
+  out.push(community);
+  if (first && programme?.id === first.id)
+    out.push(part(nextLessons(programme)));
+  out.push(part(board));
+  if (rest.length)
+    out.push(
+      part(
+        sectionHead("Ещё курсы") +
+          `<div class="cshelf">${rest.map(courseCard).join("")}</div>`,
+      ),
+    );
+  out.push(part(schedule, true));
+  if (!first) {
+    const open = feed("Материалы", standalone);
+    // The public heading keeps the room of its hidden link.
+    out.push(
+      part(
+        open.replace(
+          "</h2>",
+          '</h2><span class="link hide" aria-hidden="true"></span>',
         ),
-      );
-    const [first, ...rest] = cabinet.courses;
-    if (first) out.push(part(heroCourse(first, data)));
-    out.push(community);
-    if (first && programme?.id === first.id)
-      out.push(part(nextLessons(programme)));
-    out.push(part(board));
-    if (rest.length)
-      out.push(
-        part(
-          sectionHead("Ещё курсы") +
-            `<div class="cshelf">${rest.map(courseCard).join("")}</div>`,
-        ),
-      );
-    out.push(part(schedule, true));
-    if (!first) {
-      const open = feed("Материалы", standalone);
-      // The public heading keeps the room of its hidden link.
-      out.push(
-        part(
-          open.replace(
-            "</h2>",
-            '</h2><span class="link hide" aria-hidden="true"></span>',
-          ),
-        ),
-      );
-    }
+      ),
+    );
   }
   if (!data.cards) out.push(part(failed("Не удалось загрузить материалы")));
   if (own.length)
@@ -303,8 +291,82 @@ export function personalHomePage(
     body: `<div class="page">${hero(title, cabinet)}${list}${error}</div>`,
   });
 }
+// Home uses the reader's existing routes. No local role is required.
+function clubHome(data: HomeData) {
+  const { cabinet, community, programme, lives, cards, news } = data;
+  const shortcuts: Tile[] = [];
+  const chat =
+    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
+  if (chat)
+    shortcuts.push({
+      label: chat.kind === "group" ? "Чат клуба" : "Канал",
+      route:
+        chat.state === "member" && chat.url
+          ? chat.url
+          : "/communities/" + chat.id,
+      icon: "chat",
+    });
+  if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
+  shortcuts.push({
+    label: "Закладки",
+    route: "/courses/library?filter=saved",
+    icon: "mark",
+  });
+  if (data.guides.some((g) => g.kind === "navigation"))
+    shortcuts.push({
+      label: "Навигация",
+      route: "/club/navigation",
+      icon: "compass",
+    });
+  const { steps, done } = community
+    ? clubProgress(community, data.seen)
+    : { steps: 0, done: 0 };
+  const start =
+    done < steps
+      ? `<a class="start-club" href="/club#community"><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span><span class="rt"><span class="rtitle">Знакомство с клубом</span></span>${icon("chevron", 18)}</a>`
+      : "";
+  const current = cabinet.courses.find(courseInProgress);
+  const next = nextSession(lives ?? []);
+  const flow = [
+    start,
+    current ? continueCard(current, programme) : "",
+    next ? liveRow(next) : "",
+  ].join("");
+  const heading = (name: string, route: string) =>
+    sectionHead(name, { label: "Все", route });
+  const fresh = (cards ?? [])
+    .filter((c) => c.route && c.club && !c.courses.length)
+    .sort((a, b) =>
+      (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
+    )
+    .slice(0, 6);
+  const covers = ["sound", "light", "first", "free"];
+  const notices = news?.length
+    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
+    : "";
+  const latest = fresh.length
+    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card, i) => `<a href="${h(card.route!)}"><span class="art">${card.fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">` : artwork("cover-" + covers[i % covers.length])}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`
+    : "";
+  const errors = [
+    !community && failed("Не удалось загрузить сообщества"),
+    !news && failed("Не удалось загрузить объявления"),
+    !cards && failed("Не удалось загрузить материалы"),
+    !lives && failed("Не удалось загрузить эфиры"),
+  ]
+    .filter(Boolean)
+    .join("");
+  return cabinetPage({
+    title: "Главная",
+    cabinet,
+    section: "home",
+    menu: personalMenu("overview"),
+    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${errors}</div>`,
+    scripts: ["/home.js", "/live.js"],
+  });
+}
 export function homePage(data: HomeData) {
   const { cabinet } = data;
+  if (isMember(cabinet)) return clubHome(data);
   const all = parts(data);
   const column = (side: boolean) =>
     all

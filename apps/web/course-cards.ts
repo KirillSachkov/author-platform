@@ -160,7 +160,7 @@ export function materialCard(
   if (kind === "video")
     return open(
       "mcard",
-      `<span class="mth">${artwork("wave")}<span class="mplay">${icon("play", 18)}</span>${fact?.seconds ? `<span class="mono mdur">${clock(fact.seconds)}</span>` : ""}</span><span class="mbody">${title}<span class="mmeta">${src}${lock}</span></span>`,
+      `<span class="mth">${fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${fact.image}">` : artwork("wave")}<span class="mplay">${icon("play", 18)}</span>${fact?.seconds ? `<span class="mono mdur">${clock(fact.seconds)}</span>` : ""}</span><span class="mbody">${title}<span class="mmeta">${src}${lock}</span></span>`,
     );
   const files = fact?.files ?? [];
   return open(

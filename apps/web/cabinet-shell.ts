@@ -185,6 +185,8 @@ export function cabinetPage(page: CabinetPage) {
     "app",
     "nv-mix",
     "nv-top",
+    section === "knowledge" && !page.profile ? "library-nav" : "",
+    cabinet?.email && !cabinet.author ? "reader" : "",
     menuHtml ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
@@ -226,9 +228,12 @@ export function cabinetPage(page: CabinetPage) {
     solo || !context
       ? ""
       : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
+  const profileTab = cabinet?.email
+    ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Профиль</span></a>`
+    : "";
   const bottom = solo
     ? ""
-    : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}</nav>`;
+    : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}${profileTab}</nav>`;
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");

@@ -81,7 +81,7 @@ async function open(t, options = {}) {
     if (path === "/api/v1/courses/knowledge") {
       if (options.slow) await options.slow();
       return json(res, 200, {
-        topics: [],
+        topics: options.topics ?? [],
         programmes: [{ id: course, title: "Подкаст" }],
         cards: [],
       });
@@ -602,6 +602,25 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
+await test("topic search opens without focusing the input and preserves the format", async (t) => {
+  const title = "Запись голоса в домашних условиях без отдельной студии";
+  const topics = ["Монтаж", "Клуб", "Звук", "Свет", "Город", "Практика", title];
+  const { page } = await opened(
+    await open(t, { topics }),
+    "/courses/library?type=video",
+  );
+  await page.locator('[data-open-sheet="topics"]').click();
+  const sheet = page.locator("#topics");
+  assert.ok(await sheet.locator("button:focus").count());
+  await sheet.getByRole("searchbox").fill("голос");
+  assert.deepEqual(await sheet.getByRole("link").allTextContents(), ["Все темы", title]);
+  await sheet.getByText(title).click();
+  await page.waitForURL((u) => u.searchParams.get("topic") === title);
+  assert.equal(new URL(page.url()).searchParams.get("type"), "video");
+  assert.equal(await sheet.isVisible(), false);
+  assert.equal(await page.locator(".main").evaluate((e) => e.inert), false);
+});
+
 await test("a choice in the filters keeps the focus on itself, whatever else is chosen", async (t) => {
   let wait = null;
   const setup = await opened(
@@ -1106,19 +1125,19 @@ test("resizing switches between the phone bar and a header with a persistent sid
         .locator("a:visible")
         .allInnerTexts()
         .then((texts) => texts.map((s) => s.trim())),
-      ["Главная", "Курсы", "Знания"],
+      phone ? ["Главная", "Курсы", "Знания", "Профиль"] : ["Главная", "Курсы", "Знания"],
       String(width),
     );
-    assert.equal(await nav.locator("a:visible svg:visible").count(), 3);
+    assert.equal(await nav.locator("a:visible svg:visible").count(), phone ? 4 : 3);
     assert.equal(
       await page.locator(phone ? ".gnav a:visible" : ".nav a:visible").count(),
       0,
     );
     assert.equal(
       await page.locator(".ghead .logo").isVisible(),
-      phone || width >= 1200,
+      width >= 1200,
     );
-    assert.equal(await page.locator(".ghead .gcab").isVisible(), true);
+    assert.equal(await page.locator(".ghead .gcab").isVisible(), !phone);
     assert.equal(await page.locator(".section-tabs").isVisible(), phone);
     assert.equal(await side.isVisible(), !phone);
     assert.equal(
@@ -1128,7 +1147,7 @@ test("resizing switches between the phone bar and a header with a persistent sid
     if (phone) {
       const bar = await nav.boundingBox();
       assert.ok(
-        Math.abs(bar.y + bar.height - 844) <= 1,
+        Math.abs(bar.y + bar.height - 834) <= 1,
         "fixed bottom bar at " + width,
       );
     } else {
@@ -1298,12 +1317,9 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
     ["Главная", "/", "/?tab=materials"],
     ["Курсы", "/courses", "/courses?mine=1"],
     ["Знания", "/courses/library", "/courses/library?filter=saved"],
-    ["Кабинет", "/account", "/account?tab=notifications"],
+    ["Профиль", "/account", "/account?tab=notifications"],
   ]) {
-    const entry =
-      label === "Кабинет"
-        ? page.locator(".ghead .gcab")
-        : nav.getByRole("link", { name: label });
+    const entry = nav.getByRole("link", { name: label });
     await entry.tap();
     await page.waitForURL((url) => url.pathname === section && !url.search);
     assert.equal(await entry.getAttribute("aria-current"), "page", label);
