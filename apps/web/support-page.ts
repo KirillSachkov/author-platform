@@ -355,6 +355,7 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
       const detail = await sendSupportCommand(req, {
         action: "read",
         id: id.data,
+        clubTerms: true,
       });
       if (detail.ok) {
         const page = supportDetail.parse(await detail.json());

@@ -87,7 +87,9 @@ export async function supportRequest(
       ? Response.json({ error: "preview_required" }, { status: 409 })
       : missing();
   }
-  const result = c.id ? await readSupport(c.id) : null;
+  const result = c.id
+    ? await readSupport(c.id, c.action === "read" && c.clubTerms)
+    : null;
   if (c.action === "read")
     return result
       ? Response.json({

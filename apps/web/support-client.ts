@@ -186,7 +186,10 @@ function startSearch(form: HTMLFormElement) {
     feedback.classList.remove("adm-sr");
     showStatus(feedback, `Загружаем список ${noun}…`);
     try {
-      const reply = await post("/api/v1/support", command);
+      const reply = await post(
+        "/api/v1/support",
+        command.action === "list" ? { ...command, clubTerms: true } : command,
+      );
       if (!reply.ok) {
         if (reply.status === 401 || reply.status === 403) {
           results.replaceChildren();

@@ -198,6 +198,7 @@ export const supportCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("previewGrant"), ...grantInput }),
   z.strictObject({
     action: z.literal("list"),
+    clubTerms: z.literal(true).optional(),
     query: z.string().trim().max(256).optional(),
     status: supportFilter.optional(),
     cursor: z.uuid().optional(),
@@ -235,7 +236,11 @@ export const supportCommand = z.discriminatedUnion("action", [
       group: z.uuid().optional(),
     })
     .refine(oneSubject),
-  z.strictObject({ action: z.literal("read"), id: z.uuid() }),
+  z.strictObject({
+    action: z.literal("read"),
+    id: z.uuid(),
+    clubTerms: z.literal(true).optional(),
+  }),
   z.strictObject({
     action: z.literal("refuseCharges"),
     id: z.uuid(),

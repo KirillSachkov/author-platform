@@ -184,7 +184,10 @@ await test("a proposed future charge needs a fresh presentation and a separate d
   amendment.permission = renewalPermission(club, amendment.calendar, true);
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
-    if (req.url === "/api/v1/commerce/subscription")
+    if (
+      req.url === "/api/v1/commerce/subscription" &&
+      req.headers["x-club-agreements"] === "1"
+    )
       return json(res, 200, {
         id: parent,
         state: "active",
@@ -237,7 +240,10 @@ await test("a paid order contains the actual version, binding and refund request
   const presentation = shown(doc);
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
-    if (req.url?.startsWith("/api/v1/commerce/orders?"))
+    if (
+      req.url?.startsWith("/api/v1/commerce/orders?") &&
+      req.headers["x-club-agreements"] === "1"
+    )
       return json(res, 200, [
         {
           ...sale,

@@ -11,6 +11,8 @@ from club_restoration import settled
 
 
 def commerce(path, who, body=None, code=200):
+    if path == "subscription":
+        path += "?agreements=1"
     return expect(code, "commerce/" + path, body, who)[1]
 
 
@@ -131,16 +133,30 @@ def protections(author, checks):
     ticket = commerce("refund-request", who, dict(order=order2))
     assert ticket["number"] > 0 and ticket["requestedAt"]
     assert commerce("refund-request", who, dict(order=order2)) == ticket
-    card = expect(200, "support", dict(action="read", id=order2), author)[1]
+    # The v2 plan catalogue and support readers predate card controls. They
+    # use strict decoders and must not receive the new fields implicitly.
+    for path in ("orders", "orders?plans=2"):
+        old = next(x for x in commerce(path, who) if x["id"] == order2)
+        assert "clubControls" not in old
+    legacy = expect(200, "commerce/subscription", session=who)[1]
+    assert not {"notice", "prohibited", "last4"}.intersection(legacy)
+    previous = expect(200, "support", dict(action="read", id=order2), author)[1]
+    assert "refundRequest" not in previous["order"]
+    assert all("binding" not in item for item in previous["attempts"])
+    old_list = expect(200, "support", dict(action="list", query=order2), author)[1]
+    assert len(old_list["orders"]) == 1 and "refundRequest" not in old_list["orders"][0]
+    card = expect(200, "support", dict(action="read", id=order2, clubTerms=True), author)[1]
     assert card["order"]["refundRequest"] == ticket
-    mine = next(x for x in commerce("orders?plans=2", who) if x["id"] == order2)
+    mine = next(x for x in commerce("orders?plans=2&agreements=1", who) if x["id"] == order2)
     assert mine["clubControls"] == dict(
         bindings=[dict(parent=second, last4="4321", prohibited=True)], refundRequest=ticket
     )
-    assert "clubControls" not in next(x for x in commerce("orders", who) if x["id"] == order2)
     assert any(a.get("binding", {}).get("prohibited") for a in card["attempts"])
-    queue = expect(200, "support", dict(action="list", status="requested"), author)[1]["orders"]
+    queue = expect(200, "support", dict(action="list", status="requested", clubTerms=True), author)[
+        1
+    ]["orders"]
     assert [row["id"] for row in queue] == [order2]
+    assert queue[0]["refundRequest"] == ticket
     assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=second) == "0"
     checks.append(
         "Отказ по той же карте остановил двух обработчиков и ручной запуск. Отмена и запрос возврата проверены отдельно."
@@ -155,9 +171,7 @@ def protections(author, checks):
     assert commerce("subscription", late)["prohibited"]
     assert commerce("subscription", late)["state"] == "cancelled"
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=aid) == "1"
-    checks.append(
-        "Отказ через поддержку до ответа банка сохранился после подтверждения оплаты."
-    )
+    checks.append("Отказ через поддержку до ответа банка сохранился после подтверждения оплаты.")
 
     _, unsure = account()
     _, parent, _ = notification(author, unsure, "345680", amount=41004)
@@ -179,6 +193,4 @@ def protections(author, checks):
     assert end["prohibited"] and not end["reconciling"] and end["state"] == "cancelled"
     use_bank("await processRenewal()")
     assert charges(child) == 1
-    checks.append(
-        "При потере ответа две сверки учли один период. Списание не повторилось."
-    )
+    checks.append("При потере ответа две сверки учли один период. Списание не повторилось.")

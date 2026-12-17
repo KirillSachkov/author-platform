@@ -331,6 +331,9 @@ export async function handleCommerce(
   // Entry restrictions apply regardless of the requested representation.
   const query = new URL(req.url).searchParams;
   const includeEnrollment = query.get("enrollment") === "1";
+  const agreements =
+    query.get("agreements") === "1" ||
+    req.headers.get("X-Club-Agreements") === "1";
   const extendedPlans =
     query.get("plans") === "2" || req.headers.get("X-Club-Plans") === "2";
   const compatible = ({ parts }: { parts: Part[] }) =>
@@ -532,7 +535,7 @@ export async function handleCommerce(
     );
   }
   if (route === "subscription" && req.method === "GET") {
-    const sub = await subscriptions.subscription(account.accountId);
+    const sub = await subscriptions.subscription(account.accountId, agreements);
     return Response.json(
       subscriptionView.parse(
         sub && { ...sub, next_due: sub.next_due?.toISOString() ?? null },
@@ -586,7 +589,7 @@ export async function handleCommerce(
               : available;
             return {
               ...order,
-              ...(extendedPlans && clubControls ? { clubControls } : {}),
+              ...(agreements && clubControls ? { clubControls } : {}),
               ...(extendedPlans && !editable && !order.paid
                 ? { editLocked: true }
                 : {}),

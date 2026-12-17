@@ -740,6 +740,12 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       );
     if (api && req.method === "GET" && url.searchParams.get("plans") === "2")
       endpoint.searchParams.set("plans", "2");
+    if (
+      api &&
+      req.method === "GET" &&
+      url.searchParams.get("agreements") === "1"
+    )
+      endpoint.searchParams.set("agreements", "1");
     const r = await fetch(endpoint, {
       method: req.method,
       headers: {

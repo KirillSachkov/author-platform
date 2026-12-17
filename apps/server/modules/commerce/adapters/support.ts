@@ -6,11 +6,17 @@ import {
   type SupportCommand,
 } from "../../../../../packages/contracts/support.js";
 const db = new Pool({ allowExitOnIdle: true });
-const summaryColumns = `o.id,o.title,o.email,o.amount,o.currency,
+const summaryColumns = (
+  clubTerms = false,
+) => `o.id,o.title,o.email,o.amount,o.currency,
   p.order_id IS NOT NULL AS paid,
   coalesce(p.issued AND p.revoked_at IS NULL,false) AS issued,
-  p.revoked_at IS NOT NULL AS refunded,
-  ${ticketForOrder} AS "refundRequest"`;
+  p.revoked_at IS NOT NULL AS refunded${
+    clubTerms
+      ? `,
+  ${ticketForOrder} AS "refundRequest"`
+      : ""
+  }`;
 const orders =
   "FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id LEFT JOIN commerce_refund_requests ticket ON ticket.order_id=o.id";
 const pageSize = 25;
@@ -18,7 +24,7 @@ export async function listSupport(
   command: Extract<SupportCommand, { action: "list" }>,
 ) {
   const result = await db.query<{ id: string }>(
-    `SELECT ${summaryColumns} ${orders}
+    `SELECT ${summaryColumns(command.clubTerms)} ${orders}
  WHERE ($1::uuid IS NULL OR (o.created_at,o.id)<(SELECT created_at,id FROM commerce_orders WHERE id=$1))
  AND ($2='' OR strpos(lower(o.email),lower($2))>0 OR strpos(lower(o.title),lower($2))>0 OR o.id::text=$2 OR o.account_id=$2 OR EXISTS (
    SELECT FROM commerce_attempts a LEFT JOIN commerce_payments m ON m.attempt_id=a.id
@@ -48,13 +54,13 @@ export async function listSupport(
     nextCursor: result.rows.length > pageSize ? page.at(-1)?.id : null,
   });
 }
-export async function readSupport(id: string) {
+export async function readSupport(id: string, clubTerms = false) {
   const client = await db.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const order = (
       await client.query<Record<string, unknown>>(
-        `SELECT ${summaryColumns},o.account_id AS "accountId",o.parts ${orders} WHERE o.id=$1`,
+        `SELECT ${summaryColumns(clubTerms)},o.account_id AS "accountId",o.parts ${orders} WHERE o.id=$1`,
         [id],
       )
     ).rows[0];
@@ -63,8 +69,12 @@ export async function readSupport(id: string) {
       return null;
     }
     const attempts = await client.query(
-      `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at,'parts',s.snapshot->'parts') AS acceptance,
- ${bindingForAttempt} AS binding
+      `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at,'parts',s.snapshot->'parts') AS acceptance${
+        clubTerms
+          ? `,
+ ${bindingForAttempt} AS binding`
+          : ""
+      }
  FROM commerce_attempts a LEFT JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=$1 ORDER BY created_at,a.id`,
       [id],
     );

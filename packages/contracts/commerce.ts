@@ -143,7 +143,10 @@ export const purchaseQuote = purchaseTerms.extend({
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 // Previous web processes strictly decode the original three fixed terms.
-export const extendedClubPlans = { "X-Club-Plans": "2" } as const;
+export const extendedClubPlans = {
+  "X-Club-Plans": "2",
+  "X-Club-Agreements": "1",
+} as const;
 export const restoration = z.strictObject({
   parent: z.uuid(),
   until: z.iso.datetime(),

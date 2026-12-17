@@ -59,7 +59,7 @@ await test("an author can search orders and read the fiscal and delivery states"
     const command = await readJson(req);
     if (
       JSON.stringify(command) ===
-      JSON.stringify({ action: "read", id: orderId })
+      JSON.stringify({ action: "read", id: orderId, clubTerms: true })
     ) {
       return json(res, 200, {
         order: {
