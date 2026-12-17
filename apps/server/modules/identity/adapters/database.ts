@@ -232,6 +232,22 @@ export async function withOwnerRecipient(
   });
 }
 
+const hasContact = '(u."emailVerified" OR l.telegram_id IS NOT NULL)';
+
+// Hold the same row used by merge/recovery until this write commits.
+// A request can have resolved its session before losing the source ID.
+export async function lockCurrentAccount(
+  query: TransactionQuery,
+  account: string,
+) {
+  const { rows } = await query(
+    `SELECT u.id FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
+     WHERE u.id=$2 AND ${hasContact} FOR SHARE OF u`,
+    [process.env.TELEGRAM_BOT_ID ?? "controlled", account],
+  );
+  return rows.length === 1;
+}
+
 export async function searchStudents(query: string, cursor?: string) {
   const { rows } = await database.query<{
     accountId: string;
@@ -241,7 +257,7 @@ export async function searchStudents(query: string, cursor?: string) {
     `
  SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
  FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
- WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL) AND ($3::text IS NULL OR u.id>$3)
+ WHERE ${hasContact} AND ($3::text IS NULL OR u.id>$3)
  AND ($2='' OR u.id=$2 OR l.telegram_id=$2 OR (u."emailVerified" AND strpos(lower(u.email),lower($2))>0))
  ORDER BY u.id LIMIT 26`,
     [process.env.TELEGRAM_BOT_ID ?? "controlled", query, cursor ?? null],
@@ -268,7 +284,7 @@ export async function grantRecipients(
       `SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram,entry
  FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
  CROSS JOIN unnest($2::text[]) entry
- WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL)
+ WHERE ${hasContact}
  AND ($3::text IS NULL OR $3='any' OR ($3='email' AND u."emailVerified") OR ($3='telegram' AND l.telegram_id IS NOT NULL))
  AND (u.id=entry OR l.telegram_id=entry OR (u."emailVerified" AND
  CASE WHEN $3 IS NULL THEN lower(u.email)=lower(entry) ELSE strpos(lower(u.email),lower(entry))>0 END))

@@ -337,7 +337,13 @@ export async function sessionIdentity(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
 }
 
-import { grantRecipients as resolveRecipients } from "./adapters/database.js";
+import {
+  grantRecipients as resolveRecipients,
+  lockCurrentAccount as lockActiveId,
+} from "./adapters/database.js";
+export function lockCurrentAccount(query: TransactionQuery, account: string) {
+  return lockActiveId(query, account);
+}
 export function grantRecipients(...args: Parameters<typeof resolveRecipients>) {
   return resolveRecipients(...args);
 }

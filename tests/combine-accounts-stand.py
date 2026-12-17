@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import publish_test_offer
-from combined_purchases import purchase_history
+from combined_purchases import hold_catalog, purchase_history, waiting_for_catalog
 from identity_fixture import (
     account,
     api,
@@ -226,6 +226,23 @@ combine_empty(user + 3, True)
 combine_empty(user + 4, False)
 
 
+def obsolete_checkout(person):
+    email, mail = account()
+    chat = telegram(person)
+    course = dict(kind="course", id=str(uuid4()), title="Форма и цвет", days=None)
+    offer = publish_test_offer(dict(title="Форма и цвет", amount=17000, parts=[course]), author)
+    request = dict(id=str(uuid4()), offer=offer["id"])
+    command = review(add_address(chat, person, email), email, person)
+    with ThreadPoolExecutor(1) as pool:
+        with hold_catalog():
+            stale = pool.submit(api, "commerce/orders", request, mail)
+            waiting_for_catalog()
+            assert expect(200, contact + "merge", command, chat)[1]["state"] == "merged"
+        assert stale.result()[0] in (401, 404, 409)
+    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=request["id"]) == "0"
+    print("PASS: an old request cannot create an orphaned order after a confirmed merge")
+
+
 def combine_purchases(person):
     email, mail = account()
     chat = telegram(person)
@@ -244,6 +261,7 @@ def combine_purchases(person):
 
 output(*operator, "grant", data=owner_email)
 try:
+    obsolete_checkout(user + 10)
     combine_purchases(user + 5)
 finally:
     output(*operator, "revoke", data=owner_email)

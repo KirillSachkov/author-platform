@@ -1,4 +1,5 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { lockCurrentAccount } from "../../identity/index.js";
 import { sellingOffer } from "./offer-sale.js";
 import {
   clubPaymentBlock,
@@ -239,17 +240,20 @@ export async function reserve(
   email: string,
   offer: string,
 ) {
-  await db.query(
-    `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
+  return transaction(async (c) => {
+    if (!(await lockCurrentAccount(c.query.bind(c), account))) return;
+    await c.query(
+      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
  SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
-    [id, account, email, offer],
-  );
-  return (
-    await db.query<{ id: string }>(
-      "SELECT id FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3",
-      [id, account, offer],
-    )
-  ).rows[0];
+      [id, account, email, offer],
+    );
+    return (
+      await c.query<{ id: string }>(
+        "SELECT id FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3",
+        [id, account, offer],
+      )
+    ).rows[0];
+  });
 }
 export async function orders(account: string, order?: string) {
   return (
