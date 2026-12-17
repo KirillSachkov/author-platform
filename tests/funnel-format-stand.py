@@ -261,6 +261,14 @@ def browser_editor():
         browser("select", "#draft-history", "2")
         wait_until(field + ".textContent==='🚀 Тема урока 390'")
 
+        draft["title"] = "Новая редакция цепочки"
+        command("save", slug=slug, expectedRevision=2, draft=draft)
+        click("#preview")
+        wait_until(
+            "document.querySelector('#notice').textContent.length > 0 || document.querySelector('#draft-result').textContent.includes('готова')"
+        )
+        assert "Черновик изменился" in browser("get", "text", "#notice")
+        assert browser("get", "value", "#draft [name=title]") != draft["title"]
         select_text(3, 7)
         browser("press", "Control+i")
         browser("wait", area + " em")
@@ -334,7 +342,7 @@ try:
     mcp_save()
     browser_editor()
     view = command("preview", slug=slug)
-    assert view["revision"] == 2
+    assert view["revision"] == 3
     assert view["draft"] == draft
     version = dict(slug=slug, expectedRevision=view["revision"])
     op = str(uuid4())

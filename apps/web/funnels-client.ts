@@ -9,6 +9,7 @@ import {
   funnelPath,
   funnelPreview,
   funnelSaved,
+  parseFunnelReply,
   type FunnelCommand,
   type FunnelDraft,
 } from "../../packages/contracts/funnels.js";
@@ -78,8 +79,11 @@ async function request(command: FunnelCommand) {
       "Нет ответа от сервера. Сверь сохранённую редакцию перед повтором.",
     );
   });
-  const data = (await response.json()) as Record<string, unknown>;
-  if (!response.ok)
+  const { view: data } = parseFunnelReply(command, {
+    status: response.status,
+    view: await response.json(),
+  });
+  if (response.status !== 200)
     throw new Error(
       (typeof data.error === "string" && errors[data.error]) ||
         "Команда недоступна. Повтори позже.",
@@ -451,10 +455,12 @@ editor.onsubmit = (event) => {
 };
 required<HTMLButtonElement>("#preview").onclick = () =>
   run(async () => {
-    const { slug } = saved();
+    const { slug, expectedRevision } = saved();
+    draftResult.textContent = "";
     const view = funnelPreview.parse(
       await request({ action: "preview", slug }),
     );
+    if (view.revision !== expectedRevision) throw new Error(errors.stale_draft);
     draftResult.textContent = view.valid
       ? "Редакция " + view.revision + " готова к публикации."
       : readinessMessage(view);

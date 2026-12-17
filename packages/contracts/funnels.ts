@@ -210,6 +210,34 @@ export const funnelReply = z.strictObject({
   view: z.record(z.string(), z.unknown()),
 });
 
+export function parseFunnelReply(command: FunnelCommand, value: unknown) {
+  const reply = funnelReply.parse(value);
+  if (reply.status !== 200) return reply;
+  const { view } = reply;
+  switch (command.action) {
+    case "test":
+    case "trial":
+    case "confirm":
+      if (view.operationId === command.operationId) return reply;
+      break;
+    case "cancelMessage":
+      if (view.cancelled === true) return reply;
+      break;
+    case "compose":
+      if (
+        view.id === command.id &&
+        view.revision === command.expectedRevision + 1
+      )
+        return reply;
+      break;
+    default:
+      return reply;
+  }
+  throw new Error(
+    "Не удалось подтвердить результат. Проверь статус операции перед повтором.",
+  );
+}
+
 export const funnelCatalog = z.strictObject({
   publications: z
     .array(z.object({ id: z.uuid(), title: z.string() }))

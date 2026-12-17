@@ -4,7 +4,7 @@ import {
 } from "../../packages/contracts/club-guides.js";
 import type { SupportCommand } from "../../packages/contracts/support.js";
 import {
-  funnelReply,
+  parseFunnelReply,
   type FunnelCommand,
 } from "../../packages/contracts/funnels.js";
 import {
@@ -114,7 +114,8 @@ export async function funnelFromStand(
   token: string,
   command: FunnelCommand,
 ) {
-  return funnelReply.parse(
+  return parseFunnelReply(
+    command,
     await exchange(project, JSON.stringify({ token, command }), "funnel"),
   );
 }

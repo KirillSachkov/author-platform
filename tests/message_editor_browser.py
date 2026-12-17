@@ -37,6 +37,28 @@ def check_message_editor(owner, command, transport):
             )
             browser("click", control)
 
+        def damaged_reply(action, control):
+            browser(
+                "eval",
+                """(() => {
+              const send = window.fetch;
+              window.fetch = async function(url, init) {
+                if (url === '/api/v1/funnels' && init?.body && JSON.parse(init.body).action === 'ACTION') {
+                  window.fetch = send;
+                  const response = await send.call(this, url, init);
+                  return response.ok ? Response.json({}) : response;
+                }
+                return send.call(this, url, init);
+              };
+            })()""".replace("ACTION", action),
+            )
+            click(control)
+            wait(
+                "!document.querySelector('#message-drafts').disabled && document.querySelector('#broadcast-result').textContent.length > 0"
+            )
+            assert "Не удалось подтвердить" in browser("get", "text", "#broadcast-result")
+            click(control)
+
         def result(text):
             wait(
                 "document.querySelector('#broadcast-result').textContent.includes("
@@ -94,9 +116,10 @@ def check_message_editor(owner, command, transport):
         assert post["body"]["buttons"] == [dict(label="К уроку", url="https://example.test/lesson")]
         assert post["body"]["media"][0]["name"] == note.name
         assert transport("tick") == {"kind": "idle"}
-        click("#message-trial")
+        damaged_reply("trial", "#message-trial")
         result("Проба поставлена")
         sent = transport("tick")
+        assert transport("tick") == {"kind": "idle"}
         assert sent["method"] == "sendDocument" and sent["text"] == post["body"]["text"]
         browser("record", "start", str((proof / "message-review.webm").resolve()))
         click("#message-review")
@@ -180,7 +203,7 @@ def check_message_editor(owner, command, transport):
         click("#message-review")
         browser("wait", "#message-confirm")
         click("#message-consent")
-        click("#message-confirm")
+        damaged_reply("confirm", "#message-confirm")
         result("Передано в очередь")
         published = transport("tick")
         assert published["channel"] == "publish" and published["method"] == "sendDocument"
@@ -212,7 +235,12 @@ def check_message_editor(owner, command, transport):
         result("Черновик изменился")
         assert command("status", operationId=operation)["deliveries"] == {"pending": 1}
         assert command("message", id=key)["revision"] == 4
-        command("cancelMessage", **version)
+        click("#message-reload")
+        result("Отправка уже подтверждена")
+        browser("eval", "window.confirm=()=>true")
+        damaged_reply("cancelMessage", "#message-cancel")
+        result("Оставшиеся отправки отменены")
+        assert command("status", operationId=operation)["deliveries"] == {"suppressed": 1}
         assert transport("tick") == {"kind": "idle"}
         login(owner, "/author/announcements/new")
         news = "#announcement "
