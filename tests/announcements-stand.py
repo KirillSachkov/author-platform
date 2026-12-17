@@ -49,6 +49,11 @@ def tick():
 def state(operation):
     return sql("SELECT state FROM funnels.delivery WHERE announcement_id=:'id'", id=operation)
 
+def student_state(operation):
+    # Other club members may have independent deliveries for the same announcement.
+    return sql("""SELECT state FROM funnels.delivery WHERE announcement_id=:'id'
+        AND recipient_account=:'buyer'""",id=operation,buyer=student_id)
+
 def assert_change_precedes_dispatch(operation, statement, **variables):
     # Hold a real writer transaction open while the reserved job attempts admission.
     args=[item for key,value in variables.items() for item in ("-v",f"{key}={value}")]
@@ -218,7 +223,10 @@ try:
     pending=notify()
     event={"update_id":uuid4().int % 2**40,"message":{"chat":{"type":"private","id":int(chat)},"from":{"id":int(chat),"is_bot":False},"text":"/stop"}}
     output("docker","exec","-i","-e","API_URL=http://127.0.0.1:8080",api,"node","dist/apps/telegram/controlled.js",data=json.dumps(event))
-    assert state(pending)=="suppressed" and not state(notify())
+    assert student_state(pending)=="suppressed" and not student_state(notify())
+    assert sql("""SELECT count(*) FROM funnels.delivery
+        WHERE announcement_id=:'id' AND recipient_account=:'reader'""",
+        id=pending,reader=recipient_id)=="0"
     assert tick()["text"]=="Рассылка отключена."
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)

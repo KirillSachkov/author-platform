@@ -12,9 +12,9 @@ import json
 import os
 
 from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
-from support_bank_fixture import attempt, notify, setup
+from support_bank_fixture import attempt, notify, profile, setup
 
-assert os.getenv("TEST_LIGHT_STAND") == "1"
+assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
 setup()
 api = status["project"] + "-api-1"
 owner_email, owner = account()
@@ -212,7 +212,12 @@ try:
         else:
             assert len(messages)==1 and messages[0]["student"]==buyer_tg
             assert ("Покупка клуба" if number==0 else "Продление клуба") in messages[0]["text"]
-    config={"targets":[dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345")]}
+    # Keep the club targets of the synthetic profile alongside the course group.
+    config=json.loads(profile.get("COMMUNITY_SETTINGS","{}").strip("'"))
+    targets=config.setdefault("targets",[])
+    targets.append(dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345"))
+    expected=[dict(id=t["id"],title=t["title"],state="outside")
+              for t in targets if t["scope"]=="club" or t["id"]==group]
     group_result=run_node("""
       const [session,id,group]=process.argv.slice(2);
       const messages=[];
@@ -241,7 +246,7 @@ try:
       console.log(JSON.stringify({outside,first,replay,skip,rejected,messages}));
       """,owner,order,group,env=("-e","COMMUNITY_SETTINGS="+json.dumps(config)))
     result=json.loads(group_result)
-    assert result["outside"]==[dict(id=group,title="Группа рисунка",state="outside")]
+    assert sorted(result["outside"],key=lambda t:t["id"])==sorted(expected,key=lambda t:t["id"])
     assert result["first"]==result["replay"]=={"state":"delivered"} and result["skip"]=={"state":"skipped"}
     assert result["rejected"]=={"state":"rejected"} and len(result["messages"])==2 and result["messages"][0]["chat"]==buyer_tg and "/communities/"+group in result["messages"][0]["text"]
     assert support("remind",id=order,idempotencyKey=str(uuid4()))=={"state":"skipped"}
