@@ -398,9 +398,9 @@ try:
             assert library["courses"][0]["continueRoute"]
         if role == "telegram":
             invitation = request(link.netloc, "/__scenario/message", cookie)[2].decode()
-            assert "Входящее сообщение: /start" in invitation
-            assert "Войти через Telegram" in invitation and "Пробный урок" not in invitation
-            assert 'href="/account"' in invitation and "Кабинет: /account" in invitation
+            reply = re.search(r"<p>Входящее сообщение: /start</p><p>([^<]+)</p>", invitation)
+            assert reply and "Войти через Telegram" in reply[1] and "Пробный урок" not in reply[1]
+            assert 'href="/account"' in invitation and "Кабинет: /account" in reply[1]
             assert sql("SELECT count(*) FROM funnels.contact", database) == "0"
             assert sql("""SELECT objects->>'kind' FROM activity.event
                 WHERE kind='delivery.delivered' AND objects->>'entryUpdate'='1'""", database) == "service"
