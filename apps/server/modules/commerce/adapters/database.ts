@@ -284,7 +284,14 @@ export async function reserve(
       const club = definition.parts.find((p) => p.kind === "club");
       if (
         club &&
-        !(await admitClubCheckout(c, await clubTerm(c, account), offer, club))
+        !(await admitClubCheckout(
+          c,
+          await clubTerm(c, account),
+          offer,
+          club,
+          account,
+          id,
+        ))
       )
         return "closed" as const;
       await c.query(
@@ -425,7 +432,8 @@ async function admitOrder(
   term: Awaited<ReturnType<typeof clubTerm>>,
   club: Extract<Part, { kind: "club" }>,
 ) {
-  if (!o.restore_parent) return admitClubCheckout(c, term, o.offer_id, club);
+  if (!o.restore_parent)
+    return admitClubCheckout(c, term, o.offer_id, club, o.account_id, o.id);
   const renewed = await restoreOffer(
     c,
     o.account_id,
@@ -518,9 +526,10 @@ export async function startAttempt(
     );
     if (
       term &&
+      club &&
       clubPaymentBlock(
         term,
-        recurring,
+        club,
         await renewalBlock(c, account),
         previous ? order : undefined,
       )
@@ -542,6 +551,7 @@ export async function startAttempt(
       ).rowCount
     )
       return null;
+    if (!previous && club?.months === null && attempts.length) return null;
     if (previous && course && !previous.acceptance_id) return null;
     if (
       previous &&

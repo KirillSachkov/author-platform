@@ -4,6 +4,7 @@ import {
   clubSales,
   type ClubSales,
   type Part,
+  renewsAutomatically,
 } from "../../../../../packages/contracts/commerce.js";
 
 type Connection = Pick<PoolClient, "query">;
@@ -47,15 +48,58 @@ export async function clubOffer(c: Connection, id: string) {
   ).rowCount;
 }
 
+type Club = Extract<Part, { kind: "club" }>;
+type Membership = { lifetime: boolean; hasLifetimeGrant: boolean };
+export function lifetimeBlocks(term: Membership, club: Club) {
+  return (
+    term.lifetime ||
+    (term.hasLifetimeGrant &&
+      (club.months === null || renewsAutomatically(club)))
+  );
+}
+
+// A pending bank form can still settle. A perpetual term cannot be
+// extended by a second payment, even on a different offer or connection.
+export async function pendingClubForm(c: Connection, account: string) {
+  return (
+    await c.query<{ order_id: string; permanent: boolean }>(
+      `
+ SELECT o.id AS order_id,o.parts @> '[{"kind":"club","months":null}]' AS permanent
+ FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
+ WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'
+   AND a.method <> 'card-renewal' AND a.status IN ('pending','authorized','unknown')
+   AND NOT EXISTS(SELECT FROM commerce_purchases p WHERE p.order_id=o.id)
+ ORDER BY permanent DESC,a.created_at DESC LIMIT 1`,
+      [account],
+    )
+  ).rows[0];
+}
+
+export function conflictingForm(
+  club: Club,
+  pending: Awaited<ReturnType<typeof pendingClubForm>>,
+  order?: string,
+) {
+  if (
+    pending &&
+    pending.order_id !== order &&
+    (club.months === null || pending.permanent)
+  )
+    return pending.order_id;
+  return undefined;
+}
+
 export async function admitClubCheckout(
   c: PoolClient,
   term: { lifetime: boolean; hasLifetimeGrant: boolean; active: boolean },
   offer: string,
-  club: Extract<Part, { kind: "club" }>,
+  club: Club,
+  account: string,
+  order: string,
 ) {
   if (
-    term.lifetime ||
-    (club.months === null && term.hasLifetimeGrant) ||
+    lifetimeBlocks(term, club) ||
+    conflictingForm(club, await pendingClubForm(c, account), order) ||
     !(await admitsPayment(c, term))
   )
     return false;

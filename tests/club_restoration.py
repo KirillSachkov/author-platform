@@ -3,6 +3,7 @@
 from uuid import uuid4
 import json
 
+from stand_lock import hold_lock
 from club_sales_browser import check_private_checkout
 from cabinet_fixture import account, expect, output, sql
 from support_bank_fixture import container, notify
@@ -115,7 +116,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     quote = restorable(buyer)
     assert quote["parent"] == parent and quote["offer"] == offer and quote["amount"] == amount
     assert not restorable(early)
-    path = "offers/" + offer + "?restore=" + parent + "&enrollment=1"
+    path = "offers/" + offer + "?restore=" + parent + "&enrollment=1&plans=2"
     assert call(path, early)["openClub"]
     plan = call(path, buyer)["offers"][0]
     assert (
@@ -125,6 +126,10 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     assert plan["restoration"]["parent"] == parent
     order(buyer, offer, 404)
     purchase = dict(offer=offer, restore=parent, id=str(uuid4()))
+    with hold_lock(
+        f"DO $$ BEGIN PERFORM 1 FROM commerce_attempts WHERE id='{parent}' FOR UPDATE; END $$"
+    ):
+        call("orders", buyer, purchase, 409)
     call("orders", early, purchase, 409)
     call("orders", buyer, dict(purchase, offer=newer), 409)
     call("orders", buyer, purchase)
@@ -159,10 +164,13 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     assert call(path, buyer)["openClub"]
     call("orders", buyer, purchase, 409)
     call("attempts", buyer, attempt, 409)
-    assert call("orders?enrollment=1", buyer)[0]["saleClosed"]
+    assert call("orders?enrollment=1&plans=2", buyer)[0]["saleClosed"]
     set_age(71)
+    assert all("restoration" not in o for o in call("orders?enrollment=1", buyer))
     assert restorable(buyer)
-    displayed = next(o for o in call("orders?enrollment=1", buyer) if o["id"] == purchase["id"])
+    displayed = next(
+        o for o in call("orders?enrollment=1&plans=2", buyer) if o["id"] == purchase["id"]
+    )
     assert displayed["methods"] == ["tbank"] and displayed["nextAmount"] == regular
     call("orders", buyer, purchase)
     session = call("attempts", buyer, attempt)

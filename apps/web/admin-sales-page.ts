@@ -64,7 +64,7 @@ export async function readPayments(cookie: string) {
 export async function readOffers(cookie: string) {
   return z
     .object({ offers: z.array(offer), methods: z.array(methods) })
-    .parse(await read("offers", cookie));
+    .parse(await read("offers?plans=2", cookie));
 }
 export const clubTitles = (offers: z.infer<typeof offer>[]) =>
   new Set(

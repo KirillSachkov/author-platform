@@ -41,14 +41,21 @@ export async function restoreOffer(
       AND NOT (later.state='pending' AND parent.order_id IS NOT DISTINCT FROM $3::uuid))
    AND NOT EXISTS(SELECT FROM commerce_orders other JOIN commerce_attempts attempt ON attempt.order_id=other.id
       WHERE other.account_id=$1 AND other.parts @> '[{"kind":"club"}]'::jsonb
-      AND other.id IS DISTINCT FROM $3::uuid AND (attempt.recheck_order OR attempt.status IN ('authorized','unknown')))
+      AND other.id IS DISTINCT FROM $3::uuid AND (attempt.recheck_order OR attempt.status IN ('authorized','unknown','pending')))
  ORDER BY s.agreed_on DESC LIMIT 1` +
-      (writing ? " FOR SHARE OF s,r,a,initial" : ""),
+      (writing ? " FOR SHARE OF s,r,a,initial,paid SKIP LOCKED" : ""),
     [account, parent ?? null, order ?? null],
   );
   const row = result.rows[0];
   if (!row) return null;
-  const terms = expiredSubscription(row, row.now);
+  // A concurrent bank notification can hold the attempt before taking
+  // the club lock. Never wait for it in the opposite order. Use the actual
+  // database clock after acquiring the rows, including at the final Init.
+  const now = writing
+    ? (await c.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0]!
+        .now
+    : row.now;
+  const terms = expiredSubscription(row, now);
   if (!terms || !enabledMethods(terms.parts).includes("tbank")) return null;
   return {
     id: row.offer,

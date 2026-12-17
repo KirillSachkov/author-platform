@@ -684,6 +684,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const get = (route: string) => {
     const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
     endpoint.searchParams.set("enrollment", "1");
+    endpoint.searchParams.set("plans", "2");
     return fetch(endpoint, {
       headers: { cookie: req.headers.cookie ?? "" },
       redirect: "error",
@@ -733,6 +734,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         "restore",
         url.searchParams.get("restore") ?? "",
       );
+    if (api && req.method === "GET" && url.searchParams.get("plans") === "2")
+      endpoint.searchParams.set("plans", "2");
     const r = await fetch(endpoint, {
       method: req.method,
       headers: {
@@ -857,7 +860,10 @@ async function serveOrders(
   signIn: string,
 ) {
   const reply = await fetch(
-    new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
+    new URL(
+      "/api/v1/commerce/orders?enrollment=1&plans=2",
+      process.env.API_URL,
+    ),
     { headers: { cookie }, redirect: "error" },
   );
   if (!reply.ok) {

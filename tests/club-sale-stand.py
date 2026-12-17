@@ -5,6 +5,7 @@ from urllib.request import Request, urlopen
 
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
+from club_pending import check_pending_form
 from club_sales_browser import check_sales
 from club_restoration import verify_restoration
 from support_bank_fixture import attempt, container, notify, setup
@@ -34,7 +35,7 @@ def tariff(months, **updates):
 
 
 def available():
-    return {o["id"] for o in expect(200, "commerce/offers")[1]["offers"]}
+    return {o["id"] for o in expect(200, "commerce/offers?plans=2")[1]["offers"]}
 
 
 def order(buyer, offer, status=200):
@@ -72,7 +73,7 @@ try:
     month, half, year, lifetime = [tariff(m) for m in (1, 6, 12, None)]
     all_plans = {month, half, year, lifetime}
     assert available() & all_plans == {month, half, year}
-    expect(404, "commerce/offers/" + lifetime, session=student)
+    expect(404, "commerce/offers/" + lifetime + "?plans=2", session=student)
     order(student, lifetime, 404)
     draft = order(student, month)
     current = change(month=False, lifetime=True)
@@ -89,7 +90,7 @@ try:
     checks.append(
         "Четыре независимых переключателя. По умолчанию бессрочная продажа выключена. Старый экран и сохранённый заказ не обходят выключение."
     )
-    quote = expect(200, "commerce/offers/" + lifetime, session=student)[1]["offers"][0]
+    quote = expect(200, "commerce/offers/" + lifetime + "?plans=2", session=student)[1]["offers"][0]
     assert quote["methods"] and not {"nextDate", "nextAmount", "clubExpiry"}.intersection(quote)
     lifetime_order = order(student, lifetime)
     expect(
@@ -130,9 +131,23 @@ try:
         in_club(student, identifier)
         order(student, identifier, 409)
     expect(409, "commerce/attempts", dict(order=draft, connection="test"), student)
-    assert len(expect(200, "commerce/orders", session=student)[1]) == 2
+    assert len(expect(200, "commerce/orders?plans=2", session=student)[1]) == 2
+    for query in ("", "?enrollment=1"):
+        legacy = expect(200, "commerce/offers" + query)[1]["offers"]
+        assert lifetime not in {o["id"] for o in legacy}
+        assert [o["id"] for o in expect(200, "commerce/orders" + query, session=student)[1]] == [
+            draft
+        ]
+    assert (
+        expect(200, "commerce/orders/" + lifetime_order + "/status", session=student)[1]["state"]
+        == "issued"
+    )
     checks.append(
         "Восемь прямых ссылок открыли клуб. Бессрочный участник не создал новый заказ или попытку со старого экрана."
+    )
+    check_pending_form(order, half, lifetime)
+    checks.append(
+        "Два параллельных заказа открыли одну форму. Повтор вернул её же. Напоминание о прежнем сроке снято."
     )
     check_sales(author, settings, change)
     verify_restoration(tariff, order, enrollment_mode, checks)

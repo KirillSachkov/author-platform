@@ -53,7 +53,7 @@ def configure_purchase(offer, amount, author):
     expect(200, f"commerce/offers/{offer}/purchase-terms", fixture, author)
 
 def accepted_purchase(order, buyer):
-    rows = expect(200, "commerce/orders", session=buyer)[1]
+    rows = expect(200, "commerce/orders?plans=2", session=buyer)[1]
     quote = next(row for row in rows if row["id"] == order).get("purchaseQuote")
     return {"purchaseAcceptance": quote["token"]} if quote else {}
 

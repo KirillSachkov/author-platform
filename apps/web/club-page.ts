@@ -95,7 +95,7 @@ function renewal(
   restore: z.infer<typeof restorationView>,
 ) {
   if (restore)
-    return `<div class="card adm-after"><h2 class="h2">Сохрани прежние условия</h2><p>Банк отклонил продление. Оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>`;
+    return `<div class="card" style="display: grid; gap: 12px; margin-top: 12px"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>`;
   if (!sub) return "";
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
@@ -231,7 +231,7 @@ export async function clubPage(cookie: string) {
   const [club, catalog, recurring, cabinet, orders, recovery] =
     await Promise.all([
       get("courses/club"),
-      get("commerce/offers?enrollment=1"),
+      get("commerce/offers?enrollment=1&plans=2"),
       get("commerce/subscription"),
       cabinetOrNull(cookie),
       readOrders(cookie).catch(() => []),

@@ -1,6 +1,11 @@
 import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import type { OrderView } from "../../../../../packages/contracts/commerce.js";
+import { lifetimeBlocks } from "./offer-sale.js";
+import {
+  renewsAutomatically,
+  type Part,
+  type OrderView,
+} from "../../../../../packages/contracts/commerce.js";
 
 export const blockingStates = ["unknown", "authorized"];
 const unsettledPrepayments = `SELECT o.account_id,a.order_id,a.created_at
@@ -25,15 +30,15 @@ export const chargePending = `EXISTS(SELECT FROM commerce_club_renewals r
 
 export function clubPaymentBlock(
   term: { lifetime: boolean; hasLifetimeGrant: boolean },
-  recurring: boolean,
+  club: Extract<Part, { kind: "club" }>,
   block: Awaited<ReturnType<typeof renewalBlock>>,
   resumeOrder?: string,
 ) {
-  if (term.lifetime || (recurring && term.hasLifetimeGrant)) return "lifetime";
+  if (lifetimeBlocks(term, club)) return "lifetime";
   if (block?.reason === "reconciling") return block.reason;
   if (block?.reason === "pending")
     return block.order_id === resumeOrder ? undefined : block.reason;
-  return recurring ? block?.reason : undefined;
+  return renewsAutomatically(club) ? block?.reason : undefined;
 }
 
 // A club payment can outlive a cancelled agreement or have no agreement

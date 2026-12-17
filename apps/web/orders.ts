@@ -27,7 +27,7 @@ export const orderStates = {
 
 export async function readOrders(cookie: string) {
   const reply = await fetch(
-    new URL("/api/v1/commerce/orders", process.env.API_URL),
+    new URL("/api/v1/commerce/orders?plans=2", process.env.API_URL),
     {
       headers: { cookie },
       redirect: "error",

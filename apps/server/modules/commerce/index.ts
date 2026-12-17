@@ -13,7 +13,12 @@ import {
   salesAuthorized,
   updateWaitlist,
 } from "./adapters/enrollment.js";
-import { clubOffer, saleSettings } from "./adapters/offer-sale.js";
+import {
+  clubOffer,
+  saleSettings,
+  conflictingForm,
+  pendingClubForm,
+} from "./adapters/offer-sale.js";
 import {
   clubSales,
   tariffCommand,
@@ -284,15 +289,19 @@ export async function handleCommerce(
   const account = await resolveAccount(req.headers);
   // Existing v1 clients strictly decode individual offers and orders.
   // Entry restrictions apply regardless of the requested representation.
-  const includeEnrollment =
-    new URL(req.url).searchParams.get("enrollment") === "1";
+  const query = new URL(req.url).searchParams;
+  const includeEnrollment = query.get("enrollment") === "1";
+  const extendedPlans = query.get("plans") === "2";
+  const compatible = ({ parts }: { parts: Part[] }) =>
+    extendedPlans || !parts.some((p) => p.kind === "club" && p.months === null);
   const checkoutTerms = async () => {
-    const [access, renewal] = account
+    const [access, renewal, pending] = account
       ? await Promise.all([
           offerRights(account.accountId),
           renewalBlock(db.db, account.accountId),
+          pendingClubForm(db.db, account.accountId),
         ])
-      : [null, undefined];
+      : [null, undefined, undefined];
     const rights = access?.membership;
     const enrollment = await enrollmentFor(
       db.db,
@@ -312,9 +321,13 @@ export async function handleCommerce(
     ) => {
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
+      const otherForm = club
+        ? conflictingForm(club, pending, order)
+        : undefined;
       const renewalBlocked =
         club && rights
-          ? clubPaymentBlock(rights, recurring, renewal, order)
+          ? (clubPaymentBlock(rights, club, renewal, order) ??
+            (otherForm ? "reconciling" : undefined))
           : undefined;
       const expiry =
         club && club.months !== null && rights && renewalBlocked !== "lifetime"
@@ -326,8 +339,10 @@ export async function handleCommerce(
             ).toISOString()
           : undefined;
       const paymentOrder =
-        renewalBlocked === "reconciling" && renewal?.prepayment
-          ? renewal.order_id
+        renewalBlocked === "reconciling"
+          ? renewal?.prepayment
+            ? renewal.order_id
+            : otherForm
           : undefined;
       // The order being checked already has its own status. Only other
       // checkouts need a reason and a link back to that order.
@@ -366,7 +381,7 @@ export async function handleCommerce(
   };
   const catalog = async () => {
     const { terms, enrollment } = await checkoutTerms();
-    const offers = (await db.offers()).map((o) => ({
+    const offers = (await db.offers()).filter(compatible).map((o) => ({
       ...o,
       ...terms(o.parts, Boolean(o.purchaseQuote), o.id, o.amount),
     }));
@@ -380,8 +395,9 @@ export async function handleCommerce(
     return Response.json(await catalog());
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7).toLowerCase();
-    const restore = new URL(req.url).searchParams.get("restore");
+    const restore = query.get("restore");
     if (restore !== null) {
+      if (!extendedPlans) return fail(404);
       const current = await checkoutTerms();
       const quote =
         includeEnrollment &&
@@ -485,40 +501,46 @@ export async function handleCommerce(
           )
         : null;
     return Response.json(
-      orders.map(({ selling: available, restore_parent, ...order }) => {
-        const restoring =
-          prior &&
-          !order.paid &&
-          restore_parent === prior.restoration.parent &&
-          prior.id === order.offer &&
-          order.amount === prior.amount;
-        const selling = restore_parent ? !!restoring : available;
-        return {
-          ...order,
-          ...(includeEnrollment && restoring
-            ? { restoration: prior.restoration }
-            : {}),
-          methods: enabledMethods(order.parts),
-          ...(!order.paid
-            ? terms(
-                order.parts,
-                selling && Boolean(order.purchaseQuote),
-                order.offer,
-                order.amount,
-                order.id,
-                !!restoring,
-              )
-            : {}),
-          ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
-          club:
-            order.issued &&
-            order.parts.some(
-              (p) =>
-                p.kind === "club" ||
-                (p.kind === "community" && clubs.has(p.id)),
-            ),
-        };
-      }),
+      orders
+        .filter(compatible)
+        .map(({ selling: available, restore_parent, ...order }) => {
+          const restoring =
+            prior &&
+            !order.paid &&
+            restore_parent === prior.restoration.parent &&
+            prior.id === order.offer &&
+            order.amount === prior.amount;
+          const selling = restore_parent
+            ? extendedPlans && !!restoring
+            : available;
+          return {
+            ...order,
+            ...(extendedPlans && restoring
+              ? { restoration: prior.restoration }
+              : {}),
+            methods: enabledMethods(order.parts),
+            ...(!order.paid
+              ? terms(
+                  order.parts,
+                  selling && Boolean(order.purchaseQuote),
+                  order.offer,
+                  order.amount,
+                  order.id,
+                  !!restoring,
+                )
+              : {}),
+            ...(!selling && !order.paid
+              ? { methods: [], saleClosed: true }
+              : {}),
+            club:
+              order.issued &&
+              order.parts.some(
+                (p) =>
+                  p.kind === "club" ||
+                  (p.kind === "community" && clubs.has(p.id)),
+              ),
+          };
+        }),
     );
   }
   if (route === "payments" && req.method === "GET")
