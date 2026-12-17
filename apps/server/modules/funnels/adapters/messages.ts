@@ -22,7 +22,7 @@ type Operation = Extract<MessageCommand, { operationId: string }>;
 type Snapshot = { approval: MessageApproval; audience: string[] };
 const ok = (view: Record<string, unknown>) => ({ status: 200, view });
 const error = (status: number, error: string) => ({ status, view: { error } });
-const hash = (value: unknown) =>
+export const messageDigest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function channel(bot: string, kind: "preview" | "publish") {
@@ -100,10 +100,10 @@ async function snapshot(
     token,
     id,
     revision,
-    digest: hash([bot, id, revision, draft, destination]),
+    digest: messageDigest([bot, id, revision, draft, destination]),
     destination,
     audience: audience.length,
-    audienceDigest: hash(audience),
+    audienceDigest: messageDigest(audience),
     ...(target.kind === "broadcast" && target.recipients !== "all"
       ? { eligible: audience }
       : {}),
@@ -212,7 +212,7 @@ async function confirm(
     !next ||
     next.approval.digest !== approval.digest ||
     next.approval.audienceDigest !== approval.audienceDigest ||
-    hash(original.audience) !== approval.audienceDigest
+    messageDigest(original.audience) !== approval.audienceDigest
   ) {
     await db.query(
       "UPDATE funnels.approval SET invalidated_at=clock_timestamp() WHERE token=$1",

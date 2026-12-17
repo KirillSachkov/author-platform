@@ -185,15 +185,18 @@ export async function handleCourses(req: Request) {
     switch (c.action) {
       case "live":
         return authorLive(auth.accountId, c.command);
-      case "announce":
+      case "reviewAnnouncement":
+      case "announce": {
         if (
           "courseId" in c.audience &&
           !(await getCourse(c.audience.courseId))?.published
         )
           return error(404, "not_found");
-        return (await publishAnnouncement(c))
-          ? Response.json({ id: c.operationId })
+        const result = await publishAnnouncement(c, auth.accountId);
+        return result
+          ? Response.json(result)
           : error(409, "programme_conflict");
+      }
       case "list":
         return Response.json({ courses: await courses(true) });
       case "addLesson": {

@@ -94,8 +94,12 @@ def check_message_editor(owner, command, transport):
             + item["id"]
             + "\\\"]')!==null"
         )
+        wait("!document.querySelector('#message-drafts').disabled")
         browser("select", "#message-drafts", item["id"])
         wait("document.querySelector('#broadcast [data-field=text]').textContent==='Вторая версия'")
+        wait(
+            "!document.querySelector('#message-history').disabled && document.querySelector('#message-history').options.length===2"
+        )
         browser("select", "#message-history", "1")
         wait(
             "document.querySelector('#broadcast [data-field=text]').textContent==='Памятка перед занятием'"
@@ -113,3 +117,39 @@ def check_message_editor(owner, command, transport):
         assert transport("tick") == {"kind": "idle"}
         view = command("message", id=item["id"])
         assert view["draft"] == post and [h["revision"] for h in view["history"]] == [3, 2, 1]
+
+        login(owner, "/author/announcements/new")
+        news = "#announcement "
+        browser("wait", news + "[name=title]")
+        browser("fill", news + "[name=title]", "Встреча в клубе")
+        browser("fill", news + "[name=text]", "Повторяем упражнение")
+        click(news + "label:has([name=audience][value=club])")
+        click(news + "[name=publish]")
+        click(news + "[name=notify]")
+        wait("document.querySelector('[data-news-submit]').textContent==='Проверить отправку'")
+        click("[data-news-submit]")
+        wait(
+            "document.querySelector('[data-news-exact]').textContent.includes('Повторяем упражнение')"
+        )
+        assert (
+            browser(
+                "eval",
+                "document.querySelector('[data-news-submit]').disabled && !document.querySelector('[data-news-consent]').checked",
+            )
+            == "true"
+        )
+        assert transport("tick") == {"kind": "idle"}
+        click("[data-news-consent]")
+        browser("fill", news + "[name=text]", "Исправленное упражнение")
+        wait(
+            "document.querySelector('[data-news-review]').hidden && !document.querySelector('[data-news-consent]').checked"
+        )
+        click("[data-news-submit]")
+        wait(
+            "document.querySelector('[data-news-exact]').textContent.includes('Исправленное упражнение')"
+        )
+        capture("message-review-news")
+        click("[data-news-consent]")
+        click("[data-news-submit]")
+        wait("document.querySelector('#announcement').inert")
+        assert transport("tick") == {"kind": "idle"}

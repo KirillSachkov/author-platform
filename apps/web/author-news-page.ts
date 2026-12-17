@@ -65,7 +65,12 @@ export function composeNews(
       ["course", "Курс"],
     ],
     chosen ? "course" : "",
-  )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<button class="btn acc">Опубликовать</button></form>`;
+  )}<div class="audc">${select("course", courses.map((c) => option(c.id, c.title, c.id === courseId)).join(""), 'aria-label="Курс"')}</div></div>${toggle("publish", "Опубликовать на главной", { checked: true })}${toggle("notify", "Отправить в Telegram")}<section data-news-review hidden class="card" aria-live="polite">
+<h3 class="h3">Перед отправкой</h3>
+<p data-news-exact style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<label class="fine"><input type="checkbox" data-news-consent> Подтверждаю текст, назначение и получателей. Отправить сразу.</label>
+</section>
+<button type="submit" class="btn acc" data-news-submit>Опубликовать</button></form>`;
   return editPage({
     title: "Доска объявлений",
     active: "overview",

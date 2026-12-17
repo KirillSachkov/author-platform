@@ -68,3 +68,13 @@ ALTER TABLE funnels.operation ADD CONSTRAINT broadcast_needs_confirmation
 
 -- Legacy trials do not have an authenticated sender. Only newly bound trials can be delivered.
 ALTER TABLE funnels.operation ADD COLUMN trial_author text;
+
+-- Free-form course and club news has the same review boundary as a post.
+-- Publication and event templates do not carry an author delivery request.
+CREATE TABLE funnels.news_review (
+ id uuid PRIMARY KEY, actor text NOT NULL, bot text NOT NULL,
+ summary jsonb NOT NULL, audience jsonb NOT NULL, accepted_at timestamptz
+);
+ALTER TABLE funnels.announcement ADD CONSTRAINT news_needs_confirmation
+ CHECK (command->>'notify' IS DISTINCT FROM 'true' OR
+        (command->>'confirmed' IS NOT DISTINCT FROM 'true' AND command ? 'approval')) NOT VALID;

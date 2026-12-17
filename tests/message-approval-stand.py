@@ -258,6 +258,9 @@ try:
     from message_editor_browser import check_message_editor
 
     check_message_editor(owner, command, transport)
+    checks.append(
+        "Для объявления клубу проверены точный текст и число адресатов. Правка после отметки сбросила её. При пустом списке доставок нет."
+    )
     trial_binding(command, transport, owner, role, email)
     checks.append(
         "Повтор прежнего /start вернул подсказку о входе. Задание без подтверждения, проба после отзыва роли и шаг после отвязки Telegram остановлены. Старая кнопка не запустила следующий шаг."

@@ -105,3 +105,63 @@ await test("browser and MCP title edits require the draft version", async () => 
     assert.ok(command.safeParse({ ...intent, version: 1 }).success);
   }
 });
+
+await test("a custom Telegram course or club announcement requires its own approved audience", () => {
+  const command = {
+    action: "announce",
+    operationId: crypto.randomUUID(),
+    audience: { club: true },
+    title: "Встреча",
+    text: "Подготовьте вопросы",
+    notify: true,
+    publish: false,
+  };
+  assert.equal(programmeCommand.safeParse(command).success, false);
+  assert.equal(
+    programmeCommand.safeParse({ ...command, publish: true }).success,
+    false,
+  );
+  assert.equal(
+    programmeCommand.safeParse({ ...command, confirmed: true }).success,
+    false,
+  );
+  const review = { ...command, action: "reviewAnnouncement" };
+  assert.ok(programmeCommand.safeParse(review).success);
+  const approval = {
+    token: crypto.randomUUID(),
+    id: command.operationId,
+    destination: "club",
+    digest: "a".repeat(64),
+    audienceDigest: "b".repeat(64),
+    audience: 3,
+    sendAt: null,
+    revision: 1,
+  };
+  assert.deepEqual(
+    parseCommandSuccess("programme", "reviewAnnouncement", {
+      approval,
+      body: "Встреча",
+    }),
+    { approval, body: "Встреча" },
+  );
+  assert.ok(
+    programmeCommand.safeParse({ ...command, approval, confirmed: true })
+      .success,
+  );
+  for (const change of [
+    { confirmed: false },
+    { notify: false, publish: true },
+    { link: "https://api.telegram.org/bot123/sendMessage" },
+    { text: "\u0000" },
+  ]) {
+    assert.equal(
+      programmeCommand.safeParse({
+        ...command,
+        approval,
+        confirmed: true,
+        ...change,
+      }).success,
+      false,
+    );
+  }
+});

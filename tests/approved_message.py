@@ -20,3 +20,11 @@ def broadcast(author, *, operationId, recipients, text, offerId=None):
     fields = dict(**version, operationId=operationId, approval=review["approval"], confirmed=True)
     message_command(author, "confirm", **fields)
     return fields
+
+
+def approved_announcement(author, payload):
+    """Review the exact content and destination before enabling Telegram on an announcement."""
+    request = dict(payload, action="reviewAnnouncement")
+    plan = expect(200, "courses", request, author)[1]
+    command = dict(payload, action="announce", approval=plan["approval"], confirmed=True)
+    return command

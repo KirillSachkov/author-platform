@@ -31,6 +31,9 @@ def call(path, session, body=None):
     return expect(200, path, body, session)[1]
 
 def course(action, **fields):
+    if action=="announce" and fields.get("notify"):
+        from approved_message import approved_announcement
+        return call("courses",author,approved_announcement(author,fields))
     return call("courses", author, dict(action=action, **fields))
 
 def live(action, **fields):
