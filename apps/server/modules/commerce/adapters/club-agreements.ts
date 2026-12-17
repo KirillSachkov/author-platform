@@ -7,6 +7,7 @@ import {
   acceptanceFor,
   renewalCalendar,
   renewalPermission,
+  sameTermDates,
   reminderDisclosure,
   appliesTo,
   type ClubEdition,
@@ -186,28 +187,26 @@ async function matchesBankForm(
   attempt?: string,
 ) {
   const { document, expires, ...terms } = projected;
-  const forms = await c.query<{ same: boolean | null }>(
+  const forms = await c.query<{ same: boolean | null; expires: string | null }>(
     `
-    SELECT p.account_id=$2 AND p.edition=$3
+    SELECT p.snapshot->>'expires' AS expires, p.account_id=$2 AND p.edition=$3
       AND p.basis IS NOT DISTINCT FROM $4::timestamptz
       AND (p.snapshot - ARRAY['id','digest','expires'])=$5::jsonb
-      AND left(p.snapshot->>'expires',10) IS NOT DISTINCT FROM $6::text
-      AND (t.connection<>'tbank' OR t.terminal=$10)
-      AND ($7::date IS NULL OR (s.state='pending' AND s.terminal=$10
-           AND s.agreed_date=$7 AND s.amount=$8)) AS same
+      AND (t.connection<>'tbank' OR t.terminal=$9)
+      AND ($6::date IS NULL OR (s.state='pending' AND s.terminal=$9
+           AND s.agreed_date=$6 AND s.amount=$7)) AS same
     FROM commerce_attempts t
     LEFT JOIN commerce_club_agreements a ON a.attempt_id=t.id
     LEFT JOIN commerce_club_presentations p ON p.id=a.presentation_id
     LEFT JOIN commerce_club_consents s ON s.parent_attempt=t.id
-    WHERE t.order_id=$1 AND CASE WHEN $9::uuid IS NULL
-      THEN commerce_needs_recheck(t.status,t.recheck_order) ELSE t.id=$9 END`,
+    WHERE t.order_id=$1 AND CASE WHEN $8::uuid IS NULL
+      THEN commerce_needs_recheck(t.status,t.recheck_order) ELSE t.id=$8 END`,
     [
       order,
       account,
       document.edition,
       term.expires,
       JSON.stringify({ ...terms, id: undefined }),
-      expires?.slice(0, 10) ?? null,
       projected.calendar?.nextDate ?? null,
       projected.calendar?.nextAmount ?? null,
       attempt ?? null,
@@ -216,7 +215,9 @@ async function matchesBankForm(
   );
   return (
     (!attempt || forms.rowCount === 1) &&
-    forms.rows.every((row) => row.same === true)
+    forms.rows.every(
+      (row) => row.same === true && sameTermDates(row.expires, expires),
+    )
   );
 }
 
@@ -334,7 +335,7 @@ export async function validateAgreement(
     const when = term.projected.toISOString();
     if (
       !shown.expires ||
-      shown.expires.slice(0, 10) !== term.next_date ||
+      !sameTermDates(shown.expires, when) ||
       when < shown.expires ||
       (term.active && shown.expires !== when)
     )

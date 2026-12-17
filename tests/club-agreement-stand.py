@@ -48,6 +48,39 @@ def order_page(key, who):
         return response.read().decode()
 
 
+def midnight():
+    # Keep the UTC charge date fixed while crossing the membership date in Moscow.
+    # This bank fixture owns the disposable database, including its access clock.
+    _, waiting = account()
+    _, pending = account()
+    plan = tariff(6, amount=53100)
+    first, second = order(waiting, plan), order(pending, plan)
+    original = sql("SELECT pg_get_functiondef('access_term_now()'::regprocedure)")
+
+    def clock(instant):
+        sql(
+            "CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz "
+            "LANGUAGE sql STABLE AS 'SELECT TIMESTAMPTZ ''" + instant + "'''"
+        )
+
+    def checkout_data(who, key):
+        seen = show(who, order=key)
+        assert seen["expires"] == "2032-01-31T20:59:59.000Z"
+        return dict(order=key, connection="tbank", clubAgreement=agreement(seen))
+
+    try:
+        clock("2031-07-31 20:59:59+00")
+        old = checkout_data(waiting, first)
+        assert attempt(pending, checkout_data(pending, second))["url"]
+        clock("2031-07-31 21:00:00+00")
+        assert attempt(waiting, old, 409) == {"termsChanged": True}
+        assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=first) == "0"
+        assert show(waiting, order=first)["expires"] == "2032-01-31T21:00:00.000Z"
+        call("club-presentation", pending, dict(order=second), 409)
+    finally:
+        sql(original)
+
+
 def check_documents():
     enrollment = call("club-enrollment", author)
     call("club-enrollment", author, dict(revision=enrollment["revision"], mode="open", window=None))
@@ -320,6 +353,7 @@ try:
     parent, key = check_documents()
     change_price(parent, key)
     one_time()
+    midnight()
     protections(author, checks)
     reminders(author, checks)
     if "--browser" in sys.argv:

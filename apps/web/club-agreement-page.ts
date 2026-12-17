@@ -7,6 +7,8 @@ import {
   acceptanceFor,
   renewalCalendar,
   renewalPermission,
+  sameTermDates,
+  membershipDate,
   reminderDisclosure,
   price,
   type ClubEdition,
@@ -105,7 +107,7 @@ export async function forCheckout(cookie: string, item: Offer | OrderView) {
     view.restoration !== (item.restoration?.parent ?? null) ||
     view.calendar?.nextDate !== item.nextDate ||
     view.calendar?.nextAmount !== item.nextAmount ||
-    view.expires?.slice(0, 10) !== item.clubExpiry?.slice(0, 10)
+    !sameTermDates(view.expires, item.clubExpiry)
   )
     return;
   return view;
@@ -123,9 +125,6 @@ function offerLabel(view: ClubPresentation) {
     h(view.statement.slice(0, -suffix.length)) +
     termLink(view.edition, "offer", suffix)
   );
-}
-function expiry(when: string) {
-  return when.slice(0, 10).split("-").reverse().join(".") + " (UTC)";
 }
 export function agreementForm(view: ClubPresentation) {
   const { id, digest, document: doc, calendar, edition, amount, offer } = view;
@@ -149,7 +148,7 @@ export function agreementForm(view: ClubPresentation) {
       ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия автопродления")}</span></label>`
       : "";
   const through = view.expires
-    ? `<p>При оплате сегодня доступ до ${expiry(view.expires)}.</p>`
+    ? `<p>При оплате сегодня клуб будет доступен до ${membershipDate(view.expires)}.</p>`
     : "";
   return `<section class="club-conditions" aria-label="Условия клуба" data-club-proof="${h(JSON.stringify(proof))}">
  <div><b>${title} · ${price(amount)}</b><p>${clubTerm(club.months)} · ${h(doc.composition)}</p>${through}</div>
@@ -203,7 +202,12 @@ export function refusal(
 }
 
 function at(date: string) {
-  return expiry(date).replace(" (UTC)", ", " + date.slice(11, 16) + " (UTC)");
+  return (
+    date.slice(0, 10).split("-").reverse().join(".") +
+    ", " +
+    date.slice(11, 16) +
+    " (UTC)"
+  );
 }
 async function receipt(cookie: string, order: string) {
   const res = await fetch(
@@ -236,7 +240,7 @@ async function receipt(cookie: string, order: string) {
  <p>${termLink(edition, "offer", "Оферта клуба")} · ${termLink(edition, "refund", "Возврат")} · ${termLink(edition, "seller", "Продавец")}</p>
  <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
  ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
- ${expires ? `<p>Доступ по расчёту на день показа · до ${expiry(expires)}</p>` : ""}
+ ${expires ? `<p>Доступ по расчёту на день показа · до ${membershipDate(expires)}</p>` : ""}
  <p>${h(doc.composition)} ${h(doc.telegram)} ${h(doc.limitations)}</p>
  <p>${h(statement)}</p>${permission ? `<p>${h(permission)} ${termLink(edition, "renewal", "Условия автопродления")}</p>` : ""}
  ${reminder ? `<p>${h(reminder.text)}</p>` : ""}

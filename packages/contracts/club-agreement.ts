@@ -196,7 +196,7 @@ export function renewalPermission(
     : "Разрешаю сохранить карту для автоплатежей и списывать";
   const first =
     "Следующее списание " +
-    dateLabel(schedule.nextDate) +
+    chargeDate(schedule.nextDate) +
     " – " +
     price(schedule.nextAmount) +
     ".";
@@ -211,7 +211,7 @@ export function renewalPermission(
     ? "Платежей со скидкой – " +
       schedule.periods +
       (change ? ", начиная со следующего. С " : ", включая первый. С ") +
-      dateLabel(schedule.regularFrom) +
+      chargeDate(schedule.regularFrom) +
       " – " +
       price(schedule.regularAmount) +
       " " +
@@ -242,15 +242,38 @@ export function reminderDisclosure(channel: "email" | "telegram") {
 export function chargeReminder(amount: number, date: string) {
   return (
     "Продление клуба запланировано на " +
-    dateLabel(date) +
+    chargeDate(date) +
     ". К списанию " +
     price(amount) +
     ". Отключить автопродление можно в кабинете."
   );
 }
 
-function dateLabel(date: string) {
-  return date.split("-").reverse().join(".") + " (UTC)";
+const membershipDay = new Intl.DateTimeFormat("ru", {
+  timeZone: "Europe/Moscow",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+export function membershipDate(instant: string) {
+  return membershipDay.format(new Date(instant)).replace(/\s*г\.$/, "");
+}
+// A forecast can move within the day only if both the membership end
+// in the cabinet and the charge date in the mandate stay the same.
+export function sameTermDates(a?: string | null, b?: string | null) {
+  if (a == null || b == null) return a == null && b == null;
+  return (
+    a.slice(0, 10) === b.slice(0, 10) && membershipDate(a) === membershipDate(b)
+  );
+}
+const chargeDay = new Intl.DateTimeFormat("ru", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+export function chargeDate(date: string) {
+  return chargeDay.format(new Date(date)).replace(/\s*г\.$/, "") + " (UTC)";
 }
 
 export function price(amount: number) {

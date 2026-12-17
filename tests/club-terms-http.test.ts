@@ -46,7 +46,7 @@ const club = {
   recurring: true,
   discount: { regularAmount: 73000, periods: 2 },
 } as const;
-const expiry = "2028-07-14T05:00:00.000Z";
+const expiry = "2028-07-14T21:00:00.000Z";
 const sale = {
   id,
   title: "Абонемент",
@@ -105,6 +105,7 @@ await test("only a matching presentation can enable club checkout and the exact 
   for (view of [
     null,
     { ...shown(doc), amount: 1 },
+    { ...shown(doc), expires: "2028-07-14T20:59:59.000Z" },
     { ...shown(doc), parts: [{ ...club, months: 1 }] },
     { ...shown(doc), offer: randomUUID() },
   ]) {
@@ -125,8 +126,9 @@ await test("only a matching presentation can enable club checkout and the exact 
     doc.telegram,
     doc.limitations,
     "Разрешаю сохранить карту",
-    "14.07.2028",
-    "14.01.2029",
+    "При оплате сегодня клуб будет доступен до 15 июля 2028.",
+    "14 июля 2028 (UTC)",
+    "14 января 2029 (UTC)",
     "в личном чате с ботом в Telegram",
     "data-club-proof",
   ])
@@ -267,8 +269,8 @@ await test("a proposed future charge needs a fresh presentation and a separate d
     "Принимаю новый график",
     'name="clubAcceptance"',
     'name="consent"',
-    "14.07.2028",
-    "14.07.2029",
+    "14 июля 2028 (UTC)",
+    "14 июля 2029 (UTC)",
   ])
     assert.ok(enabled.includes(part), part);
   assert.ok(!enabled.includes(" checked"));
@@ -329,10 +331,10 @@ await test("a paid order contains the actual version, binding and refund request
     "Редакция 1",
     "Абонемент · 6 месяцев",
     "Цена при согласии · 570",
-    "Доступ по расчёту на день показа · до 14.07.2028",
+    "Доступ по расчёту на день показа · до 15 июля 2028",
     doc.composition,
     doc.support,
-    "14.01.2029",
+    "14 января 2029 (UTC)",
     "Платёж подтверждён",
   ])
     assert.ok(html.includes(part), part);

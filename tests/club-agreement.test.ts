@@ -241,6 +241,6 @@ await test("automatic renewal announces the service channel and the cabinet fall
   assert.match(reminderDisclosure("email"), /подтверждённую почту/);
   assert.match(
     chargeReminder(74000, "2026-03-19"),
-    /19\.03\.2026 \(UTC\).*740\s₽/,
+    /19 марта 2026 \(UTC\).*740\s₽/,
   );
 });

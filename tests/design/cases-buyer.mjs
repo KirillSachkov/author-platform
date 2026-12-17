@@ -210,7 +210,7 @@ export function cases(f) {
     }).format(n);
   const termsLayout = (page, screen) =>
     clubLayout(page, screen, {
-      date: until.toISOString().slice(0, 10).split("-").reverse().join("."),
+      date: `${clubUntil} ${clubYear}`,
       charge: priceOf(6000),
     });
   const { offers, orders } = f;

@@ -4,7 +4,10 @@ import {
   noDocument,
   refusal,
 } from "./club-agreement-page.js";
-import type { ClubPresentation } from "../../packages/contracts/club-agreement.js";
+import {
+  chargeDate,
+  type ClubPresentation,
+} from "../../packages/contracts/club-agreement.js";
 import { tariffEditor } from "./tariff-form.js";
 import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
 import {
@@ -67,9 +70,6 @@ export function paymentRow(order: OrderView) {
   return `<a class="row" href="/orders/${order.id}"><span class="pl${club ? " gold" : ""}">${club ? icon("crown", 18) : workIcon("grid", 18)}</span><span class="rt"><span class="rtt">${h(orderTitle(order))}</span><span class="rts">${[date, state].filter(Boolean).join(" · ")}</span></span><span style="font-weight: 700">${price(order.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`;
 }
 
-const chargeDate = (due: string) =>
-  longDate(due.slice(0, 10) + "T00:00:00Z", true).replace(/\s*г\.$/, "") +
-  " (UTC)";
 function subscriptionPrices(sub: Subscription) {
   if (!sub || sub.reconciling || !["active", "pending"].includes(sub.state))
     return { plan: "", discount: "" };
