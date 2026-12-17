@@ -2,6 +2,7 @@
 from http.cookies import SimpleCookie
 from itertools import count
 from pathlib import Path
+from shutil import which
 import os
 import json
 import re
@@ -15,6 +16,13 @@ from uuid import uuid4
 
 def output(*args, data=None):
     return subprocess.check_output(args, input=data, text=True).strip()
+
+def browser_command(prefix):
+    session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", prefix)
+    namespace = "kirill-agents"
+    if which("agent-worktree"):
+        output("agent-worktree", "own", "--browser", namespace + "/" + session)
+    return ["agent-browser", "--namespace", namespace, "--session", session]
 
 status = json.loads(output("./stand", "status", *(["--light"] if os.getenv("TEST_LIGHT_STAND") == "1" else [])))
 revision = output("git", "rev-parse", "HEAD")

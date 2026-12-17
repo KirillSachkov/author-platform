@@ -3,7 +3,6 @@ from http.cookies import SimpleCookie
 from argparse import ArgumentParser
 import base64
 import math
-import os
 import struct
 import zlib
 import json
@@ -14,7 +13,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from controlled_evidence import report_passed
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
 
 parser = ArgumentParser()
 parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
@@ -26,12 +25,12 @@ _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 folder = Path(".evidence") / ("author-" + revision)
 folder.mkdir(parents=True, exist_ok=True)
-session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "author-66")
-if os.getenv("GITHUB_ACTIONS") != "true":
-    output("agent-worktree","own","--browser","kirill-agents/" + session)
+browser_args = browser_command("author-66")
+
 
 def browser(*args):
-    return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
+    return output(*browser_args, *args)
+
 
 def waveform():
     width, height = 480, 128
@@ -214,4 +213,5 @@ if not options.author_email and status["telegramMode"] == "controlled":
             "Автор добавил блок, проверил урок и выпустил новую редакцию. Ученик увидел её и сохранил отметку после изменения программы.",
             "Последняя неопубликованная правка осталась доступна только автору. Ширины 390 и 1440 пикселей.",
         ],
+        channel="browser",
     )

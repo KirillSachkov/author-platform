@@ -2,22 +2,19 @@
 from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
-import os
 
-from cabinet_fixture import output, revision, web
+from cabinet_fixture import browser_command, output, revision, web
 from support_bank_fixture import wait
 
 
 @contextmanager
 def tariff_browser(prefix="club-117"):
-    session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", prefix)
-    if os.getenv("GITHUB_ACTIONS") != "true":
-        output("agent-worktree", "own", "--browser", "kirill-agents/" + session)
+    command = browser_command(prefix)
     proof = Path(".evidence") / ("stand-" + revision)
     proof.mkdir(parents=True, exist_ok=True)
 
     def browser(*args):
-        return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
+        return output(*command, *args)
 
     def login(cookie, path):
         for name, value in SimpleCookie(cookie).items():

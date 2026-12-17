@@ -3,16 +3,15 @@
 from cabinet_fixture import publish_test_offer
 from pathlib import Path
 import json
-import os
 import re
 import subprocess
 from urllib.parse import urlparse
 from urllib.request import urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, status, web
+from cabinet_fixture import account, browser_command, expect, output, revision, status, web
 from community_purchase import confirmed_marked_order
-from course_return import complete_on_phone, bot_return
+from course_return import complete_on_phone, bot_return, open_studied_lesson
 from controlled_evidence import report_passed
 from support_bank_fixture import notify, setup, wait
 
@@ -109,20 +108,22 @@ def open_offer(offer, source):
         )["kind"]
         == "queued"
     )
-    assert controlled("tick")["document"] == "Упражнение из ролика"
-    offer_url = controlled("tick")["offerUrl"]
+    material = controlled("tick")
+    assert (material["method"], material["chat"], material["document"]) == (
+        "sendDocument",
+        str(person),
+        "Упражнение из ролика",
+    )
+    message = controlled("tick")
+    assert (message["method"], message["chat"]) == ("sendMessage", str(person))
+    offer_url = message["offerUrl"]
     assert offer_url == web + "/offers/" + offer + "?source=" + source
     funnel("stop", versionId=published["versionId"])
     return person, offer_url
 
 
-session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale")
-browser_args = ["agent-browser", "--namespace", "kirill-agents", "--session", session]
-
-second_session = output(
-    "agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale-desktop"
-)
-desktop_args = ["agent-browser", "--namespace", "kirill-agents", "--session", second_session]
+browser_args = browser_command("course-sale")
+desktop_args = browser_command("course-sale-desktop")
 
 
 def desktop(*args):
@@ -210,9 +211,6 @@ def payment_on_form():
     return {"connection": "test", "attempt": attempt, "reference": reference, "amount": 38000}
 
 
-if os.getenv("GITHUB_ACTIONS") != "true":
-    for owned in (session, second_session):
-        output("agent-worktree", "own", "--browser", "kirill-agents/" + owned)
 try:
     output(
         "docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "grant", data=email
@@ -347,9 +345,7 @@ try:
     desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
     desktop("wait", "--url", order_url)
     desktop("wait", "--text", "Чек готов")
-    desktop("click", 'a[href="/courses/' + course_id + '?published=1"]')
-    desktop("wait", "--text", "Как устроен курс")
-    desktop("screenshot", str((evidence / "mail-to-programme-1440.png").resolve()))
+    open_studied_lesson(desktop, course_id, lesson, evidence, "mail")
     bot_return(browser, desktop, person, buyer_id, order_url, course_id, lesson, evidence)
     result = {
         "revision": revision,
@@ -392,4 +388,5 @@ report_passed(
         "После обрыва сети ученик повторил отметку с клавиатуры. До ответа кнопки недоступны, после успеха прежняя ошибка исчезла.",
         "Ссылка из письма и вход через личный чат бота открыли ту же программу и сохранённую отметку. Физические устройства и внешние сервисы требуют отдельной проверки.",
     ],
+    channel="browser",
 )

@@ -11,7 +11,7 @@ from uuid import uuid4
 import json
 import os
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
 from support_bank_fixture import attempt, notify, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1"
@@ -23,11 +23,12 @@ role = ["docker", "exec", "-i", api, "node", "dist/apps/server/author.js"]
 group = str(uuid4())
 folder = Path(".evidence") / ("stand-" + revision) / "student-support"
 folder.mkdir(parents=True, exist_ok=True)
-session = output("agent-browser","session","id","--scope","worktree","--prefix","support68")
-if os.getenv("GITHUB_ACTIONS") != "true":
-    output("agent-worktree","own","--browser","kirill-agents/" + session)
+browser_args = browser_command("support68")
+
+
 def browser(*args):
-    return output("agent-browser","--namespace","kirill-agents","--session",session,*args)
+    return output(*browser_args, *args)
+
 def support(action,**fields):
     return expect(200,"support",dict(action=action,**fields),owner)[1]
 def offer(title,parts):
@@ -275,4 +276,5 @@ report_passed(
         "Карточка, ручная выдача, повтор и отзыв проверены в кабинете и через MCP. У покупки сохранились оба права.",
         "Проверены массовая выдача, выбор тарифа, срок и уведомления. Письма и Telegram остались на тестовом стенде.",
     ],
+    channel="browser",
 )

@@ -75,6 +75,18 @@ def complete_on_phone(page, lesson, evidence):
         page("record", "stop")
 
 
+def open_studied_lesson(desktop, course, lesson, evidence, via):
+    desktop("click", f'a[href="/courses/{course}?published=1"]')
+    desktop("wait", "--text", "Как устроен курс")
+    link = f'a.les[href="{lesson}"]'
+    desktop("wait", link + " .sti.done")
+    desktop("screenshot", str((evidence / f"{via}-to-programme-1440.png").resolve()))
+    desktop("click", link)
+    desktop("wait", "--url", web + lesson)
+    desktop("wait", '.acts:not(.end) [data-completed="true"][aria-pressed="true"]')
+    desktop("screenshot", str((evidence / f"{via}-return-1440.png").resolve()))
+
+
 def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):
     phone("open", web + "/account")
     phone("wait", "#telegram-link")
@@ -99,9 +111,4 @@ def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):
         desktop("eval", """fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)""")
     )
     assert who == buyer
-    desktop("click", f'a[href="/courses/{course}?published=1"]')
-    desktop("wait", f'a.les[href="{lesson}"]')
-    desktop("click", f'a.les[href="{lesson}"]')
-    desktop("wait", "--url", web + lesson)
-    desktop("wait", '.acts:not(.end) [data-completed="true"][aria-pressed="true"]')
-    desktop("screenshot", str((evidence / "bot-return-1440.png").resolve()))
+    open_studied_lesson(desktop, course, lesson, evidence, "bot")
