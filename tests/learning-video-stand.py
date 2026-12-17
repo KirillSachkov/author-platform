@@ -108,7 +108,8 @@ def verify():
     assert expect(200, "courses/library", session=other)[1]["materials"] == []
     proof = Path(".evidence", "stand-" + revision, "personal-progress.json")
     proof.parent.mkdir(parents=True, exist_ok=True)
-    proof.write_text(json.dumps({"databaseSeconds": values, "resumedAfterModuleMove": resumed_seconds, "completed": True, "guestWrite": 401,
+    proof.write_text(json.dumps({"revision": revision, "databaseSeconds": values,
+                                 "resumedAfterModuleMove": resumed_seconds, "completed": True, "guestWrite": 401,
                                  "foreignVisitWrite": 409, "staleWrite": 409, "wrongRecording": 409}, indent=2))
     print("PASS: two recording positions after module move in a new session, deliberate rewind, stale page, guest, another account")
 
