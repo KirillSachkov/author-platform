@@ -25,6 +25,7 @@ import {
   progressOf,
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
+import { enrollmentNotice, enrollmentLabels } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
 import { readGuides } from "./guides-page.js";
@@ -238,6 +239,21 @@ function renewalChange(
   }[reason];
   return `<p class="lead">${message}</p><a class="btn btn-acc" href="/club#renewal-name">${reason === "reconciling" ? "Проверить статус в клубе" : "Управлять автопродлением"}</a>`;
 }
+function pausedEnrollment(o: Offer, guestDestination?: string) {
+  if (
+    !o.enrollment ||
+    o.enrollment.mode === "open" ||
+    o.renewalBlocked === "lifetime"
+  )
+    return "";
+  const pending =
+    o.renewalBlocked === "pending"
+      ? `<p class="lead">${renewalMessages.pending}.</p>`
+      : o.renewalBlocked === "reconciling"
+        ? renewalChange(o.renewalBlocked, o.paymentOrder)
+        : "";
+  return pending + enrollmentNotice(o.enrollment, guestDestination);
+}
 function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -248,6 +264,20 @@ function offerPage(
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
   const club = clubPart(o.parts);
+  const paused = pausedEnrollment(
+    o,
+    cabinet ? undefined : "/offers/" + o.id + suffix,
+  );
+  if (paused) {
+    return cabinetPage({
+      title: "Клуб",
+      cabinet,
+      screen: "solo",
+      bars: backBar("Клуб", "/club"),
+      body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${paused}</div>`,
+      scripts,
+    });
+  }
   const courses = coursesIn(o);
   const title = club
     ? isMember(cabinet)
@@ -331,6 +361,8 @@ function statusView(s: Status, name = "", hidden = false) {
 }
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
+  const paused = pausedEnrollment(o);
+  if (paused) return paused;
   if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
@@ -361,6 +393,7 @@ function unfinishedOrder(
   termsChanged = false,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
+  const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
@@ -374,13 +407,14 @@ function unfinishedOrder(
     awaiting: () =>
       statusView(
         {
-          ring: "wait",
+          ring: paused ? "mutr" : "wait",
           mark: ringIcon("card"),
-          title: "Ждём оплату",
+          title: paused ? "Заказ не оплачен" : "Ждём оплату",
           actions:
-            (o.automatic
-              ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-              : payAgain(o, "Перейти к оплате")) +
+            (paused ||
+              (o.automatic
+                ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
+                : payAgain(o, "Перейти к оплате"))) +
             check("link") +
             notes,
         },
@@ -609,6 +643,8 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
           ? `/offers/${o.id}`
           : `/courses/${o.openCourse}?published=1`
         : "";
+      if (o.enrollment && o.enrollment.mode !== "open")
+        return `<a class="pord" href="/offers/${o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${enrollmentLabels[o.enrollment.mode]}</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a>`;
       if (opened && o.lifetimePurchase)
         return `<div><a class="pord" href="${opened}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>Открыть курс</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a><a class="link" href="/offers/${o.id}">Купить навсегда · ${price(o.amount)}</a></div>`;
       return `<a class="pord" href="${opened || "/offers/" + o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${opened ? "Уже доступно" : saleSummary(o)}</span></span>${opened ? icon("chevron", 18, { cls: "mutc" }) : `<span class="ppr">${price(o.amount)}</span>`}</span></a>`;
@@ -634,14 +670,18 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     path === "/billing/tbank/notification" ||
     path === "/integrations/payments/test";
   const api = path.startsWith("/api/v1/commerce/");
-  const get = (route: string) =>
-    fetch(new URL("/api/v1/commerce/" + route, process.env.API_URL), {
+  const get = (route: string) => {
+    const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
+    endpoint.searchParams.set("enrollment", "1");
+    return fetch(endpoint, {
       headers: { cookie: req.headers.cookie ?? "" },
       redirect: "error",
     });
+  };
   if (api || callback) {
     const authorization =
       path === "/api/v1/commerce/course-sales" ||
+      path === "/api/v1/commerce/club-enrollment" ||
       path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization
         : undefined;
@@ -669,7 +709,14 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         if (body === undefined) return;
       }
     }
-    const r = await fetch(new URL(path, process.env.API_URL), {
+    const endpoint = new URL(path, process.env.API_URL);
+    if (
+      api &&
+      req.method === "GET" &&
+      url.searchParams.get("enrollment") === "1"
+    )
+      endpoint.searchParams.set("enrollment", "1");
+    const r = await fetch(endpoint, {
       method: req.method,
       headers: {
         "content-type": "application/json",
@@ -782,7 +829,7 @@ async function serveOrders(
   signIn: string,
 ) {
   const reply = await fetch(
-    new URL("/api/v1/commerce/orders", process.env.API_URL),
+    new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
     { headers: { cookie }, redirect: "error" },
   );
   if (!reply.ok) {

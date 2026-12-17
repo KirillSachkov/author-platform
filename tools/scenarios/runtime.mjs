@@ -108,6 +108,7 @@ async function preparePurchase(cookie, offer) {
       res.end(JSON.stringify(payment));
     else res.writeHead(404).end();
   });
+  process.env.CLUB_SALES_AUTHORIZED = "1";
   process.env.TEST_BANK_URL = await listen(bank);
   process.env.TEST_BANK_SECRET = randomBytes(32).toString("hex");
   process.env.COMMERCE_ORIGIN = "http://localhost";

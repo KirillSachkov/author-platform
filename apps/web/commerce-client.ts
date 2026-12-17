@@ -1,4 +1,7 @@
 import { commerceDestination } from "./entry-route.js";
+import { bindWaitlist } from "./enrollment-client.js";
+
+bindWaitlist();
 
 class CheckoutError extends Error {}
 async function post(route: string, body: unknown, orderId?: string) {
@@ -15,6 +18,16 @@ async function post(route: string, body: unknown, orderId?: string) {
     throw new CheckoutError("Войди в кабинет.");
   }
   const result: unknown = await r.json();
+  if (
+    r.status === 409 &&
+    result &&
+    typeof result === "object" &&
+    "enrollmentChanged" in result &&
+    result.enrollmentChanged === true
+  ) {
+    location.reload();
+    throw new CheckoutError("Режим набора изменился.");
+  }
   if (
     r.status === 409 &&
     result &&

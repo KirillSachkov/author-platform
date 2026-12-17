@@ -70,7 +70,7 @@ await test("offer and order link once to each programme before and after issue",
     json(
       res,
       200,
-      req.url?.endsWith("/orders")
+      req.url?.endsWith("/orders?enrollment=1")
         ? [
             {
               ...offer,

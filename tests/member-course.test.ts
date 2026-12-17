@@ -22,7 +22,7 @@ await test("a club member can open first or explicitly buy lifetime access from 
     json(
       res,
       200,
-      req.url === "/api/v1/commerce/orders"
+      req.url === "/api/v1/commerce/orders?enrollment=1"
         ? [
             {
               ...sale,

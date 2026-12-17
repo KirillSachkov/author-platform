@@ -1,3 +1,7 @@
+import { bindWaitlist } from "./enrollment-client.js";
+
+bindWaitlist();
+
 function command(path: string, body: unknown, button: HTMLButtonElement) {
   button.disabled = true;
   fetch("/api/v1/" + path, {
@@ -6,6 +10,12 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
     body: JSON.stringify(body),
   })
     .then((response) => {
+      if (response.status === 409 && path === "commerce/club-enrollment") {
+        button.form!.querySelector("[data-club-status]")!.textContent =
+          "Настройки уже изменились. Обнови страницу и проверь режим.";
+        button.disabled = false;
+        return;
+      }
       if (!response.ok) throw new Error();
       if (button.isConnected) location.reload();
     })
@@ -35,6 +45,52 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     ),
   );
 }
+const enrollment = document.querySelector<HTMLFormElement>(
+  "form[data-enrollment]",
+);
+if (enrollment) {
+  const schedule =
+    enrollment.querySelector<HTMLInputElement>('[name="schedule"]')!;
+  const interval = enrollment.querySelector<HTMLElement>("[data-window]")!;
+  function sync() {
+    interval.hidden = !schedule.checked;
+    for (const input of interval.querySelectorAll("input"))
+      input.required = schedule.checked;
+  }
+  schedule.addEventListener("change", sync);
+  sync();
+  enrollment.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const fields = new FormData(enrollment);
+    const instant = (name: string) => {
+      const value = fields.get(name);
+      return new Date(typeof value === "string" ? value + "Z" : NaN);
+    };
+    const start = instant("startsAt"),
+      end = instant("endsAt");
+    if (schedule.checked && !(start < end)) {
+      enrollment.querySelector("[data-club-status]")!.textContent =
+        "Конец периода должен быть позже начала.";
+      return;
+    }
+    command(
+      "commerce/club-enrollment",
+      {
+        revision: Number(enrollment.dataset.enrollment),
+        mode: fields.get("mode"),
+        window: schedule.checked
+          ? {
+              mode: fields.get("scheduledMode"),
+              startsAt: start.toISOString(),
+              endsAt: end.toISOString(),
+            }
+          : null,
+      },
+      enrollment.querySelector("button")!,
+    );
+  });
+}
+
 const form = document.querySelector<HTMLFormElement>("[data-club-tariff]");
 let requestId = crypto.randomUUID();
 form?.addEventListener("input", () => {
