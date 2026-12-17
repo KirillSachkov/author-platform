@@ -35,7 +35,9 @@ function configureAuth() {
               const user = await ctx.context.internalAdapter.findUserById(
                 ctx.body.accountId,
               );
-              if (!user?.emailVerified) throw ctx.error("FORBIDDEN");
+              // Called only after a locked Telegram proof or a verified local role.
+              if (!user || (!user.emailVerified && user.email !== null))
+                throw ctx.error("FORBIDDEN");
               const session = await ctx.context.internalAdapter.createSession(
                 user.id,
               );

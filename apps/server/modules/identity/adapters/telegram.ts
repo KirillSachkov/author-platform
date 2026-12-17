@@ -19,6 +19,7 @@ interface Attempt {
   telegram_id: string | null;
   expired: boolean;
   contact_version: number;
+  identify_by_bot: boolean;
 }
 type TelegramTransaction = Transaction<unknown>;
 function query<Row = unknown>(
@@ -72,8 +73,8 @@ export async function beginTelegram(
     "DELETE FROM identity.telegram_attempt WHERE expires < now() - interval '1 day'",
   );
   await db.query(
-    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version)
-     SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0)
+    `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version,identify_by_bot)
+     SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0),$8
      FROM (VALUES (1)) AS request(n) LEFT JOIN identity."user" u
      ON u."emailVerified" AND (u.id=$3 OR ($3 IS NULL AND u.email=$7))`,
     [
@@ -84,6 +85,7 @@ export async function beginTelegram(
       digest(browserSecret),
       digest(token),
       email ?? null,
+      purpose === "login" && email === undefined,
     ],
   );
   return {
@@ -125,7 +127,19 @@ async function decide(
     return decline;
   if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
+    if (row.identify_by_bot && !row.telegram_id) {
+      // Pin the account seen in the private chat. A later replacement or
+      // recovery must invalidate the proof, even before browser completion.
+      await query(
+        db,
+        `UPDATE identity.telegram_attempt a SET account_id=u.id,contact_version=u.contact_version
+         FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
+         WHERE a.id=$1 AND l.bot=a.bot AND l.telegram_id=$2`,
+        [row.id, event.telegramId],
+      );
+    }
     if (
+      !row.identify_by_bot &&
       (row.purpose === "login" || row.purpose === "change-current") &&
       !(await matchesLink(db, row.account_id, event.telegramId))
     )
@@ -210,6 +224,41 @@ async function matchesLink(
   );
   return result.rows.length === 1;
 }
+async function registerTelegramBuyer(
+  db: TelegramTransaction,
+  telegramId: string,
+) {
+  // The same lock orders first sign-ins and ordinary link changes, including
+  // when there is no row to lock yet. Only a sibling first sign-in may win.
+  const key = [botIdentity(), telegramId];
+  await query(
+    db,
+    "SELECT pg_advisory_xact_lock(identity.telegram_link_key($1,$2))",
+    key,
+  );
+  const existing = await query<{ id: string | null }>(
+    db,
+    `SELECT CASE WHEN u.email IS NULL AND u.contact_version=0 THEN u.id END AS id
+       FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
+      WHERE l.bot=$1 AND l.telegram_id=$2`,
+    key,
+  );
+  if (existing.rows.length) return existing.rows[0]!.id;
+  const id = randomUUID();
+  await query(
+    db,
+    `INSERT INTO identity."user"(id,name,"createdAt","updatedAt")
+     VALUES($1,'',now(),now())`,
+    [id],
+  );
+  await query(
+    db,
+    "INSERT INTO identity.telegram_link(bot,telegram_id,account_id) VALUES($1,$2,$3)",
+    [...key, id],
+  );
+  return id;
+}
+
 export async function browserTelegram(
   action: "status" | "cancel" | "complete",
   id: string,
@@ -233,6 +282,8 @@ export async function browserTelegram(
       (row.purpose === "link" && row.account_id !== accountId)
     )
       return Response.json({ error: "invalid_attempt" }, { status: 403 });
+    if (row.purpose === "login" && accountId && action === "complete")
+      return Response.json({ error: "active_session" }, { status: 409 });
     // Personal changes and ordinary link/login completions lock the account
     // before touching its link. No operation locks another operation's attempt.
     if (
@@ -266,21 +317,21 @@ export async function browserTelegram(
       );
       return Response.json({ ok: true });
     }
-    if (
-      action !== "complete" ||
-      state !== "approved" ||
-      !row.account_id ||
-      !row.telegram_id
-    )
+    if (action !== "complete" || state !== "approved" || !row.telegram_id)
       return Response.json({ error: state }, { status: 409 });
-    if (row.purpose === "link") {
+    if (row.identify_by_bot && !row.account_id)
+      row.account_id = await registerTelegramBuyer(db, row.telegram_id);
+    if (row.purpose === "link" && row.account_id) {
       await query(
         db,
         "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
         [row.account_id, row.telegram_id, botIdentity()],
       );
     }
-    if (!(await matchesLink(db, row.account_id, row.telegram_id))) {
+    if (
+      !row.account_id ||
+      !(await matchesLink(db, row.account_id, row.telegram_id))
+    ) {
       await query(
         db,
         "UPDATE identity.telegram_attempt SET state='conflict' WHERE id=$1",
@@ -295,8 +346,8 @@ export async function browserTelegram(
     if (!response.ok) throw new Error("Session unavailable");
     await query(
       db,
-      "UPDATE identity.telegram_attempt SET state='consumed' WHERE id=$1",
-      [id],
+      "UPDATE identity.telegram_attempt SET state='consumed',account_id=$2 WHERE id=$1",
+      [id, row.account_id],
     );
     return response;
   });

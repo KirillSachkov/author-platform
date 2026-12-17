@@ -70,26 +70,28 @@ export function workshopPhase(
   return now < end + hours * 3600000 ? "offer" : "closed";
 }
 
-export type WorkshopPreferences = {
-  emailBackup: boolean;
-  notices: boolean;
-  marketing: boolean;
-};
-export interface WorkshopItem {
-  slug: string;
-  title: string;
-  version: number;
-  startsAt: string;
-  endsAt: string;
-  closesAt: string;
-  phase: ReturnType<typeof workshopPhase>;
-  recorded: boolean;
-  registration: (WorkshopPreferences & { choice: "live" | "replay" }) | null;
-  registrations?: number;
-}
-export interface WorkshopView {
-  identity: "guest" | "telegram" | "account";
-  items: WorkshopItem[];
-  waiting: WorkshopPreferences | null;
-  waitlistSize?: number;
-}
+const recordedPreferences = z.strictObject({
+  emailBackup: z.boolean(),
+  notices: z.boolean(),
+  marketing: z.boolean(),
+});
+export type WorkshopPreferences = z.infer<typeof recordedPreferences>;
+const workshopItem = z.strictObject({
+  ...revision,
+  title: z.string(),
+  ...timing,
+  closesAt: z.iso.datetime(),
+  phase: z.enum(["upcoming", "live", "offer", "closed"]),
+  recorded: z.boolean(),
+  registration: recordedPreferences.extend({ choice }).nullable(),
+  registrations: z.int().nonnegative().optional(),
+});
+export type WorkshopItem = z.infer<typeof workshopItem>;
+export const workshopView = z.strictObject({
+  identity: z.enum(["guest", "telegram", "account"]),
+  canEmailBackup: z.boolean().optional(),
+  items: z.array(workshopItem),
+  waiting: recordedPreferences.nullable(),
+  waitlistSize: z.int().nonnegative().optional(),
+});
+export type WorkshopView = z.infer<typeof workshopView>;

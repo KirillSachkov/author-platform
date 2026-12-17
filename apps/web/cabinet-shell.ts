@@ -52,7 +52,7 @@ export function cabinetOrNull(
   cookie: string | undefined,
 ): Promise<Reader | null> {
   return readCabinet(cookie).catch(() => ({
-    email: "",
+    email: null,
     author: false,
     club: { expires: null, previous: null },
     mine: 0,
@@ -101,14 +101,14 @@ export function plural(n: number, [one, few, many]: [string, string, string]) {
 export { clock } from "./video-time.js";
 function avatar(cabinet: Cabinet, cls: string, tag = "span", attributes = "") {
   const member = isMember(cabinet);
-  return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h(cabinet.email.charAt(0).toUpperCase())}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
+  return `<${tag} class="${cls}${member ? " club" : ""}" ${attributes}>${h(cabinet.email?.charAt(0).toUpperCase() ?? "У")}${member ? `<span class="crown" aria-hidden="true">${icon("crown", 16)}</span>` : ""}</${tag}>`;
 }
 export const profileAvatar = (cabinet: Cabinet) => avatar(cabinet, "pava");
 
 // The heading row of the three sections; on a phone it leads to the account.
 export function hero(title: string, cabinet: Cabinet | null) {
   const label = isMember(cabinet) ? "Кабинет · участник клуба" : "Кабинет";
-  return `<div class="hero"><h1 class="h1">${h(title)}</h1>${cabinet ? avatar(cabinet, "ava", "a", `href="/account" aria-label="${label}"`) : '<a class="login" href="/account">Войти</a>'}</div>`;
+  return `<div class="hero"><h1 class="h1">${h(title)}</h1>${cabinet ? avatar(cabinet, "ava", "a", `href="/account" aria-label="${label}"`) : '<a class="login" data-guest-sign-in href="/account">Войти</a>'}</div>`;
 }
 export interface PanelItem {
   label: string;
@@ -142,7 +142,7 @@ function contextMenu(items: PanelItem[]) {
 
 export interface CabinetPage {
   title: string;
-  cabinet: Cabinet | null;
+  cabinet: Reader | null;
   section?: Section;
   // A page may place its section tabs beside the content they switch.
   body: string | ((sectionTabs: string) => string);
@@ -168,6 +168,7 @@ export function backBar(label: string, route: string, aside = "") {
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
+  const signedIn = cabinet && !cabinet.unavailable;
   const solo = screen === "solo";
   const publicPage = isPublic(cabinet);
   const panel =
@@ -176,8 +177,7 @@ export function cabinetPage(page: CabinetPage) {
       : "";
   const programme = publicPage ? "" : (page.panelProgramme ?? "");
   const menuVisible =
-    !publicPage ||
-    Boolean(cabinet?.email && (page.profile || section === "home"));
+    !publicPage || Boolean(signedIn && (page.profile || section === "home"));
   const menuHtml = menuVisible ? contextMenu(menu) : "";
   const context =
     panel + menuHtml + (programme ? `<div class="pgm">${programme}</div>` : "");
@@ -186,7 +186,7 @@ export function cabinetPage(page: CabinetPage) {
     "nv-mix",
     "nv-top",
     section === "knowledge" && !page.profile ? "library-nav" : "",
-    cabinet?.email && !cabinet.author ? "reader" : "",
+    signedIn && !cabinet.author ? "reader" : "",
     menuHtml ? "fm" : "",
     solo ? "solo" : "",
     screen === "lesson" ? "im" : "",
@@ -202,7 +202,7 @@ export function cabinetPage(page: CabinetPage) {
     key === section && !page.profile ? ' aria-current="page"' : "";
   const profile = cabinet
     ? `<a class="gcab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}>${avatar(cabinet, "sava")}<span>Кабинет</span></a>`
-    : `<a class="gcab" href="/account">${icon("person", 18)}<span>Войти</span></a>`;
+    : `<a class="gcab" data-guest-sign-in href="/account">${icon("person", 18)}<span>Войти</span></a>`;
   // The author leaves for the cabinet where content is edited.
   const author = cabinet?.author
     ? `<a class="gadm" href="/author" aria-label="Админка">${workIcon("edit", 18)}<span>Админка</span></a>`
@@ -228,7 +228,7 @@ export function cabinetPage(page: CabinetPage) {
     solo || !context
       ? ""
       : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
-  const profileTab = cabinet?.email
+  const profileTab = signedIn
     ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Профиль</span></a>`
     : "";
   const bottom = solo
@@ -237,7 +237,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!cabinet?.email ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

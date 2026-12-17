@@ -32,6 +32,7 @@ async function pages(
   options: {
     entries?: LearnerProgramme["entries"];
     guest?: boolean;
+    botDelivery?: boolean;
     recorded?: boolean;
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
@@ -158,6 +159,7 @@ async function pages(
         programme,
         material: { id: id(200 + n), title: titles[n - 1], blocks: [] },
         author: false,
+        needsTelegramLink: Boolean(options.botDelivery),
         completed: options.guest ? null : n === 2,
         saved: options.guest ? null : n === 4,
       });
@@ -531,6 +533,44 @@ await test("a guest of an open lesson has neither marks nor bookmarks", async (t
     assert.match(panel, /data-share/);
   }
   assert.match(html, /data-learning-sign-in/);
+});
+
+await test("a guest can return to a material delivered by the bot without an email", async (t) => {
+  const open = await pages(t, { guest: true, botDelivery: true });
+  const route = "/lessons/" + id(201);
+  const html = await open(route);
+  assert.doesNotMatch(html, /Подтверди почту/);
+  assert.ok(
+    html.includes(
+      'data-learning-sign-in href="/account?returnTo=' +
+        encodeURIComponent(route) +
+        '"',
+    ),
+  );
+});
+
+await test("guest club links preserve the destination after sign-in", async (t) => {
+  const web = await startWebFixture((req, res) =>
+    req.url === "/api/v1/commerce/offers"
+      ? json(res, 200, { offers: [] })
+      : json(res, 401, {}),
+  );
+  t.after(web.close);
+  for (const route of [
+    "/club",
+    "/club/navigation",
+    "/club/collections/" + id(32),
+  ]) {
+    const reply = await fetch(web.url + route);
+    assert.equal(reply.status, route === "/club" ? 200 : 401);
+    const html = await reply.text();
+    assert.ok(
+      html.includes(
+        'href="/account?returnTo=' + encodeURIComponent(route) + '"',
+      ),
+      route,
+    );
+  }
 });
 
 await test("a shared library lesson groups both course links inside its card", async (t) => {

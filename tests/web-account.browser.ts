@@ -375,6 +375,9 @@ await test("a guest can sign in at the root on a phone", async (t) => {
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", web.url);
+  await browser("wait", "#telegram-login");
+  assert.match(await browser("snapshot", "-i"), /Войти через Telegram/);
+  await browser("click", "#email-login");
   await browser("wait", "#email");
   assert.equal(await browser("get", "url"), `${web.url}/`);
   const snapshot = await browser("snapshot", "-i");
@@ -392,6 +395,7 @@ await test("the browser keeps the email form open when requesting a code returns
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", `${web.url}/account`);
+  await browser("click", "#email-login");
   await browser("wait", "#email");
   await browser(
     "network",
@@ -425,6 +429,7 @@ await test("a buyer can correct the address, resend after network failure and re
   const wait = (text: string) => browser("wait", "--text", text);
 
   await browser("open", `${web.url}/account`);
+  await browser("click", "#email-login");
   await wait("Получить код");
   await fill("Почта", "typo@example.test");
   await click("Получить код");
@@ -460,9 +465,9 @@ await test("a buyer can correct the address, resend after network failure and re
   await browser("open", `${web.url}/account`);
   await wait("Мои покупки");
   await click("Выйти");
-  await wait("Получить код");
+  await wait("Получить код по почте");
   await browser("reload");
-  await wait("Получить код");
+  await wait("Получить код по почте");
 });
 
 await test("an author can recover from a failed load and leave the author area after session revocation", async (t) => {
@@ -497,6 +502,7 @@ await test("an author can recover from a failed load and leave the author area a
   await browser("find", "role", "link", "click", "--name", "Личный кабинет");
   await wait("Не удалось загрузить страницу");
   await click("Попробовать снова");
+  await browser("click", "#email-login");
   await wait("Получить код");
 
   await fill("Почта", "author@example.test");
@@ -518,7 +524,7 @@ await test("an author can recover from a failed load and leave the author area a
   await wait("Войди в кабинет");
 });
 
-await test("the original mobile tab shows the approved Telegram ID before signing in", async (t) => {
+await test("the original mobile tab returns to the lesson on bot approval without an email", async (t) => {
   const material = "44444444-4444-4444-8444-444444444444";
   const path = "/lessons/" + material;
   const anchor = "#video-55555555-5555-4555-8555-555555555555";
@@ -551,7 +557,6 @@ await test("the original mobile tab shows the approved Telegram ID before signin
       case "/api/v1/auth/telegram/begin":
         assert.deepEqual(await readJson(req), {
           purpose: "login",
-          email: "buyer@example.test",
         });
         return json(res, 200, {
           ...proof,
@@ -588,22 +593,28 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     browser("find", "role", "button", "click", "--name", name);
 
   await browser("open", web.url + path + anchor);
+  assert.equal(
+    await browser(
+      "eval",
+      "document.querySelector('.gcab')?.getAttribute('href')",
+    ),
+    JSON.stringify(entry),
+  );
   await browser("click", "[data-learning-sign-in]");
-  await browser("wait", "#email");
-  await browser("find", "label", "Почта", "fill", "buyer@example.test");
+  await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
   assert.match(await browser("snapshot"), /d7e8f900/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
-  state = "approved";
-  await browser("wait", "--text", telegramId);
   assert.equal(completed, false);
   assert.equal(await browser("get", "url"), web.url + entry);
   assert.equal(
     await browser(
       "eval",
-      "localStorage.length === 0 && sessionStorage.length === 0",
+      `Object.keys(localStorage).length === 0 &&
+       Object.keys(sessionStorage).every(k => k === 'cabinet-places') &&
+       !JSON.stringify(sessionStorage).includes('${proof.browserSecret}')`,
     ),
     "true",
   );
@@ -611,7 +622,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     await browser("snapshot"),
     new RegExp(proof.browserSecret),
   );
-  await click("Подтвердить вход");
+  state = "approved";
   await browser("wait", "--text", "Траектория");
   assert.equal(await browser("get", "url"), web.url + path + anchor);
   assert.equal(completed, true);
@@ -622,6 +633,7 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   const ids = [
     "11111111-1111-4111-8111-111111111111",
     "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333",
   ];
   const browserSecret = "B".repeat(43);
   let attempt = 0;
@@ -656,17 +668,18 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
         return json(
           res,
           200,
-          attempt === 1
+          attempt < 3
             ? { state: "pending", telegramId: null }
             : { state: "approved", telegramId },
         );
       case "/api/v1/auth/telegram/cancel":
         cancelled = await readJson(req);
         assert.deepEqual(cancelled, proof);
+        if (attempt === 2) return json(res, 409, { error: "expired" });
         return json(res, 200, { ok: true });
       case "/api/v1/auth/telegram/complete":
         assert.deepEqual(await readJson(req), proof);
-        assert.equal(attempt, 2);
+        assert.equal(attempt, 3);
         linked = true;
         return json(res, 200, { ok: true });
       default:
@@ -691,6 +704,10 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   assert.deepEqual(cancelled, { attemptId: ids[0], browserSecret });
   await browser("wait", "#telegram-link");
   await click("Подключить Telegram");
+  await browser("wait", "--text", "Открыть Telegram");
+  await click("Отменить");
+  await browser("wait", "--text", "Запрос устарел");
+  await click("Начать заново");
   await browser("wait", "--text", telegramId);
   assert.equal(linked, false);
   await click("Подтвердить привязку");

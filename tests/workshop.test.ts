@@ -85,7 +85,15 @@ await test("public page returns after sign-in, offers waitlist between intakes a
     workshopContent({ ...empty, identity: "guest" }),
     /returnTo=%2Fworkshop/,
   );
-  const waiting = workshopContent({ ...empty, identity: "account" });
+  const waiting = workshopContent({
+    ...empty,
+    identity: "account",
+    canEmailBackup: true,
+  });
+  assert.doesNotMatch(
+    workshopContent({ ...empty, identity: "account", canEmailBackup: false }),
+    /name="emailBackup"/,
+  );
   assert.match(waiting, /лист ожидания/);
   assert.match(waiting, /name="emailBackup"/);
   assert.match(waiting, /name="marketing"/);
@@ -94,6 +102,25 @@ await test("public page returns after sign-in, offers waitlist between intakes a
     workshopContent({ ...empty, identity: "telegram" }),
     /name="emailBackup"/,
   );
+});
+
+import { json, startWebFixture } from "./web-auth.fixture.js";
+await test("the workshop proxy rejects non-boolean backup availability", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      items: [],
+      waiting: null,
+      identity: "account",
+      canEmailBackup: "false",
+    }),
+  );
+  t.after(web.close);
+  const response = await fetch(web.url + "/api/v1/workshop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: web.url },
+    body: JSON.stringify({ action: "list" }),
+  });
+  assert.equal(response.status, 502);
 });
 
 await test("recording links reject malformed input and normalize HTTPS before publication", () => {

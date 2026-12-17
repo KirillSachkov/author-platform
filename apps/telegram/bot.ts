@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { serveReadiness } from "../../packages/runtime/readiness.js";
 import {
+  cabinetAddress,
   processUpdate,
   delivery,
   claimFunnel,
@@ -40,6 +41,7 @@ const incoming = z
   .passthrough();
 const rejected = Symbol("rejected");
 async function run(file: string) {
+  cabinetAddress(process.env.TELEGRAM_ACCOUNT_URL);
   const bot = config.parse(JSON.parse(await readFile(file, "utf8")));
   async function call(method: string, body: string | FormData) {
     const response = await fetch(

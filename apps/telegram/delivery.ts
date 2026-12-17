@@ -54,6 +54,18 @@ export async function processUpdate(raw: unknown) {
       }
     : null;
 }
+export function cabinetAddress(value: string | undefined) {
+  if (!value) throw new Error("Missing cabinet address");
+  const url = new URL(value);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password
+  )
+    throw new Error("Invalid cabinet address");
+  return url;
+}
+
 export function delivery(chat: string, reply: BotReply) {
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
@@ -66,7 +78,7 @@ export function delivery(chat: string, reply: BotReply) {
     );
     form.set(
       "caption",
-      "Пробный урок. Чтобы продолжить в кабинете, открой сайт, подтверди почту и выбери привязку Telegram." +
+      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь." +
         (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
@@ -83,9 +95,10 @@ export function delivery(chat: string, reply: BotReply) {
               "change-next":
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
-            " Сверь номер запроса с исходной вкладкой: " +
+            (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
+            " Сверь номер запроса с исходной вкладкой – " +
             confirmationCode(reply.attemptId) +
-            ". Твой Telegram ID: " +
+            ". Твой Telegram ID – " +
             chat +
             ". Если запрос создал другой человек, отмени его.",
           reply_markup: {
