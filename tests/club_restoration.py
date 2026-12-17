@@ -53,18 +53,18 @@ def settled(attempt):
     )
 
 
-def prepare(tariff, order, cancel=False):
+def prepare(tariff, order, cancel=False, price=amount):
     _, buyer = account()
     offered = tariff(
-        6, amount=amount, recurring=True, discount=dict(regularAmount=regular, periods=2)
+        6, amount=price, recurring=True, discount=dict(regularAmount=regular, periods=2)
     )
     scheduled = call("offers/" + offered, buyer)["offers"][0]["nextDate"]
     oid = order(buyer, offered)
-    consent = dict(mode="recurring-card", offer=offered, amount=amount, nextDate=scheduled)
+    consent = dict(mode="recurring-card", offer=offered, amount=price, nextDate=scheduled)
     parent, reference = call(
         "attempts", buyer, dict(order=oid, connection="tbank", consent=consent)
     )["url"].split("/")[-2:]
-    body = dict(order=oid, attempt=parent, reference=reference, amount=amount, connection="tbank")
+    body = dict(order=oid, attempt=parent, reference=reference, amount=price, connection="tbank")
     assert notify(body, RebillId=reference) == (200, "OK")
     # A webhook sets the paid fact and schedules a separate CheckOrder.
     settled(parent)
@@ -159,7 +159,36 @@ def unsent(buyer, purchase, consent):
     )
 
 
+def paid_recheck(tariff, order, checks):
+    price = 41001
+    buyer, parent, _ = prepare(tariff, order, price=price)
+    renewals()
+    attempt, reference = sql(
+        """SELECT a.id,a.external_id FROM commerce_club_renewals r
+        JOIN commerce_attempts a ON a.id=r.attempt_id
+        WHERE parent_attempt=:'p'""",
+        p=parent,
+    ).split("|")
+    assert call("subscription", buyer)["reconciling"]
+    settled(attempt)
+    assert not call("subscription", buyer)["reconciling"]
+    payment = dict(attempt=attempt, reference=reference, amount=price, connection="tbank")
+    assert notify(payment) == (200, "OK")
+    assert (
+        sql("SELECT status,recheck_order FROM commerce_attempts WHERE id=:'a'", a=attempt)
+        == "paid|t"
+    )
+    assert not call("subscription", buyer)["reconciling"]
+    prepaid = order(buyer, tariff(6))
+    assert call("attempts", buyer, dict(order=prepaid, connection="test"))["url"]
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=attempt) == "1"
+    checks.append(
+        "Повтор подтверждения уже оплаченного продления не заблокировал предоплату за следующий срок. У продления остался один платёж."
+    )
+
+
 def verify_restoration(tariff, order, enrollment_mode, checks):
+    paid_recheck(tariff, order, checks)
     early, cancelled, _ = prepare(tariff, order, True)
     renewals()
     assert not restorable(early)
