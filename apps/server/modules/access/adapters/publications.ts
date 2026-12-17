@@ -78,7 +78,11 @@ export async function receivedPublications(
     }>(
       `SELECT id AS basis,false AS direct,material_id,source,renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active
   FROM access_publication_deliveries WHERE id=ANY($1::uuid[]) AND received_at IS NOT NULL
-  UNION ALL SELECT material_id,true,material_id,'Личная выдача' AS source,false AS renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active FROM access_material_grants WHERE account_id=$2 ORDER BY received_at DESC,material_id`,
+  UNION ALL SELECT material_id,true,material_id,'Личная выдача' AS source,false AS renewable,received_at,expires_at,(expires_at IS NULL OR expires_at>now()) AS active FROM access_material_grants WHERE account_id=$2
+  UNION ALL SELECT purchase_id,true,target_id,'Личная выдача',false,starts_at,expires_at,
+     revoked_at IS NULL AND (expires_at IS NULL OR expires_at>access_term_now())
+     FROM access_purchase_rights WHERE account_id=$2 AND kind='material' AND starts_at<=access_term_now()
+     ORDER BY received_at DESC,material_id`,
       [receipts, account],
     )
   ).rows;

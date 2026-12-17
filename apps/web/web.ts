@@ -20,6 +20,7 @@ import {
   trialForm,
   simulationApi,
 } from "../../packages/contracts/verification-profiles.js";
+import { redirectFormerLesson } from "./former-lesson.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
   runHost,
@@ -218,6 +219,12 @@ const serve: RequestListener = (req, res) => {
   }
   if (isProfileRoute(req)) {
     refuseProfiles(res);
+    return;
+  }
+  if (req.method === "GET" && req.url?.startsWith("/materials/")) {
+    redirectFormerLesson(req.url.slice("/materials/".length), res).catch(() =>
+      res.writeHead(503).end(),
+    );
     return;
   }
   if (req.url === diagnosticsPath || req.url === "/author/diagnostics") {

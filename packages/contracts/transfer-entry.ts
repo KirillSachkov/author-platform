@@ -8,3 +8,7 @@ export function transferEntry(username: string) {
     .parse(username);
   return "https://t.me/" + name + "?start=" + transferStart;
 }
+
+export const formerSlug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
+export const formerLessonPath = "/internal/transfer/lessons/";
+export const formerLesson = z.strictObject({ material: z.uuid() });

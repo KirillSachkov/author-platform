@@ -4,9 +4,17 @@ export { planTransferChange } from "./ledger.js";
 export { previewTransferNotices } from "./notices.js";
 export { TransferError } from "./snapshot.js";
 
-import * as transferTransfer from "./adapters/database.js";
+import * as transferStore from "./adapters/database.js";
 export function executeTransfer(
-  ...args: Parameters<typeof transferTransfer.executeTransfer>
+  ...args: Parameters<typeof transferStore.executeTransfer>
 ) {
-  return transferTransfer.executeTransfer(...args);
+  return transferStore.executeTransfer(...args);
+}
+
+import { formerSlug } from "../../../../packages/contracts/transfer-entry.js";
+export function formerLessonFor(value: string) {
+  const slug = formerSlug.safeParse(value);
+  return slug.success
+    ? transferStore.resolveFormerLesson(slug.data)
+    : Promise.resolve(null);
 }

@@ -1,8 +1,13 @@
+import type { ProgressHandle } from "../learning/index.js";
 import type { GrantHandle } from "../access/index.js";
 import { planTransferChange } from "./ledger.js";
 import type { Prepared } from "./snapshot.js";
 
-export type Handle = { kind: "buyer"; account: string } | GrantHandle;
+export type Handle =
+  | { kind: "buyer"; account: string }
+  | GrantHandle
+  | ProgressHandle
+  | { kind: "alias"; slug: string };
 export type RecordEntry = {
   id: string;
   handle: Handle;

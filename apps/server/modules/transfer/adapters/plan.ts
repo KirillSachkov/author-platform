@@ -17,6 +17,7 @@ import { reconcileRights } from "../rights.js";
 import { previewTransferNotices } from "../notices.js";
 import { Changes, type RecordEntry } from "../changes.js";
 import { TransferError, type Prepared } from "../snapshot.js";
+import { planLibrary } from "./library.js";
 import { transferGrants } from "../grants.js";
 
 function verifyInstallation(source: TransferSnapshot) {
@@ -24,8 +25,7 @@ function verifyInstallation(source: TransferSnapshot) {
   if (!bot.name || bot.id !== source.directory.newBot)
     throw new TransferError("wrong_transfer_bot");
   const settings = transferCommunities();
-  const { club, communities, courses, materials, recordings } =
-    source.destinations;
+  const { club, communities } = source.destinations;
   const matches = (target: { target: string; chat: string }, isClub: boolean) =>
     settings.some(
       (s) =>
@@ -39,13 +39,6 @@ function verifyInstallation(source: TransferSnapshot) {
     communities.some((t) => !matches(t, false))
   )
     throw new TransferError("wrong_transfer_chat");
-  if (
-    courses.length ||
-    materials.length ||
-    recordings.length ||
-    source.progress.length
-  )
-    throw new TransferError("unverified_transfer_map");
   return bot.name;
 }
 
@@ -66,7 +59,9 @@ export async function planImport(
   } = reconcileBuyers(source.directory);
   const rights = reconcileRights(source.entitlements, eligible);
   review.push(...rights.review);
-  const old = byKey(records, (r) => r.handle.account);
+  const old = byKey(records, (r) =>
+    r.handle.kind === "alias" ? "" : r.handle.account,
+  );
   const logins = byKey(source.directory.logins, (l) => l.account);
   const active = byKey(rights.active, (r) => r.account);
   const holders = new Set(rights.members);
@@ -141,6 +136,23 @@ export async function planImport(
       }
     }
   }
+  for (const buyer of review) {
+    if (
+      source.directory.accounts.some((a) => a.id === buyer.source) &&
+      !eligible.some((b) => b.source === buyer.source)
+    )
+      protectedAccounts.add(prepared.id("buyer", buyer.source));
+  }
+  await planLibrary(
+    query,
+    source,
+    changes,
+    new Map(buyers.map((b) => [b.source, b.account])),
+    review,
+    retained,
+    protectedAccounts,
+    reverse,
+  );
   // Do not drop prior grants when evidence about a buyer has become ambiguous.
   const eligibleAccounts = new Set(
     eligible.map((b) => prepared.id("buyer", b.source)),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizedEmail } from "./identity.js";
+import { formerSlug } from "./transfer-entry.js";
 import { telegramId } from "./telegram.js";
 
 // Private offline exchange. Login records contain verified claims only.
@@ -103,7 +104,7 @@ const destinations = z.strictObject({
     .array(
       z.strictObject({
         ...mapping,
-        slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
+        slug: formerSlug,
         open: z.boolean(),
         version: z.int().positive(),
       }),

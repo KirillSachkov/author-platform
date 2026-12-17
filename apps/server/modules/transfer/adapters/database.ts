@@ -6,6 +6,8 @@ import { removeImportedBuyer } from "../../identity/index.js";
 import { removeImportedGrant } from "../../access/index.js";
 import type { Change, RecordEntry } from "../changes.js";
 import { prepareSnapshot, TransferError, type State } from "../snapshot.js";
+import { removeAlias } from "./library.js";
+import { removeImportedProgress } from "../../learning/index.js";
 import { planImport } from "./plan.js";
 
 const database = new Pool({ allowExitOnIdle: true, ...scenarioPool() });
@@ -17,7 +19,11 @@ async function applyChange(query: TransactionQuery, row: Change) {
     if (!stamp) throw new Error("Missing transfer stamp");
     if (handle.kind === "grant")
       await removeImportedGrant(query, handle, stamp);
-    else await removeImportedBuyer(query, handle.account);
+    else if (handle.kind === "buyer")
+      await removeImportedBuyer(query, handle.account);
+    else if (handle.kind === "alias")
+      await removeAlias(query, handle.slug, stamp);
+    else await removeImportedProgress(query, handle, stamp);
     await query("DELETE FROM transfer_ledger WHERE id=$1", [id]);
   }
   if (decision !== "remove") {
@@ -118,4 +124,12 @@ export async function executeTransfer(command: TransferCommand) {
   } finally {
     db.release();
   }
+}
+
+export async function resolveFormerLesson(slug: string) {
+  const { rows } = await database.query<{ material: string }>(
+    "SELECT material FROM transfer_alias WHERE slug=$1",
+    [slug],
+  );
+  return rows[0] ?? null;
 }

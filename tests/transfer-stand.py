@@ -125,7 +125,7 @@ source = dict(
     progress=[],
 )
 
-mapping, cid, mid, block, recording = stage_import_library()
+mapping, cid, mid, film, block, recording = stage_import_library()
 source["destinations"].update(mapping)
 source["entitlements"]["rights"].extend(
     [
@@ -212,10 +212,11 @@ assert expect(200, "account", session=session)[1]["accountId"] == first
 
 full_chat = check_existing_chat(user, session)
 lesson = "lessons/" + mid
-playback = lesson + "/playback/" + block
+video = "lessons/" + film
+playback = video + "/playback/" + block
 old_link("first-light?returnTo=https://other.example.test/", "/" + lesson)
 old_link("missing", None)
-expect(403, lesson)
+expect(401, lesson)
 view = expect(200, lesson, session=session)[1]
 assert view["saved"] and view["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 7.25
@@ -242,10 +243,10 @@ assert memberships(first) == "0|0|0" and memberships(second) == "2|1|1"
 view = expect(200, lesson, session=session)[1]
 assert not view["saved"] and not view["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 18.5
-visit = expect(200, lesson + "/progress", dict(visit=True), session)[1]["visitId"]
+visit = expect(200, video + "/progress", dict(visit=True), session)[1]["visitId"]
 expect(
     200,
-    lesson + "/progress",
+    video + "/progress",
     dict(block=block, recording=recording, visitId=visit, seconds=3.75),
     session,
 )
@@ -264,6 +265,7 @@ assert (
 assert totals() == before
 old_link("first-light", None)
 assert expect(200, playback, session=session)[1]["seconds"] == 3.75
+expect(200, lesson, session=session)
 expect(403, "courses/" + cid, session=session)
 assert totals() == before
 report_passed(

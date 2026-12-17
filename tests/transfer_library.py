@@ -57,15 +57,29 @@ def stage_import_library():
         )
         assert value["code"] == 200
         recording = json.loads(value["body"])["attempt"]["id"]
+        # Protected playback is checked independently. This recording is public.
+        film = mid
+        film_version = material("read", materialId=film)["publication"]["version"]
+        mid = material("create", title="Репетиция светового рисунка. Разбор")["id"]
+        material(
+            "append",
+            materialId=mid,
+            body=dict(kind="text", style="paragraph", text="Закрытая синтетическая глава"),
+        )
         version = material("read", materialId=mid)["publication"]["version"]
         course(
             "publishLessons",
             lessons=[
                 dict(
+                    materialId=film,
+                    version=film_version,
+                    visibility=dict(open=True, expectedGeneration=0),
+                ),
+                dict(
                     materialId=mid,
                     version=version,
                     visibility=dict(open=False, expectedGeneration=0),
-                )
+                ),
             ],
         )
         cid = course("create", title="Независимая программа")["id"]
@@ -79,10 +93,11 @@ def stage_import_library():
             materials=[
                 dict(id="lesson", target=mid, version=version, open=False, slug="first-light"),
                 dict(id="extra", target=extra, version=extra_version, open=False, slug="further"),
+                dict(id="film", target=film, version=film_version, open=True, slug="view"),
             ],
-            recordings=[dict(id="take", material="lesson", target=recording)],
+            recordings=[dict(id="take", material="film", target=recording)],
         )
-        return mapping, cid, mid, block, recording
+        return mapping, cid, mid, film, block, recording
     finally:
         output(*role, "revoke", data=email)
 
