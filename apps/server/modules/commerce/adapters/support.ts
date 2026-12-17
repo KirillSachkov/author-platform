@@ -1,3 +1,4 @@
+import { bindingForAttempt, ticketForOrder } from "./card-refusals.js";
 import { Pool } from "pg";
 import {
   supportDetail,
@@ -9,7 +10,7 @@ const summaryColumns = `o.id,o.title,o.email,o.amount,o.currency,
   p.order_id IS NOT NULL AS paid,
   coalesce(p.issued AND p.revoked_at IS NULL,false) AS issued,
   p.revoked_at IS NOT NULL AS refunded,
-  CASE WHEN ticket.number IS NOT NULL THEN jsonb_build_object('number',ticket.number,'requestedAt',to_char(ticket.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) END AS "refundRequest"`;
+  ${ticketForOrder} AS "refundRequest"`;
 const orders =
   "FROM commerce_orders o LEFT JOIN commerce_purchases p ON p.order_id=o.id LEFT JOIN commerce_refund_requests ticket ON ticket.order_id=o.id";
 const pageSize = 25;
@@ -63,8 +64,7 @@ export async function readSupport(id: string) {
     }
     const attempts = await client.query(
       `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at,'parts',s.snapshot->'parts') AS acceptance,
- (SELECT jsonb_build_object('parent',cc.parent_attempt,'prohibited',commerce_refused_at(cc) IS NOT NULL,'last4',cc.last_four)
- FROM commerce_club_consents cc WHERE cc.parent_attempt=a.id AND NOT cc.checkout_aborted) AS binding
+ ${bindingForAttempt} AS binding
  FROM commerce_attempts a LEFT JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=$1 ORDER BY created_at,a.id`,
       [id],
     );

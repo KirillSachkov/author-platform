@@ -3,6 +3,20 @@ import { chargePending } from "./renewal-state.js";
 
 export type BoundCard = { key: string; last4?: string };
 
+// Use the original mandate for both a checkout and its later charges.
+export const bindingForAttempt = `(SELECT jsonb_build_object('parent',cc.parent_attempt,'prohibited',commerce_refused_at(cc) IS NOT NULL,'last4',cc.last_four)
+ FROM commerce_club_consents cc WHERE cc.parent_attempt=coalesce(
+ (SELECT r.parent_attempt FROM commerce_club_renewals r WHERE r.attempt_id=a.id),a.id)
+ AND NOT cc.checkout_aborted)`;
+export const ticketForOrder = `(SELECT jsonb_build_object('number',ticket.number,'requestedAt',
+ to_char(ticket.requested_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+ FROM commerce_refund_requests ticket WHERE ticket.order_id=o.id)`;
+export const orderControls = `CASE WHEN o.parts @> '[{"kind":"club"}]'::jsonb THEN
+ jsonb_build_object('refundRequest',${ticketForOrder}, 'bindings',coalesce(
+ (SELECT jsonb_agg(binding ORDER BY created_at DESC) FROM
+   (SELECT a.created_at,${bindingForAttempt} AS binding FROM commerce_attempts a WHERE a.order_id=o.id) entries
+ WHERE binding IS NOT NULL),'[]'::jsonb))
+ END`;
 // Hold through the provider call. The exclusive writer waits for a charge
 // already sent, while a later worker must observe the committed refusal.
 export async function chargeAllowed(c: PoolClient, parent: string) {
@@ -59,7 +73,9 @@ export async function refuseCharges(c: PoolClient, request: Refusal) {
       `SELECT s.terminal FROM commerce_club_consents s
  JOIN commerce_attempts a ON a.id=s.parent_attempt
  WHERE parent_attempt=$1 AND NOT checkout_aborted AND
-   (($2::text IS NOT NULL AND s.account_id=$2) OR ($3::uuid IS NOT NULL AND a.order_id=$3))
+   (($2::text IS NOT NULL AND s.account_id=$2) OR ($3::uuid IS NOT NULL AND (a.order_id=$3 OR EXISTS(
+   SELECT FROM commerce_club_renewals r JOIN commerce_attempts child ON child.id=r.attempt_id
+   WHERE r.parent_attempt=s.parent_attempt AND child.order_id=$3))))
  FOR UPDATE OF s`,
       [
         request.parent,

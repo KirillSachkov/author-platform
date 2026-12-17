@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { methods, purchaseQuote, part } from "./commerce.js";
+import {
+  methods,
+  purchaseQuote,
+  part,
+  cardBinding,
+  refundTicket,
+} from "./commerce.js";
 
 // Read may observe Telegram membership for 12 seconds. A reminder then waits up to 38 seconds for delivery.
 export function supportTimeout(action: string | undefined) {
@@ -261,9 +267,7 @@ const summary = z.strictObject({
   paid: z.boolean(),
   issued: z.boolean(),
   refunded: z.boolean(),
-  refundRequest: z
-    .strictObject({ number: z.int().positive(), requestedAt: z.iso.datetime() })
-    .nullish(),
+  refundRequest: refundTicket.nullish(),
 });
 export const supportList = z.strictObject({
   orders: z.array(summary),
@@ -284,16 +288,7 @@ export const supportDetail = z.strictObject({
       acceptance: purchaseQuote
         .extend({ acceptedAt: z.string(), parts: z.array(part) })
         .nullish(),
-      binding: z
-        .strictObject({
-          parent: z.uuid(),
-          prohibited: z.boolean(),
-          last4: z
-            .string()
-            .regex(/^[0-9]{4}$/)
-            .nullable(),
-        })
-        .nullish(),
+      binding: cardBinding.nullish(),
       externalId: z.string().nullable(),
       status: z.string(),
     }),

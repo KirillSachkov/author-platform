@@ -130,6 +130,11 @@ def protections(author, checks):
     assert commerce("refund-request", who, dict(order=order2)) == ticket
     card = expect(200, "support", dict(action="read", id=order2), author)[1]
     assert card["order"]["refundRequest"] == ticket
+    mine = next(x for x in commerce("orders?plans=2", who) if x["id"] == order2)
+    assert mine["clubControls"] == dict(
+        bindings=[dict(parent=second, last4="4321", prohibited=True)], refundRequest=ticket
+    )
+    assert "clubControls" not in next(x for x in commerce("orders", who) if x["id"] == order2)
     assert any(a.get("binding", {}).get("prohibited") for a in card["attempts"])
     queue = expect(200, "support", dict(action="list", status="requested"), author)[1]["orders"]
     assert [row["id"] for row in queue] == [order2]

@@ -558,47 +558,56 @@ export async function handleCommerce(
     return Response.json(
       orders
         .filter(compatible)
-        .map(({ selling: available, editable, restore_parent, ...order }) => {
-          const restoring =
-            prior &&
-            !order.paid &&
-            restore_parent === prior.restoration.parent &&
-            prior.id === order.offer &&
-            order.amount === prior.amount;
-          const selling = restore_parent
-            ? extendedPlans && !!restoring
-            : available;
-          return {
-            ...order,
-            ...(extendedPlans && !editable && !order.paid
-              ? { editLocked: true }
-              : {}),
-            ...(extendedPlans && restoring
-              ? { restoration: prior.restoration }
-              : {}),
-            methods: enabledMethods(order.parts),
-            ...(!order.paid
-              ? terms(
-                  order.parts,
-                  selling && Boolean(order.purchaseQuote),
-                  order.offer,
-                  order.amount,
-                  order.id,
-                  !!restoring,
-                )
-              : {}),
-            ...(!selling && !order.paid
-              ? { methods: [], saleClosed: true }
-              : {}),
-            club:
-              order.issued &&
-              order.parts.some(
-                (p) =>
-                  p.kind === "club" ||
-                  (p.kind === "community" && clubs.has(p.id)),
-              ),
-          };
-        }),
+        .map(
+          ({
+            selling: available,
+            editable,
+            restore_parent,
+            clubControls,
+            ...order
+          }) => {
+            const restoring =
+              prior &&
+              !order.paid &&
+              restore_parent === prior.restoration.parent &&
+              prior.id === order.offer &&
+              order.amount === prior.amount;
+            const selling = restore_parent
+              ? extendedPlans && !!restoring
+              : available;
+            return {
+              ...order,
+              ...(extendedPlans && clubControls ? { clubControls } : {}),
+              ...(extendedPlans && !editable && !order.paid
+                ? { editLocked: true }
+                : {}),
+              ...(extendedPlans && restoring
+                ? { restoration: prior.restoration }
+                : {}),
+              methods: enabledMethods(order.parts),
+              ...(!order.paid
+                ? terms(
+                    order.parts,
+                    selling && Boolean(order.purchaseQuote),
+                    order.offer,
+                    order.amount,
+                    order.id,
+                    !!restoring,
+                  )
+                : {}),
+              ...(!selling && !order.paid
+                ? { methods: [], saleClosed: true }
+                : {}),
+              club:
+                order.issued &&
+                order.parts.some(
+                  (p) =>
+                    p.kind === "club" ||
+                    (p.kind === "community" && clubs.has(p.id)),
+                ),
+            };
+          },
+        ),
     );
   }
   if (route === "payments" && req.method === "GET")

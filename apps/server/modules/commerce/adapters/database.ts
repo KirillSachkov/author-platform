@@ -1,4 +1,8 @@
-import { attachBinding, type BoundCard } from "./card-refusals.js";
+import {
+  attachBinding,
+  type BoundCard,
+  orderControls,
+} from "./card-refusals.js";
 import {
   applicable,
   acceptedProof,
@@ -361,6 +365,7 @@ export async function orders(account: string, order?: string) {
           editable: boolean;
           restore_parent: string | null;
           acceptedTerms: unknown;
+          clubControls: unknown;
           pendingQuote: PurchaseQuote | null;
           issued: boolean;
           paid: boolean;
@@ -372,7 +377,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT ${editableContact("o.id")} AS editable,o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
+      `SELECT ${orderControls} AS "clubControls",${editableContact("o.id")} AS editable,o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { clubControls } from "../packages/contracts/commerce.js";
 import test from "node:test";
 import {
   clubEdition,
@@ -176,4 +177,28 @@ await test("changing a future tariff requires explicit acceptance and consent fo
       false,
     );
   }
+});
+
+await test("order controls expose a mandate reference and a masked suffix, not bank identifiers", () => {
+  const binding = {
+    parent: crypto.randomUUID(),
+    last4: "0012",
+    prohibited: false,
+  };
+  const view = {
+    bindings: [binding],
+    refundRequest: { number: 4, requestedAt: "2026-03-19T13:00:00.000Z" },
+  };
+  assert.deepEqual(clubControls.parse(view), view);
+  for (const change of [
+    { last4: "unmasked" },
+    { rebill: "7" },
+    { cardKey: "secret" },
+    { last4: "12345" },
+  ])
+    assert.equal(
+      clubControls.safeParse({ ...view, bindings: [{ ...binding, ...change }] })
+        .success,
+      false,
+    );
 });
