@@ -690,6 +690,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     const authorization =
       path === "/api/v1/commerce/course-sales" ||
       path === "/api/v1/commerce/club-enrollment" ||
+      path === "/api/v1/commerce/club-sales" ||
       path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization
         : undefined;
@@ -770,12 +771,21 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     const response = await get(route);
     if (response.status === 404) return null;
     return z
-      .object({ offers: z.array(offer), methods: z.array(methods) })
-      .parse(await response.json()).offers;
+      .object({
+        offers: z.array(offer),
+        methods: z.array(methods),
+        openClub: z.literal(true).optional(),
+      })
+      .parse(await response.json());
   };
-  const items = await catalogOf(
+  const catalog = await catalogOf(
     singleOffer ? path.slice(1) + url.search : "offers",
   );
+  if (singleOffer && catalog?.openClub) {
+    res.writeHead(303, { location: "/club" }).end();
+    return;
+  }
+  const items = catalog?.offers;
   const item = items?.[0];
   if (!singleOffer) {
     res.end(offersPage(items ?? [], cabinet));
@@ -811,7 +821,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const clubOffers = clubPart(item.parts)
-    ? ((await catalogOf("offers").catch(() => null)) ?? [])
+    ? ((await catalogOf("offers").catch(() => null))?.offers ?? [])
         .filter((o) => clubPart(o.parts))
         .sort(
           (a, b) =>

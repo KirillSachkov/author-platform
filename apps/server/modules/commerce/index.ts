@@ -12,7 +12,11 @@ import {
   salesAuthorized,
   updateWaitlist,
 } from "./adapters/enrollment.js";
-import { tariffCommand } from "../../../../packages/contracts/commerce.js";
+import { clubOffer, saleSettings } from "./adapters/offer-sale.js";
+import {
+  clubSales,
+  tariffCommand,
+} from "../../../../packages/contracts/commerce.js";
 import { publishTariff, acceptTariff } from "./adapters/tariffs.js";
 import { courseDestination } from "./overlap.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -32,7 +36,7 @@ import {
   commerceBodyBytes,
   purchaseTerms,
 } from "../../../../packages/contracts/commerce.js";
-import { grantPurchase, offerRights } from "../access/index.js";
+import { grantPurchase, offerRights, clubRights } from "../access/index.js";
 import { resolveAccount, sendTransactionalMail } from "../identity/index.js";
 import * as subscriptions from "./adapters/renewals.js";
 import * as db from "./adapters/database.js";
@@ -198,6 +202,18 @@ export async function handleCommerce(
     return accepted ? new Response("OK") : fail(400);
   }
   const route = path.slice("/api/v1/commerce/".length);
+  if (route === "club-sales") {
+    const actor = await authorizeAuthor(req.headers);
+    if (actor instanceof Response) return actor;
+    if (req.method === "GET") return Response.json(await saleSettings(db.db));
+    if (req.method !== "POST") return fail(405);
+    const parsed = clubSales.safeParse(await readJson(req));
+    if (!parsed.success) return fail(400);
+    const result = await db.transaction((c) =>
+      saleSettings(c, { author: actor.accountId, plan: parsed.data }),
+    );
+    return result ? Response.json(result) : fail(409);
+  }
   if (route === "club-enrollment") {
     const actor = await authorizeAuthor(req.headers);
     if (actor instanceof Response) return actor;
@@ -363,6 +379,18 @@ export async function handleCommerce(
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7).toLowerCase();
     const offer = (await catalog()).offers.find((o) => o.id === offerId);
+    // A previous or disabled tariff link still has a destination for
+    // an existing lifetime member. No price is exposed for a hidden plan.
+    if (
+      includeEnrollment &&
+      account &&
+      z.uuid().safeParse(offerId).success &&
+      (offer
+        ? offer.parts.some((p) => p.kind === "club")
+        : await clubOffer(db.db, offerId)) &&
+      (await clubRights(account.accountId)).lifetime
+    )
+      return Response.json({ offers: [], methods: [], openClub: true });
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;

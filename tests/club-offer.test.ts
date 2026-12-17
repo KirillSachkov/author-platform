@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  clubSales,
   offerInput,
   recurringClub,
   tariffCommand,
@@ -102,4 +103,31 @@ await test("lifetime is an explicit one-time tariff without a default price or s
       false,
     );
   }
+});
+
+await test("only the author settings can enable one or several complete club terms", () => {
+  const current = {
+    revision: 0,
+    month: true,
+    halfYear: true,
+    year: true,
+    lifetime: false,
+  };
+  assert.deepEqual(clubSales.parse(current), current);
+  assert.equal(
+    clubSales.safeParse({ ...current, revision: -1 }).success,
+    false,
+  );
+  assert.equal(
+    clubSales.safeParse({ ...current, lifetime: undefined }).success,
+    false,
+  );
+  assert.equal(
+    clubSales.safeParse({ ...current, authorized: true }).success,
+    false,
+  );
+  assert.equal(
+    clubSales.safeParse({ ...current, month: "false" }).success,
+    false,
+  );
 });

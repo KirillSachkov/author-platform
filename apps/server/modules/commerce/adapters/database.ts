@@ -1,7 +1,6 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
-import { sellingOffer } from "./offer-sale.js";
-import { admitsPayment } from "./enrollment.js";
+import { sellingOffer, admitClubCheckout } from "./offer-sale.js";
 import {
   clubPaymentBlock,
   renewalBlock,
@@ -247,15 +246,16 @@ export async function reserve(
   return transaction(async (c) => {
     if (!(await lockCurrentAccount(c.query.bind(c), account))) return;
     const definition = (
-      await c.query<{ club: boolean }>(
-        `SELECT parts @> '[{"kind":"club"}]'::jsonb AS club FROM commerce_offers WHERE id=$1`,
+      await c.query<{ parts: Part[] }>(
+        "SELECT parts FROM commerce_offers WHERE id=$1",
         [offer],
       )
     ).rows[0];
     if (!definition) return;
+    const club = definition.parts.find((p) => p.kind === "club");
     if (
-      definition.club &&
-      !(await admitsPayment(c, await clubTerm(c, account)))
+      club &&
+      !(await admitClubCheckout(c, await clubTerm(c, account), offer, club))
     )
       return "closed" as const;
     await c.query(
@@ -302,7 +302,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT commerce_selling(o.parts) AS selling,e.edition,e.terms,
+      `SELECT commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -438,7 +438,7 @@ export async function startAttempt(
     const term = club
       ? await clubTerm(c, account, club.months ?? undefined)
       : null;
-    if (term && !(await admitsPayment(c, term)))
+    if (club && term && !(await admitClubCheckout(c, term, o.offer_id, club)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {
       if (
@@ -574,7 +574,7 @@ export async function initializeCheckout(
 ) {
   return transaction(async (c) => {
     const order = (
-      await c.query<Order>(
+      await c.query<Order & { offer_id: string }>(
         "SELECT * FROM commerce_orders WHERE id=$1 FOR UPDATE",
         [attempt.order_id],
       )
@@ -585,10 +585,15 @@ export async function initializeCheckout(
     );
     if (!ready.rowCount || !order) return;
     const checkout = await courseCheckout(c, order, lifetimePurchase);
-    const club = order.parts.some((part) => part.kind === "club");
+    const club = order.parts.find((part) => part.kind === "club");
     if (
       club &&
-      !(await admitsPayment(c, await clubTerm(c, order.account_id)))
+      !(await admitClubCheckout(
+        c,
+        await clubTerm(c, order.account_id),
+        order.offer_id,
+        club,
+      ))
     ) {
       await failUnsent(c, attempt.id);
       return { enrollmentChanged: true } as const;

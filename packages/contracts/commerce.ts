@@ -76,6 +76,14 @@ export const offerInput = offerSnapshot
           (recurringClub(parts) || p.discount.periods === 1)),
     ),
   );
+export const clubSales = z.strictObject({
+  revision: z.int().nonnegative().max(2147483646),
+  month: z.boolean(),
+  halfYear: z.boolean(),
+  year: z.boolean(),
+  lifetime: z.boolean(),
+});
+export type ClubSales = z.infer<typeof clubSales>;
 export const tariffCommand = z
   .strictObject({
     id: z.uuid().toLowerCase(),
