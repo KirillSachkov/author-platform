@@ -325,7 +325,7 @@ export async function handleCommerce(
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
       const otherForm = club
-        ? conflictingForm(club, pending, order)
+        ? conflictingForm(club.months === null, pending, order)
         : undefined;
       const renewalBlocked =
         club && rights

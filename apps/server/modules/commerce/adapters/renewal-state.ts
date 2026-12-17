@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { lifetimeBlocks } from "./offer-sale.js";
+import { lifetimeBlocks, pendingClubForm } from "./offer-sale.js";
 import {
   renewsAutomatically,
   type Part,
@@ -99,7 +99,9 @@ export async function inspectTransferBilling(
   query: TransactionQuery,
   account: string,
 ) {
-  const blocking = await renewalBlock({ query }, account);
+  const blocking =
+    (await renewalBlock({ query }, account)) ??
+    (await pendingClubForm({ query }, account));
   const orders = await query(
     "SELECT 1 FROM commerce_orders WHERE account_id=$1 LIMIT 1",
     [account],

@@ -147,9 +147,9 @@ try:
     )
     previous = expect(200, "commerce/offers/" + half + "?enrollment=1", session=student)[1]
     assert previous["offers"][0]["renewalBlocked"] == "lifetime" and "openClub" not in previous
-    check_pending_form(order, half, lifetime)
+    check_pending_form(order, half, lifetime, author)
     checks.append(
-        "Два параллельных заказа открыли одну форму. Повтор вернул её же. Напоминание о прежнем сроке снято."
+        "Два заказа открыли одну форму. Пока банк не ответил, ручная бессрочная выдача остановлена. После оплаты напоминание о прежнем сроке снято."
     )
     check_sales(author, settings, change)
     verify_restoration(tariff, order, enrollment_mode, checks)

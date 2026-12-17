@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { admitsPayment } from "./enrollment.js";
 import {
   clubSales,
@@ -61,7 +62,10 @@ export function lifetimeBlocks(term: Membership, club: Club) {
 
 // A pending bank form can still settle. A perpetual term cannot be
 // extended by a second payment, even on a different offer or connection.
-export async function pendingClubForm(c: Connection, account: string) {
+export async function pendingClubForm(
+  c: { query: TransactionQuery },
+  account: string,
+) {
   return (
     await c.query<{ order_id: string; permanent: boolean; connection: Method }>(
       `
@@ -77,15 +81,11 @@ export async function pendingClubForm(c: Connection, account: string) {
 }
 
 export function conflictingForm(
-  club: Club,
+  lifetime: boolean,
   pending: Awaited<ReturnType<typeof pendingClubForm>>,
   order?: string,
 ) {
-  if (
-    pending &&
-    pending.order_id !== order &&
-    (club.months === null || pending.permanent)
-  )
+  if (pending && pending.order_id !== order && (lifetime || pending.permanent))
     return pending.order_id;
   return undefined;
 }
@@ -100,7 +100,11 @@ export async function admitClubCheckout(
 ) {
   if (
     lifetimeBlocks(term, club) ||
-    conflictingForm(club, await pendingClubForm(c, account), order) ||
+    conflictingForm(
+      club.months === null,
+      await pendingClubForm(c, account),
+      order,
+    ) ||
     !(await admitsPayment(c, term))
   )
     return false;

@@ -1,6 +1,7 @@
 """Never leave two valid bank forms or a reminder after a lifetime switch."""
 
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 from urllib.request import Request, urlopen
 from cabinet_fixture import account, api, expect, sql, web
 from support_bank_fixture import attempt, notify
@@ -16,7 +17,7 @@ def check_locked(buyer, order):
     return row
 
 
-def check_pending_form(order, half, lifetime):
+def check_pending_form(order, half, lifetime, author):
     _, buyer = account()
     prior = order(buyer, half)
     paid = attempt(buyer, prior, 28300, "test")
@@ -46,6 +47,24 @@ def check_pending_form(order, half, lifetime):
             b=forms[1],
         )
         == "1"
+    )
+    # A manual lifetime grant must wait for the pending payment as well.
+    account_id = expect(200, "account", session=buyer)[1]["accountId"]
+    grant = dict(
+        action="previewGrant",
+        offer=lifetime,
+        recipients=dict(list=[account_id]),
+        days=None,
+        startsAt="2026-03-01T10:00:00.000Z",
+        reason="Проверка пересечения",
+    )
+    proposal = expect(200, "support", grant, author)[1]
+    assert "Платёж на сверке · " + account_id in proposal["conflicts"]
+    expect(
+        409,
+        "support",
+        dict(grant, action="applyGrant", token=proposal["token"], idempotencyKey=str(uuid4())),
+        author,
     )
     order(buyer, lifetime, 409)
     order(buyer, half, 409)
