@@ -115,6 +115,24 @@ def create_offer(amount=37001):
     return offer["id"], f"courses/{course}/lessons/{lesson}"
 
 
+def submit_checkout(browser):
+    selector = 'form[data-offer] button[type="submit"]'
+    # At phone width the full terms can push the button below the fold.
+    button = f"document.querySelector({json.dumps(selector)})"
+    browser("eval", button + ".scrollIntoView({block:'center',behavior:'instant'})")
+    browser(
+        "wait",
+        "--fn",
+        "(() => {const button="
+        + button
+        + """;
+        const box=button.getBoundingClientRect();
+        return !button.disabled && button.contains(document.elementFromPoint(
+          box.left+box.width/2, box.top+box.height/2));})()""",
+    )
+    browser("click", selector)
+
+
 def browser_checkout(
     buyer, offer, login_email, destination, consent, *, member=False, stalled=None, foreign=None
 ):
@@ -135,7 +153,6 @@ def browser_checkout(
         )
         assert browser("get", "value", field) == login_email
         browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
-        submit = 'form[data-offer] button[type="submit"]'
         recording = consent == "consent"
 
         def fill_contact(value):
@@ -152,7 +169,7 @@ def browser_checkout(
             browser("click", field)
             browser("wait", "--text", "Почта или телефон для чека")
             fill_contact("+1 202 555-012X")
-            browser("click", submit)
+            submit_checkout(browser)
             browser("wait", "input[name=receiptContact][aria-invalid=true]")
             assert browser("eval", "document.activeElement.name") == '"receiptContact"'
             if recording:
@@ -166,7 +183,7 @@ def browser_checkout(
                 capture("receipt-member-email" if login_email else "receipt-member-telegram")
             else:
                 capture("receipt-edited" if login_email else "receipt-empty-login")
-            browser("click", submit)
+            submit_checkout(browser)
             if stalled:
                 browser("wait", "[data-error]:not([hidden])")
                 assert "указан другой контакт для чека" in browser("get", "text", "[data-error]")
@@ -184,7 +201,7 @@ def browser_checkout(
                 output("docker", "exec", container, "touch", "/tmp/expire-" + stalled["attempt"])
                 assert notify(stalled, "DEADLINE_EXPIRED") == (200, "OK")
                 process_until(lambda: order_row(buyer, stalled["order"])["state"] == "failed")
-                browser("click", submit)
+                submit_checkout(browser)
             browser(
                 "wait",
                 "--fn",
@@ -276,7 +293,7 @@ def wrong_offer_link(buyer, order, contact):
         browser("fill", '[name="receiptContact"]', contact)
         browser("select", '[name="method"]', "tbank")
         browser("check", '[name="purchaseAcceptance"]')
-        browser("click", 'form[data-offer] button[type="submit"]')
+        submit_checkout(browser)
         browser("wait", "[data-error]:not([hidden])")
         assert "Проверь состояние заказа" in browser("get", "text", "[data-error]")
         assert browser("eval", f"!sessionStorage.getItem('checkout-{other}')") == "true"
@@ -296,7 +313,7 @@ def interrupted_edit(buyer, order, offer, contact):
         browser("select", '[name="method"]', "tbank")
         browser("check", '[name="purchaseAcceptance"]')
         browser("cookies", "clear")
-        browser("click", 'form[data-offer] button[type="submit"]')
+        submit_checkout(browser)
         browser("wait", "--fn", "location.pathname === '/account'")
         assert (
             json.loads(browser("eval", "new URLSearchParams(location.search).get('returnTo')"))
@@ -361,7 +378,7 @@ def bank_return():
         browser("check", '[name="purchaseAcceptance"]')
         capture("receipt-retry")
         browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
-        browser("click", 'form[data-offer] button[type="submit"]')
+        submit_checkout(browser)
         browser("wait", "--fn", "location.hostname === 'bank.example.test'")
         aid, ref = browser("get", "url").split("/")[-2:]
     assert sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid) == order
