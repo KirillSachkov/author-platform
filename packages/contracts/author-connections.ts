@@ -42,6 +42,7 @@ export const profileChange = z.discriminatedUnion("action", [
   }),
 ]);
 export const logEntry = z.strictObject({
+  environment: z.enum(["local", "test", "live"]),
   date: z.iso.datetime(),
   connectionId: z.uuid(),
   tool: z.string().regex(/^[a-z_]+$/),
@@ -58,6 +59,7 @@ export const profilesView = z.strictObject({
   accountId: z.string().min(1),
   endpoint: installation.nullable(),
   profiles: z.array(profileDetail),
+  localConnected: z.boolean(),
   history: operationLog,
 });
 export const currentConnection = z.strictObject({

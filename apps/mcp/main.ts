@@ -5,6 +5,7 @@ import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
 import { authorWorkshop } from "../../packages/contracts/workshop.js";
 import {
+  attachmentCommand,
   analyticsCommand,
   checksCommand,
   salesCommand,
@@ -79,6 +80,16 @@ try {
         annotations: { readOnlyHint: true },
       },
       () => run({ tool: "author_context" }, profile),
+    );
+    server.registerTool(
+      "attachments",
+      {
+        description:
+          "Прочитать файл из черновика материала (material, materialId, assetId) или сообщения (message, assetId) через тот же доступ, что в кабинете. Поле data содержит Base64. Запрашивай следующую часть с offset из nextOffset, пока значение не станет null. Сверь SHA-256 собранного файла с sha256.",
+        inputSchema: z.strictObject({ command: attachmentCommand }),
+        annotations: { readOnlyHint: true },
+      },
+      ({ command }) => run({ tool: "attachments", command }, profile),
     );
     server.registerTool(
       "material_draft",

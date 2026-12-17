@@ -4,7 +4,10 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from uuid import uuid4
 import json
-from cabinet_fixture import expect, revision, sql
+from base64 import b64decode, b64encode
+from hashlib import sha256
+from urllib.request import Request, urlopen
+from cabinet_fixture import expect, revision, sql, web
 
 
 def uid():
@@ -30,6 +33,25 @@ async def request(client, tool, action=None, error=None, **fields):
 async def denied(client, tool, action, **fields):
     fields.setdefault("error", "permission_required")
     await request(client, tool, action, **fields)
+
+
+async def original(writer, owner, kind, path, **target):
+    with urlopen(
+        Request(web + "/api/v1/" + path, headers={"Cookie": owner}), timeout=10
+    ) as response:
+        content = response.read()
+        mime = response.headers.get_content_type()
+    buf = bytearray()
+    while True:
+        part = await request(writer, "attachments", kind, offset=len(buf), **target)
+        assert part["offset"] == len(buf) and part["mime"] == mime
+        assert part["bytes"] == len(content) and part["sha256"] == sha256(content).hexdigest()
+        buf.extend(b64decode(part["data"], validate=True))
+        if part["nextOffset"] is None:
+            break
+        assert part["nextOffset"] == len(buf) and len(buf) < len(content)
+    assert buf == content
+    await request(writer, "attachments", kind, offset=len(buf), error="invalid_offset", **target)
 
 
 async def exercise(writer, editor, owner, srv):
@@ -77,6 +99,13 @@ async def exercise(writer, editor, owner, srv):
     assert (await same("material_draft", "materials", "read", materialId=mid))["draft"]["blocks"][
         -1
     ]["body"] == attachment
+    asset = attached["assetId"]
+    await original(
+        writer, owner, "material", f"materials/{mid}/assets/{asset}", materialId=mid, assetId=asset
+    )
+    await request(
+        writer, "attachments", "material", materialId=uid(), assetId=asset, error="not_found"
+    )
     await denied(writer, "material_draft", "video_status", materialId=mid, blockId=uid())
 
     created = await request(writer, "programme", "create", title="Контраст")
@@ -126,6 +155,19 @@ async def exercise(writer, editor, owner, srv):
     await request(editor, "funnel", "entry", source=source, versionId=published["versionId"])
     await same("funnel", "funnels", "list")
     # A draft grant cannot request an audience, trial, final approval or dispatch.
+    media = (
+        await request(
+            writer,
+            "funnel",
+            "uploadMedia",
+            name="Студия.txt",
+            kind="document",
+            data=b64encode(b"light" * 24000).decode(),
+        )
+    )["asset"]
+    media_id = media["id"]
+    await original(writer, owner, "message", f"funnels/media/{media_id}", assetId=media_id)
+    await request(writer, "attachments", "message", assetId=uid(), error="media_not_found")
     post_id = uid()
     send_at = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat().replace("+00:00", "Z")
     content = dict(
@@ -150,6 +192,18 @@ async def exercise(writer, editor, owner, srv):
     assert approved["operationId"] == send["operationId"]
     assert approved == cabinet("funnels", dict(action="confirm", **send))
     await denied(writer, "funnel", "cancelMessage", **version)
+    await denied(
+        writer,
+        "funnel",
+        "compose",
+        **version,
+        draft={**content, "title": "Правка после подтверждения"},
+    )
+    current = await same("funnel", "funnels", "message", id=post_id)
+    assert current["operation"] == send["operationId"] and current["draft"] == content
+    assert (await same("funnel", "funnels", "status", operationId=send["operationId"]))[
+        "deliveries"
+    ] == {"pending": 1}
     await request(editor, "funnel", "cancelMessage", **version)
     await same("funnel", "funnels", "status", operationId=send["operationId"])
     news = dict(
@@ -245,8 +299,38 @@ async def sales(writer, editor, cabinet, srv, course):
     )
     await denied(writer, "workshop", "schedule", **event)
     await request(editor, "workshop", "schedule", **event)
-    assert any(
-        row["slug"] == event["slug"] for row in cabinet("workshop", dict(action="list"))["items"]
+
+    async def current():
+        actual = await request(editor, "workshop", "list")
+        assert actual == cabinet("workshop", dict(action="list"))
+        return next(row for row in actual["items"] if row["slug"] == event["slug"])
+
+    slug = event["slug"]
+    first = await current()
+    move = dict(
+        slug=slug,
+        version=first["version"],
+        startsAt=instant(starts + timedelta(days=1)),
+        endsAt=instant(starts + timedelta(days=1, hours=1)),
+    )
+    await denied(writer, "workshop", "reschedule", **move)
+    await request(editor, "workshop", "reschedule", **move)
+    stale = cabinet("workshop", dict(action="reschedule", **move), 409)
+    await request(editor, "workshop", "reschedule", **move, error=stale["error"])
+    moved = await current()
+    assert moved["version"] == first["version"] + 1
+    assert moved["startsAt"].replace(".000Z", "Z") == move["startsAt"]
+    record = dict(slug=slug, version=moved["version"], replayUrl="https://example.test/recording")
+    await request(editor, "workshop", "record", **record, error="workshop_unavailable")
+    sql(
+        """UPDATE funnels.workshop SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE slug=:'s'""",
+        s=slug,
+    )
+    await denied(writer, "workshop", "record", **record)
+    await request(editor, "workshop", "record", **record)
+    assert (await current())["recorded"]
+    assert (
+        cabinet("workshop", dict(action="record", **record), 409)["error"] == "workshop_unavailable"
     )
 
 
@@ -289,8 +373,12 @@ async def reports(editor, cabinet, source):
         reference="author-remote.json",
     )
     await request(editor, "checks", "record", report=draft)
+    stored = [row for row in cabinet("author/checks") if row.get("command") == draft["command"]]
+    assert len(stored) == 1 and {key: stored[0][key] for key in draft} == draft
     assert cabinet("author/checks", draft) == {"ok": True}
-    assert (await request(editor, "checks", "reports"))["reports"] == cabinet("author/checks")
+    reports = (await request(editor, "checks", "reports"))["reports"]
+    assert reports == cabinet("author/checks")
+    assert [row for row in reports if row.get("command") == draft["command"]] == stored
     assert (
         await editor.call_tool(
             "checks",

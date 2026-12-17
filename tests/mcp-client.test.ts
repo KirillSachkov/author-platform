@@ -20,6 +20,7 @@ await test("a fresh compatible client discovers the tool but has no author conne
       (await client.listTools()).tools.map((tool) => tool.name),
       [
         "author_context",
+        "attachments",
         "material_draft",
         "programme",
         "support",

@@ -10,7 +10,6 @@ import {
   profiles,
   localConnectionAllowed,
 } from "./profiles.js";
-import { createHash } from "node:crypto";
 import {
   installationId,
   connectEnvironment,
@@ -26,11 +25,15 @@ import {
   resolveAccount,
   supportContacts,
 } from "../identity/index.js";
-import { assignedAgent, invoke, type Dispatch } from "./invocation.js";
+import {
+  assignedAgent,
+  localAgent,
+  invoke,
+  type Dispatch,
+} from "./invocation.js";
 import {
   connect,
   connectionActive,
-  readConnection,
   readFingerprint,
   profilesFor,
   revoke,
@@ -75,7 +78,7 @@ export async function authorizeAuthor(headers: Headers) {
   const agent = assignedAgent(headers);
   if (agent) {
     const { accountId, connectionId, fingerprint } = agent;
-    return { accountId, connectionId, fingerprint };
+    return { accountId, connectionId, fingerprint, grants: agent.grants };
   }
   const authorization = headers.get("authorization");
   if (authorization === null) {
@@ -84,14 +87,14 @@ export async function authorizeAuthor(headers: Headers) {
       ? { accountId: decision.account.accountId }
       : denied(decision.status);
   }
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
-  if (!token || !localConnectionAllowed()) return denied(401);
-  const fingerprint = createHash("sha256").update(token).digest("hex");
-  const connection = await readConnection(fingerprint);
-  if (!connection) return denied(401);
-  const accountId = connection.account_id;
-  if (!(await isAuthor(accountId))) return denied(403);
-  return { accountId, fingerprint, connectionId: connection.connection_id };
+  const local = await localAgent(authorization);
+  if (!local) return denied(401);
+  if (!(await isAuthor(local.accountId))) return denied(403);
+  return {
+    accountId: local.accountId,
+    fingerprint: local.fingerprint,
+    connectionId: local.connectionId,
+  };
 }
 
 export type { Dispatch } from "./invocation.js";

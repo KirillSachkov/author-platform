@@ -75,6 +75,9 @@ async function authenticate(
       grants: grants.parse(row.permissions),
     };
   }
+  return localAgent(auth);
+}
+export async function localAgent(auth: string): Promise<Agent | undefined> {
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(auth)?.[1];
   if (!token || !localConnectionAllowed()) return;
   const fingerprint = createHash("sha256").update(token).digest("hex");

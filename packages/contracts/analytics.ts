@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { eventCursor } from "./event-feed.js";
 import { sourceTag } from "./funnels.js";
 export const manualViews = z.strictObject({
   source: sourceTag,
@@ -81,5 +82,5 @@ export const activityPage = z.object({
       ),
     }),
   ),
-  nextCursor: z.string().regex(/^\d+$/),
+  nextCursor: eventCursor,
 });

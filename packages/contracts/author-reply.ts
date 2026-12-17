@@ -1,9 +1,10 @@
 import { z } from "zod";
-import type { AuthorCall } from "./author-api.js";
+import { attachmentChunk, type AuthorCall } from "./author-api.js";
 import { authorContext } from "./delegation.js";
 import { currentConnection, operationLog } from "./author-connections.js";
 import { parseCommandReply, delegatedRequestTimeout } from "./command-reply.js";
-import { guideReply } from "./club-guides.js";
+import { mediaBytes } from "./communications.js";
+import { parseGuideReply } from "./club-guides.js";
 import { parseFunnelReply } from "./funnels.js";
 import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
@@ -45,6 +46,32 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
   switch (call.tool) {
     case "author_context":
       return ok(authorContext.parse(view));
+    case "attachments": {
+      const cmd = call.command;
+      const item = z
+        .strictObject({
+          assetId: z.literal(cmd.assetId),
+          mime: z
+            .string()
+            .regex(/^(?:application|image|text|video)\/[a-z0-9+.-]+$/),
+          bytes: z.int().positive().max(mediaBytes),
+          sha256: z.hash("sha256"),
+          offset: z.literal(cmd.offset),
+          nextOffset: z.int().positive().nullable(),
+          data: z
+            .base64()
+            .min(4)
+            .max((attachmentChunk * 4) / 3),
+        })
+        .parse(view);
+      const end = Math.min(item.bytes, cmd.offset + attachmentChunk);
+      if (
+        item.nextOffset !== (end < item.bytes ? end : null) ||
+        atob(item.data).length !== end - cmd.offset
+      )
+        throw new Error("Different attachment range");
+      return ok(item);
+    }
     case "material_draft":
       return parseCommandReply("material", call.command, raw);
     case "programme":
@@ -52,7 +79,7 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
     case "support":
       return parseCommandReply("support", call.command, raw);
     case "club":
-      return guideReply.parse(raw);
+      return parseGuideReply(call.command, raw);
     case "funnel":
       return parseFunnelReply(call.command, raw);
     case "sales": {

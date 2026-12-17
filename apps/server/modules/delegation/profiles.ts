@@ -6,6 +6,7 @@ import {
 import { installationId } from "../../../../packages/contracts/delegation.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
+  readFingerprint,
   historyFor,
   profilesFor,
   registerProfile,
@@ -70,12 +71,24 @@ export async function profiles(request: Request, accountId: string) {
     if (!applied)
       return Response.json({ error: "connection_changed" }, { status: 409 });
   } else if (request.method !== "GET") return unavailable();
+  const local = localConnectionAllowed();
+  const sources = [
+    ...(endpoint ? [endpoint] : []),
+    ...(local ? [localService()] : []),
+  ];
+  const history = (
+    await Promise.all(sources.map((s) => historyFor(accountId, s)))
+  )
+    .flat()
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 100);
   return Response.json(
     profilesView.parse({
       accountId,
       endpoint: endpoint ?? null,
       profiles: endpoint ? await profilesFor(accountId, endpoint) : [],
-      history: await historyFor(accountId, endpoint ?? localService()),
+      history,
+      localConnected: local && !!(await readFingerprint(accountId)),
     }),
   );
 }

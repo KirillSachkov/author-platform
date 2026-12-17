@@ -6,7 +6,9 @@
       "sales.payments",
       "sales.offers",
       "support.list",
-      "analytics.report"
+      "analytics.report",
+      "programme.read",
+      "author_context"
     ],
     "/author/announcements/new": [
       "programme.list",
@@ -44,13 +46,33 @@
       "programme.addLesson",
       "programme.publishProgramme",
       "programme.publishLessons",
-      "programme.syncVideoPrivacy"
+      "programme.syncVideoPrivacy",
+      "club.list"
     ],
     "/author/courses/:course/lessons/:material": [
       "programme.read",
       "material_draft.read",
       "material_draft.edit",
-      "programme.publishLessons"
+      "programme.publishLessons",
+      "attachments.material",
+      "club.categorize",
+      "club.list",
+      "club.save",
+      "programme.save",
+      "programme.syncVideoPrivacy",
+      "material_draft.append",
+      "material_draft.move",
+      "material_draft.rename",
+      "material_draft.upload",
+      "material_draft.video_start",
+      "material_draft.video_status",
+      "material_draft.video_preview",
+      "material_draft.video_annotations",
+      "material_draft.video_annotations_save",
+      "material_draft.video_replace",
+      "material_draft.video_resolve",
+      "material_draft.video_detach",
+      "material_draft.video_delete"
     ],
     "/author/diagnostics": [
       "checks.diagnostics"
@@ -82,7 +104,8 @@
       "funnel.trial",
       "funnel.review",
       "funnel.confirm",
-      "funnel.cancelMessage"
+      "funnel.cancelMessage",
+      "attachments.message"
     ],
     "/author/guides": [
       "club.list",
@@ -108,7 +131,9 @@
       "programme.list",
       "programme.create",
       "material_draft.search",
-      "material_draft.create"
+      "material_draft.create",
+      "programme.read",
+      "club.list"
     ],
     "/author/materials/:material": [
       "material_draft.read",
@@ -126,7 +151,14 @@
       "material_draft.video_resolve",
       "material_draft.video_detach",
       "material_draft.video_delete",
-      "programme.publishLessons"
+      "programme.publishLessons",
+      "attachments.material",
+      "club.categorize",
+      "club.list",
+      "club.save",
+      "programme.read",
+      "programme.save",
+      "programme.syncVideoPrivacy"
     ],
     "/author/payments": [
       "sales.offers",
@@ -139,7 +171,8 @@
       "sales.courseSales",
       "sales.setCourseSales",
       "sales.setMemberSales",
-      "support.preferences"
+      "support.preferences",
+      "support.list"
     ],
     "/author/profiles": [
       "checks.simulate"

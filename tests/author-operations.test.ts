@@ -108,3 +108,49 @@ await test("a message editor cannot bypass an exact review, trial or approval", 
     false,
   );
 });
+
+await test("events use the same signed-bigint cursor bound as the cabinet", () => {
+  const accepts = (after: string) =>
+    authorCall.safeParse({
+      tool: "analytics",
+      command: { action: "events", after },
+    }).success;
+  assert.equal(accepts("9223372036854775807"), true);
+  for (const value of [
+    "9223372036854775808",
+    "9999999999999999999",
+    "-1",
+    "00",
+    "1x",
+  ])
+    assert.equal(accepts(value), false);
+});
+
+await test("a grant for writing cannot read private attachment bytes and cannot supply a path", () => {
+  const id = randomUUID();
+  const asset = { action: "material", materialId: randomUUID(), assetId: id };
+  assert.equal(allowed("attachments", asset, "draft"), false);
+  assert.ok(allowed("attachments", asset, "read"));
+  assert.ok(allowed("attachments", { action: "message", assetId: id }, "read"));
+  assert.equal(
+    authorCall.safeParse({
+      tool: "attachments",
+      command: { ...asset, path: "/unexpected" },
+    }).success,
+    false,
+  );
+});
+
+await test("adding a live recording changes access to its materials", () => {
+  const record = {
+    action: "live",
+    command: {
+      action: "record",
+      id: randomUUID(),
+      version: 1,
+      materials: [randomUUID()],
+    },
+  };
+  assert.equal(allowed("programme", record, "publish"), false);
+  assert.ok(allowed("programme", record, "publish", "rights"));
+});

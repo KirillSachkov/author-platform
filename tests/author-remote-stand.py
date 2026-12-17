@@ -4,10 +4,13 @@ import asyncio
 import json
 from pathlib import Path
 import subprocess
+from hashlib import sha256
+import secrets
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from author_tls import installation_server, connect, setup
-from cabinet_fixture import account, expect, output, revision, sql, status
+from cabinet_fixture import account, expect, output, revision, sql, status, web
 from club_tariff_browser import tariff_browser
 from controlled_evidence import report_passed
 from author_parity import exercise, request, denied
@@ -192,6 +195,34 @@ await call(live,context,401);
     )
 
 
+def mixed_history():
+    token = secrets.token_urlsafe(32)
+    digest = sha256(token.encode()).hexdigest()
+    assert not view()["localConnected"]
+    with urlopen(
+        Request(web + "/author/settings", headers={"Cookie": owner}), timeout=10
+    ) as response:
+        html = response.read().decode()
+        assert "Подключено" in html.split("Агентские клиенты", 1)[1].split("</a>", 1)[0]
+    expect(200, "delegation/connect", dict(fingerprint=digest), owner)
+    try:
+        assert view()["localConnected"]
+        answer = output(
+            "docker",
+            "exec",
+            "-i",
+            status["project"] + "-api-1",
+            "node",
+            "dist/apps/server/delegated-read.js",
+            data=token,
+        )
+        assert json.loads(answer)["status"] == 200
+        assert {entry["environment"] for entry in view()["history"]} == {"test", "local"}
+    finally:
+        expect(200, "delegation/revoke", {}, owner)
+    assert not view()["localConnected"] and len(view()["profiles"]) == 1
+
+
 async def run(srv):
     state = view()
     target = state["endpoint"]
@@ -219,6 +250,7 @@ async def run(srv):
     add_client(first)
     isolated_scope(srv, identity, separate)
     writer_id = view()["profiles"][0]["connectionId"]
+    mixed_history()
     expect(409, path, registration, owner)
     checks.append(
         "Подключение из кабинета на телефоне. Без выбора прав, с другой установкой, ролью и кабинетом получен отказ."
@@ -262,9 +294,17 @@ async def run(srv):
             )
             await exercise(writer, editor, owner, srv)
             events = (await request(editor, "settings", "history"))["history"]
-            assert any(row["status"] == 403 for row in events)
-            assert any(row["status"] == 409 for row in events)
-            assert any(row["status"] == 200 for row in events)
+            assert all(row["environment"] == "test" for row in events)
+            entries = {
+                (row["connectionId"], row["tool"], row["action"], row["status"]) for row in events
+            }
+            assert {
+                (writer_id, "funnel", "compose", 403),
+                (writer_id, "funnel", "confirm", 403),
+                (editor_id, "funnel", "confirm", 200),
+                (editor_id, "sales", "setClubSales", 409),
+                (editor_id, "checks", "record", 200),
+            } <= entries
             assert (await request(editor, "settings", "disconnect", connectionId=editor_id)) == {
                 "ok": True
             }
@@ -289,7 +329,7 @@ try:
     with installation_server() as srv:
         asyncio.run(run(srv))
     checks.append(
-        "Клиенты сверили кабинет с MCP по всем 11 семействам команд, включая конфликт версий, отказы и потерю ответа."
+        "Клиенты сверили кабинет с MCP по всем 12 семействам команд, включая конфликт версий, отказы и потерю ответа."
     )
     report_passed(158, "author-remote.json", checks)
 finally:

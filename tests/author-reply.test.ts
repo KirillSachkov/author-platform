@@ -63,3 +63,52 @@ await test("recording views requires the server to confirm this source and value
   assert.throws(() => parse(cmd.source, 6));
   assert.throws(() => parse("proof_00002222", 7));
 });
+
+await test("reading a guide cannot be mistaken for saving or publishing one", () => {
+  const id = "00000000-0000-4000-8000-000000000158";
+  const draft = { title: "Студия", sections: [] };
+  const item = {
+    id,
+    kind: "collection",
+    scope: null,
+    version: 2,
+    draft,
+    published: draft,
+  };
+  const list = { guides: [item], selections: [], targets: [] };
+  const publish = {
+    tool: "club",
+    command: { action: "publish", id, version: 1 },
+  } as const;
+  const check = (view: unknown) =>
+    parseAuthorReply(publish, { status: 200, view });
+  assert.deepEqual(check(item).view, item);
+  for (const wrong of [
+    list,
+    { ok: true },
+    { ...item, id: id.replace("158", "159") },
+    { ...item, version: 1 },
+    { ...item, published: null },
+  ])
+    assert.throws(() => check(wrong));
+  assert.throws(() =>
+    parseAuthorReply(
+      { tool: "club", command: { action: "list" } },
+      { status: 200, view: item },
+    ),
+  );
+  assert.throws(() =>
+    parseAuthorReply(
+      {
+        tool: "club",
+        command: {
+          action: "save",
+          id,
+          version: 1,
+          draft: { ...draft, title: "Другой текст" },
+        },
+      },
+      { status: 200, view: item },
+    ),
+  );
+});

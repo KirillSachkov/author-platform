@@ -126,7 +126,11 @@ export async function historyFor(account: string, service: Service) {
   WHERE account_id=$1 AND installation=$2 AND environment=$3 ORDER BY recorded_at DESC,id LIMIT 100`,
     [account, service.installation, service.environment],
   );
-  return records.rows.map((row) => ({ ...row, date: row.date.toISOString() }));
+  return records.rows.map((row) => ({
+    ...row,
+    date: row.date.toISOString(),
+    environment: service.environment,
+  }));
 }
 export async function startCall(
   account: string,

@@ -68,6 +68,10 @@ export async function handleFunnels(
       command.data,
       actor.accountId,
       owner,
+      {
+        send: actor.grants?.includes("send") ?? true,
+        trial: actor.grants?.includes("trial") ?? true,
+      },
     );
     if (status === 200 && command.data.action === "entry") {
       view.botUrl = funnelEntryUrl(command.data.source);

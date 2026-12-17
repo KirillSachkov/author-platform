@@ -536,7 +536,8 @@ export function applyFunnelCommand(
   bot: string,
   command: Command,
   actor: string,
-  ownerTelegram?: string,
+  ownerTelegram: string | undefined,
+  deliveryRights: { send: boolean; trial: boolean },
 ): Promise<Result> {
   return transaction(async (db) => {
     switch (command.action) {
@@ -691,7 +692,14 @@ export function applyFunnelCommand(
         });
       }
     }
-    return messageCommand(db, bot, actor, ownerTelegram, command);
+    return messageCommand(
+      db,
+      bot,
+      actor,
+      ownerTelegram,
+      command,
+      deliveryRights,
+    );
   });
 }
 

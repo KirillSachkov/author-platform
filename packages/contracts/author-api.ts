@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { eventCursor, eventLimit } from "./event-feed.js";
+import { mediaBytes } from "./communications.js";
 import { manualViews } from "./analytics.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
@@ -36,11 +38,8 @@ export const salesCommand = z.discriminatedUnion("action", [
 ]);
 export const analyticsCommand = z.discriminatedUnion("action", [
   action("events").extend({
-    after: z
-      .string()
-      .regex(/^(0|[1-9]\d{0,18})$/)
-      .optional(),
-    limit: z.int().min(1).max(100).optional(),
+    after: eventCursor.optional(),
+    limit: eventLimit.optional(),
   }),
   action("report"),
   action("contact").extend({ contact: z.uuid() }),
@@ -66,8 +65,24 @@ export const checksCommand = z.discriminatedUnion("action", [
     operationId: z.uuid(),
   }),
 ]);
+export const attachmentChunk = 96 * 1024;
+const attachment = {
+  assetId: z.uuid().toLowerCase(),
+  offset: z.int().nonnegative().max(mediaBytes).default(0),
+};
+export const attachmentCommand = z.discriminatedUnion("action", [
+  action("material").extend({
+    ...attachment,
+    materialId: z.uuid().toLowerCase(),
+  }),
+  action("message").extend(attachment),
+]);
 export const authorCall = z.discriminatedUnion("tool", [
   z.strictObject({ tool: z.literal("author_context") }),
+  z.strictObject({
+    tool: z.literal("attachments"),
+    command: attachmentCommand,
+  }),
   z.strictObject({ tool: z.literal("programme"), command: programmeCommand }),
   z.strictObject({
     tool: z.literal("material_draft"),

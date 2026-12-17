@@ -26,6 +26,8 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
   switch (call.tool) {
     case "author_context":
       return [];
+    case "attachments":
+      return ["read"];
     case "material_draft": {
       const cmd = call.command;
       switch (cmd.action) {
@@ -66,8 +68,9 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
               return ["read"];
             case "schedule":
             case "reschedule":
-            case "record":
               return ["publish"];
+            case "record":
+              return ["publish", "rights"];
             case "start":
             case "announce":
               return live.notify ? ["publish", "send"] : ["publish"];

@@ -29,6 +29,7 @@ function unavailable() {
 type ProfileChange = z.infer<typeof profileChange>;
 const form = element("remote-register") as HTMLFormElement;
 const profileStatus = element("profile-status");
+const environments = { local: "Локальный", test: "Тестовый", live: "Рабочий" };
 const readDate = (date: string) =>
   new Date(date).toLocaleString("ru-RU", {
     dateStyle: "short",
@@ -106,7 +107,7 @@ function renderProfiles(data: z.infer<typeof profilesView>) {
           : "Отказ " + item.status;
     log.append(
       row(
-        `${readDate(item.date)} · ${item.connectionId.slice(0, 8)} · ${item.tool}.${item.action} · ${state}`,
+        `${readDate(item.date)} · ${environments[item.environment]} · ${item.connectionId.slice(0, 8)} · ${item.tool}.${item.action} · ${state}`,
       ),
     );
   }

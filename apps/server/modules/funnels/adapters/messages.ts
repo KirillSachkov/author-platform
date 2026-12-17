@@ -260,6 +260,7 @@ export async function messageCommand(
   actor: string,
   owner: string | undefined,
   command: MessageCommand,
+  deliveryRights: { send: boolean; trial: boolean },
 ) {
   if (command.action === "uploadMedia") {
     const asset = await uploadMedia(db, bot, command);
@@ -298,6 +299,23 @@ export async function messageCommand(
   if ((current?.revision ?? 0) !== command.expectedRevision)
     return error(409, "stale_draft");
   if (command.action === "compose") {
+    // Replacing a revision also cancels its pending deliveries. Recheck under
+    // the same transaction lock used by confirmation and final dispatch.
+    if (current && (!deliveryRights.send || !deliveryRights.trial)) {
+      const protectedDelivery = await db.query(
+        `SELECT FROM funnels.message_dispatch d
+        JOIN funnels.delivery q ON q.operation_id=d.operation_id
+        WHERE d.id=$1 AND d.revision=$2 AND q.state IN ('pending','sending')
+          AND NOT CASE WHEN d.approval IS NULL THEN $3::boolean ELSE $4::boolean END LIMIT 1`,
+        [
+          current.id,
+          current.revision,
+          deliveryRights.trial,
+          deliveryRights.send,
+        ],
+      );
+      if (protectedDelivery.rowCount) return error(403, "permission_required");
+    }
     if (!(await validAssets(db, bot, command.draft.body.media ?? [])))
       return error(422, "invalid_media");
     const revision = command.expectedRevision + 1;

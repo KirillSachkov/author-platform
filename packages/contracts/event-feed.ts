@@ -1,3 +1,12 @@
+import { z } from "zod";
+export const eventCursor = z
+  .string()
+  .refine(
+    (value) =>
+      /^(0|[1-9]\d{0,18})$/.test(value) &&
+      BigInt(value) <= 9223372036854775807n,
+  );
+export const eventLimit = z.int().min(1).max(100);
 export const feedPath = "/api/v1/events";
 export function eventPage(query: URLSearchParams) {
   const after = query.get("after") ?? "0";
@@ -7,10 +16,9 @@ export function eventPage(query: URLSearchParams) {
       (key) =>
         !["after", "limit"].includes(key) || query.getAll(key).length > 1,
     ) ||
-    !/^(0|[1-9]\d{0,18})$/.test(after) ||
-    BigInt(after) > 9223372036854775807n ||
+    !eventCursor.safeParse(after).success ||
     !/^[1-9]\d{0,2}$/.test(limit) ||
-    Number(limit) > 100
+    !eventLimit.safeParse(Number(limit)).success
   )
     return null;
   return { after, limit: Number(limit) };

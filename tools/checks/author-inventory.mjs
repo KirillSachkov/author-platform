@@ -105,6 +105,82 @@ function browserFamily(file, action) {
   return "unclassified";
 }
 
+// Controllers shared between the material editor and a lesson must expose
+// the same delegated actions in both places. Other screens use a subset.
+const editors = [
+  "/author/materials/:material",
+  "/author/courses/:course/lessons/:material",
+];
+function pagesFor(file, command) {
+  const source = file.split("/").pop();
+  switch (source) {
+    case "materials-client.ts":
+    case "materials-page.ts":
+    case "annotation-editor.ts":
+    case "video-client.ts":
+      if (["material_draft.create", "material_draft.search"].includes(command))
+        return ["/author/materials"];
+      return editors;
+    case "admin-content-page.ts":
+      return ["/author/materials"];
+    case "admin-page.ts":
+      return ["/author"];
+    case "authoring.ts":
+    case "programmes-page.ts":
+      return ["/author/courses/:course"];
+    case "admin-sales-page.ts":
+      return ["/author/payments"];
+    case "club-client.ts":
+      return ["/author/club"];
+    case "club-guides-client.ts":
+      return [
+        command === "club.create" ? "/author/guides" : "/author/guides/:guide",
+      ];
+    case "messages-client.ts":
+    case "message-composer.ts":
+    case "funnels-client.ts":
+      return ["/author/funnels"];
+    case "support-page.ts":
+    case "support-client.ts":
+      if (command === "support.preferences") return ["/author/settings"];
+      if (command === "support.student")
+        return ["/author/support/students/:account"];
+      if (command === "support.list")
+        return ["/author/support", "/author/support/orders"];
+      return ["/author/support/:order"];
+    case "live-client.ts":
+      return ["/author/live"];
+    case "programmes-client.ts":
+      if (
+        command === "programme.announce" ||
+        command === "programme.reviewAnnouncement"
+      )
+        return ["/author/announcements/new"];
+      if (command === "programme.create")
+        return ["/author/materials", "/author/courses"];
+      if (
+        [
+          "programme.save",
+          "programme.read",
+          "programme.publishLessons",
+          "programme.syncVideoPrivacy",
+        ].includes(command)
+      )
+        return ["/author/courses/:course", ...editors];
+      return ["/author/courses/:course"];
+    default:
+      return ["unclassified:" + source];
+  }
+}
+const pairs = new Map();
+function pair(page, command) {
+  const list = pairs.get(page) ?? new Set();
+  list.add(command);
+  pairs.set(page, list);
+}
+for (const page of editors) pair(page, "attachments.material");
+pair("/author/funnels", "attachments.message");
+
 const files = ["apps/web", "packages/contracts"].flatMap((dir) =>
   readdirSync(dir)
     .filter((name) => name.endsWith(".ts"))
@@ -123,7 +199,11 @@ for (const file of files) {
     /\baction:\s*["']([a-zA-Z_]+)["']/g,
   )) {
     const family = browserFamily(file, action);
-    if (family) browserActions.add(family + "." + action);
+    if (family) {
+      const command = family + "." + action;
+      browserActions.add(command);
+      for (const page of pagesFor(file, command)) pair(page, command);
+    }
   }
 }
 const missingRoutes = [...found]
@@ -135,7 +215,18 @@ const missingCommands = [...browserActions]
       !actions.some((item) => item === name || item.startsWith(name + ".")),
   )
   .sort();
+const missingOnPage = [];
+for (const [page, list] of pairs) {
+  for (const name of list)
+    if (
+      !registry.routes[page]?.some(
+        (item) => item === name || item.startsWith(name + "."),
+      )
+    )
+      missingOnPage.push({ page, name });
+}
 const gaps = {
+  missingOnPage,
   missing,
   unknown,
   missingRoutes,
@@ -160,6 +251,9 @@ writeFileSync(
       actions,
       api,
       browserCommands: [...browserActions].sort(),
+      browserPages: Object.fromEntries(
+        [...pairs].map(([page, list]) => [page, [...list].sort()]),
+      ),
       routes: registry.routes,
       other: registry.other,
       gaps,

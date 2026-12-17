@@ -9,7 +9,12 @@ import { reportsPath } from "../../packages/contracts/check-reports.js";
 import { simulationApi } from "../../packages/contracts/verification-profiles.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { supportPath } from "../../packages/contracts/support.js";
-import { funnelPath } from "../../packages/contracts/funnels.js";
+import { createHash } from "node:crypto";
+import { attachmentChunk } from "../../packages/contracts/author-api.js";
+import {
+  funnelPath,
+  funnelMediaPath,
+} from "../../packages/contracts/funnels.js";
 import { workshopPath } from "../../packages/contracts/workshop.js";
 import type { Dispatch } from "./modules/delegation/index.js";
 import { activeClubAccounts } from "./modules/access/index.js";
@@ -55,6 +60,35 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
   switch (call.tool) {
     case "programme":
       return handleCourses(request("/api/v1/courses", call.command));
+    case "attachments": {
+      const cmd = call.command;
+      const response =
+        cmd.action === "material"
+          ? await handleMaterials(
+              request(
+                materialPath + "/" + cmd.materialId + "/assets/" + cmd.assetId,
+              ),
+              courseUsages,
+            )
+          : await handleFunnels(
+              request(funnelMediaPath + cmd.assetId),
+              publicationCourses,
+            );
+      if (!response.ok) return response;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (cmd.offset >= bytes.length)
+        return Response.json({ error: "invalid_offset" }, { status: 400 });
+      const end = cmd.offset + attachmentChunk;
+      return Response.json({
+        assetId: cmd.assetId,
+        mime: response.headers.get("content-type"),
+        bytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        offset: cmd.offset,
+        nextOffset: end < bytes.length ? end : null,
+        data: bytes.subarray(cmd.offset, end).toString("base64"),
+      });
+    }
     case "material_draft":
       return handleMaterials(request(materialPath, call.command), courseUsages);
     case "club":
