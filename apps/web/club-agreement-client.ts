@@ -14,7 +14,7 @@ export function prepareAgreement(form: HTMLFormElement) {
   const link = el.querySelector<HTMLAnchorElement>('a[href$="#offer"]')!;
   let seen = false;
   const acknowledge = () => {
-    return (recorded ??= fetch("/api/v1/commerce/club-shown", {
+    recorded ??= fetch("/api/v1/commerce/club-shown", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: proof.id, digest: proof.digest }),
@@ -30,7 +30,7 @@ export function prepareAgreement(form: HTMLFormElement) {
       .then((ok) => {
         if (!ok) recorded = undefined;
         return ok;
-      }));
+      });
   };
   function observe() {
     if (seen || !link.isConnected || document.visibilityState !== "visible")
@@ -49,7 +49,7 @@ export function prepareAgreement(form: HTMLFormElement) {
     if (!seen) return;
     observer.disconnect();
     document.removeEventListener("visibilitychange", observe);
-    void acknowledge();
+    acknowledge();
   }
   const observer = new IntersectionObserver(observe, {
     threshold: [0, 0.5, 1],
@@ -66,7 +66,8 @@ export function prepareAgreement(form: HTMLFormElement) {
         link.focus({ preventScroll: true });
         return "Проверь оферту клуба и подтверди действие ещё раз.";
       }
-      if (!(await acknowledge()))
+      acknowledge();
+      if (!(await recorded))
         return "Не удалось подтвердить показ условий. Обнови страницу.";
       return undefined;
     },

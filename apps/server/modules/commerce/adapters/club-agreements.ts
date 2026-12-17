@@ -185,7 +185,7 @@ async function matchesBankForm(
   projected: Omit<ClubPresentation, "digest">,
   attempt?: string,
 ) {
-  const { id, document, expires, ...terms } = projected;
+  const { document, expires, ...terms } = projected;
   const forms = await c.query<{ same: boolean | null }>(
     `
     SELECT p.account_id=$2 AND p.edition=$3
@@ -206,7 +206,7 @@ async function matchesBankForm(
       account,
       document.edition,
       term.expires,
-      JSON.stringify(terms),
+      JSON.stringify({ ...terms, id: undefined }),
       expires?.slice(0, 10) ?? null,
       projected.calendar?.nextDate ?? null,
       projected.calendar?.nextAmount ?? null,

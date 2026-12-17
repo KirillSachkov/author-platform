@@ -362,7 +362,7 @@ await test("public commerce reads forward only an explicit agreement opt-in", as
         headers: { ...get.headers, ...headers },
       });
       assert.equal(r.status, 200);
-      return r.json();
+      return r.json() as Promise<unknown>;
     };
     assert.deepEqual(await read("?plans=2"), { plans: "2", agreements: null });
     assert.deepEqual(await read("?plans=2", { "X-Club-Agreements": "1" }), {
