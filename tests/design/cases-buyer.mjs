@@ -373,6 +373,10 @@ export function cases(f) {
     if (await page.locator("#email-login").isVisible())
       await page.click("#email-login");
   };
+  // Both builds show the same instant even when opening the email step
+  // takes longer in one of them. The real input debounce still runs.
+  const freezeCodeTime = (page) =>
+    page.clock.setFixedTime(new Date("2030-01-02T10:00:00Z"));
   const limited = (status) => async (page) => {
     await page.route("**/auth/request-code", (r) =>
       status ? r.fulfill({ status, json: { error: "x" } }) : r.abort(),
@@ -779,7 +783,7 @@ export function cases(f) {
       {
         text: [["Отправить ещё раз · 0:42", "Отправить ещё раз · 1:00"]],
         act: async (page) => {
-          await page.clock.install();
+          await freezeCodeTime(page);
           await page.route("**/auth/request-code", (r) =>
             r.fulfill({ json: { ok: true } }),
           );
@@ -809,7 +813,7 @@ export function cases(f) {
       {
         text: [["Отправить ещё раз · 0:42", "Отправить ещё раз · 1:00"]],
         act: async (page) => {
-          await page.clock.install();
+          await freezeCodeTime(page);
           await page.route("**/auth/request-code", (r) =>
             r.fulfill({ json: { ok: true } }),
           );
@@ -822,7 +826,6 @@ export function cases(f) {
           await page.click("#email-form .btn-acc");
           await page.waitForSelector("#code-step:not([hidden])");
           await page.fill("#code", "000000");
-          await page.clock.runFor(300);
           await page.waitForSelector("#code-error:not([hidden])");
           await page.evaluate(() => document.activeElement.blur());
         },
