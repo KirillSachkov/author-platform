@@ -14,11 +14,9 @@ import { knowledge } from "./knowledge.js";
 import { factCards } from "./cards.js";
 import { learnerProgramme } from "./learner-programme.js";
 
-export async function cabinet(account: {
-  accountId: string;
-  email: string;
-  role: "author" | "buyer";
-}): Promise<Cabinet> {
+import type { AccountView } from "../../../../packages/contracts/identity.js";
+
+export async function cabinet(account: AccountView): Promise<Cabinet> {
   const [access, programmes, history, own, sessions, guides, transfer] =
     await Promise.all([
       lessonAccess(account),

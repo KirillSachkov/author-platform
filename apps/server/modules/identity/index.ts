@@ -62,8 +62,12 @@ export async function resolveAccount(
 ): Promise<AccountView | null> {
   if (!headers.get("cookie")) return null;
   const session = await auth().api.getSession({ headers });
-  if (!session?.user.emailVerified) return null;
+  if (!session) return null;
   const { id: accountId, email } = session.user;
+  if (!session.user.emailVerified) {
+    if (email !== null || !(await linkedTelegram(accountId))) return null;
+    return { accountId, email: null, role: "buyer" };
+  }
   return {
     accountId,
     email,
@@ -155,11 +159,13 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (path === "/api/v1/auth/telegram/begin") {
     const parsed = telegramBegin.safeParse(body);
     if (!parsed.success) return error(400, "invalid_request");
-    if (parsed.data.purpose === "login")
+    const account = await resolveAccount(request.headers);
+    if (parsed.data.purpose === "login") {
+      if (account) return error(409, "active_session");
       return Response.json(
         await beginTelegram("login", null, parsed.data.email),
       );
-    const account = await resolveAccount(request.headers);
+    }
     return account
       ? Response.json(await beginTelegram("link", account.accountId))
       : error(401, "sign_in_required");

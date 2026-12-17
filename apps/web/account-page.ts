@@ -245,13 +245,15 @@ function profilePage(profile: Profile, tab: string | null) {
   const author =
     account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
   const support = buyerSupportRow();
-  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
+  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email ?? "Не подключена")}</span></span>${account.email ? '<button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button>' : ""}</div>`;
   const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
-    linked
-      ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
-      : telegram === null
-        ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
-        : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
+    linked && !account.email
+      ? ""
+      : linked
+        ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
+        : telegram === null
+          ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
+          : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
   }</div>`;
   const switches = preferences
     .map((p) => {
@@ -289,7 +291,7 @@ function profilePage(profile: Profile, tab: string | null) {
       : active === "notifications"
         ? "Уведомления"
         : "Кабинет";
-  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email)}</span></span></div>`;
+  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email ?? "Вход через Telegram")}</span></span></div>`;
   let content = notifications;
   if (active === "purchases") {
     content =

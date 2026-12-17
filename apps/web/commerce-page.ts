@@ -396,7 +396,7 @@ function unfinishedOrder(
           ring: "spin",
           mark: ringIcon("bank"),
           title: "Банк ещё думает",
-          text: cabinet ? "Напишем на " + h(cabinet.email) : "",
+          text: cabinet?.email ? "Напишем на " + h(cabinet.email) : "",
           actions: homeButton(),
         },
         "slow",
@@ -418,7 +418,7 @@ function unfinishedOrder(
           ring: "spin",
           mark: ringIcon("bank"),
           title: "Оплачено",
-          text: cabinet
+          text: cabinet?.email
             ? "Открываем доступ. Напишем на " + h(cabinet.email)
             : "Открываем доступ",
           actions: homeButton(),

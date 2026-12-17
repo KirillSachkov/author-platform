@@ -3,7 +3,10 @@ import { normalizedEmail } from "./identity.js";
 
 export const telegramBegin = z.discriminatedUnion("purpose", [
   z.strictObject({ purpose: z.literal("link") }),
-  z.strictObject({ purpose: z.literal("login"), email: normalizedEmail }),
+  z.strictObject({
+    purpose: z.literal("login"),
+    email: normalizedEmail.optional(),
+  }),
 ]);
 export const telegramProof = z.strictObject({
   attemptId: z.uuid(),

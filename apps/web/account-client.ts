@@ -409,7 +409,7 @@ function lockActions(locked: boolean) {
 }
 function postAuth(
   operation: string,
-  body: Record<string, string>,
+  body: Record<string, string | undefined>,
   signal?: AbortSignal,
 ) {
   return fetch(`/api/v1/auth/${operation}`, {

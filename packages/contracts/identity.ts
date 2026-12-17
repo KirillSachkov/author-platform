@@ -13,8 +13,11 @@ export const signOut = z.strictObject({});
 export const authSuccess = z.strictObject({ ok: z.literal(true) });
 export const accountView = z.strictObject({
   accountId: z.string().min(1),
-  email: z.email(),
+  email: z.email().nullable(),
   role: z.enum(["buyer", "author"]),
 });
-export const authorView = accountView.extend({ role: z.literal("author") });
+export const authorView = accountView.extend({
+  role: z.literal("author"),
+  email: z.email(),
+});
 export type AccountView = z.infer<typeof accountView>;

@@ -17,7 +17,7 @@ export const courseCard = z.object({
 export type CourseCard = z.infer<typeof courseCard>;
 // Everything the navigation around a page needs. The server decides every right.
 export const cabinetView = z.object({
-  email: z.email(),
+  email: z.email().nullable(),
   author: z.boolean(),
   club: z.object({
     lifetime: z.literal(true).optional(),
