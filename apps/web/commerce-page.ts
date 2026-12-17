@@ -670,11 +670,14 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     path === "/billing/tbank/notification" ||
     path === "/integrations/payments/test";
   const api = path.startsWith("/api/v1/commerce/");
-  const get = (route: string) =>
-    fetch(new URL("/api/v1/commerce/" + route, process.env.API_URL), {
+  const get = (route: string) => {
+    const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
+    endpoint.searchParams.set("enrollment", "1");
+    return fetch(endpoint, {
       headers: { cookie: req.headers.cookie ?? "" },
       redirect: "error",
     });
+  };
   if (api || callback) {
     const authorization =
       path === "/api/v1/commerce/course-sales" ||
@@ -706,7 +709,14 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         if (body === undefined) return;
       }
     }
-    const r = await fetch(new URL(path, process.env.API_URL), {
+    const endpoint = new URL(path, process.env.API_URL);
+    if (
+      api &&
+      req.method === "GET" &&
+      url.searchParams.get("enrollment") === "1"
+    )
+      endpoint.searchParams.set("enrollment", "1");
+    const r = await fetch(endpoint, {
       method: req.method,
       headers: {
         "content-type": "application/json",
@@ -819,7 +829,7 @@ async function serveOrders(
   signIn: string,
 ) {
   const reply = await fetch(
-    new URL("/api/v1/commerce/orders", process.env.API_URL),
+    new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
     { headers: { cookie }, redirect: "error" },
   );
   if (!reply.ok) {

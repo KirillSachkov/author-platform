@@ -259,6 +259,10 @@ export async function handleCommerce(
       : fail(404);
   }
   const account = await resolveAccount(req.headers);
+  // Existing v1 clients strictly decode individual offers and orders.
+  // Entry restrictions apply regardless of the requested representation.
+  const includeEnrollment =
+    new URL(req.url).searchParams.get("enrollment") === "1";
   const checkoutTerms = async () => {
     const [access, renewal] = account
       ? await Promise.all([
@@ -307,7 +311,7 @@ export async function handleCommerce(
       return {
         renewalBlocked: checking ? undefined : renewalBlocked,
         paymentOrder: checking ? undefined : paymentOrder,
-        ...(club ? { enrollment } : {}),
+        ...(club && includeEnrollment ? { enrollment } : {}),
         methods:
           (club && enrollment.mode !== "open") ||
           renewalBlocked ||
