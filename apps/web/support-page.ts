@@ -187,6 +187,23 @@ function refundControls(payment: SupportDetail["payments"][number]) {
   </details>`;
 }
 
+function emailRefusal(
+  order: string,
+  binding: NonNullable<SupportDetail["attempts"][number]["binding"]>,
+) {
+  const card = binding.last4
+    ? "Карта •••• " + binding.last4
+    : "Способ оплаты этой подписки";
+  if (binding.prohibited) return `<p>${card} · Списания запрещены</p>`;
+  return `<details class="club-request"><summary>Запрет списаний по обращению · ${card}</summary>
+ <form data-email-refusal="${binding.parent}" method="post" class="adm-form">
+ <input type="hidden" name="id" value="${order}">
+ <p>Проверь, что покупатель написал про этот заказ. Запрет остановит продление и новые списания по тем же реквизитам. Отправленный банку запрос будет сверен.</p>
+ <label class="pcons"><input type="checkbox" name="receivedByEmail" required autocomplete="off"><span>Получен отказ покупателя по почте. Заказ и способ оплаты проверены.</span></label>
+ <button type="submit" class="btn sec">Запретить списания</button>
+ <p role="status"></p></form></details>`;
+}
+
 function detailPage(detail: SupportDetail) {
   const { order, attempts, payments, receipts } = detail;
   const attemptsView = records(
@@ -211,6 +228,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
+    ${attempt.binding ? emailRefusal(order.id, attempt.binding) : ""}
     ${attempt.acceptance ? `<details class="purchase-terms"><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,
     ),
@@ -283,7 +301,7 @@ function detailPage(detail: SupportDetail) {
       ["Оплата", order.paid ? "Оплата подтверждена" : "Ожидается оплата"],
       ["Выдача по заказу", delivery],
     ],
-  )}</section>${order.paid && order.parts?.some((p) => p.kind === "course") && !attempts.some((a) => a.acceptance) ? "<p>Сведения о принятии оферты не сохранены.</p>" : ""}${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
+  )}${order.refundRequest ? `<p data-refund-ticket>Запрос на возврат №${order.refundRequest.number} · ${timestamp(order.refundRequest.requestedAt)}</p>` : ""}</section>${order.paid && order.parts?.some((p) => p.kind === "course") && !attempts.some((a) => a.acceptance) ? "<p>Сведения о принятии оферты не сохранены.</p>" : ""}${attemptsView}${paymentsView}${receiptsView}${recovery}</div>${card}</div>`;
 }
 
 export async function serveSupport(req: IncomingMessage, res: ServerResponse) {

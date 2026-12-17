@@ -411,6 +411,8 @@ select.inp {
   scroll-margin-top: 100px;
 }
 .club-document .link, .club-conditions .link {
+  display: inline;
+  min-height: 0;
   text-decoration: underline;
   white-space: normal;
 }

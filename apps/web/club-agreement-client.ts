@@ -36,7 +36,11 @@ export function prepareAgreement(form: HTMLFormElement) {
         return ok;
       }));
   };
-  requestAnimationFrame(() => void acknowledge());
+  requestAnimationFrame(() => {
+    acknowledge().catch(() => {
+      recorded = undefined;
+    });
+  });
   return {
     acceptance,
     consent,

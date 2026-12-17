@@ -240,24 +240,31 @@ if (proposal?.form) {
     const fields = documentProof.fields();
     if (!fields) return;
     proposal.disabled = true;
-    documentProof.acknowledge().then((shown) => {
-      if (!shown) {
+    documentProof
+      .acknowledge()
+      .then((shown) => {
+        if (!shown) {
+          form.querySelector("[data-club-status]")!.textContent =
+            "Не удалось подтвердить показ условий. Обнови страницу.";
+          proposal.disabled = false;
+          return;
+        }
+        command(
+          "commerce/subscription/accept",
+          {
+            id: proposal.dataset.parent,
+            offer: proposal.dataset.acceptTariff,
+            due: proposal.dataset.due,
+            ...fields,
+          },
+          proposal,
+        );
+      })
+      .catch(() => {
         form.querySelector("[data-club-status]")!.textContent =
-          "Не удалось подтвердить показ условий. Обнови страницу.";
+          "Ошибка связи. Обнови страницу и проверь график.";
         proposal.disabled = false;
-        return;
-      }
-      command(
-        "commerce/subscription/accept",
-        {
-          id: proposal.dataset.parent,
-          offer: proposal.dataset.acceptTariff,
-          due: proposal.dataset.due,
-          ...fields,
-        },
-        proposal,
-      );
-    });
+      });
   });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>(

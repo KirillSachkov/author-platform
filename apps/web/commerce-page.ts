@@ -57,6 +57,13 @@ import {
 type Tile = Parameters<typeof tiles>[0][number];
 type Sale = { title: string; amount: number; parts: Part[] };
 const scripts = ["/commerce.js"];
+const offerTermsUrl = z.url({ protocol: /^https$/ });
+function offerTerms() {
+  const url = offerTermsUrl.safeParse(process.env.BUYER_OFFER_TERMS_URL);
+  return url.success
+    ? `<p class="fine">Оплачивая, ты принимаешь <a href="${h(url.data)}"><u>оферту</u></a></p>`
+    : "";
+}
 // Courses without a wide drawing of their own show the card cover filling it.
 function courseCover(name: Cabinet["courses"][number]["cover"] = "first") {
   return name === "first"
@@ -204,7 +211,7 @@ function terms(o: Payable, view?: ClubPresentation) {
     existing +
     member +
     method +
-    (club?.discount
+    (club?.discount && !view
       ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
       : "") +
     switching +
@@ -247,9 +254,9 @@ function pausedEnrollment(o: Offer, guestDestination?: string) {
         : "";
   return pending + enrollmentNotice(o.enrollment, guestDestination);
 }
-function receiptField(email: string | null) {
+function receiptField(email: string | null, detailed = false) {
   const receiptLabel = "Почта или телефон для чека";
-  return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
+  return `<label class="field"><span class="flab" data-receipt-label>${email && !detailed ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email && !detailed ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
 }
 function offerPage(
   o: Offer,
@@ -291,7 +298,7 @@ function offerPage(
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const contact = cabinet
-    ? receiptField(cabinet.email)
+    ? receiptField(cabinet.email, !!club)
     : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
   const course = courses[0];
   const payLabel = `Оплатить · ${price(o.amount)}`;
@@ -315,7 +322,7 @@ function offerPage(
           o.methods.length
             ? club && cabinet && !view
               ? noDocument
-              : `${terms(o, view)}${action}`
+              : `${terms(o, view)}${action}${club || courses.length ? "" : offerTerms()}`
             : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
         }</form>`,
     aside: saleCard(o, cabinet),
