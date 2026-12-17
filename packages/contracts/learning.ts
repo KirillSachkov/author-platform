@@ -129,6 +129,19 @@ export const knowledgeView = z.object({
 });
 export type KnowledgeCard = z.infer<typeof knowledgeView>["cards"][number];
 
+export const libraryView = z.object({
+  author: z.literal(true),
+  cards: z.array(
+    knowledgeView.shape.cards.element
+      .pick({ id: true, title: true, open: true, courses: true, live: true })
+      .extend({
+        fact: publicationFact
+          .pick({ kind: true, minutes: true, publishedAt: true, topic: true })
+          .optional(),
+      }),
+  ),
+});
+export type LibraryCard = z.infer<typeof libraryView>["cards"][number];
 export const recentKnowledgeView = z.object({
   cards: z.array(
     z.union([

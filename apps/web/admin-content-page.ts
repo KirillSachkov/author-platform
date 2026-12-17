@@ -1,8 +1,6 @@
+import { readLibrary } from "./knowledge-reader.js";
 import { guideWorkspace } from "../../packages/contracts/club-guides.js";
-import {
-  knowledgeView,
-  type KnowledgeCard,
-} from "../../packages/contracts/learning.js";
+import { type LibraryCard } from "../../packages/contracts/learning.js";
 import {
   draftsCount,
   publicationState,
@@ -29,14 +27,6 @@ export interface ContentMatch {
 }
 const shown = 10;
 
-async function readKnowledge(cookie: string) {
-  const reply = await fetch(
-    new URL("/api/v1/courses/knowledge", process.env.API_URL),
-    { headers: { cookie }, signal: AbortSignal.timeout(5000) },
-  );
-  if (!reply.ok) throw new Error("Knowledge unavailable");
-  return knowledgeView.parse(await reply.json()).cards;
-}
 async function readGuides(cookie: string) {
   const reply = await fetch(
     new URL("/api/v1/courses/club/guides", process.env.API_URL),
@@ -64,14 +54,14 @@ function courseRow(course: Programme, access: string) {
   const badge = badges[publicationState(course)];
   return `<a class="tr" style="${cols}" href="/author/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
-function materialAccess(card: KnowledgeCard | undefined, club: boolean) {
+function materialAccess(card: LibraryCard | undefined, club: boolean) {
   if (card?.open) return "Всем";
   if (club) return "Клуб";
   return card?.courses.length ? "По покупке" : "";
 }
 function materialRow(
   match: ContentMatch,
-  card: KnowledgeCard | undefined,
+  card: LibraryCard | undefined,
   club: boolean,
   known: boolean,
   courses: Programme[],
@@ -119,7 +109,7 @@ export async function contentPage(
     optional(readProgrammes(cookie)),
     optional(readOffers(cookie)),
     optional(readGuides(cookie)),
-    optional(readKnowledge(cookie)),
+    optional(readLibrary(cookie)),
   ]);
   const cards = new Map(knowledge?.map((c) => [c.id, c]));
   const materialId = (m: ContentMatch) => m.route.split("/").at(-1) ?? "";

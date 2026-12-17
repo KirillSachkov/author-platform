@@ -235,12 +235,12 @@ for (const file of files) {
   }
   if (
     file === "apps/web/admin-content-page.ts" &&
-    source.includes("courses/knowledge")
+    source.includes("readLibrary(cookie)")
   )
     pair("/author/materials", "material_draft.library");
   if (
     file === "apps/web/club-guides-page.ts" &&
-    source.includes("knowledgeCards(cookie)")
+    source.includes("readLibrary(cookie)")
   )
     pair("/author/guides/:guide", "material_draft.library");
   if (file === "apps/web/club-page.ts" && source.includes("courses/club"))

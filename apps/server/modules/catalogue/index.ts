@@ -13,7 +13,7 @@ import { cabinet } from "./cabinet.js";
 import { factCards } from "./cards.js";
 import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
-import { knowledge } from "./knowledge.js";
+import { knowledge, authorLibrary } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
 import { publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
@@ -121,8 +121,16 @@ export async function handleCourses(req: Request) {
   }
   if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
     const account = await accountForAuthorRoute(req.headers);
+    const params = new URL(req.url).searchParams;
+    if (params.get("author") === "1") {
+      if (!account) return error(401, "sign_in_required");
+      if (account.role !== "author") return error(403, "author_required");
+      return Response.json(await authorLibrary(account.accountId), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     return account
-      ? Response.json(await knowledge(account, new URL(req.url).searchParams), {
+      ? Response.json(await knowledge(account, params), {
           headers: { "Cache-Control": "private, no-store" },
         })
       : error(401, "sign_in_required");

@@ -7,7 +7,7 @@ import { supportCommand } from "./support.js";
 import { authorFunnelCommand } from "./funnels.js";
 import { programmeCommand, courseSummary } from "./programmes.js";
 import { clubView } from "./club.js";
-import { knowledgeView, publicationFact } from "./learning.js";
+
 import { materialCommand } from "./materials.js";
 import {
   offerInput,
@@ -26,17 +26,6 @@ const action = <T extends string>(name: T) =>
   z.strictObject({ action: z.literal(name) });
 // The catalogue screens use reader endpoints too. Project just the fields
 // shown by the authoring views, excluding personal progress and purchases.
-export const libraryView = z.object({
-  cards: z.array(
-    knowledgeView.shape.cards.element
-      .pick({ id: true, title: true, open: true, courses: true, live: true })
-      .extend({
-        fact: publicationFact
-          .pick({ kind: true, minutes: true, publishedAt: true, topic: true })
-          .optional(),
-      }),
-  ),
-});
 export const clubContents = clubView
   .pick({ items: true })
   .extend({ author: z.literal(true) });

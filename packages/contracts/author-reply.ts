@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { libraryView } from "./learning.js";
 import {
   attachmentChunk,
   clubContents,
-  libraryView,
   publishedView,
   type AuthorCall,
 } from "./author-api.js";

@@ -13,7 +13,6 @@ import { createHash } from "node:crypto";
 import type { z } from "zod";
 import {
   attachmentChunk,
-  libraryView,
   clubContents,
   publishedView,
 } from "../../packages/contracts/author-api.js";
@@ -105,7 +104,7 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
     }
     case "material_draft":
       if (call.command.action === "library")
-        return catalogue("/knowledge", libraryView);
+        return handleCourses(request("/api/v1/courses/knowledge?author=1"));
       return handleMaterials(request(materialPath, call.command), courseUsages);
     case "club":
       if (call.command.action === "contents")

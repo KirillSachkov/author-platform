@@ -3,8 +3,8 @@ import {
   type Guide,
   type GuideCommand,
 } from "../../packages/contracts/club-guides.js";
-import type { KnowledgeCard } from "../../packages/contracts/learning.js";
-import { knowledgeCards } from "./knowledge-reader.js";
+import type { LibraryCard } from "../../packages/contracts/learning.js";
+import { readLibrary } from "./knowledge-reader.js";
 import type { z } from "zod";
 import {
   backBar,
@@ -43,7 +43,7 @@ function picker(kind: Guide["kind"]) {
   return `<dialog class="edlg picker" id="picker" aria-labelledby="picker-title"><div class="edlgh"><h2 class="h2" id="picker-title">${navigation ? "Добавить ссылку" : "Добавить материал или урок"}</h2><button type="button" class="ib pickx" data-close-dialog aria-label="Закрыть">${workIcon("close")}</button></div><span class="inp ph">${workIcon("search", 18)}<input type="search" form="no-form" data-search aria-label="Найти публикацию" placeholder="${navigation ? "Найти материал, курс, подборку" : "Найти материал или урок"}"></span>${navigation ? `<div class="chips" role="group" aria-label="Что искать">${kinds.map(([value, label], i) => `<button type="button" class="chip${i ? "" : " on"}" aria-pressed="${!i}" data-target-kind="${value}">${label}</button>`).join("")}</div>` : ""}<div class="rows" data-choices></div></dialog>`;
 }
 // How a row of each target looks: its icon and what it is.
-function looks(workspace: Workspace, cards: KnowledgeCard[]) {
+function looks(workspace: Workspace, cards: LibraryCard[]) {
   const facts = new Map(cards.map((c) => [c.id, c]));
   return Object.fromEntries(
     workspace.targets.map((t): [string, { icon: string; note: string }] => {
@@ -78,7 +78,7 @@ function looks(workspace: Workspace, cards: KnowledgeCard[]) {
     }),
   );
 }
-function editor(workspace: Workspace, current: Guide, cards: KnowledgeCard[]) {
+function editor(workspace: Workspace, current: Guide, cards: LibraryCard[]) {
   const navigation = current.kind === "navigation";
   const actions = `${inlineAuthorModes()}<button class="btn sm acc" form="guide" name="publish" data-edit-action>Опубликовать</button>`;
   const saving = `<div class="saving"><button class="btn line" data-save>Сохранить черновик</button></div>`;
@@ -173,7 +173,7 @@ export async function editorPage(cookie: string, id: string | null) {
       title: current?.draft.title ?? "Подборки и навигация",
       active: "club",
       body: current
-        ? editor(workspace, current, await knowledgeCards(cookie))
+        ? editor(workspace, current, await readLibrary(cookie).catch(() => []))
         : list(workspace),
       scripts: ["/club-guides.js"],
     }),

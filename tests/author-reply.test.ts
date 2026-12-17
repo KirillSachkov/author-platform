@@ -274,7 +274,7 @@ await test("reading publication facts does not return the owner's progress, read
   };
   const result = parseAuthorReply(
     { tool: "material_draft", command: { action: "library" } },
-    { status: 200, view: { cards: [full] } },
+    { status: 200, view: { author: true, cards: [full] } },
   );
-  assert.deepEqual(result.view, { cards: [summary] });
+  assert.deepEqual(result.view, { author: true, cards: [summary] });
 });
