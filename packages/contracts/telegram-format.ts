@@ -27,9 +27,15 @@ function literal(s: string) {
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
 }
+// PostgreSQL JSONB and Telegram must both accept the same Unicode string.
+export function telegramText(value: string) {
+  return !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value);
+}
+
 // Treat the link editor value as one address, before adding any markup.
 export function telegramLink(url: string) {
   if (
+    !telegramText(url) ||
     !/^https:\/\//i.test(url) ||
     /["<>\\\s\p{Cc}]/u.test(url) ||
     !URL.canParse(url)
@@ -50,7 +56,7 @@ export function telegramLink(url: string) {
 }
 export function formatTelegram(source: string) {
   // Reject a lone surrogate even when removing tags would join the two halves.
-  if (/[\uD800-\uDFFF]/u.test(source)) return null;
+  if (!telegramText(source)) return null;
   const entities: Entity[] = [];
   let text = "";
   let cursor = 0;

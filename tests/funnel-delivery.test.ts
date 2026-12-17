@@ -148,14 +148,23 @@ await test("Telegram formatting is opt-in and keeps UTF-16 ranges and buttons", 
   assert.deepEqual(plain.reply_markup, formatted.reply_markup);
 });
 await test("the author contract rejects malformed formatting before delivery", () => {
-  const draft = (text: string) =>
+  const draft = (text: string, format: "rich" | null = "rich") =>
     funnelDraft.safeParse({
       title: "План",
       material: { title: "Файл", content: "Текст" },
       first: "intro",
-      steps: [{ id: "intro", text, delaySeconds: 0, format: "rich" }],
+      steps: [
+        { id: "intro", text, delaySeconds: 0, format: format ?? undefined },
+      ],
     }).success;
   assert.equal(draft("<b>Привет</b>"), true);
+  assert.equal(draft("<b>обычный", null), true);
+  for (const invalid of ["\ud83d", "abc\u0000def"]) {
+    assert.equal(draft(invalid, null), false);
+    assert.equal(draft(invalid), false);
+  }
+  assert.equal(draft("<b>x</b>".repeat(100)), true);
+  assert.equal(draft("<b>x</b>".repeat(101)), false);
   for (const text of [
     '<a href="javascript:alert(1)">ссылка</a>',
     "<b>",

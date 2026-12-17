@@ -1,4 +1,4 @@
-import { formatTelegram } from "./telegram-format.js";
+import { formatTelegram, telegramText } from "./telegram-format.js";
 export { formatTelegram };
 export { telegramLink, type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
@@ -45,7 +45,9 @@ export const funnelBranch = z.discriminatedUnion("kind", [
 ]);
 export type FunnelBranch = z.infer<typeof funnelBranch>;
 const validText = (message: { format?: "rich" | undefined; text: string }) =>
-  !message.format || Boolean(formatTelegram(message.text));
+  message.format
+    ? Boolean(formatTelegram(message.text))
+    : telegramText(message.text);
 const step = z
   .strictObject({
     format: z.literal("rich").optional(),
@@ -160,7 +162,8 @@ export const funnelDelivery = z
   })
   .refine(
     (job) =>
-      (!job.format || (job.document === undefined && validText(job))) &&
+      validText(job) &&
+      (!job.format || job.document === undefined) &&
       (!job.previewOffer || (!job.offer && job.document === undefined)),
   );
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
