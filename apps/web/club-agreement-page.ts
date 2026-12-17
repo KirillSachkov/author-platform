@@ -69,6 +69,7 @@ export async function fetchPresentation(
     !!change,
   );
   if (
+    schedule === undefined ||
     !isDeepStrictEqual(schedule, view.calendar) ||
     view.permission !== renewalPermission(club, schedule, !!change)
   )

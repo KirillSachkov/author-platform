@@ -60,6 +60,7 @@ const sale = {
 };
 function shown(document: ClubEdition) {
   const calendar = renewalCalendar(club, sale.amount, sale.nextDate);
+  assert.ok(calendar);
   return {
     id: randomUUID(),
     digest: "1".repeat(64),
@@ -179,6 +180,7 @@ await test("a proposed future charge needs a fresh presentation and a separate d
     calendar: renewalCalendar(club, sale.amount, sale.nextDate, true),
     statement: "Принимаю новый график и оферту клуба",
   };
+  assert.ok(amendment.calendar);
   amendment.permission = renewalPermission(club, amendment.calendar, true);
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);

@@ -48,6 +48,20 @@ const offerSnapshot = z.strictObject({
         parts.every((p) => p.kind !== "course" && p.days === null),
     ),
 });
+// A finite discount needs a representable transition date (YYYY-MM-DD).
+// The first purchase counts as a period. A proposed change starts on its due date.
+export function discountFits(
+  club: Extract<Part, { kind: "club" }>,
+  start: Date,
+  paidPeriods = 0,
+) {
+  if (!club.months || !club.discount?.periods || !renewsAutomatically(club))
+    return true;
+  const months = club.months * (club.discount.periods - paidPeriods);
+  return (
+    start.getUTCFullYear() * 12 + start.getUTCMonth() + months < 10000 * 12
+  );
+}
 // Read historical snapshots as recorded. For new offers a UUID denotes one target
 // regardless of its textual spelling.
 export const offerInput = offerSnapshot
@@ -74,7 +88,8 @@ export const offerInput = offerSnapshot
         p.kind !== "club" ||
         !p.discount ||
         (p.discount.regularAmount > amount &&
-          (recurringClub(parts) || p.discount.periods === 1)),
+          (recurringClub(parts) || p.discount.periods === 1) &&
+          discountFits(p, new Date())),
     ),
   );
 export const clubSales = z.strictObject({

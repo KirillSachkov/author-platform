@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { clubControls } from "../packages/contracts/commerce.js";
+import { clubControls, offerInput } from "../packages/contracts/commerce.js";
 import test from "node:test";
 import {
   clubEdition,
@@ -106,8 +106,25 @@ await test("the calendar counts the current payment and clips each renewal indep
     renewalCalendar({ ...club, recurring: false, months: null }, 54000, null),
     null,
   );
-  assert.throws(() => renewalCalendar(plan, 54000, null));
-  assert.throws(() => calendar(2147483647));
+  assert.equal(renewalCalendar(plan, 54000, null), undefined);
+  assert.equal(calendar(2147483647), undefined);
+  assert.equal(
+    renewalCalendar(plan, 54000, "9999-09-20")?.regularFrom,
+    "9999-12-20",
+  );
+  assert.equal(renewalCalendar(plan, 54000, "9999-09-20", true), undefined);
+});
+
+await test("a proposed club discount must fit the four-digit calendar before it can enter the catalogue", () => {
+  const discountFor = (periods: number | null) =>
+    offerInput.safeParse({
+      title: "Клуб",
+      amount: 54000,
+      parts: [{ ...club, discount: { regularAmount: 86000, periods } }],
+    });
+  assert.ok(discountFor(120).success);
+  assert.ok(discountFor(null).success);
+  assert.equal(discountFor(2147483647).success, false);
 });
 
 await test("the buyer identifies a specific version, action, displayed amount and proof", () => {

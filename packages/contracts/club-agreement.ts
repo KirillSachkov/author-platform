@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  discountFits,
   renewsAutomatically,
   renewalConsent,
   type Part,
@@ -86,11 +87,6 @@ export function renewalSchedule(club: ClubPart, firstAmount: number) {
 // the first date in a single step would revive a lost 29th, 30th or 31st.
 function advance(date: string, step: number, count: number) {
   const d = new Date(date + "T00:00:00Z");
-  if (
-    d.getUTCFullYear() + Math.floor((d.getUTCMonth() + step * count) / 12) >
-    9999
-  )
-    throw new Error("Unrepresentable discount calendar");
   while (count > 0 && d.getUTCDate() > 28) {
     const day = d.getUTCDate();
     d.setUTCMonth(d.getUTCMonth() + step + 1, 0);
@@ -114,7 +110,15 @@ export function renewalCalendar(
   change = false,
 ) {
   if (!renewsAutomatically(club) || club.months === null) return null;
-  const nextDate = z.iso.date().parse(date);
+  // A legacy offer or an unusually long existing term can exceed the
+  // calendar. Only a one-time plan may return null (no renewal).
+  const parsed = z.iso.date().safeParse(date);
+  if (
+    !parsed.success ||
+    !discountFits(club, new Date(parsed.data), change ? 0 : 1)
+  )
+    return;
+  const nextDate = parsed.data;
   const { amount: nextAmount, remaining } = renewalSchedule(club, amount);
   return calendar.parse({
     nextDate,

@@ -117,6 +117,7 @@ async function project(
 ) {
   const next = (change?.due ?? expires)?.slice(0, 10) ?? null;
   const calendar = renewalCalendar(club, sale.amount, next, !!change);
+  if (calendar === undefined) return;
   let reminder: ClubPresentation["reminder"] = null;
   if (calendar) {
     const contacts = await supportContacts(account);
