@@ -491,3 +491,11 @@ export async function supportGroups(
     }),
   );
 }
+
+export function transferCommunities() {
+  return settings().targets.map(({ id, chat, scope }) => ({
+    target: id,
+    chat,
+    club: scope === "club",
+  }));
+}

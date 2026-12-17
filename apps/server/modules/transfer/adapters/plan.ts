@@ -1,0 +1,183 @@
+import type { TransferSnapshot } from "../../../../../packages/contracts/transfer.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import {
+  inspectImportedBuyer,
+  importBuyer,
+  transferBot,
+} from "../../identity/index.js";
+import {
+  grantStamp,
+  importGrant,
+  inspectTransferAccess,
+} from "../../access/index.js";
+import { inspectTransferBilling } from "../../commerce/index.js";
+import { transferCommunities } from "../../community/index.js";
+import { byKey, reconcileBuyers, type Buyer } from "../directory.js";
+import { reconcileRights } from "../rights.js";
+import { previewTransferNotices } from "../notices.js";
+import { Changes, type RecordEntry } from "../changes.js";
+import { TransferError, type Prepared } from "../snapshot.js";
+import { transferGrants } from "../grants.js";
+
+function verifyInstallation(source: TransferSnapshot) {
+  const bot = transferBot();
+  if (!bot.name || bot.id !== source.directory.newBot)
+    throw new TransferError("wrong_transfer_bot");
+  const settings = transferCommunities();
+  const { club, communities, courses, materials, recordings } =
+    source.destinations;
+  const matches = (target: { target: string; chat: string }, isClub: boolean) =>
+    settings.some(
+      (s) =>
+        s.target === target.target &&
+        s.chat === target.chat &&
+        s.club === isClub,
+    );
+  if (
+    settings.filter((s) => s.club).length !== club.length ||
+    club.some((t) => !matches(t, true)) ||
+    communities.some((t) => !matches(t, false))
+  )
+    throw new TransferError("wrong_transfer_chat");
+  if (
+    courses.length ||
+    materials.length ||
+    recordings.length ||
+    source.progress.length
+  )
+    throw new TransferError("unverified_transfer_map");
+  return bot.name;
+}
+
+export async function planImport(
+  query: TransactionQuery,
+  source: TransferSnapshot,
+  prepared: Prepared,
+  records: RecordEntry[],
+  reverse: boolean,
+  writing: boolean,
+) {
+  const botName = verifyInstallation(source);
+  const changes = new Changes(prepared, records);
+  const {
+    buyers: eligible,
+    review,
+    unregistered,
+  } = reconcileBuyers(source.directory);
+  const rights = reconcileRights(source.entitlements, eligible);
+  review.push(...rights.review);
+  const old = byKey(records, (r) => r.handle.account);
+  const logins = byKey(source.directory.logins, (l) => l.account);
+  const active = byKey(rights.active, (r) => r.account);
+  const holders = new Set(rights.members);
+  const imported: Buyer[] = [];
+  const buyers: { source: string; account: string; member: boolean }[] = [];
+  const protectedAccounts = new Set<string>();
+  const retained = new Set<string>();
+  for (const buyer of eligible) {
+    const account = prepared.id("buyer", buyer.source);
+    const handle = { kind: "buyer" as const, account };
+    const prior = changes.previous(handle);
+    const binding = [buyer, logins.get(buyer.source)?.[0]?.subject];
+    const identity = await inspectImportedBuyer(query, account, buyer);
+    const owned = old.get(account) ?? [];
+    const previous = owned.flatMap((r) =>
+      r.handle.kind === "grant" ? [r.handle.basis] : [],
+    );
+    const access = await inspectTransferAccess(
+      query,
+      account,
+      prepared.id("lifetime", buyer.source),
+      previous,
+      writing && Boolean(prior),
+    );
+    const billing = await inspectTransferBilling(query, account);
+    if (identity.used || billing.ordered || access.other) retained.add(account);
+    if (
+      identity.occupied ||
+      (!prior && identity.stamp !== null) ||
+      (prior &&
+        (prior.stamp !== identity.stamp ||
+          prior.digest !== prepared.hash(binding)))
+    ) {
+      protectedAccounts.add(account);
+      review.push({ source: buyer.source, reason: "occupied-identity" });
+      continue;
+    }
+    if (reverse) continue;
+    const isHolder = holders.has(buyer.source);
+    const member = isHolder && !access.lifetime && !billing.blocking;
+    if (isHolder && !member)
+      review.push({
+        source: buyer.source,
+        reason: access.lifetime ? "existing-lifetime" : "payment-review",
+      });
+    changes.compare(handle, identity.stamp, {
+      content: binding,
+      insert: () => importBuyer(query, account, buyer),
+    });
+    imported.push(buyer);
+    const row = { source: buyer.source, account, member };
+    buyers.push(row);
+    const desired = transferGrants(
+      prepared,
+      source,
+      buyer.source,
+      account,
+      member,
+      active.get(buyer.source) ?? [],
+      review,
+    );
+    for (const grant of desired) {
+      const stamp = await grantStamp(query, grant.handle);
+      const action = changes.compare(grant.handle, stamp, {
+        content: grant.window,
+        insert: () => importGrant(query, grant.handle, grant.window),
+      });
+      if (action === "preserve") {
+        retained.add(account);
+        if (grant.window.cohort) row.member = false;
+        review.push({ source: buyer.source, reason: "changed-grant" });
+      }
+    }
+  }
+  // Do not drop prior grants when evidence about a buyer has become ambiguous.
+  const eligibleAccounts = new Set(
+    eligible.map((b) => prepared.id("buyer", b.source)),
+  );
+  for (const { handle } of changes.pending.values()) {
+    if (handle.kind !== "grant") continue;
+    const actual = await grantStamp(query, handle);
+    const keep =
+      protectedAccounts.has(handle.account) ||
+      !eligibleAccounts.has(handle.account);
+    if (changes.compare(handle, actual, undefined, keep) === "preserve")
+      retained.add(handle.account);
+  }
+  for (const { handle } of changes.pending.values()) {
+    if (handle.kind !== "buyer") throw new Error("Unplanned change");
+    const actual = await inspectImportedBuyer(query, handle.account);
+    const keep =
+      !reverse ||
+      actual.used ||
+      retained.has(handle.account) ||
+      protectedAccounts.has(handle.account) ||
+      !eligibleAccounts.has(handle.account);
+    changes.compare(handle, actual.stamp, undefined, keep);
+  }
+  const members = buyers.filter((b) => b.member).map((b) => b.source);
+  const notices = previewTransferNotices(
+    source.directory,
+    imported,
+    members,
+    botName,
+  );
+  const report = {
+    buyers,
+    review,
+    unregistered,
+    notices,
+    changes: changes.counts,
+  };
+  return { report, rows: changes.rows };
+}

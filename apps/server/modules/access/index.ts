@@ -328,3 +328,12 @@ import { planMerge as combineRightsPlan } from "./adapters/merge.js";
 export function combineRights(...args: Parameters<typeof combineRightsPlan>) {
   return combineRightsPlan(...args);
 }
+
+export {
+  inspectTransferAccess,
+  grantStamp,
+  removeImportedGrant,
+  importGrant,
+  type GrantHandle,
+  type GrantWindow,
+} from "./adapters/transfer.js";

@@ -606,3 +606,5 @@ import { planMerge as combineOrdersPlan } from "./adapters/merge.js";
 export function combineOrders(...args: Parameters<typeof combineOrdersPlan>) {
   return combineOrdersPlan(...args);
 }
+
+export { inspectTransferBilling } from "./adapters/renewal-state.js";
