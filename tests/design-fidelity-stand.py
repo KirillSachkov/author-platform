@@ -61,6 +61,10 @@ def apply(request):
     expect(200, "commerce/orders", dict(id=order, offer=request["purchase"]), buyer)
     amount = next(o["amount"] for o in expect(200, "commerce/orders", session=buyer)[1] if o["id"] == order)
     assert notify(attempt(buyer, order, amount, "test")) == (200, "OK")
+    if os.getenv("TEST_LIGHT_STAND") == "1":
+        # The light stand has no background worker.
+        output("docker", "exec", status["project"] + "-api-1", "node", "--input-type=module", "-e",
+               "import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()")
     wait(lambda: order_row(buyer, order)["issued"])
     return order
 
