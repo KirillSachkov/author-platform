@@ -150,11 +150,14 @@ function prepare(form: HTMLFormElement) {
       const key = "checkout-" + id;
       // Keep even a declined order for a late confirmation. After an account
       // switch the saved order may no longer belong to this buyer.
-      const prior = sessionStorage.getItem(key);
-      order =
-        prior && (await paymentState(prior)) !== "missing"
-          ? prior
-          : crypto.randomUUID();
+      // An explicit edit from purchase history also works in a clean tab.
+      // The order endpoint checks both buyer and offer before changing it.
+      const editing = /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
+      const prior = editing ?? sessionStorage.getItem(key);
+      const missing = prior && (await paymentState(prior)) === "missing";
+      if (editing && missing)
+        throw new CheckoutError("Заказ не найден в этом кабинете.");
+      order = prior && !missing ? prior : crypto.randomUUID();
       sessionStorage.setItem(key, order);
       await post("orders", { id: order, offer: id, receiptContact: contact });
     }

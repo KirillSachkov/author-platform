@@ -256,6 +256,59 @@ def member_course():
     )
 
 
+def bank_return():
+    from club_tariff_browser import tariff_browser
+
+    buyer = telegram(user + 4)
+    identity = expect(200, "account", session=buyer)[1]
+    offer, lesson = create_offer(41024)
+    order = str(uuid4())
+    first_contact, next_contact = "+12025550107", "+12025550108"
+    expect(200, "commerce/orders", dict(id=order, offer=offer, receiptContact=first_contact), buyer)
+    first = attempt(buyer, order, 41024, "tbank")
+    output("docker", "exec", container, "touch", "/tmp/expire-" + first["attempt"])
+    assert notify(first, "DEADLINE_EXPIRED") == (200, "OK")
+    process_until(lambda: order_row(buyer, order)["state"] == "failed")
+    # Exercise the actual return link in a clean browser without a stored order ID.
+    with tariff_browser("receipt-return") as (browser, login, capture, _):
+        login(buyer, "/orders/" + order + "?return=payment")
+        browser("set", "viewport", "390", "844")
+        browser("wait", "--text", "Оплата не прошла")
+        assert browser("eval", f"!sessionStorage.getItem('checkout-{offer}')") == "true"
+        browser("find", "text", "Изменить заказ", "click")
+        browser("wait", '[name="receiptContact"]')
+        browser("fill", '[name="receiptContact"]', next_contact)
+        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="purchaseAcceptance"]')
+        capture("receipt-retry")
+        browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
+        browser("click", 'form[data-offer] button[type="submit"]')
+        browser("wait", "--fn", "location.hostname === 'bank.example.test'")
+        aid, ref = browser("get", "url").split("/")[-2:]
+    assert sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid) == order
+    second = dict(attempt=aid, reference=ref, amount=41024, connection="tbank")
+    at_cashier(first, "Init", first_contact)
+    at_cashier(second, "Init", next_contact)
+    for charge in (second, first):
+        assert notify(charge) == (200, "OK")
+        receipt(charge, 1)
+    process_until(lambda: delivered(order, "skipped"))
+    assert order_row(buyer, order)["payments"] == 2
+    assert (
+        sql(
+            """SELECT count(*) FROM access_purchase_rights WHERE account_id=:'u' AND kind='course'
+         AND target_id=:'c' AND revoked_at IS NULL""",
+            u=identity["accountId"],
+            c=lesson.split("/")[1],
+        )
+        == "1"
+    )
+    expect(200, lesson, session=buyer)
+    checks.append(
+        "После отказа исправили телефон в новом браузере. Два подтверждения дали один заказ и одно право."
+    )
+
+
 def edited_address():
     login_email, buyer = account()
     identity = expect(200, "account", session=buyer)[1]
@@ -492,6 +545,7 @@ def no_email_course():
 
 output(*operator, "grant", data=owner_email)
 try:
+    bank_return()
     member_course()
     edited_address()
     no_email_course()
