@@ -1,5 +1,6 @@
 import { sampleFile } from "../../packages/contracts/telegram.js";
 import {
+  formatTelegram,
   funnelBotPath,
   funnelDelivery,
   funnelDispatchResult,
@@ -19,6 +20,7 @@ async function internal(path: string, body: unknown, timeout = 10000) {
     headers: {
       "Content-Type": "application/json",
       "X-Telegram-Contact-Change": "1",
+      "X-Telegram-Formatting": "1",
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -147,12 +149,16 @@ export function acknowledgeFunnel(
   return internal(funnelBotPath + "ack", { id, outcome });
 }
 
-export function funnelOfferUrl(offer: FunnelDelivery["offer"]) {
+export function funnelOfferUrl(
+  offer: FunnelDelivery["offer"],
+  previewOffer?: string,
+) {
   const origin = process.env.TELEGRAM_ACCOUNT_URL;
-  if (!offer || !origin) return undefined;
-  const url = new URL("/offers/" + offer.id, origin);
+  const id = offer?.id ?? previewOffer;
+  if (!id || !origin) return undefined;
+  const url = new URL("/offers/" + id.toLowerCase(), origin);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
-  url.searchParams.set("source", offer.source);
+  if (offer) url.searchParams.set("source", offer.source);
   return url.href;
 }
 
@@ -168,7 +174,9 @@ export function funnelMessage(job: FunnelDelivery) {
     form.set("caption", job.text);
     return { method: "sendDocument", body: form };
   }
-  const offer = funnelOfferUrl(job.offer);
+  const message = job.format ? formatTelegram(job.text) : { text: job.text };
+  if (!message) throw new Error("Invalid Telegram formatting");
+  const offer = funnelOfferUrl(job.offer, job.previewOffer);
   const keyboard: (
     { text: string; callback_data: string } | { text: string; url: string }
   )[][] =
@@ -184,7 +192,7 @@ export function funnelMessage(job: FunnelDelivery) {
     method: "sendMessage",
     body: JSON.stringify({
       chat_id: job.chat,
-      text: job.text,
+      ...message,
       ...(keyboard.length
         ? { reply_markup: { inline_keyboard: keyboard } }
         : {}),

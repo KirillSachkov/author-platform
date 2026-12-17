@@ -31,6 +31,15 @@
   gap: 12px;
   min-width: 0;
 }
+.adm [data-proof],
+.adm [data-proof] pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.adm [data-proof] a {
+  color: var(--acct);
+  text-decoration: underline;
+}
 .adm .adm-form :is(p, output):empty {
   display: none;
 }

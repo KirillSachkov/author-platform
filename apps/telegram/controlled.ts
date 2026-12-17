@@ -42,7 +42,7 @@ if (command === "reserve") {
         ...job,
         outcome,
         method: funnelMessage(job).method,
-        offerUrl: funnelOfferUrl(job.offer),
+        offerUrl: funnelOfferUrl(job.offer, job.previewOffer),
       }),
     );
     break;

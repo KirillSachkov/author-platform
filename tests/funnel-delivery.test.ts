@@ -118,3 +118,120 @@ await test("automatic transitions distinguish sources, observed actions, rights 
     assert.equal(save(kind, "video_1").success, false);
   }
 });
+
+import { funnelDelivery, funnelDraft } from "../packages/contracts/funnels.js";
+
+const sample = {
+  id: "00000000-0000-4000-8000-000000000068",
+  chat: "100",
+  text: '🚀 <b>Тест</b> <a href="https://example.test/">сайт</a>',
+  choices: ["Да", "Нет"],
+};
+function payload(input: unknown) {
+  const result = funnelMessage(funnelDelivery.parse(input));
+  if (typeof result.body !== "string") assert.fail();
+  return JSON.parse(result.body) as {
+    text: string;
+    entities?: unknown;
+    reply_markup?: unknown;
+  };
+}
+await test("Telegram formatting is opt-in and keeps UTF-16 ranges and buttons", () => {
+  const plain = payload(sample);
+  assert.equal(plain.text, sample.text);
+  const formatted = payload({ ...sample, format: "rich" });
+  assert.equal(formatted.text, "🚀 Тест сайт");
+  assert.deepEqual(formatted.entities, [
+    { type: "bold", offset: 3, length: 4 },
+    { type: "text_link", url: "https://example.test/", offset: 8, length: 4 },
+  ]);
+  assert.deepEqual(plain.reply_markup, formatted.reply_markup);
+});
+await test("the author contract rejects malformed formatting before delivery", () => {
+  const draft = (text: string, format: "rich" | null = "rich") =>
+    funnelDraft.safeParse({
+      title: "План",
+      material: { title: "Файл", content: "Текст" },
+      first: "intro",
+      steps: [
+        { id: "intro", text, delaySeconds: 0, format: format ?? undefined },
+      ],
+    }).success;
+  assert.equal(draft("<b>Привет</b>"), true);
+  assert.equal(draft("<b>обычный", null), true);
+  for (const invalid of ["\ud83d", "abc\u0000def"]) {
+    assert.equal(draft(invalid, null), false);
+    assert.equal(draft(invalid), false);
+  }
+  assert.equal(draft("<b>x</b>".repeat(100)), true);
+  assert.equal(draft("<b>x</b>".repeat(101)), false);
+  for (const text of [
+    '<a href="javascript:alert(1)">ссылка</a>',
+    "<b>",
+    "<b> </b>",
+    "<b>без конца",
+    "<b><i>x</b></i>",
+    "<script>x</script>",
+  ])
+    assert.equal(draft(text), false);
+});
+
+await test("rich text cannot split a surrogate or expose a bot endpoint", () => {
+  for (const text of [
+    "<b>\ud83d</b>\ude80",
+    "<b>safe</b>\ud800",
+    '<a href="https://api.telegram.org/file/botSynthetic/private">невидимая ссылка</a>',
+    '<a href="https://%61pi.telegram.org./%62otTest/endpoint">скрытая</a>',
+    '<a href="https://example.test/&#10;">ввод</a>'.replace("&#10;", "\u0001"),
+    '<a href="https://example.test/%0a">ввод</a>',
+    '<a href="https://user@example.test/">адрес</a>',
+  ])
+    assert.equal(
+      funnelDelivery.safeParse({ ...sample, text, format: "rich" }).success,
+      false,
+    );
+});
+
+await test("preview and delivery treat an escaped query separator as a single ampersand", () => {
+  const message = payload({
+    ...sample,
+    format: "rich",
+    text: '<a href="https://example.test/?a=1&amp;b=2">сайт</a>',
+  });
+  assert.deepEqual(message.entities, [
+    {
+      type: "text_link",
+      offset: 0,
+      length: 4,
+      url: "https://example.test/?a=1&b=2",
+    },
+  ]);
+});
+
+await test("a private rehearsal has the same offer button without a live source tag", (t) => {
+  const old = process.env.TELEGRAM_ACCOUNT_URL;
+  process.env.TELEGRAM_ACCOUNT_URL = "https://courses.example.test/account";
+  t.after(() => {
+    if (old === undefined) delete process.env.TELEGRAM_ACCOUNT_URL;
+    else process.env.TELEGRAM_ACCOUNT_URL = old;
+  });
+  const id = "BBCCDDEE-FEED-4567-8111-AACCBBCCDDDD";
+  const rehearsal = { ...sample, format: "rich", previewOffer: id };
+  const message = payload(rehearsal);
+  assert.deepEqual(
+    (message.reply_markup as { inline_keyboard: unknown[] }).inline_keyboard[0],
+    [
+      {
+        text: "Открыть предложение",
+        url: "https://courses.example.test/offers/" + id.toLowerCase(),
+      },
+    ],
+  );
+  assert.equal(
+    funnelDelivery.safeParse({
+      ...rehearsal,
+      offer: { id: sample.id, source: "first" },
+    }).success,
+    false,
+  );
+});

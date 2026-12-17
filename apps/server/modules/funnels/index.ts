@@ -82,7 +82,11 @@ export async function handleFunnels(
     case funnelBotPath + "claim":
     case funnelBotPath + "reserve":
       return Response.json(
-        await claimFunnelDelivery(bot, path === funnelBotPath + "reserve"),
+        await claimFunnelDelivery(
+          bot,
+          path === funnelBotPath + "reserve",
+          request.headers.get("x-telegram-formatting") === "1",
+        ),
       );
     case funnelBotPath + "dispatch": {
       const dispatch = funnelDispatchRequest.safeParse(await readJson(request));

@@ -153,6 +153,8 @@ async function enqueueStep(
     delay: participation.operation_id ? 0 : step.delaySeconds,
     body: {
       text: step.text,
+      format: step.format,
+      previewOffer: participation.operation_id ? step.offerId : undefined,
       choices: step.choices?.map(({ label }) => label),
     },
   });
@@ -675,6 +677,7 @@ const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
 export async function claimFunnelDelivery(
   bot: string,
   guarded: boolean,
+  formatting: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -703,9 +706,10 @@ export async function claimFunnelDelivery(
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind IN ('material','service'))
+             AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded],
+        [bot, guarded, formatting],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;
