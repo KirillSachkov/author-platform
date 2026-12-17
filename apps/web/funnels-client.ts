@@ -229,11 +229,17 @@ function addStep(step?: FunnelDraft["steps"][number]) {
   steps.append(fieldset);
 }
 
+function draftSnapshot(input: FunnelDraft) {
+  const draft = funnelDraft.parse(input);
+  if ("publicationId" in draft.material) draft.material.renewable ??= false;
+  return JSON.stringify(draft);
+}
+
 function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
   editor.reset();
   currentSlug = slug;
   currentRevision = revision;
-  baseline = draft ? JSON.stringify(funnelDraft.parse(draft)) : "";
+  baseline = draft ? draftSnapshot(draft) : "";
   input(editor, "slug").value = slug;
   input(editor, "slug").readOnly = Boolean(slug);
   steps.replaceChildren();
@@ -350,7 +356,7 @@ function saved() {
   if (
     !currentSlug ||
     !current.success ||
-    JSON.stringify(current.data) !== baseline
+    draftSnapshot(current.data) !== baseline
   )
     throw new Error("Сначала сохрани черновик.");
   return { slug: currentSlug, expectedRevision: currentRevision };
@@ -419,7 +425,7 @@ editor.onsubmit = (event) => {
     currentSlug = slug;
     currentRevision = result.revision;
     await refreshHistory();
-    baseline = JSON.stringify(funnelDraft.parse(draft));
+    baseline = draftSnapshot(draft);
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
       ? "Черновик сохранён."

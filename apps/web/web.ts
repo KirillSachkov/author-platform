@@ -82,7 +82,7 @@ const scripts = new Map(
     "/workshop.js": "./workshop-client.js",
     "/workshop-content.js": "./workshop-content.js",
     "/html.js": "./html.js",
-    "/funnels.js": "./funnels-client.js",
+    "/funnels.js": "../../browser/funnels-client.js",
     "/packages/contracts/club-guides.js": "../../browser/club-guides.js",
     "/club-guides.js": "./club-guides-client.js",
     "/club.js": "./club-client.js",

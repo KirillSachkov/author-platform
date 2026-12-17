@@ -104,6 +104,9 @@ async function snapshot(
     destination,
     audience: audience.length,
     audienceDigest: hash(audience),
+    ...(target.kind === "broadcast" && target.recipients !== "all"
+      ? { eligible: audience }
+      : {}),
     sendAt,
   });
   return { audience, approval };

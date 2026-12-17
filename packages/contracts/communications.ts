@@ -149,6 +149,7 @@ export const messageApproval = z.strictObject({
   destination: z.union([channelId, z.literal("broadcast")]),
   audience: z.int().positive(),
   audienceDigest: sha,
+  eligible: z.array(telegramId).min(1).max(100).optional(),
   sendAt: z.iso.datetime().nullable(),
 });
 export type MessageApproval = z.infer<typeof messageApproval>;

@@ -162,8 +162,10 @@ def audience_checks():
     command("compose", 409, id=version["id"], expectedRevision=0, draft=draft)
     proof = confirmable(version)
     assert proof["approval"]["audience"] == 1
+    assert proof["approval"]["eligible"] == [active]
     for tampered in [
         dict(audience=4),
+        dict(eligible=[late]),
         dict(destination="-100800000001"),
         dict(sendAt=future()),
         dict(digest="0" * 64),

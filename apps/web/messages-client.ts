@@ -60,8 +60,7 @@ function reviewMessage(
       ? "Канал " + approval.destination
       : (target.recipients === "all"
           ? "Все подписчики бота"
-          : "Выбор по Telegram ID · " +
-            [...new Set(target.recipients)].join(", ")) +
+          : "Получат по Telegram ID · " + approval.eligible?.join(", ")) +
         "\nДоступных адресатов · " +
         approval.audience +
         (target.offerId ? "\nИсключить купивших · " + target.offerId : "");
@@ -338,6 +337,9 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
       const draft = messageDraft.parse(response.draft);
       if (
         JSON.stringify(read()) !== JSON.stringify(draft) ||
+        (draft.target.kind === "broadcast" &&
+          draft.target.recipients !== "all" &&
+          approval.eligible?.length !== approval.audience) ||
         approval.id !== id ||
         approval.revision !== revision
       )
