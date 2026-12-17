@@ -266,3 +266,29 @@ export async function runWorkshop(
     c.release();
   }
 }
+
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+
+// Binding Telegram normally moves guest registrations. An offline import
+// must never adopt that decision or erase it when removing an unused buyer.
+export async function inspectWorkshop(
+  query: TransactionQuery,
+  account: string,
+  bot: string,
+  person: string | null,
+) {
+  const guest = person ? "bot:" + person : null;
+  const { rows } = await query<{ guest: boolean; local: boolean }>(
+    `
+     WITH claims AS (
+       SELECT subject FROM funnels.workshop_registration WHERE subject IN ($1,$2)
+       UNION ALL SELECT subject FROM funnels.workshop_waitlist WHERE subject IN ($1,$2)
+       UNION ALL SELECT subject FROM funnels.workshop_notice WHERE subject IN ($1,$2)
+     )
+     SELECT EXISTS(SELECT FROM claims WHERE subject=$1) AS local,
+       EXISTS(SELECT FROM claims WHERE subject=$2)
+       OR EXISTS(SELECT FROM funnels.workshop_ticket WHERE bot=$3 AND contact_id=$4 AND expires_at>now()) AS guest`,
+    [account, guest, bot, person],
+  );
+  return rows[0]!;
+}

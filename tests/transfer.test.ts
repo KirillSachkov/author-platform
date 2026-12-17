@@ -203,7 +203,7 @@ await test("count a person once at the cutover while retaining the terms of inde
     { ...grant("later", "free"), startsAt: "2024-02-29T12:00:00.001Z" },
   ];
   const result = reconcileRights(
-    { original, cutover, rights, payments: [charge] },
+    { original, cutover, rights, payments: [charge], subscriptions: [] },
     reconcileBuyers(people).buyers,
   );
   assert.deepEqual(result.members, ["student"]);
@@ -216,7 +216,7 @@ await test("count a person once at the cutover while retaining the terms of inde
 await test("explain unmatched payments and entitlements, never turn a refund into a grant", () => {
   const checked = (rights: unknown[], payments: unknown[]) =>
     reconcileRights(
-      { original, cutover, rights, payments },
+      { original, cutover, rights, payments, subscriptions: [] },
       reconcileBuyers(people).buyers,
     );
   const refund = { ...charge, state: "refunded" };
@@ -238,6 +238,28 @@ await test("explain unmatched payments and entitlements, never turn a refund int
   );
   assert.throws(() => checked([sale, sale], [charge]));
   assert.throws(() => checked([sale], [charge, charge]));
+});
+
+await test("unexpected paid subscriptions and ambiguous bundle components need review", () => {
+  const data = { original, cutover, rights: [sale], payments: [charge] };
+  const buyers = reconcileBuyers(people).buyers;
+  assert.throws(() => reconcileRights(data, buyers));
+  const result = reconcileRights(
+    { ...data, subscriptions: ["student", "free"] },
+    buyers,
+  );
+  assert.deepEqual(result.review, [
+    { source: "student", reason: "source-subscription" },
+    { source: "free", reason: "source-subscription" },
+  ]);
+  assert.deepEqual(result.members, []);
+  const duplicate = { ...sale, id: "duplicate" };
+  assert.throws(() =>
+    reconcileRights(
+      { ...data, subscriptions: [], rights: [sale, duplicate] },
+      buyers,
+    ),
+  );
 });
 
 await test("repeat, delta and rollback change only unmodified rows owned by this import", () => {
@@ -281,7 +303,13 @@ const snapshot = {
   revision: 1,
   asOf: cutover,
   directory: people,
-  entitlements: { original, cutover, rights: [sale], payments: [charge] },
+  entitlements: {
+    original,
+    cutover,
+    rights: [sale],
+    payments: [charge],
+    subscriptions: [],
+  },
   destinations,
   progress: [
     {

@@ -141,6 +141,7 @@ source = dict(
             dict(grant("bought"), basis="purchase", payment="paid"),
             grant("blocked-hand", "blocked"),
         ],
+        subscriptions=[],
         payments=[
             dict(id="paid", account="first", state="paid"),
             dict(id="bundle", account="first", state="paid"),
@@ -191,6 +192,15 @@ assert (
     )
     == "1"
 )
+unexpected = deepcopy(source)
+unexpected["entitlements"]["subscriptions"] = ["first", "free"]
+held = command("preview", unexpected)
+assert not held["canApply"] and not any(b["member"] for b in held["buyers"])
+assert {r["source"] for r in held["review"] if r["reason"] == "source-subscription"} == {
+    "first",
+    "free",
+}
+command("apply", unexpected, held["confirmation"], "transfer_review_required")
 candidate = command("preview", source)
 assert any(b["source"] == "occupied" for b in candidate["buyers"])
 account(duplicate_address)

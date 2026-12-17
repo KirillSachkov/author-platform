@@ -10,6 +10,7 @@ import {
   importGrant,
   inspectTransferAccess,
 } from "../../access/index.js";
+import { inspectTransferWorkshop } from "../../funnels/index.js";
 import { inspectTransferBilling } from "../../commerce/index.js";
 import { transferCommunities } from "../../community/index.js";
 import { byKey, reconcileBuyers, type Buyer } from "../directory.js";
@@ -95,7 +96,19 @@ export async function planImport(
       writing && Boolean(prior),
     );
     const billing = await inspectTransferBilling(query, account);
-    if (identity.used || billing.ordered || access.other) retained.add(account);
+    const workshop = await inspectTransferWorkshop(
+      query,
+      account,
+      source.directory.newBot,
+      buyer.telegram,
+    );
+    if (identity.used || billing.ordered || access.other || workshop.local)
+      retained.add(account);
+    if (!prior && (workshop.guest || workshop.local)) {
+      protectedAccounts.add(account);
+      review.push({ source: buyer.source, reason: "workshop-conflict" });
+      continue;
+    }
     if (
       identity.occupied ||
       (!prior && identity.stamp !== null) ||
@@ -211,6 +224,8 @@ export async function planImport(
           "existing-link",
           "unmapped-right",
           "payment-review",
+          "workshop-conflict",
+          "source-subscription",
         ].includes(r.reason),
       ) ||
       changes.rows.some(

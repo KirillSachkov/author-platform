@@ -81,7 +81,18 @@ function unique(rows: { id: string }[]) {
 export const sourceRights = z.strictObject({
   original: key,
   cutover: instant,
-  rights: z.array(entitlement).refine(unique),
+  rights: z
+    .array(entitlement)
+    .refine(unique)
+    .refine((rows) => {
+      const bundled = rows.filter((r) => r.payment);
+      return (
+        new Set(
+          bundled.map((r) => JSON.stringify([r.payment, r.kind, r.target])),
+        ).size === bundled.length
+      );
+    }),
+  subscriptions: z.array(key).refine((ids) => new Set(ids).size === ids.length),
   payments: z.array(payment).refine(unique),
 });
 export type Entitlement = z.infer<typeof entitlement>;

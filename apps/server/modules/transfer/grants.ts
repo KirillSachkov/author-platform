@@ -59,7 +59,10 @@ export function transferGrants(
       r.revokedAt && (!r.expiresAt || r.revokedAt < r.expiresAt)
         ? r.revokedAt
         : r.expiresAt;
-    add(prepared.id("entitlement", r.id), r.kind, target, {
+    const basis = r.payment
+      ? prepared.id("payment", r.payment)
+      : prepared.id("entitlement", r.id);
+    add(basis, r.kind, target, {
       startsAt: r.startsAt,
       expiresAt: ends,
       cohort: false,

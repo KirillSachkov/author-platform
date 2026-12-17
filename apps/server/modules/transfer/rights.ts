@@ -7,13 +7,18 @@ import type { Buyer, Exception } from "./directory.js";
 // Match a purchase to its own settled payment, independently of other
 // grounds the same buyer may have for the same course.
 export function reconcileRights(input: unknown, buyers: Buyer[]) {
-  const { cutover, original, rights, payments } = sourceRights.parse(input);
+  const { cutover, original, rights, payments, subscriptions } =
+    sourceRights.parse(input);
   const eligible = new Set(buyers.map((b) => b.source));
   const invoices = new Map(payments.map((p) => [p.id, p]));
   const matched = new Set<string>();
   const members = new Set<string>();
   const active: Entitlement[] = [];
-  const review: Exception[] = [];
+  const pending = new Set(subscriptions);
+  const review: Exception[] = subscriptions.map((source) => ({
+    source,
+    reason: "source-subscription",
+  }));
   for (const item of rights) {
     const { account, startsAt, expiresAt, revokedAt, payment } = item;
     const valid =
@@ -32,7 +37,7 @@ export function reconcileRights(input: unknown, buyers: Buyer[]) {
         continue;
       }
     }
-    if (!valid) continue;
+    if (!valid || pending.has(account)) continue;
     active.push(item);
     if (item.kind === "course" && item.target === original)
       members.add(account);
