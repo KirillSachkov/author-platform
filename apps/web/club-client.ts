@@ -1,3 +1,4 @@
+import { prepareAgreement } from "./club-agreement-client.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
 bindWaitlist();
@@ -17,6 +18,11 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
         button.form!.querySelector("[data-club-status]")!.textContent =
           "Настройки уже изменились. Обнови страницу и проверь режим.";
         button.disabled = false;
+        return;
+      }
+      if (response.status === 409 && path === "commerce/subscription/accept") {
+        button.form!.querySelector("[data-club-status]")!.textContent =
+          "График или условия изменились. Обнови страницу и проверь предложение.";
         return;
       }
       if (!response.ok) throw new Error();
@@ -225,17 +231,35 @@ categoryForm?.addEventListener("submit", (event) => {
 const proposal = document.querySelector<HTMLButtonElement>(
   "[data-accept-tariff]",
 );
-proposal?.addEventListener("click", () =>
-  command(
-    "commerce/subscription/accept",
-    {
-      id: proposal.dataset.parent,
-      offer: proposal.dataset.acceptTariff,
-      due: proposal.dataset.due,
-    },
-    proposal,
-  ),
-);
+if (proposal?.form) {
+  const form = proposal.form;
+  const documentProof = prepareAgreement(form);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (proposal.disabled || !documentProof) return;
+    const fields = documentProof.fields();
+    if (!fields) return;
+    proposal.disabled = true;
+    documentProof.acknowledge().then((shown) => {
+      if (!shown) {
+        form.querySelector("[data-club-status]")!.textContent =
+          "Не удалось подтвердить показ условий. Обнови страницу.";
+        proposal.disabled = false;
+        return;
+      }
+      command(
+        "commerce/subscription/accept",
+        {
+          id: proposal.dataset.parent,
+          offer: proposal.dataset.acceptTariff,
+          due: proposal.dataset.due,
+          ...fields,
+        },
+        proposal,
+      );
+    });
+  });
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>(
   "[data-course-sale],[data-member-sale]",
 )) {

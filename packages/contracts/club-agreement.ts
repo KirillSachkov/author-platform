@@ -155,6 +155,15 @@ export const clubPresentation = z.strictObject({
 });
 export type ClubPresentation = z.infer<typeof clubPresentation>;
 
+export const clubEvidence = z.strictObject({
+  presentation: clubPresentation,
+  shownAt: z.iso.datetime(),
+  actedAt: z.iso.datetime(),
+  paidAt: z.iso.datetime().nullable(),
+  action: clubAgreement.shape.action,
+  consent: renewalConsent.nullable(),
+});
+
 export const shownPresentation = clubAgreement.pick({ id: true, digest: true });
 export const presentationRequest = z.union([
   z.strictObject({ order: z.uuid() }),

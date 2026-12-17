@@ -1,6 +1,8 @@
 """Checkout evidence and payment-method refusal on a disposable synthetic bank."""
 
+import sys
 from uuid import uuid4
+from club_agreement_browser import early_offer, checkout
 from cabinet_fixture import account, expect, output, sql
 from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
@@ -53,6 +55,8 @@ def check_documents():
     assert call("club-terms", author, edition()) == {"edition": 1}
     call("club-terms", author, edition(1, offer="Правка"), 409)
     assert call("club-terms/1", buyer) == edition()
+    if "--browser" in sys.argv:
+        early_offer(offer)
     key = order(buyer, offer)
     view = show(buyer, order=key, seen=False)
     assert view["document"] == edition()
@@ -224,6 +228,8 @@ try:
     one_time()
     protections(author, checks)
     reminders(author, checks)
+    if "--browser" in sys.argv:
+        checkout(author, checks)
     report_passed(159, "club-agreement.json", checks)
 finally:
     output(*role, "revoke", data=email)

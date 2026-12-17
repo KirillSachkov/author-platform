@@ -1,3 +1,10 @@
+import {
+  agreementForm,
+  fetchPresentation,
+  noDocument,
+  refusal,
+} from "./club-agreement-page.js";
+import type { ClubPresentation } from "../../packages/contracts/club-agreement.js";
 import { tariffEditor } from "./tariff-form.js";
 import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
 import {
@@ -94,9 +101,10 @@ function renewal(
   sub: Subscription,
   discount: string,
   restore: z.infer<typeof restorationView>,
+  presentation: ClubPresentation | undefined,
 ) {
   if (restore)
-    return `<div class="card" style="display: grid; gap: 12px; margin-top: 12px"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>`;
+    return `<div class="card" style="display: grid; gap: 12px; margin-top: 12px"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>${sub ? refusal(sub.id, sub.prohibited, sub.last4) : ""}`;
   if (!sub) return "";
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
@@ -125,11 +133,14 @@ function renewal(
     const start = proposal.discount?.periods
       ? `Списания с ${date}.`
       : `С ${date} – ${price(proposal.amount)} ${cadence(proposal.months)}.`;
-    change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p><button class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button></div>`;
+    change = `<div class="card adm-after"><h2 class="h2">Новые условия клуба</h2><p>${start} ${discountTerms(proposal, proposal.amount)}</p><p>Без подтверждения сохранится прежний график платежей.</p>${presentation ? `<form class="club-conditions" data-proposal>${agreementForm(presentation)}<button type="submit" class="btn pri" data-accept-tariff="${proposal.id}" data-parent="${sub.id}" data-due="${sub.next_due}">Принять новые условия</button><p role="status" data-club-status></p></form>` : noDocument}</div>`;
   }
   const on = ["pending", "binding_missing", "active"].includes(sub.state);
   const status = [text, next, discount].filter(Boolean).join(". ");
-  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${change}`;
+  const warning = sub.notice
+    ? `<div class="card adm-after" role="status"><p>${h(sub.notice.message)}</p>${sub.notice.outcome !== "delivered" ? "<p>Доставку напоминания подтвердить не удалось.</p>" : ""}</div>`
+    : "";
+  return `<div class="rows" style="margin-top: 12px"><div class="row"><span class="rt"><span class="rtt" id="renewal-name">Автопродление</span>${status ? `<span class="rts" id="renewal-state">${status}</span>` : ""}</span>${on ? `<button type="button" class="sw on" role="switch" aria-checked="true" aria-label="Отключить автопродление" data-stop-renewal="${sub.id}"></button>` : ""}</div></div>${warning}${refusal(sub.id, sub.prohibited, sub.last4)}${change}`;
 }
 function membership(data: Club | null, plan: string, tariffs: Offer[]) {
   if (!data) return "";
@@ -249,6 +260,25 @@ export async function clubPage(cookie: string) {
     ? restorationView.parse(await recovery.json())
     : null;
   const { plan, discount } = subscriptionPrices(sub);
+  const proposal = sub?.proposal;
+  const presentation =
+    proposal && sub.next_due && sub.state === "active" && !sub.reconciling
+      ? await fetchPresentation(cookie, {
+          offer: proposal.id,
+          parent: sub.id,
+          due: sub.next_due,
+        }).catch(() => undefined)
+      : undefined;
+  const product = presentation && clubPart(presentation.parts);
+  const matches =
+    proposal &&
+    product &&
+    presentation?.amount === proposal.amount &&
+    product.months === proposal.months &&
+    product.recurring === proposal.recurring &&
+    proposal.discount?.regularAmount === product.discount?.regularAmount &&
+    proposal.discount?.periods === product.discount?.periods;
+
   const { offers, enrollment } = z
     .object({ offers: z.array(offer), enrollment: enrollmentView.optional() })
     .parse(await catalog.json());
@@ -274,7 +304,7 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

@@ -243,6 +243,10 @@ export async function handleCommerce(
       ? Response.json({ edition: parsed.data.edition })
       : fail(409);
   }
+  if (route === "club-terms/current" && req.method === "GET") {
+    const document = await documents.readEdition(db.db);
+    return document ? Response.json(document) : fail(404);
+  }
   const editionId = /^club-terms\/([1-9]\d{0,9})$/.exec(route)?.[1];
   if (req.method === "GET" && editionId && Number(editionId) <= 2147483647) {
     const doc = await documents.readEdition(db.db, Number(editionId));

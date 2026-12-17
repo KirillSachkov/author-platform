@@ -1,0 +1,164 @@
+"""Exercise checkout, contract history and the two independent ways to prohibit charges."""
+
+import json
+from uuid import uuid4
+from cabinet_fixture import account, sql, web
+from club_card_refusal import commerce, notification
+from club_restoration import settled
+from club_tariff_browser import tariff_browser
+from club_terms_fixture import edition
+from support_bank_fixture import notify
+
+
+def on_screen(browser, selector):
+    element = "document.querySelector(" + json.dumps(selector) + ")"
+    browser("wait", selector)
+    browser("eval", element + ".scrollIntoView({block:'center',behavior:'instant'})")
+    browser(
+        "wait",
+        "--fn",
+        "(()=>{const e="
+        + element
+        + ";const box=e.getBoundingClientRect();return e.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2));})()",
+    )
+
+
+def press(browser, selector):
+    on_screen(browser, selector)
+    browser("click", selector)
+
+
+def check(browser, name):
+    selector = f'input[name="{name}"]'
+    on_screen(browser, selector)
+    browser("check", selector)
+
+
+def early_offer(offer):
+    _, who = account()
+    with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
+        login(who, "/offers/" + offer)
+        browser("set", "viewport", "390", "844")
+        browser("wait", "[data-club-proof]")
+        browser(
+            "wait",
+            "--fn",
+            "document.querySelectorAll('.club-conditions input[type=checkbox]:not(:checked)').length===2",
+        )
+        on_screen(browser, "[name=clubAcceptance]")
+        capture("terms-first-mobile")
+        submit = "form[data-offer] button[type=submit]"
+        press(browser, submit)
+        browser("wait", "--text", "Подтверди принятие оферты клуба")
+        check(browser, "clubAcceptance")
+        press(browser, submit)
+        browser("wait", "--text", "Подтверди автопродление")
+        assert commerce("orders", who) == []
+        browser("open", web + "/club-terms/1#offer")
+        browser("wait", "--text", edition()["offer"])
+        capture("terms-first-text")
+
+
+def checkout(author, checks):
+    _, who = account()
+    offer = str(uuid4())
+    commerce(
+        "tariffs",
+        author,
+        dict(
+            id=offer,
+            months=6,
+            recurring=True,
+            notify=False,
+            amount=54000,
+            discount=dict(periods=2, regularAmount=71000),
+        ),
+    )
+    with tariff_browser("terms-159-buyer") as (browser, login, capture, proof):
+        login(who, "/offers/" + offer)
+        browser("set", "viewport", "1440", "1000")
+        browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
+        browser(
+            "wait",
+            "--fn",
+            "document.querySelectorAll('.club-conditions input[type=checkbox]:not(:checked)').length===1",
+        )
+        assert "Оплачивая, принимаю оферту клуба" in browser("get", "text", "[data-club-proof]")
+        assert "clubAcceptance" not in browser("get", "html", "[data-club-proof]")
+        on_screen(browser, "[name=consent]")
+        capture("terms-new-desktop")
+        # A simultaneous replacement must prevent Init and leave a new, empty confirmation.
+        commerce("club-terms", author, edition(5))
+        check(browser, "consent")
+        press(browser, "form[data-offer] button[type=submit]")
+        browser("wait", "--text", "Условия заказа обновились")
+        browser(
+            "wait",
+            "--fn",
+            "document.querySelector('input[name=consent]:not(:checked)') && !!document.querySelector('a[href=\"/club-terms/5#offer\"]')",
+        )
+        oid = commerce("orders", who)[0]["id"]
+        assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=oid) == "0"
+        browser("set", "viewport", "390", "844")
+        on_screen(browser, "[name=consent]")
+        capture("terms-updated-mobile")
+        check(browser, "consent")
+        press(browser, "form[data-order] button[type=submit]")
+        browser(
+            "wait",
+            "--fn",
+            "location.hostname==='bank.example.test'||document.querySelector('[data-error]:not([hidden])')",
+        )
+        url = browser("get", "url")
+        assert url.startswith("https://bank.example.test/form/")
+        aid, ref = url.split("/")[-2:]
+        payment = dict(attempt=aid, reference=ref, amount=54000, connection="tbank")
+        assert notify(payment, RebillId=ref, CardId="352001", Pan="400000******4321") == (200, "OK")
+        settled(aid)
+        commerce("club-terms", author, edition(6))
+        record = commerce("orders/" + oid + "/club-agreement", who)
+        assert record["presentation"]["document"] == edition(5) and record["action"] == "pay"
+        assert record["shownAt"] <= record["actedAt"] <= record["paidAt"]
+        browser("open", web + "/orders/" + oid)
+        press(browser, "[data-order-agreement] summary")
+        browser("wait", "--text", "Платёж подтверждён")
+        on_screen(browser, "[data-order-agreement]")
+        capture("terms-paid-mobile")
+        press(browser, "details:has([data-request-refund]) summary")
+        press(browser, "[data-request-refund]")
+        browser("wait", "--text", "Запрос на возврат №")
+        assert commerce("subscription", who)["state"] == "active"
+        browser("open", web + "/club")
+        on_screen(browser, "[data-stop-renewal]")
+        browser("record", "start", str((proof / "terms-refusal.webm").resolve()), "--fps", "10")
+        try:
+            press(browser, "[data-stop-renewal]")
+            browser("wait", "--text", "Отключено")
+            assert not commerce("subscription", who)["prohibited"]
+            press(browser, "details:has([data-refuse-charges]) summary")
+            on_screen(browser, "[data-refuse-charges]")
+            capture("terms-refuse-mobile")
+            press(browser, "[data-refuse-charges]")
+            browser("wait", "--text", "Списания запрещены")
+            assert commerce("subscription", who)["prohibited"]
+            capture("terms-prohibited-mobile")
+        finally:
+            browser("record", "stop")
+        login(author, "/author/support/" + oid)
+        browser("wait", "--text", "Запрос на возврат №")
+        assert "Списания запрещены" in browser("get", "text", "body")
+        _, another = account()
+        other, _, _ = notification(author, another, "352002")
+        login(author, "/author/support/" + other)
+        browser("set", "viewport", "1440", "1000")
+        press(browser, "details:has([data-email-refusal]) summary")
+        press(browser, "[data-email-refusal] button")
+        assert not commerce("subscription", another)["prohibited"]
+        check(browser, "receivedByEmail")
+        capture("terms-support-desktop")
+        press(browser, "[data-email-refusal] button")
+        browser("wait", "--text", "Списания запрещены")
+        assert commerce("subscription", another)["prohibited"]
+    checks.append(
+        "В браузере проверены редакции 1 и 4–6, отказ при смене условий, заказ, запрос возврата и оба пути запрета."
+    )

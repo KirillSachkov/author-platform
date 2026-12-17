@@ -1,3 +1,4 @@
+import { prepareAgreement } from "./club-agreement-client.js";
 import { receiptContact } from "../../packages/contracts/receipt-contact.js";
 import { commerceDestination } from "./entry-route.js";
 import { bindWaitlist } from "./enrollment-client.js";
@@ -45,14 +46,15 @@ async function post(route: string, body: unknown, orderId?: string) {
   }
   if (
     r.status === 409 &&
-    orderId &&
     result &&
     typeof result === "object" &&
     "termsChanged" in result
   ) {
-    location.assign(
-      "/orders/" + encodeURIComponent(orderId) + "?terms=changed",
-    );
+    if (orderId)
+      location.assign(
+        "/orders/" + encodeURIComponent(orderId) + "?terms=changed",
+      );
+    else location.reload();
     throw new CheckoutError(
       "Проверь условия заказа и прими показанную редакцию.",
     );
@@ -112,7 +114,9 @@ function prepare(form: HTMLFormElement) {
     if (note) note.hidden = false;
   };
   receipt?.addEventListener("focus", explainReceipt, { once: true });
-  const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
+  const documentProof = prepareAgreement(form);
+  const consent = documentProof?.consent;
+  const acceptance = documentProof?.acceptance;
   const purchase = form.querySelector<HTMLInputElement>(
     'input[name="purchaseAcceptance"]',
   );
@@ -140,7 +144,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, receipt, consent, purchase]) {
+    for (const input of [email, receipt, acceptance, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -155,8 +159,16 @@ function prepare(form: HTMLFormElement) {
     fail("");
   });
   purchase?.addEventListener("change", () => fail(""));
+  acceptance?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
   const pay = async (contact: string | undefined) => {
+    if (documentProof && !(await documentProof.acknowledge()))
+      throw new CheckoutError(
+        "Не удалось подтвердить показ условий. Обнови страницу.",
+      );
+    const confirmation = documentProof?.fields();
+    if (documentProof && !confirmation)
+      throw new CheckoutError("Проверь условия клуба и отметь согласие.");
     let order = form.dataset.order;
     const id = form.dataset.offer;
     const restore = form.dataset.restore;
@@ -189,16 +201,7 @@ function prepare(form: HTMLFormElement) {
           ? { lifetimePurchase: true }
           : {}),
         ...(purchase?.checked ? { purchaseAcceptance: purchase.value } : {}),
-        ...(consent?.checked
-          ? {
-              consent: {
-                mode: "recurring-card",
-                offer: consent.dataset.plan,
-                amount: Number(consent.dataset.amount),
-                nextDate: consent.dataset.date,
-              },
-            }
-          : {}),
+        ...confirmation,
         order,
         receiptContact: contact,
         connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
@@ -239,6 +242,10 @@ function prepare(form: HTMLFormElement) {
     }
     if (purchase && !purchase.checked) {
       fail("Подтверди принятие оферты", purchase);
+      return;
+    }
+    if (acceptance && !acceptance.checked) {
+      fail("Подтверди принятие оферты клуба", acceptance);
       return;
     }
     if (consent && !consent.checked) {
