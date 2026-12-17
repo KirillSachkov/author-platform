@@ -665,7 +665,7 @@ def unresolved_renewal(person, conflict):
     print("PASS: rejected a stale review and new merge before a conflicting renewal", conflict)
 
 
-def verify_conflicting_renewals(person):
+def verify_conflicting_renewals(person, unknown_card=False):
     email, mail = account()
     chat = telegram(person)
     before = [buyer(mail), buyer(chat)]
@@ -710,6 +710,20 @@ def verify_conflicting_renewals(person):
            stopped_at=now() WHERE account_id=:'id'""",
         id=before[1]["accountId"],
     )
+    if unknown_card:
+        # The two mandates have unrelated RebillIds but no comparable CardId.
+        # Combining their owners would make the active mandate prohibited.
+        sql("""UPDATE commerce_club_consents SET rebill_id=parent_attempt::text
+              WHERE account_id IN (:'first',:'second')""", first=before[0]["accountId"],
+            second=before[1]["accountId"])
+        consent = review(add_telegram(email, mail, person), email, person)
+        assert expect(200, "commerce/subscription/refuse", dict(id=unchanged[1]["id"]), chat)[1]["prohibited"]
+        assert expect(409, contact + "merge", consent, mail)[1] == {"error": "conflict"}
+        assert add_address(chat, person, email, expected=409) == {"error": "conflict"}
+        assert [buyer(mail), buyer(chat)] == before
+        assert subscriptions()[0] == unchanged[0]
+        print("PASS: joining accounts cannot silently disable or reactivate a disputed payment method")
+        return
     preview = add_telegram(email, mail, person)
     command = review(preview, email, person)
     assert preview["preview"]["renewals"] == 1
@@ -732,6 +746,7 @@ def verify_conflicting_renewals(person):
 conflicts(user + 6)
 author_conflict(user + 7)
 verify_conflicting_renewals(user + 8)
+verify_conflicting_renewals(user + 22, unknown_card=True)
 unresolved_renewal(user + 15, "charging")
 unresolved_renewal(user + 16, "prepaid")
 unresolved_renewal(user + 21, "scheduled")

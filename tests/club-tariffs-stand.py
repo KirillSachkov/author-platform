@@ -322,6 +322,8 @@ try:
     checks.append("После двух платежей по 470 ₽ банк списал 650 ₽ один раз, несмотря на новую цену в каталоге.")
     change = dict(plan(6, 52000, 1), notify=True)
     expect(200, path, change, author)
+    unblocked = call("subscription", buyer)
+    submitted = agreed_change(buyer, parent, change["id"], unblocked["next_due"])
     # A worker reserved an unsent order, then a different entitlement moved its date.
     sql("""WITH reservation AS (
         INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
@@ -338,7 +340,10 @@ try:
         sql("UPDATE commerce_club_renewals SET stage=:'stage' WHERE parent_attempt=:'p' AND stage<>'closed'", stage=stage, p=parent)
         blocked = call("subscription", buyer)
         assert not blocked.get("proposal"), stage
-        expect(409, "commerce/subscription/accept", dict(id=parent, offer=change["id"], due=blocked["next_due"]), buyer)
+        expect(409, "commerce/subscription/accept", submitted, buyer)
+        assert sql("""SELECT s.amount,s.current_tariff IS NULL,
+           (SELECT count(*) FROM commerce_club_agreements a WHERE a.parent_attempt=s.parent_attempt)
+           FROM commerce_club_consents s WHERE s.parent_attempt=:'p'""", p=parent) == "65000|t|0", stage
     old_due = sql("""UPDATE commerce_club_renewals SET due=now(),stage='charging'
       WHERE parent_attempt=:'p' AND stage='deferred' RETURNING due""", p=parent)
     sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz+interval '7 days' WHERE parent_attempt=:'p'", p=parent, due=old_due)

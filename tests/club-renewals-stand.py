@@ -186,8 +186,9 @@ try:
     alternative=tariff(41025,1)
     draft=checkout(buyer,alternative)
     date=call("offers/"+alternative,buyer)["offers"][0]["nextDate"]
-    expect(409,"commerce/attempts",dict(order=draft,connection="tbank",
-        consent=dict(mode="monthly-card",amount=41025,nextDate=date)),buyer)
+    expect(409,"commerce/attempts",agree(buyer,dict(order=draft,connection="tbank",
+        consent=dict(mode="monthly-card",amount=41025,nextDate=date))),buyer)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=draft)=="0"
     expire_cancelled_form(old)
     _,current,_,current_order=parent(41025,buyer)
     notify(old,old_ref,41024,"CONFIRMED",RebillId=old_ref)
@@ -276,7 +277,8 @@ try:
                 call("subscription/cancel",buyer,dict(id=a))
             else:
                 # No new checkout link, including a retry of the previous order.
-                expect(409,"commerce/attempts",dict(order=prior,connection="test"),buyer)
+                expect(409,"commerce/attempts",agree(buyer,dict(order=prior,connection="test")),buyer)
+                assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=prior)=="1"
                 settle("paid")
                 assert call("subscription",buyer)["state"]=="prepaid"
             if amount==41004:

@@ -7,7 +7,7 @@ from club_card_refusal import commerce, notification
 from club_restoration import settled
 from club_tariff_browser import tariff_browser
 from club_terms_fixture import edition
-from support_bank_fixture import notify
+from support_bank_fixture import notify, wait
 
 
 def on_screen(browser, selector):
@@ -37,15 +37,43 @@ def check(browser, name):
 def early_offer(offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
+        browser("set", "viewport", "390", "390")
         login(who, "/offers/" + offer)
-        browser("set", "viewport", "390", "844")
         browser("wait", "[data-club-proof]")
+        browser(
+            "wait",
+            "--fn",
+            "document.querySelector('[name=clubAcceptance]').getBoundingClientRect().top > innerHeight",
+        )
+        identifier = json.loads(
+            browser(
+                "eval",
+                "JSON.parse(document.querySelector('[data-club-proof]').dataset.clubProof).id",
+            )
+        )
+
+        def visible():
+            return (
+                sql(
+                    "SELECT shown_at IS NOT NULL FROM commerce_club_presentations WHERE id=:'id'",
+                    id=identifier,
+                )
+                == "t"
+            )
+
+        browser(
+            "eval",
+            "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
+        )
+        assert not visible(), "display recorded below the viewport"
+        browser("set", "viewport", "390", "844")
         browser(
             "wait",
             "--fn",
             "document.querySelectorAll('.club-conditions input[type=checkbox]:not(:checked)').length===2",
         )
         on_screen(browser, "[name=clubAcceptance]")
+        wait(visible)
         capture("terms-first-mobile")
         submit = "form[data-offer] button[type=submit]"
         press(browser, submit)

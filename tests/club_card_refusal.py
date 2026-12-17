@@ -63,11 +63,15 @@ def use_bank(program):
     )
 
 
-def prepared(parent):
+def due(parent):
     sql(
         "UPDATE commerce_club_consents SET next_due=now()-interval '1 second' WHERE parent_attempt=:'a'",
         a=parent,
     )
+
+
+def prepared(parent):
+    due(parent)
     use_bank("await r.reserveRenewal(terminal);await r.prepareRenewal(terminal)")
     child = sql(
         """SELECT r.attempt_id FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id
@@ -80,12 +84,73 @@ def prepared(parent):
 
 def charges(child):
     records = output(
-        "docker", "exec", container, "sh", "-ec", 'cat "/tmp/renewal-$1.jsonl"', "_", child
+        "docker",
+        "exec",
+        container,
+        "sh",
+        "-ec",
+        'if test -f "/tmp/renewal-$1.jsonl"; then cat "/tmp/renewal-$1.jsonl"; fi',
+        "_",
+        child,
     )
     return sum(json.loads(line)["action"] == "charge" for line in records.splitlines())
 
 
+def unsent_refusal(author, checks):
+    _, who = account()
+    _, parent, _ = notification(author, who, "345681")
+    due(parent)
+    use_bank("await r.reserveRenewal(terminal)")
+    child = sql(
+        """SELECT r.attempt_id FROM commerce_club_renewals r JOIN commerce_attempts a
+      ON a.id=r.attempt_id WHERE r.parent_attempt=:'p' AND r.stage='created'
+      AND a.status='unknown' AND a.external_id IS NULL""",
+        p=parent,
+    )
+    assert child
+    assert commerce("subscription/refuse", who, dict(id=parent))["prohibited"]
+    sql(
+        "UPDATE commerce_attempts SET created_at=now()-interval '3 minutes' WHERE id=:'id'",
+        id=child,
+    )
+    use_bank(
+        """
+        const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+        await Promise.all([processRenewal(),processRenewal()]);
+        const id="""
+        + json.dumps(child)
+        + """;
+        const missing = async a => (await bank.reconcile(a,d.rememberReferences))==='missing';
+        await d.observeAttempt(id,async a=>{
+            if (!await missing(a)) throw Error('unexpected initial payment');
+            // A single lookup is insufficient. Neither a timeout nor a
+            // contradictory second observation can release this attempt.
+            await d.recordMissing(a,async()=>false);
+            if ((await d.db.query("SELECT status FROM commerce_attempts WHERE id=$1",[id])).rows[0].status!=='unknown')
+              throw Error('released a possible payment');
+            await d.recordMissing(a,()=>missing(a));
+        });
+        await processRenewal();
+    """
+    )
+    assert (
+        sql(
+            """SELECT r.stage,a.status,commerce_needs_recheck(a.status,a.recheck_order)
+       FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id
+       WHERE r.attempt_id=:'id'""",
+            id=child,
+        )
+        == "closed|failed|f"
+    )
+    assert not charges(child)
+    assert not commerce("subscription", who)["reconciling"]
+    checks.append(
+        "После запрета списаний зарезервированный заказ без отправки закрыт только после повторной сверки."
+    )
+
+
 def protections(author, checks):
+    unsent_refusal(author, checks)
     _, who = account()
     _, someone = account()
     order, first, _ = notification(author, who, "345678")
