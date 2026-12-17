@@ -128,3 +128,26 @@ try:
     recover_lost_telegram(author, user + 1)
 finally:
     output(*operator, "revoke", data=owner_email)
+
+
+def add_telegram(email, session, person):
+    step = expect(200, contact + "begin", dict(kind="telegram", current="email"), session)[1]
+    command = dict(id=step["id"])
+    otp = code(email, "Привязка Telegram")
+    next_step = expect(200, contact + "current", dict(command, code=otp), session)[1]
+    assert next_step["state"] == "next" and "botUrl" in next_step
+    expect(409, contact + "next", command, session)
+    approve(next_step, person, "change-next")
+    return expect(200, contact + "next", command, session)[1]
+
+
+def verify_new_telegram(person):
+    email, session = account()
+    before = buyer(session)
+    result = add_telegram(email, session, person)
+    assert result["state"] == "done"
+    assert buyer(telegram(person)) == buyer(session) == before
+    print("PASS: verified an email first, then linked a free Telegram account")
+
+
+verify_new_telegram(user + 2)

@@ -87,7 +87,9 @@ async function challenge(
             ? "Подтверждение новой почты"
             : {
                 email: "Смена почты",
-                telegram: "Замена Telegram",
+                telegram: row.old_telegram
+                  ? "Замена Telegram"
+                  : "Привязка Telegram",
                 unlink: "Отвязка Telegram",
               }[row.kind];
         await sendContactMail(
@@ -137,7 +139,7 @@ async function begin(db: PoolClient, accountId: string, input: ContactBegin) {
   if (!row) return error(401, "sign_in_required");
   if (
     (!row.old_telegram &&
-      (input.current === "telegram" || input.kind !== "email")) ||
+      (input.current === "telegram" || input.kind === "unlink")) ||
     row.new_email === row.old_email
   ) {
     await db.query("DELETE FROM identity.contact_change WHERE id=$1", [row.id]);
@@ -195,6 +197,11 @@ async function finish(
           "INSERT INTO identity.contact_notification(change_id,recipient) VALUES($1,$2)",
           [row.id, row.old_email],
         );
+    } else if (!row.old_telegram) {
+      await db.query(
+        "INSERT INTO identity.telegram_link(account_id,bot,telegram_id) VALUES($1,$2,$3)",
+        [row.account_id, row.bot, nextTelegram],
+      );
     } else {
       if (row.kind === "unlink")
         await db.query(
