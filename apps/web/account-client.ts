@@ -229,7 +229,9 @@ function renderContact(flow: ContactFlow) {
   if (contactCode) contactCode.value = "";
   element("contact-title").textContent = step
     ? "Введи код"
-    : contactCopy[kind].title;
+    : kind === "email" && addingEmail()
+      ? "Добавить почту"
+      : contactCopy[kind].title;
   const detail = element("contact-detail");
   detail.textContent = step
     ? step.state === "current"
@@ -264,6 +266,9 @@ function renderContactWait(step: ContactStep) {
   if (destination?.href) bot.href = destination.href;
   setHidden("contact-approved", !destination);
   show("contact-wait");
+}
+function addingEmail() {
+  return find("change-email")?.hasAttribute("data-add-email");
 }
 function openContact(kind: ContactKind) {
   if (submitting) return;
@@ -303,7 +308,7 @@ async function submitContact(action?: "cancel" | "status") {
       return;
     }
     flow.current =
-      kind === "email" && contactMethod?.value === "telegram"
+      kind === "email" && (addingEmail() || contactMethod?.value === "telegram")
         ? "telegram"
         : "email";
   }
@@ -366,7 +371,11 @@ async function submitContact(action?: "cancel" | "status") {
       throw new Error("Unexpected contact request");
     switch (result.state) {
       case "done":
-        closeContact(contactCopy[kind].success);
+        closeContact(
+          kind === "email" && addingEmail()
+            ? "Почта добавлена."
+            : contactCopy[kind].success,
+        );
         break;
       case "cancelled":
       case "conflict":

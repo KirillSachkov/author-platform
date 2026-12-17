@@ -243,64 +243,76 @@ await test("Telegram replacement restores the bot link on mobile after losing th
   assert.equal(telegramId, replacement);
 });
 
-await test("old Telegram approval confirms the current contact when changing email", async (t) => {
-  const id = "11111111-1111-4111-8111-111111111111";
-  const account = {
-    accountId: "fixture-buyer",
-    email: "buyer@example.test",
-    role: "buyer",
-  };
-  const email = "updated@example.test";
-  const web = await startWebFixture(async (req, res) => {
-    switch (req.url) {
-      case "/api/v1/account":
-        return json(res, 200, account);
-      case "/api/v1/auth/telegram/link":
-        return json(res, 200, { telegramId: "1234567890" });
-      case "/api/v1/account/contact/begin":
-        assert.deepEqual(await readJson(req), {
-          kind: "email",
-          current: "telegram",
-          email,
-        });
-        return json(res, 200, {
-          id,
-          state: "current",
-          botUrl: "https://telegram.invalid/?start=existing",
-          confirmationCode: "d7e8f900",
-        });
-      case "/api/v1/account/contact/current":
-        assert.deepEqual(await readJson(req), { id });
-        return json(res, 200, { id, state: "next" });
-      case "/api/v1/account/contact/next":
-        assert.deepEqual(await readJson(req), { id, code: "654321" });
-        account.email = email;
-        return json(res, 200, { id, state: "done" });
-      default:
-        return json(res, 404, { error: "not_found" });
-    }
-  });
-  t.after(() => web.close());
-  const browser = await mobileBrowser(t);
-  const click = (name: string) =>
-    browser("find", "role", "button", "click", "--name", name);
-  const wait = (value: string) => browser("wait", "--text", value);
+for (const originalEmail of ["buyer@example.test", null]) {
+  await test(
+    originalEmail
+      ? "old Telegram approval confirms the current contact when changing email"
+      : "a Telegram buyer adds an email without a previous address",
+    async (t) => {
+      const id = "11111111-1111-4111-8111-111111111111";
+      const account = {
+        accountId: "fixture-buyer",
+        email: originalEmail,
+        role: "buyer",
+      };
+      const email = "updated@example.test";
+      const web = await startWebFixture(async (req, res) => {
+        switch (req.url) {
+          case "/api/v1/account":
+            return json(res, 200, account);
+          case "/api/v1/auth/telegram/link":
+            return json(res, 200, { telegramId: "1234567890" });
+          case "/api/v1/account/contact/begin":
+            assert.deepEqual(await readJson(req), {
+              kind: "email",
+              current: "telegram",
+              email,
+            });
+            return json(res, 200, {
+              id,
+              state: "current",
+              botUrl: "https://telegram.invalid/?start=existing",
+              confirmationCode: "d7e8f900",
+            });
+          case "/api/v1/account/contact/current":
+            assert.deepEqual(await readJson(req), { id });
+            return json(res, 200, { id, state: "next" });
+          case "/api/v1/account/contact/next":
+            assert.deepEqual(await readJson(req), { id, code: "654321" });
+            account.email = email;
+            return json(res, 200, { id, state: "done" });
+          default:
+            return json(res, 404, { error: "not_found" });
+        }
+      });
+      t.after(() => web.close());
+      const browser = await mobileBrowser(t);
+      const click = (name: string) =>
+        browser("find", "role", "button", "click", "--name", name);
+      const wait = (value: string) => browser("wait", "--text", value);
 
-  await browser("open", `${web.url}/account`);
-  await wait("Подключён");
-  await click("Изменить почту");
-  await browser("fill", "#contact-email", email);
-  await browser("select", "#contact-method", "telegram");
-  await click("Продолжить");
-  await wait("/start existing");
-  await wait("привязанного аккаунта Telegram");
-  await click("Я подтвердил в Telegram");
-  await wait(email);
-  await browser("fill", "#contact-code", "654321");
-  await click("Подтвердить");
-  await wait("Почта изменена");
-  await wait(email);
-});
+      await browser("open", `${web.url}/account`);
+      await wait("Подключён");
+      if (!originalEmail) {
+        assert.equal(await browser("get", "count", "#unlink-telegram"), "0");
+        assert.equal(await browser("get", "count", "#change-email"), "1");
+      }
+      await click(originalEmail ? "Изменить почту" : "Добавить почту");
+      await browser("fill", "#contact-email", email);
+      if (originalEmail) await browser("select", "#contact-method", "telegram");
+      else assert.equal(await browser("get", "count", "#contact-method"), "0");
+      await click("Продолжить");
+      await wait("/start existing");
+      await wait("привязанного аккаунта Telegram");
+      await click("Я подтвердил в Telegram");
+      await wait(email);
+      await browser("fill", "#contact-code", "654321");
+      await click("Подтвердить");
+      await wait(originalEmail ? "Почта изменена" : "Почта добавлена");
+      await wait(email);
+    },
+  );
+}
 
 await test("a buyer can cancel unlinking, then use an email code to unlink Telegram", async (t) => {
   const ids = [
