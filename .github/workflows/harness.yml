@@ -415,6 +415,10 @@ jobs:
             .evidence/stand-*/student-support/*.png
             .evidence/course-sale-browser-*/*
             .evidence/stand-*/course-release.json
+            .evidence/stand-*/course-author.json
+            .evidence/stand-*/course-support.json
+            .evidence/feature-checks/66.json
+            .evidence/feature-checks/68.json
             .evidence/feature-checks/70.json
           include-hidden-files: true
           if-no-files-found: error

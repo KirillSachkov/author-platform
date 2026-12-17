@@ -1,5 +1,6 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
 from club_terms_fixture import configure_club
+from controlled_evidence import report_passed
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
@@ -266,3 +267,12 @@ finally:
         browser("close")
     finally:
         output(*role,"revoke",data=owner_email)
+
+report_passed(
+    68, "course-support.json",
+    [
+        "Два подтверждения дали одну продажу. Автор получил управляемое уведомление с переходом к заказу.",
+        "Карточка, ручная выдача, повтор и отзыв проверены в кабинете и через MCP. У покупки сохранились оба права.",
+        "Проверены массовая выдача, выбор тарифа, срок и уведомления. Письма и Telegram остались на тестовом стенде.",
+    ],
+)

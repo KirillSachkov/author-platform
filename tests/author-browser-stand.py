@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from controlled_evidence import report_passed
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 
 parser = ArgumentParser()
@@ -204,3 +205,13 @@ finally:
     finally:
         if not options.author_email:
             output(*role, "revoke", data=email)
+
+if not options.author_email and status["telegramMode"] == "controlled":
+    report_passed(
+        66, "course-author.json",
+        [
+            "Ученик не получил закрытый черновик по прямой ссылке и в предпросмотре.",
+            "Автор добавил блок, проверил урок и выпустил новую редакцию. Ученик увидел её и сохранил отметку после изменения программы.",
+            "Последняя неопубликованная правка осталась доступна только автору. Ширины 390 и 1440 пикселей.",
+        ],
+    )
