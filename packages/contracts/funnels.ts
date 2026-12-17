@@ -3,6 +3,7 @@ import {
   channelId,
   messageCommands,
   messageExtras,
+  messageText as text,
   recipients,
   revision,
   saveRevision,
@@ -23,7 +24,6 @@ export const funnelBotPath = "/api/v1/internal/funnels/";
 export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
 const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 export const contactId = z.string().regex(/^[1-9]\d{0,15}$/);
-const text = z.string().trim().min(1).max(3500);
 const title = z
   .string()
   .trim()

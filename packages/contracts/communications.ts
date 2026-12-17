@@ -42,6 +42,29 @@ export const messageAsset = z
         : true,
   );
 export type MessageAsset = z.infer<typeof messageAsset>;
+export const maxButtons = 8;
+const maxMedia = 10;
+const maxAlbumBytes = 25 * 1024 * 1024;
+export function attachmentIssue(
+  items: Pick<MessageAsset, "kind" | "bytes">[],
+  controls = false,
+) {
+  if (
+    items.length > maxMedia ||
+    items.reduce((sum, a) => sum + a.bytes, 0) > maxAlbumBytes
+  )
+    return "size";
+  if (items.length > 1) {
+    if (controls) return "keyboard";
+    if (
+      items.some(
+        (a) => (a.kind === "document") !== (items[0]!.kind === "document"),
+      )
+    )
+      return "kind";
+  }
+  return;
+}
 export const buttonLabel = z
   .string()
   .trim()
@@ -59,12 +82,18 @@ export const messageExtras = {
       }),
     )
     .min(1)
-    .max(8)
+    .max(maxButtons)
     .optional(),
-  media: z.array(messageAsset).min(1).max(10).optional(),
+  media: z.array(messageAsset).min(1).max(maxMedia).optional(),
 };
+export const messageText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(3500)
+  .refine(telegramText);
 const parts = z.strictObject({
-  text: z.string().trim().min(1).max(3500),
+  text: messageText,
   ...messageExtras,
 });
 export type MessageBody = z.infer<typeof parts>;
@@ -90,26 +119,18 @@ export function validMessage(
     return false;
   const assets = body.media;
   if (!assets) return true;
-  if (
-    rendered.length > 1024 ||
-    assets.reduce((n, a) => n + a.bytes, 0) > 25 * 1024 * 1024
-  )
-    return false;
-  if (assets.length === 1) return true;
-  if (
+  const controls = Boolean(
     body.student ||
     body.choices ||
     body.offerId ||
     body.offer ||
     body.previewOffer ||
-    body.buttons
-  )
-    return false;
+    body.buttons,
+  );
   return (
-    new Set(assets.map((a) => a.id)).size === assets.length &&
-    assets.every(
-      (a) => (a.kind === "document") === (assets[0]!.kind === "document"),
-    )
+    rendered.length <= 1024 &&
+    !attachmentIssue(assets, controls) &&
+    new Set(assets.map((a) => a.id)).size === assets.length
   );
 }
 export const messageBody = parts.refine(validMessage);

@@ -1,3 +1,4 @@
+import { messageText } from "./communications.js";
 import {
   formatTelegram,
   styles,
@@ -47,8 +48,9 @@ export function compose(input: TextRun[]): MessageText | null {
   const runs: TextRun[] = [];
   for (const run of input) append(runs, run);
   const text = runs.map((run) => run.text).join("");
-  if (!telegramText(text) || !text.trim() || text.length > 3500) return null;
-  if (!runs.some((run) => run.style)) return { text };
+  const plain = messageText.safeParse(text);
+  if (!plain.success) return null;
+  if (!runs.some((run) => run.style)) return { text: plain.data };
   let wire = "";
   for (const run of runs) {
     const { style, url } = run;
@@ -61,8 +63,9 @@ export function compose(input: TextRun[]): MessageText | null {
     const href = url ? ' href="' + escape(url) + '"' : "";
     wire += "<" + style + href + ">" + content + "</" + style + ">";
   }
-  if (wire.length > 3500 || formatTelegram(wire)?.text !== text) return null;
-  return { text: wire, format: "rich" };
+  const normalized = messageText.safeParse(wire);
+  if (!normalized.success || formatTelegram(wire)?.text !== text) return null;
+  return { text: normalized.data, format: "rich" };
 }
 
 export function mark(

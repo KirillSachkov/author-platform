@@ -4,6 +4,8 @@ import {
   type FunnelCommand,
 } from "../../packages/contracts/funnels.js";
 import {
+  attachmentIssue,
+  maxButtons,
   messageAsset,
   messageBody,
   mediaBytes,
@@ -171,7 +173,7 @@ export function messageComposer(
     }
   }
   function drawButtons() {
-    add.disabled = buttons.children.length >= 8;
+    add.disabled = buttons.children.length >= maxButtons;
     for (const row of buttons.querySelectorAll<HTMLElement>("[data-button]")) {
       row.querySelector(".adm-actions")?.remove();
       controls(row, buttons, drawButtons, () => row.remove());
@@ -199,13 +201,6 @@ export function messageComposer(
     for (const file of list) {
       if (version !== generation) return;
       if (
-        media.length >= 10 ||
-        media.reduce((sum, a) => sum + a.bytes, file.size) > 25 * 1024 * 1024
-      )
-        throw new Error(
-          "Для одного сообщения выбери до 10 файлов общим размером до 25 МБ.",
-        );
-      if (
         !file.size ||
         file.size > mediaBytes ||
         !mediaName.safeParse(file.name).success
@@ -217,10 +212,12 @@ export function messageComposer(
           : ["image/png", "image/jpeg"].includes(file.type)
             ? "photo"
             : "document";
-      if (
-        media.length &&
-        (media[0]!.kind === "document") !== (kind === "document")
-      )
+      const problem = attachmentIssue([...media, { kind, bytes: file.size }]);
+      if (problem === "size")
+        throw new Error(
+          "Для одного сообщения выбери до 10 файлов общим размером до 25 МБ.",
+        );
+      if (problem === "kind")
         throw new Error("Вложи документы отдельно от фото и видео.");
       status.textContent = "Загружаю " + file.name + "…";
       const reply = await request({
@@ -275,7 +272,7 @@ export function messageComposer(
     const links = readButtons();
     if (links.some((b) => !b.label || !telegramLink(b.url)))
       throw new Error("Проверь подпись и адрес HTTPS у каждой кнопки.");
-    if (media.length > 1 && links.length)
+    if (attachmentIssue(media, links.length > 0) === "keyboard")
       throw new Error(
         "Telegram не добавляет кнопки к альбому. Оставь одно вложение или убери кнопки.",
       );

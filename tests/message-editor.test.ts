@@ -62,3 +62,19 @@ await test("changing part of an existing style never invents nested markup or ch
   assert.equal(compose(parts)?.text, "<i>пер</i><s>вая час</s>ть");
   assert.equal(mark(existing, 0, 0, "u"), null);
 });
+
+await test("the visual editor and MCP use the same normalized wire length for plain and rich messages", async () => {
+  const { messageBody } =
+    await import("../packages/contracts/communications.js");
+  const plain = "я".repeat(3500);
+  const rich = "п".repeat(3493);
+  assert.deepEqual(
+    compose([{ text: plain + "\n" }]),
+    messageBody.parse({ text: plain + "\n" }),
+  );
+  assert.deepEqual(
+    compose([{ text: rich, style: "b" }, { text: "\n" }]),
+    messageBody.parse({ format: "rich", text: "<b>" + rich + "</b>\n" }),
+  );
+  assert.equal(compose([{ text: plain + "д" }]), null);
+});
