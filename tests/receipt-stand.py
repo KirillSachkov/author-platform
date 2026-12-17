@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -19,7 +20,7 @@ from identity_fixture import (
     start,
     user,
 )
-from support_bank_fixture import attempt, container, notify, order_row, setup, wait
+from support_bank_fixture import attempt, container, notify, order_row, setup
 
 setup()
 owner_email, author = account()
@@ -47,6 +48,26 @@ def process():
     )
 
 
+def process_until(observe):
+    deadline = monotonic() + 40
+    while monotonic() < deadline:
+        if result := observe():
+            return result
+        process()
+    raise AssertionError("Expected purchase state was not reached")
+
+
+def delivered(order, mail_state):
+    return (
+        sql(
+            """SELECT issued AND mail_state=:'state' FROM commerce_purchases WHERE order_id=:'o'""",
+            o=order,
+            state=mail_state,
+        )
+        == "t"
+    )
+
+
 def receipt(sale, kind):
     number = 1_000_000_000 + uuid4().int % 1_000_000_000
     fiscal = dict(
@@ -66,7 +87,7 @@ def at_cashier(sale, action, destination):
     assert matching[0]["digest"] == sha256(destination.encode()).hexdigest()
 
 
-def create_offer():
+def create_offer(amount=37001):
     course = expect(200, "courses", dict(action="create", title="Натюрморт"), author)[1]["id"]
     lesson = expect(
         200,
@@ -85,7 +106,7 @@ def create_offer():
     offer = publish_test_offer(
         dict(
             title="Натюрморт",
-            amount=37001,
+            amount=amount,
             parts=[dict(kind="course", title="Натюрморт", id=course, days=None)],
         ),
         author,
@@ -93,12 +114,18 @@ def create_offer():
     return offer["id"], f"courses/{course}/lessons/{lesson}"
 
 
-def browser_checkout(buyer, offer, login_email, destination, consent):
+def browser_checkout(
+    buyer, offer, login_email, destination, consent, *, member=False, stalled=None
+):
     from club_tariff_browser import tariff_browser
 
     with tariff_browser("receipt-148") as (browser, login, capture, proof):
         login(buyer, "/offers/" + offer)
         browser("set", "viewport", *("1280", "900") if login_email else ("390", "844"))
+        if member:
+            browser("click", ".pform > details > summary")
+        if stalled:
+            browser("eval", f"sessionStorage.setItem('checkout-{offer}', '{stalled['order']}')")
         field = '[name="receiptContact"]'
         assert (
             browser("eval", "!!document.querySelector('[name=receiptContact]:not([readonly])')")
@@ -107,7 +134,7 @@ def browser_checkout(buyer, offer, login_email, destination, consent):
         assert browser("get", "value", field) == login_email
         browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
         submit = 'form[data-offer] button[type="submit"]'
-        recording = not login_email
+        recording = consent == "consent"
         if recording:
             browser("record", "start", str((proof / "receipt-phone.webm").resolve()))
         try:
@@ -117,16 +144,33 @@ def browser_checkout(buyer, offer, login_email, destination, consent):
             browser("click", submit)
             browser("wait", "input[name=receiptContact][aria-invalid=true]")
             assert browser("eval", "document.activeElement.name") == '"receiptContact"'
-            if not login_email:
+            if recording:
                 capture("receipt-error")
             browser("fill", field, destination)
             browser("check", '[name="' + consent + '"]')
             assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
             if consent == "purchaseAcceptance":
                 browser("select", '[name="method"]', "tbank")
-            capture("receipt-edited" if login_email else "receipt-empty-login")
+            if member:
+                capture("receipt-member-email" if login_email else "receipt-member-telegram")
+            else:
+                capture("receipt-edited" if login_email else "receipt-empty-login")
             browser("click", submit)
-            browser("wait", "--fn", "location.hostname === 'bank.example.test'")
+            if stalled:
+                browser("wait", "[data-error]:not([hidden])")
+                assert (
+                    sql("SELECT count(*) FROM commerce_orders WHERE offer_id=:'id'", id=offer)
+                    == "1"
+                )
+                output("docker", "exec", container, "touch", "/tmp/expire-" + stalled["attempt"])
+                assert notify(stalled, "DEADLINE_EXPIRED") == (200, "OK")
+                process_until(lambda: order_row(buyer, stalled["order"])["state"] == "failed")
+                browser("click", submit)
+            browser(
+                "wait",
+                "--fn",
+                "location.hostname === 'bank.example.test' || !!document.querySelector('[data-error]:not([hidden])')",
+            )
             url = browser("get", "url")
             assert url.startswith("https://bank.example.test/form/")
             return url.split("/")[-2:]
@@ -144,23 +188,72 @@ def mailbox(address):
         ]
 
 
+def member_course():
+    offer, lesson = create_offer()
+    course = lesson.split("/")[1]
+    expect(200, "courses/club", dict(kind="course", id=course, action="include"), author)
+    expect(200, "commerce/course-sales", dict(offer=offer, members=True), author)
+    plan = str(uuid4())
+    expect(
+        200,
+        "commerce/tariffs",
+        dict(id=plan, months=6, recurring=False, amount=17000, notify=False),
+        author,
+    )
+    for login_email, buyer in (("", telegram(user + 3)), account()):
+        club = str(uuid4())
+        expect(
+            200, "commerce/orders", dict(id=club, offer=plan, receiptContact="+12025550144"), buyer
+        )
+        paid = attempt(buyer, club, 17000, "test")
+        assert notify(paid) == (200, "OK")
+        expect(200, lesson, session=buyer)
+        destination = "+12025550168"
+        aid, ref = browser_checkout(
+            buyer, offer, login_email, destination, "purchaseAcceptance", member=True
+        )
+        sale = dict(attempt=aid, reference=ref, amount=37001, connection="tbank")
+        at_cashier(sale, "Init", destination)
+        assert notify(sale) == (200, "OK")
+        receipt(sale, 1)
+        order = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid)
+        process_until(lambda: delivered(order, "sent" if login_email else "skipped"))
+        assert (
+            sql(
+                """SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='course'
+             AND target_id=:'c' AND revoked_at IS NULL AND expires_at IS NULL""",
+                o=order,
+                c=course,
+            )
+            == "1"
+        )
+        assert (expect(200, "account", session=buyer)[1]["email"] or "") == login_email
+    checks.append(
+        "Участник клуба с почтой и без неё купил курс навсегда с выбранным телефоном для чека. У каждого сохранилось отдельное право на курс."
+    )
+
+
 def edited_address():
     login_email, buyer = account()
     identity = expect(200, "account", session=buyer)[1]
     destination = f"receipt-{uuid4().hex}@example.test"
-    offer, lesson = create_offer()
+    offer, lesson = create_offer(41024)
+    draft = str(uuid4())
+    expect(200, "commerce/orders", dict(id=draft, offer=offer), buyer)
+    stalled = attempt(buyer, draft, 41024, "tbank")
     aid, reference = browser_checkout(
-        buyer, offer, login_email, destination.upper(), "purchaseAcceptance"
+        buyer, offer, login_email, destination.upper(), "purchaseAcceptance", stalled=stalled
     )
-    sale = dict(attempt=aid, reference=reference, amount=37001, connection="tbank")
+    assert aid != stalled["attempt"]
+    assert (
+        sql("SELECT receipt_contact FROM commerce_orders WHERE id=:'id'", id=draft) == login_email
+    )
+    sale = dict(attempt=aid, reference=reference, amount=41024, connection="tbank")
     order = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid)
     at_cashier(sale, "Init", destination)
     assert notify(sale) == (200, "OK")
     receipt(sale, 1)
-    for _ in range(8):
-        process()
-        if sql("SELECT mail_state FROM commerce_purchases WHERE order_id=:'o'", o=order) == "sent":
-            break
+    process_until(lambda: delivered(order, "sent"))
     expect(200, lesson, session=buyer)
     assert expect(200, "account", session=buyer)[1] == identity
     assert mailbox(login_email).count("Покупка доступна") == 1
@@ -197,6 +290,18 @@ def telegram_club():
     for _ in range(2):
         assert notify(purchase, RebillId=ref) == (200, "OK")
     receipt(purchase, 1)
+    original = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=parent)
+
+    def period(purchase):
+        return sql(
+            """SELECT expires_at::text,revoked_at IS NULL FROM access_purchase_rights
+        WHERE purchase_id=:'o' AND kind='club' AND account_id=:'u'""",
+            o=purchase,
+            u=identity["accountId"],
+        )
+
+    paid_period = period(original)
+    assert paid_period.endswith("|t")
     first = expect(200, "commerce/subscription", session=buyer)[1]
     assert first["state"] == "active" and first["id"] == parent
     assert expect(200, "account", session=buyer)[1] == identity
@@ -210,11 +315,7 @@ def telegram_club():
             p=parent,
         )
 
-    for _ in range(8):
-        process()
-        if charged():
-            break
-    aid, reference, order = charged().split("|")
+    aid, reference, order = process_until(charged).split("|")
     renewed = dict(attempt=aid, reference=reference, amount=amount, connection="tbank")
     at_cashier(renewed, "Init", destination)
     for _ in range(2):
@@ -255,6 +356,7 @@ def telegram_club():
     receipt(renewed, 2)
     at_cashier(renewed, "Cancel", destination)
     assert order_row(buyer, order)["state"] == "refunded"
+    assert period(original) == paid_period and period(order).endswith("|f")
     assert sum(o["issued"] for o in expect(200, "commerce/orders", session=buyer)[1]) == 1
     assert mailbox(destination) == before
     checks.append(
@@ -289,7 +391,7 @@ def no_email_course():
     for _ in range(2):
         assert notify(sale) == (200, "OK")
     paid = receipt(sale, 1)
-    process()
+    process_until(lambda: delivered(order, "skipped"))
     # No redirect or buyer browser is needed for delivery.
     assert (
         sql(
@@ -346,6 +448,7 @@ def no_email_course():
 
 output(*operator, "grant", data=owner_email)
 try:
+    member_course()
     edited_address()
     no_email_course()
     telegram_club()

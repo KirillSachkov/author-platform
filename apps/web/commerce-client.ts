@@ -70,6 +70,27 @@ async function post(route: string, body: unknown, orderId?: string) {
 }
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
+async function paymentState(order: string) {
+  const response = await fetch(
+    "/api/v1/commerce/orders/" + encodeURIComponent(order) + "/status",
+    { cache: "no-store", signal: AbortSignal.timeout(8000) },
+  );
+  if (response.status === 401 || response.status === 404) return null;
+  if (!response.ok) throw new Error();
+  const status: unknown = await response.json();
+  if (
+    !status ||
+    typeof status !== "object" ||
+    !("state" in status) ||
+    typeof status.state !== "string" ||
+    !["awaiting", "unknown", "failed", "paid", "issued", "refunded"].includes(
+      status.state,
+    )
+  )
+    throw new Error();
+  return status.state;
+}
+
 function prepare(form: HTMLFormElement) {
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
   const label = button?.querySelector<HTMLElement>("[data-label]");
@@ -126,7 +147,13 @@ function prepare(form: HTMLFormElement) {
     const id = form.dataset.offer;
     if (!order && id) {
       const key = "checkout-" + id;
-      order = sessionStorage.getItem(key) ?? crypto.randomUUID();
+      // A lost redirect may have left a previous attempt in this tab.
+      // Only a definitive decline lets the user start a replacement order.
+      const prior = sessionStorage.getItem(key);
+      order =
+        prior && (await paymentState(prior)) !== "failed"
+          ? prior
+          : crypto.randomUUID();
       sessionStorage.setItem(key, order);
       await post("orders", { id: order, offer: id, receiptContact: contact });
     }
@@ -260,33 +287,8 @@ if (check) {
   async function checkPayment(link: HTMLAnchorElement) {
     checking = true;
     try {
-      const response = await fetch(
-        "/api/v1/commerce/orders/" + link.dataset.paymentOrder + "/status",
-        { cache: "no-store", signal: AbortSignal.timeout(8000) },
-      );
-      if (response.status === 401 || response.status === 404) {
-        stop();
-        location.replace(link.href);
-        return;
-      }
-      if (!response.ok) throw new Error();
-      const status: unknown = await response.json();
-      if (
-        !status ||
-        typeof status !== "object" ||
-        !("state" in status) ||
-        typeof status.state !== "string" ||
-        ![
-          "awaiting",
-          "unknown",
-          "failed",
-          "paid",
-          "issued",
-          "refunded",
-        ].includes(status.state)
-      )
-        throw new Error();
-      if (status.state !== link.dataset.paymentState) {
+      const state = await paymentState(link.dataset.paymentOrder!);
+      if (state !== link.dataset.paymentState) {
         stop();
         location.replace(link.href);
       } else view(Date.now() - started > slowAfter ? "slow" : "state");

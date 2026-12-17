@@ -254,6 +254,10 @@ function pausedEnrollment(o: Offer, guestDestination?: string) {
         : "";
   return pending + enrollmentNotice(o.enrollment, guestDestination);
 }
+function receiptField(email: string | null) {
+  const receiptLabel = "Почта или телефон для чека";
+  return `<label class="field"><span class="flab" data-receipt-label>${email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(email ?? "")}"><span id="receipt-note" class="fine"${email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`;
+}
 function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -290,9 +294,8 @@ function offerPage(
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
-  const receiptLabel = "Почта или телефон для чека";
   const contact = cabinet
-    ? `<label class="field"><span class="flab" data-receipt-label>${cabinet.email ? "Почта" : receiptLabel}</span><input class="inp payinp" name="receiptContact" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="off" aria-label="${receiptLabel}" title="${receiptLabel}" aria-describedby="receipt-note" placeholder="Адрес почты или номер с +" maxlength="254" required value="${h(cabinet.email ?? "")}"><span id="receipt-note" class="fine"${cabinet.email ? " hidden" : ""}>Только для чека. Вход и рассылки не изменятся.</span></label>`
+    ? receiptField(cabinet.email)
     : `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value=""></label>`;
   const course = courses[0];
   const payLabel = `Оплатить · ${price(o.amount)}`;
@@ -597,7 +600,7 @@ function memberCheckout(o: Offer | OrderView, cabinet: Cabinet | null) {
     <p>Курс уже доступен по клубу. После отдельной покупки курс и твой прогресс останутся доступны и после окончания членства.</p>
     <a class="btn btn-pri" href="/courses/${o.openCourse}?published=1">Открыть курс</a>
     <details><summary class="link">Купить навсегда · ${price(o.amount)}</summary>
-    ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
+    ${order ? payAgain(o, "Оплатить") : `<form class="pform" data-offer="${o.id}" novalidate>${receiptField(cabinet?.email ?? null)}${terms(o)}<span class="ferr" role="alert" data-error hidden></span>${payButton("Оплатить")}</form>`}</details></div>`,
     aside: saleCard(o, cabinet),
   });
 }

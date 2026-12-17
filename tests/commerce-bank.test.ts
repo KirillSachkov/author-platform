@@ -432,7 +432,8 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
   const amount = 17000;
   const calls: { path: string; receipt: Record<string, unknown> }[] = [];
   t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
+    assert.ok(typeof init.body === "string");
+    const body = JSON.parse(init.body) as { Receipt: Record<string, unknown> };
     const path = new URL(url).pathname;
     calls.push({ path, receipt: body.Receipt });
     return Response.json({
