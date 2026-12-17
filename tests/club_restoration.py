@@ -53,10 +53,10 @@ def settled(attempt):
     )
 
 
-def prepare(tariff, order, cancel=False, price=amount):
+def prepare(tariff, order, cancel=False, price=amount, regular_price=regular):
     _, buyer = account()
     offered = tariff(
-        6, amount=price, recurring=True, discount=dict(regularAmount=regular, periods=2)
+        6, amount=price, recurring=True, discount=dict(regularAmount=regular_price, periods=2)
     )
     scheduled = call("offers/" + offered, buyer)["offers"][0]["nextDate"]
     oid = order(buyer, offered)
@@ -161,7 +161,7 @@ def unsent(buyer, purchase, consent):
 
 def paid_recheck(tariff, order, checks):
     price = 41001
-    buyer, parent, _ = prepare(tariff, order, price=price)
+    buyer, parent, offered = prepare(tariff, order, price=price, regular_price=amount)
     renewals()
     attempt, reference = sql(
         """SELECT a.id,a.external_id FROM commerce_club_renewals r
@@ -180,10 +180,60 @@ def paid_recheck(tariff, order, checks):
     )
     assert not call("subscription", buyer)["reconciling"]
     prepaid = order(buyer, tariff(6))
-    assert call("attempts", buyer, dict(order=prepaid, connection="test"))["url"]
+    pay, ref = call("attempts", buyer, dict(order=prepaid, connection="test"))["url"].split("/")[
+        -2:
+    ]
+    assert notify(
+        dict(attempt=pay, reference=ref, connection="test", amount=28300), state="failed"
+    ) == (200, "OK")
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=attempt) == "1"
     checks.append(
         "Повтор подтверждения уже оплаченного продления не заблокировал предоплату за следующий срок. У продления остался один платёж."
+    )
+
+    # Move the next (regular) period to the refusal boundary. Its price
+    # is the synthetic bank's definitive-decline amount.
+    settled(attempt)
+    sql(
+        """BEGIN;
+           UPDATE commerce_club_renewals SET due=now()-interval '6 months 1 hour' WHERE attempt_id=:'a';
+           UPDATE commerce_club_consents SET next_due=now()-interval '1 hour' WHERE parent_attempt=:'p';
+           UPDATE access_purchase_rights SET expires_at=now()-interval '1 hour', starts_at=now()-interval '6 months 1 hour'
+             WHERE purchase_id=(SELECT order_id FROM commerce_attempts WHERE id=:'a');
+           COMMIT;""",
+        a=attempt,
+        p=parent,
+    )
+    renewals()
+    failed = sql(
+        "SELECT attempt_id FROM commerce_club_renewals WHERE parent_attempt=:'p' AND attempt_id<>:'a'",
+        p=parent,
+        a=attempt,
+    )
+    assert failed
+    settled(failed)
+    assert call("subscription", buyer)["state"] == "declined"
+    assert restorable(buyer)["amount"] == amount
+    assert notify(payment) == (200, "OK")
+    assert not call("subscription", buyer)["reconciling"]
+    assert restorable(buyer)["amount"] == amount
+    restored = dict(offer=offered, restore=parent, id=str(uuid4()))
+    call("orders", buyer, restored)
+    # A signed notification for another identifier is inconclusive until
+    # the bank can verify that distinct payment.
+    assert notify(payment, PaymentId="9" + str(uuid4().int)[:18])[0] != 200
+    assert (
+        sql(
+            "SELECT status,recheck_order,cardinality(discovered) FROM commerce_attempts WHERE id=:'a'",
+            a=attempt,
+        )
+        == "paid|t|2"
+    )
+    assert call("subscription", buyer)["reconciling"]
+    assert not restorable(buyer)
+    call("orders", buyer, dict(restored, id=str(uuid4())), 409)
+    checks.append(
+        "Дубль одного подтверждения сохранил цену после отказа по следующему периоду. Новый непроверенный идентификатор приостановил восстановление."
     )
 
 

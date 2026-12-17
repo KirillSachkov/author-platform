@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { expiredSubscription, type DeclinedRenewal } from "../restoration.js";
 import { salesAuthorized } from "./enrollment.js";
 import { enabledMethods } from "./methods.js";
-import { chargePending } from "./renewal-state.js";
+import { chargePending, unsettledRecheck } from "./renewal-state.js";
 
 type Offer = DeclinedRenewal & { offer: string; title: string; now: Date };
 type Membership = { active: boolean; hasLifetimeGrant: boolean };
@@ -41,7 +41,7 @@ export async function restoreOffer(
       AND NOT (later.state='pending' AND parent.order_id IS NOT DISTINCT FROM $3::uuid))
    AND NOT EXISTS(SELECT FROM commerce_orders other JOIN commerce_attempts attempt ON attempt.order_id=other.id
       WHERE other.account_id=$1 AND other.parts @> '[{"kind":"club"}]'::jsonb
-      AND other.id IS DISTINCT FROM $3::uuid AND (attempt.recheck_order OR attempt.status IN ('authorized','unknown','pending'))
+      AND other.id IS DISTINCT FROM $3::uuid AND (${unsettledRecheck("attempt")} OR attempt.status IN ('authorized','unknown','pending'))
       AND NOT (attempt.status='unknown' AND attempt.external_id IS NULL AND cardinality(attempt.discovered)=0
         AND NOT attempt.recheck_order AND EXISTS(SELECT FROM commerce_club_renewals shifted
           JOIN commerce_club_consents origin ON origin.parent_attempt=shifted.parent_attempt

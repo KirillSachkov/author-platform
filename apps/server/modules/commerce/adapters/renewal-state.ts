@@ -23,13 +23,20 @@ export function noUnsettledPrepayment(
 export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
-// A repeated notification schedules another order check even after the
-// charge has settled. Only unsettled money blocks the next checkout.
+// A duplicate notification can set recheck_order after settlement. Only a
+// closed charge with one confirmed bank identifier is safe to disregard.
+export function unsettledRecheck(a: "charge" | "attempt") {
+  return `(${a}.recheck_order AND NOT (
+    ${a}.method='card-renewal' AND ${a}.status IN ('paid','refunded')
+    AND ${a}.external_id IS NOT NULL AND ${a}.discovered=ARRAY[${a}.external_id]
+    AND EXISTS(SELECT FROM commerce_club_renewals done WHERE done.attempt_id=${a}.id AND done.stage='closed')
+  ))`;
+}
 export const chargePending = `EXISTS(SELECT FROM commerce_club_renewals r
   JOIN commerce_attempts charge ON charge.id=r.attempt_id
   WHERE r.parent_attempt=s.parent_attempt AND (r.stage='charging'
     OR (r.stage='closed' AND (charge.status IN ('unknown','authorized')
-      OR (charge.recheck_order AND charge.status NOT IN ('paid','refunded'))))))`;
+      OR ${unsettledRecheck("charge")}))))`;
 
 export function clubPaymentBlock(
   term: { lifetime: boolean; hasLifetimeGrant: boolean },
