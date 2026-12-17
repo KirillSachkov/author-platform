@@ -154,6 +154,7 @@ jobs:
             export CRM_READER_TOKEN CRM_READER_SHA256
             ./stand heavy -- sh -ec './stand up && python3 tests/event-history-proof.py && python3 tests/event-history-upgrade.py && python3 tests/funnel-purchases.py'
           elif [ "$SCENARIO" = transfer ]; then
+            umask 077
             export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/transfer-video.env"
             echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
             ./stand heavy -- sh -ec './stand up && python3 tests/transfer-stand.py'
