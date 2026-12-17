@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  funnelMediaPath,
-  type FunnelCommand,
-} from "../../packages/contracts/funnels.js";
+import { type FunnelCommand } from "../../packages/contracts/funnels.js";
 import {
   messageApproval,
   messageDraft,
@@ -11,7 +8,7 @@ import {
 } from "../../packages/contracts/communications.js";
 import { splitMessage } from "../../packages/contracts/telegram-composer.js";
 import { paint } from "./telegram-editor.js";
-import { messageComposer } from "./message-composer.js";
+import { messageComposer, showAttachment } from "./message-composer.js";
 
 type Request = (command: FunnelCommand) => Promise<Record<string, unknown>>;
 const history = z.array(
@@ -77,27 +74,7 @@ function reviewMessage(
   text.dataset.proof = "";
   paint(text, splitMessage(draft.body));
   container.replaceChildren(text);
-  for (const asset of draft.body.media ?? []) {
-    const link = document.createElement("a");
-    link.href = funnelMediaPath + asset.id;
-    link.download = asset.name;
-    link.className = "link";
-    link.textContent = asset.name + " · " + asset.bytes + " байт";
-    if (asset.kind === "photo") {
-      const image = document.createElement("img");
-      image.src = link.href;
-      image.alt = asset.name;
-      container.append(image);
-    } else if (asset.kind === "video") {
-      const video = document.createElement("video");
-      video.controls = true;
-      video.src = link.href;
-      video.playsInline = true;
-      video.preload = "metadata";
-      container.append(video);
-    }
-    container.append(link);
-  }
+  for (const asset of draft.body.media ?? []) showAttachment(container, asset);
   for (const button of draft.body.buttons ?? []) {
     const caption = document.createElement("p");
     caption.className = "fine";

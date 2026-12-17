@@ -200,6 +200,15 @@ function publications(material: FunnelDraft["material"]) {
     : [];
 }
 
+async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
+  const valid = await validAssets(
+    db,
+    bot,
+    draft.steps.flatMap((step) => step.media ?? []),
+  );
+  return valid ? undefined : error(422, "invalid_media");
+}
+
 async function readiness(draft: FunnelDraft) {
   const ids = publications(draft.material);
   if (ids.length && (await publishedLessonSummaries(ids)).length !== ids.length)
@@ -468,14 +477,8 @@ async function commandOperation(
   if (!draft) return error(404, "draft_not_found");
   if (draft.revision !== command.expectedRevision)
     return error(409, "stale_draft");
-  if (
-    !(await validAssets(
-      db,
-      bot,
-      draft.content.steps.flatMap((step) => step.media ?? []),
-    ))
-  )
-    return error(422, "invalid_media");
+  const invalidMedia = await checkStepAssets(db, bot, draft.content);
+  if (invalidMedia) return invalidMedia;
   const check = await readiness(draft.content);
   if (!check.valid) return error(422, check.reason);
   await db.query(
@@ -576,14 +579,8 @@ export function applyFunnelCommand(
         const current = draft?.revision ?? 0;
         if (current !== command.expectedRevision)
           return error(409, "stale_draft");
-        if (
-          !(await validAssets(
-            db,
-            bot,
-            command.draft.steps.flatMap((step) => step.media ?? []),
-          ))
-        )
-          return error(422, "invalid_media");
+        const invalidMedia = await checkStepAssets(db, bot, command.draft);
+        if (invalidMedia) return invalidMedia;
         const revision = current + 1;
         await db.query(
           `INSERT INTO funnels.draft (slug, revision, content) VALUES ($1,$2,$3)
@@ -602,14 +599,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
-        if (
-          !(await validAssets(
-            db,
-            bot,
-            draft.content.steps.flatMap((step) => step.media ?? []),
-          ))
-        )
-          return error(422, "invalid_media");
+        const invalidMedia = await checkStepAssets(db, bot, draft.content);
+        if (invalidMedia) return invalidMedia;
         const check = await readiness(draft.content);
         if (!check.valid) return error(422, check.reason);
         const versionId = randomUUID();

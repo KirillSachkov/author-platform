@@ -14,6 +14,30 @@ import {
 import { telegramLink } from "../../packages/contracts/telegram-format.js";
 
 type Request = (command: FunnelCommand) => Promise<Record<string, unknown>>;
+export function showAttachment(row: HTMLElement, asset: MessageAsset) {
+  const url = funnelMediaPath + asset.id;
+  const link = document.createElement("a");
+  link.className = "link";
+  link.href = url;
+  link.download = asset.name;
+  link.textContent = asset.name + " · " + asset.bytes + " байт";
+  if (asset.kind === "photo") {
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = asset.name;
+    row.append(image);
+  }
+  if (asset.kind === "video") {
+    const video = document.createElement("video");
+    video.controls = true;
+    video.preload = "metadata";
+    video.src = url;
+    video.playsInline = true;
+    row.append(video);
+  }
+  row.append(link);
+}
+
 function action(text: string, click: () => void) {
   const button = document.createElement("button");
   button.type = "button";
@@ -109,28 +133,7 @@ export function messageComposer(
       const row = document.createElement("div");
       row.className = "adm-stack";
       row.dataset.asset = asset.id;
-      const url = funnelMediaPath + asset.id;
-      const link = document.createElement("a");
-      link.className = "link";
-      link.href = url;
-      link.download = asset.name;
-      link.textContent =
-        asset.name + " · " + Math.ceil(asset.bytes / 1024) + " КБ";
-      if (asset.kind === "photo") {
-        const image = document.createElement("img");
-        image.src = url;
-        image.alt = asset.name;
-        row.append(image);
-      }
-      if (asset.kind === "video") {
-        const video = document.createElement("video");
-        video.controls = true;
-        video.preload = "metadata";
-        video.src = url;
-        video.playsInline = true;
-        row.append(video);
-      }
-      row.append(link);
+      showAttachment(row, asset);
       files.append(row);
     }
     for (const row of files.querySelectorAll<HTMLElement>("[data-asset]")) {

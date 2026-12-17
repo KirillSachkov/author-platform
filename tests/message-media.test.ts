@@ -200,3 +200,49 @@ await test("Telegram receives authorized uploads as multipart data with the exac
     "sendDocument",
   );
 });
+
+await test("edition requests fit PostgreSQL integers, including a save which increments the revision", () => {
+  for (const command of [
+    { action: "preview", slug: "demo", revision: 2147483648 },
+    { action: "publish", slug: "demo", expectedRevision: 2147483648 },
+    {
+      action: "test",
+      slug: "demo",
+      expectedRevision: 2147483648,
+      operationId: crypto.randomUUID(),
+    },
+    {
+      action: "save",
+      slug: "demo",
+      expectedRevision: 2147483647,
+      draft: {
+        title: "Курс",
+        first: "one",
+        material: { title: "Пример", content: "Текст" },
+        steps: [{ ...note, id: "one", delaySeconds: 0 }],
+      },
+    },
+  ])
+    assert.equal(funnelCommand.safeParse(command).success, false);
+  assert.ok(
+    funnelCommand.safeParse({
+      action: "preview",
+      slug: "demo",
+      revision: 2147483647,
+    }).success,
+  );
+});
+
+await test("student actions cannot add a keyboard to an album at dispatch", () => {
+  const request = {
+    id: crypto.randomUUID(),
+    text: "Образец",
+    chat: "504",
+    student: "654",
+  };
+  assert.ok(funnelDelivery.safeParse({ ...request, media: [photo] }).success);
+  assert.equal(
+    funnelDelivery.safeParse({ ...request, media: [photo, video] }).success,
+    false,
+  );
+});

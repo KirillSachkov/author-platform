@@ -78,6 +78,7 @@ export function validMessage(
     offer?: unknown;
     previewOffer?: unknown;
     document?: unknown;
+    student?: unknown;
   },
 ) {
   const rendered = body.format ? formatTelegram(body.text)?.text : body.text;
@@ -96,6 +97,7 @@ export function validMessage(
     return false;
   if (assets.length === 1) return true;
   if (
+    body.student ||
     body.choices ||
     body.offerId ||
     body.offer ||
@@ -136,7 +138,8 @@ export const messageDraft = z.strictObject({
   body: messageBody,
 });
 export type MessageDraft = z.infer<typeof messageDraft>;
-const revision = z.int().positive().max(2147483647);
+export const saveRevision = z.int().min(0).max(2147483646);
+export const revision = z.int().positive().max(2147483647);
 const version = { id: z.uuid(), expectedRevision: revision };
 export const messageApproval = z.strictObject({
   token: z.uuid(),
@@ -164,7 +167,7 @@ export const messageCommands = [
   z.strictObject({
     action: z.literal("compose"),
     id: z.uuid(),
-    expectedRevision: z.int().min(0).max(2147483646),
+    expectedRevision: saveRevision,
     draft: messageDraft,
   }),
   z.strictObject({

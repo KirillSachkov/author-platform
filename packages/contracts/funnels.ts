@@ -4,6 +4,8 @@ import {
   messageCommands,
   messageExtras,
   recipients,
+  revision,
+  saveRevision,
   validMessage,
 } from "./communications.js";
 export { formatTelegram };
@@ -102,20 +104,20 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("save"),
     slug: sourceTag,
-    expectedRevision: z.number().int().nonnegative(),
+    expectedRevision: saveRevision,
     draft: funnelDraft,
   }),
   z.strictObject({
     action: z.literal("preview"),
     slug: sourceTag,
-    revision: z.int().positive().optional(),
+    revision: revision.optional(),
   }),
   z.strictObject({ action: z.literal("history"), slug: sourceTag }),
   ...messageCommands,
   z.strictObject({
     action: z.literal("publish"),
     slug: sourceTag,
-    expectedRevision: z.number().int().positive(),
+    expectedRevision: revision,
   }),
   z.strictObject({
     action: z.literal("entry"),
@@ -126,7 +128,7 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("test"),
     slug: sourceTag,
-    expectedRevision: z.number().int().positive(),
+    expectedRevision: revision,
     operationId: z.uuid(),
   }),
   z.strictObject({
