@@ -176,6 +176,23 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
       throw new Error("Сначала сохрани сообщение.");
     return { id, expectedRevision: revision };
   }
+  function showHistory(selected: number, rows?: z.infer<typeof history>) {
+    const options =
+      rows?.map(
+        (i) =>
+          new Option(
+            "Редакция " + i.revision + " · " + when(i.savedAt),
+            String(i.revision),
+          ),
+      ) ?? [];
+    if (!selected) options.push(new Option("Нет редакций", ""));
+    else if (!options.some((o) => o.value === String(selected))) {
+      options.unshift(new Option("Редакция " + selected, String(selected)));
+    }
+    revisions.replaceChildren(...options);
+    openedRevision = selected;
+    revisions.value = selected ? String(selected) : "";
+  }
   function display(item?: z.infer<typeof edition>, base?: number) {
     invalidate();
     form.reset();
@@ -202,19 +219,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
     fields();
     editor.reset(draft?.body ?? { text: "" });
     posts.value = item?.id ?? "";
-    revisions.replaceChildren(
-      ...(item
-        ? item.history.map(
-            (i) =>
-              new Option(
-                "Редакция " + i.revision + " · " + when(i.savedAt),
-                String(i.revision),
-              ),
-          )
-        : [new Option("Нет редакций", "")]),
-    );
-    openedRevision = item?.revision ?? 0;
-    revisions.value = item ? String(item.revision) : "";
+    showHistory(item?.revision ?? 0, item?.history);
     cancel.hidden =
       !item?.operation || item.cancelled || item.revision !== revision;
     if (item?.operation) operation.value = item.operation;
@@ -282,7 +287,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
     execute(async () => {
       invalidate();
       await refresh();
-      await open(posts.value);
+      await open(id);
     });
   form.addEventListener("input", () => {
     invalidate();
@@ -300,26 +305,27 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
         draft,
       });
       revision = z.int().positive().parse(data.revision);
-      openedRevision = revision;
       baseline = JSON.stringify(draft);
       originalTime = draft.sendAt;
       cancel.hidden = true;
-      await refresh();
-      const latest = edition.parse(await request({ action: "message", id }));
-      revisions.replaceChildren(
-        ...latest.history.map(
-          (i) =>
-            new Option(
-              "Редакция " + i.revision + " · " + when(i.savedAt),
-              String(i.revision),
-            ),
-        ),
-      );
-      revisions.value = String(revision);
-      result.textContent =
-        "Сохранена редакция " +
-        revision +
-        ". Подтверждение отправки требуется отдельно.";
+      const previous = [...posts.options].find((o) => o.value === id);
+      const option = new Option(draft.title + " · черновик", id);
+      if (previous) previous.replaceWith(option);
+      else posts.add(option);
+      posts.value = id;
+      showHistory(revision);
+      const saved = "Сохранена редакция " + revision + ". ";
+      try {
+        await refresh();
+        const latest = edition.parse(await request({ action: "message", id }));
+        showHistory(revision, latest.history);
+        result.textContent =
+          saved + "Подтверждение отправки требуется отдельно.";
+      } catch {
+        result.textContent =
+          saved +
+          "История недоступна. Открой сохранённое, чтобы перечитать список редакций.";
+      }
     });
   };
 

@@ -59,8 +59,36 @@ def check_message_editor(owner, command, transport):
         note.write_text("Работа со светом")
         browser("upload", root + "[data-upload]", str(note))
         browser("wait", root + "[data-files] a")
+        # A first write may be lost before reaching the server or after commit.
+        browser("network", "route", "**/api/v1/funnels", "--abort")
+        try:
+            click(root + "[type=submit]")
+            result("Нет ответа")
+        finally:
+            browser("network", "unroute", "**/api/v1/funnels")
+        click("#message-reload")
+        wait("!document.querySelector('#message-drafts').disabled")
+        assert browser("get", "text", area) == "Памятка перед занятием"
+        assert browser("get", "value", root + "[name=postTitle]") == "Заметка о свете"
+        browser(
+            "eval",
+            """(() => {
+              const send = window.fetch;
+              window.fetch = async function(url, init) {
+                if (url === '/api/v1/funnels' && init?.body && JSON.parse(init.body).action === 'compose') {
+                  window.fetch = send;
+                  await send.call(this, url, init);
+                  throw new TypeError("synthetic disconnect");
+                }
+                return send.call(this, url, init);
+              };
+            })()""",
+        )
         click(root + "[type=submit]")
-        result("Сохранена редакция 1")
+        result("Нет ответа")
+        click("#message-reload")
+        result("Открыта редакция 1")
+        assert browser("get", "value", "#message-history") == "1"
         item = next(i for i in command("messages")["messages"] if i["title"] == "Заметка о свете")
         post = command("message", id=item["id"])["draft"]
         assert post["body"]["buttons"] == [dict(label="К уроку", url="https://example.test/lesson")]
@@ -84,8 +112,30 @@ def check_message_editor(owner, command, transport):
         click("#message-review")
         result("Сначала сохрани")
         assert transport("tick") == {"kind": "idle"}
+        # The write can commit even if the follow-up history request is lost.
+        browser(
+            "eval",
+            """(() => {
+              const send = window.fetch;
+              window.fetch = function(url, init) {
+                if (url === '/api/v1/funnels' && init?.body && JSON.parse(init.body).action === 'message') {
+                  window.fetch = send;
+                  return Promise.reject(new TypeError("synthetic disconnect"));
+                }
+                return send.call(this, url, init);
+              };
+            })()""",
+        )
         click(root + "[type=submit]")
+        wait(
+            "!document.querySelector('#message-drafts').disabled && document.querySelector('#broadcast-result').textContent.length > 0"
+        )
+        assert command("message", id=item["id"])["revision"] == 2
+        assert browser("get", "value", "#message-history") == "2"
         result("Сохранена редакция 2")
+        click("#message-trial")
+        result("Проба поставлена")
+        assert transport("tick")["text"] == "Вторая версия"
         browser("record", "stop")
         browser("set", "viewport", "1440", "1000")
         login(owner, "/author/funnels#messages")
