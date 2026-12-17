@@ -1063,7 +1063,7 @@ async function recordPayment(
             [a.account_id],
           );
         }
-        if (!purchase.issued && (!recurring || expires))
+        if (!purchase.issued && club.months !== null && (!recurring || expires))
           await c.query(
             "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
             [a.order_id, expires],

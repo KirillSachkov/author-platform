@@ -111,11 +111,12 @@ try:
             """SELECT (SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'),
           (SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o' AND kind='club' AND expires_at IS NULL),
           (SELECT count(*) FROM access_club_periods WHERE purchase_id=:'o'),
-          (SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a')""",
+          (SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'),
+          (SELECT count(*) FROM commerce_club_reminders WHERE order_id=:'o')""",
             a=payment["attempt"],
             o=lifetime_order,
         )
-        == "1|1|0|0"
+        == "1|1|0|0|0"
     )
     checks.append(
         "Два подтверждения после выключения предложения дали один платёж, одно бессрочное право и ни одного договора или продления."
