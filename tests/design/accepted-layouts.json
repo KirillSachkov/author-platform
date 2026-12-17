@@ -1,5 +1,5 @@
 {
-  "revision": "55b1aff2fddc7dbbbcad7c890ce276eee93e581e",
+  "revision": "20a3a61faf4ae87ec6dfe13786262f74658ceb02",
   "motions": ["enter-forward", "enter-back", "enter-section", "press", "hover-card", "hover-row", "announcement-hide", "sheet-open", "sheet-close", "toast", "module-open", "reminder-ring", "save-pop", "progress-bar", "lesson-bar", "switch", "chevron", "skeleton"],
   "screens": {
     "about-closed": {"both": [320, 360, 390, 768, 1280, 1440, 1920]},
