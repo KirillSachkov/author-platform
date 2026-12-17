@@ -16,6 +16,7 @@ import {
 } from "../../packages/contracts/contact-result.js";
 import {
   accountView,
+  normalizedEmail,
   authorView,
   authSuccess,
 } from "../../packages/contracts/identity.js";
@@ -146,6 +147,23 @@ export async function readJsonBody(
   }
 }
 
+async function contactReply(
+  path: Parameters<typeof parseContactResponse>[0],
+  response: Response,
+) {
+  const result = parseContactResponse(
+    path,
+    response.status,
+    await response.json(),
+  );
+  if (result.ok && result.body.preview) {
+    const { email } = result.body.preview;
+    if (normalizedEmail.parse(email) !== email)
+      throw new TypeError("Invalid merge address");
+  }
+  return JSON.stringify(result.body);
+}
+
 export async function proxyAccountApi(
   request: IncomingMessage,
   response: ServerResponse,
@@ -193,10 +211,7 @@ export async function proxyAccountApi(
       },
     );
     const result = contact
-      ? JSON.stringify(
-          parseContactResponse(contact, upstream.status, await upstream.json())
-            .body,
-        )
+      ? await contactReply(contact, upstream)
       : upstream.status === 200
         ? JSON.stringify(successSchema(request).parse(await upstream.json()))
         : Buffer.from(await upstream.arrayBuffer());

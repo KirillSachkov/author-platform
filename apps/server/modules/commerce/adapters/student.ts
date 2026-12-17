@@ -46,7 +46,7 @@ export async function studentRecords(account: string) {
  CASE WHEN m.batch=b.request_key THEN 'manual_grant' ELSE 'manual_extend' END AS kind,entry->>'expires' AS expires
  FROM commerce_grant_batches b CROSS JOIN LATERAL jsonb_array_elements(b.issued) entry
  JOIN commerce_manual_bases m ON m.id=(entry->>'basis')::uuid
- WHERE m.account_id=$1 AND b.issued @> jsonb_build_array(jsonb_build_object('accountId',$1::text))
+ WHERE m.account_id=$1 AND b.issued @> jsonb_build_array(jsonb_build_object('basis',m.id::text))
  UNION ALL SELECT id,title,created_at,NULL,'По условиям предложения','manual_grant',NULL FROM commerce_manual_bases WHERE account_id=$1 AND batch IS NULL
  UNION ALL SELECT id,title,revoked_at,revoked_by,NULL,'manual_revoke',NULL FROM commerce_manual_bases WHERE account_id=$1 AND revoked_at IS NOT NULL ORDER BY at DESC,basis`,
         [account],

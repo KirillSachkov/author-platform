@@ -1,4 +1,5 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
+import { lockCurrentAccount } from "../../identity/index.js";
 import { sellingOffer } from "./offer-sale.js";
 import { admitsPayment } from "./enrollment.js";
 import {
@@ -244,6 +245,7 @@ export async function reserve(
   receiptContact: string,
 ) {
   return transaction(async (c) => {
+    if (!(await lockCurrentAccount(c.query.bind(c), account))) return;
     const definition = (
       await c.query<{ club: boolean }>(
         `SELECT parts @> '[{"kind":"club"}]'::jsonb AS club FROM commerce_offers WHERE id=$1`,

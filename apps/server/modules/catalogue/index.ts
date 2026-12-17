@@ -82,9 +82,10 @@ export async function handleCourses(req: Request) {
       .strictObject({ enabled: z.boolean() })
       .safeParse(await readJson(req, 4096));
     if (!input.success) return error(400, "invalid_command");
-    return Response.json({
-      enabled: await optionalNews(account.accountId, input.data.enabled),
-    });
+    const enabled = await optionalNews(account.accountId, input.data.enabled);
+    return enabled === null
+      ? error(401, "sign_in_required")
+      : Response.json({ enabled });
   }
   if (
     req.method === "GET" &&
@@ -145,7 +146,8 @@ export async function handleCourses(req: Request) {
       !(await editionAccess(id.data, null, account))?.allowed
     )
       return error(403, "course_required");
-    await setBookmark(account.accountId, id.data, input.data.saved);
+    if (!(await setBookmark(account.accountId, id.data, input.data.saved)))
+      return error(401, "sign_in_required");
     return Response.json({ saved: input.data.saved });
   }
   if (req.method === "GET" && path === "/api/v1/courses/library") {
@@ -277,11 +279,14 @@ export async function handleCourses(req: Request) {
       const lessons = entry.lessons.filter((p) => released.has(p.materialId));
       return full ? [{ ...entry, lessons }] : lessons;
     });
-    if (account)
-      await recordVisit("programme.opened", {
+    if (
+      account &&
+      !(await recordVisit("programme.opened", {
         account: account.accountId,
         course: id,
-      });
+      }))
+    )
+      return error(401, "sign_in_required");
     if (full && account)
       return Response.json({
         ...learnerProgramme(
@@ -358,30 +363,39 @@ async function handleProgress(
     ])
     .safeParse(await readJson(req, 4096));
   if (!input.success) return error(400, "invalid_progress");
-  if ("visit" in input.data)
+  if ("visit" in input.data) {
+    const visitId = await visit(account.accountId, mid, course ?? null);
+    if (!visitId) return error(401, "sign_in_required");
     return Response.json(
-      { visitId: await visit(account.accountId, mid, course ?? null) },
+      { visitId },
       { headers: { "Cache-Control": "no-store" } },
     );
+  }
   if ("completed" in input.data) {
-    await mark(account.accountId, mid, input.data.completed, async (query) => {
-      const allowed =
-        account.role === "author" ? null : [...edition.access.grants];
-      const courses = (await lockedCourses(query, allowed)).filter((c) =>
-        placements(c.published ?? []).some(
-          (p) => p.materialId === mid && !p.optional,
-        ),
-      );
-      const facts = await publishedLessonSummaries(
-        courses.flatMap((c) =>
-          placements(c.published ?? []).map((p) => p.materialId),
-        ),
-        query,
-      );
-      return courses
-        .map((c) => publishedComposition(c, facts))
-        .filter((c) => c.required.includes(mid));
-    });
+    const active = await mark(
+      account.accountId,
+      mid,
+      input.data.completed,
+      async (query) => {
+        const allowed =
+          account.role === "author" ? null : [...edition.access.grants];
+        const courses = (await lockedCourses(query, allowed)).filter((c) =>
+          placements(c.published ?? []).some(
+            (p) => p.materialId === mid && !p.optional,
+          ),
+        );
+        const facts = await publishedLessonSummaries(
+          courses.flatMap((c) =>
+            placements(c.published ?? []).map((p) => p.materialId),
+          ),
+          query,
+        );
+        return courses
+          .map((c) => publishedComposition(c, facts))
+          .filter((c) => c.required.includes(mid));
+      },
+    );
+    if (!active) return error(401, "sign_in_required");
   } else {
     const { block, recording } = input.data;
     if (
@@ -489,8 +503,9 @@ async function readLesson(
       ({ body }) => body.kind !== "reference" || visible.has(body.target),
     );
   }
-  if (account)
-    await recordVisit(
+  if (
+    account &&
+    !(await recordVisit(
       "lesson.opened",
       {
         account: account.accountId,
@@ -506,7 +521,9 @@ async function readLesson(
           : {}),
       },
       edition.clubCourses,
-    );
+    ))
+  )
+    return error(401, "sign_in_required");
   let programme = null;
   if (account && course && edition.access.allowsCourse(course)) {
     const row = await getCourse(course);

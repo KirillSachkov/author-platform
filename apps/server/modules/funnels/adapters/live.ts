@@ -7,6 +7,8 @@ import { liveFeed } from "../../../../../packages/contracts/live.js";
 import { grantSessionMaterials } from "../../access/index.js";
 import {
   linkedRecipients,
+  withCurrentAccount,
+  lockCurrentAccount,
   confirmedTelegramAccount,
 } from "../../identity/index.js";
 import { audiences, eligible, visibleAudience } from "./audience.js";
@@ -66,11 +68,15 @@ export async function preference(
   enabled?: boolean,
   client: Pick<PoolClient, "query"> = db,
 ) {
-  if (enabled !== undefined)
-    await client.query(
-      "INSERT INTO funnels.live_preference VALUES($1,$2,$3) ON CONFLICT(account_id,category) DO UPDATE SET enabled=excluded.enabled",
-      [account, category, enabled],
+  if (enabled !== undefined) {
+    const current = await withCurrentAccount(account, (query) =>
+      query(
+        "INSERT INTO funnels.live_preference VALUES($1,$2,$3) ON CONFLICT(account_id,category) DO UPDATE SET enabled=excluded.enabled",
+        [account, category, enabled],
+      ),
     );
+    return current ? enabled : null;
+  }
   return (
     (
       await client.query<{ enabled: boolean }>(
@@ -83,6 +89,8 @@ export async function preference(
 
 export async function reminder(actor: Actor, id: string, enabled: boolean) {
   return withEvent(id, async (c) => {
+    if (!(await lockCurrentAccount(c.query.bind(c), actor.accountId)))
+      return false;
     const e = (await sessions(actor, id, c)).items[0];
     if (!e || e.started || Date.parse(e.at) <= Date.now()) return false;
     if (enabled)

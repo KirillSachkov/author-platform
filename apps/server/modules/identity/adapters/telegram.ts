@@ -1,10 +1,12 @@
 import { createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { CompiledQuery, type Transaction } from "kysely";
 import {
   botReply,
   confirmationCode,
   type BotReply,
   type TelegramEvent,
+  type TelegramProof,
 } from "../../../../../packages/contracts/telegram.js";
 import { database, identityConnection as connection } from "./database.js";
 
@@ -15,6 +17,7 @@ interface Attempt {
   id: string;
   purpose: "link" | "login" | "change-current" | "change-next";
   account_id: string | null;
+  target_id: string | null;
   state: "pending" | "approved" | "cancelled" | "conflict" | "consumed";
   telegram_id: string | null;
   expired: boolean;
@@ -35,6 +38,22 @@ export async function linkedTelegram(accountId: string) {
     [accountId, botIdentity()],
   );
   return result.rows[0]?.telegram_id;
+}
+export async function pinConflictingLink(
+  db: PoolClient,
+  change: string,
+  proof: TelegramProof,
+) {
+  const result = await db.query(
+    `UPDATE identity.contact_change c SET target_id=a.target_id,target_version=a.target_version,next_telegram=a.telegram_id
+     FROM identity.telegram_attempt a
+     WHERE c.id=$1 AND a.id=$2 AND a.secret_hash=$3 AND a.account_id=c.account_id
+       AND c.bot=a.bot AND a.purpose='link' AND a.state='conflict'
+       AND a.contact_version=c.initial_version AND a.expires>clock_timestamp()
+       AND a.telegram_id IS NOT NULL AND a.target_id IS NOT NULL AND a.target_version IS NOT NULL`,
+    [change, proof.attemptId, digest(proof.browserSecret)],
+  );
+  return result.rowCount === 1;
 }
 function contactStartToken(id: string) {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -76,7 +95,7 @@ export async function beginTelegram(
     `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version,identify_by_bot)
      SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0),$8
      FROM (VALUES (1)) AS request(n) LEFT JOIN identity."user" u
-     ON u."emailVerified" AND (u.id=$3 OR ($3 IS NULL AND u.email=$7))`,
+     ON u.id=$3 OR ($3 IS NULL AND u."emailVerified" AND u.email=$7)`,
     [
       attemptId,
       purpose,
@@ -127,12 +146,20 @@ async function decide(
     return decline;
   if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
-    if (row.identify_by_bot && !row.telegram_id) {
-      // Pin the account seen in the private chat. A later replacement or
-      // recovery must invalidate the proof, even before browser completion.
+    if (
+      !row.telegram_id &&
+      (row.identify_by_bot ||
+        row.purpose === "change-next" ||
+        row.purpose === "link")
+    ) {
+      // Pin the owner at the first private /start. Later changes must not
+      // turn an occupied contact into a free one, or switch the signed-in buyer.
+      const owner = row.identify_by_bot
+        ? "account_id=u.id,contact_version=u.contact_version"
+        : "target_id=u.id,target_version=u.contact_version";
       await query(
         db,
-        `UPDATE identity.telegram_attempt a SET account_id=u.id,contact_version=u.contact_version
+        `UPDATE identity.telegram_attempt a SET ${owner}
          FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
          WHERE a.id=$1 AND l.bot=a.bot AND l.telegram_id=$2`,
         [row.id, event.telegramId],
@@ -321,7 +348,7 @@ export async function browserTelegram(
       return Response.json({ error: state }, { status: 409 });
     if (row.identify_by_bot && !row.account_id)
       row.account_id = await registerTelegramBuyer(db, row.telegram_id);
-    if (row.purpose === "link" && row.account_id) {
+    if (row.purpose === "link" && row.account_id && !row.target_id) {
       await query(
         db,
         "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
@@ -330,6 +357,7 @@ export async function browserTelegram(
     }
     if (
       !row.account_id ||
+      (row.target_id && row.target_id !== row.account_id) ||
       !(await matchesLink(db, row.account_id, row.telegram_id))
     ) {
       await query(

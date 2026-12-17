@@ -962,12 +962,16 @@ await test("a finger moves sections and steps of a navigation; a tap keeps its m
     await setup.touch("touchMove", shortX, shortY + shift);
   await page.waitForSelector(".drag");
   await setup.touch("touchEnd");
-  // A finger needs this long to come back; a faster touch is not a tap for a browser.
+  await released(page);
+  // A finger returns to the handle after the drag. Scrolling may now put a
+  // different row under the old coordinates. Check which menu opens, too.
   await page.waitForTimeout(120);
-  await setup.touch("touchStart", shortX, shortY);
-  await setup.touch("touchEnd");
-  await page.locator("details.menu[open]").waitFor({ timeout: 5000 });
-  await page.locator("details.menu[open] summary").tap();
+  assert.equal(await page.locator("details.menu[open]").count(), 0);
+  const step = page.locator(mark("s1", 2));
+  await step.locator(":scope > .menu.hdl summary").tap();
+  const menu = step.locator(":scope > details.menu[open]");
+  await menu.waitFor({ timeout: 5000 });
+  await menu.locator("summary").tap();
   await page.waitForFunction(
     () => !document.querySelector("details.menu[open]"),
   );

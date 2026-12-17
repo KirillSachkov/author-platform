@@ -99,8 +99,8 @@ export async function handleReport(
   }
   if (request.method !== "GET") return error(405);
   if (pathname === reportPath && !query.size) {
-    const { events, members } = await reportSnapshot(activeMembers);
-    return Response.json(salesReport(events, members));
+    const { events, members, owners } = await reportSnapshot(activeMembers);
+    return Response.json(salesReport(events, members, owners));
   }
   const contact = z.uuid().safeParse(query.get("contact"));
   if (pathname === contactPath && contact.success && query.size === 1) {
@@ -115,4 +115,14 @@ export async function handleReport(
 import { hasOpened as opened } from "./adapters/database.js";
 export function hasOpened(...args: Parameters<typeof opened>) {
   return opened(...args);
+}
+
+import type { AccountPair } from "../../../../packages/runtime/account-merge.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+import { combineCourseStarts as transferStarts } from "./adapters/database.js";
+export function combineCourseStarts(
+  query: TransactionQuery,
+  pair: AccountPair,
+) {
+  return transferStarts(query, pair.source, pair.destination);
 }

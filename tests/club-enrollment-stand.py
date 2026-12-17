@@ -4,14 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
-from pathlib import Path
 import secrets
 import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, sql, web
+from cabinet_fixture import account, expect, output, sql, web
+from controlled_evidence import report_passed
 from support_bank_fixture import attempt, container, notify, setup
 from club_enrollment_billing import verify_subscription
 
@@ -371,32 +371,4 @@ try:
 finally:
     output(*role, "revoke", data=email)
 
-report = Path(".evidence") / ("stand-" + revision) / "club-enrollment.json"
-report.parent.mkdir(parents=True, exist_ok=True)
-report.write_text(
-    json.dumps(
-        dict(
-            revision=revision,
-            result="passed",
-            provider="controlled",
-            checks=checks,
-            limitations="Только синтетические данные, без рассылок и настоящих платежей.",
-        ),
-        ensure_ascii=False,
-        indent=2,
-    )
-)
-entry = Path(".evidence/feature-checks/149.json")
-entry.parent.mkdir(parents=True, exist_ok=True)
-result = dict(
-    revision=revision,
-    date=datetime.now(timezone.utc).date().isoformat(),
-    result="passed",
-    provider="controlled",
-    actual=" ".join(checks),
-    reference=report.name,
-)
-entry.write_text(
-    json.dumps(dict(evidence=[result], ownerAcceptance=[]), ensure_ascii=False, indent=2)
-)
-print(json.dumps(dict(revision=revision, checks=len(checks), result="passed")))
+report_passed(149, "club-enrollment.json", checks)

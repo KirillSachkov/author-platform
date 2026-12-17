@@ -315,7 +315,9 @@ if (begin && beginFeedback) {
       keys.set(email, idempotencyKey);
       const reply = await post("/api/v1/support", {
         action: "recover",
-        id: readField(fields, "id"),
+        ...(fields.has("accountId")
+          ? { accountId: readField(fields, "accountId") }
+          : { id: readField(fields, "id") }),
         email,
         idempotencyKey,
         independentlyVerified: true,
@@ -355,7 +357,7 @@ if (begin && beginFeedback) {
       if (code === "purchase_required" || reply.status === 404) {
         showStatus(
           beginFeedback,
-          "Подтверждённый кабинет по этому заказу недоступен для восстановления.",
+          "Кабинет недоступен для восстановления.",
           true,
         );
         return;

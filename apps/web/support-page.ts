@@ -83,9 +83,13 @@ function listPage(students: boolean, query: string) {
   const { form, list, statuses } = search(students, query);
   return `${adminHead(students ? "Ученики" : "Заказы")}${form}${chips(!students)}${statuses}<div style="margin-top: 16px">${list}</div>`;
 }
+function recoveryForm(subject: "accountId" | "id", id: string) {
+  return `<section><div class="sh"><h2 class="h2">Восстановить кабинет</h2></div><form class="card adm-form" id="begin-recovery" method="post"><p class="rts">Проверь личность покупателя по независимому подтверждению. ${subject === "id" ? "Чек помогает найти заказ." : "Имя, адрес и чек сами по себе не доказывают владение."} Покупатель подтвердит новый свободный адрес кодом из письма.</p><input name="${subject}" type="hidden" value="${escapeHtml(id)}"><label class="field"><span class="flab">Новая почта</span><input class="inp" name="email" type="email" maxlength="254" autocomplete="off" autocapitalize="none" required></label><label class="adm-check"><input type="checkbox" required>Я проверил личность покупателя по независимому подтверждению</label><button class="btn pri" type="submit">Отправить код на новую почту</button><p class="fine" role="status"></p></form></section>`;
+}
+
 function studentPage(account: string, card: Student, query: string) {
   const { form, list } = search(true, query, account);
-  return `${back("Ученики", directory).replace("adm-back", "adm-back only-m")}<div class="hide-m">${adminHead("Ученики")}${form}${chips(false)}</div><div class="two" style="margin-top: 16px"><div class="hide-m">${list}</div><div class="aside"><div class="hide-d hide-m sh" style="margin-top: 8px"><h2 class="h2">Карточка ученика</h2></div>${studentPanel(card, account)}</div></div>`;
+  return `${back("Ученики", directory).replace("adm-back", "adm-back only-m")}<div class="hide-m">${adminHead("Ученики")}${form}${chips(false)}</div><div class="two" style="margin-top: 16px"><div class="hide-m">${list}</div><div class="aside"><div class="hide-d hide-m sh" style="margin-top: 8px"><h2 class="h2">Карточка ученика</h2></div>${studentPanel(card, account)}${card.purchases.length ? "" : recoveryForm("accountId", account)}</div></div>`;
 }
 
 function money(amount: number) {
@@ -253,9 +257,7 @@ function detailPage(detail: SupportDetail) {
       ? "Чеки пока недоступны."
       : "Чек появится после подтверждения оплаты.",
   );
-  const recovery = order.paid
-    ? `<section><div class="sh"><h2 class="h2">Восстановить кабинет</h2></div><form class="card adm-form" id="begin-recovery" method="post"><p class="rts">Проверь личность покупателя по независимому подтверждению. Чек помогает найти заказ. Покупатель подтвердит новый свободный адрес кодом из письма.</p><input name="id" type="hidden" value="${order.id}"><label class="field"><span class="flab">Новая почта</span><input class="inp" name="email" type="email" maxlength="254" autocomplete="off" autocapitalize="none" required></label><label class="adm-check"><input type="checkbox" required>Я проверил личность покупателя по независимому подтверждению</label><button class="btn pri" type="submit">Отправить код на новую почту</button><p class="fine" role="status"></p></form></section>`
-    : "";
+  const recovery = order.paid ? recoveryForm("id", order.id) : "";
   const delivery = order.refunded
     ? "Доступ по покупке отозван"
     : order.issued

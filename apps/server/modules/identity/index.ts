@@ -1,3 +1,4 @@
+import type { PrepareAccountMerge } from "../../../../packages/runtime/account-merge.js";
 import type { LocalRole } from "../../../../packages/contracts/local-roles.js";
 import {
   contactRequest,
@@ -60,20 +61,30 @@ export function configureAuthor(action: "grant" | "revoke", email: string) {
 export async function resolveAccount(
   headers: Headers,
 ): Promise<AccountView | null> {
+  return (await currentSession(headers))?.account ?? null;
+}
+async function currentSession(
+  headers: Headers,
+): Promise<{ account: AccountView; sessionId: string } | null> {
   if (!headers.get("cookie")) return null;
   const session = await auth().api.getSession({ headers });
   if (!session) return null;
   const { id: accountId, email } = session.user;
-  if (!session.user.emailVerified) {
-    if (email !== null || !(await linkedTelegram(accountId))) return null;
-    return { accountId, email: null, role: "buyer" };
-  }
+  if (
+    !session.user.emailVerified &&
+    (email !== null || !(await linkedTelegram(accountId)))
+  )
+    return null;
   return {
-    accountId,
-    email,
-    role: (await isAuthor(accountId))
-      ? ("author" as const)
-      : ("buyer" as const),
+    sessionId: session.session.id,
+    account: {
+      accountId,
+      email,
+      role:
+        session.user.emailVerified && (await isAuthor(accountId))
+          ? "author"
+          : "buyer",
+    },
   };
 }
 export async function requireAuthor(headers: Headers) {
@@ -87,21 +98,28 @@ export async function requireAuthor(headers: Headers) {
 function error(status: number, error: string) {
   return Response.json({ error }, { status });
 }
-export async function handleIdentity(request: Request): Promise<Response> {
+export async function handleIdentity(
+  request: Request,
+  prepare?: PrepareAccountMerge,
+): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (
     request.method === "POST" &&
     path.startsWith("/api/v1/account/contact/")
   ) {
-    const account = await resolveAccount(request.headers);
-    if (!account || request.headers.has("authorization"))
+    const session = await currentSession(request.headers);
+    if (!session || request.headers.has("authorization"))
       return error(401, "sign_in_required");
     if (
       request.headers.get("content-type")?.split(";")[0] !== "application/json"
     )
       return error(415, "json_required");
     return contactRequest(
-      account.accountId,
+      {
+        accountId: session.account.accountId,
+        sessionId: session.sessionId,
+        prepare,
+      },
       path.slice("/api/v1/account/contact/".length),
       await readJson(request),
     );
@@ -319,7 +337,13 @@ export async function sessionIdentity(headers: Headers) {
   return (await auth().api.getSession({ headers }))?.session.id;
 }
 
-import { grantRecipients as resolveRecipients } from "./adapters/database.js";
+import {
+  grantRecipients as resolveRecipients,
+  lockCurrentAccount as lockActiveId,
+} from "./adapters/database.js";
+export function lockCurrentAccount(query: TransactionQuery, account: string) {
+  return lockActiveId(query, account);
+}
 export function grantRecipients(...args: Parameters<typeof resolveRecipients>) {
   return resolveRecipients(...args);
 }
@@ -331,4 +355,23 @@ export function telegramSnapshot(
   telegramId: string,
 ) {
   return readSnapshot(query, bot, telegramId);
+}
+
+import {
+  historySubjects as previousSubjects,
+  historyOwners as mergedOwners,
+} from "./adapters/database.js";
+export function historyOwners(query: TransactionQuery) {
+  return mergedOwners(query);
+}
+export function historySubjects(account: string) {
+  return previousSubjects(account);
+}
+
+import { withCurrentAccount as currentAccountWrite } from "./adapters/database.js";
+export function withCurrentAccount(
+  account: string,
+  run: (query: TransactionQuery) => Promise<unknown>,
+) {
+  return currentAccountWrite(account, run);
 }

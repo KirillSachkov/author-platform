@@ -75,16 +75,19 @@ export async function supportRequest(
       ? Response.json({ error: "preview_required" }, { status: 409 })
       : missing();
   }
-  const result = await readSupport(c.id);
-  if (!result) return missing();
+  const result = c.id ? await readSupport(c.id) : null;
   if (c.action === "read")
-    return Response.json({
-      ...result,
-      student: await studentCard(result.order.accountId, materials),
-    });
-  if (!result.order.paid)
+    return result
+      ? Response.json({
+          ...result,
+          student: await studentCard(result.order.accountId, materials),
+        })
+      : missing();
+  const account = c.accountId ?? result?.order.accountId;
+  if (!account) return missing();
+  if (result && !result.order.paid)
     return Response.json({ error: "purchase_required" }, { status: 409 });
-  return beginRecovery(author.accountId, result.order.accountId, {
+  return beginRecovery(author.accountId, account, {
     idempotencyKey: c.idempotencyKey,
     email: c.email,
     independentlyVerified: c.independentlyVerified,
