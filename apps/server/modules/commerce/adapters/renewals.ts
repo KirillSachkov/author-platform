@@ -76,8 +76,7 @@ async function stopLifetimeRenewal(
 }
 // A gift may have moved the next payment after the worker read its queue.
 // Check the locked mandate itself and the reserved date at every stage.
-const dueMandate = `s.state='active' AND s.next_due<=now() AND commerce_refused_at(s) IS NULL`;
-const dueAttempt = `${dueMandate} AND s.next_due=r.due`;
+const dueAttempt = `commerce_renewal_due(s) AND s.next_due=r.due`;
 
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
@@ -92,7 +91,7 @@ export async function reserveRenewal(terminal: string) {
       SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals due
       JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
-      AND ${dueMandate} AND s.next_due=due.next_due
+      AND commerce_renewal_due(s) AND s.next_due=due.next_due
       AND ${noUnsettledPrepayment("o.account_id")}
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal, blockingStates],
