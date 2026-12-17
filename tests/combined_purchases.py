@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from cabinet_fixture import expect, output, publish_test_offer, sql
 from stand_lock import hold_lock
-from support_bank_fixture import attempt, container, notify, order_row, setup, wait
+from support_bank_fixture import attempt, container, notify, order_row, process_purchases, setup, wait
 
 
 def hold_catalog():
@@ -54,25 +54,13 @@ def paid_course(author, buyer, old_identity=None):
         expect(200, "commerce/orders", dict(id=order, offer=offer), buyer)
     sale = attempt(buyer, order, 17000, "test")
     assert notify(sale) == (200, "OK")
-    process()
+    process_purchases()
     wait(lambda: order_row(buyer, order)["issued"])
     route = f"courses/{course}/lessons/{lesson}"
     expect(200, route, session=buyer)
     assert expect(200, route + "/progress", {"visit": True}, buyer)[1]["visitId"]
     expect(200, f"lessons/{lesson}/progress", dict(completed=True), buyer)
     return sale, route, lesson
-
-
-def process():
-    output(
-        "docker",
-        "exec",
-        container,
-        "node",
-        "--input-type=module",
-        "-e",
-        "import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()",
-    )
 
 
 def purchase_history(author, address, mail, chat):

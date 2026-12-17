@@ -7,7 +7,7 @@ import json
 from author_parity import comparison, denied, request, uid
 from cabinet_fixture import account, expect, output, publish_test_offer, sql
 from identity_fixture import begin, bot, decide, start, user
-from support_bank_fixture import purchase
+from support_bank_fixture import checkout, notify, order_row, process_purchases, wait
 
 
 def instant(hours):
@@ -211,8 +211,15 @@ async def assistance(owner, writer, editor, same, course, material, news):
     announcement = "courses/announcements/" + news
     expect(403, lesson, session=buyer)
     expect(404, announcement, session=buyer)
-    payment = purchase(owner, buyer, course, 43100, communities=[uid()])
+    payment = checkout(owner, buyer, course, 43100, communities=[uid()])
+    assert notify(payment) == (200, "OK")
     order = payment["order"]
+
+    def issued():
+        process_purchases()
+        return order_row(buyer, order)["issued"]
+
+    wait(issued)
     expect(200, lesson, session=buyer)
     expect(200, announcement, session=buyer)
     expect(403, "support", dict(action="student", accountId=buyer_id), buyer)

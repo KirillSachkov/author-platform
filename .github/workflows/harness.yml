@@ -336,6 +336,8 @@ jobs:
       - name: Подготовить редакционный клиент и браузер
         run: |
           npm ci --no-audit --no-fund && npm run build
+          python3 tests/commerce-profile.py "$RUNNER_TEMP/author-bank.env"
+          echo "STAND_BANK_CONFIG_FILE=$RUNNER_TEMP/author-bank.env" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/editorial"
           "$RUNNER_TEMP/editorial/bin/pip" install mcp==1.26.0
           npm install --prefix "$RUNNER_TEMP/editorial" --no-audit --no-fund agent-browser@0.43.0
@@ -353,7 +355,7 @@ jobs:
       - name: Сверить реестр с кабинетом и тремя вариантами запуска MCP
         run: node tools/checks/author-inventory.mjs ".evidence/stand-$(git rev-parse HEAD)/author-inventory.json"
       - name: Проверить команды, права клиентов и конфликт версий через HTTPS
-        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py --acceptance
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -429,6 +431,35 @@ jobs:
           if-no-files-found: error
       - run: ./stand clean --light
         if: always()
+  author-acceptance:
+    needs: [editorial, learning-video]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: python3 tests/author-acceptance-check.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/owner/editorial
+      - uses: actions/download-artifact@v4
+        with:
+          name: playback-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/owner/playback
+      - uses: actions/download-artifact@v4
+        with:
+          name: progress-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/owner/progress
+      - name: Сверить операции владельца с результатами API и MCP на том же SHA
+        run: python3 tests/author_evidence.py "$RUNNER_TEMP/owner"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: author-acceptance-${{ github.event.pull_request.head.sha || github.sha }}
+          path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/author-acceptance.json
+          include-hidden-files: true
+          if-no-files-found: error
   club-tariffs:
     runs-on: ubuntu-24.04
     steps:
