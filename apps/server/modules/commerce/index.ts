@@ -2,6 +2,7 @@ import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
 import { receiptContact } from "../../../../packages/contracts/receipt-contact.js";
+import { renewalSchedule } from "../../../../packages/contracts/club-agreement.js";
 import { clubId } from "../../../../packages/contracts/club-id.js";
 import {
   clubEnrollmentPlan,
@@ -376,7 +377,7 @@ export async function handleCommerce(
               ...(recurring
                 ? {
                     nextDate: expiry.slice(0, 10),
-                    nextAmount: db.renewalSchedule(club, amount).amount,
+                    nextAmount: renewalSchedule(club, amount).amount,
                   }
                 : {}),
             }

@@ -1,3 +1,4 @@
+import { renewalSchedule } from "../../../../../packages/contracts/club-agreement.js";
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
 import { restoreOffer } from "./restoration.js";
@@ -430,16 +431,6 @@ async function courseCheckout(
   return courses.every((id) => covered.has(id)) ? "pending" : "pay";
 }
 
-export function renewalSchedule(
-  club: Extract<Part, { kind: "club" }>,
-  firstAmount: number,
-) {
-  const discount = club.discount;
-  return {
-    amount: discount?.periods === 1 ? discount.regularAmount : firstAmount,
-    remaining: discount?.periods ? discount.periods - 1 : null,
-  };
-}
 type CheckoutOrder = Order & {
   offer_id: string;
   restore_parent: string | null;

@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  clubEdition,
+  clubAgreement,
+  agreedStatement,
+  renewalCalendar,
+  appliesTo,
+} from "../packages/contracts/club-agreement.js";
+import { clubId } from "../packages/contracts/club-id.js";
+
+const current = {
+  edition: 1,
+  acceptance: "separate",
+  plans: [
+    { months: 1, recurring: true },
+    { months: 6, recurring: false },
+    { months: null, recurring: false },
+  ],
+  offer: "Условия вымышленного клуба",
+  renewal: "Разрешение на повторные платежи",
+  composition: "Доступ к библиотеке",
+  limitations: "Только для участника",
+  telegram: "Для беседы нужен Telegram",
+  refund: "Можно обратиться за возвратом",
+  seller: "Тестовый организатор",
+  support: "operator@example.test",
+} as const;
+const club = {
+  kind: "club",
+  id: clubId,
+  title: "Клуб",
+  days: null,
+  months: 1,
+  recurring: true,
+} as const;
+
+await test("edition one always requires a separate acceptance and covers only its listed plans", () => {
+  const edition = clubEdition.parse(current);
+  assert.equal(appliesTo(edition, club), true);
+  assert.equal(appliesTo(edition, { ...club, recurring: false }), false);
+  assert.equal(appliesTo(edition, { ...club, months: 12 }), false);
+  assert.equal(
+    appliesTo(edition, { ...club, months: null, recurring: false }),
+    true,
+  );
+  for (const change of [
+    { acceptance: "payment" },
+    { plans: [] },
+    { plans: [{ months: null, recurring: true }] },
+    { plans: [current.plans[0], current.plans[0]] },
+    { offer: "  " },
+    { renewal: undefined },
+    { seller: "" },
+    { support: "" },
+    { refund: undefined },
+    { limitations: " " },
+    { telegram: "" },
+  ])
+    assert.equal(
+      clubEdition.safeParse({ ...current, ...change }).success,
+      false,
+    );
+  const payment = clubEdition.parse({
+    ...current,
+    edition: 2,
+    acceptance: "payment",
+  });
+  assert.equal(agreedStatement(payment), "Оплачивая, принимаю оферту клуба");
+  assert.equal(agreedStatement(edition), "Принимаю оферту клуба");
+});
+
+await test("the calendar counts the current payment and clips each renewal independently at month end", () => {
+  const plan = { ...club, discount: { regularAmount: 86000, periods: 4 } };
+  const date = "2028-01-31";
+  assert.deepEqual(renewalCalendar(plan, 54000, date), {
+    nextDate: date,
+    nextAmount: 54000,
+    regularAmount: 86000,
+    periods: 4,
+    regularFrom: "2028-04-29",
+  });
+  const calendar = (periods: number | null) =>
+    renewalCalendar(
+      { ...plan, discount: { ...plan.discount, periods } },
+      54000,
+      date,
+    );
+  assert.equal(calendar(1)?.regularFrom, date);
+  assert.equal(calendar(1)?.nextAmount, 86000);
+  assert.equal(calendar(null)?.regularFrom, null);
+  assert.equal(calendar(null)?.nextAmount, 54000);
+  assert.equal(
+    renewalCalendar({ ...plan, months: 12 }, 54000, "2028-02-29")?.regularFrom,
+    "2031-02-28",
+  );
+  assert.equal(
+    renewalCalendar({ ...club, recurring: false }, 54000, date),
+    null,
+  );
+  assert.equal(
+    renewalCalendar({ ...club, recurring: false, months: null }, 54000, null),
+    null,
+  );
+  assert.throws(() => renewalCalendar(plan, 54000, null));
+  assert.throws(() => calendar(2147483647));
+});
+
+await test("the buyer identifies a specific version, action, displayed amount and proof", () => {
+  const proof = {
+    id: "00000000-0000-4000-8000-000000000159",
+    edition: 1,
+    action: "accept",
+    amount: 43000,
+    digest: "a".repeat(64),
+  };
+  assert.deepEqual(clubAgreement.parse(proof), proof);
+  for (const change of [
+    { action: undefined },
+    { action: "view" },
+    { id: undefined },
+    { amount: undefined },
+    { digest: "old" },
+    { edition: 0 },
+    { consent: true },
+  ]) {
+    assert.equal(
+      clubAgreement.safeParse({ ...proof, ...change }).success,
+      false,
+    );
+  }
+});
