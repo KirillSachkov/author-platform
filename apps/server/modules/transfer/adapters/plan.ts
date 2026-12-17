@@ -63,6 +63,13 @@ export async function planImport(
     r.handle.kind === "alias" ? "" : r.handle.account,
   );
   const logins = byKey(source.directory.logins, (l) => l.account);
+  const references = new Map(
+    source.directory.accounts.map((a) => [a.id, a.ref]),
+  );
+  const links = byKey(
+    source.directory.links.filter((l) => l.state === "verified"),
+    (l) => l.ref,
+  );
   const active = byKey(rights.active, (r) => r.account);
   const holders = new Set(rights.members);
   const imported: Buyer[] = [];
@@ -73,7 +80,11 @@ export async function planImport(
     const account = prepared.id("buyer", buyer.source);
     const handle = { kind: "buyer" as const, account };
     const prior = changes.previous(handle);
-    const binding = [buyer, logins.get(buyer.source)?.[0]?.subject];
+    const binding = [
+      buyer,
+      logins.get(buyer.source)?.[0]?.subject,
+      links.get(references.get(buyer.source)!),
+    ];
     const identity = await inspectImportedBuyer(query, account, buyer);
     const owned = old.get(account) ?? [];
     const previous = owned.flatMap((r) =>
@@ -136,12 +147,10 @@ export async function planImport(
       }
     }
   }
-  for (const buyer of review) {
-    if (
-      source.directory.accounts.some((a) => a.id === buyer.source) &&
-      !eligible.some((b) => b.source === buyer.source)
-    )
-      protectedAccounts.add(prepared.id("buyer", buyer.source));
+  const eligibleSources = new Set(eligible.map((b) => b.source));
+  for (const account of references.keys()) {
+    if (!eligibleSources.has(account))
+      protectedAccounts.add(prepared.id("buyer", account));
   }
   await planLibrary(
     query,
@@ -184,7 +193,35 @@ export async function planImport(
     members,
     botName,
   );
+  // Fresh exclusions are reconciled individually. Never silently withdraw a
+  // previous grant because a new export no longer proves the same identity.
+  const disputed = new Set(
+    rights.review
+      .filter((x) => x.reason === "payment-mismatch")
+      .map((x) => x.source),
+  );
+  const conflict = source.entitlements.rights.some(
+    (r) => disputed.has(r.id) && old.has(prepared.id("buyer", r.account)),
+  );
+  const canApply =
+    reverse ||
+    !(
+      conflict ||
+      [...protectedAccounts].some((account) => old.has(account)) ||
+      review.some((r) =>
+        [
+          "changed-grant",
+          "existing-link",
+          "unmapped-right",
+          "payment-review",
+        ].includes(r.reason),
+      ) ||
+      changes.rows.some(
+        (r) => r.handle.kind === "grant" && r.decision === "preserve",
+      )
+    );
   const report = {
+    canApply,
     buyers,
     review,
     unregistered,

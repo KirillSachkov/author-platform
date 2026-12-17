@@ -74,6 +74,7 @@ async function run(
   if ("confirmation" in command) {
     if (command.confirmation !== confirmation)
       throw new TransferError("transfer_confirmation_changed");
+    if (!report.canApply) throw new TransferError("transfer_review_required");
     if (!prepared.same) {
       for (const row of rows) await applyChange(query, row);
       await query(

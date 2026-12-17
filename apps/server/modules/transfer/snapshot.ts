@@ -59,6 +59,16 @@ export function prepareSnapshot(
   // A delta carries the original keys with an explicit end or refund.
   const inventory = [
     ...directory.accounts.map((a) => hash(["account", a.id, a.ref])),
+    ...destinations.materials.map((m) =>
+      hash(["material", m.id, m.slug, m.target]),
+    ),
+    ...destinations.courses.map((c) => hash(["course", c.id, c.target])),
+    ...destinations.recordings.map((r) =>
+      hash(["recording", r.id, r.target, r.material]),
+    ),
+    ...destinations.communities.map((c) =>
+      hash(["community", c.id, c.target, c.chat]),
+    ),
     ...entitlements.payments.map((p) => hash(["payment", p.id, p.account])),
     ...entitlements.rights.map((r) =>
       hash(["right", r.id, r.account, r.basis, r.payment, r.kind, r.target]),
