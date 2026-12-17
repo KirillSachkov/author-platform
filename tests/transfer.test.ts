@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  planTransferChange,
   reconcileBuyers,
   reconcileRights,
 } from "../apps/server/modules/transfer/index.js";
@@ -209,4 +210,110 @@ await test("explain unmatched payments and entitlements, never turn a refund int
   );
   assert.throws(() => checked([sale, sale], [charge]));
   assert.throws(() => checked([sale], [charge, charge]));
+});
+
+await test("repeat, delta and rollback change only unmodified rows owned by this import", () => {
+  const stored = { stamp: "created", digest: "one" };
+  assert.equal(planTransferChange(undefined, null, "one"), "add");
+  assert.equal(planTransferChange(stored, "created", "one"), "same");
+  assert.equal(planTransferChange(stored, "created", "two"), "replace");
+  assert.equal(planTransferChange(stored, "created", undefined), "remove");
+  // Keep learner edits, including deletion of a saved bookmark, across refresh and rollback.
+  for (const current of [null, "student"]) {
+    for (const next of ["one", "two", undefined]) {
+      assert.equal(planTransferChange(stored, current, next), "preserve");
+    }
+  }
+  assert.equal(planTransferChange(undefined, "independent", "one"), "preserve");
+  assert.equal(planTransferChange(undefined, null, undefined), "same");
+});
+
+import { transferCommand } from "../packages/contracts/transfer.js";
+const courseId = "c9173354-fe39-4a37-9f7d-e5a5bd22b191";
+const lessonId = "7a02721e-a462-421b-9faa-d8cff454f6ba";
+const groupId = "0f191368-42c5-462c-8716-530303577df7";
+const destinations = {
+  courses: [{ id: original, target: courseId, materials: ["light"] }],
+  materials: [
+    {
+      id: "light",
+      target: lessonId,
+      slug: "morning-light",
+      open: false,
+      version: 1,
+    },
+  ],
+  recordings: [],
+  communities: [],
+  club: [{ target: groupId, chat: "-1000100" }],
+};
+const snapshot = {
+  schema: 1,
+  series: "1841dbba-a33e-4411-bed1-c69d295ea15f",
+  revision: 1,
+  asOf: cutover,
+  directory: people,
+  entitlements: { original, cutover, rights: [sale], payments: [charge] },
+  destinations,
+  progress: [
+    {
+      kind: "read",
+      account: "student",
+      target: "light",
+      at: before,
+      completed: true,
+    },
+  ],
+};
+await test("a complete private snapshot has one mapping for each old path, no secret fields and a distinct write confirmation", () => {
+  const check = (patch: object = {}, command: object = {}) =>
+    transferCommand.safeParse({
+      action: "preview",
+      snapshot: { ...snapshot, ...patch },
+      ...command,
+    }).success;
+  assert.equal(check(), true);
+  for (const action of ["apply", "rollback"]) {
+    assert.equal(check({}, { action }), false);
+    assert.equal(check({}, { action, confirmation: "a".repeat(64) }), true);
+  }
+  assert.equal(check({ token: "secret" }), false);
+  assert.equal(check({ revision: 0 }), false);
+  assert.equal(check({ asOf: before }), false);
+  assert.equal(
+    check({ progress: [...snapshot.progress, ...snapshot.progress] }),
+    false,
+  );
+  for (const slug of [
+    "../private",
+    "//host",
+    "test?next=/",
+    "a#b",
+    "%2fother",
+  ]) {
+    assert.equal(
+      check({
+        destinations: {
+          ...destinations,
+          materials: [{ ...destinations.materials[0], slug }],
+        },
+      }),
+      false,
+    );
+  }
+  const another = {
+    ...destinations.materials[0],
+    id: "copy",
+    target: courseId,
+  };
+  assert.equal(
+    check({
+      destinations: {
+        ...destinations,
+        materials: [...destinations.materials, another],
+      },
+    }),
+    false,
+  );
+  assert.equal(check({ destinations: { ...destinations, club: [] } }), false);
 });

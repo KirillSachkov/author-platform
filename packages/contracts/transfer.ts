@@ -84,3 +84,94 @@ export const sourceRights = z.strictObject({
   payments: z.array(payment).refine(unique),
 });
 export type Entitlement = z.infer<typeof entitlement>;
+
+const target = z.uuid().toLowerCase();
+const mapping = { id: key, target };
+const destination = z.strictObject({
+  target,
+  chat: z.string().regex(/^-[1-9]\d{0,15}$/),
+});
+function uniqueTargets<T extends { target: string }>(rows: T[]) {
+  return new Set(rows.map((r) => r.target)).size === rows.length;
+}
+const destinations = z.strictObject({
+  courses: z
+    .array(z.strictObject({ ...mapping, materials: z.array(key) }))
+    .refine(unique)
+    .refine(uniqueTargets),
+  materials: z
+    .array(
+      z.strictObject({
+        ...mapping,
+        slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
+        open: z.boolean(),
+        version: z.int().positive(),
+      }),
+    )
+    .refine(unique)
+    .refine(uniqueTargets)
+    .refine((rows) => new Set(rows.map((r) => r.slug)).size === rows.length),
+  recordings: z
+    .array(z.strictObject({ ...mapping, material: key }))
+    .refine(unique)
+    .refine(uniqueTargets),
+  communities: z
+    .array(destination.extend({ id: key }))
+    .refine(unique)
+    .refine(uniqueTargets),
+  club: z
+    .array(destination)
+    .min(1)
+    .refine(uniqueTargets)
+    .refine((rows) => new Set(rows.map((r) => r.chat)).size === rows.length),
+});
+const progressSource = { account: key, target: key, at: instant };
+const progress = z.discriminatedUnion("kind", [
+  z.strictObject({
+    ...progressSource,
+    kind: z.literal("read"),
+    completed: z.boolean(),
+  }),
+  z.strictObject({ ...progressSource, kind: z.literal("bookmark") }),
+  z.strictObject({
+    ...progressSource,
+    kind: z.literal("position"),
+    seconds: z.number().nonnegative(),
+  }),
+]);
+export const transferSnapshot = z
+  .strictObject({
+    schema: z.literal(1),
+    series: target,
+    revision: z.int().positive(),
+    asOf: instant,
+    directory: sourceDirectory,
+    entitlements: sourceRights,
+    destinations,
+    progress: z
+      .array(progress)
+      .refine(
+        (rows) =>
+          new Set(
+            rows.map((r) => JSON.stringify([r.account, r.kind, r.target])),
+          ).size === rows.length,
+      ),
+  })
+  .refine(
+    (row) =>
+      row.asOf >= row.entitlements.cutover &&
+      row.progress.every((item) => item.at <= row.asOf),
+  );
+export type TransferSnapshot = z.infer<typeof transferSnapshot>;
+export const transferCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.enum(["preview", "preview-rollback"]),
+    snapshot: transferSnapshot,
+  }),
+  z.strictObject({
+    action: z.enum(["apply", "rollback"]),
+    snapshot: transferSnapshot,
+    confirmation: z.hash("sha256"),
+  }),
+]);
+export type TransferCommand = z.infer<typeof transferCommand>;
