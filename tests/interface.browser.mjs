@@ -1435,6 +1435,39 @@ test("both action panels of a lesson follow one state", async (t) => {
   state.failMark = false;
   await page.locator(".acts.end [data-completed]").click();
   await same("[data-completed]", ["false", "Изучено"]);
+  assert.equal(await page.getByText("Не удалось сохранить отметку").count(), 0);
+});
+
+test("a confirmed lesson mark survives a failed programme refresh", async (t) => {
+  const { page, state, path, go } = await openCourse(t, {
+    viewport: { width: 1440, height: 900 },
+  });
+  await go(path(3));
+  const button = page.locator(".acts:not(.end) [data-completed]");
+  let unavailable = true;
+  await page.route((url) => url.pathname === path(3), (route) =>
+    unavailable
+      ? route.abort()
+      : route.fulfill({ contentType: "text/html", body: "<main>Вход</main>" }),
+  );
+  await button.focus();
+  await button.press("Enter");
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-completed="true"]:enabled').length === 2,
+  );
+  assert.ok(state.done.has(3));
+  const message = await page.locator("[data-toasts]").innerText();
+  assert.match(message, /Отметка сохранена/);
+  assert.doesNotMatch(message, /Не удалось сохранить/);
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+
+  unavailable = false;
+  await button.press("Enter");
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-completed="false"]:enabled').length === 2,
+  );
+  assert.equal(state.done.has(3), false);
+  assert.match(await page.locator("[data-toasts]").innerText(), /Отметка сохранена/);
 });
 
 test("the first and the last lesson, the border of modules and the copied link", async (t) => {
