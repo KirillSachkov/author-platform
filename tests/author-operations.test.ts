@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { parseAuthorReply } from "../packages/contracts/author-reply.js";
 import { authorCall } from "../packages/contracts/author-api.js";
 import { requiredPermissions } from "../packages/contracts/author-permissions.js";
 
@@ -159,4 +161,45 @@ await test("an author can grant access to personal session reminders separately"
   const reminder = { action: "reminder", id: randomUUID(), enabled: true };
   assert.ok(allowed("settings", reminder, "settings"));
   assert.ok(!allowed("settings", reminder, "publish", "read", "draft"));
+});
+
+await test("receiving a payment method refusal needs both support and payment credentials", () => {
+  const cmd = {
+    action: "refuseCharges",
+    id: randomUUID(),
+    parent: randomUUID(),
+    receivedByEmail: true,
+  };
+  assert.ok(allowed("support", cmd, "support", "payments"));
+  for (const grant of ["support", "payments", "rights", "sales"])
+    assert.ok(!allowed("support", cmd, grant));
+  assert.equal(
+    authorCall.safeParse({
+      tool: "support",
+      command: { ...cmd, receivedByEmail: false },
+    }).success,
+    false,
+  );
+});
+
+await test("club conditions have a read mode and publication requires both sales and publish", () => {
+  const document = JSON.parse(
+    readFileSync("tools/scenarios/club-terms.json", "utf8"),
+  ) as unknown;
+  const command = { action: "setClubTerms", document };
+  const read = { action: "clubTerms" };
+  assert.ok(allowed("sales", read, "read"));
+  assert.ok(allowed("sales", command, "sales", "publish"));
+  for (const grant of ["sales", "publish", "read", "payments"])
+    assert.ok(!allowed("sales", command, grant));
+  const result = (cmd: unknown, view: unknown) =>
+    parseAuthorReply(authorCall.parse({ tool: "sales", command: cmd }), {
+      status: 200,
+      view,
+    }).view;
+  assert.deepEqual(result(read, null), { document: null });
+  assert.deepEqual(result(read, document), { document });
+  assert.deepEqual(result(command, { edition: 1 }), { edition: 1 });
+  assert.throws(() => result(command, { edition: 2 }));
+  assert.throws(() => result(read, { edition: 1 }));
 });

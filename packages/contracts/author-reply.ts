@@ -13,6 +13,7 @@ import { mediaBytes } from "./communications.js";
 import { parseGuideReply } from "./club-guides.js";
 import { parseFunnelReply } from "./funnels.js";
 import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
+import { clubEdition } from "./club-agreement.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
 import { manualViews, activityPage, salesReport } from "./analytics.js";
@@ -103,6 +104,14 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok({ payments: z.array(payment).parse(view) });
         case "courseSales":
           return ok({ courses: courseSales.parse(view) });
+        case "clubTerms":
+          return ok({ document: clubEdition.nullable().parse(view) });
+        case "setClubTerms":
+          return ok(
+            z
+              .strictObject({ edition: z.literal(cmd.document.edition) })
+              .parse(view),
+          );
         case "clubSales":
           return ok(clubSales.parse(view));
         case "setClubSales": {

@@ -171,6 +171,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
           return ["support", "send"];
         case "preferences":
           return ["settings"];
+        case "refuseCharges":
         case "refund":
           return ["support", "payments"];
         default:
@@ -180,6 +181,9 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
     case "sales": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "setClubTerms":
+          return ["sales", "publish"];
+        case "clubTerms":
         case "clubSales":
         case "enrollment":
         case "offers":

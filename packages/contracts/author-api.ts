@@ -4,6 +4,7 @@ import { mediaBytes } from "./communications.js";
 import { manualViews } from "./analytics.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
+import { clubEdition } from "./club-agreement.js";
 import { authorFunnelCommand } from "./funnels.js";
 import { programmeCommand, courseSummary } from "./programmes.js";
 import { clubView } from "./club.js";
@@ -46,6 +47,8 @@ export const authorGuideCommand = z.discriminatedUnion("action", [
   action("contents"),
 ]);
 export const salesCommand = z.discriminatedUnion("action", [
+  action("clubTerms"),
+  action("setClubTerms").extend({ document: clubEdition }),
   action("clubSales"),
   action("setClubSales").extend({ plan: clubSales }),
   action("enrollment"),
