@@ -243,6 +243,24 @@ def browser_editor():
         open_draft("390")
         browser("eval", field + ".scrollIntoView({block:'center'})")
         capture("funnel-format-desktop")
+        wait_until(
+            "!document.querySelector('#draft-history').disabled && document.querySelector('#draft-history').value==='2'"
+        )
+        browser("network", "route", "**/api/v1/funnels", "--abort")
+        try:
+            browser("select", "#draft-history", "1")
+            wait_until(
+                "!document.querySelector('#draft-history').disabled && document.querySelector('#notice').textContent.length > 0"
+            )
+            assert browser("get", "value", "#draft-history") == "2"
+            assert browser("get", "text", area) == "🚀 Тема урока 390"
+        finally:
+            browser("network", "unroute", "**/api/v1/funnels")
+        browser("select", "#draft-history", "1")
+        wait_until(field + ".textContent==='🚀 Тема урока 123'")
+        browser("select", "#draft-history", "2")
+        wait_until(field + ".textContent==='🚀 Тема урока 390'")
+
         select_text(3, 7)
         browser("press", "Control+i")
         browser("wait", area + " em")
@@ -321,7 +339,9 @@ try:
     version = dict(slug=slug, expectedRevision=view["revision"])
     op = str(uuid4())
     command("test", operationId=op, **version)
-    assert old_reservation() is None, "A previous client claimed a file which requires guarded relay"
+    assert old_reservation() is None, (
+        "A previous client claimed a file which requires guarded relay"
+    )
     delivered(user, True)
     assert command("status", operationId=op)["deliveries"] == {"delivered": 3}
     published = command("publish", **version)

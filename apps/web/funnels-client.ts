@@ -35,6 +35,7 @@ const tracker = required<HTMLFormElement>("#operation");
 const operationId = required<HTMLInputElement>("[name=operationId]", tracker);
 const draftResult = required("#draft-result");
 let currentRevision = 0;
+let openedRevision = 0;
 let currentSlug = "";
 let busy = false;
 const attempts = new Map<string, string>();
@@ -72,6 +73,10 @@ async function request(command: FunnelCommand) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(command),
+  }).catch(() => {
+    throw new Error(
+      "Нет ответа от сервера. Сверь сохранённую редакцию перед повтором.",
+    );
   });
   const data = (await response.json()) as Record<string, unknown>;
   if (!response.ok)
@@ -85,6 +90,8 @@ async function request(command: FunnelCommand) {
 function run(action: () => Promise<void>) {
   if (busy) return;
   busy = true;
+  draftSelect.disabled = true;
+  draftHistory.disabled = true;
   notice.textContent = "";
   void action()
     .catch((error: unknown) => {
@@ -92,6 +99,10 @@ function run(action: () => Promise<void>) {
         error instanceof Error ? error.message : "Цепочки временно недоступны.";
     })
     .finally(() => {
+      draftSelect.value = currentSlug;
+      draftSelect.disabled = false;
+      draftHistory.value = openedRevision ? String(openedRevision) : "";
+      draftHistory.disabled = draftHistory.options.length < 2;
       busy = false;
     });
 }
@@ -239,6 +250,7 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
   editor.reset();
   currentSlug = slug;
   currentRevision = revision;
+  openedRevision = revision;
   baseline = draft ? draftSnapshot(draft) : "";
   input(editor, "slug").value = slug;
   input(editor, "slug").readOnly = Boolean(slug);
@@ -365,9 +377,11 @@ function saved() {
 async function refreshHistory() {
   if (!currentSlug) {
     draftHistory.replaceChildren(option("Нет редакций", ""));
-    draftHistory.disabled = true;
     return;
   }
+  draftHistory.replaceChildren(
+    option("Редакция " + currentRevision, String(currentRevision)),
+  );
   const list = z
     .array(z.object({ revision: z.int(), title: z.string() }))
     .parse((await request({ action: "history", slug: currentSlug })).revisions);
@@ -376,8 +390,6 @@ async function refreshHistory() {
       option("Редакция " + r.revision + " · " + r.title, String(r.revision)),
     ),
   );
-  draftHistory.disabled = list.length < 2;
-  draftHistory.value = String(currentRevision);
 }
 draftHistory.onchange = () =>
   run(async () => {
@@ -386,6 +398,7 @@ draftHistory.onchange = () =>
       await request({ action: "preview", slug: currentSlug, revision }),
     );
     resetEditor(currentSlug, currentRevision, view.draft);
+    openedRevision = revision;
     if (revision !== currentRevision) {
       baseline = "";
       draftResult.textContent =
@@ -424,12 +437,15 @@ editor.onsubmit = (event) => {
     );
     currentSlug = slug;
     currentRevision = result.revision;
-    await refreshHistory();
+    openedRevision = currentRevision;
+    if (![...draftSelect.options].some((o) => o.value === slug))
+      draftSelect.add(option(draft.title, slug));
     baseline = draftSnapshot(draft);
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
       ? "Черновик сохранён."
       : "Черновик сохранён. " + readinessMessage(result);
+    await refreshHistory();
     await refresh();
   });
 };
