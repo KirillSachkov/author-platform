@@ -152,13 +152,13 @@ export async function reserveRenewal(terminal: string) {
     const order = randomUUID();
     await c.query(
       `INSERT INTO commerce_orders(id,account_id,email,receipt_contact,offer_id,title,amount,currency,parts)
-      SELECT $1,o.account_id,o.email,o.receipt_contact,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
-      JOIN commerce_club_consents s ON s.parent_attempt=$3 LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
+      SELECT $1,o.account_id,o.email,parent.receipt_contact,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
+      JOIN commerce_club_consents s ON s.parent_attempt=$3 JOIN commerce_attempts parent ON parent.id=s.parent_attempt AND parent.order_id=o.id LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
       [order, s.order_id, s.parent_attempt],
     );
     const attempt = randomUUID();
     await c.query(
-      "INSERT INTO commerce_attempts(id,order_id,connection,method,terminal) VALUES($1,$2,'tbank','card-renewal',$3)",
+      "INSERT INTO commerce_attempts(id,order_id,connection,method,terminal,receipt_contact) SELECT $1,id,'tbank','card-renewal',$3,receipt_contact FROM commerce_orders WHERE id=$2",
       [attempt, order, terminal],
     );
     // Copy the due instant in SQL to preserve PostgreSQL's microsecond precision.
@@ -180,7 +180,7 @@ export async function prepareRenewal(terminal: string) {
        AND ${noUnsettledPrepayment("s.account_id")}
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
        UPDATE commerce_club_renewals r SET prepare_after=now()+interval '15 seconds'
-       FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email,o.receipt_contact`,
+       FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email`,
       [terminal, blockingStates],
     )
   ).rows[0];

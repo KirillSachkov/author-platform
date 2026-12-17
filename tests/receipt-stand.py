@@ -115,7 +115,7 @@ def create_offer(amount=37001):
 
 
 def browser_checkout(
-    buyer, offer, login_email, destination, consent, *, member=False, stalled=None
+    buyer, offer, login_email, destination, consent, *, member=False, stalled=None, foreign=None
 ):
     from club_tariff_browser import tariff_browser
 
@@ -124,8 +124,9 @@ def browser_checkout(
         browser("set", "viewport", *("1280", "900") if login_email else ("390", "844"))
         if member:
             browser("click", ".pform > details > summary")
-        if stalled:
-            browser("eval", f"sessionStorage.setItem('checkout-{offer}', '{stalled['order']}')")
+        if stalled or foreign:
+            previous = stalled["order"] if stalled else foreign
+            browser("eval", f"sessionStorage.setItem('checkout-{offer}', '{previous}')")
         field = '[name="receiptContact"]'
         assert (
             browser("eval", "!!document.querySelector('[name=receiptContact]:not([readonly])')")
@@ -158,6 +159,14 @@ def browser_checkout(
             browser("click", submit)
             if stalled:
                 browser("wait", "[data-error]:not([hidden])")
+                assert "указан другой контакт для чека" in browser("get", "text", "[data-error]")
+                assert (
+                    sql(
+                        "SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",
+                        o=stalled["order"],
+                    )
+                    == "1"
+                )
                 assert (
                     sql("SELECT count(*) FROM commerce_orders WHERE offer_id=:'id'", id=offer)
                     == "1"
@@ -173,6 +182,9 @@ def browser_checkout(
             )
             url = browser("get", "url")
             assert url.startswith("https://bank.example.test/form/")
+            browser("open", status["url"] + "/account")
+            assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
+            assert browser("eval", f"!sessionStorage.getItem('checkout-{offer}')") == "true"
             return url.split("/")[-2:]
         finally:
             if recording:
@@ -200,6 +212,7 @@ def member_course():
         dict(id=plan, months=6, recurring=False, amount=17000, notify=False),
         author,
     )
+    foreign = None
     for login_email, buyer in (("", telegram(user + 3)), account()):
         club = str(uuid4())
         expect(
@@ -210,13 +223,23 @@ def member_course():
         expect(200, lesson, session=buyer)
         destination = "+12025550168"
         aid, ref = browser_checkout(
-            buyer, offer, login_email, destination, "purchaseAcceptance", member=True
+            buyer,
+            offer,
+            login_email,
+            destination,
+            "purchaseAcceptance",
+            member=True,
+            foreign=foreign,
         )
         sale = dict(attempt=aid, reference=ref, amount=37001, connection="tbank")
         at_cashier(sale, "Init", destination)
         assert notify(sale) == (200, "OK")
         receipt(sale, 1)
         order = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid)
+        assert order != foreign
+        if foreign:
+            expect(404, "commerce/orders/" + foreign + "/status", session=buyer)
+        foreign = order
         process_until(lambda: delivered(order, "sent" if login_email else "skipped"))
         assert (
             sql(
@@ -245,11 +268,10 @@ def edited_address():
         buyer, offer, login_email, destination.upper(), "purchaseAcceptance", stalled=stalled
     )
     assert aid != stalled["attempt"]
-    assert (
-        sql("SELECT receipt_contact FROM commerce_orders WHERE id=:'id'", id=draft) == login_email
-    )
+    assert sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid) == draft
     sale = dict(attempt=aid, reference=reference, amount=41024, connection="tbank")
-    order = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid)
+    order = draft
+    at_cashier(stalled, "Init", login_email)
     at_cashier(sale, "Init", destination)
     assert notify(sale) == (200, "OK")
     receipt(sale, 1)
@@ -259,14 +281,36 @@ def edited_address():
     assert mailbox(login_email).count("Покупка доступна") == 1
     assert not mailbox(destination)
     assert sql("""SELECT count(*) FROM identity."user" WHERE email=:'e'""", e=destination) == "0"
+    # The first form is now reported as paid late. Both payments must keep
+    # their own cashier destination and share one purchase and one right.
+    assert notify(stalled) == (200, "OK")
+    receipt(stalled, 1)
+    assert order_row(buyer, order)["payments"] == 2
+    assert (
+        sql(
+            """SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o'
+           AND kind='course' AND revoked_at IS NULL""",
+            o=order,
+        )
+        == "1"
+    )
     assert destination not in json.dumps(order_row(buyer, order))
     refund = dict(action="refund", connection="tbank", external_id=reference)
     assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
     receipt(sale, 2)
     at_cashier(sale, "Cancel", destination)
+    expect(200, lesson, session=buyer)
+    assert (
+        expect(200, "support", dict(refund, external_id=stalled["reference"]), author)[1]["status"]
+        == "confirmed"
+    )
+    receipt(stalled, 2)
+    at_cashier(stalled, "Cancel", login_email)
+    expect(403, lesson, session=buyer)
+    assert mailbox(login_email).count("Покупка доступна") == 1
     assert not mailbox(destination)
     checks.append(
-        "В браузере заменили предложенную почту. Касса получила новый адрес для обоих чеков. Письмо о покупке ушло только на подтверждённую почту, второй кабинет не создан."
+        "После отказа исправили почту. При позднем подтверждении обе оплаты дали одно право. Для возвратов касса получила адрес каждой попытки. Письмо пришло только на почту входа, второй кабинет не создан."
     )
 
 

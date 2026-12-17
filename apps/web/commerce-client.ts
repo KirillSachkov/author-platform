@@ -75,7 +75,8 @@ async function paymentState(order: string) {
     "/api/v1/commerce/orders/" + encodeURIComponent(order) + "/status",
     { cache: "no-store", signal: AbortSignal.timeout(8000) },
   );
-  if (response.status === 401 || response.status === 404) return null;
+  if (response.status === 401) return null;
+  if (response.status === 404) return "missing";
   if (!response.ok) throw new Error();
   const status: unknown = await response.json();
   if (
@@ -147,11 +148,11 @@ function prepare(form: HTMLFormElement) {
     const id = form.dataset.offer;
     if (!order && id) {
       const key = "checkout-" + id;
-      // A lost redirect may have left a previous attempt in this tab.
-      // Only a definitive decline lets the user start a replacement order.
+      // Keep even a declined order for a late confirmation. After an account
+      // switch the saved order may no longer belong to this buyer.
       const prior = sessionStorage.getItem(key);
       order =
-        prior && (await paymentState(prior)) !== "failed"
+        prior && (await paymentState(prior)) !== "missing"
           ? prior
           : crypto.randomUUID();
       sessionStorage.setItem(key, order);

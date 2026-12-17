@@ -261,8 +261,8 @@ export async function reserve(
  SELECT $1,$2,$3,id,title,amount,currency,parts,$5 FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
       [id, account, email, offer, receiptContact],
     );
-    // startAttempt locks this row too. The cashier destination is fixed from
-    // the first attempt through reconciliation, renewal and refund.
+    // startAttempt locks this row too. Every earlier attempt must be
+    // conclusively declined before changing the next form's contact.
     const order = (
       await c.query<OrderContacts>(
         "SELECT email,receipt_contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 FOR UPDATE",
@@ -272,7 +272,9 @@ export async function reserve(
     if (!order) return;
     if (receiptDestination(order) !== receiptContact) {
       const updated = await c.query(
-        "UPDATE commerce_orders SET receipt_contact=$2 WHERE id=$1 AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=$1)",
+        `UPDATE commerce_orders SET receipt_contact=$2 WHERE id=$1
+         AND NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=$1)
+         AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=$1 AND (status<>'failed' OR recheck_order))`,
         [id, receiptContact],
       );
       if (!updated.rowCount) return "receiptChanged" as const;
@@ -505,7 +507,7 @@ export async function startAttempt(
       return null;
     const a = (
       await c.query<Attempt>(
-        "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
+        "INSERT INTO commerce_attempts(order_id,connection,method,terminal,receipt_contact) VALUES($1,$2,$3,$4,$5) RETURNING *",
         [
           order,
           connection,
@@ -515,6 +517,7 @@ export async function startAttempt(
               ? "card"
               : "test-once",
           connection === "tbank" ? process.env.TBANK_TERMINAL : null,
+          receiptDestination(sale),
         ],
       )
     ).rows[0]!;
@@ -1274,7 +1277,7 @@ export async function startRefund(connection: Method, external: string) {
           offer_id: string;
         }
       >(
-        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,o.receipt_contact,o.title,o.id AS order_id,o.account_id,o.offer_id
+        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,a.receipt_contact,o.title,o.id AS order_id,o.account_id,o.offer_id
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE m.connection=$1 AND m.external_id=$2 FOR UPDATE OF o`,
         [connection, external],
@@ -1339,7 +1342,7 @@ export async function nextRefundRecheck() {
  JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE (r.connection,r.external_id)=(chosen.connection,chosen.external_id)
    AND (m.connection,m.external_id)=(r.connection,r.external_id)
- RETURNING m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,o.receipt_contact,o.title,r.request_id`,
+ RETURNING m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,a.receipt_contact,o.title,r.request_id`,
     )
   ).rows[0];
 }
