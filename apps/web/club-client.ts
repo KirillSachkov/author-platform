@@ -113,7 +113,8 @@ salesForm?.addEventListener("submit", (event) => {
 
 const form = document.querySelector<HTMLFormElement>("[data-club-tariff]");
 let requestId = crypto.randomUUID();
-form?.addEventListener("input", () => {
+function syncPaymentMode() {
+  if (!form) return;
   requestId = crypto.randomUUID();
   const mode = form.querySelector<HTMLSelectElement>('[name="recurring"]')!;
   mode.disabled =
@@ -127,7 +128,10 @@ form?.addEventListener("input", () => {
     fields.get("recurring") === "auto" && fields.get("duration") === "several";
   form.querySelector<HTMLElement>("[data-periods]")!.hidden = !several;
   form.querySelector<HTMLInputElement>('[name="periods"]')!.required = several;
-});
+}
+form?.addEventListener("input", syncPaymentMode);
+form?.addEventListener("change", syncPaymentMode);
+syncPaymentMode();
 form?.addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = new FormData(form);

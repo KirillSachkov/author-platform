@@ -64,6 +64,12 @@ def prepare(tariff, order, cancel=False):
     )["url"].split("/")[-2:]
     body = dict(order=oid, attempt=parent, reference=reference, amount=amount, connection="tbank")
     assert notify(body, RebillId=reference) == (200, "OK")
+    # A webhook sets the paid fact and schedules a separate CheckOrder.
+    settled(parent)
+    assert (
+        sql("SELECT status,recheck_order FROM commerce_attempts WHERE id=:'p'", p=parent)
+        == "paid|f"
+    )
     assert call("subscription", buyer)["state"] == "active"
     if cancel:
         call("subscription/cancel", buyer, dict(id=parent))
@@ -127,6 +133,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     call("attempts", buyer, dict(attempt, consent=dict(consent, amount=amount)), 409)
     sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'id'", id=renewal)
     assert not restorable(buyer)
+    assert call("subscription", buyer)["reconciling"]
     call("attempts", buyer, attempt, 409)
     sql("UPDATE commerce_attempts SET recheck_order=false WHERE id=:'id'", id=renewal)
     assert (
