@@ -13,6 +13,8 @@ export function prepareAgreement(form: HTMLFormElement) {
   let recorded: Promise<boolean> | undefined;
   const link = el.querySelector<HTMLAnchorElement>('a[href$="#offer"]')!;
   let seen = false;
+  let intersecting = false;
+  let retry: number | undefined;
   const acknowledge = () => {
     recorded ??= fetch("/api/v1/commerce/club-shown", {
       method: "POST",
@@ -33,27 +35,41 @@ export function prepareAgreement(form: HTMLFormElement) {
       });
   };
   function observe() {
+    window.clearTimeout(retry);
     if (seen || !link.isConnected || document.visibilityState !== "visible")
       return;
     // A rendered form can be below the fold, behind a sheet, or in a
     // collapsed section. Check the actual link, including a wrapped line.
-    seen = Array.from(link.getClientRects()).some((box) => {
-      const x = box.left + box.width / 2,
-        y = box.top + box.height / 2;
-      return (
-        box.width > 0 &&
-        box.height > 0 &&
-        link.contains(document.elementFromPoint(x, y))
-      );
-    });
-    if (!seen) return;
+    seen =
+      link.checkVisibility?.({ opacityProperty: true }) !== false &&
+      Array.from(link.getClientRects()).some((box) => {
+        const x = box.left + box.width / 2,
+          y = box.top + box.height / 2;
+        return (
+          box.width > 0 &&
+          box.height > 0 &&
+          link.contains(document.elementFromPoint(x, y))
+        );
+      });
+    if (!seen) {
+      // Removing an overlay (including the old page in a view transition)
+      // need not change intersection at all. Recheck only while in view.
+      if (intersecting) retry = window.setTimeout(observe, 300);
+      return;
+    }
     observer.disconnect();
     document.removeEventListener("visibilitychange", observe);
     acknowledge();
   }
-  const observer = new IntersectionObserver(observe, {
-    threshold: [0, 0.5, 1],
-  });
+  const observer = new IntersectionObserver(
+    (entries) => {
+      intersecting = entries.at(-1)?.isIntersecting === true;
+      observe();
+    },
+    {
+      threshold: [0, 0.5, 1],
+    },
+  );
   observer.observe(link);
   document.addEventListener("visibilitychange", observe);
   return {

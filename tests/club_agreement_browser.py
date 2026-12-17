@@ -34,6 +34,40 @@ def check(browser, name):
     browser("check", selector)
 
 
+def proof_visible(browser):
+    identifier = json.loads(
+        browser(
+            "eval",
+            "JSON.parse(document.querySelector('[data-club-proof]').dataset.clubProof).id",
+        )
+    )
+
+    def visible():
+        return (
+            sql(
+                "SELECT shown_at IS NOT NULL FROM commerce_club_presentations WHERE id=:'id'",
+                id=identifier,
+            )
+            == "t"
+        )
+
+    return visible
+
+
+def exposed_link(browser, *, covered):
+    browser(
+        "wait",
+        "--fn",
+        """(() => {
+       const a = document.querySelector('a[href$="#offer"]');
+       const r = a.getBoundingClientRect();
+       const center = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+       return document.visibilityState === 'visible' && r.top > 0 && r.bottom < innerHeight && """
+        + ("center?.id === 'cover-link'" if covered else "a.contains(center)")
+        + ";})()",
+    )
+
+
 def early_offer(offer):
     _, who = account()
     with tariff_browser("terms-159-legacy") as (browser, login, capture, proof):
@@ -45,35 +79,40 @@ def early_offer(offer):
             "--fn",
             "document.querySelector('[name=clubAcceptance]').getBoundingClientRect().top > innerHeight",
         )
-        identifier = json.loads(
-            browser(
-                "eval",
-                "JSON.parse(document.querySelector('[data-club-proof]').dataset.clubProof).id",
-            )
-        )
-
-        def visible():
-            return (
-                sql(
-                    "SELECT shown_at IS NOT NULL FROM commerce_club_presentations WHERE id=:'id'",
-                    id=identifier,
-                )
-                == "t"
-            )
+        visible = proof_visible(browser)
 
         browser(
             "eval",
             "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
         )
         assert not visible(), "display recorded below the viewport"
+        # A page transition can temporarily obscure a link. Removing it doesn't
+        # change the intersection ratio, nor does the buyer need to scroll.
+        browser(
+            "eval",
+            """(() => {
+            const shield = document.createElement('div');
+            shield.id = 'cover-link';
+            shield.style.cssText = 'position:fixed;inset:0;background:white;z-index:2147483647';
+            document.body.append(shield);
+        })()""",
+        )
         browser("set", "viewport", "390", "844")
+        browser(
+            "eval",
+            """document.querySelector('a[href$="#offer"]').scrollIntoView({block:'center', behavior:'instant'})""",
+        )
+        exposed_link(browser, covered=True)
+        assert not visible(), "display recorded behind another layer"
+        browser("eval", "document.getElementById('cover-link').remove()")
+        exposed_link(browser, covered=False)
+        wait(visible)
         browser(
             "wait",
             "--fn",
             "document.querySelectorAll('.club-conditions input[type=checkbox]:not(:checked)').length===2",
         )
         on_screen(browser, "[name=clubAcceptance]")
-        wait(visible)
         capture("terms-first-mobile")
         submit = "form[data-offer] button[type=submit]"
         press(browser, submit)
@@ -125,6 +164,8 @@ def checkout(author, checks):
             "--fn",
             "document.querySelector('input[name=consent]:not(:checked)') && !!document.querySelector('a[href=\"/club-terms/5#offer\"]')",
         )
+        exposed_link(browser, covered=False)
+        wait(proof_visible(browser))
         oid = commerce("orders", who)[0]["id"]
         assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=oid) == "0"
         browser("set", "viewport", "390", "844")
