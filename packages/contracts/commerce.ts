@@ -20,14 +20,16 @@ const discount = z.strictObject({
 const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
-  regularPart.extend({
-    kind: z.literal("club"),
-    id: z.literal(clubId),
-    days: z.null(),
-    recurring: z.boolean().optional(),
-    discount: discount.optional(),
-    months,
-  }),
+  regularPart
+    .extend({
+      kind: z.literal("club"),
+      id: z.literal(clubId),
+      days: z.null(),
+      recurring: z.boolean().optional(),
+      discount: discount.optional(),
+      months: months.nullable(),
+    })
+    .refine((c) => c.months !== null || !c.recurring),
 ]);
 const offerSnapshot = z.strictObject({
   title: z.string().trim().min(1).max(200),
@@ -77,18 +79,23 @@ export const offerInput = offerSnapshot
 export const tariffCommand = z
   .strictObject({
     id: z.uuid().toLowerCase(),
-    months,
+    months: months.nullable(),
     amount: offerSnapshot.shape.amount,
     recurring: z.boolean(),
     discount: discount.optional(),
     notify: z.boolean(),
   })
-  .refine((t) => !t.notify || t.recurring);
+  .refine((t) => !t.notify || t.recurring)
+  .refine(
+    (t) =>
+      t.months !== null ||
+      (!t.recurring && (!t.discount || t.discount.periods === 1)),
+  );
 export type Part = z.infer<typeof part>;
 export function renewsAutomatically(
   plan: Pick<Extract<Part, { kind: "club" }>, "months" | "recurring">,
 ) {
-  return plan.recurring ?? plan.months === 1;
+  return plan.months !== null && (plan.recurring ?? plan.months === 1);
 }
 export function recurringClub(parts: Part[]) {
   return parts.some((p) => p.kind === "club" && renewsAutomatically(p));

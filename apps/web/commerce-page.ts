@@ -175,13 +175,15 @@ function terms(o: Payable) {
         ? `<input type="hidden" name="method" value="${only}">`
         : "";
   const consent =
-    recurring && club && o.nextDate
+    recurring && club && club.months !== null && o.nextDate
       ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount ?? o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
-    club && !recurring
-      ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
-      : "";
+    club?.months === null
+      ? '<p class="fine">Разовая оплата. Доступ без ограничения срока и без автоматических списаний.</p>'
+      : club && !recurring
+        ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
+        : "";
   const q = o.purchaseQuote;
   const purchase = q
     ? purchaseComponents(o.parts) +
@@ -292,7 +294,7 @@ function offerPage(
       : "Оформление заказа";
   const periods =
     club && clubOffers.length > 1
-      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const contact = cabinet
     ? receiptField(cabinet.email)
@@ -813,7 +815,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
         .filter((o) => clubPart(o.parts))
         .sort(
           (a, b) =>
-            (clubPart(a.parts)?.months ?? 0) - (clubPart(b.parts)?.months ?? 0),
+            (clubPart(a.parts)?.months ?? 13) -
+            (clubPart(b.parts)?.months ?? 13),
         )
     : [];
   res.end(

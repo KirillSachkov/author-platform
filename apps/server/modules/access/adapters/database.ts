@@ -64,7 +64,7 @@ export async function grantPurchase(
   ON CONFLICT DO NOTHING`,
     [purchase, account, paidAt, JSON.stringify(parts)],
   );
-  if (club)
+  if (club && club.months !== null)
     await registerPeriod(client, purchase, account, paidAt, club.months);
 }
 

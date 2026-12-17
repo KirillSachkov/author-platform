@@ -218,7 +218,12 @@ export async function handleCommerce(
     if (!parsed.success) return fail(400);
     const { id, months, amount, recurring, discount } = parsed.data;
     const input = offerInput.safeParse({
-      title: months === 1 ? "Клуб на месяц" : `Клуб на ${months} месяцев`,
+      title:
+        months === null
+          ? "Бессрочное членство в клубе"
+          : months === 1
+            ? "Клуб на месяц"
+            : `Клуб на ${months} месяцев`,
       amount,
       parts: [
         {
@@ -294,7 +299,7 @@ export async function handleCommerce(
           ? clubPaymentBlock(rights, recurring, renewal, order)
           : undefined;
       const expiry =
-        club && rights && renewalBlocked !== "lifetime"
+        club && club.months !== null && rights && renewalBlocked !== "lifetime"
           ? (club.months === 1
               ? rights.month
               : club.months === 6

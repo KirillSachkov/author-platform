@@ -12,7 +12,7 @@ export function publishTariff(
 ) {
   return transaction(async (c) => {
     const { id, months } = command;
-    await c.query("SELECT pg_advisory_xact_lock(117,$1)", [months]);
+    await c.query("SELECT pg_advisory_xact_lock(117,$1)", [months ?? 0]);
     const inserted = await c.query(
       "INSERT INTO commerce_offers(id,title,amount,parts) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
       [id, input.title, input.amount, JSON.stringify(input.parts)],

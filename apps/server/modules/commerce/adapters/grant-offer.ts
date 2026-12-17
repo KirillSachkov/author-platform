@@ -13,7 +13,10 @@ export const grantOfferFields = `id,title,parts,${sellingOffer} AS selling`;
 export function grantSummary({ parts, selling }: GrantOffer) {
   const contents = parts
     .map((p) =>
-      p.kind === "club" ? p.title + " · " + p.months + " мес." : p.title,
+      p.kind === "club"
+        ? p.title +
+          (p.months === null ? " · бессрочно" : " · " + p.months + " мес.")
+        : p.title,
     )
     .join(", ");
   return selling ? contents : "Продажи остановлены · " + contents;

@@ -104,7 +104,13 @@ function renewal(sub: Subscription, discount: string) {
       : "";
   const proposal = sub.proposal;
   let change = "";
-  if (proposal && sub.state === "active" && sub.next_due && !sub.reconciling) {
+  if (
+    proposal &&
+    proposal.months !== null &&
+    sub.state === "active" &&
+    sub.next_due &&
+    !sub.reconciling
+  ) {
     const date = chargeDate(sub.next_due);
     const start = proposal.discount?.periods
       ? `Списания с ${date}.`
@@ -161,7 +167,7 @@ function tariffList(tariffs: Offer[]) {
   const list = tariffs
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)!.months)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;

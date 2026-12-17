@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { offerInput } from "../packages/contracts/commerce.js";
+import {
+  offerInput,
+  recurringClub,
+  tariffCommand,
+} from "../packages/contracts/commerce.js";
 
 await test("club tariffs accept monthly membership and six or twelve prepaid months", () => {
   const validate = (months: number) =>
@@ -54,4 +58,48 @@ await test("each term can be prepaid or renewed with a bounded or continuous dis
   assert.equal(valid(1, true, 1, 60000), false);
   assert.equal(valid(1, false, null), false);
   assert.equal(valid(12, false, 2), false);
+});
+
+await test("lifetime is an explicit one-time tariff without a default price or subscription", () => {
+  const part = {
+    kind: "club",
+    id: "00000000-0000-4000-8000-000000000040",
+    title: "Клуб",
+    days: null,
+    months: null,
+  };
+  const command = {
+    id: "e5613604-ba7a-4b79-93da-74542a0504ea",
+    months: null,
+    recurring: false,
+    notify: false,
+    amount: 60000,
+  };
+  const offer = (changes: object) =>
+    offerInput.safeParse({
+      title: part.title,
+      amount: command.amount,
+      parts: [{ ...part, ...changes }],
+    });
+  const lifetime = offer({ recurring: false });
+  assert.ok(lifetime.success);
+  assert.equal(recurringClub(lifetime.data.parts), false);
+  assert.equal(offer({ recurring: true }).success, false);
+  assert.equal(offer({ months: undefined }).success, false);
+  assert.equal(
+    offer({ discount: { regularAmount: 70000, periods: 2 } }).success,
+    false,
+  );
+  assert.ok(tariffCommand.safeParse(command).success);
+  for (const wrong of [
+    { recurring: true },
+    { notify: true },
+    { amount: undefined },
+    { discount: { regularAmount: 75000, periods: null } },
+  ]) {
+    assert.equal(
+      tariffCommand.safeParse({ ...command, ...wrong }).success,
+      false,
+    );
+  }
 });

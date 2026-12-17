@@ -226,9 +226,11 @@ const planPrice = (o: z.infer<typeof offer>) => {
   if (club)
     return (
       prefix +
-      (recurringClub(o.parts)
-        ? cadence(club.months)
-        : `на ${club.months} мес.`) +
+      (club.months === null
+        ? "бессрочно"
+        : recurringClub(o.parts)
+          ? cadence(club.months)
+          : `на ${club.months} мес.`) +
       (club.discount ? ". " + discountTerms(club, o.amount) : "")
     );
   const days = o.parts[0]?.days;

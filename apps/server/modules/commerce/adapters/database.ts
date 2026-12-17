@@ -435,7 +435,9 @@ export async function startAttempt(
     if (!enabledMethods(o.parts).includes(connection)) return null;
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
-    const term = club ? await clubTerm(c, account, club.months) : null;
+    const term = club
+      ? await clubTerm(c, account, club.months ?? undefined)
+      : null;
     if (term && !(await admitsPayment(c, term)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {
