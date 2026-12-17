@@ -139,6 +139,13 @@ async def exercise(writer, editor, publisher, owner, srv):
     content = await request(writer, "club", "contents")
     assert content == {"author": True, "items": controller["items"]}
     assert any(item["id"] == course for item in content["items"])
+    # The stand may be completely empty or shared with earlier controlled cases.
+    # Bookmark only this client's own publication.
+    second = await request(writer, "material_draft", "create", title="Ясный кадр")
+    last = second["id"]
+    await request(
+        publisher, "programme", "publishLessons", lessons=[dict(materialId=last, version=1)]
+    )
     library = await request(writer, "material_draft", "library")
     cards = library["cards"]
     assert next(item for item in cards if item["id"] == recording)["live"]
@@ -148,8 +155,7 @@ async def exercise(writer, editor, publisher, owner, srv):
         and "position" not in row.get("fact", {})
         for row in cards
     )
-    assert len(cards) > 1
-    last = cards[-1]["id"]
+    assert [row["id"] for row in cards if row["id"] in (recording, last)] == [recording, last]
     cabinet("lessons/" + last + "/bookmark", dict(saved=True))
     try:
         assert cabinet("courses/knowledge")["cards"][0]["id"] == last
