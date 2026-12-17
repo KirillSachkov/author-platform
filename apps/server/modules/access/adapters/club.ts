@@ -79,7 +79,7 @@ const membership = `WITH RECURSIVE membership AS (
   SELECT max(ending) FILTER(WHERE months=0) AS expires,max(ending) FILTER(WHERE months=1) AS month,
     max(ending) FILTER(WHERE months=6) AS "halfYear",max(ending) FILTER(WHERE months=12) AS year FROM forecast
 ), quote AS (
-  SELECT lifetime,"hasLifetimeGrant",calendar.*,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar CROSS JOIN membership
+  SELECT lifetime,"hasLifetimeGrant",lifetime OR coalesce(calendar.expires>(SELECT access_term_now()),false) AS active,calendar.*,(month AT TIME ZONE 'UTC')::date::text AS next_date FROM calendar CROSS JOIN membership
 )`;
 export async function clubRights(account: string, client: Transaction = db) {
   const { rows } = await client.query<{
@@ -94,7 +94,7 @@ export async function clubRights(account: string, client: Transaction = db) {
     year: Date;
     entries: { kind: "course" | "material"; id: string; archived: boolean }[];
   }>(
-    `${membership} SELECT lifetime,"hasLifetimeGrant",lifetime OR coalesce(expires>(SELECT access_term_now()),false) AS active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
+    `${membership} SELECT lifetime,"hasLifetimeGrant",active,CASE WHEN NOT lifetime AND expires>(SELECT access_term_now()) THEN expires END AS expires,expires AS previous,
     month,next_date,"halfYear",year,
     coalesce((SELECT jsonb_agg(jsonb_build_object('kind',kind,'id',target_id,'archived',archived_at IS NOT NULL))
     FROM access_club_selection WHERE (lifetime OR expires>(SELECT access_term_now())) AND (archived_at IS NULL OR
@@ -129,12 +129,13 @@ export async function clubTerm(
 ) {
   await lockClub(client, account);
   const { rows } = await client.query<{
+    active: boolean;
     expires: string | null;
     next_date: string;
     lifetime: boolean;
     hasLifetimeGrant: boolean;
   }>(
-    `${membership} SELECT lifetime,"hasLifetimeGrant",expires::text,((CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
+    `${membership} SELECT lifetime,"hasLifetimeGrant",active,expires::text,((CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
     [account, months],
   );
   return rows[0]!;

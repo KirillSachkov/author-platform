@@ -242,7 +242,7 @@ await test("lifetime member sees the club without a renewal date", async (t) => 
           previous: null,
           items: [],
         });
-      case "/api/v1/commerce/offers":
+      case "/api/v1/commerce/offers?enrollment=1":
         return json(res, 200, { offers: [] });
       default:
         return json(res, 401, { error: "unauthorized" });

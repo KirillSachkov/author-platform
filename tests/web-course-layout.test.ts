@@ -551,7 +551,7 @@ await test("a guest can return to a material delivered by the bot without an ema
 
 await test("guest club links preserve the destination after sign-in", async (t) => {
   const web = await startWebFixture((req, res) =>
-    req.url === "/api/v1/commerce/offers"
+    req.url === "/api/v1/commerce/offers?enrollment=1"
       ? json(res, 200, { offers: [] })
       : json(res, 401, {}),
   );

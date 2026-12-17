@@ -2,15 +2,17 @@
 from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
+import os
 
 from cabinet_fixture import output, revision, web
 from support_bank_fixture import wait
 
 
 @contextmanager
-def tariff_browser():
-    session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "club-117")
-    output("agent-worktree", "own", "--browser", "kirill-agents/" + session)
+def tariff_browser(prefix="club-117"):
+    session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", prefix)
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        output("agent-worktree", "own", "--browser", "kirill-agents/" + session)
     proof = Path(".evidence") / ("stand-" + revision)
     proof.mkdir(parents=True, exist_ok=True)
 
@@ -24,6 +26,12 @@ def tariff_browser():
         browser("snapshot", "-i")
 
     def capture(name):
+        browser("eval", """(async () => {
+          await document.fonts.ready;
+          await Promise.allSettled(document.getAnimations().filter(animation =>
+            Number.isFinite(animation.effect?.getComputedTiming().endTime))
+            .map(animation => animation.finished));
+        })()""")
         browser("wait", "--fn", "document.documentElement.scrollWidth <= innerWidth")
         browser("screenshot", str((proof / (name + ".png")).resolve()))
 

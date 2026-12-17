@@ -58,7 +58,7 @@ await test("an unpaid order opens a course already included in the buyer's club"
   const course = randomUUID();
   const order = randomUUID();
   const web = await startWebFixture((req, res) =>
-    req.url === "/api/v1/commerce/orders"
+    req.url === "/api/v1/commerce/orders?enrollment=1"
       ? json(res, 200, [
           {
             id: order,
@@ -172,7 +172,7 @@ await test("the club explains a renewal under reconciliation", async (t) => {
         amount: 100,
         next_due: "2026-10-10T12:00:00.000Z",
       });
-    if (req.url === "/api/v1/commerce/offers")
+    if (req.url === "/api/v1/commerce/offers?enrollment=1")
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 401, {});
   });
@@ -192,7 +192,7 @@ await test("payment return opens one issued course and keeps its order in purcha
   ];
   let state = "unknown";
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/commerce/orders")
+    if (req.url === "/api/v1/commerce/orders?enrollment=1")
       return json(res, 200, [
         {
           id,
@@ -408,7 +408,7 @@ await test("a buyer with only the course can open it and ask about the group fro
       json(
         res,
         200,
-        req.url?.endsWith("/orders")
+        req.url?.endsWith("/orders?enrollment=1")
           ? [
               {
                 ...item,
@@ -496,7 +496,7 @@ for (const periods of [null, 2])
             discount: { periods, regularAmount: 70000 },
           },
         });
-      if (req.url === "/api/v1/commerce/offers")
+      if (req.url === "/api/v1/commerce/offers?enrollment=1")
         return json(res, 200, { offers: [], methods: [] });
       return json(res, 401, {});
     });
@@ -541,7 +541,7 @@ await test("the club keeps the UTC date agreed at checkout across Moscow midnigh
         reconciling: false,
         next_due: "2028-07-14T23:10:00.000Z",
       });
-    if (req.url === "/api/v1/commerce/offers")
+    if (req.url === "/api/v1/commerce/offers?enrollment=1")
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 401, {});
   });
@@ -569,7 +569,7 @@ async function clubWithLastDiscount(reconciling: boolean) {
         reconciling,
         next_due: "2028-07-14T23:10:00.000Z",
       });
-    if (req.url === "/api/v1/commerce/offers")
+    if (req.url === "/api/v1/commerce/offers?enrollment=1")
       return json(res, 200, { offers: [], methods: [] });
     return json(res, 401, {});
   });

@@ -9,6 +9,7 @@ import os
 import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -45,10 +46,27 @@ def page(path, cookie, code=200):
     return fetch_bytes(path, cookie, code).decode()
 
 
+def capture(name):
+    browser("wait", "--fn", """document.fonts.status === 'loaded' &&
+        !document.getAnimations().some(a => a.playState === 'running' &&
+            a.effect?.getTiming().iterations !== Infinity)""")
+    browser("screenshot", str((folder / f"{name}.png").resolve()))
+
+
 def edit(block, text):
-    form = f'form[data-block="{block["id"]}"]'
-    browser("click", f'button[data-toggle="edit-{block["id"]}"]')
-    browser("fill", form + " textarea[name=text]", text)
+    # Each conflict variant has another form with the same block ID.
+    form = f'#edit-{block["id"]} form.blockform'
+    toggle = f'button[data-toggle="edit-{block["id"]}"]'
+    # Reload restores the previous scroll position underneath the sticky toolbar.
+    browser("scrollintoview", toggle)
+    browser("click", toggle)
+    assert browser("get", "attr", toggle, "aria-expanded") == "true"
+    field = form + " textarea[name=text]"
+    browser("scrollintoview", field)
+    assert browser("get", "value", field) == block["body"]["text"]
+    if block["alternatives"]:
+        capture("current")
+    browser("fill", field, text)
     browser("click", form + " button")
     browser("wait", "--fn", f"""document.querySelector('{form}').dataset.version !== '{block["version"]}'
         && document.querySelector('[data-edit-block="edit-{block["id"]}"]').textContent.includes({json.dumps(text)})""")
@@ -110,6 +128,7 @@ async def rehearse(client, author, student):
         assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
     for name, value in SimpleCookie(author).items():
         browser("cookies", "set", name, value.value, "--url", web, "--http-only")
+    browser("set", "viewport", "1280", "577")
     browser("open", web + route)
     browser("record", "start", str((folder / "editor.webm").resolve()))
     for course, title in placements.items():
@@ -130,6 +149,8 @@ async def rehearse(client, author, student):
     browser("reload")
     for label in ("Конфликт версий", current, proposed):
         browser("wait", "--text", label)
+    browser("scrollintoview", f'[data-edit-block="edit-{block["id"]}"]')
+    capture("conflict")
     edit(conflict, selected)
     raw = b"Synthetic sketch"
     asset = await command("upload", materialId=mid, mime="application/octet-stream",
@@ -141,6 +162,7 @@ async def rehearse(client, author, student):
     browser("open", web + preview)
     browser("wait", "--text", selected)
     browser("wait", "--text", "sketch.txt")
+    capture("preview")
     browser("record", "stop")
     assert (folder / "editor.webm").stat().st_size > 0
     download = f'/api/v1/materials/{mid}/assets/{asset["assetId"]}'
@@ -221,10 +243,16 @@ def record(receipt, author):
     })
 
     def verify_card():
-        card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
-        assert 'data-status="in-progress"' in card
-        assert displays(card, records["evidence"][-1]), "Missing or inconsistent editorial evidence"
-        return card
+        # A bind mount can still expose the previous file immediately after replace().
+        deadline = monotonic() + 3
+        while True:
+            card = page("/author/verification", author).split('<article id="check-114">')[1].split("</article>")[0]
+            assert 'data-status="in-progress"' in card
+            if displays(card, records["evidence"][-1]):
+                return card
+            if monotonic() >= deadline:
+                raise AssertionError("Missing or inconsistent editorial evidence")
+            sleep(0.05)
 
     write_registry(json.dumps(records, ensure_ascii=False, indent=2).encode())
     try:
