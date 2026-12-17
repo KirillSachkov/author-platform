@@ -204,7 +204,8 @@ export async function serveAuthor(req: IncomingMessage, res: ServerResponse) {
       ?.slice(0, 3)
       .map((o) => {
         const club = clubs.has(o.title);
-        return `<a class="row" href="/author/support/${o.id}"><span class="av${club ? " gold" : ""}">${h(o.email.charAt(0).toUpperCase())}</span><span class="rt"><span class="rtt adm-cut">${h(o.email)}</span><span class="rts">${h(o.title)}</span></span><span class="mono">${purchaseTime(paidAt.get(o.id), now)}</span></a>`;
+        const contact = o.email ?? "Без почты";
+        return `<a class="row" href="/author/support/${o.id}"><span class="av${club ? " gold" : ""}">${h(contact.charAt(0).toUpperCase())}</span><span class="rt"><span class="rtt adm-cut">${h(contact)}</span><span class="rts">${h(o.title)}</span></span><span class="mono">${purchaseTime(paidAt.get(o.id), now)}</span></a>`;
       })
       .join("") ?? emptyRow("Не удалось загрузить покупки.");
   const schedule =

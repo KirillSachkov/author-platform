@@ -150,8 +150,8 @@ export async function reserveRenewal(terminal: string) {
     }
     const order = randomUUID();
     await c.query(
-      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-      SELECT $1,o.account_id,o.email,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
+      `INSERT INTO commerce_orders(id,account_id,email,receipt_contact,offer_id,title,amount,currency,parts)
+      SELECT $1,o.account_id,o.email,o.receipt_contact,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
       JOIN commerce_club_consents s ON s.parent_attempt=$3 LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
       [order, s.order_id, s.parent_attempt],
     );
@@ -171,7 +171,13 @@ export async function reserveRenewal(terminal: string) {
 // response. The row lock serializes Init and storing its payment reference.
 export async function prepareRenewal(terminal: string) {
   const job = (
-    await db.query<Attempt & { email: string; title: string }>(
+    await db.query<
+      Attempt & {
+        email: string | null;
+        receipt_contact: string | null;
+        title: string;
+      }
+    >(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
@@ -179,7 +185,7 @@ export async function prepareRenewal(terminal: string) {
        AND ${noUnsettledPrepayment("s.account_id")}
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
        UPDATE commerce_club_renewals r SET prepare_after=now()+interval '15 seconds'
-       FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email`,
+       FROM chosen,commerce_attempts a,commerce_orders o WHERE r.attempt_id=chosen.attempt_id AND a.id=r.attempt_id AND o.id=a.order_id RETURNING a.*,o.amount,o.title,o.email,o.receipt_contact`,
       [terminal, blockingStates],
     )
   ).rows[0];

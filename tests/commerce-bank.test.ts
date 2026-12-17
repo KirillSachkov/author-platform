@@ -221,6 +221,7 @@ await test("a different terminal cannot query or cancel the original payment", a
   const payment = {
     connection: "tbank" as const,
     terminal: "original",
+    receipt_contact: null,
     external_id: "1",
     attempt_id: crypto.randomUUID(),
     request_id: crypto.randomUUID(),

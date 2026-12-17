@@ -98,6 +98,7 @@ function orderHead() {
 }
 function orderCard(order: SupportList["orders"][number]) {
   const row = tableRow(orderColumns, "/author/support/" + order.id);
+  const email = order.email ?? "Без почты";
   const money = new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency: order.currency,
@@ -113,11 +114,11 @@ function orderCard(order: SupportList["orders"][number]) {
     cell(
       lines(
         order.title,
-        part("rts only-m", `${order.email} · ${money}`),
+        part("rts only-m", `${email} · ${money}`),
         part("rts adm-cut", order.id),
       ),
     ),
-    part("c2 hide-m adm-cut", order.email),
+    part("c2 hide-m adm-cut", email),
     part("c3 hide-m", money),
     part("badge " + tone, status),
   );

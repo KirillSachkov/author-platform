@@ -274,7 +274,7 @@ function detailPage(detail: SupportDetail) {
   <div class="two" style="margin-top: 16px"><div><section class="card" id="finance"><h2 class="h2">Заказ</h2>${facts(
     [
       ["Номер заказа", escapeHtml(order.id)],
-      ["Почта покупателя", escapeHtml(order.email)],
+      ["Почта покупателя", escapeHtml(order.email ?? "Без почты")],
       ["Кабинет", escapeHtml(order.accountId)],
       ["Сумма заказа", money(order.amount)],
       ["Оплата", order.paid ? "Оплата подтверждена" : "Ожидается оплата"],

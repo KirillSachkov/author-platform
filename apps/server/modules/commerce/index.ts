@@ -1,5 +1,6 @@
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
+import { receiptContact } from "../../../../packages/contracts/receipt-contact.js";
 import { clubId } from "../../../../packages/contracts/club-id.js";
 import {
   clubEnrollmentPlan,
@@ -478,7 +479,11 @@ export async function handleCommerce(
   }
   if (route === "orders") {
     const b = z
-      .strictObject({ id: z.uuid(), offer: z.uuid().toLowerCase() })
+      .strictObject({
+        id: z.uuid(),
+        offer: z.uuid().toLowerCase(),
+        receiptContact: receiptContact.optional(),
+      })
       .safeParse(body);
     if (!b.success) return fail(400);
     const selected = (await catalog()).offers.find(
@@ -487,7 +492,8 @@ export async function handleCommerce(
     if (!selected) return fail(404);
     if (selected.openCourse && !selected.lifetimePurchase)
       return Response.json({ existingAccess: true }, { status: 409 });
-    if (!account.email)
+    const contact = b.data.receiptContact ?? account.email;
+    if (!contact)
       return Response.json(
         { error: "receipt_contact_required" },
         { status: 400 },
@@ -497,7 +503,10 @@ export async function handleCommerce(
       account.accountId,
       account.email,
       b.data.offer,
+      contact,
     );
+    if (order === "receiptChanged")
+      return Response.json({ receiptChanged: true }, { status: 409 });
     if (order === "closed")
       return Response.json({ enrollmentChanged: true }, { status: 409 });
     return order ? Response.json(order) : fail(404);
@@ -508,6 +517,7 @@ export async function handleCommerce(
         order: z.uuid(),
         connection: methods,
         consent: renewalConsent.optional(),
+        receiptContact: receiptContact.optional(),
         lifetimePurchase: z.literal(true).optional(),
         purchaseAcceptance: z.hash("sha256").optional(),
       })
@@ -521,8 +531,10 @@ export async function handleCommerce(
       b.data.consent,
       b.data.purchaseAcceptance,
       b.data.lifetimePurchase,
+      b.data.receiptContact,
     );
     if (!start) return fail(409);
+    if ("receiptChanged" in start) return Response.json(start, { status: 409 });
     if ("enrollmentChanged" in start)
       return Response.json(start, { status: 409 });
     if ("existingAccess" in start)

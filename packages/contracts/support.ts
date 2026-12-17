@@ -246,7 +246,7 @@ export type SupportCommand = z.infer<typeof supportCommand>;
 const summary = z.strictObject({
   id: z.uuid(),
   title: z.string(),
-  email: z.string(),
+  email: z.string().nullable(),
   amount: z.int(),
   currency: z.literal("RUB"),
   paid: z.boolean(),

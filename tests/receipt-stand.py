@@ -105,9 +105,13 @@ def no_email_course():
     for invalid in ("", "123", "one@two", "+1 202 555 0129x", {"email": other_address}, None):
         expect(400, "commerce/orders", dict(body, receiptContact=invalid), buyer)
     assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=order) == "0"
+    expect(200, "commerce/orders", dict(body, receiptContact=other_address), buyer)
     request = dict(body, receiptContact=" +1 (202) 555-0129 ")
     assert expect(200, "commerce/orders", request, buyer)[1] == dict(id=order)
     expect(200, "commerce/orders", dict(body, receiptContact="+12025550129"), buyer)
+    stale = dict(order=order, connection="tbank", receiptContact=other_address)
+    assert expect(409, "commerce/attempts", stale, buyer)[1] == dict(receiptChanged=True)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=order) == "0"
     sale = attempt(buyer, order, 37001, "tbank")
     expect(409, "commerce/orders", dict(body, receiptContact=other_address), buyer)
     at_cashier(sale, "Init", "+12025550129")
@@ -159,6 +163,7 @@ def no_email_course():
     refunded = receipt(sale, 2)
     at_cashier(sale, "Cancel", "+12025550129")
     details = expect(200, "support", dict(action="read", id=order), author)[1]
+    assert details["order"]["email"] is None and "12025550129" not in json.dumps(details)
     assert {(r["kind"], r["documentId"]) for r in details["receipts"]} == {
         ("payment", paid),
         ("refund", refunded),
