@@ -177,6 +177,91 @@ def edited_address():
     )
 
 
+def telegram_club():
+    destination, different = account(f"cash-{uuid4().hex[:8]}@example.test")
+    before = mailbox(destination)
+    unrelated = expect(200, "account", session=different)[1]
+    buyer = telegram(user + 2)
+    identity = expect(200, "account", session=buyer)[1]
+    assert identity["email"] is None
+    tariff, amount = str(uuid4()), 37999
+    expect(
+        200,
+        "commerce/tariffs",
+        dict(id=tariff, months=1, recurring=True, amount=amount, notify=False),
+        author,
+    )
+    parent, ref = browser_checkout(buyer, tariff, "", destination, "consent")
+    purchase = dict(attempt=parent, reference=ref, amount=amount, connection="tbank")
+    at_cashier(purchase, "Init", destination)
+    for _ in range(2):
+        assert notify(purchase, RebillId=ref) == (200, "OK")
+    receipt(purchase, 1)
+    first = expect(200, "commerce/subscription", session=buyer)[1]
+    assert first["state"] == "active" and first["id"] == parent
+    assert expect(200, "account", session=buyer)[1] == identity
+    sql("UPDATE commerce_club_consents SET next_due=now() WHERE parent_attempt=:'a'", a=parent)
+
+    def charged():
+        return sql(
+            """SELECT r.attempt_id,m.external_id,a.order_id
+          FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id
+          JOIN commerce_payments m ON m.attempt_id=a.id WHERE r.parent_attempt=:'p'""",
+            p=parent,
+        )
+
+    for _ in range(8):
+        process()
+        if charged():
+            break
+    aid, reference, order = charged().split("|")
+    renewed = dict(attempt=aid, reference=reference, amount=amount, connection="tbank")
+    at_cashier(renewed, "Init", destination)
+    for _ in range(2):
+        assert notify(renewed) == (200, "OK")
+    receipt(renewed, 1)
+    process()
+    charges = output("docker", "exec", container, "cat", "/tmp/renewal-" + aid + ".jsonl")
+    assert [
+        json.loads(e)["amount"] for e in charges.splitlines() if json.loads(e)["action"] == "charge"
+    ] == [amount]
+    assert (
+        sql(
+            """SELECT count(*) FROM commerce_orders o
+           JOIN commerce_purchases p ON p.order_id=o.id
+           JOIN access_club_periods s ON s.purchase_id=o.id AND s.account_id=o.account_id
+           WHERE o.account_id=:'id' AND o.email IS NULL AND o.receipt_contact=:'e'
+           AND p.issued AND p.mail_state='skipped'""",
+            id=identity["accountId"],
+            e=destination,
+        )
+        == "2"
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM funnels.news_preference WHERE account_id=:'id'
+               AND enabled""",
+            id=identity["accountId"],
+        )
+        == "0"
+    )
+    assert expect(200, "account", session=different)[1] == unrelated
+    assert not expect(200, "commerce/orders", session=different)[1]
+    assert order_row(buyer, order)["receipt"] == "issued"
+    assert expect(200, "account", session=buyer)[1] == identity
+    assert mailbox(destination) == before
+    refund = dict(action="refund", connection="tbank", external_id=reference)
+    assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
+    receipt(renewed, 2)
+    at_cashier(renewed, "Cancel", destination)
+    assert order_row(buyer, order)["state"] == "refunded"
+    assert sum(o["issued"] for o in expect(200, "commerce/orders", session=buyer)[1]) == 1
+    assert mailbox(destination) == before
+    checks.append(
+        "В Telegram без почты клуб оформлен с адресом другого кабинета для чека. Продление списало сумму один раз. После возврата за него сохранился первый период. Касса каждый раз получила тот же адрес. Кабинеты раздельны, подписки на новости и писем на этот адрес не появилось."
+    )
+
+
 def no_email_course():
     buyer = telegram(user)
     identity = expect(200, "account", session=buyer)[1]
@@ -263,6 +348,7 @@ output(*operator, "grant", data=owner_email)
 try:
     edited_address()
     no_email_course()
+    telegram_club()
 finally:
     output(*operator, "revoke", data=owner_email)
 print(json.dumps(checks, ensure_ascii=False))
