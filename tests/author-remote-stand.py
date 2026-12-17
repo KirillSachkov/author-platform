@@ -134,13 +134,72 @@ def leakage(srv):
     assert "Секрет черновика" not in snapshot
 
 
+def isolated_scope(srv, identity, fingerprint):
+    # A separate process only. The installation and PostgreSQL are the same synthetic
+    # fixture. No external service, Docker reconfiguration or live endpoint is used.
+    def key(name):
+        return json.loads(
+            (
+                srv.directory / "writer" / "author-platform" / ("connection-" + name + ".json")
+            ).read_text()
+        )["token"]
+
+    program = """import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+import {handleDelegation} from "./dist/apps/server/modules/delegation/index.js";
+import {dispatchAuthorCall} from "./dist/apps/server/owner-commands.js";
+import {profilesPath,invokePath,localInvokePath} from "./dist/packages/contracts/author-connections.js";
+const {cookie,test,live,identity,fingerprint}=JSON.parse(readFileSync(0,'utf8'));
+const target={installation:identity.installation,environment:"live"};
+const context={tool:"author_context"};
+async function post(path,headers,body,expected) {
+ const req=new Request("http://127.0.0.1"+path,{method:"POST",
+   headers:{"content-type":"application/json",...headers},body:JSON.stringify(body)});
+ const result=await handleDelegation(req,dispatchAuthorCall);
+ assert.equal(result.status,expected,path+" "+result.status);
+ if(expected===200)return result.json();
+}
+const user={...target,accountId:identity.accountId};
+const call = (key,operation,status,env=target)=>post(invokePath,{authorization:"Bearer remote-"+key},{...env,call:operation},status);
+const connected=await post(profilesPath,{cookie},{...user,action:"register",fingerprint,grants:["read","checks"]},200);
+assert.equal(connected.profiles.length,1);
+const id=connected.profiles[0].connectionId;
+await call(test,context,401);
+await call(live,context,403,{...target,environment:"test"});
+await post(localInvokePath,{authorization:"Bearer "+test},{call:context},401);
+await post(profilesPath,{authorization:"Bearer remote-"+live},{...user,action:"revoke",connectionId:id},403);
+assert.equal((await call(live,context,200)).accountId,user.accountId);
+await call(live,{tool:"programme",command:{action:"create",title:"Отказ"}},403);
+await call(live,{tool:"checks",command:{action:"reports"}},404);
+assert.equal((await post(profilesPath,{cookie},{...user,action:"revoke",connectionId:id},200)).profiles.length,0);
+await call(live,context,401);
+"""
+    data = dict(
+        cookie=owner, test=key("test"), live=key("live"), identity=identity, fingerprint=fingerprint
+    )
+    output(
+        "docker",
+        "exec",
+        "-i",
+        "-e",
+        "AUTHOR_AGENT_ENVIRONMENT=live",
+        status["project"] + "-api-1",
+        "node",
+        "--input-type=module",
+        "-e",
+        program,
+        data=json.dumps(data),
+    )
+
+
 async def run(srv):
     state = view()
     target = state["endpoint"]
     assert target["environment"] == "test" and state["profiles"] == []
     identity = {**target, "accountId": state["accountId"]}
     first = setup(srv, target, "writer")
-    assert first != setup(srv, target, "writer", "live")
+    separate = setup(srv, target, "writer", "live")
+    assert first != separate
     await transport(srv, identity)
     registration = {
         **identity,
@@ -158,6 +217,7 @@ async def run(srv):
         expect(409, path, {**registration, **wrong}, owner)
     expect(400, path, {**registration, "grants": ["admin"]}, owner)
     add_client(first)
+    isolated_scope(srv, identity, separate)
     writer_id = view()["profiles"][0]["connectionId"]
     expect(409, path, registration, owner)
     checks.append(
@@ -171,6 +231,10 @@ async def run(srv):
             "connected": True,
         }
         assert (await request(writer, "settings", "connection"))["connectionId"] == writer_id
+        srv.mode = "other_reply"
+        assert (await writer.call_tool("author_context", {})).isError
+        assert (await writer.call_tool("settings", {"command": {"action": "connection"}})).isError
+        srv.mode = "normal"
         await denied(writer, "settings", "history")
         await denied(writer, "sales", "payments")
         await denied(writer, "support", "list")

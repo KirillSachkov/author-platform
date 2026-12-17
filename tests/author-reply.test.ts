@@ -47,3 +47,19 @@ await test("a list of payments stays distinct from a list of products and an emp
   );
   assert.throws(() => parseAuthorReply(call, { status: 204 }));
 });
+
+await test("recording views requires the server to confirm this source and value", () => {
+  const cmd = {
+    action: "recordViews",
+    source: "proof_00001111",
+    views: 7,
+  } as const;
+  const parse = (source: string, views: number) =>
+    parseAuthorReply(
+      { tool: "analytics", command: cmd },
+      { status: 200, view: { source, views } },
+    );
+  assert.equal(parse(cmd.source, 7).view.views, 7);
+  assert.throws(() => parse(cmd.source, 6));
+  assert.throws(() => parse("proof_00002222", 7));
+});

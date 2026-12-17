@@ -85,7 +85,11 @@ async def exercise(writer, editor, owner, srv):
     live = await request(writer, "programme", "rename", **change)
     failure = cabinet("courses", dict(action="rename", **change), 409)
     await request(editor, "programme", "rename", **change, error=failure["error"])
-    assert (await same("programme", "courses", "read", courseId=course))["course"] == live
+    assert (await same("programme", "courses", "read", courseId=course))["course"] == {
+        **live,
+        "renamed": True,
+        "coverChanged": False,
+    }
     saved = await request(
         writer,
         "programme",
@@ -175,7 +179,17 @@ async def sales(writer, editor, cabinet, srv, course):
     assert (await call("courseSales"))["courses"] == cabinet("commerce/course-sales")
     tariff = dict(id=uid(), months=1, recurring=False, amount=53000, notify=False)
     assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
-    assert await call("offers") == cabinet("commerce/offers?enrollment=1&plans=2")
+    # A new term starts at the read time for a buyer without a current membership.
+    route = "commerce/offers?enrollment=1&plans=2"
+    earlier = cabinet(route)
+    catalog = await call("offers")
+    later = cabinet(route)
+    for left, actual, right in zip(
+        earlier["offers"], catalog["offers"], later["offers"], strict=True
+    ):
+        if "clubExpiry" in actual:
+            assert left.pop("clubExpiry") <= actual.pop("clubExpiry") <= right.pop("clubExpiry")
+    assert earlier == catalog == later
     assert (await call("payments"))["payments"] == cabinet("commerce/payments")
     starts = datetime.now(timezone.utc) + timedelta(days=10)
     instant = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -205,6 +219,20 @@ async def reports(editor, cabinet, source):
         "events/contact?contact=" + contact
     )
     assert await request(editor, "checks", "diagnostics") == cabinet("diagnostics")
+    trial = await request(
+        editor, "checks", "simulate", profile="guest", step="open", operationId=uid()
+    )
+    assert trial["role"] == "guest" and trial["revision"] == revision
+    assert (
+        await request(
+            editor,
+            "checks",
+            "simulate",
+            profile="guest",
+            step="finish",
+            operationId=trial["operation"],
+        )
+    ) == {"finished": True}
     draft = dict(
         issue=29,
         revision=revision,

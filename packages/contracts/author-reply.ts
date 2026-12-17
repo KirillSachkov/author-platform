@@ -132,8 +132,15 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(activityPage.parse(view));
         case "report":
           return ok(salesReport.parse(view));
-        case "recordViews":
-          return ok(manualViews.parse(view));
+        case "recordViews": {
+          const saved = manualViews.parse(view);
+          if (
+            saved.source !== call.command.source ||
+            saved.views !== call.command.views
+          )
+            throw new Error("Unconfirmed view count");
+          return ok(saved);
+        }
       }
     }
     case "checks": {

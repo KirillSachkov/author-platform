@@ -80,6 +80,10 @@ class Endpoint(BaseHTTPRequestHandler):
         )
         if self.server.mode == "lost":
             return self.send(200, b"{")
+        if self.server.mode == "other_reply":
+            data = json.loads(result[1])
+            data["installation"] = str(uuid4())
+            return self.send(result[0], json.dumps(data).encode())
         self.send(*result)
 
 

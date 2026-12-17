@@ -100,5 +100,21 @@ export async function invokeRemote(
     body,
     timeout: authorCallTimeout(call) + 3000,
   });
-  return parseAuthorReply(call, reply);
+  const result = parseAuthorReply(call, reply);
+  if (result.status === 200) {
+    const { view } = result;
+    if (
+      call.tool === "author_context" &&
+      (view.installation !== target.installation || view.connected !== true)
+    )
+      throw new Error("Different author context");
+    if (
+      call.tool === "settings" &&
+      call.command.action === "connection" &&
+      (view.environment !== target.environment ||
+        view.installation !== target.installation)
+    )
+      throw new Error("Different connection");
+  }
+  return result;
 }

@@ -205,8 +205,8 @@ async function refresh(action?: "connect" | "revoke" | ProfileChange) {
       : conflict
         ? "Этот отпечаток уже используется или подключена другая среда."
         : context.connected
-          ? "Рабочая среда подключена."
-          : "Рабочая среда не подключена.";
+          ? "Локальный клиент подключён."
+          : "Локальный клиент не подключён.";
   } catch {
     clearProfiles();
     unavailable();
