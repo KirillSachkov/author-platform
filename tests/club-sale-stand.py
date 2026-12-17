@@ -3,6 +3,7 @@
 from uuid import uuid4
 from urllib.request import Request, urlopen
 
+from club_terms_fixture import configure_club, agree
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
 from club_pending import check_pending_form
@@ -63,6 +64,7 @@ def enrollment_mode(mode):
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     expect(401, path)
     expect(403, path, session=student)
     old = settings()
@@ -76,12 +78,13 @@ try:
     expect(404, "commerce/offers/" + lifetime + "?plans=2", session=student)
     order(student, lifetime, 404)
     draft = order(student, month)
+    old_form = agree(student, dict(order=draft, connection="test"))
     current = change(month=False, lifetime=True)
     assert current == dict(old, month=False, lifetime=True, revision=1)
     expect(409, path, old, author)
     assert available() & all_plans == {half, year, lifetime}
     order(student, month, 404)
-    expect(409, "commerce/attempts", dict(order=draft, connection="test"), student)
+    expect(409, "commerce/attempts", old_form, student)
     paused = expect(200, "commerce/orders", session=student)[1][0]
     assert paused["saleClosed"] and not paused["methods"]
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=draft) == "0"
@@ -97,8 +100,7 @@ try:
         409,
         "commerce/attempts",
         dict(
-            order=lifetime_order,
-            connection="tbank",
+            **agree(student, dict(order=lifetime_order, connection="tbank")),
             consent=dict(
                 mode="recurring-card", offer=lifetime, amount=28300, nextDate="2099-01-01"
             ),
@@ -130,7 +132,7 @@ try:
     for identifier in all_plans:
         in_club(student, identifier)
         order(student, identifier, 409)
-    expect(409, "commerce/attempts", dict(order=draft, connection="test"), student)
+    expect(409, "commerce/attempts", old_form, student)
     assert len(expect(200, "commerce/orders?plans=2", session=student)[1]) == 2
     for query in ("", "?enrollment=1"):
         legacy = expect(200, "commerce/offers" + query)[1]["offers"]
@@ -152,7 +154,7 @@ try:
         "Два заказа открыли одну форму. Пока банк не ответил, ручная бессрочная выдача остановлена. После оплаты напоминание о прежнем сроке снято."
     )
     check_sales(author, settings, change)
-    verify_restoration(tariff, order, enrollment_mode, checks)
+    verify_restoration(tariff, order, enrollment_mode, checks, author)
 finally:
     output(*role, "revoke", data=email)
 

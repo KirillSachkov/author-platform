@@ -1,3 +1,4 @@
+import type { BoundCard } from "./card-refusals.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
@@ -20,6 +21,12 @@ const bankNotice = z.object({
   Status: z.string(),
   TerminalKey: z.string(),
   ErrorCode: external.optional(),
+  CardId: z
+    .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
+    .transform(String)
+    .optional()
+    .catch(undefined),
+  Pan: z.string().optional().catch(undefined),
   RebillId: z
     .union([z.string().regex(/^[1-9][0-9]{0,29}$/), z.int().positive()])
     .transform(String)
@@ -41,6 +48,7 @@ interface PaymentReference {
 interface Result extends PaymentReference {
   status: Status;
   rebill?: string;
+  card?: BoundCard;
 }
 type BankEvent =
   Result | (PaymentReference & { status: "receipt"; receipt: Receipt });
@@ -77,6 +85,13 @@ function normal(status: string): Status | "authorizing" | undefined {
       return "failed";
   }
   return undefined;
+}
+function cardKey(terminal: string, id: string, mask?: string): BoundCard {
+  const key = createHash("sha256")
+    .update(["card", terminal, id].join("\0"))
+    .digest("hex");
+  const last4 = /^\d{0,8}\*{2,15}(\d{4})$/.exec(mask ?? "")?.[1];
+  return last4 ? { key, last4 } : { key };
 }
 function bankEvent(value: unknown): BankEvent | undefined {
   const parsed = bankNotice.safeParse(value);
@@ -118,7 +133,12 @@ function bankEvent(value: unknown): BankEvent | undefined {
       // Fence retries while authorization is open without trusting an early binding.
       status: status === "authorizing" ? "authorized" : status,
       ...((status === "authorized" || status === "paid") && b.RebillId
-        ? { rebill: b.RebillId }
+        ? {
+            rebill: b.RebillId,
+            ...(b.CardId
+              ? { card: cardKey(b.TerminalKey, b.CardId, b.Pan) }
+              : {}),
+          }
         : {}),
     };
   return undefined;
@@ -127,8 +147,10 @@ function result(value: unknown) {
   const event = bankEvent(value);
   if (event && "rebill" in event) {
     const fields = z.record(z.string(), z.unknown()).parse(value);
-    if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!)))
+    if (!equal(fields.Token, token(fields, process.env.TBANK_PASSWORD!))) {
       delete event.rebill;
+      delete event.card;
+    }
   }
   return event?.status === "receipt" ? undefined : event;
 }
@@ -174,7 +196,11 @@ function secondary(value: unknown) {
   const b = testState.parse(value);
   return { id: b.id, external: b.reference, amount: b.amount, status: b.state };
 }
-function parseNotice(connection: Method, raw: string, headers: Headers) {
+function parseNotice(
+  connection: Method,
+  raw: string,
+  headers: Headers,
+): BankEvent | undefined {
   if (!configuredMethods().includes(connection)) return;
   if (connection === "test") {
     if (

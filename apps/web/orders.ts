@@ -1,3 +1,5 @@
+import { price, cadence } from "../../packages/contracts/club-agreement.js";
+export { price, cadence };
 import {
   orderView,
   extendedClubPlans,
@@ -49,13 +51,6 @@ export function restoreUntil(iso: string) {
   }).format(new Date(iso));
   return `до ${date} мск`;
 }
-export function price(amount: number) {
-  return new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: "RUB",
-    minimumFractionDigits: amount % 100 ? 2 : 0,
-  }).format(amount / 100);
-}
 export const clubPart = (parts: Part[]) =>
   parts.find((part) => part.kind === "club");
 export const coursesIn = (item: { parts: Part[] }) =>
@@ -63,9 +58,6 @@ export const coursesIn = (item: { parts: Part[] }) =>
 export function clubTerm(months: 1 | 6 | 12 | null) {
   if (months === null) return "Бессрочно";
   return { 1: "Месяц", 6: "6 месяцев", 12: "Год" }[months];
-}
-export function cadence(months: 1 | 6 | 12) {
-  return { 1: "каждый месяц", 6: "каждые 6 месяцев", 12: "каждый год" }[months];
 }
 export function limitedPayments(
   periods: number,

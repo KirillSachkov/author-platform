@@ -3,6 +3,7 @@ import { enrollmentView } from "./club-enrollment.js";
 // Includes the largest offer even when its titles use JSON Unicode escapes.
 export const offerBodyBytes = 96 * 1024;
 export function commerceBodyBytes(route: string) {
+  if (route.split("/").at(-1) === "club-terms") return 1152 * 1024;
   if (route.endsWith("/purchase-terms")) return 640 * 1024;
   return route.split("/").at(-1) === "offers" ? offerBodyBytes : 32768;
 }
@@ -47,6 +48,20 @@ const offerSnapshot = z.strictObject({
         parts.every((p) => p.kind !== "course" && p.days === null),
     ),
 });
+// A finite discount needs a representable transition date (YYYY-MM-DD).
+// The first purchase counts as a period. A proposed change starts on its due date.
+export function discountFits(
+  club: Extract<Part, { kind: "club" }>,
+  start: Date,
+  paidPeriods = 0,
+) {
+  if (!club.months || !club.discount?.periods || !renewsAutomatically(club))
+    return true;
+  const months = club.months * (club.discount.periods - paidPeriods);
+  return (
+    start.getUTCFullYear() * 12 + start.getUTCMonth() + months < 10000 * 12
+  );
+}
 // Read historical snapshots as recorded. For new offers a UUID denotes one target
 // regardless of its textual spelling.
 export const offerInput = offerSnapshot
@@ -73,7 +88,8 @@ export const offerInput = offerSnapshot
         p.kind !== "club" ||
         !p.discount ||
         (p.discount.regularAmount > amount &&
-          (recurringClub(parts) || p.discount.periods === 1)),
+          (recurringClub(parts) || p.discount.periods === 1) &&
+          discountFits(p, new Date())),
     ),
   );
 export const clubSales = z.strictObject({
@@ -127,7 +143,10 @@ export const purchaseQuote = purchaseTerms.extend({
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
 // Previous web processes strictly decode the original three fixed terms.
-export const extendedClubPlans = { "X-Club-Plans": "2" } as const;
+export const extendedClubPlans = {
+  "X-Club-Plans": "2",
+  "X-Club-Agreements": "1",
+} as const;
 export const restoration = z.strictObject({
   parent: z.uuid(),
   until: z.iso.datetime(),
@@ -172,7 +191,19 @@ export const paymentStatus = z.strictObject({
     "refunded",
   ]),
 });
+export const cardBinding = z.strictObject({
+  parent: z.uuid(),
+  prohibited: z.boolean(),
+  last4: z
+    .string()
+    .regex(/^[0-9]{4}$/)
+    .nullable(),
+});
+export const clubControls = z.strictObject({
+  bindings: z.array(cardBinding),
+});
 export const orderView = offer.extend({
+  clubControls: clubControls.optional(),
   saleClosed: z.literal(true).optional(),
   editLocked: z.literal(true).optional(),
   acceptedTerms: z
@@ -217,6 +248,18 @@ export const subscriptionView = z
     amount: z.int().positive(),
     months: months.optional(),
     proposal: tariffCommand.nullish(),
+    notice: z
+      .strictObject({
+        channel: z.enum(["email", "telegram", "cabinet"]),
+        outcome: z.enum(["delivered", "rejected", "unknown"]),
+        message: z.string().min(1).max(1000),
+      })
+      .nullish(),
+    prohibited: z.boolean().optional(),
+    last4: z
+      .string()
+      .regex(/^[0-9]{4}$/)
+      .nullish(),
     regular_amount: z.int().positive().nullish(),
     discounted_remaining: z.int().nonnegative().nullish(),
     reconciling: z.boolean(),

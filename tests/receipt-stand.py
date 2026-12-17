@@ -7,6 +7,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from club_terms_fixture import configure_club
 from cabinet_fixture import publish_test_offer, status
 from controlled_evidence import report_passed
 from identity_fixture import (
@@ -175,6 +176,8 @@ def browser_checkout(
             if recording:
                 capture("receipt-error")
             fill_contact(destination)
+            if consent=="consent":
+                browser("check", "[name=clubAcceptance]")
             browser("check", '[name="' + consent + '"]')
             assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
             if consent == "purchaseAcceptance":
@@ -641,6 +644,7 @@ def no_email_course():
 
 output(*operator, "grant", data=owner_email)
 try:
+    configure_club(author)
     bank_return()
     member_course()
     edited_address()

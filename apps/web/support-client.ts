@@ -277,6 +277,36 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   button.addEventListener("click", () => location.reload());
 }
 
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-email-refusal]",
+)) {
+  const feedback = form.querySelector<HTMLElement>("[role=status]");
+  if (!feedback) continue;
+  bindForm(
+    form,
+    async (fields) => {
+      if (!fields.has("receivedByEmail")) return;
+      const response = await post("/api/v1/support", {
+        action: "refuseCharges",
+        id: readField(fields, "id"),
+        parent: form.dataset.emailRefusal,
+        receivedByEmail: true,
+      });
+      if (!response.ok) {
+        showStatus(
+          feedback,
+          accessMessage(response.status) ||
+            "Не удалось подтвердить запрет. Проверь состояние заказа и повтори.",
+          true,
+        );
+        return;
+      }
+      location.reload();
+    },
+    feedback,
+  );
+}
+
 for (const form of document.querySelectorAll<HTMLFormElement>(".refund-form")) {
   const feedback = form.querySelector<HTMLElement>("[role=status]");
   if (!feedback) continue;

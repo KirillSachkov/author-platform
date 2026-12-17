@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from club_terms_fixture import configure_club, agree, agreed_change
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from support_bank_fixture import checkout as course_checkout, container, setup, notify, wait, attempt as start_payment
 
@@ -45,14 +46,14 @@ def plan(months, amount, periods):
                 discount=dict(regularAmount=65000, periods=periods), notify=False)
 
 
-def blocked_checkout(buyer, tariff, message, draft=None):
+def blocked_checkout(buyer, tariff, message, draft=None, prepared=None):
     offer = tariff["id"]
     quote = call("offers/" + offer, buyer)["offers"][0]
     if draft is None:
         draft = str(uuid4())
         call("orders", buyer, dict(id=draft, offer=offer))
-    body = dict(order=draft, connection="tbank")
-    if tariff["recurring"]:
+    body = prepared or agree(buyer,dict(order=draft, connection="tbank"))
+    if tariff["recurring"] and not prepared:
         body["consent"] = dict(mode="recurring-card", offer=offer, amount=quote["nextAmount"], nextDate=quote["nextDate"])
     expect(409, "commerce/attempts", body, buyer)
     assert quote["methods"] == [], (message, quote["methods"])
@@ -70,13 +71,13 @@ def verify_unsettled_prepayment(recurring):
     for order in [first, second]:
         call("orders", buyer, dict(id=order, offer=once["id"]))
     # The bank accepted the first request but lost its reply. No recurring consent exists.
-    expect(503, "commerce/attempts", dict(order=first, connection="test"), buyer)
+    expect(503, "commerce/attempts", agree(buyer,dict(order=first, connection="test")), buyer)
     attempt = sql("SELECT id FROM commerce_attempts WHERE order_id=:'o' AND status='unknown'", o=first)
     assert attempt and call("subscription", buyer) is None
     own = next(o for o in call("orders", buyer) if o["id"] == first)
     assert own["state"] == "unknown" and own["methods"] == []
     assert "paymentOrder" not in own and "renewalBlocked" not in own
-    expect(409, "commerce/attempts", dict(order=first, connection="test"), buyer)
+    expect(409, "commerce/attempts", agree(buyer,dict(order=first, connection="test")), buyer)
     notice = "Уточняем результат списания в банке"
     blocked_checkout(buyer, once, notice, second)
     blocked_checkout(buyer, recurring, notice)
@@ -117,7 +118,7 @@ def checkout(buyer, tariff, next_amount, alternative=None):
     order = str(uuid4())
     call("orders", buyer, dict(id=order, offer=offer))
     consent = dict(mode="recurring-card", offer=offer, amount=next_amount, nextDate=quote["nextDate"])
-    body = dict(order=order, connection="tbank", consent=consent)
+    body = agree(buyer,dict(order=order, connection="tbank", consent=consent))
     expect(409, "commerce/attempts", dict(body, consent=dict(consent, amount=1)), buyer)
     attempt, ref = call("attempts", buyer, body)["url"].split("/")[-2:]
     payment = dict(attempt=attempt, reference=ref, amount=tariff["amount"], connection="tbank")
@@ -215,7 +216,7 @@ def verify_due_prepayment(year):
         agent(once)
         order = str(uuid4())
         call("orders", member, dict(id=order, offer=once["id"]))
-        expect(503, "commerce/attempts", dict(order=order, connection="test"), member)
+        expect(503, "commerce/attempts", agree(member,dict(order=order, connection="test")), member)
         attempt = sql("SELECT id FROM commerce_attempts WHERE order_id=:'o' AND status='unknown'", o=order)
         assert attempt
         return dict(attempt=attempt, reference="lost-" + attempt, connection="test", amount=amount)
@@ -277,6 +278,7 @@ def verify_superseded(parent, due, buyer):
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     expect(200, "delegation/connect", dict(fingerprint=sha256(token.encode()).hexdigest()), author)
     buyer_email, buyer = account()
     half = plan(6, 47000, 2)
@@ -291,9 +293,11 @@ try:
     call("orders", interrupted, dict(id=opened, offer=half["id"]))
     date = call("offers/" + half["id"], interrupted)["offers"][0]["nextDate"]
     consent = dict(mode="recurring-card", offer=half["id"], amount=47000, nextDate=date)
-    attempt, ref = call("attempts", interrupted, dict(order=opened, connection="tbank", consent=consent))["url"].split("/")[-2:]
+    form = agree(interrupted,dict(order=opened, connection="tbank", consent=consent))
+    attempt, ref = call("attempts", interrupted, form)["url"].split("/")[-2:]
     call("subscription/cancel", interrupted, dict(id=attempt))
-    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened)
+    expect(409, "commerce/club-presentation", dict(order=opened), interrupted)
+    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened, form)
     blocked_checkout(interrupted, alternative, "Уточняем результат списания в банке")
     for _ in range(2):
         assert notify(dict(attempt=attempt, reference=ref, amount=47000, connection="tbank"), RebillId=ref) == (200, "OK")
@@ -320,6 +324,8 @@ try:
     checks.append("После двух платежей по 470 ₽ банк списал 650 ₽ один раз, несмотря на новую цену в каталоге.")
     change = dict(plan(6, 52000, 1), notify=True)
     expect(200, path, change, author)
+    unblocked = call("subscription", buyer)
+    submitted = agreed_change(buyer, parent, change["id"], unblocked["next_due"])
     # A worker reserved an unsent order, then a different entitlement moved its date.
     sql("""WITH reservation AS (
         INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
@@ -336,7 +342,10 @@ try:
         sql("UPDATE commerce_club_renewals SET stage=:'stage' WHERE parent_attempt=:'p' AND stage<>'closed'", stage=stage, p=parent)
         blocked = call("subscription", buyer)
         assert not blocked.get("proposal"), stage
-        expect(409, "commerce/subscription/accept", dict(id=parent, offer=change["id"], due=blocked["next_due"]), buyer)
+        expect(409, "commerce/subscription/accept", submitted, buyer)
+        assert sql("""SELECT s.amount,s.current_tariff IS NULL,
+           (SELECT count(*) FROM commerce_club_agreements a WHERE a.parent_attempt=s.parent_attempt)
+           FROM commerce_club_consents s WHERE s.parent_attempt=:'p'""", p=parent) == "65000|t|0", stage
     old_due = sql("""UPDATE commerce_club_renewals SET due=now(),stage='charging'
       WHERE parent_attempt=:'p' AND stage='deferred' RETURNING due""", p=parent)
     sql("UPDATE commerce_club_consents SET next_due=:'due'::timestamptz+interval '7 days' WHERE parent_attempt=:'p'", p=parent, due=old_due)
@@ -346,7 +355,7 @@ try:
     assert before["amount"] == 65000 and before["proposal"] == change
     with urlopen(Request(web + "/club", headers={"Cookie": buyer})) as page:
         assert "Принять новые условия" in page.read().decode()
-    acceptance = dict(id=parent, offer=change["id"], due=before["next_due"])
+    acceptance = agreed_change(buyer,parent,change["id"],before["next_due"])
     expect(409, "commerce/subscription/accept", acceptance, author)
     expect(409, "commerce/subscription/accept", dict(acceptance, due="2001-01-01T00:00:00.000Z"), buyer)
     for _ in range(2):

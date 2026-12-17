@@ -7,7 +7,8 @@ import json
 from base64 import b64decode, b64encode
 from hashlib import sha256
 from urllib.request import Request, urlopen
-from cabinet_fixture import expect, revision, sql, web
+from cabinet_fixture import account, expect, revision, sql, web
+from club_terms_fixture import edition
 
 
 def uid():
@@ -268,6 +269,7 @@ async def exercise(writer, editor, publisher, owner, srv):
     await same("support", "support", "preferences")
     await same("support", "support", "students", query="example.test")
     assert await request(editor, "settings", "announcements") == cabinet("courses/announcements")
+    await club_contracts(writer, editor, publisher, cabinet, same)
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
@@ -316,6 +318,53 @@ async def session_recording(editor, publisher, course, same):
     after = await read()
     assert after["materials"] == [mid] and after["version"] == 3
     return mid
+
+
+async def club_contracts(writer, editor, publisher, cabinet, same):
+    # No provider is configured in the editorial profile. Exercise a recorded
+    # mandate without issuing a purchase or trying to contact an acquirer.
+    path = "commerce/club-terms"
+    assert (await request(writer, "sales", "clubTerms"))["document"] == cabinet(path)
+    document = edition()
+    for limited in [writer, publisher]:
+        await denied(limited, "sales", "setClubTerms", document=document)
+    assert await request(editor, "sales", "setClubTerms", document=document) == {"edition": 1}
+    assert (await request(writer, "sales", "clubTerms"))["document"] == cabinet(path) == document
+    other = dict(document, offer="Подмена")
+    await request(
+        editor, "sales", "setClubTerms", document=other, error=cabinet(path, other, 409)["error"]
+    )
+    email, buyer = account()
+    owner = expect(200, "account", session=buyer)[1]["accountId"]
+    order, parent = uid(), uid()
+    sql(
+        """
+      WITH ordered AS (INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
+        VALUES (:'order',:'owner',:'email',gen_random_uuid(),'Клуб',53000,'RUB',
+         '[{"kind":"club","id":"00000000-0000-4000-8000-000000000040","title":"Клуб","months":1,"days":null,"recurring":true}]')
+        RETURNING id),
+      payment AS (INSERT INTO commerce_attempts (id,order_id,connection,method,status)
+        SELECT :'parent',id,'tbank','card-parent','pending' FROM ordered RETURNING id)
+      INSERT INTO commerce_club_consents (parent_attempt,account_id,terminal,amount,agreed_date)
+        SELECT id,:'owner','synthetic36',53000,current_date FROM payment
+    """,
+        order=order,
+        owner=owner,
+        email=email,
+        parent=parent,
+    )
+
+    async def binding():
+        detail = await same("support", "support", "read", id=order, clubTerms=True)
+        return next(x for x in detail["attempts"] if x["id"] == parent)["binding"]
+
+    fields = dict(id=order, parent=parent, receivedByEmail=True)
+    await denied(writer, "support", "refuseCharges", **fields)
+    await request(editor, "support", "refuseCharges", **dict(fields, id=uid()), error="not_found")
+    assert not (await binding())["prohibited"]
+    result = await request(editor, "support", "refuseCharges", **fields)
+    assert result == cabinet("support", dict(action="refuseCharges", **fields))
+    assert result["prohibited"] and (await binding())["prohibited"]
 
 
 async def sales(writer, editor, cabinet, srv, course):

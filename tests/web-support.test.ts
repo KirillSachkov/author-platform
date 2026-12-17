@@ -59,10 +59,13 @@ await test("an author can search orders and read the fiscal and delivery states"
     const command = await readJson(req);
     if (
       JSON.stringify(command) ===
-      JSON.stringify({ action: "read", id: orderId })
+      JSON.stringify({ action: "read", id: orderId, clubTerms: true })
     ) {
       return json(res, 200, {
-        order: { ...order, accountId: "fixture-buyer" },
+        order: {
+          ...order,
+          accountId: "fixture-buyer",
+        },
         student: {
           telegram: null,
           email: "buyer@example.test",
@@ -156,6 +159,7 @@ await test("an author can search orders and read the fiscal and delivery states"
             connection: "tbank",
             externalId: null,
             status: "unknown",
+            binding: { parent: attemptId, last4: "0123", prohibited: false },
           },
         ],
         payments: [
@@ -224,6 +228,13 @@ await test("an author can search orders and read the fiscal and delivery states"
   assert.match(page, /Оплата подтверждена/);
   assert.match(page, /Выдача ожидается/);
   assert.match(page, /Попытки оплаты/);
+  assert.doesNotMatch(page, /data-refund-ticket|Запрос на возврат №/);
+  assert.match(page, /0123/);
+  assert.match(page, /data-email-refusal/);
+  assert.ok(
+    page.includes('name="receivedByEmail"') &&
+      !page.includes('name="receivedByEmail" checked'),
+  );
   assert.match(page, /Ручной доступ/);
   assert.match(page, /Линейный рисунок/);
   assert.match(page, /Приз &lt;март&gt;/);

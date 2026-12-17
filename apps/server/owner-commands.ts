@@ -127,6 +127,10 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
     case "sales": {
       const cmd = call.command;
       switch (cmd.action) {
+        case "clubTerms":
+          return commerce("club-terms");
+        case "setClubTerms":
+          return commerce("club-terms", cmd.document);
         case "clubSales":
           return commerce("club-sales");
         case "setClubSales":

@@ -1,0 +1,363 @@
+"""Checkout evidence and payment-method refusal on a disposable synthetic bank."""
+
+import sys
+from uuid import uuid4
+from urllib.request import Request, urlopen
+from club_agreement_browser import early_offer, checkout
+from cabinet_fixture import account, expect, output, sql, web
+from controlled_evidence import report_passed
+from support_bank_fixture import container, setup, notify
+from club_card_refusal import protections
+from club_renewal_notices import reminders
+from club_restoration import settled as reconcile_attempt
+from club_terms_fixture import edition, show, acknowledge, agreement
+
+setup()
+email, author = account()
+_, buyer = account()
+_, other = account()
+role = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
+checks = []
+
+
+def uid():
+    return str(uuid4())
+
+
+def call(path, session, body=None, code=200):
+    return expect(code, "commerce/" + path, body, session)[1]
+
+
+def tariff(months, recurring=False, amount=53000, **fields):
+    body = dict(id=uid(), months=months, recurring=recurring, amount=amount, notify=False, **fields)
+    return call("tariffs", author, body)["id"]
+
+
+def order(who, offer, code=200):
+    key = uid()
+    call("orders", who, dict(id=key, offer=offer), code)
+    return key
+
+
+def attempt(who, body, code=200):
+    return call("attempts", who, body, code)
+
+
+def order_page(key, who):
+    with urlopen(Request(web + "/orders/" + key, headers={"Cookie": who}), timeout=10) as response:
+        return response.read().decode()
+
+
+def midnight():
+    # Keep the UTC charge date fixed while crossing the membership date in Moscow.
+    # This bank fixture owns the disposable database, including its access clock.
+    _, waiting = account()
+    _, pending = account()
+    plan = tariff(6, amount=53100)
+    first, second = order(waiting, plan), order(pending, plan)
+    original = sql("SELECT pg_get_functiondef('access_term_now()'::regprocedure)")
+
+    def clock(instant):
+        sql(
+            "CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz "
+            "LANGUAGE sql STABLE AS 'SELECT TIMESTAMPTZ ''" + instant + "'''"
+        )
+
+    def checkout_data(who, key):
+        seen = show(who, order=key)
+        assert seen["expires"] == "2032-01-31T20:59:59.000Z"
+        return dict(order=key, connection="tbank", clubAgreement=agreement(seen))
+
+    try:
+        clock("2031-07-31 20:59:59+00")
+        old = checkout_data(waiting, first)
+        assert attempt(pending, checkout_data(pending, second))["url"]
+        clock("2031-07-31 21:00:00+00")
+        assert attempt(waiting, old, 409) == {"termsChanged": True}
+        assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=first) == "0"
+        assert show(waiting, order=first)["expires"] == "2032-01-31T21:00:00.000Z"
+        call("club-presentation", pending, dict(order=second), 409)
+    finally:
+        sql(original)
+
+
+def check_documents():
+    enrollment = call("club-enrollment", author)
+    call("club-enrollment", author, dict(revision=enrollment["revision"], mode="open", window=None))
+    settings = call("club-sales", author)
+    call("club-sales", author, {**settings, "lifetime": True})
+    offer = tariff(1, True, discount=dict(regularAmount=71000, periods=3))
+    assert call("offers/" + offer, buyer)["offers"][0]["methods"] == []
+    order(buyer, offer, 409)
+    call("club-terms", buyer, edition(), 403)
+    call("club-terms", author, edition(1, acceptance="payment"), 400)
+    call("club-terms", author, edition(1, offer=" "), 400)
+    call("club-terms", author, edition(2), 409)
+    assert call("club-terms", author, edition()) == {"edition": 1}
+    call("club-terms", author, edition(1, offer="Правка"), 409)
+    assert call("club-terms/1", buyer) == edition()
+    if "--browser" in sys.argv:
+        early_offer(offer)
+    key = order(buyer, offer)
+    view = show(buyer, order=key, seen=False)
+    assert view["document"] == edition()
+    assert view["statement"] == "Принимаю оферту клуба"
+    assert view["calendar"]["nextAmount"] == 53000 and view["calendar"]["regularFrom"]
+    consent = dict(
+        mode="recurring-card", offer=offer, amount=53000, nextDate=view["calendar"]["nextDate"]
+    )
+    proof = agreement(view)
+    payload = dict(order=key, connection="tbank", consent=consent, clubAgreement=proof)
+    attempt(buyer, payload, 409)
+    acknowledge(other, view, 409)
+    acknowledge(buyer, dict(view, digest="b" * 64), 409)
+    acknowledge(buyer, view)
+    acknowledge(buyer, view)
+    call("club-presentation", other, dict(order=key), 409)
+    attempt(buyer, dict(order=key, connection="tbank", consent=consent), 409)
+    attempt(buyer, dict(order=key, connection="tbank", clubAgreement=proof), 409)
+    for change in (dict(edition=2), dict(amount=1), dict(digest="a" * 64), dict(action="pay")):
+        attempt(buyer, dict(payload, clubAgreement={**proof, **change}), 409)
+    for changed in (dict(nextDate="2080-08-01"), dict(amount=1)):
+        stale = dict(payload, consent={**consent, **changed})
+        assert attempt(buyer, stale, 409) == {"termsChanged": True}
+    call("club-terms", author, edition(2))
+    attempt(buyer, payload, 409)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "0"
+    newer = show(buyer, offer=offer)
+    assert newer["statement"] == "Оплачивая, принимаю оферту клуба"
+    payload["clubAgreement"] = agreement(newer)
+    result = attempt(buyer, payload)
+    assert attempt(buyer, payload) == result
+    aid, ref = result["url"].split("/")[-2:]
+    proof = call("orders/" + key + "/club-agreement", buyer)
+    assert proof["shownAt"] <= proof["actedAt"] and proof["paidAt"] is None
+    assert proof["presentation"] == newer and proof["consent"] == consent
+    call("orders/" + key + "/club-agreement", other, code=404)
+    assert f'data-order="{key}"' in order_page(key, buyer)
+    sql(
+        "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert 'data-order="' not in order_page(key, buyer)
+    sql(
+        "UPDATE commerce_club_consents SET agreed_date=agreed_date+1 WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    sql(
+        "UPDATE commerce_club_consents SET terminal=terminal||'x' WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert 'data-order="' not in order_page(key, buyer)
+    assert attempt(buyer, payload, 409) == {"termsChanged": True}
+    sql(
+        "UPDATE commerce_club_consents SET terminal=left(terminal,-1) WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    assert attempt(buyer, payload) == result
+    call("club-terms", author, edition(3, offer="Новые условия."))
+    attempt(buyer, payload, 409)
+    changed = order_page(key, buyer)
+    assert 'data-order="' not in changed and 'data-payment-order="' in changed
+    assert "Условия заказа · Редакция 2" in changed and "/club-terms/3#offer" not in changed
+    assert "Ждём ответ банка" in changed
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
+    payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
+    for _ in range(2):
+        assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (
+            200,
+            "OK",
+        )
+    settled = call("orders/" + key + "/club-agreement", buyer)
+    assert settled["paidAt"] and settled["paidAt"] >= proof["actedAt"]
+    assert settled == dict(proof, paidAt=settled["paidAt"])
+    assert call("club-terms/1", buyer) == edition()
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'k'", k=aid) == "1"
+    checks.append(
+        "Подмена условий и оплата без оферты отклонены до банка. Позднее подтверждение сохранило договор."
+    )
+    return aid, key
+
+
+def change_price(parent, order_id):
+    original = call("orders/" + order_id + "/club-agreement", buyer)
+    change = dict(
+        id=uid(),
+        months=1,
+        recurring=True,
+        notify=True,
+        amount=54000,
+        discount=dict(regularAmount=71000, periods=2),
+    )
+    call("tariffs", author, change)
+    before = call("subscription", buyer)
+    assert before["proposal"] == change and before["id"] == parent
+    target = dict(id=parent, offer=change["id"], due=before["next_due"])
+    presentation = dict(parent=parent, offer=change["id"], due=before["next_due"])
+    call("subscription/accept", buyer, target, 409)
+
+    def accept(seen):
+        doc = show(buyer, **presentation, seen=seen)
+        assert doc["change"] == dict(parent=parent, due=target["due"])
+        assert doc["calendar"]["nextAmount"] == 54000 and doc["calendar"]["regularFrom"]
+        assert doc["statement"] == "Принимаю новый график и оферту клуба"
+        consent = dict(
+            mode="recurring-card", offer=change["id"], amount=54000, nextDate=target["due"][:10]
+        )
+        return doc, dict(**target, clubAgreement=agreement(doc), consent=consent)
+
+    doc, payload = accept(False)
+    call("subscription/accept", buyer, payload, 409)
+    acknowledge(buyer, doc)
+    call("subscription/accept", other, payload, 409)
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "clubAgreement": dict(payload["clubAgreement"], action="pay")},
+        409,
+    )
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "consent": dict(payload["consent"], amount=1)},
+        409,
+    )
+    call("club-terms", author, edition(4))
+    call("subscription/accept", buyer, payload, 409)
+    assert call("subscription", buyer) == before
+    doc, payload = accept(True)
+    for _ in range(2):
+        assert call("subscription/accept", buyer, payload) == dict(ok=True)
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "clubAgreement": dict(payload["clubAgreement"], digest="f" * 64)},
+        409,
+    )
+    assert call("orders/" + order_id + "/club-agreement", buyer) == original
+    after = call("subscription", buyer)
+    assert after["amount"] == 54000 and after["discounted_remaining"] == 2
+    assert (
+        sql(
+            "SELECT count(*) FROM commerce_club_agreements WHERE parent_attempt=:'p' AND proposal=:'o'",
+            p=parent,
+            o=change["id"],
+        )
+        == "1"
+    )
+    assert (
+        sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent)
+        == "0"
+    )
+    checks.append(
+        "При смене графика проверены показ, обе отметки, сумма, дата, редакция и владелец."
+    )
+
+
+def one_time():
+    for months in (6, 12, None):
+        _, who = account()
+        offer = tariff(months)
+        proof = show(who, offer=offer)
+        assert bool(proof["expires"]) == (months is not None)
+        assert proof["calendar"] is None and proof["permission"] is None
+        first = order(who, offer)
+        second = order(who, offer)
+        _, stranger = account()
+        alien = order(stranger, offer)
+        payload = dict(order=first, connection="tbank", clubAgreement=agreement(proof))
+        attempt(stranger, dict(payload, order=alien), 409)
+        attempt(
+            who,
+            dict(payload, consent=dict(mode="monthly-card", amount=53000, nextDate="2080-08-01")),
+            409,
+        )
+        started = attempt(who, payload)
+        assert attempt(who, payload) == started
+        attempt(who, dict(payload, order=second), 409)
+        aid, ref = started["url"].split("/")[-2:]
+        if months == 6:
+            sql("UPDATE commerce_attempts SET terminal=terminal||'x' WHERE id=:'a'", a=aid)
+            call("club-presentation", who, dict(order=first), 409)
+            assert 'data-order="' not in order_page(first, who)
+            assert attempt(who, payload, 409) == {"termsChanged": True}
+            sql("UPDATE commerce_attempts SET terminal=left(terminal,-1) WHERE id=:'a'", a=aid)
+            assert attempt(who, payload) == started
+        payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
+        assert notify(payment) == (200, "OK")
+        record = call("orders/" + first + "/club-agreement", who)
+        assert record["paidAt"] and record["consent"] is None
+        assert record["presentation"] == proof
+        assert (
+            sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=aid)
+            == "0"
+        )
+    # A payment URL can predate the first agreement migration. There is no
+    # authority to attach a replacement version to that pending bank form.
+    offer = tariff(6, amount=41008)
+    oid = order(stranger, offer)
+    old = attempt(
+        stranger,
+        dict(order=oid, connection="tbank", clubAgreement=agreement(show(stranger, order=oid))),
+    )
+    sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=old["url"].split("/")[-2])
+    page = order_page(oid, stranger)
+    assert 'data-order="' not in page and "Ждём ответ банка" in page
+    assert "data-order-agreement" not in page
+    original, ref = old["url"].split("/")[-2:]
+    payment = dict(attempt=original, reference=ref, amount=41008, connection="tbank")
+    assert notify(payment, "REJECTED") == (200, "OK")
+    reconcile_attempt(original)
+    retry = attempt(
+        stranger,
+        dict(order=oid, connection="tbank", clubAgreement=agreement(show(stranger, order=oid))),
+    )
+    assert retry["url"] != old["url"]
+    assert call("orders/" + oid + "/club-agreement", stranger)["paidAt"] is None
+    assert notify(payment) == (200, "OK")
+    call("orders/" + oid + "/club-agreement", stranger, code=404)
+    assert "data-order-agreement" not in order_page(oid, stranger)
+    assert (
+        sql("SELECT attempt_id FROM commerce_payments WHERE attempt_id=:'id'", id=original)
+        == original
+    )
+    # The transaction that began first may acquire the order lock second.
+    # Its earlier timestamp cannot move the purchase to the newer agreement.
+    second, ref2 = retry["url"].split("/")[-2:]
+    assert notify(dict(payment, attempt=second, reference=ref2)) == (200, "OK")
+    sql(
+        """UPDATE commerce_payments SET confirmed_at=confirmed_at-interval '1 minute'
+           WHERE attempt_id=:'id'""",
+        id=second,
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM commerce_payments
+           WHERE attempt_id IN (:'one',:'two')""",
+            one=original,
+            two=second,
+        )
+        == "2"
+    )
+    call("orders/" + oid + "/club-agreement", stranger, code=404)
+    assert "data-order-agreement" not in order_page(oid, stranger)
+    checks.append("Вторая оплата с более ранней меткой времени не поменяла договор покупки.")
+    checks.append("Три разовые покупки получили отдельные договоры без сохранения карты.")
+
+
+output(*role, "grant", data=email)
+try:
+    parent, key = check_documents()
+    change_price(parent, key)
+    one_time()
+    midnight()
+    protections(author, checks)
+    reminders(author, checks)
+    if "--browser" in sys.argv:
+        checkout(author, checks)
+    report_passed(159, "club-agreement.json", checks)
+finally:
+    output(*role, "revoke", data=email)

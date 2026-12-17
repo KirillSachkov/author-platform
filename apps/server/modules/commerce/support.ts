@@ -1,3 +1,5 @@
+import { refuseCharges } from "./adapters/card-refusals.js";
+import { transaction } from "./adapters/database.js";
 import { manualGrant } from "./adapters/grants.js";
 import {
   supportCommand,
@@ -40,6 +42,16 @@ export async function supportRequest(
     return Response.json(await preferences(c.update));
   if (c.action === "list") return Response.json(await listSupport(c));
   const missing = () => Response.json({ error: "not_found" }, { status: 404 });
+  if (c.action === "refuseCharges") {
+    const result = await transaction((db) =>
+      refuseCharges(db, {
+        author: author.accountId,
+        order: c.id,
+        parent: c.parent,
+      }),
+    );
+    return result ? Response.json(result) : missing();
+  }
   if (c.action === "refund") {
     const result = await refundPayment({
       connection: c.connection,
@@ -75,7 +87,9 @@ export async function supportRequest(
       ? Response.json({ error: "preview_required" }, { status: 409 })
       : missing();
   }
-  const result = c.id ? await readSupport(c.id) : null;
+  const result = c.id
+    ? await readSupport(c.id, c.action === "read" && c.clubTerms)
+    : null;
   if (c.action === "read")
     return result
       ? Response.json({

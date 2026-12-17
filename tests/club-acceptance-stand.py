@@ -7,6 +7,7 @@ import sys
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from club_terms_fixture import configure_club
 from cabinet_fixture import sql
 from community_purchase import provider_state_file, start_provider_state, submit_join, wait
 from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user, web
@@ -188,6 +189,7 @@ def verify():
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     verify()
 finally:
     output(*role, "revoke", data=email)

@@ -6,6 +6,7 @@ import json
 from club_pending import check_locked
 from stand_lock import hold_lock
 from club_sales_browser import check_private_checkout
+from club_terms_fixture import agree, edition
 from cabinet_fixture import account, expect, output, sql
 from support_bank_fixture import container, notify
 
@@ -62,7 +63,7 @@ def prepare(tariff, order, cancel=False, price=amount, regular_price=regular):
     oid = order(buyer, offered)
     consent = dict(mode="recurring-card", offer=offered, amount=price, nextDate=scheduled)
     parent, reference = call(
-        "attempts", buyer, dict(order=oid, connection="tbank", consent=consent)
+        "attempts", buyer, agree(buyer, dict(order=oid, connection="tbank", consent=consent))
     )["url"].split("/")[-2:]
     body = dict(order=oid, attempt=parent, reference=reference, amount=price, connection="tbank")
     assert notify(body, RebillId=reference) == (200, "OK")
@@ -136,9 +137,10 @@ def unsent(buyer, purchase, consent):
         "-e",
         """
       const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
-      const [order,terms]=process.argv.slice(1);
+      const [order,terms,proof]=process.argv.slice(1);
       const {account_id}= (await d.db.query("SELECT account_id FROM commerce_orders WHERE id=$1",[order])).rows[0];
-      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms));
+      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms),
+        undefined,false,undefined,JSON.parse(proof));
       if(!result?.fresh)throw Error("new checkout required");
       const a=result.attempt;
       await d.db.query("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes' WHERE id=$1",[a.id]);
@@ -147,6 +149,7 @@ def unsent(buyer, purchase, consent):
     """,
         draft["id"],
         json.dumps(consent),
+        json.dumps(agree(buyer, dict(order=draft["id"]))["clubAgreement"]),
     )
     assert restorable(buyer)
     assert (
@@ -180,9 +183,9 @@ def paid_recheck(tariff, order, checks):
     )
     assert not call("subscription", buyer)["reconciling"]
     prepaid = order(buyer, tariff(6))
-    pay, ref = call("attempts", buyer, dict(order=prepaid, connection="test"))["url"].split("/")[
-        -2:
-    ]
+    pay, ref = call("attempts", buyer, agree(buyer, dict(order=prepaid, connection="test")))[
+        "url"
+    ].split("/")[-2:]
     assert notify(
         dict(attempt=pay, reference=ref, connection="test", amount=28300), state="failed"
     ) == (200, "OK")
@@ -233,7 +236,7 @@ def paid_recheck(tariff, order, checks):
     checks.append("Дубль сохранил цену. Другой идентификатор остановил оплату до сверки.")
 
 
-def verify_restoration(tariff, order, enrollment_mode, checks):
+def verify_restoration(tariff, order, enrollment_mode, checks, author):
     paid_recheck(tariff, order, checks)
     early, cancelled, _ = prepare(tariff, order, True)
     renewals()
@@ -277,7 +280,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     call("orders", buyer, dict(purchase, offer=newer), 409)
     call("orders", buyer, purchase)
     consent = dict(mode="recurring-card", offer=offer, amount=regular, nextDate=plan["nextDate"])
-    attempt = dict(order=purchase["id"], connection="tbank", consent=consent)
+    attempt = agree(buyer, dict(order=purchase["id"], connection="tbank", consent=consent))
     call("attempts", buyer, dict(attempt, consent=dict(consent, amount=amount)), 409)
     sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'id'", id=renewal)
     assert not restorable(buyer)
@@ -299,8 +302,15 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
         dict(offer=newer),
         dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"]),
     )
+    # The current public edition drops six-month payments. The customer's
+    # individual restoration window still belongs to the original agreement.
+    call("club-terms", author, edition(2, plans=[dict(months=1, recurring=True)]))
+    assert call("offers/" + newer, buyer)["offers"][0]["methods"] == []
     enrollment_mode("closed")
     assert call("subscription", buyer)["id"] == parent
+    assert call(path, buyer)["offers"][0]["methods"] == ["tbank"]
+    document = call("club-presentation", buyer, dict(offer=offer, restore=parent))
+    assert document["document"] == edition() and document["restoration"] == parent
 
     # A tab opened earlier is not authority to charge after the deadline.
     def set_age(hours):
@@ -330,6 +340,10 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     )
     assert displayed["methods"] == ["tbank"] and displayed["nextAmount"] == regular
     call("orders", buyer, purchase)
+    attempt = agree(buyer, attempt)
+    assert (
+        attempt["clubAgreement"]["edition"] == 1 and attempt["clubAgreement"]["action"] == "accept"
+    )
     session = call("attempts", buyer, attempt)
     form, ref = session["url"].split("/")[-2:]
     assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]

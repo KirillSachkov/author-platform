@@ -1,0 +1,42 @@
+{
+  "edition": 1,
+  "acceptance": "separate",
+  "plans": [
+    {
+      "months": 1,
+      "recurring": false
+    },
+    {
+      "months": 1,
+      "recurring": true
+    },
+    {
+      "months": 6,
+      "recurring": false
+    },
+    {
+      "months": 6,
+      "recurring": true
+    },
+    {
+      "months": 12,
+      "recurring": false
+    },
+    {
+      "months": 12,
+      "recurring": true
+    },
+    {
+      "months": null,
+      "recurring": false
+    }
+  ],
+  "offer": "Вымышленная оферта клуба. Редакция 1. Нужны отдельные отметки для условий и автоплатежей.",
+  "renewal": "Сохранение карты банком и повторные платежи по выбранному графику.",
+  "composition": "Библиотека и практикум",
+  "limitations": "Доступ участника без передачи другому лицу",
+  "telegram": "Для участия в беседе нужен Telegram.",
+  "seller": "Учебный организатор. Реквизиты для проверки.",
+  "refund": "Вернём сумму по условиям этой редакции. Напиши в поддержку.",
+  "support": "club@example.test"
+}

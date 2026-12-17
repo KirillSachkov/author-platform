@@ -382,3 +382,55 @@ select.inp {
 #recovery-status:empty {
   display: none;
 }
+
+.club-conditions, .club-document {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.club-conditions {
+  width: 100%;
+  color: var(--mfg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.club-conditions b, .club-conditions .pcons, .club-statement {
+  color: var(--fg);
+  font-size: 14px;
+}
+.club-conditions p, .club-document p {
+  margin: 0;
+  white-space: pre-line;
+}
+.club-document section {
+  display: grid;
+  gap: 8px;
+  line-height: 1.6;
+  scroll-margin-top: 100px;
+}
+.club-document .link, .club-conditions .link {
+  display: inline;
+  min-height: 0;
+  text-decoration: underline;
+  white-space: normal;
+}
+
+.club-controls { margin-top: 16px; }
+.club-request {
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.club-request > summary {
+  list-style: revert;
+  padding-block: 10px;
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.club-request > summary::-webkit-details-marker { display: revert; }
+.club-request > p { margin-block: 8px; }
+.club-request > .btn { max-width: 100%; white-space: normal; }

@@ -1,6 +1,7 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { renewalBlock } from "./renewal-state.js";
+import { lockRefusals } from "./card-refusals.js";
 
 export async function planMerge(
   query: TransactionQuery,
@@ -14,20 +15,24 @@ export async function planMerge(
     SELECT id,account_id FROM commerce_orders WHERE account_id IN ($1,$2) ORDER BY id FOR UPDATE`,
     ids,
   );
+  await lockRefusals(query);
   const { rows: consents } = await query<{
     state: string;
+    prohibited: boolean;
     account_id: string;
     next_due: Date | null;
   }>(
     `
-    SELECT account_id,parent_attempt,state,amount,next_due FROM commerce_club_consents
+    SELECT account_id,parent_attempt,state,amount,next_due,
+       commerce_refused_at(s,CASE WHEN s.account_id=$1 THEN $2::text ELSE $1 END) IS NOT NULL AS prohibited
+    FROM commerce_club_consents s
     WHERE account_id IN ($1,$2) ORDER BY parent_attempt FOR UPDATE`,
     ids,
   );
   const current = consents.filter(
     (c) => c.state === "active" || c.state === "pending",
   );
-  if (current.length > 1) return null;
+  if (current.length > 1 || current.some((c) => c.prohibited)) return null;
   const { rows: attempts } = await query<{ unsettled: boolean }>(
     `
     SELECT a.id,a.status,commerce_needs_recheck(a.status,a.recheck_order) AS unsettled

@@ -193,6 +193,7 @@
     "/author/support/:order": [
       "support.read",
       "support.refund",
+      "support.refuseCharges",
       "support.revoke",
       "support.remind",
       "support.recover",
@@ -280,6 +281,8 @@
   ],
   "programmatic": {
     "support.grant": "Совместимая одиночная выдача. В карточках используется предварительная проверка и подтверждение.",
+    "sales.clubTerms": "Чтение действующей редакции условий клуба",
+    "sales.setClubTerms": "Публикация полной новой редакции условий клуба",
     "sales.publishOffer": "Создание отдельного предложения через API",
     "sales.setTerms": "Редакция условий разовой покупки через API"
   }

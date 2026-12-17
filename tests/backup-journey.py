@@ -12,6 +12,7 @@ from backup_cutover import assert_paid_order, handoff
 from backup_commerce_queue import assert_commerce_queue, assert_manual_reminder, seed_commerce_queue, wait_commerce_due
 from backup_identity_queue import assert_identity_queue, seed_identity_queue
 from backup_media_community_queue import assert_media_community, seed_media_community
+from club_terms_fixture import configure_club, agree
 from cabinet_fixture import account, bot, expect, output, sql, status, web
 
 phase, exchange = sys.argv[1:]
@@ -63,7 +64,7 @@ def start_monthly_renewal(author):
     expect(200, "commerce/orders", dict(id=order, offer=offer["id"]), member)
     quote = expect(200, "commerce/offers/" + offer["id"], session=member)[1]["offers"][0]
     consent = dict(mode="monthly-card", amount=amount, nextDate=quote["nextDate"])
-    result = expect(200, "commerce/attempts", dict(order=order, connection="tbank", consent=consent), member)[1]
+    result = expect(200, "commerce/attempts", agree(member, dict(order=order, connection="tbank", consent=consent)), member)[1]
     parent, reference = result["url"].split("/")[-2:]
     payment = dict(connection="tbank", attempt=parent, amount=amount, reference=reference)
     assert notify(payment, RebillId=reference) == (200, "OK")
@@ -96,6 +97,7 @@ if phase == "seed":
     email, author = account()
     buyer_email, buyer = account()
     output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "grant", data=email)
+    configure_club(author)
     material = author_command("materials", "create", title="Лаборатория света")["id"]
     asset = author_command("materials", "upload", materialId=material, mime="application/octet-stream",
                            data=base64.b64encode(b"Synthetic workbook 43").decode())["assetId"]

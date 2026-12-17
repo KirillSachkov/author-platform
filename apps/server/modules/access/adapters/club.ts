@@ -131,11 +131,13 @@ export async function clubTerm(
   const { rows } = await client.query<{
     active: boolean;
     expires: string | null;
+    projected: Date;
     next_date: string;
     lifetime: boolean;
     hasLifetimeGrant: boolean;
   }>(
-    `${membership} SELECT lifetime,"hasLifetimeGrant",active,expires::text,((CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END) AT TIME ZONE 'UTC')::date::text AS next_date FROM quote`,
+    `${membership} SELECT lifetime,"hasLifetimeGrant",active,expires::text,projected,(projected AT TIME ZONE 'UTC')::date::text AS next_date FROM quote
+      CROSS JOIN LATERAL (SELECT CASE $2::int WHEN 6 THEN "halfYear" WHEN 12 THEN year ELSE month END AS projected) AS prediction`,
     [account, months],
   );
   return rows[0]!;

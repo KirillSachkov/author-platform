@@ -499,3 +499,35 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
   );
   assert.equal(calls.length, submitted);
 });
+
+await test("only a signed card identity can join mandates and only a masked suffix can be retained", () => {
+  process.env.TBANK_TERMINAL = "terminal-test";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  const values = {
+    Amount: 1300,
+    PaymentId: "923",
+    OrderId: crypto.randomUUID(),
+    Status: "CONFIRMED",
+    Success: true,
+    RebillId: "547811",
+    CardId: "1512342323",
+    Pan: "400000******4321",
+    TerminalKey: "terminal-test",
+  };
+  const parse = (fields: unknown) =>
+    notice("tbank", JSON.stringify(fields), new Headers());
+  const signed = signedBankReply(values);
+  const event = parse(signed);
+  assert.ok(event && "card" in event && event.card);
+  const details = event.card;
+  assert.equal(details?.last4, "4321");
+  assert.match(details?.key ?? "", /^[a-f0-9]{64}$/);
+  assert.ok(
+    !JSON.stringify(event).includes(values.Pan) &&
+      !JSON.stringify(event).includes(values.CardId),
+  );
+  assert.equal(parse({ ...signed, CardId: "301" }), undefined);
+  const unmasked = parse(signedBankReply({ ...values, Pan: "unmasked" }));
+  assert.ok(unmasked && "card" in unmasked);
+  assert.deepEqual(unmasked.card, { key: details?.key });
+});

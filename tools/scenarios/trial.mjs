@@ -1,3 +1,4 @@
+import { acceptedClub } from "./club-agreement.mjs";
 import { createServer } from "node:http";
 import { createHmac, randomUUID, randomBytes } from "node:crypto";
 import { clubId } from "../../dist/packages/contracts/club-id.js";
@@ -30,6 +31,8 @@ export async function beginTrial({
     INSERT INTO rehearsal_clock VALUES (date_trunc('second',now()));
     CREATE OR REPLACE FUNCTION access_term_now() RETURNS timestamptz
       LANGUAGE sql STABLE AS $$ SELECT instant FROM rehearsal_clock $$;
+    CREATE OR REPLACE FUNCTION commerce_agreement_now() RETURNS timestamptz
+      LANGUAGE sql STABLE AS $$ SELECT access_term_now() $$;
     ALTER TABLE commerce_purchases ALTER COLUMN paid_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_payments ALTER COLUMN confirmed_at SET DEFAULT access_term_now();
     ALTER TABLE commerce_orders ALTER COLUMN created_at SET DEFAULT access_term_now();`);
@@ -135,7 +138,9 @@ export async function beginTrial({
       { id: order, offer: clubOffer.id },
       cookie,
     );
-    await operation("commerce/attempts", { order, connection: "test" }, cookie);
+    await operation("commerce/attempts", {
+      order, connection: "test", ...await acceptedClub(operation, cookie, order),
+    }, cookie);
     if (action !== "pending")
       await notify(action === "pay" ? "paid" : "failed");
   }

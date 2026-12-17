@@ -1,0 +1,386 @@
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { json, startWebFixture } from "./web-auth.fixture.js";
+import { clubId } from "../packages/contracts/club-id.js";
+import {
+  renewalCalendar,
+  renewalPermission,
+  acceptanceFor,
+  reminderDisclosure,
+  type ClubEdition,
+} from "../packages/contracts/club-agreement.js";
+
+const cabinet = {
+  email: null,
+  author: false,
+  club: { expires: null, previous: null },
+  mine: 0,
+  lives: false,
+  navigator: false,
+  courses: [],
+};
+const doc: ClubEdition = {
+  edition: 1,
+  acceptance: "separate",
+  plans: [
+    { months: 6, recurring: true },
+    { months: null, recurring: false },
+  ],
+  offer: "Учебная оферта <script>test()</script>",
+  renewal: "Согласие на сохранение способа оплаты",
+  seller: "Условный продавец",
+  composition: "Лекции клуба",
+  telegram: "Обсуждения в Telegram",
+  limitations: "Без передачи доступа",
+  refund: "Как обратиться за возвратом",
+  support: "club@example.test",
+};
+const id = randomUUID();
+const club = {
+  kind: "club",
+  id: clubId,
+  title: "Клуб",
+  days: null,
+  months: 6,
+  recurring: true,
+  discount: { regularAmount: 73000, periods: 2 },
+} as const;
+const expiry = "2028-07-14T21:00:00.000Z";
+const sale = {
+  id,
+  title: "Абонемент",
+  currency: "RUB",
+  amount: 57000,
+  parts: [club],
+  methods: ["tbank"],
+  nextDate: expiry.slice(0, 10),
+  clubExpiry: expiry,
+  nextAmount: 57000,
+};
+function shown(document: ClubEdition) {
+  const calendar = renewalCalendar(club, sale.amount, sale.nextDate);
+  assert.ok(calendar);
+  return {
+    id: randomUUID(),
+    digest: "1".repeat(64),
+    edition: document.edition,
+    offer: id,
+    title: sale.title,
+    amount: sale.amount,
+    currency: "RUB",
+    parts: sale.parts,
+    restoration: null,
+    expires: expiry,
+    change: null,
+    calendar,
+    statement: acceptanceFor(document).statement,
+    permission: renewalPermission(club, calendar),
+    reminder: { channel: "telegram", text: reminderDisclosure("telegram") },
+    document,
+  };
+}
+const get = { headers: { cookie: "session=buyer" } };
+await test("only a matching presentation can enable club checkout and the exact edition opens without a session", async (t) => {
+  let view: unknown = null;
+  const web = await startWebFixture(
+    (req, res) => {
+      if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+      if (req.url?.startsWith("/api/v1/commerce/offers"))
+        return json(res, 200, { offers: [sale], methods: ["tbank"] });
+      if (
+        req.url === "/api/v1/commerce/club-presentation" &&
+        req.method === "POST" &&
+        req.headers.cookie === "session=buyer"
+      )
+        return json(res, view ? 200 : 409, view);
+      if (req.url?.split("?")[0] === "/api/v1/commerce/club-terms/1")
+        return json(res, 200, doc);
+      return json(res, 404, {});
+    },
+    { BUYER_OFFER_TERMS_URL: "https://example.test/other" },
+  );
+  t.after(web.close);
+  const page = async () => (await fetch(web.url + "/offers/" + id, get)).text();
+  for (view of [
+    null,
+    { ...shown(doc), amount: 1 },
+    { ...shown(doc), expires: "2028-07-14T20:59:59.000Z" },
+    { ...shown(doc), parts: [{ ...club, months: 1 }] },
+    { ...shown(doc), offer: randomUUID() },
+  ]) {
+    const html = await page();
+    assert.ok(html.includes("Условия оплаты пока недоступны"));
+    assert.ok(!html.includes("Оплатить ·"));
+  }
+  view = shown(doc);
+  const before = await page();
+  for (const part of [
+    'name="clubAcceptance"',
+    'name="consent"',
+    "/club-terms/1#offer",
+    "/club-terms/1#renewal",
+    "/club-terms/1#refund",
+    "/club-terms/1#seller",
+    doc.composition,
+    doc.telegram,
+    doc.limitations,
+    "Разрешаю сохранить карту",
+    "При оплате сегодня клуб будет доступен до 15 июля 2028 (мск).",
+    "14 июля 2028 (UTC)",
+    "14 января 2029 (UTC)",
+    "в личном чате с ботом в Telegram",
+    "data-club-proof",
+  ])
+    assert.ok(before.includes(part), part);
+  assert.ok(
+    before.indexOf("/club-terms/1#offer") < before.indexOf("Оплатить ·"),
+  );
+  assert.ok(!before.includes("https://example.test/other"));
+  assert.ok(!before.includes(" checked"));
+  view = shown({ ...doc, edition: 2, acceptance: "payment" });
+  const after = await page();
+  assert.ok(!after.includes('name="clubAcceptance"'));
+  assert.ok(
+    after.includes("Оплачивая, принимаю") &&
+      after.includes("/club-terms/2#offer") &&
+      after.includes('name="consent"'),
+  );
+  const document = await fetch(web.url + "/club-terms/1");
+  assert.equal(document.status, 200);
+  const historical = await document.text();
+  for (const part of [
+    "Учебная оферта &lt;script&gt;",
+    doc.support,
+    doc.refund,
+    doc.seller,
+    doc.renewal!,
+    doc.composition,
+    doc.limitations,
+    doc.telegram,
+  ])
+    assert.ok(historical.includes(part), part);
+  assert.ok(!historical.includes("<script>test()"));
+  assert.equal((await fetch(web.url + "/club-terms/3")).status, 404);
+});
+
+await test("a discounted one-time purchase shows both the total and the regular price before acceptance", async (t) => {
+  const part = {
+    ...club,
+    recurring: false,
+    discount: { ...club.discount, periods: 1 },
+  };
+  const oneTime = {
+    ...sale,
+    parts: [part],
+    nextDate: undefined,
+    nextAmount: undefined,
+  };
+  const document = {
+    ...doc,
+    plans: [{ months: 6 as const, recurring: false }],
+  };
+  const display = {
+    ...shown(document),
+    parts: oneTime.parts,
+    calendar: null,
+    permission: null,
+    reminder: null,
+  };
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [oneTime], methods: ["tbank"] });
+    if (req.url === "/api/v1/commerce/club-presentation")
+      return json(res, 200, display);
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id, get)).text();
+  assert.ok(
+    html.includes('name="clubAcceptance"') && !html.includes('name="consent"'),
+  );
+  assert.ok(html.includes("К оплате · 570"));
+  assert.ok(html.includes("Обычная цена – 730"));
+});
+
+await test("a proposed future charge needs a fresh presentation and a separate decision even for payment acceptance", async (t) => {
+  const parent = randomUUID();
+  const proposal = {
+    id,
+    amount: sale.amount,
+    months: 6,
+    recurring: true,
+    notify: true,
+    discount: club.discount,
+  };
+  let visible = false;
+  const amendment = {
+    ...shown({ ...doc, edition: 2, acceptance: "payment" }),
+    change: { parent, due: expiry },
+    expires: null,
+    calendar: renewalCalendar(club, sale.amount, sale.nextDate, true),
+    statement: "Принимаю новый график и оферту клуба",
+  };
+  assert.ok(amendment.calendar);
+  amendment.permission = renewalPermission(club, amendment.calendar, true);
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (
+      req.url === "/api/v1/commerce/subscription" &&
+      req.headers["x-club-agreements"] === "1"
+    )
+      return json(res, 200, {
+        id: parent,
+        state: "active",
+        months: 6,
+        amount: 65000,
+        proposal,
+        reconciling: false,
+        next_due: expiry,
+        last4: "0123",
+        prohibited: false,
+        notice: {
+          outcome: "unknown",
+          channel: "telegram",
+          message: "Скоро продление клуба",
+        },
+      });
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [], methods: [] });
+    if (req.url === "/api/v1/commerce/club-presentation")
+      return json(res, visible ? 200 : 409, amendment);
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const page = async () => (await fetch(web.url + "/club", get)).text();
+  const disabled = await page();
+  assert.ok(!disabled.includes("data-accept-tariff"));
+  assert.ok(disabled.includes("Условия оплаты пока недоступны"));
+  visible = true;
+  const enabled = await page();
+  for (const part of [
+    "Скоро продление клуба",
+    "Доставку",
+    "Запретить списания",
+    "0123",
+    "data-stop-renewal",
+    "data-accept-tariff",
+    "Принимаю новый график",
+    'name="clubAcceptance"',
+    'name="consent"',
+    "14 июля 2028 (UTC)",
+    "14 июля 2029 (UTC)",
+  ])
+    assert.ok(enabled.includes(part), part);
+  assert.ok(!enabled.includes(" checked"));
+});
+
+await test("a paid order contains the actual version, binding and support contact without a refund form", async (t) => {
+  const order = randomUUID();
+  const parent = randomUUID();
+  const presentation = shown(doc);
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (
+      req.url?.startsWith("/api/v1/commerce/orders?") &&
+      req.headers["x-club-agreements"] === "1"
+    )
+      return json(res, 200, [
+        {
+          ...sale,
+          id: order,
+          offer: id,
+          state: "paid",
+          paid: true,
+          issued: false,
+          payments: 1,
+          methods: [],
+          clubControls: {
+            bindings: [{ parent, last4: "0123", prohibited: true }],
+          },
+        },
+      ]);
+    if (
+      req.url?.split("?")[0] ===
+      "/api/v1/commerce/orders/" + order + "/club-agreement"
+    )
+      return json(res, 200, {
+        presentation,
+        action: "accept",
+        shownAt: expiry,
+        actedAt: expiry,
+        paidAt: expiry,
+        consent: {
+          mode: "recurring-card",
+          offer: id,
+          amount: 57000,
+          nextDate: sale.nextDate,
+        },
+      });
+    return json(res, 401, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/orders/" + order, get)).text();
+  for (const part of [
+    "/club-terms/1#offer",
+    "0123",
+    "Списания запрещены",
+    "Для возврата напиши в поддержку",
+    "Укажи номер заказа",
+    "Редакция 1",
+    "Абонемент · 6 месяцев",
+    "Цена при согласии · 570",
+    "Доступ по расчёту на день показа · до 15 июля 2028 (мск)",
+    doc.composition,
+    doc.support,
+    "14 января 2029 (UTC)",
+    "Платёж подтверждён",
+  ])
+    assert.ok(html.includes(part), part);
+  assert.doesNotMatch(
+    html,
+    /data-request-refund|Запросить возврат|Отправить запрос на возврат|refund-request/,
+  );
+});
+
+await test("public commerce reads forward only an explicit agreement opt-in", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    const endpoint = new URL(req.url ?? "/", "http://api.test");
+    if (
+      endpoint.pathname === "/api/v1/commerce/orders" ||
+      endpoint.pathname === "/api/v1/commerce/subscription"
+    )
+      return json(res, 200, {
+        agreements: endpoint.searchParams.get("agreements"),
+        plans: endpoint.searchParams.get("plans"),
+      });
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  for (const path of ["orders", "subscription"]) {
+    const read = async (
+      suffix: string,
+      headers: Record<string, string> = {},
+    ) => {
+      const r = await fetch(web.url + "/api/v1/commerce/" + path + suffix, {
+        headers: { ...get.headers, ...headers },
+      });
+      assert.equal(r.status, 200);
+      return r.json() as Promise<unknown>;
+    };
+    assert.deepEqual(await read("?plans=2"), { plans: "2", agreements: null });
+    assert.deepEqual(await read("?plans=2", { "X-Club-Agreements": "1" }), {
+      plans: "2",
+      agreements: "1",
+    });
+    assert.deepEqual(await read("?agreements=1"), {
+      plans: null,
+      agreements: "1",
+    });
+    assert.deepEqual(
+      await read("?agreements=0", { "X-Club-Agreements": "2" }),
+      { plans: null, agreements: null },
+    );
+  }
+});

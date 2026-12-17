@@ -5,6 +5,7 @@ import os
 from urllib.parse import urlparse, parse_qs
 from urllib.request import urlopen
 from uuid import uuid4
+from club_terms_fixture import configure_club
 from cabinet_fixture import account, expect, output, revision, sql, status
 
 assert os.getenv("TEST_LIGHT_STAND") == "1"
@@ -61,6 +62,7 @@ def bot_request():
 
 output(*role,"grant",data=owner_email)
 try:
+    configure_club(owner)
     offer=expect(200,"commerce/offers",dict(title="Клуб",amount=46000,parts=[
         dict(kind="club",id="00000000-0000-4000-8000-000000000040",title="Клуб",days=None,months=6)]),owner)[1]["id"]
     command("wait",emailBackup=True)

@@ -1,3 +1,4 @@
+import { bindingForAttempt } from "./card-refusals.js";
 import { Pool } from "pg";
 import {
   supportDetail,
@@ -45,7 +46,7 @@ export async function listSupport(
     nextCursor: result.rows.length > pageSize ? page.at(-1)?.id : null,
   });
 }
-export async function readSupport(id: string) {
+export async function readSupport(id: string, clubTerms = false) {
   const client = await db.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -60,7 +61,13 @@ export async function readSupport(id: string) {
       return null;
     }
     const attempts = await client.query(
-      `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at,'parts',s.snapshot->'parts') AS acceptance FROM commerce_attempts a LEFT JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=$1 ORDER BY created_at,a.id`,
+      `SELECT a.id,method,to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",connection,external_id AS "externalId",status,(s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at,'parts',s.snapshot->'parts') AS acceptance${
+        clubTerms
+          ? `,
+ ${bindingForAttempt} AS binding`
+          : ""
+      }
+ FROM commerce_attempts a LEFT JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id WHERE a.order_id=$1 ORDER BY created_at,a.id`,
       [id],
     );
     const payments = await client.query(

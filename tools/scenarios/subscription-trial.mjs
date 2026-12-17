@@ -1,3 +1,4 @@
+import { acceptedClub } from "./club-agreement.mjs";
 import { bankSignature } from "./bank-signature.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -96,16 +97,8 @@ export async function subscriptionTrial({
   materialId,
 }) {
   // Only the disposable scheduler sees calendar jumps. Keep worker leases on wall time.
-  const { body } = (
-    await db.query(
-      "SELECT pg_get_viewdef('commerce_due_renewals'::regclass) AS body",
-    )
-  ).rows[0];
-  if (!body.includes("now()")) throw Error("Missing scheduler clock");
-  await db.query(
-    "CREATE OR REPLACE VIEW commerce_due_renewals AS " +
-      body.replace("now()", "access_term_now()"),
-  );
+  await db.query(`CREATE OR REPLACE FUNCTION commerce_renewal_now() RETURNS timestamptz
+    LANGUAGE sql STABLE AS $$ SELECT access_term_now() $$`);
   const bank = await bankFixture(listen);
   const offer = randomUUID(),
     order = randomUUID();
@@ -130,6 +123,7 @@ export async function subscriptionTrial({
     {
       order,
       connection: "tbank",
+      ...await acceptedClub(operation, cookie, order),
       consent: {
         mode: "recurring-card",
         offer,

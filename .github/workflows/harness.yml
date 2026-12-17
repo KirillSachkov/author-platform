@@ -431,3 +431,40 @@ jobs:
           if-no-files-found: error
       - run: ./stand clean --light
         if: always()
+  club-agreements:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для проверки условий клуба
+        run: |
+          npm install --prefix "$RUNNER_TEMP/agreements" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/agreements/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить редакции, согласия, напоминания и запрет списаний
+        run: |
+          umask 077
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/terms.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec './stand up --light && python3 tests/club-agreement-stand.py --browser'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: club-agreements-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/stand-*/club-agreement.json
+            .evidence/stand-*/terms-*.png
+            .evidence/stand-*/terms-refusal.webm
+            .evidence/feature-checks/159.json
+          include-hidden-files: true
+          if-no-files-found: error
+      - run: ./stand clean --light
+        if: always()

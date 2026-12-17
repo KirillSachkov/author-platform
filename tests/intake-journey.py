@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import build_opener, HTTPCookieProcessor
 from uuid import uuid4
 
+from club_terms_fixture import configure_club
 from identity_fixture import account, begin, expect, output, revision, sql, status, update, user, web
 from support_bank_fixture import attempt, notify, order_row, setup, wait
 
@@ -143,6 +144,7 @@ def journey():
 
 output(*role, "grant", data=owner_email)
 try:
+    configure_club(owner)
     journey()
 finally:
     output(*role, "revoke", data=owner_email)

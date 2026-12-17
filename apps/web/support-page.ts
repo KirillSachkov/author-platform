@@ -186,6 +186,23 @@ function refundControls(payment: SupportDetail["payments"][number]) {
   </details>`;
 }
 
+function emailRefusal(
+  order: string,
+  binding: NonNullable<SupportDetail["attempts"][number]["binding"]>,
+) {
+  const card = binding.last4
+    ? "Карта •••• " + binding.last4
+    : "Способ оплаты этой подписки";
+  if (binding.prohibited) return `<p>${card} · Списания запрещены</p>`;
+  return `<details class="club-request"><summary>Запрет списаний по обращению · ${card}</summary>
+ <form data-email-refusal="${binding.parent}" method="post" class="adm-form">
+ <input type="hidden" name="id" value="${order}">
+ <p>Проверь, что покупатель написал про этот заказ. Запрет остановит продление и новые списания по тем же реквизитам. Отправленный банку запрос будет сверен.</p>
+ <label class="pcons"><input type="checkbox" name="receivedByEmail" required autocomplete="off"><span>Получен отказ покупателя по почте. Заказ и способ оплаты проверены.</span></label>
+ <button type="submit" class="btn sec">Запретить списания</button>
+ <p role="status"></p></form></details>`;
+}
+
 function detailPage(detail: SupportDetail) {
   const { order, attempts, payments, receipts } = detail;
   const attemptsView = records(
@@ -210,6 +227,7 @@ function detailPage(detail: SupportDetail) {
         escapeHtml(attempt.externalId ?? "Ещё не присвоен"),
       ],
     ])}
+    ${attempt.binding ? emailRefusal(order.id, attempt.binding) : ""}
     ${attempt.acceptance ? `<details class="purchase-terms"><summary>Принятие оферты · редакция ${attempt.acceptance.edition}</summary><p>${escapeHtml(attempt.acceptance.acceptedAt)} · ${escapeHtml(attempt.acceptance.label)}</p>${purchaseComponents(attempt.acceptance.parts)}${purchaseSummary(attempt.acceptance)}</details>` : ""}
   `,
     ),
@@ -336,6 +354,7 @@ export async function serveSupport(req: IncomingMessage, res: ServerResponse) {
       const detail = await sendSupportCommand(req, {
         action: "read",
         id: id.data,
+        clubTerms: true,
       });
       if (detail.ok) {
         const page = supportDetail.parse(await detail.json());

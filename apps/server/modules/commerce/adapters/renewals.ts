@@ -1,3 +1,5 @@
+import { currentNotice } from "./renewal-notices.js";
+import { chargeAllowed } from "./card-refusals.js";
 import {
   subscriptionState,
   chargePending,
@@ -20,7 +22,7 @@ import {
   type Attempt,
 } from "./database.js";
 
-export async function subscription(account: string) {
+export async function subscription(account: string, agreements = false) {
   return (
     (
       await db.query<{
@@ -31,6 +33,12 @@ export async function subscription(account: string) {
         next_due: Date | null;
       }>(
         `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+       ${
+         agreements
+           ? `commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
+       ${currentNotice} AS notice,`
+           : ""
+       }
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
@@ -66,6 +74,10 @@ async function stopLifetimeRenewal(
   );
   return true;
 }
+// A gift may have moved the next payment after the worker read its queue.
+// Check the locked mandate itself and the reserved date at every stage.
+const dueAttempt = `commerce_renewal_due(s) AND s.next_due=r.due`;
+
 export async function reserveRenewal(terminal: string) {
   await transaction(async (c) => {
     const s = (
@@ -76,8 +88,10 @@ export async function reserveRenewal(terminal: string) {
         order_id: string;
       }>(
         `
-      SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals s
+      SELECT s.parent_attempt,s.next_due,a.order_id,o.account_id FROM commerce_due_renewals due
+      JOIN commerce_club_consents s USING(parent_attempt)
       JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id WHERE s.terminal=$1
+      AND commerce_renewal_due(s) AND s.next_due=due.next_due
       AND ${noUnsettledPrepayment("o.account_id")}
       ORDER BY s.next_due LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,
         [terminal, blockingStates],
@@ -175,7 +189,7 @@ export async function prepareRenewal(terminal: string) {
     await db.query<Attempt & FiscalOrder>(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
-       WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due
+       WHERE ${dueAttempt} AND s.terminal=$1 AND a.terminal=$1
        AND r.stage IN ('created','initializing') AND (a.external_id IS NULL OR a.recheck_order)
        AND ${noUnsettledPrepayment("s.account_id")}
        AND r.prepare_after<=now() ORDER BY r.prepare_after,r.due LIMIT 1 FOR NO KEY UPDATE OF r SKIP LOCKED)
@@ -200,7 +214,7 @@ export async function prepareRenewal(terminal: string) {
     await transaction(async (c) => {
       const eligible = await c.query(
         `SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
-      JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.id=$1 AND s.state='active' AND s.next_due=r.due
+      JOIN commerce_attempts a ON a.id=r.attempt_id WHERE a.id=$1 AND ${dueAttempt}
       AND r.stage IN ('created','initializing') AND a.external_id IS NULL AND cardinality(a.discovered)=0
       FOR NO KEY UPDATE OF a,r SKIP LOCKED`,
         [a.id],
@@ -254,7 +268,7 @@ export async function dispatchCharge(
       WHERE r.stage IN ('created','initializing') AND a.external_id IS NOT NULL AND a.status='pending' AND NOT a.recheck_order
         AND NOT EXISTS(SELECT FROM commerce_payments paid WHERE paid.attempt_id=a.id)
         AND a.connection=parent.connection AND a.terminal=parent.terminal AND a.terminal=s.terminal AND s.terminal=$1
-        AND s.state='active' AND s.next_due=r.due AND NOT EXISTS(SELECT FROM commerce_refunds f
+        AND ${dueAttempt} AND NOT EXISTS(SELECT FROM commerce_refunds f
             WHERE f.connection=m.connection AND f.external_id=m.external_id AND f.status='confirmed')
         AND ${noUnsettledPrepayment("s.account_id")}
       ORDER BY r.due LIMIT 1 FOR NO KEY UPDATE OF s,a SKIP LOCKED`,
@@ -266,10 +280,12 @@ export async function dispatchCharge(
     if (!(await tryLockClub(c, target.account_id))) return false;
     if (await stopLifetimeRenewal(c, target.account_id, target.parent_attempt))
       return false;
+    if (!(await chargeAllowed(c, target.parent_attempt))) return false;
     const claimed = await db.query(
       `WITH ready AS (SELECT r.attempt_id FROM commerce_club_renewals r
         JOIN commerce_club_consents s USING(parent_attempt)
         WHERE r.attempt_id=$1 AND r.stage IN ('created','initializing')
+        AND ${dueAttempt}
         AND ${noUnsettledPrepayment("s.account_id")} FOR UPDATE OF r SKIP LOCKED)
        UPDATE commerce_club_renewals r SET stage='charging' FROM ready WHERE r.attempt_id=ready.attempt_id RETURNING r.attempt_id`,
       [target.attempt_id, blockingStates],

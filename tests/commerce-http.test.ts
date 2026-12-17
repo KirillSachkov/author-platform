@@ -309,7 +309,7 @@ await test("the payment status endpoint sends only the current authenticated ord
   assert.deepEqual(await result.json(), { state: "paid" });
 });
 
-await test("club checkout links to offer terms only at the configured public HTTPS address", async (t) => {
+await test("guest club checkout directs to the current edition without accepting a different product by payment", async (t) => {
   const id = randomUUID();
   const api = (_req: IncomingMessage, res: ServerResponse) =>
     json(res, 200, {
@@ -333,19 +333,20 @@ await test("club checkout links to offer terms only at the configured public HTT
       ],
       methods: ["test"],
     });
-  for (const [configured, expected] of [
-    ["https://example.test/terms", true],
-    ["", false],
-    ["javascript:alert(1)", false],
-  ] as const) {
+  for (const configured of [
+    "https://example.test/terms",
+    "",
+    "javascript:alert(1)",
+  ]) {
     const web = await startWebFixture(api, {
       BUYER_OFFER_TERMS_URL: configured,
     });
     t.after(web.close);
     const html = await (await fetch(web.url + "/offers/" + id)).text();
 
-    assert.equal(html.includes('href="https://example.test/terms"'), expected);
-    assert.equal(html.includes("<u>оферту</u>"), expected);
+    assert.ok(html.includes('href="/club-terms"'));
+    assert.ok(!html.includes('href="https://example.test/terms"'));
+    assert.doesNotMatch(html, /Оплачивая|javascript:alert/);
   }
 });
 
@@ -465,7 +466,8 @@ await test("six month checkout distinguishes initial payment, next amount and ca
   );
   t.after(web.close);
   const html = await (await fetch(web.url + "/offers/" + id)).text();
-  assert.match(html, /data-amount="65000"/);
+  assert.ok(html.includes('href="/club-terms"'));
+  assert.ok(!html.includes('name="consent"'));
   assert.match(
     html,
     /Первый платёж – 470\s₽, затем по 650\s₽ каждые 6 месяцев/,
@@ -511,8 +513,9 @@ for (const periods of [null, 2])
         /2 платежа по 520\s₽, затем по 700\s₽ каждые 6 месяцев/,
       );
     }
-    assert.match(html, /Принять новые условия/);
-    assert.ok(html.includes(proposal));
+    assert.match(html, /Условия оплаты пока недоступны/);
+    assert.doesNotMatch(html, /Принять новые условия/);
+    assert.ok(!html.includes(proposal));
   });
 
 await test("the buyer confirms a proposed tariff through the public web endpoint", async (t) => {

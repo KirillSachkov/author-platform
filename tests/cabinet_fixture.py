@@ -54,7 +54,11 @@ def configure_purchase(offer, amount, author):
 
 def accepted_purchase(order, buyer):
     rows = expect(200, "commerce/orders?plans=2", session=buyer)[1]
-    quote = next(row for row in rows if row["id"] == order).get("purchaseQuote")
+    row = next(row for row in rows if row["id"] == order)
+    if any(part["kind"] == "club" for part in row["parts"]):
+        from club_terms_fixture import show, agreement
+        return {"clubAgreement":agreement(show(buyer,order=order))}
+    quote = row.get("purchaseQuote")
     return {"purchaseAcceptance": quote["token"]} if quote else {}
 
 def cookie(headers):

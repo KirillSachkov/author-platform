@@ -1,4 +1,5 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
+from club_terms_fixture import configure_club
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
@@ -49,6 +50,7 @@ def capture(page,selector):
 
 output(*role,"grant",data=owner_email)
 try:
+    configure_club(owner)
     support("preferences",update={"sales":True,"renewals":True})
     course=expect(200,"courses",dict(action="create",title="Практика рисунка"),owner)[1]["id"]
     product=offer("Практика рисунка",[dict(id=course,kind="course",title="Практика рисунка",days=None),

@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
+from club_terms_fixture import configure_club, agree
 from cabinet_fixture import account, expect, output, revision, sql, status, web
 from community_purchase import wait
 
@@ -56,8 +57,8 @@ def parent(amount,buyer=None,settle=True):
     assert date==quote["clubExpiry"][:10]
     consent=dict(mode="monthly-card",amount=amount,nextDate=date)
     for body in [dict(connection="test",consent=consent),dict(connection="tbank"),dict(connection="tbank",consent=dict(consent,amount=amount+1))]:
-        expect(409,"commerce/attempts",dict(order=o,**body),buyer)
-    body=dict(order=o,connection="tbank",consent=consent)
+        expect(409,"commerce/attempts",agree(buyer,dict(order=o,**body)),buyer)
+    body=agree(buyer,dict(order=o,connection="tbank",consent=consent))
     a,ref=call("attempts",buyer,body)["url"].split("/")[-2:]
     if not settle: return buyer,a,ref,o
     if amount==41008:
@@ -111,7 +112,7 @@ def assert_period(a,parent_order):
 
 def prepay(buyer):
     o=checkout(buyer,tariff(41600,6))
-    a,ref=call("attempts",buyer,dict(order=o,connection="test"))["url"].split("/")[-2:]
+    a,ref=call("attempts",buyer,agree(buyer,dict(order=o,connection="test")))["url"].split("/")[-2:]
     def settle(state):
         raw=json.dumps(dict(id=a,reference=ref,amount=41600,currency="RUB",state=state)).encode()
         signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),raw,"sha256").hexdigest()
@@ -145,13 +146,14 @@ def confirm_late(a):
     wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=a)=="paid")
 
 try:
+    configure_club(author)
     # A lost parent Init response can mean the bank never created the order.
     _,buyer=account()
     output(*exec_api,"rm","-f","/tmp/accept-parent-init")
     missing_offer=tariff(41020,1)
     missing_order=checkout(buyer,missing_offer)
     date=call("offers/"+missing_offer,buyer)["offers"][0]["clubExpiry"][:10]
-    body=dict(order=missing_order,connection="tbank",consent=dict(mode="monthly-card",amount=41020,nextDate=date))
+    body=agree(buyer,dict(order=missing_order,connection="tbank",consent=dict(mode="monthly-card",amount=41020,nextDate=date)))
     assert expect(503,"commerce/attempts",body,buyer)[1]=={"error":"unavailable"}
     missing=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=missing_order)
     assert log(missing)==[dict(action="init_rejected",amount=41020)]
@@ -159,7 +161,7 @@ try:
     sql("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes',checked_at='epoch' WHERE id=:'a'",a=missing)
     wait(lambda:sql("SELECT status FROM commerce_attempts WHERE id=:'a'",a=missing)=="failed")
     output(*exec_api,"touch","/tmp/accept-parent-init")
-    retry=call("attempts",buyer,body)["url"].split("/")[-2]
+    retry=call("attempts",buyer,agree(buyer,body))["url"].split("/")[-2]
     assert retry!=missing
     checks["missing_parent_init"]=True
 
@@ -167,7 +169,7 @@ try:
     lost_offer=tariff(41026,1)
     lost_order=checkout(lost_buyer,lost_offer)
     lost_quote=call("offers/"+lost_offer,lost_buyer)["offers"][0]
-    lost_body=dict(order=lost_order,connection="tbank",consent=dict(mode="monthly-card",amount=41026,nextDate=lost_quote["nextDate"]))
+    lost_body=agree(lost_buyer,dict(order=lost_order,connection="tbank",consent=dict(mode="monthly-card",amount=41026,nextDate=lost_quote["nextDate"])))
     assert expect(503,"commerce/attempts",lost_body,lost_buyer)[1]=={"error":"unavailable"}
     lost=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=lost_order)
     output(*exec_api,"touch","/tmp/binding-"+lost)
@@ -184,8 +186,9 @@ try:
     alternative=tariff(41025,1)
     draft=checkout(buyer,alternative)
     date=call("offers/"+alternative,buyer)["offers"][0]["nextDate"]
-    expect(409,"commerce/attempts",dict(order=draft,connection="tbank",
-        consent=dict(mode="monthly-card",amount=41025,nextDate=date)),buyer)
+    expect(409,"commerce/attempts",agree(buyer,dict(order=draft,connection="tbank",
+        consent=dict(mode="monthly-card",amount=41025,nextDate=date))),buyer)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=draft)=="0"
     expire_cancelled_form(old)
     _,current,_,current_order=parent(41025,buyer)
     notify(old,old_ref,41024,"CONFIRMED",RebillId=old_ref)
@@ -274,7 +277,8 @@ try:
                 call("subscription/cancel",buyer,dict(id=a))
             else:
                 # No new checkout link, including a retry of the previous order.
-                expect(409,"commerce/attempts",dict(order=prior,connection="test"),buyer)
+                expect(409,"commerce/attempts",agree(buyer,dict(order=prior,connection="test")),buyer)
+                assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'",o=prior)=="1"
                 settle("paid")
                 assert call("subscription",buyer)["state"]=="prepaid"
             if amount==41004:
@@ -551,7 +555,7 @@ try:
         offer=tariff(amount,1)
         o=checkout(buyer,offer)
         terms=call("offers/"+offer,buyer)["offers"][0]
-        body=dict(order=o,connection="tbank",consent=dict(mode="monthly-card",amount=amount,nextDate=terms["nextDate"]))
+        body=agree(buyer,dict(order=o,connection="tbank",consent=dict(mode="monthly-card",amount=amount,nextDate=terms["nextDate"])))
         expect(503 if amount==41047 else 200,"commerce/attempts",body,buyer)
         a=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=o)
         poll()
@@ -563,7 +567,7 @@ try:
     # A settled one-time attempt stays eligible for history after a primary refusal.
     _,buyer=account()
     o=checkout(buyer,tariff(41049,6))
-    a,ref=call("attempts",buyer,dict(order=o,connection="tbank"))["url"].split("/")[-2:]
+    a,ref=call("attempts",buyer,agree(buyer,dict(order=o,connection="tbank")))["url"].split("/")[-2:]
     sibling("CONFIRMED")
     output(*exec_api,"touch","/tmp/reject-"+a)
     poll()
@@ -583,17 +587,17 @@ try:
     replacement=tariff(41052,1)
     replacement_order=checkout(buyer,replacement)
     date=call("offers/"+replacement,buyer)["offers"][0]["nextDate"]
-    replacement_body=dict(order=replacement_order,connection="tbank",consent=dict(mode="monthly-card",amount=41052,nextDate=date))
+    replacement_body=agree(buyer,dict(order=replacement_order,connection="tbank",consent=dict(mode="monthly-card",amount=41052,nextDate=date)))
     expect(409,"commerce/attempts",replacement_body,buyer)
     poll()
     expect(409,"commerce/attempts",replacement_body,buyer)
     sibling("REJECTED")
     poll()
     assert call("subscription",buyer)["state"]=="declined"
-    expect(200,"commerce/attempts",replacement_body,buyer)
+    expect(200,"commerce/attempts",agree(buyer,replacement_body),buyer)
     _,buyer=account()
     o=checkout(buyer,tariff(41053,6))
-    expect(503,"commerce/attempts",dict(order=o,connection="test"),buyer)
+    expect(503,"commerce/attempts",agree(buyer,dict(order=o,connection="test")),buyer)
     a=sql("SELECT id FROM commerce_attempts WHERE order_id=:'o'",o=o)
     raw=json.dumps(dict(id=a,reference="lost-"+a,amount=41053,currency="RUB",state="failed")).encode()
     signature=hmac.new(profile["TEST_BANK_SECRET"].encode(),raw,"sha256").hexdigest()
@@ -601,7 +605,7 @@ try:
     poll()
     assert sql("SELECT status='failed' AND NOT recheck_order AND NOT EXISTS(SELECT FROM commerce_payments WHERE attempt_id=a.id) FROM commerce_attempts a WHERE id=:'a'",a=a)=="t"
     assert sql("SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'o'",o=o)=="0"
-    expect(200,"commerce/attempts",dict(order=o,connection="tbank"),buyer)
+    expect(200,"commerce/attempts",agree(buyer,dict(order=o,connection="tbank")),buyer)
     output("docker","start",status["project"]+"-worker-1")
     checks["definitive_failure_per_provider"]=True
 
@@ -627,14 +631,14 @@ try:
     offer=tariff(41033,1)
     order=checkout(buyer,offer)
     quote=call("offers/"+offer,buyer)["offers"][0]
-    replacement=dict(order=order,connection="tbank",consent=dict(mode="monthly-card",amount=41033,nextDate=quote["nextDate"]))
+    replacement=agree(buyer,dict(order=order,connection="tbank",consent=dict(mode="monthly-card",amount=41033,nextDate=quote["nextDate"])))
     expect(409,"commerce/attempts",replacement,buyer)
     confirm_late_marker="/tmp/resolve-"+sent
     output(*exec_api,"touch",confirm_late_marker)
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'",a=sent)
     wait(lambda:not call("subscription",buyer)["reconciling"])
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'",a=sent)=="2"
-    assert call("attempts",buyer,replacement)["url"]
+    assert call("attempts",buyer,agree(buyer,replacement))["url"]
     checks["sibling_success_original_unknown"]=True
 
     buyer,parent_id,_,_=parent(41012)

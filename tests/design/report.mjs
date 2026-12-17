@@ -34,6 +34,8 @@ lines.push(
 lines.push(
   "В каждой паре слева эталон (макет или принятая ревизия из accepted-layouts.json), в центре приложение, справа разница. Роль, наполнение, состояние, тема, размер окна, масштаб и шрифты одинаковы, масок нет. Макет получает данные платформы, подготовка каждого экрана видна в `tests/design/cases*.mjs`. Порог 0,1 у pixelmatch отсекает сглаживание. Ячейка показывает долю отличающихся точек в процентах: светлая / тёмная тема.",
   "",
+  "Для трёх экранов #159 сохранены обе пары. Ссылка «До дополнения» ведёт к сравнению с исходной принятой сборкой. Вторая пара содержит предложенные тексты и действия из отдельного макета. Приложение на обоих снимках одно и то же. Порог для дополненного макета прежний.",
+  "",
 );
 for (const [set, title] of sets) {
   const rows = await read(join(folder, set, "summary.json"));
@@ -63,8 +65,11 @@ for (const [set, title] of sets) {
         failures.push(
           `${r.name}: ${r.error ?? r.percent + "% при допустимых " + limit + "%"}`,
         );
+      const original = r.original
+        ? ` · дополнения #159 · <a href="../${set}/${r.name}-original.png">До дополнения (${r.original.percent}%)</a>`
+        : "";
       cards.push(
-        `<figure id="${r.name}"><figcaption>${h(r.name)} · ${h(r.reference ?? "canvas")} · ${r.error ? h(r.error) : r.percent + "%"}</figcaption><a href="../${set}/${r.name}.png"><img loading="lazy" src="../${set}/${r.name}.png"></a></figure>`,
+        `<figure id="${r.name}"><figcaption>${h(r.name)} · ${h(r.reference ?? "canvas")}${original} · ${r.error ? h(r.error) : r.percent + "%"}</figcaption><a href="../${set}/${r.name}.png"><img loading="lazy" src="../${set}/${r.name}.png"></a></figure>`,
       );
     }
     lines.push(

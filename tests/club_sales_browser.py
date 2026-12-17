@@ -69,6 +69,7 @@ def check_private_checkout(buyer, offer, parent, expire):
             "!document.querySelector('.pper') && !document.querySelector('[name=consent]').checked",
         )
         capture("club-sale-checkout")
+        browser("check", "[name=clubAcceptance]")
         browser("click", "form[data-restore] button[type=submit]")
         browser("wait", "--text", "Подтверди автопродление")
         browser("check", "[name=consent]")

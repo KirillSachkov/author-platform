@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from urllib.request import Request, urlopen
+from club_terms_fixture import agree
 from cabinet_fixture import account, api, expect, sql, web
 from support_bank_fixture import attempt, notify
 
@@ -30,7 +31,9 @@ def check_pending_form(order, half, lifetime, author):
     forms = [order(buyer, lifetime) for _ in range(2)]
 
     def start(identifier):
-        code, _, result = api("commerce/attempts", dict(order=identifier, connection="test"), buyer)
+        code, _, result = api(
+            "commerce/attempts", agree(buyer, dict(order=identifier, connection="test")), buyer
+        )
         return code, result, identifier
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -39,7 +42,7 @@ def check_pending_form(order, half, lifetime, author):
     assert start(first[2]) == first
     assert check_locked(buyer, first[2])["methods"] == ["test"]
     assert start(second[2])[0] == 409, "second form after Init"
-    expect(409, "commerce/attempts", dict(order=first[2], connection="tbank"), buyer)
+    expect(409, "commerce/attempts", agree(buyer, dict(order=first[2], connection="tbank")), buyer)
     assert (
         sql(
             "SELECT count(*) FROM commerce_attempts WHERE order_id IN (:'a',:'b')",

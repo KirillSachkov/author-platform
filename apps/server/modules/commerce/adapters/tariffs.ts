@@ -3,6 +3,9 @@ import type {
   tariffCommand,
   offerInput,
 } from "../../../../../packages/contracts/commerce.js";
+import { clubTerm } from "../../access/index.js";
+import type { TariffAcceptance } from "../../../../../packages/contracts/club-agreement.js";
+import { recordTariffAgreement, validateTariff } from "./club-agreements.js";
 import { transaction } from "./database.js";
 
 export function publishTariff(
@@ -53,23 +56,36 @@ export const actionableNotice = `s.parent_attempt=n.parent_attempt AND s.state='
   AND NOT EXISTS (SELECT FROM commerce_club_renewals r WHERE r.parent_attempt=s.parent_attempt
     AND ${reservedRenewal})`;
 
-export function acceptTariff(
-  account: string,
-  input: { id: string; offer: string; due: string },
-) {
+export function acceptTariff(account: string, input: TariffAcceptance) {
   return transaction(async (c) => {
     const args = [input.id, input.offer, input.due];
+    const term = await clubTerm(c, account);
+    await c.query(
+      "SELECT pg_advisory_xact_lock_shared(117,months::integer) FROM commerce_club_consents WHERE parent_attempt=$1 AND account_id=$2",
+      [input.id, account],
+    );
+    await c.query("SELECT FROM commerce_club_sales WHERE singleton FOR SHARE");
     const owned = await c.query(
       "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND account_id=$2 FOR UPDATE",
       [input.id, account],
     );
     if (!owned.rowCount) return false;
     const previous = await c.query(
-      `SELECT FROM commerce_tariff_notices WHERE parent_attempt=$1 AND offer_id=$2
-      AND date_trunc('milliseconds',agreed_due)=$3::timestamptz`,
-      args,
+      `SELECT FROM commerce_tariff_notices n JOIN commerce_club_agreements a
+      ON a.parent_attempt=n.parent_attempt AND a.proposal=n.offer_id
+      JOIN commerce_club_presentations p ON a.presentation_id=p.id
+      WHERE n.parent_attempt=$1 AND n.offer_id=$2 AND date_trunc('milliseconds',n.agreed_due)=$3::timestamptz
+      AND p.id=$4 AND p.edition=$5 AND p.snapshot->>'digest'=$6 AND a.consent=$7::jsonb`,
+      [
+        ...args,
+        input.clubAgreement.id,
+        input.clubAgreement.edition,
+        input.clubAgreement.digest,
+        JSON.stringify(input.consent),
+      ],
     );
     if (previous.rowCount) return true;
+    if (!(await validateTariff(c, account, term, input))) return false;
     // Re-read after acquiring the same lock as reservation. Never reprice an in-flight order.
     const decision = await c.query<{ command: z.infer<typeof tariffCommand> }>(
       `
@@ -83,6 +99,7 @@ export function acceptTariff(
     );
     const tariff = decision.rows[0]?.command;
     if (!tariff) return false;
+    await recordTariffAgreement(c, input);
     await c.query(
       `UPDATE commerce_club_consents SET current_tariff=$2,amount=$3,regular_amount=$4,
      discounted_remaining=$5 WHERE parent_attempt=$1`,

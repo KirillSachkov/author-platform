@@ -23,6 +23,7 @@ if "--prepare-profile" in sys.argv:
     sys.exit(0)
 
 from cabinet_fixture import configure_purchase, account, expect, output, revision, sql, status, web
+from club_terms_fixture import configure_club
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
 from design_accepted import accepted_web
@@ -44,6 +45,7 @@ for role in ("author", "new", "empty", "bought", "learner", "member", "joined", 
     cookies[role] = account(role + "@example.test")[1]
 grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 output(*grant, "grant", data="author@example.test")
+configure_club(cookies["author"])
 
 
 def apply(request):
@@ -59,6 +61,10 @@ def apply(request):
     expect(200, "commerce/orders", dict(id=order, offer=request["purchase"]), buyer)
     amount = next(o["amount"] for o in expect(200, "commerce/orders", session=buyer)[1] if o["id"] == order)
     assert notify(attempt(buyer, order, amount, "test")) == (200, "OK")
+    if os.getenv("TEST_LIGHT_STAND") == "1":
+        # The light stand has no background worker.
+        output("docker", "exec", status["project"] + "-api-1", "node", "--input-type=module", "-e",
+               "import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()")
     wait(lambda: order_row(buyer, order)["issued"])
     return order
 
@@ -91,13 +97,22 @@ with ExitStack() as cleanup:
         sys.exit(0)
     cleanup.callback(fixture.unlink, missing_ok=True)
     os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
-    run("compare.mjs", "learner", "--set", "learner")
-    run("compare.mjs", "admin", "--set", "admin")
+    club_only = "--club-only" in sys.argv
+    if not club_only:
+        run("compare.mjs", "learner", "--set", "learner")
+        run("compare.mjs", "admin", "--set", "admin")
     # A payment under review blocks every other club checkout for the same buyer.
     cookies["checking"] = account("checking@example.test")[1]
     facts["accounts"]["checking"] = expect(200, "account", session=cookies["checking"])[1]["accountId"]
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
+    if club_only:
+        run("compare.mjs", "club-only", "--set", "buyer", "--only", "^(pay-(form|ok|check)-club|club-subscription)$")
+        pairs = json.loads((folder / "club-only" / "summary.json").read_text())
+        assert len(pairs) == 70 and sum("original" in row for row in pairs) == 50
+        limit = json.loads(Path("tests/design/differences.json").read_text())["noise"]
+        assert all(not row.get("error") and row["percent"] <= limit for row in pairs)
+        sys.exit(0)
     run("owned-course.mjs", "owned-course")
     run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")
