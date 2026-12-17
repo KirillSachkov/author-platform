@@ -7,6 +7,7 @@ import {
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights, tryLockClub } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
+import type { FiscalOrder } from "../receipt.js";
 import { randomUUID } from "node:crypto";
 import {
   availableReference,
@@ -150,14 +151,14 @@ export async function reserveRenewal(terminal: string) {
     }
     const order = randomUUID();
     await c.query(
-      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
-      SELECT $1,o.account_id,o.email,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
-      JOIN commerce_club_consents s ON s.parent_attempt=$3 LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
+      `INSERT INTO commerce_orders(id,account_id,email,receipt_contact,offer_id,title,amount,currency,parts)
+      SELECT $1,o.account_id,o.email,parent.receipt_contact,coalesce(t.id,o.offer_id),coalesce(t.title,o.title),s.amount,o.currency,coalesce(t.parts,o.parts) FROM commerce_orders o
+      JOIN commerce_club_consents s ON s.parent_attempt=$3 JOIN commerce_attempts parent ON parent.id=s.parent_attempt AND parent.order_id=o.id LEFT JOIN commerce_offers t ON t.id=s.current_tariff WHERE o.id=$2`,
       [order, s.order_id, s.parent_attempt],
     );
     const attempt = randomUUID();
     await c.query(
-      "INSERT INTO commerce_attempts(id,order_id,connection,method,terminal) VALUES($1,$2,'tbank','card-renewal',$3)",
+      "INSERT INTO commerce_attempts(id,order_id,connection,method,terminal,receipt_contact) SELECT $1,id,'tbank','card-renewal',$3,receipt_contact FROM commerce_orders WHERE id=$2",
       [attempt, order, terminal],
     );
     // Copy the due instant in SQL to preserve PostgreSQL's microsecond precision.
@@ -171,7 +172,7 @@ export async function reserveRenewal(terminal: string) {
 // response. The row lock serializes Init and storing its payment reference.
 export async function prepareRenewal(terminal: string) {
   const job = (
-    await db.query<Attempt & { email: string; title: string }>(
+    await db.query<Attempt & FiscalOrder>(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due

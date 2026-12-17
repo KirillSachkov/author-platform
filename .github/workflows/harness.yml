@@ -358,7 +358,7 @@ jobs:
           echo "$RUNNER_TEMP/enrollment/node_modules/.bin" >> "$GITHUB_PATH"
           command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Проверить тарифы, набор в клуб и объединение кабинетов
+      - name: Проверить тарифы, набор в клуб, объединение кабинетов и чеки
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
@@ -368,6 +368,7 @@ jobs:
             python3 tests/club-tariffs-stand.py
             python3 tests/club-enrollment-stand.py --browser
             python3 tests/combine-accounts-stand.py
+            python3 tests/receipt-stand.py
           '
       - uses: actions/upload-artifact@v4
         with:
@@ -378,7 +379,11 @@ jobs:
             .evidence/stand-*/enrollment*.png
             .evidence/stand-*/enrollment.webm
             .evidence/stand-*/combine-accounts.json
+            .evidence/stand-*/receipt-contact.json
+            .evidence/stand-*/receipt*.png
+            .evidence/stand-*/receipt-phone.webm
             .evidence/feature-checks/147.json
+            .evidence/feature-checks/148.json
             .evidence/feature-checks/149.json
             .evidence/feature-checks/117.json
           include-hidden-files: true

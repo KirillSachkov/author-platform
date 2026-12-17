@@ -29,7 +29,12 @@ import {
   setPurchaseRevocation,
 } from "../../access/index.js";
 import { enabledMethods } from "./methods.js";
-import type { Receipt } from "../receipt.js";
+import {
+  receiptDestination,
+  type FiscalOrder,
+  type OrderContacts,
+  type Receipt,
+} from "../receipt.js";
 // Renewal dispatch holds a transaction while reserving a second connection.
 export const db = new Pool({ allowExitOnIdle: true, ...scenarioPool(4) });
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
@@ -46,12 +51,9 @@ export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
     client.release();
   }
 }
-interface Order {
+interface Order extends FiscalOrder {
   id: string;
   account_id: string;
-  email: string;
-  title: string;
-  amount: number;
   currency: "RUB";
   parts: Part[];
 }
@@ -238,8 +240,9 @@ export async function publishOffer(input: z.infer<typeof offerInput>) {
 export async function reserve(
   id: string,
   account: string,
-  email: string,
+  email: string | null,
   offer: string,
+  receiptContact: string,
 ) {
   return transaction(async (c) => {
     if (!(await lockCurrentAccount(c.query.bind(c), account))) return;
@@ -256,16 +259,29 @@ export async function reserve(
     )
       return "closed" as const;
     await c.query(
-      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts)
- SELECT $1,$2,$3,id,title,amount,currency,parts FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
-      [id, account, email, offer],
+      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
+ SELECT $1,$2,$3,id,title,amount,currency,parts,$5 FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
+      [id, account, email, offer, receiptContact],
     );
-    return (
-      await c.query<{ id: string }>(
-        "SELECT id FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3",
+    // startAttempt locks this row too. Every earlier attempt must be
+    // conclusively declined before changing the next form's contact.
+    const order = (
+      await c.query<OrderContacts>(
+        "SELECT email,receipt_contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 FOR UPDATE",
         [id, account, offer],
       )
     ).rows[0];
+    if (!order) return;
+    if (receiptDestination(order) !== receiptContact) {
+      const updated = await c.query(
+        `UPDATE commerce_orders SET receipt_contact=$2 WHERE id=$1
+         AND NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=$1)
+         AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=$1 AND (status<>'failed' OR recheck_order))`,
+        [id, receiptContact],
+      );
+      if (!updated.rowCount) return "receiptChanged" as const;
+    }
+    return { id };
   });
 }
 export async function orders(account: string, order?: string) {
@@ -375,6 +391,7 @@ export async function startAttempt(
   consent?: RenewalConsent,
   purchaseAcceptance?: string,
   lifetimePurchase = false,
+  expectedContact?: string,
 ) {
   return transaction(async (c) => {
     const o = (
@@ -384,6 +401,11 @@ export async function startAttempt(
       )
     ).rows[0];
     if (!o) return null;
+    if (
+      expectedContact !== undefined &&
+      expectedContact !== receiptDestination(o)
+    )
+      return { receiptChanged: true } as const;
     const checkout = await courseCheckout(c, o, lifetimePurchase);
     if (checkout === "owned") return { existingAccess: true } as const;
     if (checkout !== "pay") return null;
@@ -478,23 +500,16 @@ export async function startAttempt(
       ).rowCount
     )
       return { termsChanged: true } as const;
-    if (previous)
-      return {
-        attempt: {
-          ...previous,
-          amount: o.amount,
-          email: o.email,
-          title: o.title,
-        },
-        fresh: false,
-      };
+    const { amount, email, receipt_contact, title } = o;
+    const sale: FiscalOrder = { amount, email, receipt_contact, title };
+    if (previous) return { attempt: { ...previous, ...sale }, fresh: false };
     if (course && (!quote || quote.token !== purchaseAcceptance))
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
       return null;
     const a = (
       await c.query<Attempt>(
-        "INSERT INTO commerce_attempts(order_id,connection,method,terminal) VALUES($1,$2,$3,$4) RETURNING *",
+        "INSERT INTO commerce_attempts(order_id,connection,method,terminal,receipt_contact) VALUES($1,$2,$3,$4,$5) RETURNING *",
         [
           order,
           connection,
@@ -504,6 +519,7 @@ export async function startAttempt(
               ? "card"
               : "test-once",
           connection === "tbank" ? process.env.TBANK_TERMINAL : null,
+          receiptDestination(sale),
         ],
       )
     ).rows[0]!;
@@ -544,7 +560,7 @@ export async function startAttempt(
         ],
       );
     return {
-      attempt: { ...a, amount: o.amount, email: o.email, title: o.title },
+      attempt: { ...a, ...sale },
       fresh: true,
     };
   });
@@ -981,7 +997,7 @@ async function recordPayment(
     );
     if (!fact.rowCount) throw Error("Conflicting bank reference");
     await c.query(
-      "INSERT INTO commerce_purchases(order_id) VALUES($1) ON CONFLICT DO NOTHING",
+      "INSERT INTO commerce_purchases(order_id,mail_state) SELECT id,CASE WHEN email IS NULL THEN 'skipped' ELSE 'pending' END FROM commerce_orders WHERE id=$1 ON CONFLICT DO NOTHING",
       [a.order_id],
     );
     await c.query(
@@ -1019,7 +1035,8 @@ async function recordPayment(
           );
         }
         const { expires } = await clubTerm(c, a.account_id);
-        if (recurringClub(a.parts)) {
+        const recurring = recurringClub(a.parts);
+        if (recurring) {
           if (!purchase.issued && a.method === "card-renewal") {
             // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
             await c.query(
@@ -1033,21 +1050,17 @@ async function recordPayment(
           }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
-          if (expires && !purchase.issued)
-            await c.query(
-              "INSERT INTO commerce_club_reminders(order_id,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING",
-              [a.order_id, expires],
-            );
         } else if (!purchase.issued) {
           await c.query(
             "UPDATE commerce_club_consents SET state='prepaid',stopped_at=now() WHERE account_id=$1 AND state IN ('active','pending')",
             [a.account_id],
           );
+        }
+        if (!purchase.issued && (!recurring || expires))
           await c.query(
-            "INSERT INTO commerce_club_reminders(order_id,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING",
+            "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
             [a.order_id, expires],
           );
-        }
       }
     }
   }
@@ -1252,8 +1265,7 @@ export interface RefundPayment {
   amount: number;
 }
 
-export interface RefundRequest
-  extends RefundPayment, Pick<Order, "email" | "title"> {
+export interface RefundRequest extends RefundPayment, FiscalOrder {
   request_id: string;
 }
 
@@ -1267,7 +1279,7 @@ export async function startRefund(connection: Method, external: string) {
           offer_id: string;
         }
       >(
-        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,o.title,o.id AS order_id,o.account_id,o.offer_id
+        `SELECT m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,a.receipt_contact,o.title,o.id AS order_id,o.account_id,o.offer_id
  FROM commerce_payments m JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE m.connection=$1 AND m.external_id=$2 FOR UPDATE OF o`,
         [connection, external],
@@ -1332,7 +1344,7 @@ export async function nextRefundRecheck() {
  JOIN commerce_attempts a ON a.id=m.attempt_id JOIN commerce_orders o ON o.id=a.order_id
  WHERE (r.connection,r.external_id)=(chosen.connection,chosen.external_id)
    AND (m.connection,m.external_id)=(r.connection,r.external_id)
- RETURNING m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,o.title,r.request_id`,
+ RETURNING m.connection,m.external_id,m.attempt_id,m.amount,a.terminal,o.email,a.receipt_contact,o.title,r.request_id`,
     )
   ).rows[0];
 }
@@ -1373,11 +1385,12 @@ export async function issueNext(
     }
   });
 }
-export async function mailNext(send: (o: Order) => Promise<void>) {
+type MailOrder = Order & { email: string };
+export async function mailNext(send: (o: MailOrder) => Promise<void>) {
   return transaction(async (c) => {
     const o = (
-      await c.query<Order>(
-        `SELECT o.* FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE p.issued AND p.revoked_at IS NULL AND p.mail_state='pending' AND p.mail_after<=now() ORDER BY p.mail_after LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+      await c.query<MailOrder>(
+        `SELECT o.* FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id WHERE o.email IS NOT NULL AND p.issued AND p.revoked_at IS NULL AND p.mail_state='pending' AND p.mail_after<=now() ORDER BY p.mail_after LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
       )
     ).rows[0];
     if (!o) return;

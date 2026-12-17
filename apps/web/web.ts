@@ -88,6 +88,8 @@ const scripts = new Map(
     "/enrollment-client.js": "./enrollment-client.js",
     "/packages/contracts/club-id.js": "../../packages/contracts/club-id.js",
     "/commerce.js": "./commerce-client.js",
+    "/packages/contracts/receipt-contact.js":
+      "../../browser/receipt-contact.js",
     "/live.js": "./live-client.js",
     "/reorder.js": "./reorder.js",
     "/home.js": "./home-client.js",

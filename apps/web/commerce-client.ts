@@ -1,9 +1,17 @@
+import { receiptContact } from "../../packages/contracts/receipt-contact.js";
 import { commerceDestination } from "./entry-route.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
 bindWaitlist();
 
 class CheckoutError extends Error {}
+function checkoutSignIn(order?: string) {
+  const destination =
+    (order && commerceDestination("/orders/" + order)) ||
+    commerceDestination(location.pathname + location.search) ||
+    location.pathname;
+  return "/account?returnTo=" + encodeURIComponent(destination);
+}
 async function post(route: string, body: unknown, orderId?: string) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
@@ -11,10 +19,7 @@ async function post(route: string, body: unknown, orderId?: string) {
     body: JSON.stringify(body),
   });
   if (r.status === 401) {
-    const destination =
-      commerceDestination(location.pathname + location.search) ??
-      location.pathname;
-    location.assign("/account?returnTo=" + encodeURIComponent(destination));
+    location.assign(checkoutSignIn(orderId));
     throw new CheckoutError("Войди в кабинет.");
   }
   const result: unknown = await r.json();
@@ -52,6 +57,15 @@ async function post(route: string, body: unknown, orderId?: string) {
       "Проверь условия заказа и прими показанную редакцию.",
     );
   }
+  if (
+    r.status === 409 &&
+    result &&
+    typeof result === "object" &&
+    "receiptChanged" in result
+  )
+    throw new CheckoutError(
+      "В заказе уже указан другой контакт для чека. Проверь заказ в разделе «Мои покупки».",
+    );
   if (!r.ok)
     throw new CheckoutError(
       "Проверь состояние заказа в разделе «Мои покупки».",
@@ -60,18 +74,59 @@ async function post(route: string, body: unknown, orderId?: string) {
 }
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
+async function paymentState(order: string) {
+  const response = await fetch(
+    "/api/v1/commerce/orders/" + encodeURIComponent(order) + "/status",
+    { cache: "no-store", signal: AbortSignal.timeout(8000) },
+  );
+  if (response.status === 401) return null;
+  if (response.status === 404) return "missing";
+  if (!response.ok) throw new Error();
+  const status: unknown = await response.json();
+  if (
+    !status ||
+    typeof status !== "object" ||
+    !("state" in status) ||
+    typeof status.state !== "string" ||
+    !["awaiting", "unknown", "failed", "paid", "issued", "refunded"].includes(
+      status.state,
+    )
+  )
+    throw new Error();
+  return status.state;
+}
+
 function prepare(form: HTMLFormElement) {
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
   const label = button?.querySelector<HTMLElement>("[data-label]");
   const spinner = button?.querySelector<HTMLElement>(".pspin");
   const error = form.querySelector<HTMLElement>("[data-error]");
   const email = form.querySelector<HTMLInputElement>('input[name="email"]');
+  const receipt = form.querySelector<HTMLInputElement>(
+    '[name="receiptContact"]',
+  );
+  const explainReceipt = () => {
+    const caption = form.querySelector("[data-receipt-label]");
+    const note = form.querySelector<HTMLElement>("#receipt-note");
+    if (caption && receipt?.ariaLabel) caption.textContent = receipt.ariaLabel;
+    if (note) note.hidden = false;
+  };
+  receipt?.addEventListener("focus", explainReceipt, { once: true });
   const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
   const purchase = form.querySelector<HTMLInputElement>(
     'input[name="purchaseAcceptance"]',
   );
   const signIn = form.querySelector<HTMLAnchorElement>("[data-sign-in]");
   if (!signIn && (!button || !label || !spinner)) return;
+  const editOrderId = () =>
+    /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
+  if (signIn) {
+    const refreshSignIn = () => {
+      signIn.href = checkoutSignIn(editOrderId());
+    };
+    refreshSignIn();
+    window.addEventListener("hashchange", refreshSignIn);
+  }
   const caption = label?.textContent ?? "";
   const wait = (busy: boolean) => {
     if (!button || !label || !spinner) return;
@@ -85,7 +140,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, consent, purchase]) {
+    for (const input of [email, receipt, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -95,16 +150,36 @@ function prepare(form: HTMLFormElement) {
     if (message) field?.focus();
   };
   email?.addEventListener("input", () => fail(""));
+  receipt?.addEventListener("input", () => {
+    explainReceipt();
+    fail("");
+  });
   purchase?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
-  const pay = async () => {
+  const pay = async (contact: string | undefined) => {
     let order = form.dataset.order;
     const id = form.dataset.offer;
     if (!order && id) {
       const key = "checkout-" + id;
-      order = sessionStorage.getItem(key) ?? crypto.randomUUID();
-      sessionStorage.setItem(key, order);
-      await post("orders", { id: order, offer: id });
+      // Keep even a declined order for a late confirmation. After an account
+      // switch the saved order may no longer belong to this buyer.
+      // An explicit edit from purchase history also works in a clean tab.
+      // The order endpoint checks both buyer and offer before changing it.
+      const editing = editOrderId();
+      const prior = editing ?? sessionStorage.getItem(key);
+      const missing = prior && (await paymentState(prior)) === "missing";
+      if (editing && missing)
+        throw new CheckoutError("Заказ не найден в этом кабинете.");
+      order = prior && !missing ? prior : crypto.randomUUID();
+      // Keep new IDs across a lost response. An ID from the URL can belong
+      // to another offer, so cache it only after the server checks the pair.
+      if (!editing) sessionStorage.setItem(key, order);
+      await post(
+        "orders",
+        { id: order, offer: id, receiptContact: contact },
+        editing,
+      );
+      if (editing) sessionStorage.setItem(key, order);
     }
     const r = await post(
       "attempts",
@@ -124,6 +199,7 @@ function prepare(form: HTMLFormElement) {
             }
           : {}),
         order,
+        receiptContact: contact,
         connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
           '[name="method"]',
         )?.value,
@@ -152,6 +228,14 @@ function prepare(form: HTMLFormElement) {
       fail("Проверь почту", email);
       return;
     }
+    const contact = receiptContact.optional().safeParse(receipt?.value);
+    if (!contact.success) {
+      fail(
+        "Укажи почту или номер телефона с кодом страны, начиная с +.",
+        receipt,
+      );
+      return;
+    }
     if (purchase && !purchase.checked) {
       fail("Подтверди принятие оферты", purchase);
       return;
@@ -162,7 +246,7 @@ function prepare(form: HTMLFormElement) {
     }
     fail("");
     // A guest may prefill the optional email sign-in form.
-    if (email && !email.readOnly)
+    if (signIn && email)
       try {
         sessionStorage.setItem("checkout-email", address);
       } catch {
@@ -173,7 +257,7 @@ function prepare(form: HTMLFormElement) {
       return;
     }
     wait(true);
-    pay().catch((e: unknown) => {
+    pay(contact.data).catch((e: unknown) => {
       wait(false);
       fail(
         e instanceof CheckoutError
@@ -227,33 +311,8 @@ if (check) {
   async function checkPayment(link: HTMLAnchorElement) {
     checking = true;
     try {
-      const response = await fetch(
-        "/api/v1/commerce/orders/" + link.dataset.paymentOrder + "/status",
-        { cache: "no-store", signal: AbortSignal.timeout(8000) },
-      );
-      if (response.status === 401 || response.status === 404) {
-        stop();
-        location.replace(link.href);
-        return;
-      }
-      if (!response.ok) throw new Error();
-      const status: unknown = await response.json();
-      if (
-        !status ||
-        typeof status !== "object" ||
-        !("state" in status) ||
-        typeof status.state !== "string" ||
-        ![
-          "awaiting",
-          "unknown",
-          "failed",
-          "paid",
-          "issued",
-          "refunded",
-        ].includes(status.state)
-      )
-        throw new Error();
-      if (status.state !== link.dataset.paymentState) {
+      const state = await paymentState(link.dataset.paymentOrder!);
+      if (state !== link.dataset.paymentState) {
         stop();
         location.replace(link.href);
       } else view(Date.now() - started > slowAfter ? "slow" : "state");

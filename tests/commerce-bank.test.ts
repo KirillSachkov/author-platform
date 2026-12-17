@@ -221,6 +221,7 @@ await test("a different terminal cannot query or cancel the original payment", a
   const payment = {
     connection: "tbank" as const,
     terminal: "original",
+    receipt_contact: null,
     external_id: "1",
     attempt_id: crypto.randomUUID(),
     request_id: crypto.randomUUID(),
@@ -417,4 +418,84 @@ await test("authorization in progress blocks a second charge without establishin
       Status,
     );
   }
+});
+
+await test("T-Bank uses only the chosen receipt contact on payment, renewal and refund", async (t) => {
+  const { initialize, cancelPayment } =
+    await import("../apps/server/modules/commerce/adapters/bank.js");
+  process.env.TBANK_TERMINAL = "sandbox";
+  process.env.TBANK_PASSWORD = "fixture-password";
+  process.env.TBANK_URL = "https://bank.invalid/v2";
+  process.env.TBANK_RECEIPT_TAXATION = "usn_income";
+  process.env.TBANK_RECEIPT_TAX = "none";
+  const id = crypto.randomUUID();
+  const amount = 17000;
+  const calls: { path: string; receipt: Record<string, unknown> }[] = [];
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    assert.ok(typeof init.body === "string");
+    const body = JSON.parse(init.body) as { Receipt: Record<string, unknown> };
+    const path = new URL(url).pathname;
+    calls.push({ path, receipt: body.Receipt });
+    return Response.json({
+      TerminalKey: "sandbox",
+      Success: true,
+      OrderId: id,
+      Amount: amount,
+      PaymentId: "61",
+      PaymentURL: "https://bank.invalid/pay",
+      Status: "REFUNDED",
+      ErrorCode: "0",
+      OriginalAmount: amount,
+      NewAmount: 0,
+    });
+  });
+  const sale = {
+    id,
+    amount,
+    order_id: crypto.randomUUID(),
+    title: "Клуб",
+    connection: "tbank" as const,
+    method: "card-parent",
+    terminal: "sandbox",
+    status: "pending",
+    payment_url: null,
+    external_id: null,
+    email: "login@example.test",
+    receipt_contact: "+12025550129",
+  };
+  await initialize(sale, "customer");
+  await initialize({ ...sale, method: "card-renewal" });
+  assert.equal(
+    await cancelPayment({
+      ...sale,
+      attempt_id: id,
+      external_id: "61",
+      request_id: crypto.randomUUID(),
+    }),
+    "confirmed",
+  );
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ["/v2/Init", "/v2/Init", "/v2/Cancel"],
+  );
+  for (const { receipt } of calls) {
+    assert.equal(receipt.Phone, sale.receipt_contact);
+    assert.ok(!("Email" in receipt));
+    assert.equal(receipt.Taxation, "usn_income");
+  }
+  const corrected = {
+    ...sale,
+    method: "card",
+    receipt_contact: "receipt@example.test",
+  };
+  await initialize(corrected);
+  assert.equal(calls.at(-1)?.receipt.Email, corrected.receipt_contact);
+  assert.ok(!("Phone" in calls.at(-1)!.receipt));
+  await initialize({ ...sale, receipt_contact: null });
+  assert.equal(calls.at(-1)?.receipt.Email, sale.email);
+  const submitted = calls.length;
+  await assert.rejects(
+    initialize({ ...sale, email: null, receipt_contact: null }),
+  );
+  assert.equal(calls.length, submitted);
 });
