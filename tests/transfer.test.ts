@@ -1,7 +1,10 @@
+import { oldBotRedirect } from "../apps/telegram/update.js";
+import { processUpdate } from "../apps/telegram/delivery.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   planTransferChange,
+  previewTransferNotices,
   reconcileBuyers,
   reconcileRights,
 } from "../apps/server/modules/transfer/index.js";
@@ -316,4 +319,151 @@ await test("a complete private snapshot has one mapping for each old path, no se
     false,
   );
   assert.equal(check({ destinations: { ...destinations, club: [] } }), false);
+});
+
+await test("offer a preview by verified Telegram ID without subscribing or promising unverified progress", () => {
+  const snapshot = {
+    ...people,
+    contacts: [
+      ...people.contacts,
+      { ...contact("1103"), delivery: "opted-out" as const },
+      { ...contact("1104"), delivery: "unreachable" as const },
+      { ...contact("1105"), bot: "2000002" },
+      contact("1106"),
+      { ...contact("1106"), identity: "other" },
+    ],
+  };
+  const notices = previewTransferNotices(
+    snapshot,
+    reconcileBuyers(snapshot).buyers,
+    ["student"],
+    "studio_club_bot",
+  );
+  assert.deepEqual(notices.groups, {
+    members: ["actor-1101"],
+    others: ["actor-1102"],
+    excluded: 5,
+  });
+  assert.match(notices.members, /бессрочн/);
+  assert.doesNotMatch(notices.others, /бессрочн/);
+  for (const copy of [notices.members, notices.others, notices.public]) {
+    assert.match(copy, /https:\/\/t\.me\/studio_club_bot\?start=transfer/);
+    assert.doesNotMatch(copy, /1101|прогресс сохран|TEST@/i);
+  }
+  assert.deepEqual(
+    previewTransferNotices(people, [], [], "studio_club_bot").groups.others,
+    ["actor-1102"],
+  );
+  assert.throws(() => previewTransferNotices(people, [], [], "evil.test/path"));
+});
+
+await test("old commands and buttons lead to a neutral new chat entry without repeating any old secret", async () => {
+  const peer = { id: 4111, is_bot: false };
+  const chat = { id: peer.id, type: "private" };
+  const command = (text: string) => ({
+    update_id: 100,
+    message: { chat, from: peer, text },
+  });
+  const button = {
+    update_id: 101,
+    callback_query: {
+      id: "old",
+      from: peer,
+      message: { chat },
+      data: "approve:private",
+    },
+  };
+  for (const raw of [command("/help"), command("/start private"), button]) {
+    const reply = oldBotRedirect(raw, "studio_club_bot");
+    assert.equal(reply?.chat_id, String(peer.id));
+    assert.equal(
+      reply?.reply_markup.inline_keyboard[0]?.[0]?.url,
+      "https://t.me/studio_club_bot?start=transfer",
+    );
+    assert.doesNotMatch(JSON.stringify(reply), /private|approve|бессрочн/);
+  }
+  const msg = command("/start private");
+  for (const raw of [
+    command("hello"),
+    { ...msg, message: { ...msg.message, chat: { ...chat, type: "group" } } },
+    { ...msg, message: { ...msg.message, from: { ...peer, is_bot: true } } },
+    { ...msg, message: { ...msg.message, chat: { ...chat, id: 7000 } } },
+    { ...msg, message: { ...msg.message, forward_origin: {} } },
+  ]) {
+    assert.equal(oldBotRedirect(raw, "studio_club_bot"), null);
+  }
+  const response = await processUpdate(command("/start transfer"));
+  assert.ok(
+    response && "reply" in response && response.reply.kind === "message",
+  );
+  assert.match(response.reply.text, /Войти через Telegram/);
+});
+
+await test("the previous bot polls only private messages and callbacks, verifies the destination and acknowledges each update", async () => {
+  const { redirectDestination, pollRedirects } =
+    await import("../apps/telegram/redirect.js");
+  const config = {
+    bot_id: "1001",
+    bot_username: "old_bot",
+    destination_id: "1002",
+    destination_username: "studio_club_bot",
+  };
+  assert.throws(() =>
+    redirectDestination({ ...config, destination_id: "1001" }),
+  );
+  assert.throws(() =>
+    redirectDestination({ ...config, destination_username: "OLD_bot" }),
+  );
+  assert.throws(() =>
+    redirectDestination({
+      ...config,
+      destination_username: "user?start=other",
+    }),
+  );
+  const name = redirectDestination(config);
+  const methods: string[] = [];
+  const from = { id: 1101, is_bot: false };
+  const chat = { type: "private", id: 1101 };
+  const offset = await pollRedirects(
+    async (method: string, body: string) => {
+      methods.push(method);
+      if (method === "getUpdates") {
+        assert.deepEqual(JSON.parse(body), {
+          offset: 2,
+          timeout: 20,
+          allowed_updates: ["message", "callback_query"],
+        });
+        return [
+          { update_id: 2, message: { from, chat, text: "/start f_source" } },
+          {
+            update_id: 3,
+            message: { from, chat: { ...chat, type: "group" }, text: "/help" },
+          },
+          {
+            update_id: 4,
+            callback_query: {
+              id: "ack",
+              message: { chat },
+              from,
+              data: "secret",
+            },
+          },
+        ];
+      }
+      if (method === "sendMessage") {
+        assert.equal(JSON.parse(body).chat_id, "1101");
+        assert.doesNotMatch(body, /f_source|secret/);
+      } else assert.equal(JSON.parse(body).callback_query_id, "ack");
+      return true;
+    },
+    name,
+    2,
+  );
+  assert.equal(offset, 5);
+  assert.deepEqual(methods, [
+    "getUpdates",
+    "sendMessage",
+    "sendMessage",
+    "answerCallbackQuery",
+  ]);
 });
