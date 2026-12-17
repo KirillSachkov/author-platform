@@ -264,12 +264,28 @@ jobs:
           path: .evidence/stand-*/reliability.json
           if-no-files-found: error
           include-hidden-files: true
-      - name: Восстановить PostgreSQL и медиа на отдельном стенде
-        run: ./stand heavy -- python3 tests/backup-stand.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Подготовить браузер для восстановления
+        run: |
+          npm install --prefix "$RUNNER_TEMP/recovery" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/recovery/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Восстановить PostgreSQL и медиа, проверить кабинет до и после отката
+        run: ./stand heavy -- python3 tests/backup-stand.py --browser
       - uses: actions/upload-artifact@v4
         with:
           name: recovery-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .evidence/stand-*/recovery.json
+          path: |
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/recovery.json
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/decoded-frame.json
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/restored-home.png
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/restored-player.png
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/cutover-*.png
+            .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/cutover-completion.webm
+            .evidence/feature-checks/120.json
           if-no-files-found: error
           include-hidden-files: true
   release:

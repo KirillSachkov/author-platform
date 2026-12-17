@@ -10,6 +10,8 @@ import shutil
 import time
 import tempfile
 
+from stand_browser import browser_command
+
 root = Path(__file__).resolve().parents[1]
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 parser = argparse.ArgumentParser()
@@ -42,14 +44,17 @@ def rehearse(private):
     env["STAND_BANK_CONFIG_FILE"] = str(private / "bank.env")
     run("python3", "tests/commerce-profile.py", private / "bank.env")
     run("python3", "tests/community-profile.py", private / "bank.env")
+    if args.browser:
+        env["RECOVERY_BROWSER_PROOF"] = str(proof)
+    else:
+        env.pop("RECOVERY_BROWSER_PROOF", None)
+    source = None
     for phase in ("seed", "restore", "rollback"):
         checkout = private / phase
         run("git", "clone", "-q", "--no-local", root, checkout)
         run("git", "checkout", "-q", "--detach", revision, cwd=checkout)
         if phase == "restore":
             del env["STAND_BANK_CONFIG_FILE"]
-            if args.browser:
-                env["RECOVERY_BROWSER_PROOF"] = str(proof)
         action = ["up"] if phase == "seed" else ["restore", "--bundle", bundle]
         try:
             if phase == "seed" and args.upgrade_from:
@@ -93,7 +98,7 @@ def rehearse(private):
             if phase == "restore":
                 redelivery = json.loads(run("./stand", "restore", "--bundle", bundle, cwd=checkout))
                 assert redelivery["project"] == status["project"] and redelivery["health"] == "ready"
-                assert source != status["project"]
+                assert source and source != status["project"]
                 internal = run("docker", "network", "inspect", status["project"]+"_default", "--format", "{{.Internal}}")
                 assert internal == "true"
                 run("./stand", "stop", cwd=checkout)
@@ -119,8 +124,7 @@ def rehearse(private):
                 assert backlog
                 run("python3", "tests/stand-smoke.py", "--evidence", proof, cwd=checkout)
                 if args.browser:
-                    session = run("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "issue43")
-                    browser = ["agent-browser", "--namespace", "kirill-agents", "--session", session]
+                    browser = browser_command("issue43", worktree=root)
                     try:
                         run(*browser, "open", status["url"])
                         snapshot = run(*browser, "snapshot")
@@ -136,6 +140,20 @@ scratch = Path(tempfile.mkdtemp())
 try:
     manifest, backlog, bank = rehearse(scratch)
     cutover = json.loads((scratch / "cutover.json").read_text())
+    if args.browser:
+        observations = cutover["browser"]
+        assert [row["phase"] for row in observations] == ["seed", "restore", "rollback"]
+        assert [row["draftVersion"] for row in observations] == [2, 3, 4]
+        assert [row["buyerCompleted"] for row in observations] == [False, True, True]
+        assert all(row["publicationUnchanged"] and
+                   row["authorWidths"] == row["buyerWidths"] == [390, 1440] for row in observations)
+        assert (proof / "cutover-completion.webm").stat().st_size > 1000
+        for row in observations:
+            for role in ("author", "buyer"):
+                for width in row[role + "Widths"]:
+                    image = proof / f"cutover-{row['phase']}-{role}-{width}.png"
+                    header = image.read_bytes()[:24]
+                    assert header.startswith(b"\x89PNG") and int.from_bytes(header[16:20], "big") == width
 except BaseException:
     print(f"Закрытый каталог репетиции сохранён: {scratch}", file=sys.stderr)
     raise
@@ -152,13 +170,13 @@ reference = proof.relative_to(root / ".evidence") / "recovery.json"
     backup=manifest, reconciliation=backlog, bank=bank, cutover=cutover), ensure_ascii=False, indent=2))
 
 
-def register(issue, actual):
+def register(issue, actual, *, channel="automatic"):
     registry = root / f".evidence/feature-checks/{issue}.json"
     registry.parent.mkdir(parents=True, exist_ok=True)
     record = json.loads(registry.read_text()) if registry.exists() else {"evidence":[], "ownerAcceptance":[]}
 
     record.setdefault("evidence", []).append(dict(revision=revision, result="passed", date=date.today().isoformat(),
-                                   provider="controlled", reference=str(reference), actual=actual))
+                                   provider="controlled", channel=channel, reference=str(reference), actual=actual))
     with tempfile.NamedTemporaryFile(mode="w", dir=registry.parent, delete=False) as temp:
         json.dump(record,temp,ensure_ascii=False,indent=2)
     Path(temp.name).chmod(0o644)
@@ -173,5 +191,8 @@ if not args.browser:
     sys.exit(0)
 frame = json.loads((proof / "decoded-frame.json").read_text())
 actual += f" Браузер декодировал кадр {frame['width']}×{frame['height']} на {frame['seconds']:.2f} с."
-register(43, actual)
+register(43, actual, channel="browser")
+register(120, "В браузере на ширинах 390 и 1440 автор увидел версии 2, 3 и 4. "
+              "Покупатель видел прежнюю публикацию без черновика. Отметка с новой установки "
+              "сохранилась после перезагрузки и возврата.", channel="browser")
 print(actual)

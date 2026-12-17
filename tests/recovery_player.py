@@ -1,7 +1,6 @@
 """Exercise the restored lesson client against an isolated SDK and media origin."""
 import base64
 import hashlib
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -12,6 +11,8 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+from stand_browser import browser_command, sign_in
 
 SDK = """
 window.Kinescope = { IframePlayer: { async create(target, options) {
@@ -120,19 +121,18 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
             with urlopen(media, context=trust, timeout=5) as response:
                 assert response.read() == clip
             if proof:
-                session = subprocess.check_output(["agent-browser", "session", "id", "--scope", "worktree",
-                                                   "--prefix", "recovery-player"], text=True).strip()
+                command = browser_command("recovery-player", worktree=Path(proof).resolve().parents[1])
+
                 def browser(*args):
-                    return subprocess.check_output(["agent-browser", "--namespace", "kirill-agents",
-                                                    "--session", session, *args], text=True).strip()
+                    return subprocess.check_output([*command, *args], text=True).strip()
+
                 public = openssl("x509", "-pubkey", "-noout", "-in", "cert.pem")
                 pin = base64.b64encode(hashlib.sha256(openssl("pkey", "-pubin", "-outform", "DER", data=public)).digest()).decode()
                 flags = (f"--host-resolver-rules=MAP *kinescope.io 127.0.0.1:{server.server_port},"
                          f"--ignore-certificate-errors-spki-list={pin},--no-proxy-server")
                 try:
                     browser("--args", flags, "open", web)
-                    for cookie in SimpleCookie(buyer).values():
-                        browser("cookies", "set", cookie.key, cookie.value, "--url", web, "--http-only")
+                    sign_in(command, web, buyer)
                     browser("open", web + "/" + lesson)
                     browser("wait", "[data-completed]")
                     frame = f'#video-{block} iframe'

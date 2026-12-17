@@ -1,6 +1,7 @@
 """Rehearse author API handoff on the synthetic paid lesson in backup-journey."""
 from hashlib import sha256
 import json
+import os
 import secrets
 
 from cabinet_fixture import expect, output, sql, status
@@ -94,14 +95,22 @@ def handoff(phase, private, author, buyer, course, lesson, order):
     published = expect(200, route, session=buyer)[1]
     assert published["material"]["blocks"] == state["publication"]
     assert published["completed"] is rollback
-    if phase == "restore":
+    if folder := os.environ.get("RECOVERY_BROWSER_PROOF"):
+        from backup_browser import observe
+
+        result = observe(folder, phase, author, buyer, route, lesson, block, PUBLISHED)
+        state.setdefault("browser", []).append(result)
+    elif phase == "restore":
         expect(200, route + "/progress", {"completed": True}, buyer)
+    if phase == "restore":
         assert expect(200, route, session=buyer)[1]["completed"]
     if rollback:
         report = dict(installations=len(state["installations"]), draftVersions=state["versions"],
                       resumedDraftVersion=block["version"],
                       oldTokensDenied=True, purchaseRetained=True, progressRetained=True,
                       courseSaleClosed=True, publicationUnchanged=True)
+        if "browser" in state:
+            report["browser"] = state["browser"]
         (private / "cutover.json").write_text(json.dumps(report))
     else:
         state_path.write_text(json.dumps(state))
