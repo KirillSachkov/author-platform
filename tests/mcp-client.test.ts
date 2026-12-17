@@ -25,6 +25,11 @@ await test("a fresh compatible client discovers the tool but has no author conne
         "support",
         "funnel",
         "club",
+        "sales",
+        "workshop",
+        "analytics",
+        "settings",
+        "checks",
       ],
     );
     const attachment = await client.callTool({
