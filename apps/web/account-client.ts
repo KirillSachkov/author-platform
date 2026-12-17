@@ -404,7 +404,7 @@ function lockActions(locked: boolean) {
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
   >(
-    "#email-form button,#contact-form button,#sign-out,[data-cancel-telegram],#telegram-complete",
+    "#entry-step button,#email-form button,#contact-form button,#sign-out,[data-cancel-telegram],#telegram-complete",
   ))
     field.disabled = locked;
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
@@ -800,6 +800,7 @@ const email = find<HTMLInputElement>("email");
 const code = find<HTMLInputElement>("code");
 if (email && code && !navigator.locks) {
   lockActions(true);
+  if (screen === "entry-step") show("email-step", false);
   setError(
     "email",
     "Для безопасного входа открой сайт по HTTPS в обновлённом браузере.",
@@ -811,6 +812,7 @@ if (email && code && !navigator.locks) {
   try {
     email.value = sessionStorage.getItem("checkout-email") ?? "";
     sessionStorage.removeItem("checkout-email");
+    if (email.value && screen === "entry-step") show("email-step", false);
   } catch {
     // Browser storage may be disabled.
   }
@@ -853,8 +855,9 @@ if (email && code && !navigator.locks) {
       requestCode(deliveryAddress, true);
   });
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
+  on("email-login", () => show("email-step"));
   onAll("[data-telegram-login]", () => {
-    show(firstScreen(), false);
+    if (screen !== "entry-step") show(firstScreen(), false);
     beginTelegram({ purpose: "login" }).catch(connectionError);
   });
   on("edit-email", leave);

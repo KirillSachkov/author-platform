@@ -375,6 +375,9 @@ await test("a guest can sign in at the root on a phone", async (t) => {
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", web.url);
+  await browser("wait", "#telegram-login");
+  assert.match(await browser("snapshot", "-i"), /Войти через Telegram/);
+  await browser("click", "#email-login");
   await browser("wait", "#email");
   assert.equal(await browser("get", "url"), `${web.url}/`);
   const snapshot = await browser("snapshot", "-i");
@@ -392,6 +395,7 @@ await test("the browser keeps the email form open when requesting a code returns
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
   await browser("open", `${web.url}/account`);
+  await browser("click", "#email-login");
   await browser("wait", "#email");
   await browser(
     "network",
@@ -425,6 +429,7 @@ await test("a buyer can correct the address, resend after network failure and re
   const wait = (text: string) => browser("wait", "--text", text);
 
   await browser("open", `${web.url}/account`);
+  await browser("click", "#email-login");
   await wait("Получить код");
   await fill("Почта", "typo@example.test");
   await click("Получить код");
@@ -460,9 +465,9 @@ await test("a buyer can correct the address, resend after network failure and re
   await browser("open", `${web.url}/account`);
   await wait("Мои покупки");
   await click("Выйти");
-  await wait("Получить код");
+  await wait("Получить код по почте");
   await browser("reload");
-  await wait("Получить код");
+  await wait("Получить код по почте");
 });
 
 await test("an author can recover from a failed load and leave the author area after session revocation", async (t) => {
@@ -497,6 +502,7 @@ await test("an author can recover from a failed load and leave the author area a
   await browser("find", "role", "link", "click", "--name", "Личный кабинет");
   await wait("Не удалось загрузить страницу");
   await click("Попробовать снова");
+  await browser("click", "#email-login");
   await wait("Получить код");
 
   await fill("Почта", "author@example.test");
@@ -588,7 +594,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
 
   await browser("open", web.url + path + anchor);
   await browser("click", "[data-learning-sign-in]");
-  await browser("wait", "#email");
+  await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
   assert.match(await browser("snapshot"), /d7e8f900/);

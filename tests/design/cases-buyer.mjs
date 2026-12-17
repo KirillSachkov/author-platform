@@ -368,10 +368,16 @@ export function cases(f) {
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement.blur());
   };
+  // The legacy email screen is a secondary path in the bot-first entry.
+  const chooseEmail = async (page) => {
+    if (await page.locator("#email-login").isVisible())
+      await page.click("#email-login");
+  };
   const limited = (status) => async (page) => {
     await page.route("**/auth/request-code", (r) =>
       status ? r.fulfill({ status, json: { error: "x" } }) : r.abort(),
     );
+    await chooseEmail(page);
     await page.fill("#email", "guest@example.test");
     await page.click("#email-form .btn-acc");
     await page.waitForSelector(
@@ -731,7 +737,11 @@ export function cases(f) {
       "guest",
       "/account",
       { tab: "courses", stack: [{ s: "signin" }] },
-      { widths: everywhere, text: signInText },
+      { widths: everywhere, text: signInText, act: async (page) => {
+        await chooseEmail(page);
+        await page.evaluate(() => document.activeElement.blur());
+        await page.mouse.move(0, 0);
+      } },
     ),
     screen(
       "signin-error",
@@ -749,6 +759,7 @@ export function cases(f) {
       {
         text: signInText,
         act: async (page) => {
+          await chooseEmail(page);
           await page.fill("#email", "student@");
           await page.click("#email-form .btn-acc");
           await page.evaluate(() => document.activeElement.blur());
@@ -773,6 +784,7 @@ export function cases(f) {
             r.fulfill({ json: { ok: true } }),
           );
           await page.reload();
+          await chooseEmail(page);
           await page.fill("#email", "guest@example.test");
           await page.click("#email-form .btn-acc");
           await page.waitForSelector("#code-step:not([hidden])");
@@ -805,6 +817,7 @@ export function cases(f) {
             r.fulfill({ status: 401, json: { error: "invalid_code" } }),
           );
           await page.reload();
+          await chooseEmail(page);
           await page.fill("#email", "guest@example.test");
           await page.click("#email-form .btn-acc");
           await page.waitForSelector("#code-step:not([hidden])");

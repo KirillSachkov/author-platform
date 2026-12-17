@@ -85,7 +85,15 @@ await test("public page returns after sign-in, offers waitlist between intakes a
     workshopContent({ ...empty, identity: "guest" }),
     /returnTo=%2Fworkshop/,
   );
-  const waiting = workshopContent({ ...empty, identity: "account" });
+  const waiting = workshopContent({
+    ...empty,
+    identity: "account",
+    canEmailBackup: true,
+  });
+  assert.doesNotMatch(
+    workshopContent({ ...empty, identity: "account", canEmailBackup: false }),
+    /name="emailBackup"/,
+  );
   assert.match(waiting, /лист ожидания/);
   assert.match(waiting, /name="emailBackup"/);
   assert.match(waiting, /name="marketing"/);

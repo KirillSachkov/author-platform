@@ -653,4 +653,11 @@ await test("changing club term retains the placement through a direct visit", as
     await fetch(web.url + "/offers/" + id + "?source=partner_128&unexpected=1")
   ).text();
   assert.ok(html.includes('href="/offers/' + annual + '?source=partner_128"'));
+  const direct = await (
+    await fetch(web.url + "/offers/" + id + "?source=partner_128")
+  ).text();
+  const entry =
+    "/account?returnTo=" +
+    encodeURIComponent("/offers/" + id + "?source=partner_128");
+  assert.ok(direct.includes('href="' + entry + '"'));
 });

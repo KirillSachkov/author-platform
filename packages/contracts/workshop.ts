@@ -89,6 +89,7 @@ export interface WorkshopItem {
 }
 export interface WorkshopView {
   identity: "guest" | "telegram" | "account";
+  canEmailBackup?: boolean;
   items: WorkshopItem[];
   waiting: WorkshopPreferences | null;
   waitlistSize?: number;

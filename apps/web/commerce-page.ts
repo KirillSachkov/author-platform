@@ -243,6 +243,7 @@ function offerPage(
   clubOffers: Offer[],
   cabinet: Cabinet | null,
   source: string | null,
+  signIn: string,
 ) {
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
@@ -261,6 +262,10 @@ function offerPage(
       : "";
   const email = `<label class="field"><span class="flab">Почта</span><input class="inp payinp" name="email" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" maxlength="254" value="${h(cabinet?.email ?? "")}"${cabinet ? " readonly" : ""}></label>`;
   const course = courses[0];
+  const payLabel = `Оплатить · ${price(o.amount)}`;
+  const action = cabinet
+    ? payButton(payLabel)
+    : `<a class="v4" href="${h(signIn)}" data-sign-in title="Войти и продолжить оформление" aria-label="Войти и продолжить оформление. ${payLabel}">${payLabel}</a>`;
   return checkoutPage({
     title,
     cabinet,
@@ -276,7 +281,7 @@ function offerPage(
       ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
       : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
-            ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
+            ? `${terms(o)}${action}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
             : '<p class="empty">Способы оплаты пока недоступны.</p>'
         }</form>`,
     aside: saleCard(o, cabinet),
@@ -758,7 +763,15 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
             (clubPart(a.parts)?.months ?? 0) - (clubPart(b.parts)?.months ?? 0),
         )
     : [];
-  res.end(offerPage(item, clubOffers, cabinet, url.searchParams.get("source")));
+  res.end(
+    offerPage(
+      item,
+      clubOffers,
+      cabinet,
+      url.searchParams.get("source"),
+      signIn,
+    ),
+  );
 }
 async function serveOrders(
   path: string,

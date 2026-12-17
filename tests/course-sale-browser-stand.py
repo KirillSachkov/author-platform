@@ -202,6 +202,7 @@ try:
     assert order_url == web + "/orders/" + order
     desktop("open", order_url)
     desktop("find", "role", "link", "click", "--name", "Войти в кабинет")
+    desktop("click", "#email-login")
     desktop("wait", "--text", "Получить код")
     previous, _ = buyer_message("Код входа в кабинет")
     desktop("fill", "#email", buyer_email)

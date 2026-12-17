@@ -85,6 +85,11 @@ await test("desktop entry shows the bot QR without disclosing the browser proof 
   });
   const page = await context.newPage();
   await page.goto(web.url + "/account");
+  assert.equal(await page.locator("#email").isVisible(), false);
+  await page.screenshot({
+    path: join(args.out, "telegram-choice.png"),
+    animations: "disabled",
+  });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
   await page.keyboard.press("Enter");
   await page.locator("#telegram-bot").waitFor();
@@ -329,6 +334,51 @@ await test("approval can still be cancelled while another tab is finishing sign-
   await second.locator("#email-step").waitFor({ timeout: 3000 });
   assert.equal(completed, 0);
   assert.equal(cancelled, 1);
+});
+
+await test("a guest enters a marked offer without an address or order and returns after chat approval", async (t) => {
+  const offerId = id(400);
+  const target = "/offers/" + offerId + "?source=autumn";
+  let orders = 0;
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, {
+        offers: [
+          {
+            id: offerId,
+            title: "Пример",
+            amount: 15000,
+            currency: "RUB",
+            parts: [{ kind: "course", title: "Курс", days: null, id: id(401) }],
+            methods: ["test"],
+          },
+        ],
+        methods: ["test"],
+      });
+    if (req.url === "/api/v1/auth/telegram/status")
+      return json(res, 200, { state: "approved", telegramId: "101010" });
+    if (req.url === "/api/v1/auth/telegram/complete")
+      return json(
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+      );
+    return json(res, 404, {});
+  });
+  const page = await tabs.context.newPage();
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/commerce/")) orders++;
+  });
+  await page.goto(tabs.url + target);
+  await page
+    .getByRole("link", { name: /Войти и продолжить/ })
+    .click({ timeout: 3000 });
+  assert.equal(new URL(page.url()).searchParams.get("returnTo"), target);
+  await page.getByRole("button", { name: "Войти через Telegram" }).click();
+  await page.waitForURL(tabs.url + target, { timeout: 5000 });
+  assert.equal(orders, 0);
+  assert.ok((await tabs.context.cookies()).some((c) => c.name === "session"));
 });
 
 const course = id(1);
