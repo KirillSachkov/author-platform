@@ -75,7 +75,12 @@ def collect(root, revision):
         return json.loads(files[0].read_text())
 
     inventory = read("author-inventory")
-    reports = [read("author-actions-" + source) for source in sources]
+    reports = []
+    for source in sources:
+        report = read("author-actions-" + source)
+        if report["source"] != source:
+            raise ValueError("Имя файла не соответствует сценарию " + source)
+        reports.append(report)
     return assess(revision, inventory, reports)
 
 

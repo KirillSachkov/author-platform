@@ -1,9 +1,12 @@
 """Exercise release evidence with small synthetic reports, including refusals."""
 
 from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from author_evidence import assess
+from author_evidence import assess, collect
 
 
 revision = "a" * 40
@@ -39,6 +42,37 @@ class AuthorEvidence(unittest.TestCase):
             ),
             report("privacy", dict(command="programme.syncVideoPrivacy", status=200)),
         ]
+
+    def test_require_the_named_report_once_per_source(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "author-inventory.json").write_text(json.dumps(self.inventory))
+            for report in self.reports:
+                name = "author-actions-" + report["source"] + ".json"
+                (root / name).write_text(json.dumps(report))
+            self.assertEqual(collect(root, revision)["blocked"], [preview])
+            nested = root / "older"
+            nested.mkdir()
+            duplicate = nested / "author-actions-playback.json"
+            duplicate.write_text(json.dumps(self.reports[1]))
+            with self.assertRaises(ValueError):
+                collect(root, revision)
+            duplicate.unlink()
+            for index in (0, 1):
+                name = "author-actions-" + self.reports[index]["source"] + ".json"
+                (root / name).write_text(json.dumps(self.reports[1 - index]))
+            with self.assertRaises(ValueError):
+                collect(root, revision)
+
+    def test_reject_coverage_claims_from_unrelated_scenarios(self):
+        mcp, playback, privacy = self.reports
+        playback["actions"].append(privacy["actions"].pop())
+        with self.assertRaises(ValueError):
+            assess(revision, self.inventory, self.reports)
+        privacy["actions"].append(playback["actions"].pop())
+        mcp["actions"].append(playback["actions"].pop(0))
+        with self.assertRaises(ValueError):
+            assess(revision, self.inventory, self.reports)
 
     def test_denial_is_checked_but_not_accepted(self):
         result = assess(revision, self.inventory, self.reports)
