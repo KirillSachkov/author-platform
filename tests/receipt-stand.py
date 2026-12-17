@@ -1,0 +1,178 @@
+"""Exercise fiscal destinations and fulfillment independently of the login channel."""
+
+from hashlib import sha256
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from cabinet_fixture import publish_test_offer, status
+from identity_fixture import (
+    account,
+    begin,
+    cookie,
+    decide,
+    expect,
+    output,
+    prefix,
+    sql,
+    start,
+    user,
+)
+from support_bank_fixture import attempt, container, notify, order_row, setup, wait
+
+setup()
+owner_email, author = account()
+operator = ["docker", "exec", "-i", container, "node", "dist/apps/server/author.js"]
+checks = []
+
+
+def telegram(person):
+    proof, token = begin("login")
+    assert start(person, token)["purpose"] == "login"
+    decide(person, proof)
+    return cookie(expect(200, prefix + "complete", proof)[0])
+
+
+def process():
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        """import {processPurchases} from './dist/apps/server/modules/commerce/index.js';
+         for (let step=0; step<4; step++) await processPurchases()""",
+    )
+
+
+def receipt(sale, kind):
+    number = 1_000_000_000 + uuid4().int % 1_000_000_000
+    fiscal = dict(
+        Type=kind, FiscalDocumentNumber=number, Url=f"https://fiscal.example.test/document/{number}"
+    )
+    for _ in range(2):
+        assert notify(sale, "RECEIPT", **fiscal) == (200, "OK")
+    return str(number)
+
+
+def at_cashier(sale, action, destination):
+    rows = output("docker", "exec", container, "cat", "/tmp/fiscal-destinations.jsonl")
+    events = [json.loads(row) for row in rows.splitlines()]
+    matching = [e for e in events if e["order"] == sale["attempt"] and e["action"] == action]
+    assert len(matching) == 1
+    assert matching[0]["field"] == ("Email" if "@" in destination else "Phone")
+    assert matching[0]["digest"] == sha256(destination.encode()).hexdigest()
+
+
+def create_offer():
+    course = expect(200, "courses", dict(action="create", title="Натюрморт"), author)[1]["id"]
+    lesson = expect(
+        200,
+        "courses",
+        dict(
+            action="addLesson",
+            courseId=course,
+            version=1,
+            title="Мягкий свет",
+            text="Поставь отражатель",
+            publish=True,
+        ),
+        author,
+    )[1]["materialId"]
+    expect(200, "courses", dict(action="publishProgramme", courseId=course, version=2), author)
+    offer = publish_test_offer(
+        dict(
+            title="Натюрморт",
+            amount=37001,
+            parts=[dict(kind="course", title="Натюрморт", id=course, days=None)],
+        ),
+        author,
+    )
+    return offer["id"], f"courses/{course}/lessons/{lesson}"
+
+
+def no_email_course():
+    buyer = telegram(user)
+    identity = expect(200, "account", session=buyer)[1]
+    assert identity["email"] is None
+    other_address, other = account()
+    offer, lesson = create_offer()
+    order = str(uuid4())
+    body = dict(id=order, offer=offer)
+    expect(400, "commerce/orders", body, buyer)
+    for invalid in ("", "123", "one@two", "+1 202 555 0129x", {"email": other_address}, None):
+        expect(400, "commerce/orders", dict(body, receiptContact=invalid), buyer)
+    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=order) == "0"
+    request = dict(body, receiptContact=" +1 (202) 555-0129 ")
+    assert expect(200, "commerce/orders", request, buyer)[1] == dict(id=order)
+    expect(200, "commerce/orders", dict(body, receiptContact="+12025550129"), buyer)
+    sale = attempt(buyer, order, 37001, "tbank")
+    expect(409, "commerce/orders", dict(body, receiptContact=other_address), buyer)
+    at_cashier(sale, "Init", "+12025550129")
+    expect(200, "auth/sign-out", {}, buyer)
+    expect(401, "account", session=buyer)
+    for _ in range(2):
+        assert notify(sale) == (200, "OK")
+    paid = receipt(sale, 1)
+    process()
+    # No redirect or buyer browser is needed for delivery.
+    assert (
+        sql(
+            """SELECT p.issued,p.mail_state,(SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'),
+            (SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'id' AND account_id=:'buyer' AND revoked_at IS NULL)
+            FROM commerce_purchases p WHERE p.order_id=:'id'""",
+            id=order,
+            a=sale["attempt"],
+            buyer=identity["accountId"],
+        )
+        == "t|skipped|1|1"
+    )
+    assert sql("SELECT count(*) FROM commerce_recovery_queue WHERE id=:'id'", id=order) == "0"
+    expect(403, lesson, session=other)
+    expect(404, "commerce/orders/" + order + "/status", session=other)
+    try:
+        with urlopen(
+            Request(
+                status["url"] + "/orders/" + order + "?return=payment", headers={"Cookie": other}
+            ),
+            timeout=10,
+        ):
+            raise AssertionError("Another buyer opened the original order")
+    except HTTPError as err:
+        page = err.read().decode()
+        assert err.code == 404 and "Натюрморт" not in page and "12025550129" not in page
+    assert order not in json.dumps(expect(200, "commerce/orders", session=other)[1])
+    restored = telegram(user)
+    assert expect(200, "account", session=restored)[1] == identity
+    row = order_row(restored, order)
+    assert row["issued"] and row["payments"] == 1 and row["receipt"] == "issued"
+    assert "12025550129" not in json.dumps(row)
+    expect(200, lesson, session=restored)
+    checks.append(
+        "Курс оплачен без почты. Номер для чека не стал способом входа. Без открытой вкладки два уведомления дали один платёж и одно право. Другому кабинету возврат из банка показал 404."
+    )
+    refund = dict(action="refund", connection="tbank", external_id=sale["reference"])
+    for _ in range(2):
+        assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
+    refunded = receipt(sale, 2)
+    at_cashier(sale, "Cancel", "+12025550129")
+    details = expect(200, "support", dict(action="read", id=order), author)[1]
+    assert {(r["kind"], r["documentId"]) for r in details["receipts"]} == {
+        ("payment", paid),
+        ("refund", refunded),
+    }
+    assert order_row(restored, order)["state"] == "refunded"
+    expect(403, lesson, session=restored)
+    checks.append(
+        "На тот же телефон оформлен возврат. Касса вернула два вида чеков, повторы безопасны, доступ отозван."
+    )
+
+
+output(*operator, "grant", data=owner_email)
+try:
+    no_email_course()
+finally:
+    output(*operator, "revoke", data=owner_email)
+print(json.dumps(checks, ensure_ascii=False))

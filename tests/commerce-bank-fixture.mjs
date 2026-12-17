@@ -2,6 +2,17 @@
 import { bankSignature } from "../tools/scenarios/bank-signature.mjs";
 import { existsSync, appendFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
+
+function fiscalDestination(order, action, receipt) {
+  if (!receipt) return;
+  const field = receipt.Email ? "Email" : "Phone";
+  const digest = createHash("sha256").update(receipt[field]).digest("hex");
+  appendFileSync(
+    "/tmp/fiscal-destinations.jsonl",
+    JSON.stringify({ order, action, field, digest }) + "\n",
+  );
+}
 const payments = new Map();
 const initiators = new Map();
 function observe(id, action) {
@@ -53,8 +64,12 @@ createServer(async (req, res) => {
     return (
       !isFiscalized ||
       (input?.Taxation === process.env.TBANK_RECEIPT_TAXATION &&
-        typeof input.Email === "string" &&
-        input.Email.endsWith("@example.test") &&
+        ((typeof input.Email === "string" &&
+          input.Email.endsWith("@example.test") &&
+          input.Phone === undefined) ||
+          (typeof input.Phone === "string" &&
+            /^\+120255501\d\d$/.test(input.Phone) &&
+            input.Email === undefined)) &&
         Array.isArray(input.Items) &&
         input.Items.length === 1 &&
         item.Price === amount &&
@@ -84,6 +99,7 @@ createServer(async (req, res) => {
     }
     const id = b.OrderId ?? b.id,
       amount = b.Amount ?? b.amount;
+    if (method === "tbank") fiscalDestination(id, "Init", b.Receipt);
     if (method === "test" && amount === 36002) {
       res.writeHead(503).end();
       return;
@@ -431,6 +447,8 @@ createServer(async (req, res) => {
       res.writeHead(400).end();
       return;
     }
+    if (method === "tbank")
+      fiscalDestination(payment.OrderId, "Cancel", b.Receipt);
     requests.set(payment.OrderId, requestId);
     if (!previous && amount === 37004) {
       res.writeHead(503).end();
