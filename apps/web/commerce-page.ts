@@ -410,6 +410,7 @@ function unfinishedOrder(
   const waitingForBank =
     o.state === "awaiting" &&
     o.editLocked &&
+    !o.renewalBlocked &&
     !o.automatic &&
     !!clubPart(o.parts) &&
     !view;

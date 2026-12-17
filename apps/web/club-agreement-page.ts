@@ -14,7 +14,7 @@ import {
   type PresentationRequest,
 } from "../../packages/contracts/club-agreement.js";
 import type { OrderView } from "../../packages/contracts/commerce.js";
-import { clubPart, clubTerm, type Offer } from "./orders.js";
+import { clubPart, clubTerm, discountTerms, type Offer } from "./orders.js";
 import { escapeHtml as h } from "./html.js";
 import { backBar, cabinetPage } from "./cabinet-shell.js";
 
@@ -227,11 +227,17 @@ async function receipt(cookie: string, order: string) {
     permission,
     reminder,
   } = data.presentation;
+  const { title, amount, parts, expires, calendar } = data.presentation;
+  const club = clubPart(parts);
+  if (!club) throw new Error("Club agreement is missing the plan");
   const signed =
     data.action === "accept" ? "Подтверждение условий" : "Переход к оплате";
   return `<details class="club-request" data-order-agreement><summary>Условия заказа · Редакция ${edition}</summary>
  <p>${termLink(edition, "offer", "Оферта клуба")} · ${termLink(edition, "refund", "Возврат")} · ${termLink(edition, "seller", "Продавец")}</p>
- <p>${h(doc.composition)}. ${h(doc.telegram)} ${h(doc.limitations)}</p>
+ <p>${h(title)} · ${clubTerm(club.months)}<br>Цена при согласии · ${price(amount)}</p>
+ ${!calendar && club.discount ? `<p>${h(discountTerms(club, amount))}</p>` : ""}
+ ${expires ? `<p>Доступ по расчёту на день показа · до ${expiry(expires)}</p>` : ""}
+ <p>${h(doc.composition)} ${h(doc.telegram)} ${h(doc.limitations)}</p>
  <p>${h(statement)}</p>${permission ? `<p>${h(permission)} ${termLink(edition, "renewal", "Условия автопродления")}</p>` : ""}
  ${reminder ? `<p>${h(reminder.text)}</p>` : ""}
  <p>Показ условий · ${at(data.shownAt)}<br>${signed} · ${at(data.actedAt)}${data.paidAt ? `<br>Платёж подтверждён · ${at(data.paidAt)}` : ""}</p>

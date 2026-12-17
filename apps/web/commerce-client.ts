@@ -162,10 +162,8 @@ function prepare(form: HTMLFormElement) {
   acceptance?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
   const pay = async (contact: string | undefined) => {
-    if (documentProof && !(await documentProof.acknowledge()))
-      throw new CheckoutError(
-        "Не удалось подтвердить показ условий. Обнови страницу.",
-      );
+    const displayError = await documentProof?.displayError();
+    if (displayError) throw new CheckoutError(displayError);
     const confirmation = documentProof?.fields();
     if (documentProof && !confirmation)
       throw new CheckoutError("Проверь условия клуба и отметь согласие.");

@@ -241,11 +241,10 @@ if (proposal?.form) {
     if (!fields) return;
     proposal.disabled = true;
     documentProof
-      .acknowledge()
-      .then((shown) => {
-        if (!shown) {
-          form.querySelector("[data-club-status]")!.textContent =
-            "Не удалось подтвердить показ условий. Обнови страницу.";
+      .displayError()
+      .then((error) => {
+        if (error) {
+          form.querySelector("[data-club-status]")!.textContent = error;
           proposal.disabled = false;
           return;
         }

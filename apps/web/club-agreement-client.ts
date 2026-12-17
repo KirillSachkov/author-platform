@@ -11,13 +11,9 @@ export function prepareAgreement(form: HTMLFormElement) {
   );
   const consent = el.querySelector<HTMLInputElement>('[name="consent"]');
   let recorded: Promise<boolean> | undefined;
+  const link = el.querySelector<HTMLAnchorElement>('a[href$="#offer"]')!;
+  let seen = false;
   const acknowledge = () => {
-    if (
-      !el.isConnected ||
-      !el.getClientRects().length ||
-      document.visibilityState === "hidden"
-    )
-      return Promise.resolve(false);
     return (recorded ??= fetch("/api/v1/commerce/club-shown", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -36,15 +32,44 @@ export function prepareAgreement(form: HTMLFormElement) {
         return ok;
       }));
   };
-  requestAnimationFrame(() => {
-    acknowledge().catch(() => {
-      recorded = undefined;
+  function observe() {
+    if (seen || !link.isConnected || document.visibilityState !== "visible")
+      return;
+    // A rendered form can be below the fold, behind a sheet, or in a
+    // collapsed section. Check the actual link, including a wrapped line.
+    seen = Array.from(link.getClientRects()).some((box) => {
+      const x = box.left + box.width / 2,
+        y = box.top + box.height / 2;
+      return (
+        box.width > 0 &&
+        box.height > 0 &&
+        link.contains(document.elementFromPoint(x, y))
+      );
     });
+    if (!seen) return;
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", observe);
+    void acknowledge();
+  }
+  const observer = new IntersectionObserver(observe, {
+    threshold: [0, 0.5, 1],
   });
+  observer.observe(link);
+  document.addEventListener("visibilitychange", observe);
   return {
     acceptance,
     consent,
-    acknowledge,
+    async displayError() {
+      observe();
+      if (!seen) {
+        link.scrollIntoView({ block: "center" });
+        link.focus({ preventScroll: true });
+        return "Проверь оферту клуба и подтверди действие ещё раз.";
+      }
+      if (!(await acknowledge()))
+        return "Не удалось подтвердить показ условий. Обнови страницу.";
+      return undefined;
+    },
     fields() {
       if (
         (proof.action === "accept" && !acceptance?.checked) ||
