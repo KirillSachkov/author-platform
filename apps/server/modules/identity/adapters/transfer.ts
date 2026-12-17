@@ -76,3 +76,17 @@ export async function removeImportedBuyer(query: TransactionQuery, id: string) {
   );
   if (!removed.rows.length) throw new Error("Buyer changed");
 }
+
+// A login transferred from a previous installation (including a merged login)
+// cannot serve as a local opt-in to optional messages.
+export async function importedAccounts(query: TransactionQuery, ids: string[]) {
+  const rows = await query<{ id: string }>(
+    `
+ SELECT account_id AS id FROM identity.imported_buyer WHERE account_id=ANY($1::text[])
+ UNION SELECT m.destination_id FROM identity.account_merge m
+   JOIN identity.imported_buyer i ON i.account_id=m.source_id
+   WHERE m.destination_id=ANY($1::text[])`,
+    [ids],
+  );
+  return new Set(rows.rows.map((row) => row.id));
+}

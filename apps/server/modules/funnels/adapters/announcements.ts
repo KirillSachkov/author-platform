@@ -13,11 +13,28 @@ import { audiences, eligible, visibleAudience } from "./audience.js";
 import {
   confirmedTelegramAccount,
   isAuthor,
+  importedAccounts,
   linkedRecipients,
   withCurrentAccount,
 } from "../../identity/index.js";
 const db = new Pool({ allowExitOnIdle: true });
 
+async function allowedAccounts(query: TransactionQuery, accounts: string[]) {
+  const imported = await importedAccounts(query, accounts);
+  const result = await query<{ account_id: string; enabled: boolean }>(
+    "SELECT account_id,enabled FROM funnels.news_preference WHERE account_id=ANY($1::text[])",
+    [accounts],
+  );
+  const settings = new Map(
+    result.rows.map((row) => [row.account_id, row.enabled]),
+  );
+  return new Set(
+    accounts.filter((id) => settings.get(id) ?? !imported.has(id)),
+  );
+}
+async function acceptsNews(query: TransactionQuery, id: string) {
+  return (await allowedAccounts(query, [id])).has(id);
+}
 export async function newsPreference(account: string, enabled?: boolean) {
   if (enabled !== undefined) {
     const current = await withCurrentAccount(account, (query) =>
@@ -28,14 +45,7 @@ export async function newsPreference(account: string, enabled?: boolean) {
     );
     return current ? enabled : null;
   }
-  return (
-    (
-      await db.query<{ enabled: boolean }>(
-        "SELECT enabled FROM funnels.news_preference WHERE account_id=$1",
-        [account],
-      )
-    ).rows[0]?.enabled ?? true
-  );
+  return acceptsNews((s, p) => db.query(s, p), account);
 }
 
 export function newsBody(title: string, text: string, path?: string) {
@@ -94,15 +104,7 @@ export async function newsAtDispatch(
     [currentAccount ?? null, row.material_id],
   );
   if (!gate.rows[0]?.admitted) return "busy";
-  if (
-    currentAccount &&
-    (
-      await query(
-        "SELECT 1 FROM funnels.news_preference WHERE account_id=$1 AND NOT enabled",
-        [currentAccount],
-      )
-    ).rows.length
-  )
+  if (currentAccount && !(await acceptsNews(query, currentAccount)))
     return null;
   const confirmed = account === currentAccount ? account : null;
   if (!row.material_id)
@@ -130,17 +132,24 @@ async function activeReaders(
   course: string | null,
 ) {
   const linked = await linkedRecipients(query, bot);
+  const accepted = await allowedAccounts(
+    query,
+    linked.map((r) => r.account_id),
+  );
   const possible = await query<Member>(
     `
  SELECT r.account_id,r.telegram_id FROM unnest($2::text[], $3::text[]) r(account_id,telegram_id)
  WHERE NOT EXISTS (SELECT FROM funnels.contact c WHERE c.bot=$1 AND c.id=r.telegram_id AND c.unsubscribed_at IS NOT NULL)
-   AND NOT EXISTS (SELECT FROM funnels.news_preference n WHERE n.account_id=r.account_id AND NOT n.enabled)
  ORDER BY r.account_id`,
     [bot, linked.map((r) => r.account_id), linked.map((r) => r.telegram_id)],
   );
   const readers: Member[] = [];
   for (const pair of possible.rows)
-    if (await eligible(pair.account_id, course)) readers.push(pair);
+    if (
+      accepted.has(pair.account_id) &&
+      (await eligible(pair.account_id, course))
+    )
+      readers.push(pair);
   return readers;
 }
 
@@ -346,6 +355,7 @@ async function enqueueNews(
   account: string | null,
   body: { text: string },
 ) {
+  if (account && !(await acceptsNews(query, account))) return;
   await query(
     "INSERT INTO funnels.contact(bot,id) VALUES($1,$2) ON CONFLICT DO NOTHING",
     [bot, chat],
@@ -353,8 +363,7 @@ async function enqueueNews(
   await query(
     `INSERT INTO funnels.delivery(id,bot,contact_id,announcement_id,recipient_account,kind,body,due_at)
     SELECT gen_random_uuid(),$1,$2,$3,$4,'broadcast',$5,clock_timestamp() FROM funnels.contact
-    WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL AND NOT EXISTS
-    (SELECT FROM funnels.news_preference WHERE account_id=$4 AND NOT enabled)`,
+    WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL`,
     [bot, chat, id, account, body],
   );
 }

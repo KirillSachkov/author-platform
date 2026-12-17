@@ -377,6 +377,11 @@ export function withCurrentAccount(
 }
 
 import * as transferIdentity from "./adapters/transfer.js";
+export function importedAccounts(
+  ...args: Parameters<typeof transferIdentity.importedAccounts>
+) {
+  return transferIdentity.importedAccounts(...args);
+}
 export function inspectImportedBuyer(
   ...args: Parameters<typeof transferIdentity.inspectImportedBuyer>
 ) {
