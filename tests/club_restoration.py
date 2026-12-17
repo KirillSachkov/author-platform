@@ -3,6 +3,7 @@
 from uuid import uuid4
 import json
 
+from club_pending import check_locked
 from stand_lock import hold_lock
 from club_sales_browser import check_private_checkout
 from cabinet_fixture import account, expect, output, sql
@@ -111,6 +112,18 @@ def preserve_retry(buyer, purchase, consent, renewal):
     assert not restorable(buyer)
     sql("UPDATE commerce_attempts SET recheck_order=false WHERE id=:'id'", id=abandoned)
     assert restorable(buyer)
+    sql("UPDATE commerce_club_renewals SET stage='created' WHERE attempt_id=:'id'", id=abandoned)
+    assert restorable(buyer)
+    sql(
+        "UPDATE commerce_club_renewals SET stage='initializing' WHERE attempt_id=:'id'",
+        id=abandoned,
+    )
+    assert not restorable(buyer)
+    sql("UPDATE commerce_club_renewals SET stage='deferred' WHERE attempt_id=:'id'", id=abandoned)
+    unsent(buyer, purchase, consent)
+
+
+def unsent(buyer, purchase, consent):
     # Simulate the gap after committing an attempt and before starting Init.
     draft = dict(purchase, id=str(uuid4()))
     call("orders", buyer, draft)
@@ -138,11 +151,11 @@ def preserve_retry(buyer, purchase, consent, renewal):
     assert restorable(buyer)
     assert (
         sql(
-            """SELECT a.status,s.state,s.declined_notified FROM commerce_attempts a
+            """SELECT a.status,s.state,s.checkout_aborted FROM commerce_attempts a
        JOIN commerce_club_consents s ON s.parent_attempt=a.id WHERE a.order_id=:'o'""",
             o=draft["id"],
         )
-        == "failed|declined|t"
+        == "failed|cancelled|t"
     )
 
 
@@ -204,6 +217,15 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     )
 
     preserve_retry(buyer, purchase, consent, renewal)
+    enrollment_mode("open")
+    other = call("offers/" + newer, buyer)["offers"][0]
+    unsent(
+        buyer,
+        dict(offer=newer),
+        dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"]),
+    )
+    enrollment_mode("closed")
+    assert call("subscription", buyer)["id"] == parent
 
     # A tab opened earlier is not authority to charge after the deadline.
     def set_age(hours):
@@ -235,6 +257,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     call("orders", buyer, purchase)
     session = call("attempts", buyer, attempt)
     form, ref = session["url"].split("/")[-2:]
+    assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]
     assert call("attempts", buyer, attempt)["url"] == session["url"]
     payment = dict(attempt=form, reference=ref, amount=amount, connection="tbank")
     assert not expect(200, "courses/club", session=buyer)[1]["expires"]

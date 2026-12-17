@@ -36,7 +36,7 @@ export async function restoreOffer(
    AND NOT EXISTS(SELECT FROM commerce_refunds WHERE attempt_id=s.parent_attempt AND status IN ('pending','confirmed'))
    AND NOT ${chargePending}
    AND NOT EXISTS(SELECT FROM commerce_club_consents later JOIN commerce_attempts parent ON parent.id=later.parent_attempt
-      WHERE later.account_id=$1 AND later.agreed_on>s.agreed_on
+      WHERE later.account_id=$1 AND NOT later.checkout_aborted AND later.agreed_on>s.agreed_on
       AND (later.state<>'declined' OR later.next_due IS NOT NULL)
       AND NOT (later.state='pending' AND parent.order_id IS NOT DISTINCT FROM $3::uuid))
    AND NOT EXISTS(SELECT FROM commerce_orders other JOIN commerce_attempts attempt ON attempt.order_id=other.id
@@ -44,7 +44,9 @@ export async function restoreOffer(
       AND other.id IS DISTINCT FROM $3::uuid AND (attempt.recheck_order OR attempt.status IN ('authorized','unknown','pending'))
       AND NOT (attempt.status='unknown' AND attempt.external_id IS NULL AND cardinality(attempt.discovered)=0
         AND NOT attempt.recheck_order AND EXISTS(SELECT FROM commerce_club_renewals shifted
-          WHERE shifted.attempt_id=attempt.id AND shifted.stage='deferred' AND shifted.due<>r.due)))
+          JOIN commerce_club_consents origin ON origin.parent_attempt=shifted.parent_attempt
+          WHERE shifted.attempt_id=attempt.id AND ((shifted.stage='deferred' AND shifted.due<>origin.next_due)
+            OR (shifted.stage='created' AND origin.state NOT IN ('active','pending'))))))
  ORDER BY s.agreed_on DESC LIMIT 1` +
       (writing ? " FOR SHARE OF s,r,a,initial,paid SKIP LOCKED" : ""),
     [account, parent ?? null, order ?? null],

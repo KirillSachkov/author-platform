@@ -237,6 +237,10 @@ export async function publishOffer(input: z.infer<typeof offerInput>) {
     )
   ).rows[0];
 }
+const editableContact = (
+  id: "$1" | "o.id",
+) => `NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=${id})
+ AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=${id} AND (status<>'failed' OR recheck_order))`;
 export async function reserve(
   id: string,
   account: string,
@@ -318,8 +322,7 @@ export async function reserve(
     if (receiptDestination(order) !== receiptContact) {
       const updated = await c.query(
         `UPDATE commerce_orders SET receipt_contact=$2 WHERE id=$1
-         AND NOT EXISTS (SELECT FROM commerce_purchases WHERE order_id=$1)
-         AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=$1 AND (status<>'failed' OR recheck_order))`,
+         AND ${editableContact("$1")}`,
         [id, receiptContact],
       );
       if (!updated.rowCount) return "receiptChanged" as const;
@@ -333,6 +336,7 @@ export async function orders(account: string, order?: string) {
       Order &
         Edition & {
           selling: boolean;
+          editable: boolean;
           restore_parent: string | null;
           acceptedTerms: unknown;
           pendingQuote: PurchaseQuote | null;
@@ -346,7 +350,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
+      `SELECT ${editableContact("o.id")} AS editable,o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -1513,11 +1517,7 @@ async function failUnsent(c: PoolClient, id: string) {
     [id],
   );
   await c.query(
-    `UPDATE commerce_club_consents s SET
-     state=CASE WHEN o.restore_parent IS NULL THEN 'cancelled' ELSE 'declined' END,
-     declined_notified=s.declined_notified OR o.restore_parent IS NOT NULL,stopped_at=now()
-     FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
-     WHERE s.state='pending' AND s.parent_attempt=$1 AND a.id=$1`,
+    "UPDATE commerce_club_consents SET state='cancelled',checkout_aborted=true,stopped_at=now() WHERE state='pending' AND parent_attempt=$1",
     [id],
   );
 }

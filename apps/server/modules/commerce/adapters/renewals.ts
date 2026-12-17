@@ -34,7 +34,7 @@ export async function subscription(account: string) {
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
-       FROM commerce_club_consents s WHERE account_id=$1
+       FROM commerce_club_consents s WHERE account_id=$1 AND NOT checkout_aborted
      ORDER BY (s.state IN ('active','pending')) DESC,agreed_on DESC,parent_attempt DESC LIMIT 1`,
         [account],
       )

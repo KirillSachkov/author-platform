@@ -512,7 +512,7 @@ export async function handleCommerce(
     return Response.json(
       orders
         .filter(compatible)
-        .map(({ selling: available, restore_parent, ...order }) => {
+        .map(({ selling: available, editable, restore_parent, ...order }) => {
           const restoring =
             prior &&
             !order.paid &&
@@ -524,6 +524,9 @@ export async function handleCommerce(
             : available;
           return {
             ...order,
+            ...(extendedPlans && !editable && !order.paid
+              ? { editLocked: true }
+              : {}),
             ...(extendedPlans && restoring
               ? { restoration: prior.restoration }
               : {}),

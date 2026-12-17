@@ -174,6 +174,7 @@ export const paymentStatus = z.strictObject({
 });
 export const orderView = offer.extend({
   saleClosed: z.literal(true).optional(),
+  editLocked: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),

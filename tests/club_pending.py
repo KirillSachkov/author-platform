@@ -1,8 +1,19 @@
 """Never leave two valid bank forms or a reminder after a lifetime switch."""
 
 from concurrent.futures import ThreadPoolExecutor
-from cabinet_fixture import account, api, expect, sql
+from urllib.request import Request, urlopen
+from cabinet_fixture import account, api, expect, sql, web
 from support_bank_fixture import attempt, notify
+
+
+def check_locked(buyer, order):
+    rows = expect(200, "commerce/orders?plans=2&enrollment=1", session=buyer)[1]
+    row = next(row for row in rows if row["id"] == order)
+    assert row["editLocked"] and row["methods"]
+    with urlopen(Request(web + "/orders/" + order, headers={"Cookie": buyer}), timeout=10) as page:
+        html = page.read().decode()
+        assert "Изменить заказ" not in html and f'data-order="{order}"' in html
+    return row
 
 
 def check_pending_form(order, half, lifetime):
@@ -25,8 +36,7 @@ def check_pending_form(order, half, lifetime):
         first, second = sorted(pool.map(start, forms), key=lambda r: r[0])
     assert [first[0], second[0]] == [200, 409], [first[0], second[0]]
     assert start(first[2]) == first
-    rows = expect(200, "commerce/orders?plans=2", session=buyer)[1]
-    assert next(row for row in rows if row["id"] == first[2])["methods"] == ["test"]
+    assert check_locked(buyer, first[2])["methods"] == ["test"]
     assert start(second[2])[0] == 409, "second form after Init"
     expect(409, "commerce/attempts", dict(order=first[2], connection="tbank"), buyer)
     assert (
