@@ -344,17 +344,28 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Подготовить браузер для проверки набора
+        run: |
+          npm install --prefix "$RUNNER_TEMP/enrollment" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/enrollment/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Проверить тарифы клуба и сохранённые платежи
         run: |
           export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/tariffs.env"
           python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
-          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/club-tariffs-stand.py && TEST_LIGHT_STAND=1 python3 tests/club-enrollment-stand.py'
+          ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python3 tests/club-tariffs-stand.py && TEST_LIGHT_STAND=1 python3 tests/club-enrollment-stand.py --browser'
       - uses: actions/upload-artifact@v4
         with:
           name: club-tariffs-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             .evidence/stand-*/club-tariffs.json
             .evidence/stand-*/club-enrollment.json
+            .evidence/stand-*/enrollment*.png
+            .evidence/stand-*/enrollment.webm
             .evidence/feature-checks/149.json
             .evidence/feature-checks/117.json
           include-hidden-files: true

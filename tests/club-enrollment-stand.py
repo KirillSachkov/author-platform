@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import secrets
+import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -67,6 +68,81 @@ def blocked(buyer, checkout):
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout) == before
 
 
+def bot_offer(tariff):
+    script = """
+        import { funnelMessage } from './dist/apps/telegram/delivery.js';
+        const message = funnelMessage({text:'Клуб',chat:'10000001',offer:{id:process.argv[1],source:'previous'}});
+        const link = JSON.parse(message.body).reply_markup.inline_keyboard[0][0];
+        console.log(link.url);
+    """
+    href = output("docker", "exec", "-e", "TELEGRAM_ACCOUNT_URL=" + web, container,
+                  "node", "--input-type=module", "-e", script, tariff)
+    assert href == web + "/offers/" + tariff + "?source=previous"
+    return href[len(web):]
+
+
+def launch_locked(buyer, draft):
+    # Same application and PostgreSQL. Only the child process lacks launch permission.
+    oid = str(uuid4())
+    script = """
+        import {readFileSync} from "node:fs";
+        import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
+        const {cookie, offer, draft, id} = JSON.parse(readFileSync(0,'utf-8'));
+        const request=(url,body)=>handleCommerce(new Request('http://localhost/api/v1/commerce/'+url,{
+            headers:{cookie,'content-type':'application/json'},
+            method:body?'POST':'GET', body:JSON.stringify(body)
+        }), async()=>null);
+        const listing=await (await request('offers/'+offer)).json();
+        const order=await request('orders',{id,offer});
+        const attempt=await request('attempts',{order:draft,connection:'test'});
+        console.log(JSON.stringify([listing.offers[0].methods,order.status,attempt.status]));
+    """
+    result = output("docker", "exec", "-i", "-e", "CLUB_SALES_AUTHORIZED=", container,
+                    "node", "--input-type=module", "-e", script,
+                    data=json.dumps(dict(cookie=buyer, offer=tariff, draft=draft, id=oid)))
+    assert json.loads(result)==[[],409,409]
+    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid)=="0"
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=draft)=="0"
+
+
+def browser_check():
+    from club_tariff_browser import tariff_browser
+    with tariff_browser("club-149") as (browser, login, capture, proof):
+        login(author, "/author/club#enrollment")
+        browser("set", "viewport", "1366", "960")
+        browser("check", '[name="schedule"]')
+        browser("wait", '[data-window]:not([hidden])')
+        browser("select", '[name="mode"]', "closed")
+        browser("select", '[name="scheduledMode"]', "waitlist")
+        for field, offset in [("startsAt", -1), ("endsAt", 1)]:
+            browser("fill", f'[name="{field}"]', (now+timedelta(days=offset)).strftime("%Y-%m-%dT%H:%M"))
+        capture("enrollment-author")
+        old=setting()["revision"]
+        browser("click", "form[data-enrollment] button")
+        browser("wait", "--fn", f"document.querySelector('[data-enrollment]')?.dataset.enrollment === '{old+1}'")
+        current=setting()
+        assert current["mode"]=="closed" and current["effective"]=="waitlist"
+        assert current["window"]["startsAt"]==terms_at((now-timedelta(days=1)).replace(second=0,microsecond=0)).replace("+00:00","Z")
+        browser("set", "viewport", "390", "844")
+        login(student, direct)
+        browser("wait", '[data-club-waitlist="join"]')
+        browser("record", "start", str((proof/"enrollment.webm").resolve()))
+        try:
+            capture("enrollment-start")
+            browser("click", "[data-club-waitlist] button")
+            browser("wait", '[data-club-waitlist="leave"]')
+            assert quote(student)["enrollment"]["waiting"]
+            capture("enrollment-joined")
+            browser("open", web+"/club")
+            browser("wait", '[data-club-waitlist="leave"]')
+            browser("click", "[data-club-waitlist] button")
+            browser("wait", '[data-club-waitlist="join"]')
+            assert not quote(student)["enrollment"]["waiting"]
+            capture("enrollment-left")
+        finally:
+            browser("record","stop")
+
+
 def terms_at(at):
     return at.isoformat(timespec="milliseconds")
 
@@ -90,11 +166,12 @@ try:
     tariff = str(uuid4())
     price = 32000
     expect(200, "commerce/tariffs", dict(id=tariff,months=1,recurring=False,amount=price,notify=False), author)
-    direct = "/offers/" + tariff + "?source=previous"
+    direct = bot_offer(tariff)
     assert quote()["methods"] and quote(student)["methods"]
     pending = order(student)
     payment = attempt(student,pending,price,"test")
     unpaid = order(other)
+    launch_locked(other, unpaid)
     config = save("waitlist")
     assert config["effective"] == "waitlist"
     assert not quote()["methods"] and not quote(other)["methods"]
@@ -146,12 +223,17 @@ try:
     assert not quote(other)["methods"]
     assert save("closed",window(-1,1))["effective"]=="open"
     assert quote(other)["methods"]
+    launch_locked(other, unpaid)
+    checks.append("Без разрешения запуска даже внутри открытого окна нет способов оплаты, заказов и попыток.")
     assert save("closed",window(-2,-1))["effective"]=="closed"
     blocked(other,unpaid)
     assert save("waitlist")["effective"]=="waitlist"
     expect(409,waitlist,signup,student)
     assert "Набор в клуб" in page("/author/club",author)
     checks.append("Будущее, действующее и завершённое окно, ручная отмена расписания, запрет устаревшей записи.")
+    if "--browser" in sys.argv:
+        browser_check()
+        checks.append("Автор сохранил расписание в кабинете. Покупатель записался по кнопке бота и вышел из листа на странице клуба.")
     save("open")
 finally:
     output(*role,"revoke",data=email)
