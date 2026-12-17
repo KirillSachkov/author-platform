@@ -295,6 +295,76 @@ combine_empty(user + 3, True)
 combine_empty(user + 4, False)
 
 
+def late_start(person):
+    email, mail = account()
+    chat = telegram(person)
+    source = buyer(mail)["accountId"]
+    command = review(add_address(chat, person, email), email, person)
+    expect(200, contact + "merge", command, chat)
+    output(
+        "docker",
+        "exec",
+        status["project"] + "-api-1",
+        "node",
+        "--input-type=module",
+        "-e",
+        """import {recordVisit} from './dist/apps/server/modules/activity/index.js';
+         const [account,course,lesson]=process.argv.slice(1);
+         await recordVisit('lesson.opened',{account,course,lesson},[course]);""",
+        source,
+        str(uuid4()),
+        str(uuid4()),
+    )
+    assert (
+        sql("SELECT count(*) FROM activity.club_course_start WHERE subject=:'id'", id=source) == "0"
+    )
+    print("PASS: an obsolete request cannot leave the first visit on the retired account")
+
+
+def member_report(person):
+    email, mail = account()
+    chat = telegram(person)
+    source, dest = buyer(mail)["accountId"], buyer(chat)["accountId"]
+
+    def totals():
+        view = expect(200, "events/report", session=author)[1]
+        return tuple(
+            sum(c[key] for c in view["cohorts"]) for key in ["buyers", "active", "repeatBuyers"]
+        )
+
+    def purchase(subject):
+        key = str(uuid4())
+        sql(
+            """SELECT activity.append('purchase.confirmed',:'key',
+             jsonb_build_object('account',:'id','order',:'key','targets','[{"kind":"club"}]'::jsonb))""",
+            id=subject,
+            key=key,
+        )
+        return key
+
+    previous = totals()
+    sql(
+        """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+            VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',NULL)""",
+        id=source,
+    )
+    original = purchase(source)
+    before = totals()
+    assert before == (previous[0] + 1, previous[1] + 1, previous[2])
+    command = review(add_address(chat, person, email), email, person)
+    expect(200, contact + "merge", command, chat)
+    assert totals() == before
+    purchase(dest)
+    assert totals() == (before[0], before[1], before[2] + 1)
+    assert (
+        sql("SELECT objects->>'account' FROM activity.event WHERE fact_key=:'key'", key=original)
+        == source
+    )
+    print(
+        "PASS: the report retains one active buyer and a repeat payment without rewriting the journal"
+    )
+
+
 def archived_lesson(person):
     email, mail = account()
     chat = telegram(person)
@@ -446,6 +516,8 @@ def combine_purchases(person):
 
 output(*operator, "grant", data=owner_email)
 try:
+    member_report(user + 19)
+    late_start(user + 20)
     archived_lesson(user + 14)
     combined_waitlist(user + 11)
     obsolete_checkout(user + 10)
@@ -534,6 +606,12 @@ def unresolved_renewal(person, conflict):
         """,
             id=right,
         )
+    elif conflict == "scheduled":
+        sql(
+            """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,starts_at,expires_at)
+             VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',now()+interval '1 day',now()+interval '8 days')""",
+            id=right,
+        )
     else:
         sql(
             """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
@@ -615,6 +693,7 @@ author_conflict(user + 7)
 verify_conflicting_renewals(user + 8)
 unresolved_renewal(user + 15, "charging")
 unresolved_renewal(user + 16, "prepaid")
+unresolved_renewal(user + 21, "scheduled")
 
 
 def manual_basis_and_preferences(person):
@@ -719,8 +798,8 @@ report_passed(
     [
         "Добровольная привязка свободного контакта в обоих порядках. Потеря единственного Telegram до покупки и восстановление после независимой проверки.",
         "Освобождённый контакт отклонил старое подтверждение. Пустой дубль объединён в обоих направлениях, в гонке прошло одно согласие. Отозваны все прежние сеансы.",
-        "Две покупки и два платежа сохранились. Повтор уведомления не добавил списаний. Сохранены два пройденных урока, две закладки, позиция 23,5 секунды, начатый архивный курс и его история.",
+        "Две покупки и два платежа сохранились. Повтор уведомления не добавил списаний. Сохранены два пройденных урока, две закладки, позиция 23,5 секунды, начатый архивный курс и его история. В отчёте один участник и повторная оплата.",
         "Устаревший запрос не создал заказ, отметку или закладку в прежнем кабинете. Отмена, истечение, подмена и изменение роли остановили объединение.",
-        "Два автопродления, платёж на сверке и пересечение с предоплатой оставили кабинеты раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений. Две записи в лист ожидания сведены к одной. У действующего участника заявок нет.",
+        "Два автопродления, платёж на сверке и пересечения с предоплатой или подарком оставили кабинеты раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений. Две записи в лист ожидания сведены к одной. У действующего участника заявок нет.",
     ],
 )

@@ -13,7 +13,7 @@ export async function planMerge(
   }
   const {
     rows: [summary],
-  } = await query<{ rights: number; facts: string }>(
+  } = await query<{ rights: number; facts: string; scheduled: string[] }>(
     `
     WITH basis AS (
       SELECT account_id,purchase_id,kind,target_id,starts_at,expires_at,revoked_at
@@ -28,6 +28,8 @@ export async function planMerge(
     SELECT ((SELECT count(*) FROM basis WHERE revoked_at IS NULL)
            + (SELECT count(DISTINCT course_id) FROM courses)
            + (SELECT count(DISTINCT material_id) FROM materials))::int AS rights,
+           ARRAY(SELECT DISTINCT account_id FROM basis WHERE kind='club' AND revoked_at IS NULL
+             AND starts_at>access_term_now()) AS scheduled,
            jsonb_build_array(
              (SELECT jsonb_agg(b ORDER BY purchase_id,kind,target_id) FROM basis b),
              (SELECT jsonb_agg(c ORDER BY course_id,account_id) FROM courses c),
@@ -44,6 +46,10 @@ export async function planMerge(
       next_due: Date | null;
       state: string;
     }) {
+      // A scheduled gift can extend the merged term without moving the
+      // existing charge date. Leave that conflict for manual review.
+      if (summary.scheduled.some((id) => id !== renewal.account_id))
+        return true;
       for (const [id, term] of terms) {
         if (term.hasLifetimeGrant) return true;
         if (id === renewal.account_id || !term.active) continue;

@@ -1,6 +1,10 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
-import { historySubjects } from "../../identity/index.js";
+import {
+  historySubjects,
+  historyOwners,
+  withCurrentAccount,
+} from "../../identity/index.js";
 import { randomUUID } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 
@@ -9,15 +13,20 @@ export async function recordVisit(
   objects: Record<string, string | null | { kind: "course"; id: string }[]>,
   clubCourses: string[] = [],
 ) {
-  await db.query(
-    `WITH visit AS (SELECT clock_timestamp() AS opened),
+  const record = (query: TransactionQuery) =>
+    query(
+      `WITH visit AS (SELECT clock_timestamp() AS opened),
        starts AS (INSERT INTO activity.club_course_start(subject,course,started_at)
      SELECT $3::jsonb->>'account',course,opened FROM visit
        CROSS JOIN unnest($4::uuid[]) AS course
      ON CONFLICT(subject,course) DO UPDATE SET started_at=least(excluded.started_at,activity.club_course_start.started_at))
      SELECT activity.append($1,$2,$3,opened) FROM visit`,
-    [type, randomUUID(), objects, clubCourses],
-  );
+      [type, randomUUID(), objects, clubCourses],
+    );
+  if (typeof objects.account === "string")
+    return withCurrentAccount(objects.account, record);
+  await record(db.query.bind(db));
+  return true;
 }
 
 export async function readEvents(
@@ -102,8 +111,16 @@ export async function reportSnapshot(
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const { events } = await readEvents("0", null, client);
-    const members = await activeMembers(client.query.bind(client));
+    const query: TransactionQuery = client.query.bind(client);
+    const members = await activeMembers(query);
+    const owners = await historyOwners(query);
     await client.query("COMMIT");
+    // Match historical buyers to current rights only inside the report.
+    // The exported feed must keep the original account of every event.
+    for (const { objects } of events) {
+      const id = objects.account;
+      if (typeof id === "string") objects.account = owners.get(id) ?? id;
+    }
     return { events, members };
   } catch (error) {
     await client.query("ROLLBACK");

@@ -357,7 +357,13 @@ export function telegramSnapshot(
   return readSnapshot(query, bot, telegramId);
 }
 
-import { historySubjects as previousSubjects } from "./adapters/database.js";
+import {
+  historySubjects as previousSubjects,
+  historyOwners as mergedOwners,
+} from "./adapters/database.js";
+export function historyOwners(query: TransactionQuery) {
+  return mergedOwners(query);
+}
 export function historySubjects(account: string) {
   return previousSubjects(account);
 }

@@ -360,11 +360,14 @@ export async function handleCommerce(
     if (!offer) return fail(404);
     const tag = new URL(req.url).searchParams.get("source");
     const source = tag && tag.length <= 64 ? await resolveSource(tag) : null;
-    await recordVisit("offer.opened", {
-      offer: offerId,
-      linkSource: source,
-      account: account?.accountId ?? null,
-    });
+    if (
+      !(await recordVisit("offer.opened", {
+        offer: offerId,
+        linkSource: source,
+        account: account?.accountId ?? null,
+      }))
+    )
+      return fail(401);
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);

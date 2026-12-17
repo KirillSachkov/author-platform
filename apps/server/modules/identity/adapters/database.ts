@@ -319,18 +319,28 @@ export async function demoAccount(role: "author" | "buyer") {
   return result.rows[0]?.id;
 }
 
-export async function historySubjects(account: string) {
+export async function historyOwners(
+  query: TransactionQuery,
+  account: string | null = null,
+) {
   // A merged buyer may later replace Telegram with email and then combine
   // accounts again. Keep the chain of IDs without rewriting prior events.
-  const { rows } = await database.query<{ id: string }>(
-    `WITH RECURSIVE subjects(id) AS (
-      SELECT $1::text
+  const { rows } = await query<{ former: string; owner: string }>(
+    `WITH RECURSIVE subjects(former,owner) AS (
+      SELECT source_id,destination_id FROM identity.account_merge m
+      WHERE destination_id=$1 OR ($1 IS NULL AND NOT EXISTS (
+        SELECT FROM identity.account_merge next WHERE next.source_id=m.destination_id))
       UNION
-      SELECT m.source_id FROM identity.account_merge m JOIN subjects s ON s.id=m.destination_id
-    ) SELECT id FROM subjects`,
+      SELECT m.source_id,s.owner FROM identity.account_merge m JOIN subjects s ON s.former=m.destination_id
+    ) SELECT former,owner FROM subjects`,
     [account],
   );
-  return rows.map(({ id }) => id);
+  return new Map(rows.map(({ former, owner }) => [former, owner]));
+}
+
+export async function historySubjects(account: string) {
+  const prior = await historyOwners(database.query.bind(database), account);
+  return [account, ...prior.keys()];
 }
 
 export function withCurrentAccount(

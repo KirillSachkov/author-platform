@@ -279,11 +279,14 @@ export async function handleCourses(req: Request) {
       const lessons = entry.lessons.filter((p) => released.has(p.materialId));
       return full ? [{ ...entry, lessons }] : lessons;
     });
-    if (account)
-      await recordVisit("programme.opened", {
+    if (
+      account &&
+      !(await recordVisit("programme.opened", {
         account: account.accountId,
         course: id,
-      });
+      }))
+    )
+      return error(401, "sign_in_required");
     if (full && account)
       return Response.json({
         ...learnerProgramme(
@@ -500,8 +503,9 @@ async function readLesson(
       ({ body }) => body.kind !== "reference" || visible.has(body.target),
     );
   }
-  if (account)
-    await recordVisit(
+  if (
+    account &&
+    !(await recordVisit(
       "lesson.opened",
       {
         account: account.accountId,
@@ -517,7 +521,9 @@ async function readLesson(
           : {}),
       },
       edition.clubCourses,
-    );
+    ))
+  )
+    return error(401, "sign_in_required");
   let programme = null;
   if (account && course && edition.access.allowsCourse(course)) {
     const row = await getCourse(course);
