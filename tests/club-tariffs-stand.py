@@ -46,14 +46,14 @@ def plan(months, amount, periods):
                 discount=dict(regularAmount=65000, periods=periods), notify=False)
 
 
-def blocked_checkout(buyer, tariff, message, draft=None):
+def blocked_checkout(buyer, tariff, message, draft=None, prepared=None):
     offer = tariff["id"]
     quote = call("offers/" + offer, buyer)["offers"][0]
     if draft is None:
         draft = str(uuid4())
         call("orders", buyer, dict(id=draft, offer=offer))
-    body = agree(buyer,dict(order=draft, connection="tbank"))
-    if tariff["recurring"]:
+    body = prepared or agree(buyer,dict(order=draft, connection="tbank"))
+    if tariff["recurring"] and not prepared:
         body["consent"] = dict(mode="recurring-card", offer=offer, amount=quote["nextAmount"], nextDate=quote["nextDate"])
     expect(409, "commerce/attempts", body, buyer)
     assert quote["methods"] == [], (message, quote["methods"])
@@ -293,9 +293,11 @@ try:
     call("orders", interrupted, dict(id=opened, offer=half["id"]))
     date = call("offers/" + half["id"], interrupted)["offers"][0]["nextDate"]
     consent = dict(mode="recurring-card", offer=half["id"], amount=47000, nextDate=date)
-    attempt, ref = call("attempts", interrupted, agree(interrupted,dict(order=opened, connection="tbank", consent=consent)))["url"].split("/")[-2:]
+    form = agree(interrupted,dict(order=opened, connection="tbank", consent=consent))
+    attempt, ref = call("attempts", interrupted, form)["url"].split("/")[-2:]
     call("subscription/cancel", interrupted, dict(id=attempt))
-    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened)
+    expect(409, "commerce/club-presentation", dict(order=opened), interrupted)
+    blocked_checkout(interrupted, half, "Уточняем результат списания в банке", opened, form)
     blocked_checkout(interrupted, alternative, "Уточняем результат списания в банке")
     for _ in range(2):
         assert notify(dict(attempt=attempt, reference=ref, amount=47000, connection="tbank"), RebillId=ref) == (200, "OK")

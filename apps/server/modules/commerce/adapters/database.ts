@@ -564,22 +564,6 @@ export async function startAttempt(
       )
     )
       return null;
-    if (
-      previous &&
-      recurring &&
-      !(
-        await c.query(
-          "SELECT FROM commerce_club_consents WHERE parent_attempt=$1 AND state='pending' AND agreed_date=$2 AND amount=$3 AND terminal=$4",
-          [
-            previous.id,
-            consent?.nextDate,
-            schedule?.amount,
-            process.env.TBANK_TERMINAL,
-          ],
-        )
-      ).rowCount
-    )
-      return null;
     if (!previous && club?.months === null && attempts.length) return null;
     if (club && term) {
       if (!(await validateAgreement(c, o, term, agreement, previous?.id)))

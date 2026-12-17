@@ -116,7 +116,7 @@ def check_documents():
     )
     call("club-presentation", buyer, dict(order=key), 409)
     assert 'data-order="' not in order_page(key, buyer)
-    attempt(buyer, payload, 409)
+    assert attempt(buyer, payload, 409) == {"termsChanged": True}
     sql(
         "UPDATE commerce_club_consents SET terminal=left(terminal,-1) WHERE parent_attempt=:'a'",
         a=aid,
@@ -248,7 +248,7 @@ def one_time():
             sql("UPDATE commerce_attempts SET terminal=terminal||'x' WHERE id=:'a'", a=aid)
             call("club-presentation", who, dict(order=first), 409)
             assert 'data-order="' not in order_page(first, who)
-            attempt(who, payload, 409)
+            assert attempt(who, payload, 409) == {"termsChanged": True}
             sql("UPDATE commerce_attempts SET terminal=left(terminal,-1) WHERE id=:'a'", a=aid)
             assert attempt(who, payload) == started
         payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
