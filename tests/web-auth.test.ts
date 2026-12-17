@@ -516,6 +516,21 @@ await test("the browser can load the shared contact contract and the proxy valid
     { ...recovered, id: 123 },
     { ...recovered, botUrl: "invalid" },
     { ...recovered, confirmationCode: 123 },
+    {
+      id,
+      state: "review",
+      confirmation: id,
+      preview: {
+        email: "@",
+        telegramId: "1234567",
+        purchases: 0,
+        payments: 0,
+        rights: 0,
+        lessons: 0,
+        bookmarks: 0,
+        renewals: 0,
+      },
+    },
   ]) {
     upstream = malformed;
     assert.equal((await status()).status, 502);

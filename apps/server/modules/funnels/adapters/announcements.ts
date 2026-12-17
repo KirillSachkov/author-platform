@@ -8,15 +8,20 @@ import { audiences, eligible, visibleAudience } from "./audience.js";
 import {
   confirmedTelegramAccount,
   linkedRecipients,
+  withCurrentAccount,
 } from "../../identity/index.js";
 const db = new Pool({ allowExitOnIdle: true });
 
 export async function newsPreference(account: string, enabled?: boolean) {
-  if (enabled !== undefined)
-    await db.query(
-      "INSERT INTO funnels.news_preference VALUES($1,$2) ON CONFLICT(account_id) DO UPDATE SET enabled=excluded.enabled",
-      [account, enabled],
+  if (enabled !== undefined) {
+    const current = await withCurrentAccount(account, (query) =>
+      query(
+        "INSERT INTO funnels.news_preference VALUES($1,$2) ON CONFLICT(account_id) DO UPDATE SET enabled=excluded.enabled",
+        [account, enabled],
+      ),
     );
+    return current ? enabled : null;
+  }
   return (
     (
       await db.query<{ enabled: boolean }>(

@@ -250,7 +250,7 @@ function profilePage(profile: Profile, tab: string | null) {
   const author =
     account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
   const support = buyerSupportRow();
-  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email ?? "Не подключена")}</span></span>${account.email ? '<button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button>' : ""}</div>`;
+  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email ?? "Не подключена")}</span></span>${account.email ? '<button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button>' : linked ? '<button type="button" class="btn sm btn-pri" id="change-email" data-add-email aria-label="Добавить почту">Добавить</button>' : ""}</div>`;
   const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
     linked && !account.email
       ? ""
@@ -307,7 +307,7 @@ function profilePage(profile: Profile, tab: string | null) {
     content = `${clubCard(cabinet)}<div class="pgrid"><div>${transfer}${sectionHead("Мои покупки", ordersLink)}${purchased}${sectionHead("Аккаунт")}<div class="rows">${email}${telegramRow}</div>${author}</div><div>${sectionHead("Уведомления")}${notifications}${sectionHead("Оформление")}<div class="seg" role="group" aria-label="Оформление">${themes}</div>${support ? sectionHead("Помощь") + `<div class="rows">${support}</div>` : ""}<button type="button" class="danger" id="sign-out">Выйти</button></div></div>`;
   }
   const body = `<section id="signed-in" data-view="profile">${heading}${content}</section>`;
-  const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
+  const contact = `<section id="contact-step" data-view="contact" hidden><form class="authw" id="contact-form" method="post" novalidate><h1 class="h1" id="contact-title" tabindex="-1">Новая почта</h1><p id="contact-detail" class="psub" style="margin: -4px 0 4px; max-width: none" hidden></p><label class="field" id="contact-address"><span class="flab">Почта</span>${emailInput("contact-email")}</label>${linked && account.email ? `<label class="field" id="contact-method-field"><span class="flab">Подтвердить через</span><select id="contact-method" class="inp"><option value="email">Текущую почту</option><option value="telegram">Telegram</option></select></label>` : ""}<div id="contact-code-field" hidden>${codeField("contact-code")}</div>${fieldError("contact")}<button id="contact-submit" class="btn btn-acc" type="submit">Продолжить</button>${linked ? link("replace-telegram", "Подключить другой Telegram") : ""}${link("contact-status", "Проверить состояние запроса", "hidden")}${link("contact-cancel", "Отменить", "data-leave")}</form></section>`;
   const waiting = statusScreen({
     id: "contact-wait",
     ring: "spin",
@@ -326,15 +326,40 @@ function profilePage(profile: Profile, tab: string | null) {
       '<span class="ferr" id="contact-wait-error" role="alert" style="text-align: center" hidden></span>',
     actions: `<a id="contact-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${accent("contact-approved", "Я подтвердил в Telegram", "", "btn-line")}${link("contact-wait-status", "Проверить состояние запроса", "hidden")}${link("", "Отменить", "data-leave")}`,
   });
+  const review = `<section id="contact-review" data-view="contact" hidden>
+    <div class="authw">
+      <h1 class="h1" tabindex="-1">Один кабинет вместо двух</h1>
+      <p class="psub" style="overflow-wrap:anywhere">Оба способа входа останутся у тебя. Почта <b id="merge-email"></b> и Telegram ID <b id="merge-telegram"></b> будут открывать один кабинет.</p>
+      <div class="rows" id="merge-counts"></div>
+      <p class="fine">Сохраним покупки, историю платежей и прогресс. Деньги не спишутся. Объединение нельзя отменить. На всех устройствах придётся войти заново.</p>
+      ${fieldError("merge")}
+      ${accent("merge-confirm", "Объединить кабинеты")}
+      ${accent("merge-cancel", "Оставить отдельно", "data-leave", "btn-line")}
+      ${link("merge-status", "Проверить состояние", "hidden")}
+    </div>
+  </section>`;
+  const merged = statusScreen({
+    id: "contact-merged",
+    ring: "okr",
+    mark: marks.done,
+    title: "Кабинеты объединены",
+    text: statusText(
+      "Все прежние сеансы завершены. Выбери Telegram или код из письма для нового входа.",
+    ),
+    actions: '<a class="btn btn-acc" href="/account">Войти заново</a>',
+  });
   const conflict = statusScreen({
     id: "telegram-conflict",
     ring: "mutr",
     mark: marks.telegram,
     title: "Этот Telegram занят",
     text: statusText(
-      "Не удалось привязать этот Telegram. Обратись в поддержку.",
+      "Если оба кабинета твои, подтверди почту и Telegram. Ты увидишь, что сохранится, и сможешь отказаться.",
     ),
     actions:
+      (account.role === "buyer" && account.email && telegram === null
+        ? accent("merge-start", "Проверить оба кабинета")
+        : "") +
       accent("", "Вернуться в кабинет", "data-leave", "btn-line") +
       buyerSupportLink(),
   });
@@ -345,7 +370,7 @@ function profilePage(profile: Profile, tab: string | null) {
     section: "home",
     profile: true,
     bars: `<div data-bar="profile">${active === "profile" ? backBar("Главная", "/") : backBar("Кабинет", "/account")}</div>${sideBar("contact", "Кабинет")}`,
-    body: `<div class="page cpage" data-steps>${body}${contact}</div>${waiting}${conflict}${telegramScreens(false)}`,
+    body: `<div class="page cpage" data-steps>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
   });

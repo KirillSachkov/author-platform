@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { OrderView } from "../../../../../packages/contracts/commerce.js";
 
 export const blockingStates = ["unknown", "authorized"];
@@ -62,7 +63,7 @@ export async function clubPaymentReviews(
 }
 
 export async function renewalBlock(
-  client: Pick<PoolClient, "query">,
+  client: { query: TransactionQuery },
   account: string,
 ) {
   return (

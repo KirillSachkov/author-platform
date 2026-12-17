@@ -234,13 +234,15 @@ export const supportCommand = z.discriminatedUnion("action", [
     connection: methods,
     external_id: z.string().min(1).max(256),
   }),
-  z.strictObject({
-    action: z.literal("recover"),
-    id: z.uuid(),
-    idempotencyKey: z.uuid(),
-    email: z.email().max(254),
-    independentlyVerified: z.literal(true),
-  }),
+  z
+    .strictObject({
+      action: z.literal("recover"),
+      ...subject,
+      idempotencyKey: z.uuid(),
+      email: z.email().max(254),
+      independentlyVerified: z.literal(true),
+    })
+    .refine(oneSubject),
 ]);
 export type SupportCommand = z.infer<typeof supportCommand>;
 const summary = z.strictObject({

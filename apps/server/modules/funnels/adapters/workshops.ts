@@ -1,3 +1,4 @@
+import { lockCurrentAccount } from "../../identity/index.js";
 import { workshopSubject } from "./workshop-token.js";
 import { Pool, type PoolClient } from "pg";
 import {
@@ -138,7 +139,11 @@ async function apply(
       return ok;
     }
   }
-  if (!subject) return null;
+  if (
+    !subject ||
+    (cabinet && !(await lockCurrentAccount(c.query.bind(c), subject)))
+  )
+    return null;
   await c.query(
     "SELECT pg_advisory_xact_lock(hashtextextended('workshop:'||$1,0))",
     [subject],

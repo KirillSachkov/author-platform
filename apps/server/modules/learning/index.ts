@@ -28,8 +28,7 @@ export async function visit(
   course: string | null,
 ) {
   const id = randomUUID();
-  await database.visit(account, material, course, id);
-  return id;
+  return (await database.visit(account, material, course, id)) ? id : null;
 }
 export function savePosition(update: PositionUpdate) {
   return database.savePosition(update);
@@ -46,4 +45,11 @@ export function courseHistory(
   scope?: Parameters<typeof database.courseHistory>[1],
 ) {
   return database.courseHistory(account, scope);
+}
+
+import { planMerge as combineLearningPlan } from "./adapters/merge.js";
+export function combineLearning(
+  ...args: Parameters<typeof combineLearningPlan>
+) {
+  return combineLearningPlan(...args);
 }

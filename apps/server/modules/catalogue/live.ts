@@ -58,14 +58,16 @@ export async function handleLive(req: Request, parts: string[]) {
     .strictObject({ enabled: z.boolean() })
     .safeParse(await readJson(req, 4096));
   if (!input.success) return fail(400, "invalid_command");
-  if (category)
-    return Response.json({
-      enabled: await liveSetting(
-        account.accountId,
-        category,
-        input.data.enabled,
-      ),
-    });
+  if (category) {
+    const enabled = await liveSetting(
+      account.accountId,
+      category,
+      input.data.enabled,
+    );
+    return enabled === null
+      ? fail(401, "sign_in_required")
+      : Response.json({ enabled });
+  }
   if (
     id &&
     action === "reminder" &&

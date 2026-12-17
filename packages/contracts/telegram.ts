@@ -12,6 +12,7 @@ export const telegramProof = z.strictObject({
   attemptId: z.uuid(),
   browserSecret: z.string().regex(/^[\w-]{43}$/),
 });
+export type TelegramProof = z.infer<typeof telegramProof>;
 const telegramId = z.string().regex(/^[1-9]\d{0,15}$/);
 export const telegramLinkResult = z.strictObject({
   telegramId: telegramId.nullable(),

@@ -232,6 +232,22 @@ export async function withOwnerRecipient(
   });
 }
 
+const hasContact = '(u."emailVerified" OR l.telegram_id IS NOT NULL)';
+
+// Hold the same row used by merge/recovery until this write commits.
+// A request can have resolved its session before losing the source ID.
+export async function lockCurrentAccount(
+  query: TransactionQuery,
+  account: string,
+) {
+  const { rows } = await query(
+    `SELECT u.id FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
+     WHERE u.id=$2 AND ${hasContact} FOR SHARE OF u`,
+    [process.env.TELEGRAM_BOT_ID ?? "controlled", account],
+  );
+  return rows.length === 1;
+}
+
 export async function searchStudents(query: string, cursor?: string) {
   const { rows } = await database.query<{
     accountId: string;
@@ -241,7 +257,7 @@ export async function searchStudents(query: string, cursor?: string) {
     `
  SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram
  FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
- WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL) AND ($3::text IS NULL OR u.id>$3)
+ WHERE ${hasContact} AND ($3::text IS NULL OR u.id>$3)
  AND ($2='' OR u.id=$2 OR l.telegram_id=$2 OR (u."emailVerified" AND strpos(lower(u.email),lower($2))>0))
  ORDER BY u.id LIMIT 26`,
     [process.env.TELEGRAM_BOT_ID ?? "controlled", query, cursor ?? null],
@@ -268,7 +284,7 @@ export async function grantRecipients(
       `SELECT u.id AS "accountId", CASE WHEN u."emailVerified" THEN u.email END AS email,l.telegram_id AS telegram,entry
  FROM identity."user" u LEFT JOIN identity.telegram_link l ON u.id=l.account_id AND l.bot=$1
  CROSS JOIN unnest($2::text[]) entry
- WHERE (u."emailVerified" OR l.telegram_id IS NOT NULL)
+ WHERE ${hasContact}
  AND ($3::text IS NULL OR $3='any' OR ($3='email' AND u."emailVerified") OR ($3='telegram' AND l.telegram_id IS NOT NULL))
  AND (u.id=entry OR l.telegram_id=entry OR (u."emailVerified" AND
  CASE WHEN $3 IS NULL THEN lower(u.email)=lower(entry) ELSE strpos(lower(u.email),lower(entry))>0 END))
@@ -301,4 +317,41 @@ export async function demoAccount(role: "author" | "buyer") {
       AND "emailVerified" AND NOT EXISTS (SELECT FROM identity.author WHERE user_id=id)`,
   );
   return result.rows[0]?.id;
+}
+
+export async function historyOwners(
+  query: TransactionQuery,
+  account: string | null = null,
+) {
+  // A merged buyer may later replace Telegram with email and then combine
+  // accounts again. Keep the chain of IDs without rewriting prior events.
+  const { rows } = await query<{ former: string; owner: string }>(
+    `WITH RECURSIVE subjects(former,owner) AS (
+      SELECT source_id,destination_id FROM identity.account_merge m
+      WHERE destination_id=$1 OR ($1 IS NULL AND NOT EXISTS (
+        SELECT FROM identity.account_merge next WHERE next.source_id=m.destination_id))
+      UNION
+      SELECT m.source_id,s.owner FROM identity.account_merge m JOIN subjects s ON s.former=m.destination_id
+    ) SELECT former,owner FROM subjects`,
+    [account],
+  );
+  return new Map(rows.map(({ former, owner }) => [former, owner]));
+}
+
+export async function historySubjects(account: string) {
+  const prior = await historyOwners(database.query.bind(database), account);
+  return [account, ...prior.keys()];
+}
+
+export function withCurrentAccount(
+  account: string,
+  run: (query: TransactionQuery) => Promise<unknown>,
+) {
+  return identityTransaction(async (client) => {
+    const query: TransactionQuery = client.query.bind(client);
+    if (!(await lockCurrentAccount(query, account))) return false;
+    await query("SET LOCAL search_path=public,identity");
+    await run(query);
+    return true;
+  });
 }
