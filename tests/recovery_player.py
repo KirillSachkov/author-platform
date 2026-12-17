@@ -23,10 +23,6 @@ window.Kinescope = { IframePlayer: { async create(target, options) {
   frame.width = options.size.width;
   frame.height = options.size.height;
   target.replaceChildren(frame);
-  const toggle = document.createElement('button');
-  toggle.textContent = 'Запустить видео';
-  target.append(toggle);
-  toggle.onclick = () => frame.contentWindow.postMessage('toggle', source.origin);
   const events = {};
   let position = 0;
   window.addEventListener('message', ({ origin, source: sender, data }) => {
@@ -38,12 +34,15 @@ window.Kinescope = { IframePlayer: { async create(target, options) {
   return {
     Events: { Play:'play', TimeUpdate:'timeupdate', Pause:'pause', Ended:'ended' },
     on(event, handler) { events[event] = handler; },
+    async play() { frame.contentWindow.postMessage('play', source.origin); },
     getCurrentTime: async () => position, getDuration: async () => position
   };
 } } };
 """.encode()
 
-FRAME = b"""<!doctype html><video controls playsinline muted></video><script>
+FRAME = b"""<!doctype html><style>
+html,body,video { width:100%; height:100%; margin:0; display:block; background:black }
+</style><video controls playsinline muted></video><script>
 const video = document.querySelector('video');
 for (const event of ['loadeddata','play','timeupdate','pause','ended']) {
   video.addEventListener(event, () => parent.postMessage({
@@ -51,8 +50,8 @@ for (const event of ['loadeddata','play','timeupdate','pause','ended']) {
   }, new URL(document.referrer).origin));
 }
 window.addEventListener('message', event => {
-  if (event.source === parent && event.data === 'toggle') {
-    if (video.paused) video.play(); else video.pause();
+  if (event.source === parent && event.data === 'play') {
+    video.play();
   }
 });
 video.src = '/media' + location.search;
@@ -121,7 +120,8 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
             with urlopen(media, context=trust, timeout=5) as response:
                 assert response.read() == clip
             if proof:
-                command = browser_command("recovery-player", worktree=Path(proof).resolve().parents[1])
+                proof = Path(proof).resolve()
+                command = browser_command("recovery-player", worktree=proof.parents[1])
 
                 def browser(*args):
                     return subprocess.check_output([*command, *args], text=True).strip()
@@ -136,17 +136,19 @@ def play(web, lesson, block, buyer, playback, external, clip, proof):
                     browser("open", web + "/" + lesson)
                     browser("wait", "[data-completed]")
                     frame = f'#video-{block} iframe'
-                    browser("wait", frame)
-                    decoded = f"JSON.parse(document.querySelector('{frame}').dataset.decoded || 'null')"
+                    decoded = f"JSON.parse(document.querySelector('{frame}')?.dataset.decoded || 'null')"
                     browser("wait", "--fn", f"{decoded}?.width > 0")
                     before = json.loads(browser("eval", decoded))["seconds"]
-                    browser("click", f'#video-{block} [data-player] button')
+                    browser("click", f'#video-{block} [data-video-cover] button')
+                    browser("wait", frame)
                     browser("wait", "--fn", f"{decoded}?.seconds > {before} + 0.4")
                     result = json.loads(browser("eval", decoded))
                     assert result["width"] == 96 and result["height"] == 64 and result["seconds"] > before + .4
                     result.update(startSeconds=before, lesson=lesson, block=block, recording=playback["recording"])
-                    Path(proof, "decoded-frame.json").write_text(json.dumps(result))
-                    browser("screenshot", str(Path(proof, "restored-player.png")))
+                    (proof / "decoded-frame.json").write_text(json.dumps(result))
+                    image = proof / "restored-player.png"
+                    browser("screenshot", str(image))
+                    assert image.stat().st_size > 1000
                 finally:
                     browser("close")
             server.available = False
