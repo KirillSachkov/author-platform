@@ -1,4 +1,4 @@
-import { tariffForm } from "./tariff-form.js";
+import { tariffEditor } from "./tariff-form.js";
 import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
 import {
   enrollmentView,
@@ -7,6 +7,9 @@ import {
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
+  clubSales,
+  restorationView,
+  extendedClubPlans,
   recurringClub,
   offer,
   subscriptionView,
@@ -36,6 +39,7 @@ import {
   orderStates,
   renewalMessages,
   orderTitle,
+  restoreUntil,
   partTerm,
   price,
   readOrders,
@@ -86,14 +90,20 @@ function subscriptionPrices(sub: Subscription) {
   };
 }
 
-function renewal(sub: Subscription, discount: string) {
+function renewal(
+  sub: Subscription,
+  discount: string,
+  restore: z.infer<typeof restorationView>,
+) {
+  if (restore)
+    return `<div class="card" style="display: grid; gap: 12px; margin-top: 12px"><h2 class="h2">Восстановление подписки</h2><p>Банк отклонил продление. Чтобы сохранить прежние условия, оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>`;
   if (!sub) return "";
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
     pending: renewalMessages.pending,
     active: "",
     cancelled: "Отключено",
-    declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
+    declined: sub.reconciling ? "" : "Банк отклонил оплату",
     prepaid: "Клуб оплачен разово",
     refunded: "Отключено после возврата",
   }[sub.state];
@@ -104,7 +114,13 @@ function renewal(sub: Subscription, discount: string) {
       : "";
   const proposal = sub.proposal;
   let change = "";
-  if (proposal && sub.state === "active" && sub.next_due && !sub.reconciling) {
+  if (
+    proposal &&
+    proposal.months !== null &&
+    sub.state === "active" &&
+    sub.next_due &&
+    !sub.reconciling
+  ) {
     const date = chargeDate(sub.next_due);
     const start = proposal.discount?.periods
       ? `Списания с ${date}.`
@@ -161,7 +177,7 @@ function tariffList(tariffs: Offer[]) {
   const list = tariffs
     .map(
       (o) =>
-        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)?.months ?? 1)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
+        `<a class="row" href="/offers/${o.id}"><span class="pl gold">${icon("crown", 18)}</span><span class="rt"><span class="rtt">${clubTerm(clubPart(o.parts)!.months)}</span><span class="rts">${recurringClub(o.parts) ? "С автопродлением" : "Разовая оплата"} ${discountTerms(clubPart(o.parts), o.amount)}</span></span><span style="font-weight: 700">${price(o.amount)}</span><span style="color: var(--mfg)">${chevron}</span></a>`,
     )
     .join("");
   return `<div id="tariffs">${head("Тарифы клуба")}${list ? `<div class="rows">${list}</div>` : '<p class="empty">Предоплата пока недоступна</p>'}</div>`;
@@ -210,7 +226,7 @@ function selection(data: Club, manage = false) {
 export async function clubPage(cookie: string) {
   const get = (path: string) =>
     fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-      headers: { cookie },
+      headers: { cookie, ...extendedClubPlans },
       redirect: "error",
     });
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
@@ -224,6 +240,13 @@ export async function clubPage(cookie: string) {
   const data = club.ok ? clubView.parse(await club.json()) : null;
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
+    : null;
+  const recovery =
+    sub?.state === "declined" && !sub.reconciling
+      ? await get("commerce/club-restoration")
+      : null;
+  const restore = recovery?.ok
+    ? restorationView.parse(await recovery.json())
     : null;
   const { plan, discount } = subscriptionPrices(sub);
   const { offers, enrollment } = z
@@ -251,19 +274,20 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }
 
 // The author chooses what the club holds and opens its prices.
 export async function clubAdminPage(cookie: string) {
-  const [reply, settings] = await Promise.all(
-    ["courses/club", "commerce/club-enrollment"].map((path) =>
-      fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-        headers: { cookie },
-        redirect: "error",
-      }),
+  const [reply, settings, sales] = await Promise.all(
+    ["courses/club", "commerce/club-enrollment", "commerce/club-sales"].map(
+      (path) =>
+        fetch(new URL("/api/v1/" + path, process.env.API_URL), {
+          headers: { cookie },
+          redirect: "error",
+        }),
     ),
   );
   const form = settings?.ok
@@ -282,6 +306,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}</div>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffEditor(sales?.ok ? clubSales.parse(await sales.json()) : null)}</div>`,
   });
 }

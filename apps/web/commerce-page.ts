@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   recurringClub,
   offer,
+  extendedClubPlans,
   commerceBodyBytes,
   orderView,
   methods,
@@ -34,6 +35,7 @@ import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
   renewalMessages,
+  restoreUntil,
   cadence,
   discountTerms,
   clubTerm,
@@ -175,13 +177,15 @@ function terms(o: Payable) {
         ? `<input type="hidden" name="method" value="${only}">`
         : "";
   const consent =
-    recurring && club && o.nextDate
+    recurring && club && club.months !== null && o.nextDate
       ? `<label class="pcons"><input type="checkbox" name="consent" data-date="${h(o.nextDate)}" data-amount="${o.nextAmount ?? o.amount}" data-plan="${o.offer ?? o.id}"><span>Согласен на списания ${cadence(club.months)}. Следующее списание ${price(o.nextAmount ?? o.amount)} – ${fullDate(o.nextDate + "T00:00:00Z")} (UTC). Отключить автопродление можно в клубе.</span></label>`
       : "";
   const switching =
-    club && !recurring
-      ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
-      : "";
+    club?.months === null
+      ? '<p class="fine">Разовая оплата. Доступ без ограничения срока и без автоматических списаний.</p>'
+      : club && !recurring
+        ? '<p class="fine">После подтверждения предоплаты автоматические списания прекратятся. Уже отправленный платёж будет учтён по результату банка.</p>'
+        : "";
   const q = o.purchaseQuote;
   const purchase = q
     ? purchaseComponents(o.parts) +
@@ -283,16 +287,18 @@ function offerPage(
     });
   }
   const courses = coursesIn(o);
-  const title = club
-    ? isMember(cabinet)
-      ? "Продлить клуб"
-      : "Вступить в клуб"
-    : courses.length === 1
-      ? "Купить курс"
-      : "Оформление заказа";
+  const title = o.restoration
+    ? "Восстановить подписку"
+    : club
+      ? isMember(cabinet)
+        ? "Продлить клуб"
+        : "Вступить в клуб"
+      : courses.length === 1
+        ? "Купить курс"
+        : "Оформление заказа";
   const periods =
     club && clubOffers.length > 1
-      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)?.months ?? 1)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
+      ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
       : "";
   const contact = cabinet
     ? receiptField(cabinet.email)
@@ -315,7 +321,7 @@ function offerPage(
     step: "Шаг 1 из 3: заказ",
     main: o.renewalBlocked
       ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${contact}<span class="ferr" role="alert" data-error hidden></span>${
+      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${periods}${contact}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
             ? `${terms(o)}${action}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
             : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
@@ -372,7 +378,7 @@ function payAgain(o: OrderView, label: string) {
   if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
-  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer && !o.editLocked ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -680,7 +686,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
     endpoint.searchParams.set("enrollment", "1");
     return fetch(endpoint, {
-      headers: { cookie: req.headers.cookie ?? "" },
+      headers: { cookie: req.headers.cookie ?? "", ...extendedClubPlans },
       redirect: "error",
     });
   };
@@ -688,6 +694,7 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     const authorization =
       path === "/api/v1/commerce/course-sales" ||
       path === "/api/v1/commerce/club-enrollment" ||
+      path === "/api/v1/commerce/club-sales" ||
       path === "/api/v1/commerce/tariffs"
         ? req.headers.authorization
         : undefined;
@@ -722,6 +729,13 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       url.searchParams.get("enrollment") === "1"
     )
       endpoint.searchParams.set("enrollment", "1");
+    if (api && req.method === "GET" && url.searchParams.has("restore"))
+      endpoint.searchParams.set(
+        "restore",
+        url.searchParams.get("restore") ?? "",
+      );
+    if (api && req.method === "GET" && url.searchParams.get("plans") === "2")
+      endpoint.searchParams.set("plans", "2");
     const r = await fetch(endpoint, {
       method: req.method,
       headers: {
@@ -768,12 +782,21 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     const response = await get(route);
     if (response.status === 404) return null;
     return z
-      .object({ offers: z.array(offer), methods: z.array(methods) })
-      .parse(await response.json()).offers;
+      .object({
+        offers: z.array(offer),
+        methods: z.array(methods),
+        openClub: z.literal(true).optional(),
+      })
+      .parse(await response.json());
   };
-  const items = await catalogOf(
+  const catalog = await catalogOf(
     singleOffer ? path.slice(1) + url.search : "offers",
   );
+  if (singleOffer && catalog?.openClub) {
+    res.writeHead(303, { location: "/club" }).end();
+    return;
+  }
+  const items = catalog?.offers;
   const item = items?.[0];
   if (!singleOffer) {
     res.end(offersPage(items ?? [], cabinet));
@@ -808,14 +831,16 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     else res.end(ownedPage(item, cabinet));
     return;
   }
-  const clubOffers = clubPart(item.parts)
-    ? ((await catalogOf("offers").catch(() => null)) ?? [])
-        .filter((o) => clubPart(o.parts))
-        .sort(
-          (a, b) =>
-            (clubPart(a.parts)?.months ?? 0) - (clubPart(b.parts)?.months ?? 0),
-        )
-    : [];
+  const clubOffers =
+    !item.restoration && clubPart(item.parts)
+      ? ((await catalogOf("offers").catch(() => null))?.offers ?? [])
+          .filter((o) => clubPart(o.parts))
+          .sort(
+            (a, b) =>
+              (clubPart(a.parts)?.months ?? 13) -
+              (clubPart(b.parts)?.months ?? 13),
+          )
+      : [];
   res.end(
     offerPage(
       item,
@@ -836,7 +861,7 @@ async function serveOrders(
 ) {
   const reply = await fetch(
     new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
-    { headers: { cookie }, redirect: "error" },
+    { headers: { cookie, ...extendedClubPlans }, redirect: "error" },
   );
   if (!reply.ok) {
     res

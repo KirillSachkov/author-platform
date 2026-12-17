@@ -362,6 +362,31 @@ for who, delay, problem, subject in [
         == "1"
     )
     assert memberships(first) == "2|1|1"
+# A returning account may have opened a one-time lifetime form between
+# snapshots. The delta must wait, even when no subscription exists.
+form_id = str(uuid4())
+sql(
+    """INSERT INTO commerce_orders (id,account_id,receipt_contact,offer_id,title,amount,currency,parts)
+       VALUES(:'oid',:'id','receipt@example.test',gen_random_uuid(),'Клуб',19500,'RUB',
+       jsonb_build_array(jsonb_build_object('kind','club','id',:'club'::text,'title','Клуб','months',NULL,'days',NULL)));
+       INSERT INTO commerce_attempts(order_id,connection,method,status,payment_url,checked_at,external_id,discovered,receipt_contact)
+       VALUES(:'oid','test','test-once','pending','https://bank.example.test/checkout',
+              now()+interval '1 day',:'ref',ARRAY[:'ref'],'receipt@example.test')""",
+    oid=form_id,
+    ref=uuid4().hex,
+    id=second,
+    club=club,
+)
+pending = command("preview", next_source)
+assert (
+    not pending["canApply"] and dict(source="second", reason="payment-review") in pending["review"]
+)
+command("apply", next_source, pending["confirmation"], "transfer_review_required")
+assert memberships(second) == "0|0|0"
+sql(
+    "DELETE FROM commerce_attempts WHERE order_id=:'o'; DELETE FROM commerce_orders WHERE id=:'o'",
+    o=form_id,
+)
 delta = command("preview", next_source)
 assert [r["source"] for r in delta["buyers"] if r["member"]] == ["second"]
 assert memberships(first) == "2|1|1"

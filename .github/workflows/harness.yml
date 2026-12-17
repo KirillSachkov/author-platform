@@ -387,6 +387,7 @@ jobs:
             python3 tests/club-enrollment-stand.py --browser
             python3 tests/combine-accounts-stand.py
             python3 tests/receipt-stand.py
+            python3 tests/club-sale-stand.py
           '
       - uses: actions/upload-artifact@v4
         with:
@@ -400,6 +401,10 @@ jobs:
             .evidence/stand-*/receipt-contact.json
             .evidence/stand-*/receipt*.png
             .evidence/stand-*/receipt-phone.webm
+            .evidence/stand-*/club-sale.json
+            .evidence/stand-*/club-sale*.png
+            .evidence/stand-*/club-sale-recovery.webm
+            .evidence/feature-checks/150.json
             .evidence/feature-checks/147.json
             .evidence/feature-checks/148.json
             .evidence/feature-checks/149.json

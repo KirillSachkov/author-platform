@@ -1,6 +1,11 @@
 import type { PoolClient } from "pg";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import type { OrderView } from "../../../../../packages/contracts/commerce.js";
+import { lifetimeBlocks, pendingClubForm } from "./offer-sale.js";
+import {
+  renewsAutomatically,
+  type Part,
+  type OrderView,
+} from "../../../../../packages/contracts/commerce.js";
 
 export const blockingStates = ["unknown", "authorized"];
 const unsettledPrepayments = `SELECT o.account_id,a.order_id,a.created_at
@@ -18,20 +23,32 @@ export function noUnsettledPrepayment(
 export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
+// A duplicate notification can set recheck_order after settlement. Only a
+// closed charge with one confirmed bank identifier is safe to disregard.
+export function unsettledRecheck(a: "charge" | "attempt") {
+  return `(${a}.recheck_order AND NOT (
+    ${a}.method='card-renewal' AND ${a}.status IN ('paid','refunded')
+    AND ${a}.external_id IS NOT NULL AND ${a}.discovered=ARRAY[${a}.external_id]
+    AND EXISTS(SELECT FROM commerce_club_renewals done WHERE done.attempt_id=${a}.id AND done.stage='closed')
+  ))`;
+}
 export const chargePending = `EXISTS(SELECT FROM commerce_club_renewals r
-  WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging')`;
+  JOIN commerce_attempts charge ON charge.id=r.attempt_id
+  WHERE r.parent_attempt=s.parent_attempt AND (r.stage='charging'
+    OR (r.stage='closed' AND (charge.status IN ('unknown','authorized')
+      OR ${unsettledRecheck("charge")}))))`;
 
 export function clubPaymentBlock(
   term: { lifetime: boolean; hasLifetimeGrant: boolean },
-  recurring: boolean,
+  club: Extract<Part, { kind: "club" }>,
   block: Awaited<ReturnType<typeof renewalBlock>>,
   resumeOrder?: string,
 ) {
-  if (term.lifetime || (recurring && term.hasLifetimeGrant)) return "lifetime";
+  if (lifetimeBlocks(term, club)) return "lifetime";
   if (block?.reason === "reconciling") return block.reason;
   if (block?.reason === "pending")
     return block.order_id === resumeOrder ? undefined : block.reason;
-  return recurring ? block?.reason : undefined;
+  return renewsAutomatically(club) ? block?.reason : undefined;
 }
 
 // A club payment can outlive a cancelled agreement or have no agreement
@@ -82,7 +99,9 @@ export async function inspectTransferBilling(
   query: TransactionQuery,
   account: string,
 ) {
-  const blocking = await renewalBlock({ query }, account);
+  const blocking =
+    (await renewalBlock({ query }, account)) ??
+    (await pendingClubForm({ query }, account));
   const orders = await query(
     "SELECT 1 FROM commerce_orders WHERE account_id=$1 LIMIT 1",
     [account],

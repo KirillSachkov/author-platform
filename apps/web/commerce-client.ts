@@ -159,8 +159,9 @@ function prepare(form: HTMLFormElement) {
   const pay = async (contact: string | undefined) => {
     let order = form.dataset.order;
     const id = form.dataset.offer;
+    const restore = form.dataset.restore;
+    const key = "checkout-" + id + (restore ? "-" + restore : "");
     if (!order && id) {
-      const key = "checkout-" + id;
       // Keep even a declined order for a late confirmation. After an account
       // switch the saved order may no longer belong to this buyer.
       // An explicit edit from purchase history also works in a clean tab.
@@ -176,7 +177,7 @@ function prepare(form: HTMLFormElement) {
       if (!editing) sessionStorage.setItem(key, order);
       await post(
         "orders",
-        { id: order, offer: id, receiptContact: contact },
+        { id: order, offer: id, receiptContact: contact, restore },
         editing,
       );
       if (editing) sessionStorage.setItem(key, order);
@@ -208,7 +209,7 @@ function prepare(form: HTMLFormElement) {
     );
     if (typeof r.url !== "string" || new URL(r.url).protocol !== "https:")
       throw new CheckoutError("Адрес банка недоступен.");
-    if (id) sessionStorage.removeItem("checkout-" + id);
+    if (id) sessionStorage.removeItem(key);
     location.assign(r.url);
   };
   signIn?.addEventListener("click", (event) => {

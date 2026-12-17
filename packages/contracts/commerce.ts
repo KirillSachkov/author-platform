@@ -20,14 +20,16 @@ const discount = z.strictObject({
 const months = z.union([z.literal(1), z.literal(6), z.literal(12)]);
 export const part = z.discriminatedUnion("kind", [
   regularPart,
-  regularPart.extend({
-    kind: z.literal("club"),
-    id: z.literal(clubId),
-    days: z.null(),
-    recurring: z.boolean().optional(),
-    discount: discount.optional(),
-    months,
-  }),
+  regularPart
+    .extend({
+      kind: z.literal("club"),
+      id: z.literal(clubId),
+      days: z.null(),
+      recurring: z.boolean().optional(),
+      discount: discount.optional(),
+      months: months.nullable(),
+    })
+    .refine((c) => c.months !== null || !c.recurring),
 ]);
 const offerSnapshot = z.strictObject({
   title: z.string().trim().min(1).max(200),
@@ -74,21 +76,34 @@ export const offerInput = offerSnapshot
           (recurringClub(parts) || p.discount.periods === 1)),
     ),
   );
+export const clubSales = z.strictObject({
+  revision: z.int().nonnegative().max(2147483646),
+  month: z.boolean(),
+  halfYear: z.boolean(),
+  year: z.boolean(),
+  lifetime: z.boolean(),
+});
+export type ClubSales = z.infer<typeof clubSales>;
 export const tariffCommand = z
   .strictObject({
     id: z.uuid().toLowerCase(),
-    months,
+    months: months.nullable(),
     amount: offerSnapshot.shape.amount,
     recurring: z.boolean(),
     discount: discount.optional(),
     notify: z.boolean(),
   })
-  .refine((t) => !t.notify || t.recurring);
+  .refine((t) => !t.notify || t.recurring)
+  .refine(
+    (t) =>
+      t.months !== null ||
+      (!t.recurring && (!t.discount || t.discount.periods === 1)),
+  );
 export type Part = z.infer<typeof part>;
 export function renewsAutomatically(
   plan: Pick<Extract<Part, { kind: "club" }>, "months" | "recurring">,
 ) {
-  return plan.recurring ?? plan.months === 1;
+  return plan.months !== null && (plan.recurring ?? plan.months === 1);
 }
 export function recurringClub(parts: Part[]) {
   return parts.some((p) => p.kind === "club" && renewsAutomatically(p));
@@ -111,7 +126,17 @@ export const purchaseQuote = purchaseTerms.extend({
   token: z.hash("sha256"),
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
+// Previous web processes strictly decode the original three fixed terms.
+export const extendedClubPlans = { "X-Club-Plans": "2" } as const;
+export const restoration = z.strictObject({
+  parent: z.uuid(),
+  until: z.iso.datetime(),
+});
+export const restorationView = restoration
+  .extend({ offer: z.uuid(), amount: z.int().positive() })
+  .nullable();
 export const offer = offerSnapshot.extend({
+  restoration: restoration.optional(),
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
@@ -149,6 +174,7 @@ export const paymentStatus = z.strictObject({
 });
 export const orderView = offer.extend({
   saleClosed: z.literal(true).optional(),
+  editLocked: z.literal(true).optional(),
   acceptedTerms: z
     .array(purchaseQuote.extend({ acceptedAt: z.string() }))
     .optional(),

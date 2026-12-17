@@ -1,3 +1,4 @@
+import { conflictingForm, pendingClubForm } from "./offer-sale.js";
 import { renewalBlock } from "./renewal-state.js";
 import {
   grantOfferFields,
@@ -119,7 +120,14 @@ export function manualGrant(c: Grant, actor: string) {
         // Read after locking the current agreement. An earlier cancelled one
         // can still have a charge in flight.
         const block = await renewalBlock(client, accountId);
-        if (block?.reason === "reconciling" || consent?.state === "pending")
+        if (
+          block?.reason === "reconciling" ||
+          consent?.state === "pending" ||
+          conflictingForm(
+            c.days === null,
+            await pendingClubForm(client, accountId),
+          )
+        )
           conflicts.push("Платёж на сверке · " + accountId);
         if (consent && c.days === null)
           conflicts.push("Сначала отключи автопродление · " + accountId);

@@ -10,7 +10,10 @@ function command(path: string, body: unknown, button: HTMLButtonElement) {
     body: JSON.stringify(body),
   })
     .then((response) => {
-      if (response.status === 409 && path === "commerce/club-enrollment") {
+      if (
+        response.status === 409 &&
+        ["commerce/club-enrollment", "commerce/club-sales"].includes(path)
+      ) {
         button.form!.querySelector("[data-club-status]")!.textContent =
           "Настройки уже изменились. Обнови страницу и проверь режим.";
         button.disabled = false;
@@ -91,10 +94,33 @@ if (enrollment) {
   });
 }
 
+const salesForm = document.querySelector<HTMLFormElement>("[data-club-sales]");
+salesForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const fields = new FormData(salesForm);
+  command(
+    "commerce/club-sales",
+    {
+      revision: Number(salesForm.dataset.clubSales),
+      month: fields.has("month"),
+      halfYear: fields.has("halfYear"),
+      year: fields.has("year"),
+      lifetime: fields.has("lifetime"),
+    },
+    salesForm.querySelector("button")!,
+  );
+});
+
 const form = document.querySelector<HTMLFormElement>("[data-club-tariff]");
 let requestId = crypto.randomUUID();
-form?.addEventListener("input", () => {
+function syncPaymentMode() {
+  if (!form) return;
   requestId = crypto.randomUUID();
+  const mode = form.querySelector<HTMLSelectElement>('[name="recurring"]')!;
+  mode.disabled =
+    form.querySelector<HTMLSelectElement>('[name="months"]')!.value ===
+    "lifetime";
+  if (mode.disabled) mode.value = "once";
   const fields = new FormData(form);
   form.querySelector<HTMLElement>("[data-auto]")!.hidden =
     fields.get("recurring") !== "auto";
@@ -102,7 +128,10 @@ form?.addEventListener("input", () => {
     fields.get("recurring") === "auto" && fields.get("duration") === "several";
   form.querySelector<HTMLElement>("[data-periods]")!.hidden = !several;
   form.querySelector<HTMLInputElement>('[name="periods"]')!.required = several;
-});
+}
+form?.addEventListener("input", syncPaymentMode);
+form?.addEventListener("change", syncPaymentMode);
+syncPaymentMode();
 form?.addEventListener("submit", (event) => {
   event.preventDefault();
   const fields = new FormData(form);
@@ -125,7 +154,10 @@ form?.addEventListener("submit", (event) => {
     "commerce/tariffs",
     {
       id: requestId,
-      months: Number(fields.get("months")),
+      months:
+        fields.get("months") === "lifetime"
+          ? null
+          : Number(fields.get("months")),
       recurring,
       amount: reduced || price,
       ...(reduced ? { discount: { regularAmount: price, periods } } : {}),

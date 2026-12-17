@@ -34,7 +34,7 @@ export async function subscription(account: string) {
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
-       FROM commerce_club_consents s WHERE account_id=$1
+       FROM commerce_club_consents s WHERE account_id=$1 AND NOT checkout_aborted
      ORDER BY (s.state IN ('active','pending')) DESC,agreed_on DESC,parent_attempt DESC LIMIT 1`,
         [account],
       )
@@ -304,17 +304,20 @@ export async function mailClub(
     const failure = (
       await c.query<{
         parent_attempt: string;
+        account_id: string;
         email: string;
-      }>(`SELECT s.parent_attempt,o.email FROM commerce_pending_decline_mail s
+      }>(`SELECT s.parent_attempt,o.email,o.account_id FROM commerce_pending_decline_mail s
       JOIN commerce_attempts a ON a.id=s.parent_attempt JOIN commerce_orders o ON o.id=a.order_id
       ORDER BY stopped_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
     ).rows[0];
     if (failure) {
-      await send(
-        failure.email,
-        "Банк отклонил оплату клуба",
-        "Автопродление остановлено. Чтобы вернуться в клуб, открой тарифы в кабинете и оплати новый период вручную.",
-      );
+      if (!(await tryLockClub(c, failure.account_id))) return;
+      if (!(await clubRights(failure.account_id, c)).lifetime)
+        await send(
+          failure.email,
+          "Банк отклонил оплату клуба",
+          "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
+        );
       await c.query(
         "UPDATE commerce_club_consents SET declined_notified=true WHERE parent_attempt=$1",
         [failure.parent_attempt],
@@ -326,18 +329,23 @@ export async function mailClub(
         order_id: string;
         email: string;
         expires_at: Date;
-      }>(`SELECT r.order_id,r.expires_at,o.email FROM commerce_eligible_club_reminders r
+        account_id: string;
+      }>(`SELECT r.order_id,r.expires_at,o.email,o.account_id FROM commerce_eligible_club_reminders r
       JOIN commerce_orders o ON o.id=r.order_id WHERE r.expires_at<=now()+interval '3 days'
       ORDER BY expires_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
     ).rows[0];
     if (reminder) {
-      await send(
-        reminder.email,
-        "Скоро заканчивается доступ в клуб",
-        "Клуб оплачен до " +
-          reminder.expires_at.toLocaleDateString("ru-RU", { timeZone: "UTC" }) +
-          ". Следующий период можно оплатить в кабинете.",
-      );
+      if (!(await tryLockClub(c, reminder.account_id))) return;
+      if (!(await clubRights(reminder.account_id, c)).lifetime)
+        await send(
+          reminder.email,
+          "Скоро заканчивается доступ в клуб",
+          "Клуб оплачен до " +
+            reminder.expires_at.toLocaleDateString("ru-RU", {
+              timeZone: "UTC",
+            }) +
+            ". Следующий период можно оплатить в кабинете.",
+        );
       await c.query(
         "UPDATE commerce_club_reminders SET sent=true WHERE order_id=$1",
         [reminder.order_id],

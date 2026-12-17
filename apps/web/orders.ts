@@ -1,5 +1,6 @@
 import {
   orderView,
+  extendedClubPlans,
   renewsAutomatically,
   type offer,
   type OrderView,
@@ -29,13 +30,24 @@ export async function readOrders(cookie: string) {
   const reply = await fetch(
     new URL("/api/v1/commerce/orders", process.env.API_URL),
     {
-      headers: { cookie },
+      headers: { cookie, ...extendedClubPlans },
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     },
   );
   if (!reply.ok) throw new Error("Orders unavailable");
   return orderView.array().parse(await reply.json());
+}
+export function restoreUntil(iso: string) {
+  const date = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZone: "Europe/Moscow",
+  }).format(new Date(iso));
+  return `до ${date} мск`;
 }
 export function price(amount: number) {
   return new Intl.NumberFormat("ru-RU", {
@@ -48,7 +60,8 @@ export const clubPart = (parts: Part[]) =>
   parts.find((part) => part.kind === "club");
 export const coursesIn = (item: { parts: Part[] }) =>
   item.parts.filter((part) => part.kind === "course");
-export function clubTerm(months: 1 | 6 | 12) {
+export function clubTerm(months: 1 | 6 | 12 | null) {
+  if (months === null) return "Бессрочно";
   return { 1: "Месяц", 6: "6 месяцев", 12: "Год" }[months];
 }
 export function cadence(months: 1 | 6 | 12) {
@@ -84,7 +97,7 @@ export function discountTerms(
   const { discount } = part;
   if (discount.periods === null)
     return `До прерывания подписки – ${price(amount)} вместо ${price(discount.regularAmount)}.`;
-  if (!renewsAutomatically(part))
+  if (part.months === null || !renewsAutomatically(part))
     return `Обычная цена – ${price(discount.regularAmount)}.`;
   return (
     limitedPayments(
