@@ -338,3 +338,44 @@ await test("a paid order contains the actual version, binding and refund request
     assert.ok(html.includes(part), part);
   assert.ok(!html.includes("data-request-refund"));
 });
+
+await test("public commerce reads forward only an explicit agreement opt-in", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    const endpoint = new URL(req.url ?? "/", "http://api.test");
+    if (
+      endpoint.pathname === "/api/v1/commerce/orders" ||
+      endpoint.pathname === "/api/v1/commerce/subscription"
+    )
+      return json(res, 200, {
+        agreements: endpoint.searchParams.get("agreements"),
+        plans: endpoint.searchParams.get("plans"),
+      });
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  for (const path of ["orders", "subscription"]) {
+    const read = async (
+      suffix: string,
+      headers: Record<string, string> = {},
+    ) => {
+      const r = await fetch(web.url + "/api/v1/commerce/" + path + suffix, {
+        headers: { ...get.headers, ...headers },
+      });
+      assert.equal(r.status, 200);
+      return r.json();
+    };
+    assert.deepEqual(await read("?plans=2"), { plans: "2", agreements: null });
+    assert.deepEqual(await read("?plans=2", { "X-Club-Agreements": "1" }), {
+      plans: "2",
+      agreements: "1",
+    });
+    assert.deepEqual(await read("?agreements=1"), {
+      plans: null,
+      agreements: "1",
+    });
+    assert.deepEqual(
+      await read("?agreements=0", { "X-Club-Agreements": "2" }),
+      { plans: null, agreements: null },
+    );
+  }
+});

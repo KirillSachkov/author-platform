@@ -756,7 +756,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     if (
       api &&
       req.method === "GET" &&
-      url.searchParams.get("agreements") === "1"
+      (url.searchParams.get("agreements") === "1" ||
+        req.headers["x-club-agreements"] === "1")
     )
       endpoint.searchParams.set("agreements", "1");
     const r = await fetch(endpoint, {
