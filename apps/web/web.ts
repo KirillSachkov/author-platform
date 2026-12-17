@@ -109,6 +109,7 @@ const scripts = new Map(
     "/cabinet-navigation.js": "./cabinet-navigation.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
+    "/telegram-qr.js": "../../browser/telegram-qr.js",
     "/delegation.js": "./delegation-client.js",
     "/packages/contracts/learning.js": "../../browser/learning.js",
     "/packages/contracts/command-reply.js": "../../browser/command-reply.js",

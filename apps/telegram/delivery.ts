@@ -66,7 +66,7 @@ export function delivery(chat: string, reply: BotReply) {
     );
     form.set(
       "caption",
-      "Пробный урок. Чтобы продолжить в кабинете, открой сайт, подтверди почту и выбери привязку Telegram." +
+      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь." +
         (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
@@ -83,9 +83,10 @@ export function delivery(chat: string, reply: BotReply) {
               "change-next":
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
-            " Сверь номер запроса с исходной вкладкой: " +
+            (cabinet ? " Сайт " + new URL(cabinet).host + "." : "") +
+            " Сверь номер запроса с исходной вкладкой – " +
             confirmationCode(reply.attemptId) +
-            ". Твой Telegram ID: " +
+            ". Твой Telegram ID – " +
             chat +
             ". Если запрос создал другой человек, отмени его.",
           reply_markup: {

@@ -19,6 +19,105 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+await test("desktop entry shows the bot QR without disclosing the browser proof and signs in on approval", async (t) => {
+  const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
+  const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
+  let approved = false;
+  let completed = 0;
+  let request;
+  const web = await startWebFixture(async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/auth/telegram/begin":
+        request = await readJson(req);
+        return json(res, 200, {
+          ...proof,
+          botUrl,
+          confirmationCode: "00000000",
+        });
+      case "/api/v1/auth/telegram/status":
+        assert.deepEqual(await readJson(req), proof);
+        return json(
+          res,
+          200,
+          approved
+            ? { state: "approved", telegramId: "101010" }
+            : { state: "pending", telegramId: null },
+        );
+      case "/api/v1/auth/telegram/complete":
+        assert.deepEqual(await readJson(req), proof);
+        assert.ok(approved);
+        completed++;
+        return json(
+          res,
+          200,
+          { ok: true },
+          { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+        );
+      case "/api/v1/account":
+        if (req.headers.cookie === "session=buyer")
+          return json(res, 200, {
+            accountId: "buyer",
+            email: null,
+            role: "buyer",
+          });
+        return json(res, 401, {});
+      case "/api/v1/commerce/orders":
+        return json(res, 200, []);
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId: "101010" });
+      default:
+        return json(res, 404, {});
+    }
+  });
+  t.after(web.close);
+  const browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 840 },
+    locale: "ru-RU",
+    recordVideo: {
+      dir: join(args.out, "telegram-entry"),
+      size: { width: 1024, height: 672 },
+    },
+  });
+  t.after(async () => {
+    await context.close();
+    await browser.close();
+  });
+  const page = await context.newPage();
+  await page.goto(web.url + "/account");
+  await page.getByRole("button", { name: "Войти через Telegram" }).focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#telegram-bot").waitFor();
+  assert.deepEqual(request, { purpose: "login" });
+  assert.equal(
+    await page.locator("#telegram-bot").getAttribute("href"),
+    botUrl,
+  );
+  const qr = page.getByRole("img", { name: "QR-код для входа через Telegram" });
+  await qr.waitFor({ timeout: 4000 });
+  const image = need("pngjs").PNG.sync.read(await qr.screenshot());
+  const decoded = need("jsqr")(
+    new Uint8ClampedArray(image.data),
+    image.width,
+    image.height,
+  );
+  assert.equal(decoded?.data, botUrl);
+  assert.equal(completed, 0);
+  await page.screenshot({ path: join(args.out, "telegram-qr.png") });
+  approved = true;
+  await page.locator("#signed-in").waitFor({ timeout: 7000 });
+  assert.equal(completed, 1);
+  assert.equal(
+    await page.locator("#account-email").innerText(),
+    "Не подключена",
+  );
+  assert.equal(
+    await page.getByRole("button", { name: "Отвязать Telegram" }).count(),
+    0,
+  );
+  await page.screenshot({ path: join(args.out, "telegram-profile.png"), animations: "disabled" });
+});
+
 const course = id(1);
 const guide = id(2);
 const lesson = (n) => ({ id: id(100 + n), materialId: id(200 + n) });

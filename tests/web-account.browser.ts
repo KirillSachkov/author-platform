@@ -518,7 +518,7 @@ await test("an author can recover from a failed load and leave the author area a
   await wait("Войди в кабинет");
 });
 
-await test("the original mobile tab shows the approved Telegram ID before signing in", async (t) => {
+await test("the original mobile tab returns to the lesson on bot approval without an email", async (t) => {
   const material = "44444444-4444-4444-8444-444444444444";
   const path = "/lessons/" + material;
   const anchor = "#video-55555555-5555-4555-8555-555555555555";
@@ -551,7 +551,6 @@ await test("the original mobile tab shows the approved Telegram ID before signin
       case "/api/v1/auth/telegram/begin":
         assert.deepEqual(await readJson(req), {
           purpose: "login",
-          email: "buyer@example.test",
         });
         return json(res, 200, {
           ...proof,
@@ -590,20 +589,19 @@ await test("the original mobile tab shows the approved Telegram ID before signin
   await browser("open", web.url + path + anchor);
   await browser("click", "[data-learning-sign-in]");
   await browser("wait", "#email");
-  await browser("find", "label", "Почта", "fill", "buyer@example.test");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
   assert.match(await browser("snapshot"), /d7e8f900/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
-  state = "approved";
-  await browser("wait", "--text", telegramId);
   assert.equal(completed, false);
   assert.equal(await browser("get", "url"), web.url + entry);
   assert.equal(
     await browser(
       "eval",
-      "localStorage.length === 0 && sessionStorage.length === 0",
+      `Object.keys(localStorage).length === 0 &&
+       Object.keys(sessionStorage).every(k => k === 'cabinet-places') &&
+       !JSON.stringify(sessionStorage).includes('${proof.browserSecret}')`,
     ),
     "true",
   );
@@ -611,7 +609,7 @@ await test("the original mobile tab shows the approved Telegram ID before signin
     await browser("snapshot"),
     new RegExp(proof.browserSecret),
   );
-  await click("Подтвердить вход");
+  state = "approved";
   await browser("wait", "--text", "Траектория");
   assert.equal(await browser("get", "url"), web.url + path + anchor);
   assert.equal(completed, true);

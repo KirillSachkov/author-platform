@@ -1,7 +1,7 @@
 """One private Telegram identity leads to one buyer, even with two browsers."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-from identity_fixture import (api, begin, cookie, decide, expect, other, prefix,
+from identity_fixture import (account, api, begin, cookie, decide, expect, other, prefix,
                               revision, sql, start, user)
 
 attempts = []
@@ -38,6 +38,41 @@ decide(user, returning)
 session = cookie(expect(200, prefix + "complete", returning)[0])
 assert expect(200, "account", session=session)[1] == buyer
 
+assert expect(200, "courses/cabinet", session=session)[1]["email"] is None
+expect(409, prefix + "begin", {"purpose":"login"}, session)
+address, independent = account()
+link, token = begin("link", independent)
+start(other+1, token)
+decide(other+1, link)
+expect(200, prefix + "complete", link, independent)
+linked, token = begin("login")
+start(other+1, token)
+decide(other+1, linked)
+reopened = cookie(expect(200, prefix + "complete", linked)[0])
+assert expect(200, "account", session=reopened)[1] == expect(200, "account", session=independent)[1]
+expect(409, "auth/sign-in", {"email":address,"code":"000000"}, session)
+pending, token = begin("login")
+start(user, token)
+decide(user, pending)
+headers, problem = expect(409, prefix + "complete", pending, independent)
+assert not headers.get("Set-Cookie") and problem["error"] == "active_session"
+assert expect(200, "account", session=independent)[1]["accountId"] != buyer["accountId"]
+expect(200, prefix + "cancel", pending)
+expect(409, prefix + "complete", pending)
+
+for outcome in ("cancelled", "expired"):
+    proof, token = begin("login")
+    assert start(other,token)["purpose"] == "login"
+    if outcome == "cancelled":
+        decide(other, proof, "deny")
+    else:
+        sql("UPDATE identity.telegram_attempt SET expires=now() WHERE id=:'id'", id=proof["attemptId"])
+    decide(other, proof)
+    assert expect(200, prefix + "status", proof)[1]["state"] == outcome
+    expect(409, prefix + "complete", proof)
+assert sql("SELECT count(*) FROM identity.telegram_link WHERE telegram_id=:'id'", id=other) == "0"
+
 print(json.dumps({"revision": revision, "provider": "controlled", "database": "PostgreSQL",
                   "parallelSignIns": 2, "accounts": 1, "email": None,
+                  "activeSession": "preserved", "deniedOrExpiredCreated": 0,
                   "returning": True, "author": 403, "otherBrowser": 403, "replay": 409}))

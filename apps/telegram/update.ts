@@ -32,7 +32,7 @@ const update = z.object({
     .object({
       id: z.string(),
       from: person,
-      message: z.object({ chat }),
+      message: z.object({ chat, forward_origin: z.unknown().optional() }),
       data: z.string(),
     })
     .optional(),
@@ -65,7 +65,11 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
     const token = /^\/start ([\w-]{32})$/.exec(message.text)?.[1];
     if (token) return { updateId, telegramId, action: "start", token };
   }
-  if (callback && callback.from.id === callback.message.chat.id) {
+  if (
+    callback &&
+    !callback.message.forward_origin &&
+    callback.from.id === callback.message.chat.id
+  ) {
     const choice = /^f:([a-f0-9-]{36}):([0-4])$/.exec(callback.data);
     if (choice)
       return (

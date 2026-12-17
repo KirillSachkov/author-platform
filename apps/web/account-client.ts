@@ -446,6 +446,8 @@ async function submit(
       (operation === "sign-out" && response.status === 401)
     ) {
       success();
+    } else if (operation === "sign-in" && response.status === 409) {
+      show("telegram-conflict");
     } else if (response.status === 429) {
       show("limited");
     } else {
@@ -475,6 +477,11 @@ function clearTelegramAttempt() {
   telegramAttempt?.statusRequest?.abort();
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
+  const qr = find<HTMLCanvasElement>("telegram-qr");
+  if (qr) {
+    qr.hidden = true;
+    qr.width = 0;
+  }
   element("telegram-command").textContent = "";
   element("telegram-attempt").textContent = "";
   element("telegram-id").textContent = "";
@@ -516,7 +523,12 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        showTelegramApproval(attempt, status.telegramId);
+        if (attempt.purpose === "link")
+          showTelegramApproval(attempt, status.telegramId);
+        else {
+          attempt.approved = true;
+          await finishTelegram("complete");
+        }
         break;
       case "cancelled":
       case "expired":
@@ -553,6 +565,8 @@ async function beginTelegram(body: TelegramBegin) {
     const response = await postAuth("telegram/begin", body);
     if (response.status !== 200) {
       if (response.status === 429) show("limited");
+      else if (response.status === 409 && body.purpose === "login")
+        show("telegram-conflict");
       else
         announce(
           "Не удалось начать подтверждение через Telegram. Попробуй ещё раз.",
@@ -579,6 +593,22 @@ async function beginTelegram(body: TelegramBegin) {
     element("telegram-complete").textContent =
       body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
+    if (body.purpose === "login" && destination.href) {
+      const link = destination.href;
+      if (matchMedia("(pointer: coarse) and (max-width: 767px)").matches)
+        window.open(link, "_blank", "noopener,noreferrer");
+      else {
+        const current = telegramAttempt;
+        import("./telegram-qr.js")
+          .then(({ drawTelegramCode }) => {
+            if (telegramAttempt === current)
+              drawTelegramCode(element<HTMLCanvasElement>("telegram-qr"), link);
+          })
+          .catch(() => {
+            // The direct link remains usable when the QR module is unavailable.
+          });
+      }
+    }
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
@@ -597,6 +627,18 @@ async function finishTelegram(operation: "cancel" | "complete") {
   try {
     const response = await postAuth(`telegram/${operation}`, attempt.proof);
     if (attempt !== telegramAttempt) return;
+    if (response.status === 409 && attempt.purpose === "login") {
+      const result = (await response.json()) as { error?: string };
+      clearTelegramAttempt();
+      show(
+        result.error === "expired"
+          ? "telegram-expired"
+          : result.error === "cancelled"
+            ? "telegram-rejected"
+            : "telegram-conflict",
+      );
+      return;
+    }
     if (response.status !== 200 || !hasSuccess(await response.json())) {
       throw new Error("Telegram request unavailable");
     }
@@ -610,6 +652,12 @@ async function finishTelegram(operation: "cancel" | "complete") {
   } catch {
     if (attempt !== telegramAttempt) return;
     showTelegramPending(attempt);
+    if (attempt.purpose === "login") {
+      showConnectionError(() => {
+        checkTelegramStatus().catch(connectionError);
+      });
+      return;
+    }
     toast("Не удалось завершить действие. Проверяем состояние запроса.");
   } finally {
     lockActions(false);
@@ -713,13 +761,6 @@ if (email && code) {
     if (!validEmail(address)) {
       setError("email", emailProblem);
       email.focus();
-    } else if (
-      event instanceof SubmitEvent &&
-      event.submitter === find("telegram-login")
-    ) {
-      beginTelegram({ purpose: "login", email: address }).catch(
-        connectionError,
-      );
     } else requestCode(address, false);
   });
   const signIn = () => {
@@ -754,11 +795,8 @@ if (email && code) {
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
   onAll("[data-telegram-login]", () => {
     show(firstScreen(), false);
-    beginTelegram({ purpose: "login", email: email.value.trim() }).catch(
-      connectionError,
-    );
+    beginTelegram({ purpose: "login" }).catch(connectionError);
   });
-  onAll("[data-email-code]", () => requestCode(email.value.trim(), false));
   on("edit-email", leave);
 }
 function bindProfile() {

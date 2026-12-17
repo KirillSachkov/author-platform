@@ -201,6 +201,9 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (path === "/api/v1/auth/sign-in") {
     const parsed = signIn.safeParse(body);
     if (!parsed.success) return error(400, "invalid_code");
+    const current = await resolveAccount(request.headers);
+    if (current && current.email !== parsed.data.email)
+      return error(409, "active_session");
     const response = await signInWithEmail(parsed.data.email, parsed.data.code);
     if (!response.ok)
       return response.status >= 500

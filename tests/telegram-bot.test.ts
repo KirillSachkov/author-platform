@@ -53,6 +53,51 @@ await test("callbacks accept only an explicit decision by the same private sende
   );
 });
 
+await test("forwarding a sign-in prompt does not transfer the decision", () => {
+  const forwarded = {
+    from: message.from,
+    chat: message.chat,
+    forward_origin: { type: "user" },
+  };
+  assert.equal(
+    readUpdate({
+      update_id: 47,
+      callback_query: {
+        id: "forwarded",
+        message: forwarded,
+        from: message.from,
+        data: "approve:533493d4-9708-4cf8-8026-080b395010ba",
+      },
+    }),
+    null,
+  );
+});
+
+await test("a private sign-in prompt names the site, action and comparison number", async (t) => {
+  const prior = process.env.TELEGRAM_ACCOUNT_URL;
+  process.env.TELEGRAM_ACCOUNT_URL = "https://study.example.test/account";
+  t.after(() => {
+    if (prior === undefined) delete process.env.TELEGRAM_ACCOUNT_URL;
+    else process.env.TELEGRAM_ACCOUNT_URL = prior;
+  });
+  const { delivery } = await import("../apps/telegram/delivery.js");
+  const { body } = delivery("123", {
+    kind: "prompt",
+    purpose: "login",
+    attemptId: "533493d4-9708-4cf8-8026-080b395010ba",
+  });
+  assert.ok(typeof body === "string");
+  const text = (JSON.parse(body) as { text: string }).text;
+  assert.match(text, /study\.example\.test/);
+  assert.match(text, /вход/);
+  assert.match(text, /533493d4/);
+  const material = delivery("123", { kind: "material" });
+  assert.ok(material.body instanceof FormData);
+  const caption = material.body.get("caption");
+  assert.ok(typeof caption === "string");
+  assert.doesNotMatch(caption, /подтверди почту/);
+});
+
 await test("the private chat identifies the contact change being confirmed", async () => {
   const { botReply } = await import("../packages/contracts/telegram.js");
   const { delivery } = await import("../apps/telegram/delivery.js");
