@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from cabinet_fixture import publish_test_offer
 from combined_purchases import purchase_history
 from identity_fixture import (
     account,
@@ -319,3 +320,79 @@ def verify_conflicting_renewals(person):
 conflicts(user + 6)
 author_conflict(user + 7)
 verify_conflicting_renewals(user + 8)
+
+
+def manual_basis_and_preferences(person):
+    email, mail = account()
+    chat = telegram(person)
+    source = buyer(mail)["accountId"]
+    dest = buyer(chat)["accountId"]
+    course = str(uuid4())
+    offer = publish_test_offer(
+        dict(
+            title="Работа с цветом",
+            amount=17000,
+            parts=[dict(kind="course", id=course, title="Цвет", days=None)],
+        ),
+        author,
+    )["id"]
+    request = dict(
+        action="previewGrant",
+        offer=offer,
+        recipients=dict(list=[source]),
+        days=None,
+        startsAt="2026-03-01T10:00:00.000Z",
+        reason="Для наблюдений",
+    )
+    token = expect(200, "support", request, author)[1]["token"]
+    grant = dict(request, action="applyGrant", token=token, idempotencyKey=str(uuid4()))
+    basis = expect(200, "support", grant, author)[1]["issued"][0]["basis"]
+
+    def student(account_id):
+        return expect(200, "support", dict(action="student", accountId=account_id), author)[1]
+
+    history = student(source)["changes"]
+    assert len(history) == 1 and history[0]["basis"] == basis
+    sql(
+        """INSERT INTO funnels.news_preference VALUES (:'left',false),(:'right',true);
+           INSERT INTO funnels.live_preference VALUES (:'left','reminders',false),(:'right','reminders',true);""",
+        left=source,
+        right=dest,
+    )
+    expect(200, "workshop", dict(action="wait", notices=False, marketing=False), mail)
+    expect(200, "workshop", dict(action="wait", notices=True, marketing=True), chat)
+    result = add_telegram(email, mail, person)
+    command = review(result, email, person)
+    assert result["preview"]["rights"] == 1
+    assert expect(200, contact + "merge", command, mail)[1]["state"] == "merged"
+    restored = account(email)[1]
+    assert buyer(restored)["accountId"] == dest
+    assert (
+        sql(
+            """SELECT (SELECT NOT enabled FROM funnels.news_preference WHERE account_id=:'right'),
+        (SELECT NOT enabled FROM funnels.live_preference WHERE account_id=:'right' AND category='reminders'),
+        (SELECT NOT notices AND NOT marketing FROM funnels.workshop_waitlist WHERE subject=:'right'),
+        (SELECT count(*) FROM funnels.workshop_waitlist WHERE subject=:'left')""",
+            left=source,
+            right=dest,
+        )
+        == "t|t|t|0"
+    )
+    assert student(dest)["changes"] == history
+    assert expect(200, "support", grant, author)[1]["issued"][0]["basis"] == basis
+    assert (
+        sql(
+            "SELECT count(*) FROM access_purchase_rights WHERE account_id=:'right' AND purchase_id=:'basis'",
+            right=dest,
+            basis=basis,
+        )
+        == "1"
+    )
+    print("PASS: preserved the manual grant, its history and notification opt-outs")
+
+
+output(*operator, "grant", data=owner_email)
+try:
+    manual_basis_and_preferences(user + 9)
+finally:
+    output(*operator, "revoke", data=owner_email)

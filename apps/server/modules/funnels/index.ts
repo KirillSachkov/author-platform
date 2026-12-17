@@ -200,3 +200,10 @@ import { dispatchNotice } from "./adapters/workshop-notices.js";
 export function dispatchWorkshopNotice() {
   return dispatchNotice();
 }
+
+import { planMerge as combinePreferencesPlan } from "./adapters/merge.js";
+export function combinePreferences(
+  ...args: Parameters<typeof combinePreferencesPlan>
+) {
+  return combinePreferencesPlan(...args);
+}
