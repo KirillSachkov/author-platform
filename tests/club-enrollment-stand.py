@@ -55,9 +55,9 @@ def delegate(code, body=None):
 
 
 def quote(session=None):
-    return expect(200, "commerce/offers/" + tariff + "?source=previous", session=session)[1][
-        "offers"
-    ][0]
+    return expect(
+        200, "commerce/offers/" + tariff + "?source=previous&enrollment=1", session=session
+    )[1]["offers"][0]
 
 
 def order(buyer, expected=200):
@@ -241,12 +241,23 @@ try:
     direct = bot_offer(tariff)
     assert quote()["methods"] and quote(student)["methods"]
     pending = order(student)
+    # Older clients parse each offer and order as a strict object.
+    assert (
+        "enrollment"
+        not in expect(200, "commerce/offers/" + tariff, session=student)[1]["offers"][0]
+    )
+    assert "enrollment" not in expect(200, "commerce/orders", session=student)[1][0]
     payment = attempt(student, pending, price, "test")
     unpaid = order(other)
     launch_locked(other, unpaid)
     config = save("waitlist")
     assert config["effective"] == "waitlist"
     assert not quote()["methods"] and not quote(other)["methods"]
+    legacy = expect(200, "commerce/offers", session=other)[1]["offers"]
+    legacy_club = next(item for item in legacy if item["id"] == tariff)
+    assert "enrollment" not in legacy_club and not legacy_club["methods"]
+    old_order = expect(200, "commerce/orders", session=other)[1][0]
+    assert "enrollment" not in old_order and not old_order["methods"]
     paused = page(direct, other)
     assert "data-club-waitlist" in paused
     assert 'class="pstp"' not in paused and "data-offer=" not in paused
