@@ -50,3 +50,37 @@ export const sourceDirectory = z
   })
   .refine((data) => data.oldBot !== data.newBot);
 export type SourceDirectory = z.infer<typeof sourceDirectory>;
+
+const instant = z.iso.datetime({ precision: 3 });
+const entitlement = z
+  .strictObject({
+    id: key,
+    account: key,
+    kind: z.enum(["course", "material", "community"]),
+    target: key,
+    basis: z.enum(["purchase", "manual", "activation", "transfer"]),
+    payment: key.optional(),
+    startsAt: instant,
+    expiresAt: instant.nullable(),
+    revokedAt: instant.nullable(),
+  })
+  .refine(
+    (row) =>
+      (row.basis === "purchase") === (row.payment !== undefined) &&
+      (!row.expiresAt || row.expiresAt > row.startsAt),
+  );
+const payment = z.strictObject({
+  id: key,
+  account: key,
+  state: z.enum(["paid", "refunded", "pending", "declined"]),
+});
+function unique(rows: { id: string }[]) {
+  return new Set(rows.map((r) => r.id)).size === rows.length;
+}
+export const sourceRights = z.strictObject({
+  original: key,
+  cutover: instant,
+  rights: z.array(entitlement).refine(unique),
+  payments: z.array(payment).refine(unique),
+});
+export type Entitlement = z.infer<typeof entitlement>;

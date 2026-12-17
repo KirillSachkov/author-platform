@@ -1,1 +1,2 @@
 export { reconcileBuyers } from "./directory.js";
+export { reconcileRights } from "./rights.js";

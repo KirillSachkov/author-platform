@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reconcileBuyers } from "../apps/server/modules/transfer/index.js";
+import {
+  reconcileBuyers,
+  reconcileRights,
+} from "../apps/server/modules/transfer/index.js";
 
 const person = (id: string) =>
   ({ id, ref: "cabinet-" + id, state: "active" }) as const;
@@ -138,4 +141,72 @@ await test("a current bot binding is checked independently of the login provider
       contacts: [{ ...contact("1102"), email: "unverified@example.test" }],
     }),
   );
+});
+
+const cutover = "2024-02-29T12:00:00.000Z";
+const before = "2024-01-01T10:00:00.000Z";
+const original = "source-course";
+function grant(id: string, account = "student") {
+  return {
+    id,
+    account,
+    kind: "course",
+    target: original,
+    basis: "manual",
+    startsAt: before,
+    expiresAt: null,
+    revokedAt: null,
+  };
+}
+const charge = { id: "p1", account: "student", state: "paid" };
+const sale = { ...grant("sale"), basis: "purchase", payment: charge.id };
+
+await test("count a person once at the cutover while retaining the terms of independent entitlements", () => {
+  const rights = [
+    grant("gift"),
+    sale,
+    { ...grant("once"), basis: "activation" },
+    { ...grant("migrated"), basis: "transfer" },
+    { ...grant("other", "free"), target: "another" },
+    { ...grant("attachment", "free"), target: original, kind: "material" },
+    { ...grant("expired", "free"), expiresAt: cutover },
+    { ...grant("revoked", "free"), revokedAt: cutover },
+    { ...grant("later", "free"), startsAt: "2024-02-29T12:00:00.001Z" },
+  ];
+  const result = reconcileRights(
+    { original, cutover, rights, payments: [charge] },
+    reconcileBuyers(people).buyers,
+  );
+  assert.deepEqual(result.members, ["student"]);
+  assert.deepEqual(
+    result.active.map((row) => row.id),
+    ["gift", "sale", "once", "migrated", "other", "attachment"],
+  );
+  assert.deepEqual(result.review, []);
+});
+await test("explain unmatched payments and entitlements, never turn a refund into a grant", () => {
+  const checked = (rights: unknown[], payments: unknown[]) =>
+    reconcileRights(
+      { original, cutover, rights, payments },
+      reconcileBuyers(people).buyers,
+    );
+  const refund = { ...charge, state: "refunded" };
+  assert.deepEqual(
+    checked([{ ...sale, revokedAt: before }], [refund]).members,
+    [],
+  );
+  const mismatch = checked([sale], [refund]);
+  assert.deepEqual(mismatch.members, []);
+  assert.equal(mismatch.review[0]?.reason, "payment-mismatch");
+  assert.deepEqual(checked([sale, grant("independent")], [refund]).members, [
+    "student",
+  ]);
+  assert.equal(checked([], [charge]).review[0]?.reason, "missing-right");
+  assert.deepEqual(checked([sale], []).members, []);
+  assert.equal(
+    checked([grant("other", "absent")], []).review[0]?.reason,
+    "orphan-right",
+  );
+  assert.throws(() => checked([sale, sale], [charge]));
+  assert.throws(() => checked([sale], [charge, charge]));
 });
