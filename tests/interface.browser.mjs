@@ -181,6 +181,7 @@ for (const nativeLock of [true, false])
     async (t) => {
       const requests = [];
       const { promise, resolve } = Promise.withResolvers();
+      const firstResponse = Promise.withResolvers();
       let arrived = 0;
       const tabs = await telegramTabs(t, async (req, res) => {
         if (req.url === "/api/v1/auth/telegram/status") {
@@ -196,7 +197,7 @@ for (const nativeLock of [true, false])
           requests.push(req.headers.cookie);
           if (req.headers.cookie)
             return json(res, 409, { error: "active_session" });
-          await new Promise((done) => setTimeout(done, 180));
+          await firstResponse.promise;
           return json(
             res,
             200,
@@ -211,6 +212,26 @@ for (const nativeLock of [true, false])
           Object.defineProperty(navigator, "locks", { value: undefined }),
         );
       const pages = await Promise.all([tabs.login(), tabs.login()]);
+      try {
+        if (nativeLock) {
+          await pages[0].waitForFunction(
+            async () =>
+              (await navigator.locks.query()).pending.some(
+                (lock) => lock.name === "cabinet-sign-in",
+              ),
+            null,
+            { timeout: 5000 },
+          );
+        } else {
+          await Promise.any(
+            pages.map((page) =>
+              page.locator("#telegram-conflict").waitFor({ timeout: 5000 }),
+            ),
+          );
+        }
+      } finally {
+        firstResponse.resolve();
+      }
       const views = await Promise.all(
         pages.map(async (page) => {
           const view = page.locator(
