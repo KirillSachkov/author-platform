@@ -1,3 +1,7 @@
+import {
+  profilesPath,
+  profilesView,
+} from "../../packages/contracts/author-connections.js";
 import { localRolePath } from "../../packages/contracts/local-roles.js";
 import { localRequest } from "./local-roles.js";
 import {
@@ -31,6 +35,8 @@ const telegramPrefix = "/api/v1/auth/telegram/";
 export function isAccountApiRoute(request: IncomingMessage) {
   if (isContactPath(request.url)) return request.method === "POST";
   switch (request.url) {
+    case profilesPath:
+      return request.method === "GET" || request.method === "POST";
     case contextPath:
     case "/api/v1/account":
     case "/api/v1/author":
@@ -55,6 +61,7 @@ export function isAccountApiRoute(request: IncomingMessage) {
 
 function successSchema(request: IncomingMessage) {
   if (request.url === contextPath) return authorContext;
+  if (request.url === profilesPath) return profilesView;
   switch (request.url) {
     case "/api/v1/author":
       return authorView;
@@ -169,7 +176,10 @@ export async function proxyAccountApi(
   response: ServerResponse,
 ) {
   const contact = isContactPath(request.url) ? request.url : undefined;
-  if (contact && request.headers.authorization !== undefined) {
+  if (
+    (contact || request.url === profilesPath) &&
+    request.headers.authorization !== undefined
+  ) {
     sendError(response, 401, "sign_in_required");
     request.resume();
     return;

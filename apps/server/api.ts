@@ -58,7 +58,10 @@ const materials = toNodeHandler((request: Request) =>
   handleMaterials(request, courseUsages),
 );
 const courses = toNodeHandler(handleCourses);
-const delegation = toNodeHandler(handleDelegation);
+import { dispatchAuthorCall } from "./owner-commands.js";
+const delegation = toNodeHandler((request: Request) =>
+  handleDelegation(request, dispatchAuthorCall),
+);
 const commerce = toNodeHandler((request: Request) =>
   handleCommerce(request, knownSource),
 );

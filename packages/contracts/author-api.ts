@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { manualViews } from "./analytics.js";
+import { guideCommand } from "./club-guides.js";
+import { supportCommand } from "./support.js";
+import { funnelCommand } from "./funnels.js";
+import { programmeCommand } from "./programmes.js";
+import { materialCommand } from "./materials.js";
+import {
+  offerInput,
+  tariffCommand,
+  courseSale,
+  memberSale,
+  editionInput,
+  clubSales,
+} from "./commerce.js";
+import { clubEnrollmentPlan } from "./club-enrollment.js";
+import { authorWorkshop } from "./workshop.js";
+import { report } from "./check-reports.js";
+import { trialActions, trialProfiles } from "./verification-profiles.js";
+
+const action = <T extends string>(name: T) =>
+  z.strictObject({ action: z.literal(name) });
+export const salesCommand = z.discriminatedUnion("action", [
+  action("clubSales"),
+  action("setClubSales").extend({ plan: clubSales }),
+  action("enrollment"),
+  action("setEnrollment").extend({ plan: clubEnrollmentPlan }),
+  action("offers"),
+  action("publishOffer").extend({ offer: offerInput }),
+  action("tariff").extend({ tariff: tariffCommand }),
+  action("setTerms").extend({ offer: z.uuid(), ...editionInput.shape }),
+  action("payments"),
+  action("courseSales"),
+  action("setCourseSales").extend(courseSale.shape),
+  action("setMemberSales").extend(memberSale.shape),
+]);
+export const analyticsCommand = z.discriminatedUnion("action", [
+  action("events").extend({
+    after: z
+      .string()
+      .regex(/^(0|[1-9]\d{0,18})$/)
+      .optional(),
+    limit: z.int().min(1).max(100).optional(),
+  }),
+  action("report"),
+  action("contact").extend({ contact: z.uuid() }),
+  action("recordViews").extend(manualViews.shape),
+]);
+export const settingsCommand = z.discriminatedUnion("action", [
+  action("connection"),
+  action("announcements"),
+  action("history"),
+  action("disconnect").extend({ connectionId: z.uuid() }),
+]);
+export const checksCommand = z.discriminatedUnion("action", [
+  action("diagnostics"),
+  action("reports"),
+  action("record").extend({
+    report: report.safeExtend({
+      channel: z.enum(["automatic", "browser", "external"]),
+    }),
+  }),
+  action("simulate").extend({
+    profile: z.enum(Object.keys(trialProfiles)),
+    step: z.enum(Object.keys(trialActions)),
+    operationId: z.uuid(),
+  }),
+]);
+export const authorCall = z.discriminatedUnion("tool", [
+  z.strictObject({ tool: z.literal("author_context") }),
+  z.strictObject({ tool: z.literal("programme"), command: programmeCommand }),
+  z.strictObject({
+    tool: z.literal("material_draft"),
+    command: materialCommand,
+  }),
+  z.strictObject({ tool: z.literal("club"), command: guideCommand }),
+  z.strictObject({ tool: z.literal("funnel"), command: funnelCommand }),
+  z.strictObject({ tool: z.literal("support"), command: supportCommand }),
+  z.strictObject({ tool: z.literal("sales"), command: salesCommand }),
+  z.strictObject({ tool: z.literal("workshop"), command: authorWorkshop }),
+  z.strictObject({ tool: z.literal("analytics"), command: analyticsCommand }),
+  z.strictObject({ tool: z.literal("settings"), command: settingsCommand }),
+  z.strictObject({ tool: z.literal("checks"), command: checksCommand }),
+]);
+export type AuthorCall = z.infer<typeof authorCall>;

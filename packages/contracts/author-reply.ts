@@ -1,0 +1,163 @@
+import { z } from "zod";
+import type { AuthorCall } from "./author-api.js";
+import { authorContext } from "./delegation.js";
+import { currentConnection, operationLog } from "./author-connections.js";
+import { parseCommandReply, delegatedRequestTimeout } from "./command-reply.js";
+import { guideReply } from "./club-guides.js";
+import { funnelReply } from "./funnels.js";
+import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
+import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
+import { announcementFeed } from "./announcements.js";
+import { manualViews, activityPage, salesReport } from "./analytics.js";
+import { simulationState } from "./verification-profiles.js";
+import { workshopView } from "./workshop.js";
+import { storedReports, revisionSchema } from "./check-reports.js";
+import { diagnostics } from "./diagnostics.js";
+
+const success = z.strictObject({ ok: z.literal(true) });
+const identifier = z.strictObject({ id: z.uuid() });
+const refusal = z.strictObject({ error: z.string().regex(/^[a-z_]{1,64}$/) });
+const envelope = z.strictObject({
+  status: z.int().min(200).max(599),
+  view: z.unknown(),
+});
+const catalog = z.strictObject({
+  offers: z.array(offer),
+  methods: z.array(methods),
+  enrollment: enrollmentView,
+});
+export function authorCallTimeout(call: AuthorCall) {
+  if (call.tool === "author_context") return 5000;
+  if (call.tool === "checks" && call.command.action === "simulate")
+    return 55000;
+  return delegatedRequestTimeout(call.command.action, call.tool);
+}
+type Result = { status: number; view: Record<string, unknown> };
+export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
+  const { status, view } = envelope.parse(raw);
+  if (status !== 200) {
+    if (status < 400) throw new Error("Missing operation result");
+    const denied = refusal.safeParse(view);
+    if (denied.success) return { status, view: denied.data };
+    if (call.tool !== "material_draft") throw new Error("Unexpected failure");
+  }
+  const ok = (data: Record<string, unknown>) => ({ status, view: data });
+  switch (call.tool) {
+    case "author_context":
+      return ok(authorContext.parse(view));
+    case "material_draft":
+      return parseCommandReply("material", call.command, raw);
+    case "programme":
+      return parseCommandReply("programme", call.command, raw);
+    case "support":
+      return parseCommandReply("support", call.command, raw);
+    case "club":
+      return guideReply.parse(raw);
+    case "funnel":
+      return funnelReply.parse(raw);
+    case "sales": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "offers":
+          return ok(catalog.parse(view));
+        case "payments":
+          return ok({ payments: z.array(payment).parse(view) });
+        case "courseSales":
+          return ok({ courses: courseSales.parse(view) });
+        case "clubSales":
+          return ok(clubSales.parse(view));
+        case "setClubSales": {
+          const actual = clubSales.parse(view);
+          const expected = clubSales.parse({
+            ...cmd.plan,
+            revision: cmd.plan.revision + 1,
+          });
+          if (JSON.stringify(actual) !== JSON.stringify(expected))
+            throw new Error("Different sales plan");
+          return ok(actual);
+        }
+        case "enrollment":
+          return ok(enrollmentSettings.parse(view));
+        case "setEnrollment": {
+          const actual = enrollmentSettings.parse(view);
+          if (
+            actual.revision !== cmd.plan.revision + 1 ||
+            actual.mode !== cmd.plan.mode ||
+            !!actual.window !== !!cmd.plan.window ||
+            (cmd.plan.window &&
+              actual.window &&
+              (cmd.plan.window.mode !== actual.window.mode ||
+                Date.parse(cmd.plan.window.startsAt) !==
+                  Date.parse(actual.window.startsAt) ||
+                Date.parse(cmd.plan.window.endsAt) !==
+                  Date.parse(actual.window.endsAt)))
+          )
+            throw new Error("Different enrollment plan");
+          return ok(actual);
+        }
+        case "publishOffer":
+          return ok(identifier.parse(view));
+        case "tariff":
+          return ok(
+            z.strictObject({ id: z.literal(cmd.tariff.id) }).parse(view),
+          );
+        case "setTerms":
+        case "setCourseSales":
+        case "setMemberSales":
+          return ok(success.parse(view));
+      }
+    }
+    case "settings": {
+      switch (call.command.action) {
+        case "connection":
+          return ok(currentConnection.parse(view));
+        case "history":
+          return ok(z.strictObject({ history: operationLog }).parse(view));
+        case "disconnect":
+          return ok(success.parse(view));
+        case "announcements":
+          return ok(announcementFeed.parse(view));
+      }
+    }
+    case "workshop":
+      return ok(
+        call.command.action === "list"
+          ? workshopView.parse(view)
+          : success.parse(view),
+      );
+    case "analytics": {
+      switch (call.command.action) {
+        case "events":
+        case "contact":
+          return ok(activityPage.parse(view));
+        case "report":
+          return ok(salesReport.parse(view));
+        case "recordViews":
+          return ok(manualViews.parse(view));
+      }
+    }
+    case "checks": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "reports":
+          return ok({ reports: storedReports.parse(view) });
+        case "diagnostics":
+          return ok(diagnostics.parse(view));
+        case "record":
+          return ok(success.parse(view));
+        case "simulate":
+          return ok(
+            cmd.step === "finish"
+              ? z.strictObject({ finished: z.literal(true) }).parse(view)
+              : simulationState
+                  .extend({
+                    revision: revisionSchema,
+                    role: z.literal(cmd.profile),
+                    operation: z.uuid(),
+                  })
+                  .parse(view),
+          );
+      }
+    }
+  }
+}

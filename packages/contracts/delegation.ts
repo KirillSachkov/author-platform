@@ -3,7 +3,7 @@ import { z } from "zod";
 export const installationId = z.string().regex(/^(?:ap|lp)-[0-9a-f]{16}$/);
 export const authorContext = z.strictObject({
   accountId: z.string().min(1),
-  installation: installationId,
+  installation: z.union([installationId, z.uuid()]),
   connected: z.boolean(),
 });
 export const connectEnvironment = z.strictObject({

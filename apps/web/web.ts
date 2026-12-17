@@ -48,6 +48,7 @@ import { request as httpRequest } from "node:http";
 import { isMaterialRoute, serveMaterials } from "./materials-page.js";
 import { serveAuthor } from "./admin-page.js";
 import { serveSettings, settingsRoute } from "./admin-settings-page.js";
+import { isAuthorClient, proxyAuthorClient } from "./author-client-proxy.js";
 import { serveDelegation } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
@@ -225,6 +226,10 @@ const serve: RequestListener = (req, res) => {
     redirectFormerLesson(req.url.slice("/materials/".length), res).catch(() =>
       res.writeHead(503).end(),
     );
+    return;
+  }
+  if (isAuthorClient(req.url)) {
+    proxyAuthorClient(req, res).catch(() => res.destroy());
     return;
   }
   if (req.url === diagnosticsPath || req.url === "/author/diagnostics") {

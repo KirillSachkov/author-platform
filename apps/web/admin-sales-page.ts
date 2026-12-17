@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import {
   methods,
+  payment,
   offer,
   recurringClub,
   courseSales,
@@ -28,13 +29,6 @@ import { workIcon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { sendSupportCommand } from "./support-api.js";
 
-const payment = z.object({
-  order_id: z.uuid(),
-  connection: methods,
-  external_id: z.string(),
-  amount: z.int(),
-  confirmed_at: z.string(),
-});
 export type Payment = z.infer<typeof payment>;
 type Order = SupportList["orders"][number];
 type Period = "month" | "year";

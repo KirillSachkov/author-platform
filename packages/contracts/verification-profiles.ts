@@ -1,3 +1,4 @@
+import { z } from "zod";
 export const profileMenu = "/author/profiles";
 export const profiles = {
   guest: "Гость",
@@ -45,3 +46,17 @@ export type TrialAction = keyof typeof trialActions;
 export function isTrialAction(key: string): key is TrialAction {
   return Object.hasOwn(trialActions, key);
 }
+
+export const simulationState = z.strictObject({
+  now: z.iso.datetime(),
+  active: z.boolean(),
+  expires: z.iso.datetime().nullable(),
+  amount: z.int().positive(),
+  remaining: z.int().nonnegative().optional(),
+  charges: z.int().nonnegative().optional(),
+  due: z.iso.datetime().nullable().optional(),
+  payment: z.enum(["none", "pending", "paid", "failed", "refunded"]),
+  actions: z.array(
+    z.custom<TrialAction>((v) => typeof v === "string" && isTrialAction(v)),
+  ),
+});

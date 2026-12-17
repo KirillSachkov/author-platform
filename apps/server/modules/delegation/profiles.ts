@@ -1,0 +1,70 @@
+import {
+  installation,
+  profileChange,
+  profilesView,
+} from "../../../../packages/contracts/author-connections.js";
+import { installationId } from "../../../../packages/contracts/delegation.js";
+import { readJson } from "../../../../packages/runtime/read-json.js";
+import {
+  historyFor,
+  profilesFor,
+  registerProfile,
+  revokeProfile,
+} from "./adapters/database.js";
+
+export function configuredService() {
+  if (process.env.SCENARIO_CHILD || process.env.TRIAL_ROLE) return;
+  return installation.safeParse({
+    environment: process.env.AUTHOR_AGENT_ENVIRONMENT,
+    installation: process.env.AUTHOR_AGENT_INSTALLATION,
+  }).data;
+}
+export function localService() {
+  return {
+    installation: installationId.parse(process.env.STAND_PROJECT),
+    environment: "local" as const,
+  };
+}
+export function unavailable() {
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+export async function profiles(request: Request, accountId: string) {
+  const endpoint = configuredService();
+  if (request.method === "POST") {
+    if (!endpoint) return unavailable();
+    if (
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return Response.json({ error: "json_required" }, { status: 415 });
+    const parsed = profileChange.safeParse(await readJson(request));
+    if (!parsed.success)
+      return Response.json({ error: "invalid_request" }, { status: 400 });
+    const input = parsed.data;
+    if (
+      input.environment !== endpoint.environment ||
+      input.installation !== endpoint.installation
+    )
+      return Response.json(
+        { error: "different_installation" },
+        { status: 409 },
+      );
+    const applied =
+      input.action === "register"
+        ? await registerProfile(
+            accountId,
+            endpoint,
+            input.fingerprint,
+            input.grants,
+          )
+        : await revokeProfile(accountId, endpoint, input.connectionId);
+    if (!applied)
+      return Response.json({ error: "connection_changed" }, { status: 409 });
+  } else if (request.method !== "GET") return unavailable();
+  return Response.json(
+    profilesView.parse({
+      endpoint: endpoint ?? null,
+      profiles: endpoint ? await profilesFor(accountId, endpoint) : [],
+      history: await historyFor(accountId, endpoint ?? localService()),
+    }),
+  );
+}

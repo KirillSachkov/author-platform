@@ -1,0 +1,156 @@
+import {
+  feedPath,
+  reportPath,
+  viewsPath,
+  contactPath,
+} from "../../packages/contracts/event-feed.js";
+import { materialPath } from "../../packages/contracts/materials.js";
+import { reportsPath } from "../../packages/contracts/check-reports.js";
+import { simulationApi } from "../../packages/contracts/verification-profiles.js";
+import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
+import { supportPath } from "../../packages/contracts/support.js";
+import { funnelPath } from "../../packages/contracts/funnels.js";
+import { workshopPath } from "../../packages/contracts/workshop.js";
+import type { Dispatch } from "./modules/delegation/index.js";
+import { activeClubAccounts } from "./modules/access/index.js";
+import { handleEvents, handleReport } from "./modules/activity/index.js";
+import {
+  handleWorkshop,
+  handleFunnels,
+  knownSource,
+} from "./modules/funnels/index.js";
+import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
+import {
+  handleCourses,
+  courseUsages,
+  publicationCourses,
+  supportMaterials,
+} from "./modules/catalogue/index.js";
+import { handleMaterials } from "./modules/materials/index.js";
+import {
+  handleDiagnostics,
+  handleTrial,
+  handleReports,
+} from "./modules/stand/index.js";
+
+// A client selects a typed operation, never an HTTP path, session or target host.
+// Invoke the same application handlers as the cabinet, without another network hop.
+export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
+  function request(path: string, body?: unknown, operation?: string) {
+    const headers = new Headers();
+    if (body !== undefined) headers.set("content-type", "application/json");
+    if (operation) headers.set("idempotency-key", operation);
+    return authorize(
+      new Request("http://127.0.0.1" + path, {
+        method: body === undefined ? "GET" : "POST",
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+  const commerce = (path: string, body?: unknown) =>
+    handleCommerce(request("/api/v1/commerce/" + path, body), knownSource);
+  const report = (path: string, body?: unknown) =>
+    handleReport(request(path, body), knownSource, activeClubAccounts);
+  switch (call.tool) {
+    case "programme":
+      return handleCourses(request("/api/v1/courses", call.command));
+    case "material_draft":
+      return handleMaterials(request(materialPath, call.command), courseUsages);
+    case "club":
+      return handleCourses(
+        request("/api/v1/courses/club/guides", call.command),
+      );
+    case "funnel":
+      return handleFunnels(
+        request(funnelPath, call.command),
+        publicationCourses,
+      );
+    case "workshop":
+      return handleWorkshop(request(workshopPath, call.command));
+    case "support":
+      return handleSupport(
+        request(supportPath, call.command),
+        supportMaterials,
+      );
+    case "sales": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "clubSales":
+          return commerce("club-sales");
+        case "setClubSales":
+          return commerce("club-sales", cmd.plan);
+        case "enrollment":
+          return commerce("club-enrollment");
+        case "setEnrollment":
+          return commerce("club-enrollment", cmd.plan);
+        case "offers":
+          return commerce("offers?enrollment=1&plans=2");
+        case "publishOffer":
+          return commerce("offers", cmd.offer);
+        case "tariff":
+          return commerce("tariffs", cmd.tariff);
+        case "setTerms":
+          return commerce("offers/" + cmd.offer + "/purchase-terms", {
+            edition: cmd.edition,
+            terms: cmd.terms,
+          });
+        case "payments":
+          return commerce("payments");
+        case "courseSales":
+          return commerce("course-sales");
+        case "setCourseSales":
+          return commerce("course-sales", {
+            course: cmd.course,
+            selling: cmd.selling,
+          });
+        case "setMemberSales":
+          return commerce("course-sales", {
+            offer: cmd.offer,
+            members: cmd.members,
+          });
+      }
+    }
+    case "analytics": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "events": {
+          const q = new URLSearchParams();
+          if (cmd.after !== undefined) q.set("after", cmd.after);
+          if (cmd.limit !== undefined) q.set("limit", String(cmd.limit));
+          return handleEvents(request(feedPath + "?" + q.toString()));
+        }
+        case "report":
+          return report(reportPath);
+        case "contact":
+          return report(contactPath + "?contact=" + cmd.contact);
+        case "recordViews":
+          return report(viewsPath, { source: cmd.source, views: cmd.views });
+      }
+    }
+    case "settings":
+      if (call.command.action === "announcements")
+        return handleCourses(request("/api/v1/courses/announcements"));
+      break;
+    case "checks": {
+      const cmd = call.command;
+      switch (cmd.action) {
+        case "diagnostics":
+          return handleDiagnostics(request(diagnosticsPath));
+        case "reports":
+          return handleReports(request(reportsPath));
+        case "record":
+          return handleReports(request(reportsPath, cmd.report));
+        case "simulate":
+          return handleTrial(
+            request(
+              simulationApi + cmd.profile + "/" + cmd.step,
+              {},
+              cmd.operationId,
+            ),
+          );
+      }
+    }
+  }
+  return Response.json({ error: "unsupported_operation" }, { status: 400 });
+};

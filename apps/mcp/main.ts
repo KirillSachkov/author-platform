@@ -16,7 +16,7 @@ import {
   funnelFromStand,
   clubFromStand,
 } from "./stand.js";
-import { readConnection, setup } from "./connection.js";
+import { readConnection, setup, setupRemote } from "./connection.js";
 
 function failure(text: string) {
   return { isError: true, content: [{ type: "text" as const, text }] };
@@ -159,6 +159,10 @@ try {
     process.argv[3]
   ) {
     console.log(setup(process.argv[3]));
+  } else if (process.argv.length === 6 && process.argv[2] === "setup-remote") {
+    console.log(
+      await setupRemote(process.argv[3]!, process.argv[4]!, process.argv[5]!),
+    );
   } else throw new Error();
 } catch {
   console.error(

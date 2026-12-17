@@ -43,7 +43,7 @@ import {
   publicationAsset,
   attachmentSizes,
 } from "../materials/index.js";
-import { authorizeAuthor } from "../delegation/index.js";
+import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
 import { resolveAccount } from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
@@ -97,7 +97,7 @@ export async function handleCourses(req: Request) {
     if (id !== null && !z.uuid().safeParse(id).success)
       return error(404, "not_found");
     const items = await announcementsFor(
-      await resolveAccount(req.headers),
+      await accountForAuthorRoute(req.headers),
       id,
       new URL(req.url).searchParams.get("q")?.trim() ?? "",
     );

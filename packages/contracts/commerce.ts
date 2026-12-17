@@ -240,3 +240,24 @@ export const courseSales = z.array(
     ),
   }),
 );
+
+export const editionInput = z.strictObject({
+  edition: z.int().positive().max(2147483647),
+  terms: purchaseTerms,
+});
+export const memberSale = z.strictObject({
+  offer: z.uuid(),
+  members: z.boolean(),
+});
+export const courseSale = z.strictObject({
+  course: z.uuid(),
+  selling: z.boolean(),
+});
+
+export const payment = z.object({
+  order_id: z.uuid(),
+  connection: methods,
+  external_id: z.string(),
+  amount: z.int(),
+  confirmed_at: z.string(),
+});
