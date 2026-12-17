@@ -40,7 +40,11 @@ assert expect(200, "account", session=session)[1] == buyer
 
 assert expect(200, "courses/cabinet", session=session)[1]["email"] is None
 expect(409, prefix + "begin", {"purpose":"login"}, session)
+before = sql("SELECT count(*) FROM identity.telegram_attempt WHERE purpose='link'")
+expect(409, prefix + "begin", {"purpose":"link"}, session)
+assert sql("SELECT count(*) FROM identity.telegram_attempt WHERE purpose='link'") == before
 address, independent = account()
+expect(409, "auth/sign-in", {"email":address,"code":"000000"}, independent)
 link, token = begin("link", independent)
 start(other+1, token)
 decide(other+1, link)

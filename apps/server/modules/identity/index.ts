@@ -166,9 +166,9 @@ export async function handleIdentity(request: Request): Promise<Response> {
         await beginTelegram("login", null, parsed.data.email),
       );
     }
-    return account
-      ? Response.json(await beginTelegram("link", account.accountId))
-      : error(401, "sign_in_required");
+    if (!account) return error(401, "sign_in_required");
+    if (!account.email) return error(409, "telegram_already_linked");
+    return Response.json(await beginTelegram("link", account.accountId));
   }
   const action = path.slice("/api/v1/auth/telegram/".length);
   if (
@@ -201,8 +201,7 @@ export async function handleIdentity(request: Request): Promise<Response> {
   if (path === "/api/v1/auth/sign-in") {
     const parsed = signIn.safeParse(body);
     if (!parsed.success) return error(400, "invalid_code");
-    const current = await resolveAccount(request.headers);
-    if (current && current.email !== parsed.data.email)
+    if (await resolveAccount(request.headers))
       return error(409, "active_session");
     const response = await signInWithEmail(parsed.data.email, parsed.data.code);
     if (!response.ok)

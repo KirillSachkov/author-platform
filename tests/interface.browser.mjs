@@ -158,6 +158,8 @@ async function telegramTabs(t, handler, options) {
   });
   return {
     opened: opened.promise,
+    context,
+    url: web.url,
     async login() {
       const page = await context.newPage();
       await page.goto(web.url + "/account");
@@ -282,6 +284,51 @@ await test("a browser without a cross-tab lock explains how to open the sign-in 
     await page.locator("#email-form button[type=submit]").isEnabled(),
     false,
   );
+});
+
+await test("approval can still be cancelled while another tab is finishing sign-in", async (t) => {
+  let completed = 0,
+    cancelled = 0;
+  const tabs = await telegramTabs(t, (req, res) => {
+    switch (req.url) {
+      case "/api/v1/auth/telegram/status":
+        return json(res, 200, { state: "approved", telegramId: "101010" });
+      case "/api/v1/auth/telegram/complete":
+        completed++;
+        return json(res, 200, { ok: true });
+      case "/api/v1/auth/telegram/cancel":
+        cancelled++;
+        return json(res, 200, { ok: true });
+      default:
+        return json(res, 404, {});
+    }
+  });
+  const first = await tabs.context.newPage();
+  await first.goto(tabs.url + "/account");
+  await first.evaluate(
+    () =>
+      new Promise((locked) => {
+        navigator.locks.request(
+          "cabinet-sign-in",
+          () =>
+            new Promise((release) => {
+              window.finishOtherSignIn = release;
+              locked();
+            }),
+        );
+      }),
+  );
+  const second = await tabs.login();
+  await first.waitForFunction(
+    async () => (await navigator.locks.query()).pending.length === 1,
+    null,
+    { timeout: 3000 },
+  );
+  await second.locator("#telegram-cancel").click({ timeout: 1500 });
+  await first.evaluate(() => window.finishOtherSignIn());
+  await second.locator("#email-step").waitFor({ timeout: 3000 });
+  assert.equal(completed, 0);
+  assert.equal(cancelled, 1);
 });
 
 const course = id(1);

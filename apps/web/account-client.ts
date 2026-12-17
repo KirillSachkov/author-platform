@@ -403,11 +403,16 @@ function lockActions(locked: boolean) {
   find("signed-in")?.setAttribute("aria-busy", String(locked));
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
-  >("#email-form button,#contact-form button,#sign-out"))
+  >(
+    "#email-form button,#contact-form button,#sign-out,[data-cancel-telegram],#telegram-complete",
+  ))
     field.disabled = locked;
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
     field.readOnly = locked;
 }
+// Hold the lock until the browser has applied the session cookie. Telegram
+// can still be cancelled while a different tab is finishing sign-in.
+const signInLock = "cabinet-sign-in";
 function postAuth(
   operation: string,
   body: Record<string, string | undefined>,
@@ -420,13 +425,7 @@ function postAuth(
       body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     });
-  // Another tab can finish sign-in between approval and this request. Let
-  // the browser apply its session cookie before the next request is sent.
-  if (
-    operation === "sign-in" ||
-    (operation === "telegram/complete" && telegramAttempt?.purpose === "login")
-  )
-    return navigator.locks.request("cabinet-sign-in", send);
+  if (operation === "sign-in") return navigator.locks.request(signInLock, send);
   return send();
 }
 function hasSuccess(result: unknown) {
@@ -528,6 +527,15 @@ async function checkTelegramStatus() {
       attempt.proof,
       request.signal,
     );
+    if (
+      response.status === 403 &&
+      !request.signal.aborted &&
+      attempt === telegramAttempt
+    ) {
+      clearTelegramAttempt();
+      location.reload();
+      return;
+    }
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
     if (request.signal.aborted || attempt !== telegramAttempt) return;
@@ -543,20 +551,18 @@ async function checkTelegramStatus() {
           showTelegramApproval(attempt, status.telegramId);
         else {
           attempt.approved = true;
-          await finishTelegram("complete");
+          await navigator.locks.request(
+            signInLock,
+            { signal: request.signal },
+            () => finishTelegram("complete"),
+          );
         }
         break;
       case "cancelled":
       case "expired":
       case "conflict":
         clearTelegramAttempt();
-        show(
-          {
-            cancelled: "telegram-rejected",
-            expired: "telegram-expired",
-            conflict: "telegram-conflict",
-          }[status.state],
-        );
+        show(telegramProblem(status.state));
         break;
       case "consumed":
         clearTelegramAttempt();
@@ -633,18 +639,16 @@ async function beginTelegram(body: TelegramBegin) {
   }
   await checkTelegramStatus();
 }
-function telegramProblem(problem: unknown) {
-  if (problem && typeof problem === "object" && "error" in problem) {
-    switch (problem.error) {
-      case "expired":
-        return "telegram-expired";
-      case "cancelled":
-        return "telegram-rejected";
-      case "consumed":
-      case "active_session":
-      case "conflict":
-        return "telegram-conflict";
-    }
+function telegramProblem(reason: unknown) {
+  switch (reason) {
+    case "expired":
+      return "telegram-expired";
+    case "cancelled":
+      return "telegram-rejected";
+    case "consumed":
+    case "active_session":
+    case "conflict":
+      return "telegram-conflict";
   }
   throw new Error("Unexpected Telegram response");
 }
@@ -664,8 +668,18 @@ async function finishTelegram(operation: "cancel" | "complete") {
   try {
     const response = await postAuth(`telegram/${operation}`, attempt.proof);
     if (attempt !== telegramAttempt) return;
-    if (response.status === 409 && attempt.purpose === "login") {
-      const failure = telegramProblem(await response.json());
+    if (response.status === 403) {
+      clearTelegramAttempt();
+      location.reload();
+      return;
+    }
+    if (response.status === 409) {
+      const problem: unknown = await response.json();
+      const failure = telegramProblem(
+        problem && typeof problem === "object" && "error" in problem
+          ? problem.error
+          : undefined,
+      );
       clearTelegramAttempt();
       show(failure);
       return;

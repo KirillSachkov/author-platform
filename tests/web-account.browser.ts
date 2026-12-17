@@ -620,6 +620,7 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   const ids = [
     "11111111-1111-4111-8111-111111111111",
     "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333",
   ];
   const browserSecret = "B".repeat(43);
   let attempt = 0;
@@ -654,17 +655,18 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
         return json(
           res,
           200,
-          attempt === 1
+          attempt < 3
             ? { state: "pending", telegramId: null }
             : { state: "approved", telegramId },
         );
       case "/api/v1/auth/telegram/cancel":
         cancelled = await readJson(req);
         assert.deepEqual(cancelled, proof);
+        if (attempt === 2) return json(res, 409, { error: "expired" });
         return json(res, 200, { ok: true });
       case "/api/v1/auth/telegram/complete":
         assert.deepEqual(await readJson(req), proof);
-        assert.equal(attempt, 2);
+        assert.equal(attempt, 3);
         linked = true;
         return json(res, 200, { ok: true });
       default:
@@ -689,6 +691,10 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   assert.deepEqual(cancelled, { attemptId: ids[0], browserSecret });
   await browser("wait", "#telegram-link");
   await click("Подключить Telegram");
+  await browser("wait", "--text", "Открыть Telegram");
+  await click("Отменить");
+  await browser("wait", "--text", "Запрос устарел");
+  await click("Начать заново");
   await browser("wait", "--text", telegramId);
   assert.equal(linked, false);
   await click("Подтвердить привязку");
