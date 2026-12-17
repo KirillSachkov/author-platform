@@ -132,26 +132,31 @@ async def exercise(writer, editor, publisher, owner, srv):
         editor, "programme", "publishProgramme", courseId=course, version=saved["version"]
     )
     assert (await same("programme", "courses", "read", courseId=course))["course"]["published"]
-    await session_recording(editor, publisher, course, same)
+    recording = await session_recording(editor, publisher, course, same)
     await same("programme", "courses", "list")
     assert await request(writer, "programme", "published") == cabinet("courses?published=1")
     controller = cabinet("courses/club")
     content = await request(writer, "club", "contents")
     assert content == {"author": True, "items": controller["items"]}
     assert any(item["id"] == course for item in content["items"])
-    cards = cabinet("courses/knowledge")["cards"]
-
-    def visible(item):
-        summary = {key: item[key] for key in ("id", "title", "open", "courses", "live")}
-        if "fact" in item:
-            summary["fact"] = {
-                k: item["fact"][k] for k in ("kind", "minutes", "publishedAt", "topic")
-            }
-        return summary
-
-    assert cards and (await request(writer, "material_draft", "library"))["cards"] == [
-        visible(item) for item in cards
-    ]
+    library = await request(writer, "material_draft", "library")
+    cards = library["cards"]
+    assert next(item for item in cards if item["id"] == recording)["live"]
+    assert library == cabinet("courses/knowledge?author=1")
+    assert all(
+        not {"saved", "recent", "received", "repeat", "fresh"} & row.keys()
+        and "position" not in row.get("fact", {})
+        for row in cards
+    )
+    assert len(cards) > 1
+    last = cards[-1]["id"]
+    cabinet("lessons/" + last + "/bookmark", dict(saved=True))
+    try:
+        assert cabinet("courses/knowledge")["cards"][0]["id"] == last
+        assert library == cabinet("courses/knowledge?author=1")
+        assert await request(writer, "material_draft", "library") == library
+    finally:
+        cabinet("lessons/" + last + "/bookmark", dict(saved=False))
 
     collection = await request(writer, "club", "create", kind="collection", title="Свет")
     assert any(
@@ -304,6 +309,7 @@ async def session_recording(editor, publisher, course, same):
     await request(editor, "programme", "live", command=record)
     after = await read()
     assert after["materials"] == [mid] and after["version"] == 3
+    return mid
 
 
 async def sales(writer, editor, cabinet, srv, course):

@@ -240,6 +240,7 @@ async def run(srv):
     }
     expect(401, path, registration)
     expect(403, path, registration, student)
+    expect(403, "courses/knowledge?author=1", session=student)
     for wrong in [
         dict(environment="live"),
         dict(accountId="another"),
