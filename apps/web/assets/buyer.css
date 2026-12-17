@@ -197,6 +197,15 @@ select.inp {
   border-radius: 20px;
   padding: 16px;
 }
+.app .enrollment-card {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 16px;
+}
+.app .enrollment-card [role="status"]:empty {
+  display: none;
+}
 .app.app.app .clubp .ink {
   background: var(--ink);
   color: var(--inkfg);

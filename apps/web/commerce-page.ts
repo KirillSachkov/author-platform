@@ -248,6 +248,16 @@ function offerPage(
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
   const club = clubPart(o.parts);
+  if (o.enrollment && o.enrollment.mode !== "open" && !o.renewalBlocked) {
+    return cabinetPage({
+      title: "Клуб",
+      cabinet,
+      screen: "solo",
+      bars: backBar("Клуб", "/club"),
+      body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${enrollmentNotice(o.enrollment, cabinet ? undefined : "/offers/" + o.id + suffix)}</div>`,
+      scripts,
+    });
+  }
   const courses = coursesIn(o);
   const title = club
     ? isMember(cabinet)
@@ -273,16 +283,13 @@ function offerPage(
     grid: "two",
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
-    main:
-      o.enrollment && o.enrollment.mode !== "open" && !o.renewalBlocked
-        ? `<div class="pform"><h1 class="h1">Клуб</h1>${enrollmentNotice(o.enrollment, cabinet ? undefined : "/offers/" + o.id + suffix)}</div>`
-        : o.renewalBlocked
-          ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-          : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
-              o.methods.length
-                ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
-                : '<p class="empty">Способы оплаты пока недоступны.</p>'
-            }</form>`,
+    main: o.renewalBlocked
+      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
+      : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
+          o.methods.length
+            ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
+            : '<p class="empty">Способы оплаты пока недоступны.</p>'
+        }</form>`,
     aside: saleCard(o, cabinet),
   });
 }

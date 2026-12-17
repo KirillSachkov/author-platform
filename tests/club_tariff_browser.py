@@ -26,6 +26,12 @@ def tariff_browser(prefix="club-117"):
         browser("snapshot", "-i")
 
     def capture(name):
+        browser("eval", """(async () => {
+          await document.fonts.ready;
+          await Promise.allSettled(document.getAnimations().filter(animation =>
+            Number.isFinite(animation.effect?.getComputedTiming().endTime))
+            .map(animation => animation.finished));
+        })()""")
         browser("wait", "--fn", "document.documentElement.scrollWidth <= innerWidth")
         browser("screenshot", str((proof / (name + ".png")).resolve()))
 

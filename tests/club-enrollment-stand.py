@@ -1,4 +1,5 @@
 """Exercise enrollment against the owned PostgreSQL stand and the synthetic bank."""
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -34,9 +35,15 @@ def save(mode, window=None):
 
 
 def delegate(code, body=None):
-    request = Request(web + "/api/v1/" + path,
-                      data=None if body is None else json.dumps(body).encode(),
-                      headers={"Origin": web, "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    request = Request(
+        web + "/api/v1/" + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Origin": web,
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+        },
+    )
     try:
         response = urlopen(request, timeout=7)
     except HTTPError as error:
@@ -47,24 +54,30 @@ def delegate(code, body=None):
 
 
 def quote(session=None):
-    return expect(200, "commerce/offers/" + tariff + "?source=previous", session=session)[1]["offers"][0]
+    return expect(200, "commerce/offers/" + tariff + "?source=previous", session=session)[1][
+        "offers"
+    ][0]
 
 
 def order(buyer, expected=200):
     oid = str(uuid4())
     expect(expected, "commerce/orders", dict(id=oid, offer=tariff), buyer)
-    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid) == ("1" if expected==200 else "0")
+    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid) == (
+        "1" if expected == 200 else "0"
+    )
     return oid
 
 
 def page(route, buyer):
-    with urlopen(Request(web+route, headers={"Cookie": buyer} if buyer else {}), timeout=7) as reply:
+    with urlopen(
+        Request(web + route, headers={"Cookie": buyer} if buyer else {}), timeout=7
+    ) as reply:
         return reply.read().decode()
 
 
 def blocked(buyer, checkout):
     before = sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout)
-    expect(409, "commerce/attempts", dict(order=checkout,connection="test"), buyer)
+    expect(409, "commerce/attempts", dict(order=checkout, connection="test"), buyer)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout) == before
 
 
@@ -75,10 +88,20 @@ def bot_offer(tariff):
         const link = JSON.parse(message.body).reply_markup.inline_keyboard[0][0];
         console.log(link.url);
     """
-    href = output("docker", "exec", "-e", "TELEGRAM_ACCOUNT_URL=" + web, container,
-                  "node", "--input-type=module", "-e", script, tariff)
+    href = output(
+        "docker",
+        "exec",
+        "-e",
+        "TELEGRAM_ACCOUNT_URL=" + web,
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        script,
+        tariff,
+    )
     assert href == web + "/offers/" + tariff + "?source=previous"
-    return href[len(web):]
+    return href[len(web) :]
 
 
 def launch_locked(buyer, draft):
@@ -97,57 +120,85 @@ def launch_locked(buyer, draft):
         const attempt=await request('attempts',{order:draft,connection:'test'});
         console.log(JSON.stringify([listing.offers[0].methods,order.status,attempt.status]));
     """
-    result = output("docker", "exec", "-i", "-e", "CLUB_SALES_AUTHORIZED=", container,
-                    "node", "--input-type=module", "-e", script,
-                    data=json.dumps(dict(cookie=buyer, offer=tariff, draft=draft, id=oid)))
-    assert json.loads(result)==[[],409,409]
-    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid)=="0"
-    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=draft)=="0"
+    result = output(
+        "docker",
+        "exec",
+        "-i",
+        "-e",
+        "CLUB_SALES_AUTHORIZED=",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        script,
+        data=json.dumps(dict(cookie=buyer, offer=tariff, draft=draft, id=oid)),
+    )
+    assert json.loads(result) == [[], 409, 409]
+    assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid) == "0"
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=draft) == "0"
 
 
 def browser_check():
     from club_tariff_browser import tariff_browser
+
     with tariff_browser("club-149") as (browser, login, capture, proof):
         login(author, "/author/club#enrollment")
         browser("set", "viewport", "1366", "960")
         browser("check", '[name="schedule"]')
-        browser("wait", '[data-window]:not([hidden])')
+        browser("wait", "[data-window]:not([hidden])")
         browser("select", '[name="mode"]', "closed")
         browser("select", '[name="scheduledMode"]', "waitlist")
         for field, offset in [("startsAt", -1), ("endsAt", 1)]:
-            browser("fill", f'[name="{field}"]', (now+timedelta(days=offset)).strftime("%Y-%m-%dT%H:%M"))
+            # The native segmented date picker ignores ordinary text insertion.
+            instant = (now + timedelta(days=offset)).strftime("%Y-%m-%dT%H:%M")
+            browser(
+                "eval",
+                f"""(() => {{
+              const input = document.querySelector('[name="{field}"]');
+              input.value = "{instant}";
+              input.dispatchEvent(new Event('input', {{bubbles:true}}));
+              input.dispatchEvent(new Event('change', {{bubbles:true}}));
+              if (!input.validity.valid || input.value !== "{instant}") throw Error('Invalid date');
+            }})()""",
+            )
         capture("enrollment-author")
-        old=setting()["revision"]
+        old = setting()["revision"]
         browser("click", "form[data-enrollment] button")
-        browser("wait", "--fn", f"document.querySelector('[data-enrollment]')?.dataset.enrollment === '{old+1}'")
-        current=setting()
-        assert current["mode"]=="closed" and current["effective"]=="waitlist"
-        assert current["window"]["startsAt"]==terms_at((now-timedelta(days=1)).replace(second=0,microsecond=0)).replace("+00:00","Z")
+        browser(
+            "wait",
+            "--fn",
+            f"document.querySelector('[data-enrollment]')?.dataset.enrollment === '{old + 1}'",
+        )
+        current = setting()
+        assert current["mode"] == "closed" and current["effective"] == "waitlist"
+        assert current["window"]["startsAt"] == terms_at(
+            (now - timedelta(days=1)).replace(second=0, microsecond=0)
+        ).replace("+00:00", "Z")
         browser("set", "viewport", "390", "844")
         login(student, direct)
         browser("wait", '[data-club-waitlist="join"]')
-        browser("record", "start", str((proof/"enrollment.webm").resolve()))
+        browser("record", "start", str((proof / "enrollment.webm").resolve()), "--cursor")
         try:
             capture("enrollment-start")
             browser("click", "[data-club-waitlist] button")
             browser("wait", '[data-club-waitlist="leave"]')
             assert quote(student)["enrollment"]["waiting"]
             capture("enrollment-joined")
-            browser("open", web+"/club")
+            browser("open", web + "/club")
             browser("wait", '[data-club-waitlist="leave"]')
             browser("click", "[data-club-waitlist] button")
             browser("wait", '[data-club-waitlist="join"]')
             assert not quote(student)["enrollment"]["waiting"]
             capture("enrollment-left")
         finally:
-            browser("record","stop")
+            browser("record", "stop")
 
 
 def terms_at(at):
     return at.isoformat(timespec="milliseconds")
 
 
-output(*role,"grant",data=email)
+output(*role, "grant", data=email)
 try:
     expect(401, path)
     expect(403, path, session=student)
@@ -161,90 +212,143 @@ try:
     expect(409, path, change, author)
     expect(200, "delegation/revoke", {}, author)
     delegate(401)
-    checks.append("Доступ автора и подключения, отзыв, отказ ученику, отклонение устаревшей версии.")
+    checks.append(
+        "Доступ автора и подключения, отзыв, отказ ученику, отклонение устаревшей версии."
+    )
 
     tariff = str(uuid4())
     price = 32000
-    expect(200, "commerce/tariffs", dict(id=tariff,months=1,recurring=False,amount=price,notify=False), author)
+    expect(
+        200,
+        "commerce/tariffs",
+        dict(id=tariff, months=1, recurring=False, amount=price, notify=False),
+        author,
+    )
     direct = bot_offer(tariff)
     assert quote()["methods"] and quote(student)["methods"]
     pending = order(student)
-    payment = attempt(student,pending,price,"test")
+    payment = attempt(student, pending, price, "test")
     unpaid = order(other)
     launch_locked(other, unpaid)
     config = save("waitlist")
     assert config["effective"] == "waitlist"
     assert not quote()["methods"] and not quote(other)["methods"]
-    assert 'data-club-waitlist' in page(direct,other)
-    assert 'data-club-waitlist' in page("/club",other)
-    assert 'name="method"' not in page("/orders/"+unpaid,other)
-    assert 'returnTo=' in page(direct,None)
-    order(other,409)
-    blocked(other,unpaid)
+    paused = page(direct, other)
+    assert "data-club-waitlist" in paused
+    assert 'class="pstp"' not in paused and "data-offer=" not in paused
+    assert "data-club-waitlist" in page("/club", other)
+    assert 'name="method"' not in page("/orders/" + unpaid, other)
+    assert "returnTo=" in page(direct, None)
+    order(other, 409)
+    blocked(other, unpaid)
     signup = dict(action="join", revision=config["revision"])
     expect(401, waitlist, signup)
     with ThreadPoolExecutor(2) as pool:
-        joins = list(pool.map(lambda _:expect(200,waitlist,signup,other)[1],range(2)))
-    assert joins==[{"waiting":True}]*2
-    assert setting()["waiting"]==config["waiting"]+1
+        joins = list(pool.map(lambda _: expect(200, waitlist, signup, other)[1], range(2)))
+    assert joins == [{"waiting": True}] * 2
+    assert setting()["waiting"] == config["waiting"] + 1
     assert quote(other)["enrollment"]["waiting"] and not quote(student)["enrollment"]["waiting"]
-    assert 'Выйти из листа' in page(direct,other)
-    expect(200, waitlist, {"action":"leave"}, other)
+    assert "Выйти из листа" in page(direct, other)
+    expect(200, waitlist, {"action": "leave"}, other)
     assert not quote(other)["enrollment"]["waiting"]
     expect(200, waitlist, signup, other)
-    checks.append("Одна запись при параллельной отправке, выход и повтор, текущий режим на старой ссылке, в клубе и неоплаченном заказе.")
+    checks.append(
+        "Одна запись при параллельной отправке, выход и повтор, текущий режим на старой ссылке, в клубе и неоплаченном заказе."
+    )
 
     save("closed")
     expect(409, waitlist, signup, student)
-    order(other,409)
-    blocked(other,unpaid)
-    assert "Набор закрыт" in page(direct,student)
-    assert "data-offer=" not in page(direct,student)
-    assert notify(payment)==(200,"OK")
-    assert notify(payment)==(200,"OK")
+    order(other, 409)
+    blocked(other, unpaid)
+    assert "Набор закрыт" in page(direct, student)
+    assert "data-offer=" not in page(direct, student)
+    assert notify(payment) == (200, "OK")
+    assert notify(payment) == (200, "OK")
     history = expect(200, "commerce/orders", session=student)[1]
-    row = next(item for item in history if item["id"]==pending)
-    assert row["issued"] and row["payments"]==1
-    assert sql("""SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'id'
-               AND kind='club' AND revoked_at IS NULL""",id=pending)=="1"
+    row = next(item for item in history if item["id"] == pending)
+    assert row["issued"] and row["payments"] == 1
+    assert (
+        sql(
+            """SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'id'
+               AND kind='club' AND revoked_at IS NULL""",
+            id=pending,
+        )
+        == "1"
+    )
     assert quote(student)["methods"]
     extension = order(student)
-    attempt(student,extension,price,"test")
-    sql("UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'",id=pending)
+    attempt(student, extension, price, "test")
+    sql(
+        "UPDATE access_purchase_rights SET expires_at=clock_timestamp() WHERE purchase_id=:'id'",
+        id=pending,
+    )
     assert not quote(student)["methods"]
-    order(student,409)
-    blocked(student,extension)
-    checks.append("Два поздних подтверждения дали один платёж и одно право. Активному доступно продление. После окончания действуют общие правила.")
+    order(student, 409)
+    blocked(student, extension)
+    checks.append(
+        "Два поздних подтверждения дали один платёж и одно право. Активному доступно продление. После окончания действуют общие правила."
+    )
 
     now = datetime.now(timezone.utc)
-    def window(left,right):
-        return dict(mode="open",startsAt=terms_at(now+timedelta(days=left)),endsAt=terms_at(now+timedelta(days=right)))
-    assert save("closed",window(1,2))["effective"]=="closed"
+
+    def window(left, right):
+        return dict(
+            mode="open",
+            startsAt=terms_at(now + timedelta(days=left)),
+            endsAt=terms_at(now + timedelta(days=right)),
+        )
+
+    assert save("closed", window(1, 2))["effective"] == "closed"
     assert not quote(other)["methods"]
-    assert save("closed",window(-1,1))["effective"]=="open"
+    assert save("closed", window(-1, 1))["effective"] == "open"
     assert quote(other)["methods"]
     launch_locked(other, unpaid)
-    checks.append("Без разрешения запуска даже внутри открытого окна нет способов оплаты, заказов и попыток.")
-    assert save("closed",window(-2,-1))["effective"]=="closed"
-    blocked(other,unpaid)
-    assert save("waitlist")["effective"]=="waitlist"
-    expect(409,waitlist,signup,student)
-    assert "Набор в клуб" in page("/author/club",author)
-    checks.append("Будущее, действующее и завершённое окно, ручная отмена расписания, запрет устаревшей записи.")
+    checks.append(
+        "Без разрешения запуска даже внутри открытого окна нет способов оплаты, заказов и попыток."
+    )
+    assert save("closed", window(-2, -1))["effective"] == "closed"
+    blocked(other, unpaid)
+    assert save("waitlist")["effective"] == "waitlist"
+    expect(409, waitlist, signup, student)
+    assert "Набор в клуб" in page("/author/club", author)
+    checks.append(
+        "Будущее, действующее и завершённое окно, ручная отмена расписания, запрет устаревшей записи."
+    )
     if "--browser" in sys.argv:
         browser_check()
-        checks.append("Автор сохранил расписание в кабинете. Покупатель записался по кнопке бота и вышел из листа на странице клуба.")
+        checks.append(
+            "Автор сохранил расписание в кабинете. Покупатель записался по кнопке бота и вышел из листа на странице клуба."
+        )
     save("open")
 finally:
-    output(*role,"revoke",data=email)
+    output(*role, "revoke", data=email)
 
 report = Path(".evidence") / ("stand-" + revision) / "club-enrollment.json"
-report.parent.mkdir(parents=True,exist_ok=True)
-report.write_text(json.dumps(dict(revision=revision,result="passed",provider="controlled",checks=checks,
-    limitations="Только синтетические данные, без рассылок и настоящих платежей."),ensure_ascii=False,indent=2))
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text(
+    json.dumps(
+        dict(
+            revision=revision,
+            result="passed",
+            provider="controlled",
+            checks=checks,
+            limitations="Только синтетические данные, без рассылок и настоящих платежей.",
+        ),
+        ensure_ascii=False,
+        indent=2,
+    )
+)
 entry = Path(".evidence/feature-checks/149.json")
-entry.parent.mkdir(parents=True,exist_ok=True)
-result = dict(revision=revision,date=datetime.now(timezone.utc).date().isoformat(),
-    result="passed",provider="controlled",actual=" ".join(checks),reference=report.name)
-entry.write_text(json.dumps(dict(evidence=[result],ownerAcceptance=[]),ensure_ascii=False,indent=2))
-print(json.dumps(dict(revision=revision,checks=len(checks),result="passed")))
+entry.parent.mkdir(parents=True, exist_ok=True)
+result = dict(
+    revision=revision,
+    date=datetime.now(timezone.utc).date().isoformat(),
+    result="passed",
+    provider="controlled",
+    actual=" ".join(checks),
+    reference=report.name,
+)
+entry.write_text(
+    json.dumps(dict(evidence=[result], ownerAcceptance=[]), ensure_ascii=False, indent=2)
+)
+print(json.dumps(dict(revision=revision, checks=len(checks), result="passed")))
