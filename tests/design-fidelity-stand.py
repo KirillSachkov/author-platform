@@ -93,13 +93,22 @@ with ExitStack() as cleanup:
         sys.exit(0)
     cleanup.callback(fixture.unlink, missing_ok=True)
     os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
-    run("compare.mjs", "learner", "--set", "learner")
-    run("compare.mjs", "admin", "--set", "admin")
+    club_only = "--club-only" in sys.argv
+    if not club_only:
+        run("compare.mjs", "learner", "--set", "learner")
+        run("compare.mjs", "admin", "--set", "admin")
     # A payment under review blocks every other club checkout for the same buyer.
     cookies["checking"] = account("checking@example.test")[1]
     facts["accounts"]["checking"] = expect(200, "account", session=cookies["checking"])[1]["accountId"]
     facts["orders"] = node("orders", facts)
     fixture.write_text(json.dumps(facts))
+    if club_only:
+        run("compare.mjs", "club-only", "--set", "buyer", "--only", "^(pay-(form|ok|check)-club|club-subscription)$")
+        pairs = json.loads((folder / "club-only" / "summary.json").read_text())
+        assert len(pairs) == 70 and sum("original" in row for row in pairs) == 50
+        limit = json.loads(Path("tests/design/differences.json").read_text())["noise"]
+        assert all(not row.get("error") and row["percent"] <= limit for row in pairs)
+        sys.exit(0)
     run("owned-course.mjs", "owned-course")
     run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")

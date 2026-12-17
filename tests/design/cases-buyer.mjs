@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
+import { clubLayout } from "./club-terms-layout.mjs";
 
 // The fragment is drawn by the product as it was built.
 const { renderSteps } = createRequire(import.meta.url)(
@@ -207,6 +208,11 @@ export function cases(f) {
       currency: "RUB",
       minimumFractionDigits: 0,
     }).format(n);
+  const termsLayout = (page, screen) =>
+    clubLayout(page, screen, {
+      date: until.toISOString().slice(0, 10).split("-").reverse().join("."),
+      charge: priceOf(6000),
+    });
   const { offers, orders } = f;
   // The prototype's placeholders take the real prices, terms and titles.
   const payText = [
@@ -447,6 +453,7 @@ export function cases(f) {
   const next = `Следующее списание ${priceOf(6000)} · 11 декабря 2031 (UTC)`;
   const club = {
     name: "club-subscription",
+    supplement: termsLayout,
     role: "member",
     route: "/club",
     board: "SalesSubscription",
@@ -645,6 +652,7 @@ export function cases(f) {
       "Клуб",
       {
         text: clubTerms,
+        supplement: termsLayout,
         act: (page) =>
           checkClubCopy(
             page,
@@ -705,6 +713,7 @@ export function cases(f) {
           ["Эфир", "iLive"],
         ]),
         text: okNotes(),
+        supplement: termsLayout,
       },
     ),
   ];
@@ -741,11 +750,15 @@ export function cases(f) {
       "guest",
       "/account",
       { tab: "courses", stack: [{ s: "signin" }] },
-      { widths: everywhere, text: signInText, act: async (page) => {
-        await chooseEmail(page);
-        await page.evaluate(() => document.activeElement.blur());
-        await page.mouse.move(0, 0);
-      } },
+      {
+        widths: everywhere,
+        text: signInText,
+        act: async (page) => {
+          await chooseEmail(page);
+          await page.evaluate(() => document.activeElement.blur());
+          await page.mouse.move(0, 0);
+        },
+      },
     ),
     screen(
       "signin-error",

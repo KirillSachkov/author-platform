@@ -1,7 +1,7 @@
 // Screens of the running application beside the same screens of the design.
 // usage: node tests/design/compare.mjs --app URL --fixture FILE --out DIR [--set learner|buyer|edit|admin] [--only TEXT]
-// The reference is drawn by the design's own runtime and is never adjusted to the application:
-// it only receives the same synthetic content, role, theme and window.
+// Compare the unmodified application in the same role, state, theme and window.
+// A proposed extension to the board also retains the unextended visual pair.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -124,6 +124,30 @@ async function loadScreen(page, origin, item) {
   await settled(page, item);
   return reply;
 }
+async function compare(expected, actual, filename) {
+  const { width, height } = expected;
+  const diff = new PNG({ width, height });
+  const changed = pixelmatch(
+    expected.data,
+    actual.data,
+    diff.data,
+    width,
+    height,
+    { threshold: 0.1 },
+  );
+  const trio = new PNG({ width: width * 3, height });
+  for (const [i, png] of [expected, actual, diff].entries())
+    PNG.bitblt(png, trio, 0, 0, width, height, i * width, 0);
+  await writeFile(join(args.out, filename), PNG.sync.write(trio));
+  return {
+    changed,
+    percent: Number(((100 * changed) / (width * height)).toFixed(3)),
+  };
+}
+async function supplement(page, item) {
+  await item.supplement(page, item.name);
+  await settled(page, item);
+}
 const accepted = JSON.parse(
   await readFile(new URL("./accepted-layouts.json", import.meta.url)),
 );
@@ -185,14 +209,26 @@ for (const item of cases(fixture)) {
           await page.emulateMedia({ colorScheme: theme });
           await loadScreen(page, origin, item);
           heights.push(await currentHeight(page));
+          if (page === prior && item.supplement) {
+            await supplement(page, item);
+            heights.push(await currentHeight(page));
+          }
         }
         // The picture is as tall as the taller side, so no tail of a page is left out.
         // The low landscape layout depends on the window height itself.
         const height = width === 844 ? base : Math.max(base, ...heights);
+        const box = { x: 0, y: 0, width, height };
         let referencePage = canvas;
+        let unmodified;
         if (useAccepted) {
           await prior.setViewportSize({ width, height });
           await loadScreen(prior, acceptedOrigin, item);
+          if (item.supplement) {
+            unmodified = PNG.sync.read(
+              await prior.screenshot({ clip: box, ...shot }),
+            );
+            await supplement(prior, item);
+          }
           referencePage = prior;
         } else {
           await reference(canvas, item, width, height, theme);
@@ -200,26 +236,16 @@ for (const item of cases(fixture)) {
         }
         await app.setViewportSize({ width, height });
         const reply = await loadScreen(app, args.app, item);
-        const box = { x: 0, y: 0, width, height };
         const expected = PNG.sync.read(
           await referencePage.screenshot({ clip: box, ...shot }),
         );
         const actual = PNG.sync.read(
           await app.screenshot({ clip: box, ...shot }),
         );
-        const diff = new PNG({ width, height });
-        const changed = pixelmatch(
-          expected.data,
-          actual.data,
-          diff.data,
-          width,
-          height,
-          { threshold: 0.1 },
-        );
-        const trio = new PNG({ width: width * 3, height });
-        for (const [i, png] of [expected, actual, diff].entries())
-          PNG.bitblt(png, trio, 0, 0, width, height, i * width, 0);
-        await writeFile(join(args.out, name + ".png"), PNG.sync.write(trio));
+        const result = await compare(expected, actual, name + ".png");
+        const original = unmodified
+          ? await compare(unmodified, actual, name + "-original.png")
+          : undefined;
         summary.push({
           name,
           screen: item.name,
@@ -231,8 +257,8 @@ for (const item of cases(fixture)) {
           status: reply.status(),
           reference: useAccepted ? accepted.revision : "canvas",
           height,
-          changed,
-          percent: Number(((100 * changed) / (width * height)).toFixed(3)),
+          ...result,
+          original,
           difference: item.difference ?? null,
         });
       } catch (error) {
