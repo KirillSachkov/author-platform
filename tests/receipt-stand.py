@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from cabinet_fixture import publish_test_offer, status
+from controlled_evidence import report_passed
 from identity_fixture import (
     account,
     begin,
@@ -573,4 +574,4 @@ try:
     telegram_club()
 finally:
     output(*operator, "revoke", data=owner_email)
-print(json.dumps(checks, ensure_ascii=False))
+report_passed(148, "receipt-contact.json", checks)
