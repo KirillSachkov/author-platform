@@ -160,6 +160,25 @@ def protections(author, checks):
     order2, second, _ = notification(author, who, "345678")
     child = prepared(second)
     assert not charges(child)
+
+    # A worker may have a reservation whose deadline was moved by a gift.
+    # Even a matching reservation must not be sent before its new due time.
+    def shift(period):
+        sql(
+            """WITH changed AS (UPDATE commerce_club_consents SET next_due=now()+:'shift'::interval
+          WHERE parent_attempt=:'p' RETURNING next_due)
+          UPDATE commerce_club_renewals SET due=changed.next_due FROM changed WHERE attempt_id=:'a'""",
+            shift=period,
+            p=second,
+            a=child,
+        )
+
+    shift("1 day")
+    use_bank(
+        "if(await r.dispatchCharge(terminal,bank.chargeRenewal))throw Error('premature charge')"
+    )
+    assert charges(child) == 0
+    shift("-1 second")
     commerce("subscription/refuse", someone, dict(id=first), 404)
     # The refusal is queued under the exclusive lock. Neither a manual
     # dispatch nor a worker may pass it via another consent for this card.

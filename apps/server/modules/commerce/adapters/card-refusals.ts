@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { chargePending } from "./renewal-state.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 
 export type BoundCard = { key: string; last4?: string };
 
@@ -39,6 +40,11 @@ async function stopBlocked(c: PoolClient, terminal: string) {
     [terminal],
   );
 }
+// Read the mandate in a separate statement after any concurrent refusal
+// has committed, even when the previous mandate was already cancelled.
+export async function lockRefusals(query: TransactionQuery) {
+  await query("SELECT pg_advisory_xact_lock_shared(159,2)");
+}
 export async function attachBinding(
   c: PoolClient,
   parent: string,
@@ -48,7 +54,7 @@ export async function attachBinding(
 ) {
   // The account and order are already locked. Do not lose a refusal received
   // while the first payment was pending or as a separate authorization.
-  await c.query("SELECT pg_advisory_xact_lock_shared(159,2)");
+  await lockRefusals(c.query.bind(c));
   const row = (
     await c.query<{ terminal: string }>(
       `UPDATE commerce_club_consents SET

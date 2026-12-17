@@ -1,6 +1,7 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { renewalBlock } from "./renewal-state.js";
+import { lockRefusals } from "./card-refusals.js";
 
 export async function planMerge(
   query: TransactionQuery,
@@ -14,6 +15,7 @@ export async function planMerge(
     SELECT id,account_id FROM commerce_orders WHERE account_id IN ($1,$2) ORDER BY id FOR UPDATE`,
     ids,
   );
+  await lockRefusals(query);
   const { rows: consents } = await query<{
     state: string;
     prohibited: boolean;

@@ -15,6 +15,8 @@ from uuid import uuid4
 from cabinet_fixture import publish_test_offer
 from combined_purchases import hold_catalog, purchase_history, waiting_for_catalog
 from controlled_evidence import report_passed
+from stand_lock import hold_lock
+from support_bank_fixture import wait
 from identity_fixture import (
     account,
     api,
@@ -717,8 +719,17 @@ def verify_conflicting_renewals(person, unknown_card=False):
               WHERE account_id IN (:'first',:'second')""", first=before[0]["accountId"],
             second=before[1]["accountId"])
         consent = review(add_telegram(email, mail, person), email, person)
-        assert expect(200, "commerce/subscription/refuse", dict(id=unchanged[1]["id"]), chat)[1]["prohibited"]
-        assert expect(409, contact + "merge", consent, mail)[1] == {"error": "conflict"}
+        with ThreadPoolExecutor(2) as pool:
+            with hold_lock("LOCK TABLE commerce_card_refusals IN SHARE MODE"):
+                refusal = pool.submit(expect,200,"commerce/subscription/refuse",dict(id=unchanged[1]["id"]),chat)
+                wait(lambda: sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+                    AND relation='commerce_card_refusals'::regclass)""") == "t")
+                merge = pool.submit(expect,409,contact+"merge",consent,mail)
+                wait(lambda: sql("""SELECT EXISTS (SELECT FROM pg_stat_activity
+                    WHERE wait_event_type='Lock' AND (query LIKE '%commerce_club_consents%'
+                       OR query LIKE '%pg_advisory_xact_lock_shared(159,2)%'))""") == "t")
+            assert refusal.result(timeout=8)[1]["prohibited"]
+            assert merge.result(timeout=8)[1] == {"error": "conflict"}
         assert add_address(chat, person, email, expected=409) == {"error": "conflict"}
         assert [buyer(mail), buyer(chat)] == before
         assert subscriptions()[0] == unchanged[0]
