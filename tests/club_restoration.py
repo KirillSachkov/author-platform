@@ -63,7 +63,7 @@ def prepare(tariff, order, cancel=False, price=amount, regular_price=regular):
     oid = order(buyer, offered)
     consent = dict(mode="recurring-card", offer=offered, amount=price, nextDate=scheduled)
     parent, reference = call(
-        "attempts", buyer, agree(buyer,dict(order=oid, connection="tbank", consent=consent))
+        "attempts", buyer, agree(buyer, dict(order=oid, connection="tbank", consent=consent))
     )["url"].split("/")[-2:]
     body = dict(order=oid, attempt=parent, reference=reference, amount=price, connection="tbank")
     assert notify(body, RebillId=reference) == (200, "OK")
@@ -181,9 +181,9 @@ def paid_recheck(tariff, order, checks):
     )
     assert not call("subscription", buyer)["reconciling"]
     prepaid = order(buyer, tariff(6))
-    pay, ref = call("attempts", buyer, agree(buyer,dict(order=prepaid, connection="test")))["url"].split("/")[
-        -2:
-    ]
+    pay, ref = call("attempts", buyer, agree(buyer, dict(order=prepaid, connection="test")))[
+        "url"
+    ].split("/")[-2:]
     assert notify(
         dict(attempt=pay, reference=ref, connection="test", amount=28300), state="failed"
     ) == (200, "OK")
@@ -278,7 +278,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     call("orders", buyer, dict(purchase, offer=newer), 409)
     call("orders", buyer, purchase)
     consent = dict(mode="recurring-card", offer=offer, amount=regular, nextDate=plan["nextDate"])
-    attempt = agree(buyer,dict(order=purchase["id"], connection="tbank", consent=consent))
+    attempt = agree(buyer, dict(order=purchase["id"], connection="tbank", consent=consent))
     call("attempts", buyer, dict(attempt, consent=dict(consent, amount=amount)), 409)
     sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'id'", id=renewal)
     assert not restorable(buyer)
@@ -331,7 +331,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     )
     assert displayed["methods"] == ["tbank"] and displayed["nextAmount"] == regular
     call("orders", buyer, purchase)
-    attempt = agree(buyer,attempt)
+    attempt = agree(buyer, attempt)
     session = call("attempts", buyer, attempt)
     form, ref = session["url"].split("/")[-2:]
     assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]

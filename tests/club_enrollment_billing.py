@@ -33,7 +33,7 @@ def verify_subscription(author, save, page, bot_offer):
         order = str(uuid4())
         expect(200, "commerce/orders", dict(id=order, offer=plan), buyer)
         consent = dict(mode="recurring-card", offer=plan, amount=amount, nextDate=offer["nextDate"])
-        return buyer, agree(buyer,dict(order=order, connection="tbank", consent=consent))
+        return buyer, agree(buyer, dict(order=order, connection="tbank", consent=consent))
 
     def submissions():
         records = output(

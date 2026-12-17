@@ -31,7 +31,9 @@ def check_pending_form(order, half, lifetime, author):
     forms = [order(buyer, lifetime) for _ in range(2)]
 
     def start(identifier):
-        code, _, result = api("commerce/attempts", agree(buyer, dict(order=identifier, connection="test")), buyer)
+        code, _, result = api(
+            "commerce/attempts", agree(buyer, dict(order=identifier, connection="test")), buyer
+        )
         return code, result, identifier
 
     with ThreadPoolExecutor(max_workers=2) as pool:

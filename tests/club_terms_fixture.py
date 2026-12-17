@@ -60,5 +60,10 @@ def configure_club(author):
 
 def agreed_change(buyer, parent, offer, due):
     view = show(buyer, parent=parent, offer=offer, due=due)
-    return dict(id=parent, offer=offer, due=due, clubAgreement=agreement(view),
-                consent=dict(mode="recurring-card", offer=offer, amount=view["amount"], nextDate=due[:10]))
+    return dict(
+        id=parent,
+        offer=offer,
+        due=due,
+        clubAgreement=agreement(view),
+        consent=dict(mode="recurring-card", offer=offer, amount=view["amount"], nextDate=due[:10]),
+    )

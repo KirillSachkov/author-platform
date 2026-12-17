@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from club_terms_fixture import configure_club
+from club_terms_fixture import configure_club, agree
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
 from support_bank_fixture import attempt, container, notify, setup
@@ -79,7 +79,7 @@ def page(route, buyer):
 
 def blocked(buyer, checkout):
     before = sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout)
-    expect(409, "commerce/attempts", dict(order=checkout, connection="test"), buyer)
+    expect(409, "commerce/attempts", agree(buyer, dict(order=checkout, connection="test")), buyer)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'id'", id=checkout) == before
 
 
@@ -112,14 +112,14 @@ def launch_locked(buyer, draft):
     script = """
         import {readFileSync} from "node:fs";
         import {handleCommerce} from "./dist/apps/server/modules/commerce/index.js";
-        const {cookie, offer, draft, id} = JSON.parse(readFileSync(0,'utf-8'));
+        const {cookie, offer, payment, id} = JSON.parse(readFileSync(0,'utf-8'));
         const request=(url,body)=>handleCommerce(new Request('http://localhost/api/v1/commerce/'+url,{
             headers:{cookie,'content-type':'application/json'},
             method:body?'POST':'GET', body:JSON.stringify(body)
         }), async()=>null);
         const listing=await (await request('offers/'+offer)).json();
         const order=await request('orders',{id,offer});
-        const attempt=await request('attempts',{order:draft,connection:'test'});
+        const attempt=await request('attempts',payment);
         console.log(JSON.stringify([listing.offers[0].methods,order.status,attempt.status]));
     """
     result = output(
@@ -133,7 +133,14 @@ def launch_locked(buyer, draft):
         "--input-type=module",
         "-e",
         script,
-        data=json.dumps(dict(cookie=buyer, offer=tariff, draft=draft, id=oid)),
+        data=json.dumps(
+            dict(
+                cookie=buyer,
+                offer=tariff,
+                payment=agree(buyer, dict(order=draft, connection="test")),
+                id=oid,
+            )
+        ),
     )
     assert json.loads(result) == [[], 409, 409]
     assert sql("SELECT count(*) FROM commerce_orders WHERE id=:'id'", id=oid) == "0"
@@ -199,6 +206,7 @@ def browser_check():
                 "eval",
                 "document.querySelector('form[data-offer] button[type=submit]').scrollIntoView({block:'center'})",
             )
+            browser("check", "[name=clubAcceptance]")
             capture("enrollment-offer")
             save("waitlist")
             browser("click", 'form[data-offer] button[type="submit"]')
