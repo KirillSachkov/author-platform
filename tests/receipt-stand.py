@@ -269,6 +269,18 @@ def bank_return():
     output("docker", "exec", container, "touch", "/tmp/expire-" + first["attempt"])
     assert notify(first, "DEADLINE_EXPIRED") == (200, "OK")
     process_until(lambda: order_row(buyer, order)["state"] == "failed")
+    # Even a failed form still owns its contact while CheckOrder is outstanding.
+    sql(
+        "UPDATE commerce_attempts SET recheck_order=true,checked_at=now() WHERE id=:'a'",
+        a=first["attempt"],
+    )
+    changed = dict(id=order, offer=offer, receiptContact=next_contact)
+    assert expect(409, "commerce/orders", changed, buyer)[1] == dict(receiptChanged=True)
+    assert (
+        sql("SELECT receipt_contact FROM commerce_orders WHERE id=:'o'", o=order) == first_contact
+    )
+    sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'", a=first["attempt"])
+    process_until(lambda: order_row(buyer, order)["state"] == "failed")
     # Exercise the actual return link in a clean browser without a stored order ID.
     with tariff_browser("receipt-return") as (browser, login, capture, _):
         login(buyer, "/orders/" + order + "?return=payment")
