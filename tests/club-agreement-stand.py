@@ -110,6 +110,18 @@ def check_documents():
         "UPDATE commerce_club_consents SET agreed_date=agreed_date+1 WHERE parent_attempt=:'a'",
         a=aid,
     )
+    sql(
+        "UPDATE commerce_club_consents SET terminal=terminal||'x' WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert 'data-order="' not in order_page(key, buyer)
+    attempt(buyer, payload, 409)
+    sql(
+        "UPDATE commerce_club_consents SET terminal=left(terminal,-1) WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    assert attempt(buyer, payload) == result
     call("club-terms", author, edition(3, offer="Новые условия."))
     attempt(buyer, payload, 409)
     changed = order_page(key, buyer)
@@ -232,6 +244,13 @@ def one_time():
         assert attempt(who, payload) == started
         attempt(who, dict(payload, order=second), 409)
         aid, ref = started["url"].split("/")[-2:]
+        if months == 6:
+            sql("UPDATE commerce_attempts SET terminal=terminal||'x' WHERE id=:'a'", a=aid)
+            call("club-presentation", who, dict(order=first), 409)
+            assert 'data-order="' not in order_page(first, who)
+            attempt(who, payload, 409)
+            sql("UPDATE commerce_attempts SET terminal=left(terminal,-1) WHERE id=:'a'", a=aid)
+            assert attempt(who, payload) == started
         payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
         assert notify(payment) == (200, "OK")
         record = call("orders/" + first + "/club-agreement", who)

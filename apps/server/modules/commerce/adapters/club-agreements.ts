@@ -192,7 +192,9 @@ async function matchesBankForm(
       AND p.basis IS NOT DISTINCT FROM $4::timestamptz
       AND (p.snapshot - ARRAY['id','digest','expires'])=$5::jsonb
       AND left(p.snapshot->>'expires',10) IS NOT DISTINCT FROM $6::text
-      AND ($7::date IS NULL OR (s.agreed_date=$7 AND s.amount=$8)) AS same
+      AND (t.connection<>'tbank' OR t.terminal=$10)
+      AND ($7::date IS NULL OR (s.state='pending' AND s.terminal=$10
+           AND s.agreed_date=$7 AND s.amount=$8)) AS same
     FROM commerce_attempts t
     LEFT JOIN commerce_club_agreements a ON a.attempt_id=t.id
     LEFT JOIN commerce_club_presentations p ON p.id=a.presentation_id
@@ -209,6 +211,7 @@ async function matchesBankForm(
       projected.calendar?.nextDate ?? null,
       projected.calendar?.nextAmount ?? null,
       attempt ?? null,
+      process.env.TBANK_TERMINAL ?? null,
     ],
   );
   return (
