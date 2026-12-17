@@ -1,6 +1,7 @@
 import { messageField } from "./message-field.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { funnelPath } from "../../packages/contracts/funnels.js";
+import { funnelBodyBytes } from "../../packages/contracts/communications.js";
+import { funnelMediaId, funnelPath } from "../../packages/contracts/funnels.js";
 import {
   adminHead,
   adminShell,
@@ -14,15 +15,40 @@ import { workIcon } from "./graphics.js";
 const path = "/author/funnels";
 
 export function isFunnelRoute(request: IncomingMessage) {
-  return request.url === path || request.url === funnelPath;
+  return (
+    request.url === path ||
+    request.url === funnelPath ||
+    !!funnelMediaId(request.url)
+  );
 }
 
 export async function serveFunnels(
   request: IncomingMessage,
   response: ServerResponse,
 ) {
+  if (request.method === "GET" && request.url && funnelMediaId(request.url)) {
+    const reply = await fetch(new URL(request.url, process.env.API_URL), {
+      headers: { Cookie: request.headers.cookie ?? "" },
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    for (const key of [
+      "content-type",
+      "content-disposition",
+      "cache-control",
+      "x-content-type-options",
+      "content-security-policy",
+    ]) {
+      const value = reply.headers.get(key);
+      if (value) response.setHeader(key, value);
+    }
+    response
+      .writeHead(reply.status)
+      .end(Buffer.from(await reply.arrayBuffer()));
+    return;
+  }
   if (request.url === funnelPath && request.method === "POST") {
-    const body = await readPostBody(request, response, 512 * 1024);
+    const body = await readPostBody(request, response, funnelBodyBytes);
     if (body === undefined) {
       request.resume();
       return;
@@ -50,7 +76,7 @@ export async function serveFunnels(
     return;
   }
   const access = await readAuthorAccess(request.headers.cookie);
-  if (access === 200) sendAdmin(response, 200, page);
+  if (access === 200) sendAdmin(response, 200, page, "media");
   else sendClosed(response, access, "Цепочки доступны автору.");
 }
 

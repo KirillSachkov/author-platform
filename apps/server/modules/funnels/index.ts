@@ -1,4 +1,7 @@
+import { z } from "zod";
+import { funnelBodyBytes } from "../../../../packages/contracts/communications.js";
 import {
+  funnelMediaId,
   funnelAck,
   funnelBotPath,
   funnelCommand,
@@ -16,6 +19,7 @@ import {
 } from "../identity/index.js";
 import {
   applyFunnelCommand,
+  privateMedia,
   claimFunnelDelivery,
   dispatchFunnelDelivery,
   receiveFunnelEvent,
@@ -36,6 +40,12 @@ export async function handleFunnels(
 ) {
   const path = new URL(request.url).pathname;
   const bot = process.env.TELEGRAM_BOT_ID ?? "controlled";
+  const id = funnelMediaId(path);
+  if (id && request.method === "GET") {
+    const actor = await authorizeAuthor(request.headers);
+    if (actor instanceof Response) return actor;
+    return mediaResponse(bot, id);
+  }
   if (request.method !== "POST") return error(404, "not_found");
   if (path === funnelPath) {
     const actor = await authorizeAuthor(request.headers);
@@ -45,14 +55,20 @@ export async function handleFunnels(
     )
       return error(415, "json_required");
     const command = funnelCommand.safeParse(
-      await readJson(request, 512 * 1024),
+      await readJson(request, funnelBodyBytes),
     );
     if (!command.success) return error(400, "invalid_request");
     const owner =
-      command.data.action === "test"
+      command.data.action === "test" ||
+      (command.data.action === "trial" && command.data.target === "owner")
         ? await confirmedTelegram(actor.accountId)
         : undefined;
-    const { status, view } = await applyFunnelCommand(bot, command.data, owner);
+    const { status, view } = await applyFunnelCommand(
+      bot,
+      command.data,
+      actor.accountId,
+      owner,
+    );
     if (status === 200 && command.data.action === "entry") {
       view.botUrl = funnelEntryUrl(command.data.source);
     }
@@ -73,6 +89,14 @@ export async function handleFunnels(
     );
   }
   switch (path) {
+    case funnelBotPath + "media": {
+      const ref = z
+        .strictObject({ id: z.uuid(), delivery: z.uuid() })
+        .safeParse(await readJson(request));
+      return ref.success
+        ? mediaResponse(bot, ref.data.id, ref.data.delivery)
+        : error(400, "invalid_media");
+    }
     case funnelBotPath + "event": {
       const event = funnelEvent.safeParse(await readJson(request));
       if (!event.success) return error(400, "invalid_update");
@@ -86,6 +110,7 @@ export async function handleFunnels(
           bot,
           path === funnelBotPath + "reserve",
           request.headers.get("x-telegram-formatting") === "1",
+          request.headers.get("x-telegram-messages") === "1",
         ),
       );
     case funnelBotPath + "dispatch": {
@@ -217,4 +242,22 @@ export function inspectTransferWorkshop(
   ...args: Parameters<typeof inspectWorkshop>
 ) {
   return inspectWorkshop(...args);
+}
+
+async function mediaResponse(bot: string, id: string, delivery?: string) {
+  const file = await privateMedia(bot, id, delivery);
+  if (!file) return error(404, "media_not_found");
+  const { asset, data } = file;
+  return new Response(new Uint8Array(data), {
+    headers: {
+      "Content-Type": asset.mime,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Content-Disposition":
+        (asset.kind === "document" ? "attachment" : "inline") +
+        "; filename*=UTF-8''" +
+        encodeURIComponent(asset.name).replaceAll("'", "%27"),
+    },
+  });
 }

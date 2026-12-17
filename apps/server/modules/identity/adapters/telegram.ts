@@ -123,7 +123,12 @@ async function decide(
   event: TelegramEvent,
   supportsChanges: boolean,
 ): Promise<BotReply> {
-  if (event.action === "material") return { kind: "material" };
+  // Keep the existing private-chat event name for older bot processes.
+  if (event.action === "material")
+    return {
+      kind: "message",
+      text: "Здесь можно подтвердить вход в личный кабинет. Открой сайт, выбери «Войти через Telegram» и сверь номер запроса. Подтверди вход, только если сам его начал.",
+    };
   const lookup =
     event.action === "start"
       ? await query<Attempt>(

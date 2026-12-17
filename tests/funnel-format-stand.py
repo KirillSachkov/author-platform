@@ -19,6 +19,7 @@ from identity_fixture import (
     start,
     status,
     update,
+    updates,
     user,
     web,
 )
@@ -275,8 +276,37 @@ def mcp_save():
         assert run("preview")["isError"]
 
 
+def welcome():
+    receipt = next(updates)
+    answer = update(user, "/start", update_id=receipt)
+    assert answer["method"] == "sendMessage" and answer["kind"] == "message"
+    assert "Войти через Telegram" in answer["text"] and "Пробный урок" not in answer["text"]
+    assert update(user, "/start", update_id=receipt)["kind"] == "ignored"
+    assert (
+        sql("SELECT count(*) FROM funnels.contact WHERE bot='controlled' AND id=:'u'", u=user)
+        == "0"
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM identity.telegram_link WHERE bot='controlled' AND telegram_id=:'u'""",
+            u=user,
+        )
+        == "0"
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM activity.event
+      WHERE kind='delivery.delivered' AND objects->>'entryUpdate'=:'id'
+      AND objects->>'kind'='service'""",
+            id=receipt,
+        )
+        == "1"
+    )
+
+
 output(*role, "grant", data=email)
 try:
+    welcome()
     proof, token = begin("link", author)
     start(user, token)
     decide(user, proof)

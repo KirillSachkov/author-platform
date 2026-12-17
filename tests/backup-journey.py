@@ -118,10 +118,11 @@ if phase == "seed":
     period = start_monthly_renewal(author)
     sql("INSERT INTO funnels.contact(bot,id,seen_entry_at) VALUES('controlled','43001',now())")
     operation = str(uuid4())
-    author_command("funnels", "broadcast", operationId=operation, recipients=["43001"], text="Практикум")
+    from approved_message import broadcast
+    broadcast(author, operationId=operation, recipients=["43001"], text="Практикум")
     assert tick()["outcome"] == "delivered"
     pending = str(uuid4())
-    author_command("funnels", "broadcast", operationId=pending, recipients=["43001"], text="После сверки")
+    broadcast(author, operationId=pending, recipients=["43001"], text="После сверки")
     delivery = sql("UPDATE funnels.delivery SET due_at=now()+interval '1 day' WHERE operation_id=:'op' RETURNING id", op=pending)
     notification = str(uuid4())
     sql("INSERT INTO identity.contact_notification VALUES(:'id','delayed@example.test',now()+interval '1 day')", id=notification)

@@ -180,8 +180,8 @@ def check(owner, buyer, later_buyer):
     assert telegram("tick")["text"] == "Другое предложение"
     assert telegram("tick")["text"] == "Обычное сообщение"
 
-    expect(200, "funnels", {"action":"broadcast", "operationId":str(uuid4()),
-                            "offerId":target,"recipients":[str(user)],"text":"Напоминание подписчику"}, owner)
+    from approved_message import broadcast
+    broadcast(owner, operationId=str(uuid4()),offerId=target,recipients=[str(user)],text="Напоминание подписчику")
     assert dispatch(telegram("reserve")) == "suppressed"
 
     def branch(kind, target, yes, no):

@@ -389,12 +389,12 @@ def verify_delayed_entry(owner, buyer, account_id, offer, token):
     late_update = marked_entry(late_source, late_stamp)
     plain_update, plain_stamp = next(updates), int(time())
     plain = update(person, "/start", update_id=plain_update, date=plain_stamp)
-    assert plain["method"] == "sendDocument"
+    assert plain["method"] == "sendMessage" and "Войти через Telegram" in plain["text"]
     recent = expect(200, "courses/knowledge?filter=recent", session=buyer)[1]["cards"]
-    assert recent[0]["title"] == "Пробный урок" and recent[0]["source"] is None
+    assert not any(row["title"] == "Пробный урок" for row in recent)
     same_file = [row for row in recent if row.get("source") in (late_source, first_source)]
     assert len(same_file) == 1 and same_file[0]["source"] == late_source
-    assert recent[0]["recent"] >= same_file[0]["recent"]
+    assert recent[0] == same_file[0]
 
     events, _ = history(bearer=token)
     purchase = only(events, "purchase.confirmed", account=account_id, order=order)

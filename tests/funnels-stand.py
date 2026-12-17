@@ -1,5 +1,6 @@
 """Exercise marked entries and author commands against an owned controlled stand."""
 import json
+from approved_message import broadcast
 import os
 import subprocess
 import time
@@ -132,9 +133,10 @@ assert command("status", operationId=operation)["deliveries"] == {"delivered": 3
 
 operation = str(uuid4())
 fields = {"operationId": operation, "recipients": ["31001", "31002", "31001", "31004", "31999"], "text": "Адресная рассылка"}
-command("broadcast", **fields)
-command("broadcast", **fields)
-command("broadcast", 409, **(fields | {"text": "Другое сообщение"}))
+command("broadcast", 409, **fields)
+confirmation = broadcast(owner, **fields)
+command("confirm", **confirmation)
+command("confirm", 409, **(confirmation | {"id":str(uuid4())}))
 assert tick()["chat"] == "31001"
 assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": 1}
@@ -151,7 +153,7 @@ command("stop",versionId=old)
 assert dispatch(reserved_step) == "suppressed"
 
 operation = str(uuid4())
-command("broadcast",operationId=operation,recipients=["31001"],text="После резервирования")
+broadcast(owner,operationId=operation,recipients=["31001"],text="После резервирования")
 reserved_broadcast = reserve_job()
 assert reserved_broadcast["chat"] == "31001"
 update(31001,"/stop")
@@ -163,8 +165,8 @@ assert tick()["text"] == "Рассылка отключена."
 # Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
 operation = str(uuid4())
 mass = dict(operationId=operation, recipients="all", text="Все подписчики")
-command("broadcast", **mass)
-command("broadcast", 409, **(mass | {"recipients":["31003"]}))
+confirm_all = broadcast(owner, **mass)
+command("confirm", 409, **(confirm_all | {"operationId":str(uuid4())}))
 recipients = []
 while True:
     message = tick()
@@ -175,7 +177,7 @@ while True:
 assert len(set(recipients)) == len(recipients)
 assert set(recipients) & {"31001","31002","31003","31004","31005"} == {"31003","31005"}
 assert enter(31006, "demo_old")["document"] == "Первая версия"
-command("broadcast", **mass)
+command("confirm", **confirm_all)
 assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": len(recipients)}
 

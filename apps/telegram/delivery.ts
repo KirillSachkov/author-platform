@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sampleFile } from "../../packages/contracts/telegram.js";
 import {
   formatTelegram,
@@ -21,9 +22,11 @@ async function internal(path: string, body: unknown, timeout = 10000) {
       "Content-Type": "application/json",
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
+      "X-Telegram-Messages": "1",
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
+    redirect: "error",
     signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new Error("Telegram application API unavailable");
@@ -173,7 +176,31 @@ export function funnelOfferUrl(
   return url.href;
 }
 
-export function funnelMessage(job: FunnelDelivery) {
+// Fetch from the application API only, and only while this bot owns the
+// reservation. Never pass an author-provided URL or file identifier to Telegram.
+export async function mediaFor(job: FunnelDelivery) {
+  const media = new Map<string, Blob>();
+  for (const asset of job.media ?? []) {
+    const response = await internal(
+      funnelBotPath + "media",
+      { id: asset.id, delivery: job.id },
+      15000,
+    );
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (
+      bytes.length !== asset.bytes ||
+      createHash("sha256").update(bytes).digest("hex") !== asset.sha256
+    )
+      throw new Error("Telegram media mismatch");
+    media.set(asset.id, new Blob([bytes], { type: asset.mime }));
+  }
+  return media;
+}
+
+export function funnelMessage(
+  job: FunnelDelivery,
+  assets?: ReadonlyMap<string, Blob>,
+) {
   if (job.document !== undefined) {
     const form = new FormData();
     form.set("chat_id", job.chat);
@@ -194,11 +221,51 @@ export function funnelMessage(job: FunnelDelivery) {
     job.choices?.map((text, index) => [
       { text, callback_data: "f:" + job.id + ":" + index },
     ]) ?? [];
+  for (const button of job.buttons ?? [])
+    keyboard.push([{ text: button.label, url: button.url }]);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },
     ]);
   if (offer) keyboard.unshift([{ text: "Открыть предложение", url: offer }]);
+  if (job.media?.length) {
+    const form = new FormData();
+    form.set("chat_id", job.chat);
+    const caption = {
+      caption: message.text,
+      ...("entities" in message ? { caption_entities: message.entities } : {}),
+    };
+    const album = job.media.length > 1;
+    if (album && keyboard.length) throw new Error("Unexpected album keyboard");
+    const parts = job.media.map((asset, index) => {
+      const file = assets?.get(asset.id);
+      if (!file) throw new Error("Missing Telegram media");
+      const name = album ? "file" + index : asset.kind;
+      form.set(name, file, asset.name);
+      return {
+        type: asset.kind,
+        media: "attach://" + name,
+        ...(index === 0 ? caption : {}),
+      };
+    });
+    if (album) {
+      form.set("media", JSON.stringify(parts));
+      return { method: "sendMediaGroup", body: form };
+    }
+    form.set("caption", caption.caption);
+    if (caption.caption_entities)
+      form.set("caption_entities", JSON.stringify(caption.caption_entities));
+    if (keyboard.length)
+      form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
+    return {
+      method: {
+        photo: "sendPhoto",
+        video: "sendVideo",
+        document: "sendDocument",
+      }[job.media[0]!.kind],
+      body: form,
+    };
+  }
   return {
     method: "sendMessage",
     body: JSON.stringify({

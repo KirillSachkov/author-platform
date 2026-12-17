@@ -1,10 +1,22 @@
-import { formatTelegram, telegramText } from "./telegram-format.js";
+import { formatTelegram } from "./telegram-format.js";
+import {
+  channelId,
+  messageCommands,
+  messageExtras,
+  recipients,
+  validMessage,
+} from "./communications.js";
 export { formatTelegram };
 export { telegramLink, type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
 
 export const funnelPath = "/api/v1/funnels";
+export const funnelMediaPath = funnelPath + "/media/";
+export function funnelMediaId(path: string | undefined) {
+  if (!path?.startsWith(funnelMediaPath)) return;
+  return z.uuid().safeParse(path.slice(funnelMediaPath.length)).data;
+}
 export const funnelBotPath = "/api/v1/internal/funnels/";
 export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
 const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
@@ -44,13 +56,9 @@ export const funnelBranch = z.discriminatedUnion("kind", [
   }),
 ]);
 export type FunnelBranch = z.infer<typeof funnelBranch>;
-const validText = (message: { format?: "rich" | undefined; text: string }) =>
-  message.format
-    ? Boolean(formatTelegram(message.text))
-    : telegramText(message.text);
 const step = z
   .strictObject({
-    format: z.literal("rich").optional(),
+    ...messageExtras,
     branch: funnelBranch.optional(),
     id: stepId,
     text,
@@ -63,7 +71,7 @@ const step = z
     offerId: z.uuid().optional(),
     choices: z.array(choice).min(2).max(5).optional(),
   })
-  .refine(validText);
+  .refine(validMessage);
 export const funnelDraft = z.strictObject({
   title,
   material: z.union([
@@ -97,7 +105,13 @@ export const funnelCommand = z.discriminatedUnion("action", [
     expectedRevision: z.number().int().nonnegative(),
     draft: funnelDraft,
   }),
-  z.strictObject({ action: z.literal("preview"), slug: sourceTag }),
+  z.strictObject({
+    action: z.literal("preview"),
+    slug: sourceTag,
+    revision: z.int().positive().optional(),
+  }),
+  z.strictObject({ action: z.literal("history"), slug: sourceTag }),
+  ...messageCommands,
   z.strictObject({
     action: z.literal("publish"),
     slug: sourceTag,
@@ -118,7 +132,7 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("broadcast"),
     operationId: z.uuid(),
-    recipients: z.union([z.literal("all"), z.array(contactId).min(1).max(100)]),
+    recipients,
     offerId: z.uuid().optional(),
     text,
   }),
@@ -150,11 +164,12 @@ export type FunnelEvent = z.infer<typeof funnelEvent>;
 
 export const funnelDelivery = z
   .strictObject({
-    format: z.literal("rich").optional(),
+    ...messageExtras,
     previewOffer: z.uuid().optional(),
     student: contactId.optional(),
     id: z.uuid(),
-    chat: contactId,
+    chat: z.union([contactId, channelId]),
+    channel: z.enum(["preview", "publish"]).optional(),
     text: z.string(),
     document: z.string().optional(),
     offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
@@ -162,8 +177,8 @@ export const funnelDelivery = z
   })
   .refine(
     (job) =>
-      validText(job) &&
-      (!job.format || job.document === undefined) &&
+      validMessage(job) &&
+      !!job.channel === job.chat.startsWith("-") &&
       (!job.previewOffer || (!job.offer && job.document === undefined)),
   );
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
