@@ -211,7 +211,7 @@ function terms(o: Payable, view?: ClubPresentation) {
     existing +
     member +
     method +
-    (club?.discount && !view
+    (club?.discount && !view?.calendar
       ? `<p class="fine">${discountTerms(club, o.amount)}</p>`
       : "") +
     switching +

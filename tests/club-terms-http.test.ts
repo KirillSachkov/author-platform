@@ -162,6 +162,46 @@ await test("only a matching presentation can enable club checkout and the exact 
   assert.equal((await fetch(web.url + "/club-terms/3")).status, 404);
 });
 
+await test("a discounted one-time purchase shows both the total and the regular price before acceptance", async (t) => {
+  const part = {
+    ...club,
+    recurring: false,
+    discount: { ...club.discount, periods: 1 },
+  };
+  const oneTime = {
+    ...sale,
+    parts: [part],
+    nextDate: undefined,
+    nextAmount: undefined,
+  };
+  const document = {
+    ...doc,
+    plans: [{ months: 6 as const, recurring: false }],
+  };
+  const display = {
+    ...shown(document),
+    parts: oneTime.parts,
+    calendar: null,
+    permission: null,
+    reminder: null,
+  };
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (req.url?.startsWith("/api/v1/commerce/offers"))
+      return json(res, 200, { offers: [oneTime], methods: ["tbank"] });
+    if (req.url === "/api/v1/commerce/club-presentation")
+      return json(res, 200, display);
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id, get)).text();
+  assert.ok(
+    html.includes('name="clubAcceptance"') && !html.includes('name="consent"'),
+  );
+  assert.ok(html.includes("К оплате · 570"));
+  assert.ok(html.includes("Обычная цена – 730"));
+});
+
 await test("a proposed future charge needs a fresh presentation and a separate decision even for payment acceptance", async (t) => {
   const parent = randomUUID();
   const proposal = {
