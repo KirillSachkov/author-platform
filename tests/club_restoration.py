@@ -6,7 +6,7 @@ import json
 from club_pending import check_locked
 from stand_lock import hold_lock
 from club_sales_browser import check_private_checkout
-from club_terms_fixture import agree
+from club_terms_fixture import agree, edition
 from cabinet_fixture import account, expect, output, sql
 from support_bank_fixture import container, notify
 
@@ -236,7 +236,7 @@ def paid_recheck(tariff, order, checks):
     checks.append("Дубль сохранил цену. Другой идентификатор остановил оплату до сверки.")
 
 
-def verify_restoration(tariff, order, enrollment_mode, checks):
+def verify_restoration(tariff, order, enrollment_mode, checks, author):
     paid_recheck(tariff, order, checks)
     early, cancelled, _ = prepare(tariff, order, True)
     renewals()
@@ -302,8 +302,15 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
         dict(offer=newer),
         dict(consent, offer=newer, amount=other["nextAmount"], nextDate=other["nextDate"]),
     )
+    # The current public edition drops six-month payments. The customer's
+    # individual restoration window still belongs to the original agreement.
+    call("club-terms", author, edition(2, plans=[dict(months=1, recurring=True)]))
+    assert call("offers/" + newer, buyer)["offers"][0]["methods"] == []
     enrollment_mode("closed")
     assert call("subscription", buyer)["id"] == parent
+    assert call(path, buyer)["offers"][0]["methods"] == ["tbank"]
+    document = call("club-presentation", buyer, dict(offer=offer, restore=parent))
+    assert document["document"] == edition() and document["restoration"] == parent
 
     # A tab opened earlier is not authority to charge after the deadline.
     def set_age(hours):
@@ -334,6 +341,9 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     assert displayed["methods"] == ["tbank"] and displayed["nextAmount"] == regular
     call("orders", buyer, purchase)
     attempt = agree(buyer, attempt)
+    assert (
+        attempt["clubAgreement"]["edition"] == 1 and attempt["clubAgreement"]["action"] == "accept"
+    )
     session = call("attempts", buyer, attempt)
     form, ref = session["url"].split("/")[-2:]
     assert check_locked(buyer, purchase["id"])["methods"] == ["tbank"]

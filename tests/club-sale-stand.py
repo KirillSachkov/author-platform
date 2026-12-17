@@ -154,7 +154,7 @@ try:
         "Два заказа открыли одну форму. Пока банк не ответил, ручная бессрочная выдача остановлена. После оплаты напоминание о прежнем сроке снято."
     )
     check_sales(author, settings, change)
-    verify_restoration(tariff, order, enrollment_mode, checks)
+    verify_restoration(tariff, order, enrollment_mode, checks, author)
 finally:
     output(*role, "revoke", data=email)
 

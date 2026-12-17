@@ -2,8 +2,9 @@
 
 import sys
 from uuid import uuid4
+from urllib.request import Request, urlopen
 from club_agreement_browser import early_offer, checkout
-from cabinet_fixture import account, expect, output, sql
+from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
@@ -41,6 +42,11 @@ def attempt(who, body, code=200):
     return call("attempts", who, body, code)
 
 
+def order_page(key, who):
+    with urlopen(Request(web + "/orders/" + key, headers={"Cookie": who}), timeout=10) as response:
+        return response.read().decode()
+
+
 def check_documents():
     enrollment = call("club-enrollment", author)
     call("club-enrollment", author, dict(revision=enrollment["revision"], mode="open", window=None))
@@ -52,6 +58,7 @@ def check_documents():
     call("club-terms", buyer, edition(), 403)
     call("club-terms", author, edition(1, acceptance="payment"), 400)
     call("club-terms", author, edition(1, offer=" "), 400)
+    call("club-terms", author, edition(2), 409)
     assert call("club-terms", author, edition()) == {"edition": 1}
     call("club-terms", author, edition(1, offer="Правка"), 409)
     assert call("club-terms/1", buyer) == edition()
@@ -91,8 +98,15 @@ def check_documents():
     assert proof["shownAt"] <= proof["actedAt"] and proof["paidAt"] is None
     assert proof["presentation"] == newer and proof["consent"] == consent
     call("orders/" + key + "/club-agreement", other, code=404)
+    assert f'data-order="{key}"' in order_page(key, buyer)
     call("club-terms", author, edition(3, offer="Новые условия."))
     attempt(buyer, payload, 409)
+    changed = order_page(key, buyer)
+    assert 'data-order="' not in changed and 'data-payment-order="' in changed
+    assert "Условия заказа · Редакция 2" in changed and "/club-terms/3#offer" not in changed
+    assert "Ждём ответ банка" in changed
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "1"
     payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
     for _ in range(2):
         assert notify(payment, RebillId=ref, CardId="12345678", Pan="400000******4321") == (
@@ -216,6 +230,17 @@ def one_time():
             sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=aid)
             == "0"
         )
+    # A payment URL can predate the first agreement migration. There is no
+    # authority to attach a replacement version to that pending bank form.
+    oid = order(stranger, offer)
+    old = attempt(
+        stranger,
+        dict(order=oid, connection="tbank", clubAgreement=agreement(show(stranger, order=oid))),
+    )
+    sql("DELETE FROM commerce_club_agreements WHERE attempt_id=:'a'", a=old["url"].split("/")[-2])
+    page = order_page(oid, stranger)
+    assert 'data-order="' not in page and "Ждём ответ банка" in page
+    assert "data-order-agreement" not in page
     checks.append(
         "За два разовых срока и бессрочный доступ приняты отдельные договоры без сохранения карты."
     )
