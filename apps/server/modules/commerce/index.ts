@@ -479,6 +479,11 @@ export async function handleCommerce(
     if (!selected) return fail(404);
     if (selected.openCourse && !selected.lifetimePurchase)
       return Response.json({ existingAccess: true }, { status: 409 });
+    if (!account.email)
+      return Response.json(
+        { error: "receipt_contact_required" },
+        { status: 400 },
+      );
     const order = await db.reserve(
       b.data.id,
       account.accountId,

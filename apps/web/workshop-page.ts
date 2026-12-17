@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { workshopPath } from "../../packages/contracts/workshop.js";
+import {
+  workshopPath,
+  workshopCommand,
+  workshopView,
+} from "../../packages/contracts/workshop.js";
 import { readAuthorAccess, readPostBody } from "./auth-proxy.js";
 import { adminHead, adminShell, sendAdmin, sendClosed } from "./admin-shell.js";
 import { workHead } from "./work-shell.js";
@@ -26,12 +30,26 @@ export async function serveWorkshop(req: IncomingMessage, res: ServerResponse) {
       redirect: "error",
       signal: AbortSignal.timeout(7000),
     });
+    let result = Buffer.from(await reply.arrayBuffer());
+    if (reply.ok && workshopCommand.parse(JSON.parse(body)).action === "list") {
+      const list = workshopView.safeParse(JSON.parse(result.toString("utf8")));
+      if (!list.success) {
+        res
+          .writeHead(502, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+          })
+          .end(JSON.stringify({ error: "unavailable" }));
+        return;
+      }
+      result = Buffer.from(JSON.stringify(list.data));
+    }
     res
       .writeHead(reply.status, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
       })
-      .end(Buffer.from(await reply.arrayBuffer()));
+      .end(result);
     return;
   }
   if (req.method !== "GET" || req.url === workshopPath) {

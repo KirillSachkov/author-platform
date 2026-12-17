@@ -24,7 +24,7 @@ const check = (name: string, text: string, checked = false) =>
 function preferences(view: WorkshopView, p: WorkshopPreferences | null) {
   return (
     check("notices", "Получать уведомления о практикуме", p?.notices ?? true) +
-    (view.identity === "account"
+    (view.canEmailBackup
       ? check(
           "emailBackup",
           "Получить письмо на подтверждённую почту, если Telegram недоступен",

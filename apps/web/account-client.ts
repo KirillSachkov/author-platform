@@ -1,3 +1,4 @@
+import { SignInBusy, withSignInLock } from "./sign-in-lock.js";
 import { commerceDestination, learningDestination } from "./entry-route.js";
 import {
   contactPaths,
@@ -20,6 +21,7 @@ type TelegramAttempt = {
   proof: z.infer<typeof telegramProof>;
   statusRequest?: AbortController;
   approved: boolean;
+  cancelling: boolean;
 };
 
 // The page carries either the sign-in steps or the signed-in account.
@@ -29,7 +31,7 @@ function find<T extends HTMLElement = HTMLElement>(id: string) {
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return find<T>(id) as T;
 }
-function firstScreen() {
+function fallbackScreen() {
   return find("signed-in") ? "signed-in" : "email-step";
 }
 const codeLifetime = 5 * 60 * 1000;
@@ -37,7 +39,7 @@ const resendPause = 60;
 let screen =
   document.querySelector<HTMLElement>(
     "[data-view]:not([hidden]), .statw:not([hidden])",
-  )?.id ?? firstScreen();
+  )?.id ?? fallbackScreen();
 let deliveryAddress = "";
 let codeSentAt = 0;
 let submitting = false;
@@ -104,7 +106,7 @@ function show(next: string, focus = true) {
     document.body.classList.toggle("solo", next !== "signed-in");
   if (previous !== next && pageView) {
     const back =
-      next === firstScreen() ||
+      next === fallbackScreen() ||
       (order.includes(next) && order.indexOf(next) < order.indexOf(previous));
     pageView.classList.remove("enA", "fwd", "bwd");
     void pageView.offsetWidth;
@@ -402,22 +404,41 @@ function lockActions(locked: boolean) {
   find("signed-in")?.setAttribute("aria-busy", String(locked));
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
-  >("#email-form button,#contact-form button,#sign-out"))
+  >(
+    "#entry-step button,#email-form button,#contact-form button,#sign-out,[data-cancel-telegram],#telegram-complete",
+  ))
     field.disabled = locked;
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
     field.readOnly = locked;
 }
 function postAuth(
   operation: string,
-  body: Record<string, string>,
+  body: Record<string, string | undefined>,
   signal?: AbortSignal,
 ) {
-  return fetch(`/api/v1/auth/${operation}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const send = async () => {
+    // Don't leave a cookie-setting request running beyond the fallback lock.
+    const controller =
+      operation === "sign-in" || operation === "telegram/complete"
+        ? new AbortController()
+        : undefined;
+    const timeout = controller
+      ? window.setTimeout(() => controller.abort(), 25000)
+      : undefined;
+    const abort = controller?.signal ?? signal;
+    try {
+      return await fetch(`/api/v1/auth/${operation}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...(abort ? { signal: abort } : {}),
+      });
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  };
+  if (operation === "sign-in") return withSignInLock(send);
+  return send();
 }
 function hasSuccess(result: unknown) {
   return (
@@ -446,6 +467,8 @@ async function submit(
       (operation === "sign-out" && response.status === 401)
     ) {
       success();
+    } else if (operation === "sign-in" && response.status === 409) {
+      show("telegram-conflict");
     } else if (response.status === 429) {
       show("limited");
     } else {
@@ -456,12 +479,19 @@ async function submit(
         true,
       );
     }
-  } catch {
+  } catch (reason) {
+    if (reason instanceof SignInBusy) {
+      show("telegram-conflict");
+      return;
+    }
     showConnectionError(
       operation === "sign-out"
         ? undefined
         : () => {
-            show(operation === "sign-in" ? "code-step" : firstScreen(), false);
+            show(
+              operation === "sign-in" ? "code-step" : fallbackScreen(),
+              false,
+            );
             submit(operation, body, rejected, success).catch(connectionError);
           },
     );
@@ -475,6 +505,11 @@ function clearTelegramAttempt() {
   telegramAttempt?.statusRequest?.abort();
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
+  const qr = find<HTMLCanvasElement>("telegram-qr");
+  if (qr) {
+    qr.hidden = true;
+    qr.width = 0;
+  }
   element("telegram-command").textContent = "";
   element("telegram-attempt").textContent = "";
   element("telegram-id").textContent = "";
@@ -494,7 +529,13 @@ function showTelegramApproval(attempt: TelegramAttempt, telegramId: string) {
 }
 async function checkTelegramStatus() {
   const attempt = telegramAttempt;
-  if (!attempt || attempt.approved || attempt.statusRequest || submitting)
+  if (
+    !attempt ||
+    attempt.cancelling ||
+    attempt.approved ||
+    attempt.statusRequest ||
+    submitting
+  )
     return;
   window.clearTimeout(telegramPoll);
   const request = new AbortController();
@@ -505,6 +546,15 @@ async function checkTelegramStatus() {
       attempt.proof,
       request.signal,
     );
+    if (
+      response.status === 403 &&
+      !request.signal.aborted &&
+      attempt === telegramAttempt
+    ) {
+      clearTelegramAttempt();
+      location.reload();
+      return;
+    }
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
     if (request.signal.aborted || attempt !== telegramAttempt) return;
@@ -516,30 +566,38 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        showTelegramApproval(attempt, status.telegramId);
+        if (attempt.purpose === "link")
+          showTelegramApproval(attempt, status.telegramId);
+        else {
+          attempt.approved = true;
+          await withSignInLock(
+            () => finishTelegram("complete"),
+            request.signal,
+          );
+        }
         break;
       case "cancelled":
       case "expired":
       case "conflict":
         clearTelegramAttempt();
-        show(
-          {
-            cancelled: "telegram-rejected",
-            expired: "telegram-expired",
-            conflict: "telegram-conflict",
-          }[status.state],
-        );
+        show(telegramProblem(status.state));
         break;
       case "consumed":
         clearTelegramAttempt();
         enterCabinet();
         break;
     }
-  } catch {
-    if (!request.signal.aborted && attempt === telegramAttempt)
-      showConnectionError(() => {
-        checkTelegramStatus().catch(connectionError);
-      });
+  } catch (reason) {
+    if (request.signal.aborted || attempt !== telegramAttempt) return;
+    if (reason instanceof SignInBusy) {
+      clearTelegramAttempt();
+      show("telegram-conflict");
+      return;
+    }
+    attempt.approved = false;
+    showConnectionError(() => {
+      checkTelegramStatus().catch(connectionError);
+    });
   } finally {
     if (attempt.statusRequest === request) delete attempt.statusRequest;
   }
@@ -553,6 +611,8 @@ async function beginTelegram(body: TelegramBegin) {
     const response = await postAuth("telegram/begin", body);
     if (response.status !== 200) {
       if (response.status === 429) show("limited");
+      else if (response.status === 409 && body.purpose === "login")
+        show("telegram-conflict");
       else
         announce(
           "Не удалось начать подтверждение через Telegram. Попробуй ещё раз.",
@@ -572,6 +632,7 @@ async function beginTelegram(body: TelegramBegin) {
       purpose: body.purpose,
       proof: { attemptId, browserSecret },
       approved: false,
+      cancelling: false,
     };
     element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =
@@ -579,6 +640,22 @@ async function beginTelegram(body: TelegramBegin) {
     element("telegram-complete").textContent =
       body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
+    if (body.purpose === "login" && destination.href) {
+      const link = destination.href;
+      if (matchMedia("(pointer: coarse) and (max-width: 767px)").matches)
+        window.open(link, "_blank", "noopener,noreferrer");
+      else {
+        const current = telegramAttempt;
+        import("./telegram-qr.js")
+          .then(({ drawTelegramCode }) => {
+            if (telegramAttempt === current)
+              drawTelegramCode(element<HTMLCanvasElement>("telegram-qr"), link);
+          })
+          .catch(() => {
+            // The direct link remains usable when the QR module is unavailable.
+          });
+      }
+    }
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
@@ -586,10 +663,28 @@ async function beginTelegram(body: TelegramBegin) {
   }
   await checkTelegramStatus();
 }
+function telegramProblem(reason: unknown) {
+  switch (reason) {
+    case "expired":
+      return "telegram-expired";
+    case "cancelled":
+      return "telegram-rejected";
+    case "consumed":
+    case "active_session":
+    case "conflict":
+      return "telegram-conflict";
+  }
+  throw new Error("Unexpected Telegram response");
+}
 async function finishTelegram(operation: "cancel" | "complete") {
   const attempt = telegramAttempt;
-  if (!attempt || submitting || (operation === "complete" && !attempt.approved))
+  if (
+    !attempt ||
+    submitting ||
+    (operation === "complete" && (!attempt.approved || attempt.cancelling))
+  )
     return;
+  if (operation === "cancel") attempt.cancelling = true;
   window.clearTimeout(telegramPoll);
   attempt.statusRequest?.abort();
   delete attempt.statusRequest;
@@ -597,19 +692,47 @@ async function finishTelegram(operation: "cancel" | "complete") {
   try {
     const response = await postAuth(`telegram/${operation}`, attempt.proof);
     if (attempt !== telegramAttempt) return;
+    if (response.status === 403) {
+      clearTelegramAttempt();
+      location.reload();
+      return;
+    }
+    if (response.status === 409) {
+      const problem: unknown = await response.json();
+      const failure = telegramProblem(
+        problem && typeof problem === "object" && "error" in problem
+          ? problem.error
+          : undefined,
+      );
+      clearTelegramAttempt();
+      show(failure);
+      return;
+    }
     if (response.status !== 200 || !hasSuccess(await response.json())) {
       throw new Error("Telegram request unavailable");
     }
     clearTelegramAttempt();
     if (operation === "cancel") {
-      show(firstScreen());
+      show(fallbackScreen());
       toast("Запрос отменён. Можно начать заново.");
     } else if (attempt.purpose === "link") reloadWith("Telegram подключён");
     else enterCabinet();
     return;
   } catch {
     if (attempt !== telegramAttempt) return;
+    if (attempt.cancelling) {
+      showConnectionError(() => {
+        finishTelegram("cancel").catch(connectionError);
+      });
+      return;
+    }
     showTelegramPending(attempt);
+    if (attempt.purpose === "login") {
+      showConnectionError(() => {
+        checkTelegramStatus().catch(connectionError);
+      });
+      return;
+    }
     toast("Не удалось завершить действие. Проверяем состояние запроса.");
   } finally {
     lockActions(false);
@@ -659,7 +782,7 @@ function leave() {
   else if (contactFlow) submitContact("cancel").catch(connectionError);
   else if (telegramAttempt) finishTelegram("cancel").catch(connectionError);
   else {
-    show(firstScreen(), false);
+    show(fallbackScreen(), false);
     find("email")?.focus();
   }
 }
@@ -703,6 +826,7 @@ if (email && code) {
   try {
     email.value = sessionStorage.getItem("checkout-email") ?? "";
     sessionStorage.removeItem("checkout-email");
+    if (email.value && screen === "entry-step") show("email-step", false);
   } catch {
     // Browser storage may be disabled.
   }
@@ -713,13 +837,6 @@ if (email && code) {
     if (!validEmail(address)) {
       setError("email", emailProblem);
       email.focus();
-    } else if (
-      event instanceof SubmitEvent &&
-      event.submitter === find("telegram-login")
-    ) {
-      beginTelegram({ purpose: "login", email: address }).catch(
-        connectionError,
-      );
     } else requestCode(address, false);
   });
   const signIn = () => {
@@ -752,13 +869,11 @@ if (email && code) {
       requestCode(deliveryAddress, true);
   });
   onAll("[data-resend]", () => requestCode(deliveryAddress, true));
+  on("email-login", () => show("email-step"));
   onAll("[data-telegram-login]", () => {
-    show(firstScreen(), false);
-    beginTelegram({ purpose: "login", email: email.value.trim() }).catch(
-      connectionError,
-    );
+    if (screen !== "entry-step") show(fallbackScreen(), false);
+    beginTelegram({ purpose: "login" }).catch(connectionError);
   });
-  onAll("[data-email-code]", () => requestCode(email.value.trim(), false));
   on("edit-email", leave);
 }
 function bindProfile() {

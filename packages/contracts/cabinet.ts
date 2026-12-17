@@ -16,27 +16,29 @@ export const courseCard = z.object({
 });
 export type CourseCard = z.infer<typeof courseCard>;
 // Everything the navigation around a page needs. The server decides every right.
-export const cabinetView = z.object({
-  email: z.email(),
-  author: z.boolean(),
-  club: z.object({
-    lifetime: z.literal(true).optional(),
-    expires: z.string().nullable(),
-    previous: z.string().nullable(),
-  }),
-  transfer: z
-    .array(
-      z.object({
-        title: z.string(),
-        expires: z.string().nullable(),
-        active: z.boolean(),
-      }),
-    )
-    .optional(),
-  mine: z.int().nonnegative(),
-  saved: z.int().nonnegative().optional(),
-  lives: z.boolean(),
-  navigator: z.boolean(),
-  courses: z.array(courseCard),
-});
+export const cabinetView = z
+  .object({
+    email: z.email().nullable(),
+    author: z.boolean(),
+    club: z.object({
+      lifetime: z.literal(true).optional(),
+      expires: z.string().nullable(),
+      previous: z.string().nullable(),
+    }),
+    transfer: z
+      .array(
+        z.object({
+          title: z.string(),
+          expires: z.string().nullable(),
+          active: z.boolean(),
+        }),
+      )
+      .optional(),
+    mine: z.int().nonnegative(),
+    saved: z.int().nonnegative().optional(),
+    lives: z.boolean(),
+    navigator: z.boolean(),
+    courses: z.array(courseCard),
+  })
+  .refine((cabinet) => !cabinet.author || cabinet.email !== null);
 export type Cabinet = z.infer<typeof cabinetView>;

@@ -9,7 +9,7 @@
 | POST `/api/v1/auth/request-code` | JSON с `email` | 200 после приёма письма по SMTP, 400 при ошибке адреса, 429 при частых повторах, 503 при недоступной доставке |
 | POST `/api/v1/auth/sign-in` | JSON с `email` и строкой `code` | 200 и сессионная cookie HttpOnly. Непригодный код даёт 400. |
 | POST `/api/v1/auth/sign-out` | JSON `{}` и cookie | 200 после завершения сессии. Прежняя cookie перестаёт открывать кабинет. |
-| GET `/api/v1/account` | Cookie сессии | `{accountId,email,role}` для текущего кабинета, 401 для гостя |
+| GET `/api/v1/account` | Cookie сессии | `{accountId,email,role}` для текущего кабинета, `email` равен `null` при входе только через бота, 401 для гостя |
 | GET `/api/v1/author` | Cookie сессии автора | Те же поля, 401 для гостя, 403 для покупателя |
 
 Схемы версии v1 находятся в `packages/contracts/identity.ts`. Браузер отправляет JSON на свой origin. Успешный POST возвращает `{"ok":true}`, ошибка API содержит поле `error`. Постоянный `accountId` соответствует `user.id` Better Auth. Повторный вход с подтверждённой почтой возвращает тот же ID. Покупки и привязки ссылаются на него. Значения `role` для кабинета — `buyer` или `author`.

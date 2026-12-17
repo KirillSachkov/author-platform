@@ -348,8 +348,14 @@ export function cases(f) {
         json: { state, telegramId: state === "approved" ? "1234567890" : null },
       }),
     );
-    await page.fill("#email", "guest@example.test");
-    await page.click("#telegram-login");
+    // The confirmation screen now belongs exclusively to account linking.
+    if (state === "approved" || state === "pending")
+      await page.click("#telegram-link");
+    else {
+      if (new URL(page.url()).origin === process.env.DESIGN_ACCEPTED_WEB)
+        await page.fill("#email", "guest@example.test");
+      await page.click("#telegram-login");
+    }
     await page.waitForSelector(
       {
         pending: "#telegram-step",
@@ -362,10 +368,20 @@ export function cases(f) {
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement.blur());
   };
+  // The legacy email screen is a secondary path in the bot-first entry.
+  const chooseEmail = async (page) => {
+    if (await page.locator("#email-login").isVisible())
+      await page.click("#email-login");
+  };
+  // Both builds show the same instant even when opening the email step
+  // takes longer in one of them. The real input debounce still runs.
+  const freezeCodeTime = (page) =>
+    page.clock.setFixedTime(new Date("2030-01-02T10:00:00Z"));
   const limited = (status) => async (page) => {
     await page.route("**/auth/request-code", (r) =>
       status ? r.fulfill({ status, json: { error: "x" } }) : r.abort(),
     );
+    await chooseEmail(page);
     await page.fill("#email", "guest@example.test");
     await page.click("#email-form .btn-acc");
     await page.waitForSelector(
@@ -379,7 +395,7 @@ export function cases(f) {
   const link = (text) => `<span class="link">${text}</span>`;
   const auth = (name, frame, act, data = {}) => ({
     name,
-    role: null,
+    role: ["auth-approved", "auth-wait"].includes(name) ? "empty" : null,
     route: "/account",
     board: "Auth",
     prepare: authScreen,
@@ -401,8 +417,8 @@ export function cases(f) {
     }),
     auth("auth-approved", "Новое устройство", telegram("approved"), {
       texts: [
-        ["Новое устройство", "Вход через Telegram"],
-        ["Да, это я", "Подтвердить вход"],
+        ["Новое устройство", "Подключить Telegram"],
+        ["Да, это я", "Подтвердить привязку"],
         ["Нет, выйти везде", "Нет, отменить"],
       ],
       drop: [".psub"],
@@ -725,7 +741,11 @@ export function cases(f) {
       "guest",
       "/account",
       { tab: "courses", stack: [{ s: "signin" }] },
-      { widths: everywhere, text: signInText },
+      { widths: everywhere, text: signInText, act: async (page) => {
+        await chooseEmail(page);
+        await page.evaluate(() => document.activeElement.blur());
+        await page.mouse.move(0, 0);
+      } },
     ),
     screen(
       "signin-error",
@@ -743,6 +763,7 @@ export function cases(f) {
       {
         text: signInText,
         act: async (page) => {
+          await chooseEmail(page);
           await page.fill("#email", "student@");
           await page.click("#email-form .btn-acc");
           await page.evaluate(() => document.activeElement.blur());
@@ -762,11 +783,12 @@ export function cases(f) {
       {
         text: [["Отправить ещё раз · 0:42", "Отправить ещё раз · 1:00"]],
         act: async (page) => {
-          await page.clock.install();
+          await freezeCodeTime(page);
           await page.route("**/auth/request-code", (r) =>
             r.fulfill({ json: { ok: true } }),
           );
           await page.reload();
+          await chooseEmail(page);
           await page.fill("#email", "guest@example.test");
           await page.click("#email-form .btn-acc");
           await page.waitForSelector("#code-step:not([hidden])");
@@ -791,7 +813,7 @@ export function cases(f) {
       {
         text: [["Отправить ещё раз · 0:42", "Отправить ещё раз · 1:00"]],
         act: async (page) => {
-          await page.clock.install();
+          await freezeCodeTime(page);
           await page.route("**/auth/request-code", (r) =>
             r.fulfill({ json: { ok: true } }),
           );
@@ -799,11 +821,11 @@ export function cases(f) {
             r.fulfill({ status: 401, json: { error: "invalid_code" } }),
           );
           await page.reload();
+          await chooseEmail(page);
           await page.fill("#email", "guest@example.test");
           await page.click("#email-form .btn-acc");
           await page.waitForSelector("#code-step:not([hidden])");
           await page.fill("#code", "000000");
-          await page.clock.runFor(300);
           await page.waitForSelector("#code-error:not([hidden])");
           await page.evaluate(() => document.activeElement.blur());
         },

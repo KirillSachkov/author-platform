@@ -318,9 +318,11 @@ function doneButton(view: LessonView) {
   return `<button type="button" class="donebtn${view.completed ? " on" : ""}" data-completed="${view.completed}" aria-pressed="${view.completed}">${icon("check", 18, { style: "stroke-width: 2.2" })}<span>Изучено</span></button>`;
 }
 function telegramCard(view: LessonView) {
-  return view.needsTelegramLink
-    ? '<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Сохрани материал в кабинете</div><div class="bx">Подтверди почту и привяжи Telegram, чтобы вернуться с другого устройства.</div></div><a class="btn btn-pri" href="/account">Личный кабинет</a></div>'
-    : "";
+  if (!view.needsTelegramLink) return "";
+  const action = view.cabinet
+    ? '<a class="btn btn-pri" href="/account">Проверить кабинет</a>'
+    : `<a class="btn btn-pri" data-learning-sign-in href="${h(view.signIn)}">Войти через Telegram</a>`;
+  return `<div class="signcta" style="margin-top: 8px"><div class="rt"><div class="bt">Сохрани материал в кабинете</div><div class="bx">Используй тот Telegram, в который бот прислал материал.</div></div>${action}</div>`;
 }
 function signInCard(view: LessonView) {
   if (view.completed !== null || view.needsTelegramLink || view.preview)

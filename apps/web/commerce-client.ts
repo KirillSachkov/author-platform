@@ -70,9 +70,11 @@ function prepare(form: HTMLFormElement) {
   const purchase = form.querySelector<HTMLInputElement>(
     'input[name="purchaseAcceptance"]',
   );
-  if (!button || !label || !spinner) return;
-  const caption = label.textContent;
+  const signIn = form.querySelector<HTMLAnchorElement>("[data-sign-in]");
+  if (!signIn && (!button || !label || !spinner)) return;
+  const caption = label?.textContent ?? "";
   const wait = (busy: boolean) => {
+    if (!button || !label || !spinner) return;
     button.classList.toggle("busy", busy);
     button.setAttribute("aria-busy", String(busy));
     spinner.hidden = !busy;
@@ -133,10 +135,19 @@ function prepare(form: HTMLFormElement) {
     if (id) sessionStorage.removeItem("checkout-" + id);
     location.assign(r.url);
   };
+  signIn?.addEventListener("click", (event) => {
+    if (!email?.value.trim()) return;
+    event.preventDefault();
+    form.requestSubmit();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (button.classList.contains("busy")) return;
+    if (button?.classList.contains("busy")) return;
     const address = email?.value.trim() ?? "";
+    if (signIn && !address) {
+      location.assign(signIn.href);
+      return;
+    }
     if (email && !email.readOnly && !validEmail(address)) {
       fail("Проверь почту", email);
       return;
@@ -150,13 +161,17 @@ function prepare(form: HTMLFormElement) {
       return;
     }
     fail("");
-    // The sign-in step that follows a guest's order starts from this address.
+    // A guest may prefill the optional email sign-in form.
     if (email && !email.readOnly)
       try {
         sessionStorage.setItem("checkout-email", address);
       } catch {
         // Browser storage may be disabled.
       }
+    if (signIn) {
+      location.assign(signIn.href);
+      return;
+    }
     wait(true);
     pay().catch((e: unknown) => {
       wait(false);

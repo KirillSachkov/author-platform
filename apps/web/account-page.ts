@@ -62,7 +62,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
           'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
           'id="telegram-controlled" hidden',
         ),
-      actions: `<a id="telegram-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
+      actions: `${entry ? '<canvas id="telegram-qr" role="img" aria-label="QR-код для входа через Telegram" style="align-self:center" hidden></canvas>' : ""}<a id="telegram-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
     }),
     statusScreen({
       id: "telegram-approved",
@@ -129,10 +129,15 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
   const mailHint = localDelivery
     ? '<p class="fine">Код придёт в тестовую почту стенда (Mailpit).</p>'
     : "";
-  const telegramButton = localTelegram
+  const telegramButton = (id: string) =>
+    `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login>${icon("tg", 18)}Войти через Telegram</button>`;
+  const choice = localTelegram
+    ? ""
+    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
+  const alternate = localTelegram
     ? '<p class="fine">Вход через Telegram будет доступен после подключения бота стенда.</p>'
-    : `<button class="btn tgbtn" id="telegram-login" type="submit" title="Укажи почту кабинета, связанного с Telegram">${icon("tg", 18)}Войти через Telegram</button>`;
-  const email = `<section id="email-step" data-view="email"${unavailable ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${localTelegram ? "" : '<div class="or">или</div>'}${telegramButton}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
+    : '<div class="or">или</div>' + telegramButton("telegram-alternate");
+  const email = `<section id="email-step" data-view="email"${unavailable || choice ? " hidden" : ""}><form class="authw" id="email-form" method="post" novalidate><h1 class="h1" tabindex="-1">Вход</h1><label class="field"><span class="flab">Почта</span>${emailInput("email")}</label>${fieldError("email")}${mailHint}<button class="btn btn-acc" type="submit">Получить код</button>${alternate}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></form></section>`;
   const code = `<section id="code-step" data-view="code" hidden><form class="authw" id="code-form" method="post" novalidate><h1 class="h1" tabindex="-1">Введи код</h1><p class="psub" id="recipient" style="margin: -4px 0 4px; max-width: none"></p>${codeField("code")}${fieldError("code")}${link("resend", "Отправить ещё раз")}${link("edit-email", "Изменить почту")}</form></section>`;
   const states = [
     statusScreen({
@@ -148,11 +153,11 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       id: "telegram-conflict",
       ring: "mutr",
       mark: marks.telegram,
-      title: "Telegram не подключён",
-      text: statusText("Войди по почте и подключи его в кабинете"),
-      actions:
-        accent("", "Войти по коду", "data-email-code") +
-        link("", "Другая почта", "data-leave"),
+      title: "Начни вход заново",
+      text: statusText(
+        "В этой вкладке сменился кабинет или способ входа. Проверь, кто уже вошёл.",
+      ),
+      actions: accent("", "Проверить кабинет", "data-reload"),
     }),
     statusScreen({
       id: "unavailable",
@@ -171,7 +176,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="page cpage" data-steps>${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="page cpage" data-steps>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -245,13 +250,15 @@ function profilePage(profile: Profile, tab: string | null) {
   const author =
     account.role === "author" ? `${sectionHead("Автору")}${authorLinks()}` : "";
   const support = buyerSupportRow();
-  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email)}</span></span><button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button></div>`;
+  const email = `<div class="row"><span class="rt"><span class="rtitle">Почта</span><span class="rsub" id="account-email">${h(account.email ?? "Не подключена")}</span></span>${account.email ? '<button type="button" class="btn sm btn-sec" id="change-email" aria-label="Изменить почту">Изменить</button>' : ""}</div>`;
   const telegramRow = `<div class="row" data-telegram="${linked ? "linked" : telegram === null ? "none" : "unknown"}"><span class="rt"><span class="rtitle">Telegram</span><span class="rsub" id="telegram-state">${linked ? "Подключён" : telegram === null ? "Не подключён" : "Не удалось проверить"}</span></span>${
-    linked
-      ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
-      : telegram === null
-        ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
-        : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
+    linked && !account.email
+      ? ""
+      : linked
+        ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
+        : telegram === null
+          ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
+          : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
   }</div>`;
   const switches = preferences
     .map((p) => {
@@ -289,7 +296,7 @@ function profilePage(profile: Profile, tab: string | null) {
       : active === "notifications"
         ? "Уведомления"
         : "Кабинет";
-  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email)}</span></span></div>`;
+  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email ?? "Вход через Telegram")}</span></span></div>`;
   let content = notifications;
   if (active === "purchases") {
     content =

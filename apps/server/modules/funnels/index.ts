@@ -185,12 +185,15 @@ export async function handleWorkshop(request: Request) {
     return error(401, "sign_in");
   if (!author && ["schedule", "reschedule", "record"].includes(cmd.action))
     return error(403, "author_required");
-  if (!actor && "emailBackup" in cmd && cmd.emailBackup)
+  const canEmailBackup = Boolean(actor?.email);
+  if (!canEmailBackup && "emailBackup" in cmd && cmd.emailBackup)
     return error(403, "verified_email_required");
   if (cmd.action === "schedule" && !(await publishedClubOffer(cmd.offerId)))
     return error(400, "club_offer_required");
   const result = await runWorkshop(actor?.accountId, author, cmd);
   if (result === undefined) return error(401, "sign_in");
+  if (result && "identity" in result)
+    return Response.json({ ...result, canEmailBackup });
   return result ? Response.json(result) : error(409, "workshop_unavailable");
 }
 import { dispatchNotice } from "./adapters/workshop-notices.js";

@@ -243,7 +243,7 @@ export async function clubPage(cookie: string) {
   const opened = data && (data.expires ?? data.previous);
   const signIn = data
     ? ""
-    : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>';
+    : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account?returnTo=%2Fclub" style="margin-top: 6px">Войти</a></div>';
   return cabinetPage({
     title: "Подписка",
     cabinet,
