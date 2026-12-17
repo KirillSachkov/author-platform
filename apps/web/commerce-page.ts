@@ -388,6 +388,7 @@ function unfinishedOrder(
   termsChanged = false,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
+  const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched
@@ -401,13 +402,14 @@ function unfinishedOrder(
     awaiting: () =>
       statusView(
         {
-          ring: "wait",
+          ring: paused ? "mutr" : "wait",
           mark: ringIcon("card"),
-          title: "Ждём оплату",
+          title: paused ? "Заказ не оплачен" : "Ждём оплату",
           actions:
-            (o.automatic
-              ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-              : payAgain(o, "Перейти к оплате")) +
+            (paused ||
+              (o.automatic
+                ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
+                : payAgain(o, "Перейти к оплате"))) +
             check("link") +
             notes,
         },
