@@ -369,9 +369,11 @@ sql(
     """INSERT INTO commerce_orders (id,account_id,receipt_contact,offer_id,title,amount,currency,parts)
        VALUES(:'oid',:'id','receipt@example.test',gen_random_uuid(),'Клуб',19500,'RUB',
        jsonb_build_array(jsonb_build_object('kind','club','id',:'club'::text,'title','Клуб','months',NULL,'days',NULL)));
-       INSERT INTO commerce_attempts(order_id,connection,method,status,payment_url,checked_at)
-       VALUES(:'oid','test','card','pending','https://bank.example.test/checkout',now()+interval '1 day')""",
+       INSERT INTO commerce_attempts(order_id,connection,method,status,payment_url,checked_at,external_id,discovered,receipt_contact)
+       VALUES(:'oid','test','test-once','pending','https://bank.example.test/checkout',
+              now()+interval '1 day',:'ref',ARRAY[:'ref'],'receipt@example.test')""",
     oid=form_id,
+    ref=uuid4().hex,
     id=second,
     club=club,
 )
