@@ -6,7 +6,7 @@ import type {
 } from "../../packages/contracts/club-enrollment.js";
 import { escapeHtml as h } from "./html.js";
 
-const labels: Record<EnrollmentMode, string> = {
+export const enrollmentLabels: Record<EnrollmentMode, string> = {
   closed: "Набор закрыт",
   waitlist: "Лист ожидания",
   open: "Набор открыт",
@@ -20,7 +20,7 @@ export function enrollmentNotice(
   const title =
     state.waiting && state.mode === "open"
       ? "Ты в листе ожидания"
-      : labels[state.mode];
+      : enrollmentLabels[state.mode];
   const info =
     state.waiting && state.mode !== "open"
       ? "Ты в листе ожидания следующего набора."
@@ -38,7 +38,7 @@ export function enrollmentNotice(
 }
 
 function modes(selected: EnrollmentMode) {
-  return Object.entries(labels)
+  return Object.entries(enrollmentLabels)
     .map(
       ([key, title]) =>
         `<option value="${key}"${selected === key ? " selected" : ""}>${title}</option>`,
@@ -53,7 +53,7 @@ export function enrollmentForm(settings: z.infer<typeof enrollmentSettings>) {
   const { revision, mode, window, effective, authorized, waiting } = settings;
   return `<form class="card adm-form adm-after" id="enrollment" data-enrollment="${revision}">
   <h2 class="h2">Набор в клуб</h2>
-  <p class="lead">${labels[effective]} · Заявок – ${waiting}</p>
+  <p class="lead">${enrollmentLabels[effective]} · Заявок – ${waiting}</p>
   ${authorized ? "" : '<p class="fine">Оплата клуба отключена до разрешения запуска. Расписание не включает приём платежей.</p>'}
   <label class="field"><span class="flab">Основной режим</span><select class="inp" name="mode">${modes(mode)}</select></label>
   <label><input type="checkbox" name="schedule"${window ? " checked" : ""}> Сменить режим на время</label>

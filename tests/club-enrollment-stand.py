@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, sql, web
 from support_bank_fixture import attempt, container, notify, setup
+from club_enrollment_billing import verify_subscription
 
 setup()
 email, author = account()
@@ -177,7 +178,7 @@ def browser_check():
         browser("set", "viewport", "390", "844")
         login(student, direct)
         browser("wait", '[data-club-waitlist="join"]')
-        browser("record", "start", str((proof / "enrollment.webm").resolve()), "--cursor")
+        browser("record", "start", str((proof / "enrollment.webm").resolve()))
         try:
             capture("enrollment-start")
             browser("click", "[data-club-waitlist] button")
@@ -190,6 +191,19 @@ def browser_check():
             browser("wait", '[data-club-waitlist="join"]')
             assert not quote(student)["enrollment"]["waiting"]
             capture("enrollment-left")
+            save("open")
+            browser("open", web + direct)
+            browser("wait", "form[data-offer]")
+            browser(
+                "eval",
+                "document.querySelector('form[data-offer] button[type=submit]').scrollIntoView({block:'center'})",
+            )
+            capture("enrollment-offer")
+            save("waitlist")
+            browser("click", 'form[data-offer] button[type="submit"]')
+            browser("wait", '[data-club-waitlist="join"]')
+            assert "Мои покупки»" not in browser("get", "text", "body")
+            capture("enrollment-stale")
         finally:
             browser("record", "stop")
 
@@ -256,6 +270,16 @@ try:
         "Одна запись при параллельной отправке, выход и повтор, текущий режим на старой ссылке, в клубе и неоплаченном заказе."
     )
 
+    expect(200, waitlist, signup, student)
+    student_id = expect(200, "account", session=student)[1]["accountId"]
+    assert (
+        sql("SELECT count(*) FROM commerce_club_waitlist WHERE account_id=:'id'", id=student_id)
+        == "1"
+    )
+    assert (
+        sql("SELECT count(*) FROM access_purchase_rights WHERE account_id=:'id'", id=student_id)
+        == "0"
+    )
     save("closed")
     expect(409, waitlist, signup, student)
     order(other, 409)
@@ -267,6 +291,10 @@ try:
     history = expect(200, "commerce/orders", session=student)[1]
     row = next(item for item in history if item["id"] == pending)
     assert row["issued"] and row["payments"] == 1
+    assert (
+        sql("SELECT count(*) FROM commerce_club_waitlist WHERE account_id=:'id'", id=student_id)
+        == "0"
+    )
     assert (
         sql(
             """SELECT count(*) FROM access_purchase_rights WHERE purchase_id=:'id'
@@ -320,6 +348,10 @@ try:
             "Автор сохранил расписание в кабинете. Покупатель записался по кнопке бота и вышел из листа на странице клуба."
         )
     save("open")
+    verify_subscription(author, save, page, bot_offer)
+    checks.append(
+        "Закрытие перед обращением к банку отменило попытку и согласие. Без разрешения запуска продление не создало списания."
+    )
 finally:
     output(*role, "revoke", data=email)
 

@@ -22,6 +22,16 @@ async function post(route: string, body: unknown, orderId?: string) {
     r.status === 409 &&
     result &&
     typeof result === "object" &&
+    "enrollmentChanged" in result &&
+    result.enrollmentChanged === true
+  ) {
+    location.reload();
+    throw new CheckoutError("Режим набора изменился.");
+  }
+  if (
+    r.status === 409 &&
+    result &&
+    typeof result === "object" &&
     "existingAccess" in result &&
     result.existingAccess === true
   ) {

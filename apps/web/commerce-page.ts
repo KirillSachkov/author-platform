@@ -25,7 +25,7 @@ import {
   progressOf,
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
-import { enrollmentNotice } from "./enrollment-page.js";
+import { enrollmentNotice, enrollmentLabels } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
 import { readGuides } from "./guides-page.js";
@@ -239,6 +239,21 @@ function renewalChange(
   }[reason];
   return `<p class="lead">${message}</p><a class="btn btn-acc" href="/club#renewal-name">${reason === "reconciling" ? "Проверить статус в клубе" : "Управлять автопродлением"}</a>`;
 }
+function pausedEnrollment(o: Offer, guestDestination?: string) {
+  if (
+    !o.enrollment ||
+    o.enrollment.mode === "open" ||
+    o.renewalBlocked === "lifetime"
+  )
+    return "";
+  const pending =
+    o.renewalBlocked === "pending"
+      ? `<p class="lead">${renewalMessages.pending}.</p>`
+      : o.renewalBlocked === "reconciling"
+        ? renewalChange(o.renewalBlocked, o.paymentOrder)
+        : "";
+  return pending + enrollmentNotice(o.enrollment, guestDestination);
+}
 function offerPage(
   o: Offer,
   clubOffers: Offer[],
@@ -248,13 +263,17 @@ function offerPage(
   const tag = sourceTag.safeParse(source);
   const suffix = tag.success ? "?source=" + tag.data : "";
   const club = clubPart(o.parts);
-  if (o.enrollment && o.enrollment.mode !== "open" && !o.renewalBlocked) {
+  const paused = pausedEnrollment(
+    o,
+    cabinet ? undefined : "/offers/" + o.id + suffix,
+  );
+  if (paused) {
     return cabinetPage({
       title: "Клуб",
       cabinet,
       screen: "solo",
       bars: backBar("Клуб", "/club"),
-      body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${enrollmentNotice(o.enrollment, cabinet ? undefined : "/offers/" + o.id + suffix)}</div>`,
+      body: `<div class="page cpage narrow clubp"><h1 class="h1">Участие в клубе</h1>${paused}</div>`,
       scripts,
     });
   }
@@ -337,9 +356,9 @@ function statusView(s: Status, name = "", hidden = false) {
 }
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
+  const paused = pausedEnrollment(o);
+  if (paused) return paused;
   if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
-  if (o.enrollment && o.enrollment.mode !== "open")
-    return enrollmentNotice(o.enrollment);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
@@ -618,7 +637,7 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
           : `/courses/${o.openCourse}?published=1`
         : "";
       if (o.enrollment && o.enrollment.mode !== "open")
-        return `<a class="pord" href="/offers/${o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${o.enrollment.mode === "waitlist" ? "Лист ожидания" : "Набор закрыт"}</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a>`;
+        return `<a class="pord" href="/offers/${o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${enrollmentLabels[o.enrollment.mode]}</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a>`;
       if (opened && o.lifetimePurchase)
         return `<div><a class="pord" href="${opened}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>Открыть курс</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a><a class="link" href="/offers/${o.id}">Купить навсегда · ${price(o.amount)}</a></div>`;
       return `<a class="pord" href="${opened || "/offers/" + o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${opened ? "Уже доступно" : saleSummary(o)}</span></span>${opened ? icon("chevron", 18, { cls: "mutc" }) : `<span class="ppr">${price(o.amount)}</span>`}</span></a>`;

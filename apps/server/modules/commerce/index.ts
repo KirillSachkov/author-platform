@@ -485,7 +485,8 @@ export async function handleCommerce(
       account.email,
       b.data.offer,
     );
-    if (order === "closed") return fail(409);
+    if (order === "closed")
+      return Response.json({ enrollmentChanged: true }, { status: 409 });
     return order ? Response.json(order) : fail(404);
   }
   if (route === "attempts") {
@@ -509,6 +510,8 @@ export async function handleCommerce(
       b.data.lifetimePurchase,
     );
     if (!start) return fail(409);
+    if ("enrollmentChanged" in start)
+      return Response.json(start, { status: 409 });
     if ("existingAccess" in start)
       return Response.json({ existingAccess: true }, { status: 409 });
     if ("termsChanged" in start)
@@ -524,7 +527,7 @@ export async function handleCommerce(
     );
     return result
       ? Response.json(result, {
-          status: "existingAccess" in result ? 409 : 200,
+          status: "url" in result ? 200 : 409,
         })
       : fail(409);
   }

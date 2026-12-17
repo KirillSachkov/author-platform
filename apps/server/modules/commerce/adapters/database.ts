@@ -412,7 +412,8 @@ export async function startAttempt(
     const club = o.parts.find((p) => p.kind === "club");
     const schedule = club ? renewalSchedule(club, o.amount) : undefined;
     const term = club ? await clubTerm(c, account, club.months) : null;
-    if (term && !(await admitsPayment(c, term))) return null;
+    if (term && !(await admitsPayment(c, term)))
+      return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {
       if (
         !consent ||
@@ -566,9 +567,14 @@ export async function initializeCheckout(
     const checkout = await courseCheckout(c, order, lifetimePurchase);
     const club = order.parts.some((part) => part.kind === "club");
     if (
+      club &&
+      !(await admitsPayment(c, await clubTerm(c, order.account_id)))
+    ) {
+      await failUnsent(c, attempt.id);
+      return { enrollmentChanged: true } as const;
+    }
+    if (
       checkout !== "pay" ||
-      (club &&
-        !(await admitsPayment(c, await clubTerm(c, order.account_id)))) ||
       (
         await c.query("SELECT FROM commerce_purchases WHERE order_id=$1", [
           order.id,
