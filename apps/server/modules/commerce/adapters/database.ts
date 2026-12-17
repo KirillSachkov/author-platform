@@ -534,11 +534,14 @@ export async function startAttempt(
         !consent ||
         (consent.mode === "monthly-card"
           ? club.months !== 1 || !!club.discount
-          : consent.offer !== o.offer_id) ||
+          : consent.offer !== o.offer_id)
+      )
+        return null;
+      if (
         consent.amount !== schedule.amount ||
         consent.nextDate !== term.next_date
       )
-        return null;
+        return { termsChanged: true } as const;
     } else if (consent) return null;
     const attempts = (
       await c.query<Attempt>(

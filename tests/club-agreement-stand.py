@@ -85,7 +85,9 @@ def check_documents():
     attempt(buyer, dict(order=key, connection="tbank", clubAgreement=proof), 409)
     for change in (dict(edition=2), dict(amount=1), dict(digest="a" * 64), dict(action="pay")):
         attempt(buyer, dict(payload, clubAgreement={**proof, **change}), 409)
-    attempt(buyer, dict(payload, consent=dict(consent, nextDate="2080-08-01")), 409)
+    for changed in (dict(nextDate="2080-08-01"), dict(amount=1)):
+        stale = dict(payload, consent={**consent, **changed})
+        assert attempt(buyer, stale, 409) == {"termsChanged": True}
     call("club-terms", author, edition(2))
     attempt(buyer, payload, 409)
     assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'k'", k=key) == "0"
