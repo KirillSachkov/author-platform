@@ -2,25 +2,30 @@ import type { TransactionQuery } from "../../../../../packages/runtime/transacti
 import type { TransferSnapshot } from "../../../../../packages/contracts/transfer.js";
 import type { ProgressHandle } from "../transfer.js";
 
-// SQL identifiers and parameter positions come only from this closed table.
 const targets = {
   read: {
-    table: "learning_lessons",
-    target: "material",
-    fields: "completed,updated_at",
-    values: "$3,$4",
+    select:
+      "SELECT coalesce(transfer_stamp::text,'local') AS stamp FROM learning_lessons WHERE account_id=$1 AND material=$2",
+    remove:
+      "DELETE FROM learning_lessons WHERE account_id=$1 AND material=$2 AND transfer_stamp=$3 RETURNING material",
+    insert:
+      "INSERT INTO learning_lessons(account_id,material,completed,updated_at,transfer_stamp) VALUES($1,$2,$3,$4,gen_random_uuid()) RETURNING transfer_stamp AS stamp",
   },
   bookmark: {
-    table: "learning_bookmarks",
-    target: "material_id",
-    fields: "saved_at",
-    values: "$3",
+    select:
+      "SELECT coalesce(transfer_stamp::text,'local') AS stamp FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2",
+    remove:
+      "DELETE FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2 AND transfer_stamp=$3 RETURNING material_id",
+    insert:
+      "INSERT INTO learning_bookmarks(account_id,material_id,saved_at,transfer_stamp) VALUES($1,$2,$3,gen_random_uuid()) RETURNING transfer_stamp AS stamp",
   },
   position: {
-    table: "learning_positions",
-    target: "recording",
-    fields: "seconds",
-    values: "$3",
+    select:
+      "SELECT coalesce(transfer_stamp::text,'local') AS stamp FROM learning_positions WHERE account_id=$1 AND recording=$2",
+    remove:
+      "DELETE FROM learning_positions WHERE account_id=$1 AND recording=$2 AND transfer_stamp=$3 RETURNING recording",
+    insert:
+      "INSERT INTO learning_positions(account_id,recording,seconds,transfer_stamp) VALUES($1,$2,$3,gen_random_uuid()) RETURNING transfer_stamp AS stamp",
   },
 } as const;
 
@@ -28,11 +33,10 @@ export async function progressStamp(
   query: TransactionQuery,
   key: ProgressHandle,
 ) {
-  const { table, target } = targets[key.kind];
-  const { rows } = await query<{ stamp: string }>(
-    `SELECT coalesce(transfer_stamp::text,'local') AS stamp FROM ${table} WHERE account_id=$1 AND ${target}=$2`,
-    [key.account, key.target],
-  );
+  const { rows } = await query<{ stamp: string }>(targets[key.kind].select, [
+    key.account,
+    key.target,
+  ]);
   return rows[0]?.stamp ?? null;
 }
 export async function removeImportedProgress(
@@ -40,11 +44,11 @@ export async function removeImportedProgress(
   key: ProgressHandle,
   stamp: string,
 ) {
-  const { table, target } = targets[key.kind];
-  const { rows } = await query(
-    `DELETE FROM ${table} WHERE account_id=$1 AND ${target}=$2 AND transfer_stamp=$3 RETURNING ${target}`,
-    [key.account, key.target, stamp],
-  );
+  const { rows } = await query(targets[key.kind].remove, [
+    key.account,
+    key.target,
+    stamp,
+  ]);
   if (!rows.length) throw new Error("Progress changed");
 }
 export async function importProgress(
@@ -53,15 +57,14 @@ export async function importProgress(
   item: TransferSnapshot["progress"][number],
 ) {
   if (key.kind !== item.kind) throw new Error("Progress kind mismatch");
-  const { table, target, fields, values } = targets[key.kind];
   const args =
     item.kind === "read"
       ? [item.completed, item.at]
       : [item.kind === "bookmark" ? item.at : item.seconds];
-  const { rows } = await query<{ stamp: string }>(
-    `INSERT INTO ${table}(account_id,${target},${fields},transfer_stamp)
-      VALUES($1,$2,${values},gen_random_uuid()) RETURNING transfer_stamp AS stamp`,
-    [key.account, key.target, ...args],
-  );
+  const { rows } = await query<{ stamp: string }>(targets[key.kind].insert, [
+    key.account,
+    key.target,
+    ...args,
+  ]);
   return rows[0]!.stamp;
 }
