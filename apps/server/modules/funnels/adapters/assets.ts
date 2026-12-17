@@ -1,3 +1,4 @@
+import { visualType } from "./visual-files.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,12 +17,8 @@ const root = join(
 const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 type Client = Pick<PoolClient, "query">;
 function contentType(data: Buffer): MessageAsset["mime"] {
-  if (data.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
-    return "image/png";
-  if (data.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex")))
-    return "image/jpeg";
-  if (data.length >= 16 && data.toString("latin1", 4, 8) === "ftyp")
-    return "video/mp4";
+  const type = visualType(data);
+  if (type) return type;
   if (data.toString("latin1", 0, 5) === "%PDF-") return "application/pdf";
   if (!data.includes(0) && Buffer.from(data.toString("utf8")).equals(data))
     return "text/plain";

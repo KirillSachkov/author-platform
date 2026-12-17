@@ -93,3 +93,50 @@ def trial_binding(command, transport, owner, role, email):
     assert transport("dispatch", reserved["id"]) == "suppressed"
     assert transport("tick") == {"kind": "idle"}
     assert command("status", operationId=op)["deliveries"] == {"delivered": 2}
+
+
+def visual_files(command, transport, save):
+    # Synthetic 16x16, single white frame, encoded with ffmpeg as JPEG, PNG and H.264 MP4.
+    from base64 import b64decode, b64encode
+
+    def upload(kind, name, data, code=200):
+        return command("uploadMedia", code, kind=kind, name=name, data=b64encode(data).decode())
+
+    jpeg = b64decode(
+        "/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAEsAAQEAAAAAAAAAAAAAAAAAAAAHAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAEAAQAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8Av4AP/9k="
+    )
+    png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAABAAAAAQBPJcTWAAAAGUlEQVR4nGP8//8/AymAhSTVoxpGNQwpDQCDXQM7jf4OjwAAAABJRU5ErkJggg=="
+    )
+    mp4 = b64decode(
+        "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAALwbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAj90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAG3bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABYm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAASJzdGJsAAAAvnN0c2QAAAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADAAg8SJZYAQAGaOvjyyLA/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAACgAAAAAAAAABhzdHRzAAAAAAAAAAEAAAABAABAAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAAAAEAAAAUc3RzegAAAAAAAAAUAAAAAQAAABRzdGNvAAAAAAAAAAEAAAMgAAAAPXVkdGEAAAA1bWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAAAAhmcmVlAAAAHG1kYXQAAAAQZYiEABX//vfJ78Cm61tcgQ=="
+    )
+    for invalid in [jpeg[:3], jpeg[:-2], png[:8], png[:-12], png[:24] + b"\x00" * 4 + png[28:]]:
+        upload("photo", "Кадр", invalid, 400)
+    for invalid in [
+        b"1234ftypabcdefgh",
+        mp4[:32],
+        mp4[:-1],
+        mp4.replace(b"vide", b"soun"),
+        mp4.replace(b"trak", b"free"),
+    ]:
+        upload("video", "Ролик", invalid, 400)
+    one = upload("photo", "Кадр.jpg", jpeg)["asset"]
+    two = upload("photo", "Кадр.png", png)["asset"]
+    clip = upload("video", "Ролик.mp4", mp4)["asset"]
+    assert [a["mime"] for a in [one, two, clip]] == ["image/jpeg", "image/png", "video/mp4"]
+    for media, method in [([clip], "sendVideo"), ([one, clip, two], "sendMediaGroup")]:
+        version = save(
+            dict(
+                title="Упражнение",
+                target=dict(kind="channel"),
+                body=dict(text="Белый фон", media=media),
+                sendAt=None,
+            )
+        )
+        command("trial", **version, operationId=str(uuid4()), target="owner")
+        result = transport("tick")
+        assert (
+            result["method"] == method and result["media"] == media and result["chat"] == str(user)
+        )
+    assert transport("tick") == {"kind": "idle"}

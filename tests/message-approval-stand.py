@@ -5,7 +5,7 @@ from uuid import uuid4
 import json
 from concurrent.futures import ThreadPoolExecutor
 from approved_message import message_command
-from message_guards import welcome_replay, no_orphan, trial_binding
+from message_guards import welcome_replay, no_orphan, trial_binding, visual_files
 from controlled_evidence import report_passed
 from identity_fixture import (
     account,
@@ -249,6 +249,10 @@ try:
     telegram_owner()
     trials()
     no_orphan(transport)
+    visual_files(command, transport, save)
+    checks.append(
+        "Вложены JPEG, PNG и видео MP4 с отдельным кадром. Заголовки без данных, оборванные файлы и запись без видеодорожки отвергнуты. Бот принял видео и альбом в заданном порядке."
+    )
     audience_checks()
     scheduling()
     from message_editor_browser import check_message_editor
