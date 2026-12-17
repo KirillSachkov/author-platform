@@ -1,4 +1,6 @@
-import { messageEditor } from "./telegram-editor.js";
+import { z } from "zod";
+import { messageComposer } from "./message-composer.js";
+import { messagesClient } from "./messages-client.js";
 import {
   funnelDraft,
   funnelCatalog,
@@ -23,12 +25,12 @@ function required<T extends Element>(
 const editor = required<HTMLFormElement>("#draft");
 const draftSelect = required<HTMLSelectElement>("#drafts");
 const steps = required("#steps");
-const messages = new WeakMap<Element, ReturnType<typeof messageEditor>>();
+const messages = new WeakMap<Element, ReturnType<typeof messageComposer>>();
 let baseline = "";
 const notice = required("#notice");
 const entry = required<HTMLFormElement>("#entry");
 const versionSelect = required<HTMLSelectElement>("[name=versionId]", entry);
-const broadcast = required<HTMLFormElement>("#broadcast");
+const draftHistory = required<HTMLSelectElement>("#draft-history");
 const tracker = required<HTMLFormElement>("#operation");
 const operationId = required<HTMLInputElement>("[name=operationId]", tracker);
 const draftResult = required("#draft-result");
@@ -47,6 +49,17 @@ const errors: Record<string, string> = {
   owner_telegram_required:
     "Сначала подтверди привязку своего Telegram в кабинете.",
   operation_not_found: "Операция с таким кодом не найдена.",
+  invalid_media:
+    "Файл недоступен. Проверь тип и размер, затем загрузи файл заново.",
+  stale_approval:
+    "Сообщение или получатели изменились. Проверь отправку заново.",
+  schedule_elapsed:
+    "Указанное время прошло. Выбери другое и сохрани сообщение.",
+  empty_audience: "Среди выбранных контактов нет доступных подписчиков.",
+  channel_unavailable: "Этот канал не подключён к боту.",
+  already_confirmed:
+    "Редакция уже подтверждена. Открой сохранённое сообщение и проверь статус.",
+  message_cancelled: "Редакция отменена. Сохрани новую версию.",
   invalid_request: "Проверь значения полей.",
   author_required: "Доступ автора закрыт.",
   sign_in_required: "Сеанс закончился. Войди в кабинет.",
@@ -198,7 +211,7 @@ function addStep(step?: FunnelDraft["steps"][number]) {
       ).value = values[name] ?? "";
     }
     if (step.branch) {
-      required<HTMLDetailsElement>("details", fieldset).open = true;
+      required<HTMLDetailsElement>("[data-branch]", fieldset).open = true;
       for (const field of ["kind", "target", "yes", "no"] as const) {
         required<HTMLInputElement | HTMLSelectElement>(
           '[data-field="' + field + '"]',
@@ -212,7 +225,7 @@ function addStep(step?: FunnelDraft["steps"][number]) {
     addChoice(choices);
   required<HTMLButtonElement>("[data-remove]", fieldset).onclick = () =>
     fieldset.remove();
-  messages.set(fieldset, messageEditor(fieldset, step));
+  messages.set(fieldset, messageComposer(fieldset, request, step));
   steps.append(fieldset);
 }
 
@@ -299,9 +312,14 @@ function editDraft(): FunnelDraft {
           ).value.trim(),
         }),
       );
+      const body = messages.get(fieldset)!.read();
+      if ((body.media?.length ?? 0) > 1 && (choices.length || offerId))
+        throw new Error(
+          "Убери ветви с кнопками и предложение у шага с альбомом.",
+        );
       return {
         id: value("id"),
-        ...messages.get(fieldset)!.read(),
+        ...body,
         delaySeconds: Number(value("delaySeconds")),
         ...(next ? { next } : {}),
         ...(branch ? { branch: branch.data } : {}),
@@ -313,9 +331,7 @@ function editDraft(): FunnelDraft {
 }
 
 async function runOperation(
-  body:
-    | Omit<Extract<FunnelCommand, { action: "test" }>, "operationId">
-    | Omit<Extract<FunnelCommand, { action: "broadcast" }>, "operationId">,
+  body: Omit<Extract<FunnelCommand, { action: "test" }>, "operationId">,
 ) {
   const key = JSON.stringify(body);
   const id = attempts.get(key) ?? crypto.randomUUID();
@@ -340,6 +356,36 @@ function saved() {
   return { slug: currentSlug, expectedRevision: currentRevision };
 }
 
+async function refreshHistory() {
+  if (!currentSlug) {
+    draftHistory.replaceChildren(option("Нет редакций", ""));
+    draftHistory.disabled = true;
+    return;
+  }
+  const list = z
+    .array(z.object({ revision: z.int(), title: z.string() }))
+    .parse((await request({ action: "history", slug: currentSlug })).revisions);
+  draftHistory.replaceChildren(
+    ...list.map((r) =>
+      option("Редакция " + r.revision + " · " + r.title, String(r.revision)),
+    ),
+  );
+  draftHistory.disabled = list.length < 2;
+  draftHistory.value = String(currentRevision);
+}
+draftHistory.onchange = () =>
+  run(async () => {
+    const revision = Number(draftHistory.value);
+    const view = funnelPreview.parse(
+      await request({ action: "preview", slug: currentSlug, revision }),
+    );
+    resetEditor(currentSlug, currentRevision, view.draft);
+    if (revision !== currentRevision) {
+      baseline = "";
+      draftResult.textContent =
+        "Открыта ранняя редакция. Сохрани её как новую, чтобы продолжить.";
+    } else draftResult.textContent = "Открыта последняя сохранённая редакция.";
+  });
 draftSelect.onchange = () => {
   const slug = draftSelect.value;
   run(async () => {
@@ -351,6 +397,7 @@ draftSelect.onchange = () => {
       );
       resetEditor(slug, view.revision, view.draft);
     }
+    await refreshHistory();
   });
 };
 required<HTMLButtonElement>("#add-step").onclick = () => {
@@ -371,6 +418,7 @@ editor.onsubmit = (event) => {
     );
     currentSlug = slug;
     currentRevision = result.revision;
+    await refreshHistory();
     baseline = JSON.stringify(funnelDraft.parse(draft));
     input(editor, "slug").readOnly = true;
     draftResult.textContent = result.valid
@@ -432,41 +480,7 @@ entry.onsubmit = (event) => {
     await refresh();
   });
 };
-const allSubscribers = required<HTMLInputElement>("[name=all]", broadcast);
-allSubscribers.onchange = () => {
-  input(broadcast, "recipients").disabled = allSubscribers.checked;
-};
-broadcast.onsubmit = (event) => {
-  event.preventDefault();
-  run(async () => {
-    const recipients = allSubscribers.checked
-      ? "all"
-      : input(broadcast, "recipients")
-          .value.split(",")
-          .map((part) => part.trim())
-          .filter(Boolean);
-    const text = input(broadcast, "text").value;
-    const offerId = input(broadcast, "offerId").value.trim();
-    if (
-      !window.confirm(
-        recipients === "all"
-          ? "Отправить сообщение всем подписчикам бота?"
-          : "Запустить отправку указанным контактам?",
-      )
-    )
-      return;
-    await runOperation({
-      action: "broadcast",
-      recipients,
-      text,
-      ...(offerId ? { offerId } : {}),
-    });
-    broadcast.reset();
-    input(broadcast, "recipients").disabled = false;
-    required("#broadcast-result").textContent =
-      "Рассылка поставлена в очередь.";
-  });
-};
+messagesClient(request, operationId);
 tracker.onsubmit = (event) => {
   event.preventDefault();
   run(async () => {

@@ -34,7 +34,7 @@ const tools: [TelegramStyle | null, string][] = [
   [null, "Без стиля"],
 ];
 const attributes = new WeakMap<Node, Omit<TextRun, "text">>();
-function paint(root: HTMLElement, parts: TextRun[], editable = false) {
+export function paint(root: HTMLElement, parts: TextRun[], editable = false) {
   root.replaceChildren();
   for (const part of parts) {
     if (!part.style) {

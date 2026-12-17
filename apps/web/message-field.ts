@@ -9,5 +9,12 @@ export const messageField = `<div data-composer class="adm-stack">
 <div role="textbox" aria-label="Сообщение" aria-multiline="true" aria-required="true" contenteditable="plaintext-only" data-field="text" class="inp"></div>
 <p class="fine" data-message-hint>Выдели фрагмент и выбери оформление. Чтобы убрать его, выбери «Без стиля».</p>
 <p class="ferr" data-composer-error role="alert"></p>
-<details data-message-preview><summary>Предпросмотр сообщения</summary><div data-proof></div></details>
+<div data-buttons class="adm-stack"></div>
+<div class="adm-actions">
+<button type="button" class="btn sm sec" data-new-button>Добавить кнопку</button>
+<label class="btn sm sec" data-file-pick>Прикрепить файлы<input data-upload type="file" multiple></label>
+</div>
+<small class="fine">Фото JPG или PNG, видео MP4 и документы. До 10 МБ на файл. Для альбома выбери до 10 вложений, вместе до 25 МБ.</small>
+<output class="fine" data-upload-status role="status"></output><div data-files class="adm-stack"></div>
+<details data-message-preview><summary>Предпросмотр сообщения</summary><div data-proof></div><div class="adm-actions" data-proof-buttons></div></details>
 </div>`;

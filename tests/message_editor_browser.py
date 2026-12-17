@@ -1,0 +1,103 @@
+"""Exercise the same saved post from the browser and the public author operation."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+from club_tariff_browser import tariff_browser
+
+
+def check_message_editor(owner, command, transport):
+    with (
+        tariff_browser("messages-157") as (browser, login, capture, proof),
+        TemporaryDirectory() as temp,
+    ):
+
+        def wait(expr):
+            browser("wait", "--fn", expr)
+
+        def click(control):
+            target = "document.querySelector(" + json.dumps(control) + ")"
+            browser("eval", target + ".scrollIntoView({block:'center'})")
+            wait(
+                "(()=>{const b="
+                + target
+                + ",r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()"
+            )
+            browser("click", control)
+
+        def result(text):
+            wait(
+                "document.querySelector('#broadcast-result').textContent.includes("
+                + json.dumps(text)
+                + ")"
+            )
+
+        browser("set", "viewport", "390", "844")
+        login(owner, "/author/funnels#messages")
+        browser("wait", "#message-drafts")
+        root = "#broadcast "
+        area = root + "[data-field=text]"
+        browser("fill", root + "[name=postTitle]", "Заметка о свете")
+        browser("select", root + "[name=target]", "channel")
+        browser("fill", area, "Памятка перед занятием")
+        click(root + "[data-new-button]")
+        browser("fill", root + "[data-label]", "К уроку")
+        browser("fill", root + "[data-link]", "https://example.test/lesson")
+        note = Path(temp) / "Свет.txt"
+        note.write_text("Работа со светом")
+        browser("upload", root + "[data-upload]", str(note))
+        browser("wait", root + "[data-files] a")
+        click(root + "[type=submit]")
+        result("Сохранена редакция 1")
+        item = next(i for i in command("messages")["messages"] if i["title"] == "Заметка о свете")
+        post = command("message", id=item["id"])["draft"]
+        assert post["body"]["buttons"] == [dict(label="К уроку", url="https://example.test/lesson")]
+        assert post["body"]["media"][0]["name"] == note.name
+        assert transport("tick") == {"kind": "idle"}
+        click("#message-trial")
+        result("Проба поставлена")
+        sent = transport("tick")
+        assert sent["method"] == "sendDocument" and sent["text"] == post["body"]["text"]
+        browser("record", "start", str((proof / "message-review.webm").resolve()))
+        click("#message-review")
+        browser("wait", "#message-confirm")
+        wait(
+            "document.querySelector('#message-confirm').disabled && !document.querySelector('#message-consent').checked"
+        )
+        click("#message-consent")
+        wait("!document.querySelector('#message-confirm').disabled")
+        capture("message-review-mobile")
+        browser("fill", area, "Вторая версия")
+        wait("document.querySelector('#message-approval').hidden")
+        click("#message-review")
+        result("Сначала сохрани")
+        assert transport("tick") == {"kind": "idle"}
+        click(root + "[type=submit]")
+        result("Сохранена редакция 2")
+        browser("record", "stop")
+        browser("set", "viewport", "1440", "1000")
+        login(owner, "/author/funnels#messages")
+        wait(
+            "document.querySelector('#message-drafts option[value=\\\""
+            + item["id"]
+            + "\\\"]')!==null"
+        )
+        browser("select", "#message-drafts", item["id"])
+        wait("document.querySelector('#broadcast [data-field=text]').textContent==='Вторая версия'")
+        browser("select", "#message-history", "1")
+        wait(
+            "document.querySelector('#broadcast [data-field=text]').textContent==='Памятка перед занятием'"
+        )
+        click(root + "[type=submit]")
+        result("Сохранена редакция 3")
+        click("#message-review")
+        browser("wait", "#message-confirm")
+        capture("message-review-desktop")
+        click("#message-consent")
+        click("#message-confirm")
+        result("Передано в очередь")
+        published = transport("tick")
+        assert published["channel"] == "publish" and published["method"] == "sendDocument"
+        assert transport("tick") == {"kind": "idle"}
+        view = command("message", id=item["id"])
+        assert view["draft"] == post and [h["revision"] for h in view["history"]] == [3, 2, 1]

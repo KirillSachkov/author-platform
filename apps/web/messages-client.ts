@@ -1,0 +1,429 @@
+import { z } from "zod";
+import {
+  funnelMediaPath,
+  type FunnelCommand,
+} from "../../packages/contracts/funnels.js";
+import {
+  messageApproval,
+  messageDraft,
+  type MessageDraft,
+  type MessageApproval,
+} from "../../packages/contracts/communications.js";
+import { splitMessage } from "../../packages/contracts/telegram-composer.js";
+import { paint } from "./telegram-editor.js";
+import { messageComposer } from "./message-composer.js";
+
+type Request = (command: FunnelCommand) => Promise<Record<string, unknown>>;
+const history = z.array(
+  z.object({ revision: z.int(), title: z.string(), savedAt: z.string() }),
+);
+const edition = z.object({
+  id: z.uuid(),
+  revision: z.int(),
+  draft: messageDraft,
+  history,
+  operation: z.uuid().nullable(),
+  cancelled: z.boolean(),
+});
+const list = z.array(
+  z.object({
+    id: z.uuid(),
+    title: z.string(),
+    revision: z.int(),
+    sendAt: z.string().nullable(),
+    target: z.enum(["channel", "broadcast"]),
+    operation: z.uuid().nullable(),
+    cancelled: z.boolean(),
+  }),
+);
+function when(value: string | null) {
+  return value
+    ? new Date(value).toLocaleString("ru-RU", {
+        dateStyle: "medium",
+        timeStyle: "long",
+      })
+    : "Сразу после подтверждения";
+}
+function local(value: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 19);
+}
+function reviewMessage(
+  container: HTMLElement,
+  summary: HTMLElement,
+  approval: MessageApproval,
+  draft: MessageDraft,
+) {
+  const target = draft.target;
+  const choice =
+    target.kind === "channel"
+      ? "Канал " + approval.destination
+      : (target.recipients === "all"
+          ? "Все подписчики бота"
+          : "Выбор по Telegram ID · " +
+            [...new Set(target.recipients)].join(", ")) +
+        "\nДоступных адресатов · " +
+        approval.audience +
+        (target.offerId ? "\nИсключить купивших · " + target.offerId : "");
+  summary.textContent = [
+    draft.title + " · редакция " + approval.revision,
+    choice,
+    when(approval.sendAt),
+  ].join("\n");
+  const text = document.createElement("div");
+  text.dataset.proof = "";
+  paint(text, splitMessage(draft.body));
+  container.replaceChildren(text);
+  for (const asset of draft.body.media ?? []) {
+    const link = document.createElement("a");
+    link.href = funnelMediaPath + asset.id;
+    link.download = asset.name;
+    link.className = "link";
+    link.textContent = asset.name + " · " + asset.bytes + " байт";
+    if (asset.kind === "photo") {
+      const image = document.createElement("img");
+      image.src = link.href;
+      image.alt = asset.name;
+      container.append(image);
+    } else if (asset.kind === "video") {
+      const video = document.createElement("video");
+      video.controls = true;
+      video.src = link.href;
+      video.playsInline = true;
+      video.preload = "metadata";
+      container.append(video);
+    }
+    container.append(link);
+  }
+  for (const button of draft.body.buttons ?? []) {
+    const caption = document.createElement("p");
+    caption.className = "fine";
+    caption.textContent = button.label + " · " + button.url;
+    container.append(caption);
+  }
+}
+export function messagesClient(request: Request, operation: HTMLInputElement) {
+  const section = document.querySelector<HTMLElement>("#messages")!;
+  const get = <T extends HTMLElement = HTMLButtonElement>(selector: string) =>
+    section.querySelector<T>(selector)!;
+  const form = get<HTMLFormElement>("#broadcast");
+  const posts = get<HTMLSelectElement>("#message-drafts");
+  const revisions = get<HTMLSelectElement>("#message-history");
+  const title = get<HTMLInputElement>("[name=postTitle]");
+  const audience = get<HTMLSelectElement>("[name=target]");
+  const recipients = get<HTMLTextAreaElement>("[name=recipients]");
+  const offer = get<HTMLInputElement>("[name=offerId]");
+  const clock = get<HTMLInputElement>("[name=sendAt]");
+  const editor = messageComposer(form, request);
+  const panel = get<HTMLElement>("#message-approval");
+  const consent = get<HTMLInputElement>("#message-consent");
+  const result = get<HTMLElement>("#broadcast-result");
+  const submit = get("#message-confirm");
+  const cancel = get("#message-cancel");
+  let id: string = crypto.randomUUID();
+  let revision = 0;
+  let baseline = "";
+  let originalTime: string | null = null;
+  let busy = false;
+  let plan: { approval: MessageApproval; operationId: string } | undefined;
+  let trial: { key: string; operationId: string } | undefined;
+  function invalidate() {
+    panel.hidden = true;
+    consent.checked = false;
+    submit.disabled = true;
+    plan = undefined;
+  }
+  function execute(work: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    section.setAttribute("aria-busy", "true");
+    result.textContent = "";
+    posts.disabled = true;
+    revisions.disabled = true;
+    void work()
+      .catch((err: unknown) => {
+        result.textContent =
+          err instanceof Error && !(err instanceof z.ZodError)
+            ? err.message
+            : "Не удалось открыть сообщение. Проверь редакцию и повтори.";
+      })
+      .finally(() => {
+        busy = false;
+        section.removeAttribute("aria-busy");
+        posts.disabled = false;
+        revisions.disabled = revisions.options.length < 2;
+      });
+  }
+  function fields() {
+    recipients.disabled = audience.value !== "selected";
+    get<HTMLElement>("[data-recipients]").hidden = recipients.disabled;
+    offer.disabled = audience.value === "channel";
+    get<HTMLElement>("[data-exclude]").hidden = offer.disabled;
+  }
+  audience.onchange = fields;
+  function read() {
+    const offerId = offer.value.trim();
+    const target =
+      audience.value === "channel"
+        ? { kind: "channel" }
+        : {
+            kind: "broadcast",
+            recipients:
+              audience.value === "all"
+                ? "all"
+                : recipients.value.split(/[,\s]+/).filter(Boolean),
+            ...(offerId ? { offerId } : {}),
+          };
+    const parsed = messageDraft.safeParse({
+      title: title.value,
+      target,
+      body: editor.read(),
+      sendAt: !clock.value
+        ? null
+        : clock.value === local(originalTime) ||
+            clock.value + ":00" === local(originalTime)
+          ? originalTime
+          : new Date(clock.value).toISOString(),
+    });
+    if (!parsed.success)
+      throw new Error(
+        "Проверь название, Telegram ID, код предложения и время.",
+      );
+    return parsed.data;
+  }
+  function saved() {
+    if (!revision || baseline !== JSON.stringify(read()))
+      throw new Error("Сначала сохрани сообщение.");
+    return { id, expectedRevision: revision };
+  }
+  function display(item?: z.infer<typeof edition>) {
+    invalidate();
+    form.reset();
+    const draft = item?.draft;
+    id = item?.id ?? crypto.randomUUID();
+    revision = item?.history[0]?.revision ?? 0;
+    baseline = item && item.revision === revision ? JSON.stringify(draft) : "";
+    title.value = draft?.title ?? "";
+    originalTime = draft?.sendAt ?? null;
+    clock.value = local(originalTime);
+    const target = draft?.target;
+    audience.value =
+      target?.kind === "channel"
+        ? "channel"
+        : target?.recipients === "all"
+          ? "all"
+          : "selected";
+    if (target?.kind === "broadcast") {
+      recipients.value =
+        target.recipients === "all" ? "" : target.recipients.join(", ");
+      offer.value = target.offerId ?? "";
+    }
+    fields();
+    editor.reset(draft?.body ?? { text: "" });
+    posts.value = item?.id ?? "";
+    revisions.replaceChildren(
+      ...(item
+        ? item.history.map(
+            (i) =>
+              new Option(
+                "Редакция " + i.revision + " · " + when(i.savedAt),
+                String(i.revision),
+              ),
+          )
+        : [new Option("Нет редакций", "")]),
+    );
+    revisions.value = item ? String(item.revision) : "";
+    cancel.hidden =
+      !item?.operation || item.cancelled || item.revision !== revision;
+    if (item?.operation) operation.value = item.operation;
+    result.textContent = !item
+      ? ""
+      : item.revision !== revision
+        ? "Открыта ранняя редакция. Сохрани её как новую, чтобы продолжить."
+        : item.cancelled
+          ? "Отменено. Для новой отправки сохрани новую редакцию."
+          : item.operation
+            ? "Отправка уже подтверждена. Код для проверки статуса указан ниже."
+            : "Открыта редакция " + revision + ".";
+  }
+  async function refresh() {
+    const rows = list.parse((await request({ action: "messages" })).messages);
+    posts.replaceChildren(
+      new Option("Новое сообщение", ""),
+      ...rows.map(
+        (p) =>
+          new Option(
+            p.title +
+              " · " +
+              (p.target === "channel" ? "канал" : "рассылка") +
+              " · " +
+              (p.cancelled
+                ? "отменено"
+                : p.operation
+                  ? p.sendAt
+                    ? when(p.sendAt)
+                    : "подтверждено"
+                  : "черновик"),
+            p.id,
+          ),
+      ),
+    );
+    posts.value = revision ? id : "";
+  }
+  async function open(key: string, version?: number) {
+    const item = key
+      ? edition.parse(
+          await request({ action: "message", id: key, revision: version }),
+        )
+      : undefined;
+    display(item);
+  }
+  posts.onchange = () => execute(() => open(posts.value));
+  revisions.onchange = () => execute(() => open(id, Number(revisions.value)));
+  get("#message-new").onclick = () => {
+    if (!busy) {
+      display();
+      revisions.disabled = true;
+      title.focus();
+    }
+  };
+  get("#message-reload").onclick = () =>
+    execute(async () => {
+      await refresh();
+      await open(posts.value);
+    });
+  form.addEventListener("input", () => {
+    invalidate();
+    result.textContent = "";
+  });
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    execute(async () => {
+      invalidate();
+      const draft = read();
+      const data = await request({
+        action: "compose",
+        id,
+        expectedRevision: revision,
+        draft,
+      });
+      revision = z.int().positive().parse(data.revision);
+      baseline = JSON.stringify(draft);
+      originalTime = draft.sendAt;
+      cancel.hidden = true;
+      await refresh();
+      const latest = edition.parse(await request({ action: "message", id }));
+      revisions.replaceChildren(
+        ...latest.history.map(
+          (i) =>
+            new Option(
+              "Редакция " + i.revision + " · " + when(i.savedAt),
+              String(i.revision),
+            ),
+        ),
+      );
+      revisions.value = String(revision);
+      result.textContent =
+        "Сохранена редакция " +
+        revision +
+        ". Подтверждение отправки требуется отдельно.";
+    });
+  };
+
+  function test(target: "owner" | "preview") {
+    execute(async () => {
+      const version = saved();
+      const key = JSON.stringify([version, target]);
+      if (trial?.key !== key) trial = { key, operationId: crypto.randomUUID() };
+      operation.value = trial.operationId;
+      await request({
+        action: "trial",
+        ...version,
+        target,
+        operationId: trial.operationId,
+      });
+      trial = undefined;
+      result.textContent =
+        "Проба поставлена в очередь. Проверь статус по коду ниже.";
+    });
+  }
+  get("#message-trial").onclick = () => test("owner");
+  get("#channel-trial").onclick = () => test("preview");
+  get("#message-review").onclick = () =>
+    execute(async () => {
+      invalidate();
+      const version = saved();
+      const response = await request({ action: "review", ...version });
+      const approval = messageApproval.parse(response.approval);
+      const draft = messageDraft.parse(response.draft);
+      if (
+        JSON.stringify(read()) !== JSON.stringify(draft) ||
+        approval.id !== id ||
+        approval.revision !== revision
+      )
+        throw new Error(
+          "Сначала сохрани изменения и проверь отправку ещё раз.",
+        );
+      plan = { approval, operationId: crypto.randomUUID() };
+      reviewMessage(
+        get("#message-exact"),
+        get("#message-summary"),
+        approval,
+        draft,
+      );
+      panel.hidden = false;
+      panel.scrollIntoView({ block: "center" });
+    });
+  consent.onchange = () => {
+    submit.disabled = !plan || !consent.checked;
+  };
+  submit.onclick = () =>
+    execute(async () => {
+      if (!plan || !consent.checked) return;
+      const version = saved();
+      const command = {
+        action: "confirm",
+        ...version,
+        ...plan,
+        confirmed: true,
+      } as const;
+      operation.value = plan.operationId;
+      submit.disabled = true;
+      try {
+        await request(command);
+      } catch (error) {
+        if (plan && consent.checked) submit.disabled = false;
+        throw error;
+      }
+      invalidate();
+      cancel.hidden = false;
+      result.textContent = "Передано в очередь. Проверь статус по коду ниже.";
+      await refresh();
+    });
+  cancel.onclick = () =>
+    execute(async () => {
+      if (
+        !revision ||
+        !window.confirm(
+          "Остановить оставшиеся отправки редакции " +
+            revision +
+            "? Уже доставленные сообщения сохранятся.",
+        )
+      )
+        return;
+      await request({
+        action: "cancelMessage",
+        id,
+        expectedRevision: revision,
+      });
+      invalidate();
+      cancel.hidden = true;
+      result.textContent = "Оставшиеся отправки отменены.";
+      await refresh();
+    });
+  display();
+  execute(refresh);
+}

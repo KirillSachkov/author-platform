@@ -246,6 +246,12 @@ try:
     trials()
     audience_checks()
     scheduling()
+    from message_editor_browser import check_message_editor
+
+    check_message_editor(owner, command, transport)
+    checks.append(
+        "На 390 и 1440 пикселях автор добавил кнопку и файл, сбросил галочку правкой, вернул старую версию новой редакцией и подтвердил её один раз."
+    )
 finally:
     output(*role, "revoke", data=email)
 report_passed(157, "message-approval.json", checks)
