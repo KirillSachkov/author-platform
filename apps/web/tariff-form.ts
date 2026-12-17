@@ -7,7 +7,10 @@ const terms = [
   ["lifetime", "Бессрочно"],
 ] as const;
 
-export function sellingTerms(sales: ClubSales | null) {
+export function tariffEditor(sales: ClubSales | null) {
+  return `<section class="adm-stack" id="tariff">${tariffForm}${sellingTerms(sales)}</section>`;
+}
+function sellingTerms(sales: ClubSales | null) {
   if (!sales)
     return '<p class="ferr" role="alert">Не удалось загрузить сроки. Обнови страницу.</p>';
   return `<form class="card adm-form" data-club-sales="${sales.revision}">
@@ -17,7 +20,7 @@ export function sellingTerms(sales: ClubSales | null) {
  <button class="btn sec">Сохранить сроки</button><p class="fine" data-club-status role="status"></p></form>`;
 }
 
-export const tariffForm = `<form class="card adm-form" id="tariff" data-club-tariff>
+const tariffForm = `<form class="card adm-form" data-club-tariff>
 <h3 class="h2">Тариф клуба</h3>
 <label class="field"><span class="flab">Срок</span><select class="inp" name="months"><option value="1">1 месяц</option><option value="6">6 месяцев</option><option value="12">12 месяцев</option><option value="lifetime">Бессрочно</option></select></label>
 <label class="field"><span class="flab">Оплата</span><select class="inp" name="recurring"><option value="once">Разовая</option><option value="auto">С автопродлением</option></select></label>

@@ -1,4 +1,4 @@
-import { sellingTerms, tariffForm } from "./tariff-form.js";
+import { tariffEditor } from "./tariff-form.js";
 import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
 import {
   enrollmentView,
@@ -306,6 +306,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}${sellingTerms(sales?.ok ? clubSales.parse(await sales.json()) : null)}</div>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffEditor(sales?.ok ? clubSales.parse(await sales.json()) : null)}</div>`,
   });
 }

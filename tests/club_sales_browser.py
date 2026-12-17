@@ -7,8 +7,16 @@ from support_bank_fixture import wait
 
 def check_sales(author, settings, change):
     with tariff_browser("club-sale-150") as (browser, login, capture, _):
-        login(author, "/author/payments#tariff")
+        login(author, "/author/payments")
         browser("set", "viewport", "1440", "1000")
+        assert (
+            browser(
+                "eval", "document.querySelector('[data-club-sales]').getClientRects().length===0"
+            )
+            == "true"
+        )
+        browser("click", 'a[href="#tariff"]')
+        browser("wait", "--fn", "document.querySelector('[data-club-sales]').offsetHeight>0")
         browser("select", '[name="recurring"]', "auto")
         browser("select", '[name="months"]', "lifetime")
         browser(
