@@ -96,6 +96,40 @@ function boxes(data: Buffer, include: (type: string, body: Buffer) => void) {
   return true;
 }
 
+function sampleDescriptions(data: Buffer) {
+  if (data.length < 8) return false;
+  const count = data.readUInt32BE(4);
+  let entries = 0;
+  let picture = false;
+  const valid = boxes(data.subarray(8), (_type, sample) => {
+    entries++;
+    // A VisualSampleEntry starts with the base sample entry, dimensions,
+    // resolution, frame count, compressor name and depth before codec boxes.
+    if (
+      sample.length >= 78 &&
+      sample.readUInt16BE(24) &&
+      sample.readUInt16BE(26)
+    )
+      picture = true;
+  });
+  return valid && entries === count && picture;
+}
+
+function videoInfo(info: Buffer) {
+  let header = false,
+    table = false;
+  const valid = boxes(info, (type, data) => {
+    if (type === "vmhd" && data.length >= 12) header = true;
+    if (type !== "stbl") return;
+    let descriptions = false;
+    const complete = boxes(data, (key, child) => {
+      if (key === "stsd") descriptions = sampleDescriptions(child);
+    });
+    table = complete && descriptions;
+  });
+  return valid && header && table;
+}
+
 function videoTrack(movie: Buffer) {
   let video = false;
   return (
@@ -109,7 +143,7 @@ function videoTrack(movie: Buffer) {
         const valid = boxes(media, (name, data) => {
           if (name === "hdlr" && data.toString("latin1", 8, 12) === "vide")
             image = true;
-          if (name === "minf" && data.length > 8) samples = true;
+          if (name === "minf") samples = videoInfo(data);
         });
         if (valid && image && samples) validTrack = true;
       });

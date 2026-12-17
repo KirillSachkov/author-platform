@@ -113,7 +113,18 @@ def visual_files(command, transport, save):
     )
     for invalid in [jpeg[:3], jpeg[:-2], png[:8], png[:-12], png[:24] + b"\x00" * 4 + png[28:]]:
         upload("photo", "Кадр", invalid, 400)
+
+    def corrupt_child(box):
+        start = mp4.index(box) + 4
+        return mp4[:start] + b"\x01" * 4 + mp4[start + 4 :]
+
     for invalid in [
+        corrupt_child(b"minf"),
+        corrupt_child(b"stbl"),
+        mp4.replace(b"vmhd", b"free"),
+        mp4.replace(b"stsd", b"free"),
+        mp4.replace(b"stbl", b"free"),
+        mp4.replace(b"stsd\0\0\0\0\0\0\0\1", b"stsd\0\0\0\0\0\0\0\2"),
         b"1234ftypabcdefgh",
         mp4[:32],
         mp4[:-1],
