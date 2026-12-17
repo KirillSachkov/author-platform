@@ -165,3 +165,34 @@ await test("a custom Telegram course or club announcement requires its own appro
     );
   }
 });
+
+import { announcementFeed } from "../packages/contracts/announcements.js";
+await test("legacy announcement links cannot break the rest of the feed or escape the new address rules", () => {
+  const items = [
+    "https://example.test/курс 1",
+    "https://api.telegram.org/bot123/sendMessage",
+    "/courses/a",
+  ].map((link) => ({
+    title: "Новости",
+    text: "Упражнение",
+    link,
+    id: crypto.randomUUID(),
+    publishedAt: new Date().toISOString(),
+  }));
+  const feed = announcementFeed.parse({ items });
+  assert.deepEqual(
+    feed.items.map((i) => i.link),
+    [new URL(items[0]!.link).href, null, "/courses/a"],
+  );
+  assert.equal(
+    programmeCommand.safeParse({
+      action: "announce",
+      operationId: crypto.randomUUID(),
+      audience: { club: true },
+      title: "Встреча",
+      text: "Подготовьте вопросы",
+      link: items[0]!.link,
+    }).success,
+    false,
+  );
+});

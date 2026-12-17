@@ -118,6 +118,32 @@ def check_message_editor(owner, command, transport):
         view = command("message", id=item["id"])
         assert view["draft"] == post and [h["revision"] for h in view["history"]] == [3, 2, 1]
 
+        # A restore must not cancel a newer scheduled edition that this editor never opened.
+        from datetime import datetime, timedelta, timezone
+        from uuid import uuid4
+
+        key = item["id"]
+        future = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat().replace("+00:00", "Z")
+        current = command(
+            "compose",
+            id=key,
+            expectedRevision=3,
+            draft=dict(post, sendAt=future, title="Новая редакция"),
+        )
+        assert current["revision"] == 4
+        version = dict(id=key, expectedRevision=4)
+        approval = command("review", **version)["approval"]
+        operation = str(uuid4())
+        command("confirm", **version, operationId=operation, approval=approval, confirmed=True)
+        wait("!document.querySelector('#message-history').disabled")
+        browser("select", "#message-history", "2")
+        wait("document.querySelector('#broadcast [data-field=text]').textContent==='Вторая версия'")
+        click(root + "[type=submit]")
+        result("Черновик изменился")
+        assert command("status", operationId=operation)["deliveries"] == {"pending": 1}
+        assert command("message", id=key)["revision"] == 4
+        command("cancelMessage", **version)
+        assert transport("tick") == {"kind": "idle"}
         login(owner, "/author/announcements/new")
         news = "#announcement "
         browser("wait", news + "[name=title]")
@@ -148,6 +174,8 @@ def check_message_editor(owner, command, transport):
         wait(
             "document.querySelector('[data-news-exact]').textContent.includes('Исправленное упражнение')"
         )
+        exact = "Клуб · редакция 1\nТолько в Telegram\nАдресатов в Telegram · 0\n\nВстреча в клубе\n\nИсправленное упражнение"
+        wait("document.querySelector('[data-news-exact]').textContent===" + json.dumps(exact))
         capture("message-review-news")
         click("[data-news-consent]")
         click("[data-news-submit]")

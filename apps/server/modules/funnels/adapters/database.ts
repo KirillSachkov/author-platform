@@ -738,7 +738,7 @@ export async function claimFunnelDelivery(
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
-             AND ($4::boolean OR NOT (body ?| ARRAY['media','buttons','channel']))
+             AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
         [bot, guarded, formatting, messages],

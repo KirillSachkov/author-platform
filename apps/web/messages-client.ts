@@ -175,12 +175,13 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
       throw new Error("Сначала сохрани сообщение.");
     return { id, expectedRevision: revision };
   }
-  function display(item?: z.infer<typeof edition>) {
+  function display(item?: z.infer<typeof edition>, base?: number) {
     invalidate();
     form.reset();
     const draft = item?.draft;
     id = item?.id ?? crypto.randomUUID();
-    revision = item?.history[0]?.revision ?? 0;
+    // Opening history does not acknowledge a concurrent edit in another client.
+    revision = base ?? item?.revision ?? 0;
     baseline = item && item.revision === revision ? JSON.stringify(draft) : "";
     title.value = draft?.title ?? "";
     originalTime = draft?.sendAt ?? null;
@@ -255,7 +256,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
           await request({ action: "message", id: key, revision: version }),
         )
       : undefined;
-    display(item);
+    display(item, version === undefined ? undefined : revision);
   }
   posts.onchange = () => execute(() => open(posts.value));
   revisions.onchange = () => execute(() => open(id, Number(revisions.value)));

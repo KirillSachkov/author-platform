@@ -91,12 +91,20 @@ export async function purchaseSnapshot(
   account: string,
   offer: string,
 ) {
-  const result = await query(
-    `SELECT 1 FROM commerce_orders o JOIN commerce_purchases p ON p.order_id = o.id
-     WHERE o.account_id = $1 AND o.offer_id = $2 AND p.revoked_at IS NULL LIMIT 1`,
-    [account, offer],
+  return (await purchasingAccounts(query, [account], offer)).has(account);
+}
+
+export async function purchasingAccounts(
+  query: TransactionQuery,
+  accounts: string[],
+  offer: string,
+) {
+  const result = await query<{ account_id: string }>(
+    `SELECT DISTINCT o.account_id FROM commerce_orders o JOIN commerce_purchases p ON p.order_id=o.id
+     WHERE o.account_id=ANY($1::text[]) AND o.offer_id=$2 AND p.revoked_at IS NULL`,
+    [accounts, offer],
   );
-  return result.rows.length > 0;
+  return new Set(result.rows.map((row) => row.account_id));
 }
 
 async function lockPurchaseChange(

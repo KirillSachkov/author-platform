@@ -59,7 +59,16 @@ export const announcement = z.strictObject({
   id: z.uuid(),
   title: z.string(),
   text: z.string(),
-  link: link.nullable(),
+  link: z
+    .string()
+    .nullable()
+    .transform((value) => {
+      if (!value || link.safeParse(value).success) return value || null;
+      // Older HTTPS links could contain spaces. Keep their encoded form when safe.
+      if (!URL.canParse(value)) return null;
+      const url = new URL(value).href;
+      return link.safeParse(url).success ? url : null;
+    }),
   publishedAt: z.iso.datetime(),
 });
 export const announcementFeed = z.strictObject({

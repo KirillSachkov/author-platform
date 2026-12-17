@@ -8,7 +8,13 @@ import {
   type MessageCommand,
   type MessageDraft,
 } from "../../../../../packages/contracts/communications.js";
-import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
+import {
+  confirmedTelegramAccount,
+  isAuthor,
+  linkedRecipients,
+} from "../../identity/index.js";
+import { purchasingAccounts } from "../../commerce/index.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { uploadMedia, validAssets } from "./assets.js";
 
 type Edition = {
@@ -84,7 +90,7 @@ async function snapshot(
   const destination =
     target.kind === "channel" ? channel(bot, "publish") : "broadcast";
   if (!destination) return;
-  const audience =
+  let audience =
     target.kind === "channel"
       ? [destination]
       : (
@@ -95,6 +101,21 @@ async function snapshot(
             [bot, target.recipients === "all" ? null : target.recipients],
           )
         ).rows.map((r) => r.id);
+  if (target.kind === "broadcast" && target.offerId && audience.length) {
+    const query: TransactionQuery = (s, p) => db.query(s, p);
+    const chats = new Set(audience);
+    const linked = (await linkedRecipients(query, bot)).filter((r) =>
+      chats.has(r.telegram_id),
+    );
+    const buyers = await purchasingAccounts(
+      query,
+      linked.map((r) => r.account_id),
+      target.offerId,
+    );
+    for (const row of linked)
+      if (buyers.has(row.account_id)) chats.delete(row.telegram_id);
+    audience = audience.filter((id) => chats.has(id));
+  }
   if (!audience.length) return;
   const approval = messageApproval.parse({
     token,

@@ -321,6 +321,7 @@ try:
     version = dict(slug=slug, expectedRevision=view["revision"])
     op = str(uuid4())
     command("test", operationId=op, **version)
+    assert old_reservation() is None, "A previous client claimed a file which requires guarded relay"
     delivered(user, True)
     assert command("status", operationId=op)["deliveries"] == {"delivered": 3}
     published = command("publish", **version)
