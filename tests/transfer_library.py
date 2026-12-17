@@ -1,0 +1,143 @@
+"""Prepare the private transfer map using the ordinary author operations."""
+
+import json
+from pathlib import Path
+from uuid import uuid4
+from http.client import HTTPConnection
+from urllib.parse import urlparse
+from identity_fixture import account, expect, output, status, web
+
+
+def stage_import_library():
+    email, author = account()
+    api = status["project"] + "-api-1"
+    role = ["docker", "exec", "-i", api, "node", "dist/apps/server/author.js"]
+
+    def material(action, **fields):
+        return expect(200, "materials", dict(action=action, **fields), author)[1]
+
+    def course(action, **fields):
+        return expect(200, "courses", dict(action=action, **fields), author)[1]
+
+    output(*role, "grant", data=email)
+    try:
+        mid = material("create", title="Репетиция светового рисунка")["id"]
+        block = material("append", materialId=mid, body=dict(kind="video", text="Работа с тенью"))[
+            "draft"
+        ]["blocks"][-1]["id"]
+        request = dict(
+            action="video_start",
+            materialId=mid,
+            blockId=block,
+            bytes=15,
+            filename="synthetic.mp4",
+            fingerprint="b" * 64,
+        )
+        fixture = dict(
+            command=request,
+            project="00000000-0000-4000-8000-000000000034",
+            external=str(uuid4()),
+            state="done",
+            cookie=author,
+        )
+        value = json.loads(
+            output(
+                "docker",
+                "exec",
+                "-i",
+                "-w",
+                "/app/dist/apps",
+                api,
+                "node",
+                "--input-type=module",
+                "-e",
+                Path("tests/video-provider-fixture.mjs").read_text(),
+                data=json.dumps(fixture),
+            )
+        )
+        assert value["code"] == 200
+        recording = json.loads(value["body"])["attempt"]["id"]
+        version = material("read", materialId=mid)["publication"]["version"]
+        course(
+            "publishLessons",
+            lessons=[
+                dict(
+                    materialId=mid,
+                    version=version,
+                    visibility=dict(open=False, expectedGeneration=0),
+                )
+            ],
+        )
+        cid = course("create", title="Независимая программа")["id"]
+        extra = course(
+            "addLesson", courseId=cid, version=1, title="Другая глава", text="Заметки", publish=True
+        )["materialId"]
+        course("publishProgramme", courseId=cid, version=2)
+        extra_version = material("read", materialId=extra)["publication"]["version"]
+        mapping = dict(
+            courses=[dict(id="course", target=cid, materials=["extra"])],
+            materials=[
+                dict(id="lesson", target=mid, version=version, open=False, slug="first-light"),
+                dict(id="extra", target=extra, version=extra_version, open=False, slug="further"),
+            ],
+            recordings=[dict(id="take", material="lesson", target=recording)],
+        )
+        return mapping, cid, mid, block, recording
+    finally:
+        output(*role, "revoke", data=email)
+
+
+def old_link(path, expected):
+    conn = HTTPConnection(urlparse(web).netloc, timeout=10)
+    try:
+        conn.request("GET", "/materials/" + path)
+        with conn.getresponse() as res:
+            assert res.status == (302 if expected else 404), res.status
+            assert res.getheader("Location") == expected
+            assert "Репетиция" not in res.read().decode()
+    finally:
+        conn.close()
+
+
+def check_existing_chat(user, session):
+    from community_purchase import start_provider_state, provider_state_file
+    from identity_fixture import bot
+
+    # In the full harness the community API calls the separate Telegram process.
+    if bot.endswith("-telegram-1"):
+        members = {"-1003802:" + str(user): "member"}
+        start_provider_state(dict(members=members, events=[]))
+        assert expect(200, "community/club", session=session)[1]["rows"][0]["state"] == "member"
+        observed = json.loads(output("docker", "exec", bot, "cat", provider_state_file))
+        assert observed["members"] == members
+        assert not any(
+            e[0] in ("createChatInviteLink", "banChatMember", "approveChatJoinRequest")
+            for e in observed["events"]
+        )
+        return True
+    # A light stand only runs the API. Use the same admission operation with
+    # a controlled Telegram observation and the actual imported account.
+    result = output(
+        "docker",
+        "exec",
+        bot,
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+       import {communityOperation} from './dist/apps/telegram/community.js';
+       import {communityRights} from './dist/apps/server/modules/access/index.js';
+       const [account,person]=process.argv.slice(1);
+       const rights=await communityRights(account);
+       if(!rights.has('00000000-0000-4000-8000-000000000040'))throw Error("No club community");
+       const call=async(method,body)=>{
+         if(method!=='getChatMember'||body.chat_id!=='-1003802')throw Error('Unexpected change');
+         return body.user_id==='100'?{status:'administrator',can_invite_users:true}:{status:'member'};
+       };
+       console.log((await communityOperation(call,'100',{action:'invite',chat:'-1003802',person})).state);
+    """,
+        expect(200, "account", session=session)[1]["accountId"],
+        str(user),
+    )
+    assert result == "member", result
+    return False

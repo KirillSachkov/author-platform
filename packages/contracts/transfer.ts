@@ -169,7 +169,7 @@ export const transferCommand = z.discriminatedUnion("action", [
     snapshot: transferSnapshot,
   }),
   z.strictObject({
-    action: z.enum(["apply", "rollback"]),
+    action: z.enum(["apply", "undo"]),
     snapshot: transferSnapshot,
     confirmation: z.hash("sha256"),
   }),

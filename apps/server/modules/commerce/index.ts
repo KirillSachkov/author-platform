@@ -607,4 +607,9 @@ export function combineOrders(...args: Parameters<typeof combineOrdersPlan>) {
   return combineOrdersPlan(...args);
 }
 
-export { inspectTransferBilling } from "./adapters/renewal-state.js";
+import * as transferCommerce from "./adapters/renewal-state.js";
+export function inspectTransferBilling(
+  ...args: Parameters<typeof transferCommerce.inspectTransferBilling>
+) {
+  return transferCommerce.inspectTransferBilling(...args);
+}

@@ -36,7 +36,7 @@ async function run(
   writing: boolean,
 ) {
   const { action, snapshot } = command;
-  const reverse = action === "rollback" || action === "preview-rollback";
+  const reverse = action === "undo" || action === "preview-rollback";
   const state = (
     await query<State>(
       writing

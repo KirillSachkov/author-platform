@@ -1,18 +1,7 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { lockClub } from "./club.js";
 
-export type GrantHandle = {
-  kind: "grant";
-  account: string;
-  basis: string;
-  right: "club" | "course" | "material" | "community";
-  target: string;
-};
-export type GrantWindow = {
-  startsAt: string;
-  expiresAt: string | null;
-  cohort: boolean;
-};
+import type { GrantHandle, GrantWindow } from "../transfer.js";
 
 export async function inspectTransferAccess(
   query: TransactionQuery,

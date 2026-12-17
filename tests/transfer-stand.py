@@ -1,6 +1,8 @@
 """An offline, private handoff rehearsed only against synthetic PostgreSQL data."""
 
 from copy import deepcopy
+from transfer_library import stage_import_library, old_link, check_existing_chat
+from controlled_evidence import report_passed
 import json
 import subprocess
 from uuid import uuid4
@@ -123,7 +125,35 @@ source = dict(
     progress=[],
 )
 
+mapping, cid, mid, block, recording = stage_import_library()
+source["destinations"].update(mapping)
+source["entitlements"]["rights"].extend(
+    [
+        dict(grant("independent"), target="course"),
+        dict(grant("material"), kind="material", target="lesson"),
+    ]
+)
+source["progress"] = [
+    dict(kind="read", target="lesson", account="first", at=earlier, completed=True),
+    dict(kind="position", target="take", account="first", at=earlier, seconds=7.25),
+    dict(kind="bookmark", target="lesson", account="first", at=earlier),
+]
 before = totals()
+initial = counts()
+for table, property, value in [
+    ("club", "chat", "-12345"),
+    ("courses", "materials", ["lesson"]),
+    ("materials", "open", True),
+    ("recordings", "material", "extra"),
+]:
+    invalid = deepcopy(source)
+    invalid["destinations"][table][0][property] = value
+    command(
+        "preview",
+        invalid,
+        error="wrong_transfer_chat" if table == "club" else "unverified_transfer_map",
+    )
+assert counts() == initial
 plan = command("preview", source)
 assert len(plan["confirmation"]) == 64
 assert [r["source"] for r in plan["buyers"]] == ["first", "second", "free"]
@@ -131,7 +161,6 @@ assert [r["source"] for r in plan["buyers"] if r["member"]] == ["first"]
 assert plan["notices"]["groups"] == dict(members=["bot-1"], others=["visitor"], excluded=1)
 assert {row["reason"] for row in plan["review"]} == {"blocked", "telegram-mismatch", "orphan-right"}
 assert plan["unregistered"] == ["visitor"]
-initial = counts()
 assert command("preview", source) == plan and counts() == initial
 command("apply", source, "0" * 64, "transfer_confirmation_changed")
 command("preview", dict(source, secret=mail), error="invalid_transfer")
@@ -181,7 +210,24 @@ decide(user, proof)
 session = cookie(expect(200, prefix + "complete", proof)[0])
 assert expect(200, "account", session=session)[1]["accountId"] == first
 
+full_chat = check_existing_chat(user, session)
+lesson = "lessons/" + mid
+playback = lesson + "/playback/" + block
+old_link("first-light?returnTo=https://other.example.test/", "/" + lesson)
+old_link("missing", None)
+expect(403, lesson)
+view = expect(200, lesson, session=session)[1]
+assert view["saved"] and view["completed"]
+assert expect(200, playback, session=session)[1]["seconds"] == 7.25
+expect(200, "courses/" + cid, session=session)
+expect(200, lesson + "/bookmark", dict(saved=False), session)
+incomplete = deepcopy(source)
+incomplete["revision"] = 2
+incomplete["entitlements"]["rights"].pop()
+command("preview", incomplete, error="incomplete_transfer")
 next_source = deepcopy(source)
+next_source["progress"][1].update(seconds=18.5, at=cutover)
+next_source["progress"][0].update(completed=False, at=cutover)
 next_source.update(revision=2, asOf="2024-03-01T00:00:00.000Z")
 batch = next_source["entitlements"]
 batch["payments"][0]["state"] = "refunded"
@@ -193,18 +239,42 @@ assert [r["source"] for r in delta["buyers"] if r["member"]] == ["second"]
 assert memberships(first) == "2|1|1"
 command("apply", next_source, delta["confirmation"])
 assert memberships(first) == "0|0|0" and memberships(second) == "2|1|1"
+view = expect(200, lesson, session=session)[1]
+assert not view["saved"] and not view["completed"]
+assert expect(200, playback, session=session)[1]["seconds"] == 18.5
+visit = expect(200, lesson + "/progress", dict(visit=True), session)[1]["visitId"]
+expect(
+    200,
+    lesson + "/progress",
+    dict(block=block, recording=recording, visitId=visit, seconds=3.75),
+    session,
+)
+sql("INSERT INTO access_material_grants(account_id,material_id) VALUES (:'u',:'m')", u=first, m=mid)
 command("preview", source, error="stale_transfer")
 command("preview", dict(next_source, asOf="2024-03-02T00:00:00.000Z"), error="stale_transfer")
 assert totals() == before
 reverse = command("preview-rollback", next_source)
-assert reverse["changes"]["preserve"] >= 1
-command("rollback", next_source, reverse["confirmation"])
+assert reverse["changes"]["preserve"] >= 3
+command("undo", next_source, reverse["confirmation"])
 assert memberships(second) == "0|0|0"
 assert expect(200, "account", session=session)[1]["accountId"] == first
 assert (
     sql("SELECT count(*) FROM identity.\"user\" WHERE id IN (:'a',:'b')", a=free, b=second) == "0"
 )
 assert totals() == before
-print(
-    "ok: preview, explicit apply, one membership, repeat, same account, delta, refund and rollback"
+old_link("first-light", None)
+assert expect(200, playback, session=session)[1]["seconds"] == 3.75
+expect(403, "courses/" + cid, session=session)
+assert totals() == before
+report_passed(
+    151,
+    "transfer.json",
+    [
+        "Согласованный снимок рассчитан без записи. По контрольной сумме созданы три допустимых кабинета, одно бессрочное членство и независимые права.",
+        "При двух основаниях через год сохранилось одно членство. Авторизован тот же покупатель. Прежняя ссылка закрыта для гостя.",
+        "Действующее участие в группе проверено без входа заново "
+        + ("через API сообщества." if full_chat else "через управляемую операцию Telegram."),
+        "Повтор не внёс изменений. Дельта учла выдачу, отзыв, возврат, прочтение и новую позицию. Удалённая закладка не появилась.",
+        "После отката оставлены самостоятельное право и позиция 3,75 с. Новых заказов, договоров, попыток оплаты и заданий на отправку нет.",
+    ],
 )

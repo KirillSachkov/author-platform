@@ -276,7 +276,7 @@ await test("a complete private snapshot has one mapping for each old path, no se
       ...command,
     }).success;
   assert.equal(check(), true);
-  for (const action of ["apply", "rollback"]) {
+  for (const action of ["apply", "undo"]) {
     assert.equal(check({}, { action }), false);
     assert.equal(check({}, { action, confirmation: "a".repeat(64) }), true);
   }
@@ -425,7 +425,7 @@ await test("the previous bot polls only private messages and callbacks, verifies
   const from = { id: 1101, is_bot: false };
   const chat = { type: "private", id: 1101 };
   const offset = await pollRedirects(
-    async (method: string, body: string) => {
+    (method: string, body: string) => {
       methods.push(method);
       if (method === "getUpdates") {
         assert.deepEqual(JSON.parse(body), {
@@ -433,7 +433,7 @@ await test("the previous bot polls only private messages and callbacks, verifies
           timeout: 20,
           allowed_updates: ["message", "callback_query"],
         });
-        return [
+        return Promise.resolve([
           { update_id: 2, message: { from, chat, text: "/start f_source" } },
           {
             update_id: 3,
@@ -448,13 +448,14 @@ await test("the previous bot polls only private messages and callbacks, verifies
               data: "secret",
             },
           },
-        ];
+        ]);
       }
+      const payload = JSON.parse(body) as Record<string, unknown>;
       if (method === "sendMessage") {
-        assert.equal(JSON.parse(body).chat_id, "1101");
+        assert.equal(payload.chat_id, "1101");
         assert.doesNotMatch(body, /f_source|secret/);
-      } else assert.equal(JSON.parse(body).callback_query_id, "ack");
-      return true;
+      } else assert.equal(payload.callback_query_id, "ack");
+      return Promise.resolve(true);
     },
     name,
     2,

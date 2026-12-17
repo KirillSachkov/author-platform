@@ -329,11 +329,25 @@ export function combineRights(...args: Parameters<typeof combineRightsPlan>) {
   return combineRightsPlan(...args);
 }
 
-export {
-  inspectTransferAccess,
-  grantStamp,
-  removeImportedGrant,
-  importGrant,
-  type GrantHandle,
-  type GrantWindow,
-} from "./adapters/transfer.js";
+import * as transferAccess from "./adapters/transfer.js";
+export function inspectTransferAccess(
+  ...args: Parameters<typeof transferAccess.inspectTransferAccess>
+) {
+  return transferAccess.inspectTransferAccess(...args);
+}
+export function grantStamp(
+  ...args: Parameters<typeof transferAccess.grantStamp>
+) {
+  return transferAccess.grantStamp(...args);
+}
+export function removeImportedGrant(
+  ...args: Parameters<typeof transferAccess.removeImportedGrant>
+) {
+  return transferAccess.removeImportedGrant(...args);
+}
+export function importGrant(
+  ...args: Parameters<typeof transferAccess.importGrant>
+) {
+  return transferAccess.importGrant(...args);
+}
+export type { GrantHandle, GrantWindow } from "./transfer.js";
