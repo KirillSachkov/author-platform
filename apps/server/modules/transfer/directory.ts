@@ -26,9 +26,23 @@ export function byKey<T>(items: T[], key: (item: T) => string) {
 
 type Account = SourceDirectory["accounts"][number];
 
+function currentBindings(links: SourceDirectory["links"]) {
+  const current: SourceDirectory["links"] = [];
+  const ambiguous = new Set<string>();
+  for (const history of byKey(links, (l) =>
+    JSON.stringify([l.ref, l.identity]),
+  ).values()) {
+    const latest = history.reduce((a, b) => (a.version > b.version ? a : b));
+    const newest = history.filter((l) => l.version === latest.version);
+    if (newest.length !== 1) ambiguous.add(latest.ref);
+    current.push(...newest.filter((l) => l.state === "verified"));
+  }
+  return { current, ambiguous };
+}
+
 function indexDirectory(directory: SourceDirectory) {
   const { accounts, logins, links, contacts } = directory;
-  const current = links.filter((link) => link.state === "verified");
+  const { current, ambiguous } = currentBindings(links);
   const byIdentity = byKey(contacts, (c) => c.identity);
   const byReference = byKey(accounts, (a) => a.ref);
   const byAccount = byKey(accounts, (a) => a.id);
@@ -68,7 +82,7 @@ function indexDirectory(directory: SourceDirectory) {
     )
       return "duplicate-login";
     const bindings = verified.get(ref) ?? [];
-    if (bindings.length > 1) return "duplicate-link";
+    if (ambiguous.has(ref) || bindings.length > 1) return "duplicate-link";
     const binding = bindings[0];
     const identities = binding && byIdentity.get(binding.identity);
     const person = identities?.[0];
@@ -93,12 +107,12 @@ function indexDirectory(directory: SourceDirectory) {
   for (const link of current)
     if (!byReference.has(link.ref))
       orphans.push({ source: link.ref, reason: "orphan-link" });
-  return { resolve, orphans };
+  return { resolve, orphans, verified };
 }
 
 export function reconcileBuyers(input: unknown) {
   const directory = sourceDirectory.parse(input);
-  const { resolve, orphans } = indexDirectory(directory);
+  const { resolve, orphans, verified } = indexDirectory(directory);
   const linked = new Set(directory.links.map((l) => l.identity));
   const review: Exception[] = [...orphans];
   const buyers: Buyer[] = [];
@@ -111,6 +125,7 @@ export function reconcileBuyers(input: unknown) {
   return {
     buyers,
     review,
+    verified,
     unregistered: directory.contacts
       .filter((c) => !linked.has(c.identity))
       .map((c) => c.identity),

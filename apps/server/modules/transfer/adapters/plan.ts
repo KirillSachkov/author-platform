@@ -54,6 +54,7 @@ export async function planImport(
   const changes = new Changes(prepared, records);
   const {
     buyers: eligible,
+    verified: links,
     review,
     unregistered,
   } = reconcileBuyers(source.directory);
@@ -65,10 +66,6 @@ export async function planImport(
   const logins = byKey(source.directory.logins, (l) => l.account);
   const references = new Map(
     source.directory.accounts.map((a) => [a.id, a.ref]),
-  );
-  const links = byKey(
-    source.directory.links.filter((l) => l.state === "verified"),
-    (l) => l.ref,
   );
   const active = byKey(rights.active, (r) => r.account);
   const holders = new Set(rights.members);

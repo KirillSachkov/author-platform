@@ -147,6 +147,31 @@ await test("a current bot binding is checked independently of the login provider
   );
 });
 
+await test("a newer revocation wins in either order and competing versions cannot grant access", () => {
+  const previous = verified("free", "1102");
+  const revoked = { ...previous, version: 2, state: "revoked" } as const;
+  for (const links of [
+    [previous, revoked],
+    [revoked, previous],
+  ]) {
+    const subject = { ...people, links };
+    const { buyers, review } = reconcileBuyers(subject);
+    assert.deepEqual(review, []);
+    assert.equal(buyers.find((r) => r.source === "free")?.telegram, null);
+    assert.deepEqual(
+      previewTransferNotices(subject, buyers, ["free"], "club_bot").groups
+        .members,
+      [],
+    );
+  }
+  const conflict = reconcileBuyers({
+    ...people,
+    links: [previous, { ...revoked, version: 1 }],
+  });
+  assert.equal(conflict.review[0]?.reason, "duplicate-link");
+  assert.ok(!conflict.buyers.some((r) => r.source === "free"));
+});
+
 const cutover = "2024-02-29T12:00:00.000Z";
 const before = "2024-01-01T10:00:00.000Z";
 const original = "source-course";
@@ -282,6 +307,8 @@ await test("a complete private snapshot has one mapping for each old path, no se
   }
   assert.equal(check({ token: "secret" }), false);
   assert.equal(check({ revision: 0 }), false);
+  assert.equal(check({ revision: 2147483648 }), false);
+  assert.equal(check({ revision: 2147483647 }), true);
   assert.equal(check({ asOf: before }), false);
   assert.equal(
     check({ progress: [...snapshot.progress, ...snapshot.progress] }),
@@ -422,6 +449,7 @@ await test("the previous bot polls only private messages and callbacks, verifies
   );
   const name = redirectDestination(config);
   const methods: string[] = [];
+  const replies: { method: string; body: string }[] = [];
   const from = { id: 1101, is_bot: false };
   const chat = { type: "private", id: 1101 };
   const offset = await pollRedirects(
@@ -450,16 +478,19 @@ await test("the previous bot polls only private messages and callbacks, verifies
           },
         ]);
       }
-      const payload = JSON.parse(body) as Record<string, unknown>;
-      if (method === "sendMessage") {
-        assert.equal(payload.chat_id, "1101");
-        assert.doesNotMatch(body, /f_source|secret/);
-      } else assert.equal(payload.callback_query_id, "ack");
+      replies.push({ method, body });
       return Promise.resolve(true);
     },
     name,
     2,
   );
+  for (const { method, body } of replies) {
+    const payload = JSON.parse(body) as Record<string, unknown>;
+    if (method === "sendMessage") {
+      assert.equal(payload.chat_id, "1101");
+      assert.doesNotMatch(body, /f_source|secret/);
+    } else assert.equal(payload.callback_query_id, "ack");
+  }
   assert.equal(offset, 5);
   assert.deepEqual(methods, [
     "getUpdates",

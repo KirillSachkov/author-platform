@@ -144,7 +144,7 @@ export const transferSnapshot = z
   .strictObject({
     schema: z.literal(1),
     series: target,
-    revision: z.int().positive(),
+    revision: z.int32().positive(),
     asOf: instant,
     directory: sourceDirectory,
     entitlements: sourceRights,
