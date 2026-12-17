@@ -28,8 +28,7 @@ export async function visit(
   course: string | null,
 ) {
   const id = randomUUID();
-  await database.visit(account, material, course, id);
-  return id;
+  return (await database.visit(account, material, course, id)) ? id : null;
 }
 export function savePosition(update: PositionUpdate) {
   return database.savePosition(update);

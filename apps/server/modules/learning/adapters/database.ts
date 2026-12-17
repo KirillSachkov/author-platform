@@ -1,6 +1,7 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import type { PositionUpdate } from "../position.js";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
+import { lockCurrentAccount } from "../../identity/index.js";
 const db = new Pool({ allowExitOnIdle: true });
 export async function activity(
   account: string,
@@ -46,15 +47,32 @@ async function completions(
     )
   ).rows;
 }
+async function writeForLearner(
+  account: string,
+  run: (client: PoolClient) => Promise<unknown>,
+) {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const active = await lockCurrentAccount(client.query.bind(client), account);
+    if (active) await run(client);
+    await client.query("COMMIT");
+    return active;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function mark(
   account: string,
   material: string,
   value: boolean,
   readComposition: (query: TransactionQuery) => Promise<CompletionCourse[]>,
 ) {
-  const client = await db.connect();
-  try {
-    await client.query("BEGIN");
+  return writeForLearner(account, async (client) => {
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1,62))",
       [account],
@@ -77,13 +95,7 @@ export async function mark(
         );
       }
     }
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 export async function positions(account: string, recordings: string[]) {
   const { rows } = await db.query<{ recording: string; seconds: number }>(
@@ -120,14 +132,16 @@ export async function visit(
   course: string | null,
   visitId: string,
 ) {
-  await db.query(
-    `WITH current_lesson AS (
+  return writeForLearner(account, (client) =>
+    client.query(
+      `WITH current_lesson AS (
  INSERT INTO learning_lessons(account_id,material,last_course,visit) VALUES($1,$2,$3,$4)
  ON CONFLICT(account_id,material) DO UPDATE SET last_course=EXCLUDED.last_course, visit=EXCLUDED.visit,updated_at=now())
  INSERT INTO learning_course_visits(account_id,course,material)
  SELECT $1,$3,$2 WHERE $3::uuid IS NOT NULL
  ON CONFLICT(account_id,course,material) DO UPDATE SET visited_at=clock_timestamp()`,
-    [account, material, course, visitId],
+      [account, material, course, visitId],
+    ),
   );
 }
 export async function savePosition({
@@ -184,10 +198,12 @@ export async function setBookmark(
   material: string,
   saved: boolean,
 ) {
-  await db.query(
-    saved
-      ? "INSERT INTO learning_bookmarks(account_id,material_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
-      : "DELETE FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2",
-    [account, material],
+  return writeForLearner(account, (client) =>
+    client.query(
+      saved
+        ? "INSERT INTO learning_bookmarks(account_id,material_id) VALUES ($1,$2) ON CONFLICT DO NOTHING"
+        : "DELETE FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2",
+      [account, material],
+    ),
   );
 }

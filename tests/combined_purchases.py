@@ -124,6 +124,32 @@ def purchase_history(author, address, mail, chat):
 
     def verify(session):
         assert account(session) == destination
+        # The HTTP reader can have captured the old subject just before the
+        # merge. Cross the same public learning boundary after the change.
+        output(
+            "docker",
+            "exec",
+            container,
+            "node",
+            "--input-type=module",
+            "-e",
+            """import {mark,visit,setBookmark} from './dist/apps/server/modules/learning/index.js';
+               const [buyer, material] = process.argv.slice(1);
+               await mark(buyer, material, true, async () => []);
+               await visit(buyer, material, null);
+               await setBookmark(buyer, material, true);""",
+            source,
+            lesson,
+        )
+        assert (
+            sql(
+                """SELECT
+                  (SELECT count(*) FROM learning_lessons WHERE account_id=:'id'),
+                  (SELECT count(*) FROM learning_bookmarks WHERE account_id=:'id')""",
+                id=source,
+            )
+            == "0|0"
+        )
         assert {o["id"] for o in expect(200, "commerce/orders", session=session)[1]} == {
             left["order"],
             right["order"],
