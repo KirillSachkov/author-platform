@@ -21,7 +21,7 @@ export const prepareAccountMerge: PrepareAccountMerge = async (query, pair) => {
     },
     facts: [access.facts, orders.facts, progress.facts],
     async apply() {
-      await orders.apply();
+      await orders.apply(access.member);
       await access.apply();
       await progress.apply();
       await preferences();

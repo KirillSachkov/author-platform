@@ -1,13 +1,17 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { lockClub } from "./club.js";
+import { clubTerm } from "./club.js";
 
 export async function planMerge(
   query: TransactionQuery,
   { source, destination }: AccountPair,
 ) {
   const ids = [source, destination];
-  for (const id of [...ids].sort()) await lockClub({ query }, id);
+  let member = false;
+  for (const id of [...ids].sort()) {
+    const term = await clubTerm({ query }, id);
+    member ||= term.active;
+  }
   const {
     rows: [summary],
   } = await query<{ rights: number; facts: string; lifetime: boolean }>(
@@ -36,6 +40,7 @@ export async function planMerge(
   if (!summary) throw new Error("Missing access summary");
   return {
     ...summary,
+    member,
     async apply() {
       // Keep every independent purchase and revocation. A transfer is never
       // an issuance and never recalculates how many days somebody paid for.

@@ -51,6 +51,10 @@ export async function planMerge(
     WHERE account_id IN ($1,$2) ORDER BY id FOR UPDATE`,
     ids,
   );
+  const { rows: waiting } = await query(
+    "SELECT account_id,joined_at FROM commerce_club_waitlist WHERE account_id IN ($1,$2) ORDER BY account_id FOR UPDATE",
+    ids,
+  );
   return {
     purchases: purchases.length,
     payments: payments.length,
@@ -62,8 +66,25 @@ export async function planMerge(
       purchases,
       payments,
       manual,
+      waiting,
     ]),
-    async apply() {
+    async apply(member: boolean) {
+      if (waiting.length) {
+        if (member) {
+          await query(
+            "DELETE FROM commerce_club_waitlist WHERE account_id IN ($1,$2)",
+            ids,
+          );
+        } else {
+          await query(
+            `WITH moved AS (DELETE FROM commerce_club_waitlist WHERE account_id=$1 RETURNING joined_at)
+             INSERT INTO commerce_club_waitlist AS w(account_id,joined_at)
+             SELECT $2,joined_at FROM moved
+             ON CONFLICT(account_id) DO UPDATE SET joined_at=least(w.joined_at,excluded.joined_at)`,
+            ids,
+          );
+        }
+      }
       await query(
         "UPDATE commerce_orders SET account_id=$2 WHERE account_id=$1",
         ids,

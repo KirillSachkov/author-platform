@@ -227,6 +227,49 @@ combine_empty(user + 3, True)
 combine_empty(user + 4, False)
 
 
+def combined_waitlist(person):
+    path = "commerce/club-enrollment"
+    waitlist = "commerce/club-waitlist"
+    current = expect(200, path, session=author)[1]
+
+    def save(mode, window=None):
+        revision = expect(200, path, session=author)[1]["revision"]
+        return expect(200, path, dict(mode=mode, window=window, revision=revision), author)[1]
+
+    try:
+        enrollment = save("waitlist")
+        join = dict(action="join", revision=enrollment["revision"])
+        for index, variant in enumerate(("one", "both", "member")):
+            email, mail = account()
+            person_id = person + index
+            chat = telegram(person_id)
+            source, dest = buyer(mail)["accountId"], buyer(chat)["accountId"]
+            expect(200, waitlist, join, mail)
+            if variant == "both":
+                expect(200, waitlist, join, chat)
+            if variant == "member":
+                sql(
+                    """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+                       VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',NULL)""",
+                    id=dest,
+                )
+            command = review(add_address(chat, person_id, email), email, person_id)
+            assert expect(200, contact + "merge", command, chat)[1]["state"] == "merged"
+            waiting = sql(
+                """SELECT account_id FROM commerce_club_waitlist WHERE account_id IN (:'left',:'right')""",
+                left=source,
+                right=dest,
+            )
+            assert waiting == ("" if variant == "member" else dest)
+            assert expect(200, waitlist, dict(action="leave"), telegram(person_id))[1] == {
+                "waiting": False
+            }
+        assert expect(200, path, session=author)[1]["waiting"] == current["waiting"]
+    finally:
+        save(current["mode"], current["window"])
+    print("PASS: combined one or two waitlist entries and removed a member's obsolete request")
+
+
 def obsolete_checkout(person):
     email, mail = account()
     chat = telegram(person)
@@ -262,6 +305,7 @@ def combine_purchases(person):
 
 output(*operator, "grant", data=owner_email)
 try:
+    combined_waitlist(user + 11)
     obsolete_checkout(user + 10)
     combine_purchases(user + 5)
 finally:
@@ -466,6 +510,6 @@ report_passed(
         "Освобождённый контакт отклонил старое подтверждение. Пустой дубль объединён в обоих направлениях, в гонке прошло одно согласие. Отозваны все прежние сеансы.",
         "Две покупки и два платежа сохранились. Повтор уведомления не добавил списаний. Сохранены два пройденных урока, две закладки и позиция 23,5 секунды.",
         "Устаревший запрос не создал заказ, отметку или закладку в прежнем кабинете. Отмена, истечение, подмена и изменение роли остановили объединение.",
-        "Два автопродления остались раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений.",
+        "Два автопродления остались раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений. Две записи в лист ожидания сведены к одной. У действующего участника заявок нет.",
     ],
 )

@@ -5,6 +5,7 @@ import {
   type WaitlistChange,
 } from "../../../../../packages/contracts/club-enrollment.js";
 import { clubTerm } from "../../access/index.js";
+import { lockCurrentAccount } from "../../identity/index.js";
 import { decideEnrollment } from "../enrollment.js";
 
 type Connection = Pick<PoolClient, "query">;
@@ -75,6 +76,7 @@ export async function updateWaitlist(
   account: string,
   change: WaitlistChange,
 ) {
+  if (!(await lockCurrentAccount(c.query.bind(c), account))) return null;
   const term = await clubTerm(c, account);
   if (change.action === "leave") {
     await c.query("DELETE FROM commerce_club_waitlist WHERE account_id=$1", [

@@ -123,7 +123,7 @@ export async function changeSelection(
 }
 
 export async function clubTerm(
-  client: Transaction,
+  client: { query: TransactionQuery },
   account: string,
   months = 1,
 ) {
