@@ -1,5 +1,6 @@
 """Voluntary sign-in methods and account ownership on a synthetic stand."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
@@ -9,6 +10,8 @@ from uuid import uuid4
 
 from identity_fixture import (
     account,
+    api,
+    sql,
     begin,
     cookie,
     decide,
@@ -151,3 +154,54 @@ def verify_new_telegram(person):
 
 
 verify_new_telegram(user + 2)
+
+
+def review(result, address, person):
+    assert result["state"] == "review"
+    preview = result["preview"]
+    assert preview["email"] == address and preview["telegramId"] == str(person)
+    assert len(result["confirmation"]) == 36
+    return dict(id=result["id"], confirmation=result["confirmation"], agree=True)
+
+
+def combine_empty(person, from_email):
+    email, mail_session = account()
+    tg_session = telegram(person)
+    mail_id = buyer(mail_session)["accountId"]
+    tg_id = buyer(tg_session)["accountId"]
+    assert mail_id != tg_id
+    if from_email:
+        initial, opposite = mail_session, tg_session
+        result = add_telegram(email, initial, person)
+    else:
+        initial, opposite = tg_session, mail_session
+        result = add_address(initial, person, email)
+    command = review(result, email, person)
+    assert result["preview"]["purchases"] == result["preview"]["rights"] == 0
+    assert expect(200, contact + "status", {"id": command["id"]}, initial)[1] == result
+    expect(403, contact + "merge", command, opposite)
+    expect(400, contact + "merge", dict(command, agree=False), initial)
+    expect(400, contact + "merge", dict(command, email="wrong@example.test"), initial)
+    expect(409, contact + "merge", dict(command, confirmation=str(uuid4())), initial)
+    sibling = account(email)[1] if from_email else telegram(person)
+    expect(403, contact + "merge", command, sibling)
+    assert buyer(mail_session)["accountId"] == mail_id and buyer(tg_session)["accountId"] == tg_id
+    assert buyer(tg_session)["email"] is None
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: api(contact + "merge", command, initial), range(2)))
+    assert len([r for r in results if r[0] == 200 and r[2]["state"] == "merged"]) == 1
+    assert all(r[0] in (200, 409, 401) for r in results)
+    for old in (mail_session, tg_session, sibling):
+        expect(401, "account", session=old)
+    expect(401, contact + "merge", command, initial)
+    restored = account(email)[1]
+    assert buyer(restored) == buyer(telegram(person))
+    assert buyer(restored)["accountId"] == tg_id and buyer(restored)["email"] == email
+    assert (
+        sql("SELECT count(*) FROM identity.account_merge WHERE source_id=:'id'", id=mail_id) == "1"
+    )
+    print("PASS: reviewed both contacts, merged one empty duplicate and revoked all old sessions")
+
+
+combine_empty(user + 3, True)
+combine_empty(user + 4, False)

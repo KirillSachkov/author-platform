@@ -4,8 +4,15 @@ import {
   contactBegin,
   contactId,
   contactProof,
+  mergeConsent,
   type ContactBegin,
 } from "../../../../../packages/contracts/contact.js";
+import {
+  combineBuyers,
+  reviewResponse,
+  type ContactSession,
+  type MergeChange,
+} from "./merge.js";
 import type { ContactResult } from "../../../../../packages/contracts/contact-result.js";
 import {
   identityTransaction as transaction,
@@ -19,16 +26,8 @@ import {
 } from "./telegram.js";
 
 type Stage = ContactResult["state"];
-interface Change {
-  id: string;
-  account_id: string;
-  bot: string;
-  kind: ContactBegin["kind"];
+interface Change extends MergeChange {
   current_method: ContactBegin["current"];
-  old_email: string | null;
-  old_telegram: string | null;
-  new_email: string | null;
-  initial_version: number;
   stage: Stage;
   otp_hash: string | null;
   telegram_attempt: string | null;
@@ -114,7 +113,11 @@ async function challenge(
   return view(row.id, stage, details);
 }
 
-async function begin(db: PoolClient, accountId: string, input: ContactBegin) {
+async function begin(
+  db: PoolClient,
+  actor: ContactSession,
+  input: ContactBegin,
+) {
   await db.query(
     "DELETE FROM identity.contact_change WHERE expires < now()-interval '1 day'",
   );
@@ -122,18 +125,20 @@ async function begin(db: PoolClient, accountId: string, input: ContactBegin) {
     rows: [row],
   } = await db.query<Change>(
     `
-    INSERT INTO identity.contact_change(id,account_id,bot,kind,current_method,old_email,old_telegram,new_email,initial_version)
-    SELECT $1,u.id,$3,$4,$5,u.email,t.telegram_id,$6,u.contact_version FROM identity."user" u
+    INSERT INTO identity.contact_change(id,account_id,bot,kind,current_method,old_email,old_telegram,new_email,initial_version,session_id,target_id,target_version)
+    SELECT $1,u.id,$3,$4,$5,u.email,t.telegram_id,$6,u.contact_version,$7,other.id,other.contact_version FROM identity."user" u
+    LEFT JOIN identity."user" other ON other.email=$6
     LEFT JOIN identity.telegram_link t ON t.account_id=u.id AND t.bot=$3
     WHERE u.id=$2 AND (u."emailVerified" OR
       (u.email IS NULL AND t.telegram_id IS NOT NULL AND $4='email' AND $5='telegram')) RETURNING *`,
     [
       randomUUID(),
-      accountId,
+      actor.accountId,
       botIdentity(),
       input.kind,
       input.current,
       input.kind === "email" ? input.email : null,
+      actor.sessionId,
     ],
   );
   if (!row) return error(401, "sign_in_required");
@@ -156,7 +161,7 @@ async function terminal(
   state: "conflict" | "cancelled",
 ) {
   await db.query(
-    "UPDATE identity.contact_change SET stage=$2,otp_hash=NULL WHERE id=$1",
+    "UPDATE identity.contact_change SET stage=$2,otp_hash=NULL,preview=NULL,confirmation=NULL,facts_hash=NULL WHERE id=$1",
     [row.id, state],
   );
   if (row.telegram_attempt)
@@ -236,26 +241,37 @@ async function finish(
 }
 async function advance(
   db: PoolClient,
-  accountId: string,
+  actor: ContactSession,
   action: string,
   id: string,
   code?: string,
+  confirmation?: string,
 ) {
   const {
     rows: [row],
   } = await db.query<Change>(
-    "SELECT *,expires<=clock_timestamp() AS expired FROM identity.contact_change WHERE id=$1 AND account_id=$2 AND bot=$3 FOR UPDATE",
-    [id, accountId, botIdentity()],
+    "SELECT *,expires<=clock_timestamp() AS expired FROM identity.contact_change WHERE id=$1 AND account_id=$2 AND bot=$3 AND session_id=$4 FOR UPDATE",
+    [id, actor.accountId, botIdentity(), actor.sessionId],
   );
   if (!row) return error(403, "forbidden");
   if (
     row.stage === "done" ||
+    row.stage === "merged" ||
     row.stage === "cancelled" ||
     row.stage === "conflict"
   )
     return action === "status" ? view(id, row.stage) : error(409, row.stage);
   if (row.expired) return error(409, "expired");
   if (action === "cancel") return terminal(db, row, "cancelled");
+  if (row.stage === "review") {
+    if (action === "status") return reviewResponse(row);
+    if (action !== "merge" || row.confirmation !== confirmation)
+      return error(409, "conflict");
+    return (
+      (await combineBuyers(db, actor, row, true)) ??
+      terminal(db, row, "conflict")
+    );
+  }
   let tg: string | null = null;
   if (row.telegram_attempt) {
     const {
@@ -263,9 +279,11 @@ async function advance(
     } = await db.query<{
       state: string;
       telegram_id: string | null;
+      target_id: string | null;
+      target_version: number | null;
       expired: boolean;
     }>(
-      "SELECT state,telegram_id,expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE id=$1 AND bot=$2 FOR UPDATE",
+      "SELECT state,telegram_id,target_id,target_version,expires<=clock_timestamp() AS expired FROM identity.telegram_attempt WHERE id=$1 AND bot=$2 FOR UPDATE",
       [row.telegram_attempt, row.bot],
     );
     if (!attempt || attempt.expired) return error(409, "expired");
@@ -273,6 +291,11 @@ async function advance(
     if (action !== "status" && attempt.state !== "approved")
       return error(409, "pending");
     tg = attempt.telegram_id;
+    if (row.stage === "next") {
+      row.target_id = attempt.target_id;
+      row.target_version = attempt.target_version;
+      row.next_telegram = tg;
+    }
   }
   if (action === "status")
     return view(
@@ -302,7 +325,10 @@ async function advance(
   const result =
     row.stage === "current" && row.kind !== "unlink"
       ? await challenge(db, row, "next")
-      : await finish(db, row, tg);
+      : row.target_id
+        ? ((await combineBuyers(db, actor, row, false)) ??
+          (await terminal(db, row, "conflict")))
+        : await finish(db, row, tg);
   if (result.ok && row.telegram_attempt)
     await db.query(
       "UPDATE identity.telegram_attempt SET state='consumed' WHERE id=$1",
@@ -311,20 +337,34 @@ async function advance(
   return result;
 }
 export async function contactRequest(
-  accountId: string,
+  actor: ContactSession,
   action: string,
   body: unknown,
 ) {
   if (action === "begin") {
     const parsed = contactBegin.safeParse(body);
     return parsed.success
-      ? transaction((db) => begin(db, accountId, parsed.data))
+      ? transaction((db) => begin(db, actor, parsed.data))
       : error(400, "invalid_request");
+  }
+  if (action === "merge") {
+    const parsed = mergeConsent.safeParse(body);
+    if (!parsed.success) return error(400, "invalid_request");
+    return transaction((db) =>
+      advance(
+        db,
+        actor,
+        action,
+        parsed.data.id,
+        undefined,
+        parsed.data.confirmation,
+      ),
+    );
   }
   if (action === "cancel" || action === "status") {
     const parsed = contactId.safeParse(body);
     return parsed.success
-      ? transaction((db) => advance(db, accountId, action, parsed.data.id))
+      ? transaction((db) => advance(db, actor, action, parsed.data.id))
       : error(400, "invalid_request");
   }
   if (action !== "next" && action !== "current") return error(404, "not_found");
@@ -332,7 +372,7 @@ export async function contactRequest(
   if (!parsed.success) return error(400, "invalid_code");
   const { id, code } = parsed.data;
   const response = await transaction((db) =>
-    advance(db, accountId, action, id, code),
+    advance(db, actor, action, id, code),
   );
   if (response.ok && action === "next") {
     // Attempt delivery once after commit, including on a light stand.

@@ -64,7 +64,10 @@ const support = toNodeHandler((request: Request) =>
 import { localRolePath } from "../../packages/contracts/local-roles.js";
 import { handleLocalRole } from "./modules/stand/index.js";
 const localRole = toNodeHandler(handleLocalRole);
-const identity = toNodeHandler(handleIdentity);
+import { prepareAccountMerge } from "./combine-accounts.js";
+const identity = toNodeHandler((request: Request) =>
+  handleIdentity(request, prepareAccountMerge),
+);
 const reports = toNodeHandler(handleReports);
 const trial = toNodeHandler(handleTrial);
 export const apiServer = createServer((req, res) => {

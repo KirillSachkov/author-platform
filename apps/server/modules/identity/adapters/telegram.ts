@@ -127,6 +127,15 @@ async function decide(
     return decline;
   if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
+    if (row.purpose === "change-next" && !row.telegram_id) {
+      await query(
+        db,
+        `UPDATE identity.telegram_attempt a SET target_id=u.id,target_version=u.contact_version
+         FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
+         WHERE a.id=$1 AND l.bot=a.bot AND l.telegram_id=$2`,
+        [row.id, event.telegramId],
+      );
+    }
     if (row.identify_by_bot && !row.telegram_id) {
       // Pin the account seen in the private chat. A later replacement or
       // recovery must invalidate the proof, even before browser completion.

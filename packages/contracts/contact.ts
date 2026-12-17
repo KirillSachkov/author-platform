@@ -13,6 +13,10 @@ export const contactBegin = z.discriminatedUnion("kind", [
 ]);
 export type ContactBegin = z.infer<typeof contactBegin>;
 export const contactId = z.strictObject({ id: z.uuid() });
+export const mergeConsent = contactId.extend({
+  confirmation: z.uuid(),
+  agree: z.literal(true),
+});
 export const contactProof = contactId.extend({
   code: z
     .string()
