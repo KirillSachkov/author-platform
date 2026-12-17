@@ -1,4 +1,3 @@
-import { clubSales } from "../../packages/contracts/commerce.js";
 import { sellingTerms, tariffForm } from "./tariff-form.js";
 import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
 import {
@@ -8,6 +7,8 @@ import {
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
+  clubSales,
+  restorationView,
   recurringClub,
   offer,
   subscriptionView,
@@ -37,6 +38,7 @@ import {
   orderStates,
   renewalMessages,
   orderTitle,
+  restoreUntil,
   partTerm,
   price,
   readOrders,
@@ -87,14 +89,20 @@ function subscriptionPrices(sub: Subscription) {
   };
 }
 
-function renewal(sub: Subscription, discount: string) {
+function renewal(
+  sub: Subscription,
+  discount: string,
+  restore: z.infer<typeof restorationView>,
+) {
+  if (restore)
+    return `<div class="card adm-after"><h2 class="h2">Сохрани прежние условия</h2><p>Банк отклонил продление. Оплати ${price(restore.amount)} вручную ${restoreUntil(restore.until)}. Доступ вернётся после оплаты.</p><a class="btn btn-acc" data-restore-club href="/offers/${restore.offer}?restore=${restore.parent}">Восстановить подписку</a></div>`;
   if (!sub) return "";
   const text = {
     binding_missing: `${renewalMessages.binding_missing}. Для ручной оплаты следующего периода отключи автопродление и выбери тариф`,
     pending: renewalMessages.pending,
     active: "",
     cancelled: "Отключено",
-    declined: "Банк отклонил оплату. Выбери тариф для ручной оплаты",
+    declined: sub.reconciling ? "" : "Банк отклонил оплату",
     prepaid: "Клуб оплачен разово",
     refunded: "Отключено после возврата",
   }[sub.state];
@@ -220,17 +228,22 @@ export async function clubPage(cookie: string) {
       headers: { cookie },
       redirect: "error",
     });
-  const [club, catalog, recurring, cabinet, orders] = await Promise.all([
-    get("courses/club"),
-    get("commerce/offers?enrollment=1"),
-    get("commerce/subscription"),
-    cabinetOrNull(cookie),
-    readOrders(cookie).catch(() => []),
-  ]);
+  const [club, catalog, recurring, cabinet, orders, recovery] =
+    await Promise.all([
+      get("courses/club"),
+      get("commerce/offers?enrollment=1"),
+      get("commerce/subscription"),
+      cabinetOrNull(cookie),
+      readOrders(cookie).catch(() => []),
+      get("commerce/club-restoration"),
+    ]);
   if (!club.ok && club.status !== 401) throw new Error("Club unavailable");
   const data = club.ok ? clubView.parse(await club.json()) : null;
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
+    : null;
+  const restore = recovery.ok
+    ? restorationView.parse(await recovery.json())
     : null;
   const { plan, discount } = subscriptionPrices(sub);
   const { offers, enrollment } = z
@@ -258,7 +271,7 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }

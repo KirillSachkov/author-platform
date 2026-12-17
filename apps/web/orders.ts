@@ -37,6 +37,17 @@ export async function readOrders(cookie: string) {
   if (!reply.ok) throw new Error("Orders unavailable");
   return orderView.array().parse(await reply.json());
 }
+export function restoreUntil(iso: string) {
+  const date = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZone: "Europe/Moscow",
+  }).format(new Date(iso));
+  return `до ${date} мск`;
+}
 export function price(amount: number) {
   return new Intl.NumberFormat("ru-RU", {
     style: "currency",

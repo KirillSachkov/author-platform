@@ -1,5 +1,6 @@
 import { scenarioPool } from "../../../../../packages/runtime/scenario-pool.js";
 import { lockCurrentAccount } from "../../identity/index.js";
+import { restoreOffer } from "./restoration.js";
 import { sellingOffer, admitClubCheckout } from "./offer-sale.js";
 import {
   clubPaymentBlock,
@@ -242,33 +243,62 @@ export async function reserve(
   email: string | null,
   offer: string,
   receiptContact: string,
+  restore?: string,
 ) {
   return transaction(async (c) => {
     if (!(await lockCurrentAccount(c.query.bind(c), account))) return;
-    const definition = (
-      await c.query<{ parts: Part[] }>(
-        "SELECT parts FROM commerce_offers WHERE id=$1",
-        [offer],
+    if (restore) {
+      const prior = await restoreOffer(
+        c,
+        account,
+        await clubTerm(c, account),
+        restore,
+        id,
+        true,
+      );
+      if (!prior || prior.id !== offer) return "closed" as const;
+      await c.query(
+        `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact,restore_parent)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
+        [
+          id,
+          account,
+          email,
+          offer,
+          prior.title,
+          prior.amount,
+          prior.currency,
+          JSON.stringify(prior.parts),
+          receiptContact,
+          restore,
+        ],
+      );
+    } else {
+      const definition = (
+        await c.query<{ parts: Part[] }>(
+          "SELECT parts FROM commerce_offers WHERE id=$1",
+          [offer],
+        )
+      ).rows[0];
+      if (!definition) return;
+      const club = definition.parts.find((p) => p.kind === "club");
+      if (
+        club &&
+        !(await admitClubCheckout(c, await clubTerm(c, account), offer, club))
       )
-    ).rows[0];
-    if (!definition) return;
-    const club = definition.parts.find((p) => p.kind === "club");
-    if (
-      club &&
-      !(await admitClubCheckout(c, await clubTerm(c, account), offer, club))
-    )
-      return "closed" as const;
-    await c.query(
-      `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
+        return "closed" as const;
+      await c.query(
+        `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact)
  SELECT $1,$2,$3,id,title,amount,currency,parts,$5 FROM commerce_offers WHERE id=$4 AND ${sellingOffer} ON CONFLICT DO NOTHING`,
-      [id, account, email, offer, receiptContact],
-    );
+        [id, account, email, offer, receiptContact],
+      );
+    }
     // startAttempt locks this row too. Every earlier attempt must be
     // conclusively declined before changing the next form's contact.
     const order = (
       await c.query<OrderContacts>(
-        "SELECT email,receipt_contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 FOR UPDATE",
-        [id, account, offer],
+        "SELECT email,receipt_contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 AND restore_parent IS NOT DISTINCT FROM $4::uuid FOR UPDATE",
+        [id, account, offer, restore ?? null],
       )
     ).rows[0];
     if (!order) return;
@@ -290,6 +320,7 @@ export async function orders(account: string, order?: string) {
       Order &
         Edition & {
           selling: boolean;
+          restore_parent: string | null;
           acceptedTerms: unknown;
           pendingQuote: PurchaseQuote | null;
           issued: boolean;
@@ -302,7 +333,7 @@ export async function orders(account: string, order?: string) {
           paidAt: Date | null;
         }
     >(
-      `SELECT commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
+      `SELECT o.restore_parent,o.restore_parent IS NULL AND commerce_selling(o.parts) AND commerce_tariff_available(o.offer_id,o.parts) AS selling,e.edition,e.terms,
  (SELECT s.snapshot->'quote' FROM commerce_attempts a JOIN commerce_purchase_acceptances s ON s.id=a.acceptance_id
  WHERE a.order_id=o.id AND commerce_needs_recheck(a.status,a.recheck_order) ORDER BY a.created_at DESC LIMIT 1) AS "pendingQuote",
  coalesce((SELECT jsonb_agg((s.snapshot->'quote') || jsonb_build_object('acceptedAt',s.accepted_at) ORDER BY s.accepted_at)
@@ -384,6 +415,27 @@ export function renewalSchedule(
     remaining: discount?.periods ? discount.periods - 1 : null,
   };
 }
+type CheckoutOrder = Order & {
+  offer_id: string;
+  restore_parent: string | null;
+};
+async function admitOrder(
+  c: PoolClient,
+  o: CheckoutOrder,
+  term: Awaited<ReturnType<typeof clubTerm>>,
+  club: Extract<Part, { kind: "club" }>,
+) {
+  if (!o.restore_parent) return admitClubCheckout(c, term, o.offer_id, club);
+  const renewed = await restoreOffer(
+    c,
+    o.account_id,
+    term,
+    o.restore_parent,
+    o.id,
+    true,
+  );
+  return !!renewed && renewed.id === o.offer_id && renewed.amount === o.amount;
+}
 export async function startAttempt(
   order: string,
   account: string,
@@ -395,7 +447,7 @@ export async function startAttempt(
 ) {
   return transaction(async (c) => {
     const o = (
-      await c.query<Order & { offer_id: string } & Edition>(
+      await c.query<CheckoutOrder & Edition>(
         `SELECT o.*,e.edition,e.terms FROM commerce_orders o ${editionJoin("o.offer_id")} WHERE o.id=$1 AND account_id=$2 FOR UPDATE OF o`,
         [order, account],
       )
@@ -438,7 +490,7 @@ export async function startAttempt(
     const term = club
       ? await clubTerm(c, account, club.months ?? undefined)
       : null;
-    if (club && term && !(await admitClubCheckout(c, term, o.offer_id, club)))
+    if (club && term && !(await admitOrder(c, o, term, club)))
       return { enrollmentChanged: true } as const;
     if (recurring && club && schedule && term) {
       if (
@@ -574,7 +626,7 @@ export async function initializeCheckout(
 ) {
   return transaction(async (c) => {
     const order = (
-      await c.query<Order & { offer_id: string }>(
+      await c.query<CheckoutOrder>(
         "SELECT * FROM commerce_orders WHERE id=$1 FOR UPDATE",
         [attempt.order_id],
       )
@@ -588,12 +640,7 @@ export async function initializeCheckout(
     const club = order.parts.find((part) => part.kind === "club");
     if (
       club &&
-      !(await admitClubCheckout(
-        c,
-        await clubTerm(c, order.account_id),
-        order.offer_id,
-        club,
-      ))
+      !(await admitOrder(c, order, await clubTerm(c, order.account_id), club))
     ) {
       await failUnsent(c, attempt.id);
       return { enrollmentChanged: true } as const;

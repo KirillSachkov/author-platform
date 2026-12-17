@@ -34,6 +34,7 @@ import { escapeHtml as h } from "./html.js";
 import {
   clubPart,
   renewalMessages,
+  restoreUntil,
   cadence,
   discountTerms,
   clubTerm,
@@ -285,13 +286,15 @@ function offerPage(
     });
   }
   const courses = coursesIn(o);
-  const title = club
-    ? isMember(cabinet)
-      ? "Продлить клуб"
-      : "Вступить в клуб"
-    : courses.length === 1
-      ? "Купить курс"
-      : "Оформление заказа";
+  const title = o.restoration
+    ? "Восстановить подписку"
+    : club
+      ? isMember(cabinet)
+        ? "Продлить клуб"
+        : "Вступить в клуб"
+      : courses.length === 1
+        ? "Купить курс"
+        : "Оформление заказа";
   const periods =
     club && clubOffers.length > 1
       ? `<div class="pper">${clubOffers.map((t) => `<a class="pperb${t.id === o.id ? " on" : ""}" href="/offers/${t.id}${suffix}"${t.id === o.id ? ' aria-current="true"' : ""}><span class="pdot"></span><b>${clubTerm(clubPart(t.parts)!.months)}</b><span>${price(t.amount)}</span></a>`).join("")}</div>`
@@ -317,7 +320,7 @@ function offerPage(
     step: "Шаг 1 из 3: заказ",
     main: o.renewalBlocked
       ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${contact}<span class="ferr" role="alert" data-error hidden></span>${
+      : `<form class="pform" data-offer="${o.id}"${o.restoration ? ` data-restore="${o.restoration.parent}"` : ""} novalidate><h1 class="h1">${title}</h1>${o.restoration ? `<p class="lead">Прежние условия действуют ${restoreUntil(o.restoration.until)}. Новый период начнётся после оплаты.</p>` : ""}${periods}${contact}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
             ? `${terms(o)}${action}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
             : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
@@ -374,7 +377,7 @@ function payAgain(o: OrderView, label: string) {
   if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
-  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}#order-${o.id}">Изменить заказ</a>` : ""}`;
+  return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}${o.restoration ? "?restore=" + o.restoration.parent : ""}#order-${o.id}">Изменить заказ</a>` : ""}`;
 }
 const homeButton = (cls = "btn-line") =>
   `<a class="btn ${cls}" href="/">На Главную</a>`;
@@ -725,6 +728,11 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
       url.searchParams.get("enrollment") === "1"
     )
       endpoint.searchParams.set("enrollment", "1");
+    if (api && req.method === "GET" && url.searchParams.has("restore"))
+      endpoint.searchParams.set(
+        "restore",
+        url.searchParams.get("restore") ?? "",
+      );
     const r = await fetch(endpoint, {
       method: req.method,
       headers: {
@@ -820,15 +828,16 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
     else res.end(ownedPage(item, cabinet));
     return;
   }
-  const clubOffers = clubPart(item.parts)
-    ? ((await catalogOf("offers").catch(() => null))?.offers ?? [])
-        .filter((o) => clubPart(o.parts))
-        .sort(
-          (a, b) =>
-            (clubPart(a.parts)?.months ?? 13) -
-            (clubPart(b.parts)?.months ?? 13),
-        )
-    : [];
+  const clubOffers =
+    !item.restoration && clubPart(item.parts)
+      ? ((await catalogOf("offers").catch(() => null))?.offers ?? [])
+          .filter((o) => clubPart(o.parts))
+          .sort(
+            (a, b) =>
+              (clubPart(a.parts)?.months ?? 13) -
+              (clubPart(b.parts)?.months ?? 13),
+          )
+      : [];
   res.end(
     offerPage(
       item,

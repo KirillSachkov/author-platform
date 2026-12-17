@@ -19,7 +19,9 @@ export const subscriptionState = `CASE WHEN s.state='pending' AND EXISTS(
   SELECT FROM commerce_payments m WHERE m.attempt_id=s.parent_attempt
 ) THEN 'binding_missing' ELSE s.state END`;
 export const chargePending = `EXISTS(SELECT FROM commerce_club_renewals r
-  WHERE r.parent_attempt=s.parent_attempt AND r.stage='charging')`;
+  JOIN commerce_attempts charge ON charge.id=r.attempt_id
+  WHERE r.parent_attempt=s.parent_attempt AND (r.stage='charging'
+    OR (r.stage='closed' AND (charge.recheck_order OR charge.status IN ('unknown','authorized')))))`;
 
 export function clubPaymentBlock(
   term: { lifetime: boolean; hasLifetimeGrant: boolean },

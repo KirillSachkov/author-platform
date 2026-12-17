@@ -3,6 +3,7 @@
 from uuid import uuid4
 import json
 
+from club_sales_browser import check_private_checkout
 from cabinet_fixture import account, expect, output, sql
 from support_bank_fixture import container, notify
 
@@ -146,7 +147,7 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
             n=hours,
         )
 
-    set_age(72)
+    check_private_checkout(buyer, offer, parent, lambda: set_age(72))
     assert not restorable(buyer)
     assert call(path, buyer)["openClub"]
     call("orders", buyer, purchase, 409)

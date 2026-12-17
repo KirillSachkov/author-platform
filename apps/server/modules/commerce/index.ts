@@ -1,3 +1,4 @@
+import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor } from "../delegation/index.js";
 import { receiptContact } from "../../../../packages/contracts/receipt-contact.js";
@@ -307,6 +308,7 @@ export async function handleCommerce(
       offer: string,
       amount: number,
       order?: string,
+      restoring = false,
     ) => {
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
@@ -333,9 +335,9 @@ export async function handleCommerce(
       return {
         renewalBlocked: checking ? undefined : renewalBlocked,
         paymentOrder: checking ? undefined : paymentOrder,
-        ...(club && includeEnrollment ? { enrollment } : {}),
+        ...(club && includeEnrollment && !restoring ? { enrollment } : {}),
         methods:
-          (club && enrollment.mode !== "open") ||
+          (club && !restoring && enrollment.mode !== "open") ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
@@ -360,7 +362,7 @@ export async function handleCommerce(
           : {}),
       };
     };
-    return { terms, enrollment };
+    return { terms, enrollment, rights, renewal };
   };
   const catalog = async () => {
     const { terms, enrollment } = await checkoutTerms();
@@ -378,6 +380,40 @@ export async function handleCommerce(
     return Response.json(await catalog());
   if (req.method === "GET" && route.startsWith("offers/")) {
     const offerId = route.slice(7).toLowerCase();
+    const restore = new URL(req.url).searchParams.get("restore");
+    if (restore !== null) {
+      const current = await checkoutTerms();
+      const quote =
+        includeEnrollment &&
+        account &&
+        current.rights &&
+        z.uuid().safeParse(restore).success
+          ? await restoreOffer(
+              db.db,
+              account.accountId,
+              current.rights,
+              restore,
+            )
+          : null;
+      if (!quote || quote.id !== offerId)
+        return Response.json({ offers: [], methods: [], openClub: true });
+      return Response.json({
+        offers: [
+          {
+            ...quote,
+            ...current.terms(
+              quote.parts,
+              true,
+              quote.id,
+              quote.amount,
+              undefined,
+              true,
+            ),
+          },
+        ],
+        methods: enabledMethods(),
+      });
+    }
     const offer = (await catalog()).offers.find((o) => o.id === offerId);
     // A previous or disabled tariff link still has a destination for
     // an existing lifetime member. No price is exposed for a hidden plan.
@@ -405,6 +441,16 @@ export async function handleCommerce(
     return Response.json({ offers: [offer], methods: enabledMethods() });
   }
   if (!account) return fail(401);
+  if (route === "club-restoration" && req.method === "GET") {
+    const quote = await restoreOffer(
+      db.db,
+      account.accountId,
+      await clubRights(account.accountId),
+    );
+    return Response.json(
+      quote && { ...quote.restoration, amount: quote.amount, offer: quote.id },
+    );
+  }
   if (route === "subscription" && req.method === "GET") {
     const sub = await subscriptions.subscription(account.accountId);
     return Response.json(
@@ -424,31 +470,55 @@ export async function handleCommerce(
   }
   if (route === "orders" && req.method === "GET") {
     const clubs = clubCommunityIds();
-    const [orders, { terms }] = await Promise.all([
+    const [orders, { terms, rights, renewal }] = await Promise.all([
       db.orders(account.accountId),
       checkoutTerms(),
     ]);
+    const prior =
+      rights && orders.some((o) => o.restore_parent && !o.paid)
+        ? await restoreOffer(
+            db.db,
+            account.accountId,
+            rights,
+            undefined,
+            renewal?.reason === "pending" ? renewal.order_id : undefined,
+          )
+        : null;
     return Response.json(
-      orders.map(({ selling, ...order }) => ({
-        ...order,
-        methods: enabledMethods(order.parts),
-        ...(!order.paid
-          ? terms(
-              order.parts,
-              selling && Boolean(order.purchaseQuote),
-              order.offer,
-              order.amount,
-              order.id,
-            )
-          : {}),
-        ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
-        club:
-          order.issued &&
-          order.parts.some(
-            (p) =>
-              p.kind === "club" || (p.kind === "community" && clubs.has(p.id)),
-          ),
-      })),
+      orders.map(({ selling: available, restore_parent, ...order }) => {
+        const restoring =
+          prior &&
+          !order.paid &&
+          restore_parent === prior.restoration.parent &&
+          prior.id === order.offer &&
+          order.amount === prior.amount;
+        const selling = restore_parent ? !!restoring : available;
+        return {
+          ...order,
+          ...(includeEnrollment && restoring
+            ? { restoration: prior.restoration }
+            : {}),
+          methods: enabledMethods(order.parts),
+          ...(!order.paid
+            ? terms(
+                order.parts,
+                selling && Boolean(order.purchaseQuote),
+                order.offer,
+                order.amount,
+                order.id,
+                !!restoring,
+              )
+            : {}),
+          ...(!selling && !order.paid ? { methods: [], saleClosed: true } : {}),
+          club:
+            order.issued &&
+            order.parts.some(
+              (p) =>
+                p.kind === "club" ||
+                (p.kind === "community" && clubs.has(p.id)),
+            ),
+        };
+      }),
     );
   }
   if (route === "payments" && req.method === "GET")
@@ -518,16 +588,19 @@ export async function handleCommerce(
       .strictObject({
         id: z.uuid(),
         offer: z.uuid().toLowerCase(),
+        restore: z.uuid().optional(),
         receiptContact: receiptContact.optional(),
       })
       .safeParse(body);
     if (!b.success) return fail(400);
-    const selected = (await catalog()).offers.find(
-      (o) => o.id === b.data.offer,
-    );
-    if (!selected) return fail(404);
-    if (selected.openCourse && !selected.lifetimePurchase)
-      return Response.json({ existingAccess: true }, { status: 409 });
+    if (!b.data.restore) {
+      const selected = (await catalog()).offers.find(
+        (o) => o.id === b.data.offer,
+      );
+      if (!selected) return fail(404);
+      if (selected.openCourse && !selected.lifetimePurchase)
+        return Response.json({ existingAccess: true }, { status: 409 });
+    }
     const contact = b.data.receiptContact ?? account.email;
     if (!contact)
       return Response.json(
@@ -540,6 +613,7 @@ export async function handleCommerce(
       account.email,
       b.data.offer,
       contact,
+      b.data.restore,
     );
     if (order === "receiptChanged")
       return Response.json({ receiptChanged: true }, { status: 409 });

@@ -126,7 +126,15 @@ export const purchaseQuote = purchaseTerms.extend({
   token: z.hash("sha256"),
 });
 export type PurchaseQuote = z.infer<typeof purchaseQuote>;
+export const restoration = z.strictObject({
+  parent: z.uuid(),
+  until: z.iso.datetime(),
+});
+export const restorationView = restoration
+  .extend({ offer: z.uuid(), amount: z.int().positive() })
+  .nullable();
 export const offer = offerSnapshot.extend({
+  restoration: restoration.optional(),
   id: z.uuid(),
   currency: z.literal("RUB"),
   methods: z.array(methods),
