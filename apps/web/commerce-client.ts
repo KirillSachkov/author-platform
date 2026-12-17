@@ -1,4 +1,7 @@
 import { commerceDestination } from "./entry-route.js";
+import { bindWaitlist } from "./enrollment-client.js";
+
+bindWaitlist();
 
 class CheckoutError extends Error {}
 async function post(route: string, body: unknown, orderId?: string) {

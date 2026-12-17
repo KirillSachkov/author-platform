@@ -25,6 +25,7 @@ import {
   progressOf,
 } from "./cabinet-shell.js";
 import { paymentRow } from "./club-page.js";
+import { enrollmentNotice } from "./enrollment-page.js";
 import { commerceDestination } from "./entry-route.js";
 import { artwork, icon } from "./graphics.js";
 import { readGuides } from "./guides-page.js";
@@ -272,13 +273,16 @@ function offerPage(
     grid: "two",
     steps: ["cur", "", ""],
     step: "Шаг 1 из 3: заказ",
-    main: o.renewalBlocked
-      ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
-      : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
-          o.methods.length
-            ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
-            : '<p class="empty">Способы оплаты пока недоступны.</p>'
-        }</form>`,
+    main:
+      o.enrollment && o.enrollment.mode !== "open" && !o.renewalBlocked
+        ? `<div class="pform"><h1 class="h1">Клуб</h1>${enrollmentNotice(o.enrollment, cabinet ? undefined : "/offers/" + o.id + suffix)}</div>`
+        : o.renewalBlocked
+          ? `<div class="pform"><h1 class="h1">${o.paymentOrder ? "Проверяем оплату клуба" : "Сменить тариф"}</h1>${periods}${renewalChange(o.renewalBlocked, o.paymentOrder)}</div>`
+          : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
+              o.methods.length
+                ? `${terms(o)}${payButton(`Оплатить · ${price(o.amount)}`)}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
+                : '<p class="empty">Способы оплаты пока недоступны.</p>'
+            }</form>`,
     aside: saleCard(o, cabinet),
   });
 }
@@ -327,6 +331,8 @@ function statusView(s: Status, name = "", hidden = false) {
 function payAgain(o: OrderView, label: string) {
   if (o.saleClosed) return '<p class="empty">Предложение снято с продажи.</p>';
   if (o.renewalBlocked) return renewalChange(o.renewalBlocked, o.paymentOrder);
+  if (o.enrollment && o.enrollment.mode !== "open")
+    return enrollmentNotice(o.enrollment);
   if (!o.methods.length)
     return '<p class="empty">Способы оплаты пока недоступны.</p>';
   return `<form data-order="${o.id}" class="pagain" novalidate>${terms(o)}<span class="ferr" role="alert" data-error hidden></span><button class="btn btn-acc" type="submit"><span class="pspin" aria-hidden="true" hidden></span><span data-label>${label}</span></button>${clubTerms(o)}</form>${o.offer ? `<a class="link" href="/offers/${o.offer}">Изменить заказ</a>` : ""}`;
@@ -604,6 +610,8 @@ function offersPage(offers: Offer[], cabinet: Cabinet | null) {
           ? `/offers/${o.id}`
           : `/courses/${o.openCourse}?published=1`
         : "";
+      if (o.enrollment && o.enrollment.mode !== "open")
+        return `<a class="pord" href="/offers/${o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${o.enrollment.mode === "waitlist" ? "Лист ожидания" : "Набор закрыт"}</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a>`;
       if (opened && o.lifetimePurchase)
         return `<div><a class="pord" href="${opened}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>Открыть курс</span></span>${icon("chevron", 18, { cls: "mutc" })}</span></a><a class="link" href="/offers/${o.id}">Купить навсегда · ${price(o.amount)}</a></div>`;
       return `<a class="pord" href="${opened || "/offers/" + o.id}"><span class="pcov">${cover(o, cabinet)}</span><span class="pot"><span class="rt"><b>${h(o.title)}</b><span>${opened ? "Уже доступно" : saleSummary(o)}</span></span>${opened ? icon("chevron", 18, { cls: "mutc" }) : `<span class="ppr">${price(o.amount)}</span>`}</span></a>`;

@@ -1,4 +1,9 @@
 import { tariffForm } from "./tariff-form.js";
+import { enrollmentForm, enrollmentNotice } from "./enrollment-page.js";
+import {
+  enrollmentView,
+  enrollmentSettings,
+} from "../../packages/contracts/club-enrollment.js";
 import { z } from "zod";
 import { clubView } from "../../packages/contracts/club.js";
 import {
@@ -221,14 +226,25 @@ export async function clubPage(cookie: string) {
     ? subscriptionView.parse(await recurring.json())
     : null;
   const { plan, discount } = subscriptionPrices(sub);
-  const tariffs = z
-    .object({ offers: z.array(offer) })
-    .parse(await catalog.json())
-    .offers.filter((o) => clubPart(o.parts));
+  const { offers, enrollment } = z
+    .object({ offers: z.array(offer), enrollment: enrollmentView.optional() })
+    .parse(await catalog.json());
+  const tariffs =
+    enrollment && enrollment.mode !== "open"
+      ? []
+      : offers.filter((o) => clubPart(o.parts));
+  const notice =
+    enrollment && (enrollment.mode !== "open" || enrollment.waiting)
+      ? enrollmentNotice(enrollment, data ? undefined : "/club")
+      : "";
+  const sales =
+    notice +
+    (enrollment && enrollment.mode !== "open" ? "" : tariffList(tariffs));
   const opened = data && (data.expires ?? data.previous);
-  const signIn = data
-    ? ""
-    : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>';
+  const signIn =
+    data || notice
+      ? ""
+      : '<div class="lockcard" style="margin-top: 14px"><div class="bt">Войди, чтобы увидеть своё участие</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>';
   return cabinetPage({
     title: "Подписка",
     cabinet,
@@ -236,18 +252,25 @@ export async function clubPage(cookie: string) {
     profile: Boolean(cabinet),
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
-    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, plan, tariffs)}${renewal(sub, discount)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : tariffList(tariffs)}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
+    body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${signIn}${membership(data, plan, tariffs)}${renewal(sub, discount)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
     scripts: ["/club.js"],
   });
 }
 
 // The author chooses what the club holds and opens its prices.
 export async function clubAdminPage(cookie: string) {
-  const reply = await fetch(
-    new URL("/api/v1/courses/club", process.env.API_URL),
-    { headers: { cookie }, redirect: "error" },
+  const [reply, settings] = await Promise.all(
+    ["courses/club", "commerce/club-enrollment"].map((path) =>
+      fetch(new URL("/api/v1/" + path, process.env.API_URL), {
+        headers: { cookie },
+        redirect: "error",
+      }),
+    ),
   );
-  if (!reply.ok) throw new Error("Club unavailable");
+  const form = settings?.ok
+    ? enrollmentForm(enrollmentSettings.parse(await settings.json()))
+    : '<p class="ferr" role="alert">Настройки набора недоступны. Обнови страницу.</p>';
+  if (!reply?.ok) throw new Error("Club unavailable");
   const guides = adminRow({
     icon: "stack",
     title: "Подборки и навигация",
@@ -260,6 +283,6 @@ export async function clubAdminPage(cookie: string) {
     active: "club",
     narrow: true,
     scripts: ["/club.js"],
-    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}</div>`,
+    body: `${adminHead("Клуб")}<div class="rows adm-after">${guides}</div>${form}${selection(clubView.parse(await reply.json()), true)}<p class="ferr" data-club-status role="status"></p><div class="adm-after"><a class="btn sec" href="#tariff">Тариф клуба</a>${tariffForm}</div>`,
   });
 }
