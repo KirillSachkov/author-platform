@@ -93,6 +93,90 @@ def create_offer():
     return offer["id"], f"courses/{course}/lessons/{lesson}"
 
 
+def browser_checkout(buyer, offer, login_email, destination, consent):
+    from club_tariff_browser import tariff_browser
+
+    with tariff_browser("receipt-148") as (browser, login, capture, proof):
+        login(buyer, "/offers/" + offer)
+        browser("set", "viewport", *("1280", "900") if login_email else ("390", "844"))
+        field = '[name="receiptContact"]'
+        assert (
+            browser("eval", "!!document.querySelector('[name=receiptContact]:not([readonly])')")
+            == "true"
+        )
+        assert browser("get", "value", field) == login_email
+        browser("network", "route", "https://bank.example.test/**", "--body", '{"checkout":true}')
+        submit = 'form[data-offer] button[type="submit"]'
+        recording = not login_email
+        if recording:
+            browser("record", "start", str((proof / "receipt-phone.webm").resolve()))
+        try:
+            browser("click", field)
+            browser("wait", "--text", "Почта или телефон для чека")
+            browser("fill", field, "+1 202 555-012X")
+            browser("click", submit)
+            browser("wait", "input[name=receiptContact][aria-invalid=true]")
+            assert browser("eval", "document.activeElement.name") == '"receiptContact"'
+            if not login_email:
+                capture("receipt-error")
+            browser("fill", field, destination)
+            browser("check", '[name="' + consent + '"]')
+            assert browser("eval", "!sessionStorage.getItem('checkout-email')") == "true"
+            if consent == "purchaseAcceptance":
+                browser("select", '[name="method"]', "tbank")
+            capture("receipt-edited" if login_email else "receipt-empty-login")
+            browser("click", submit)
+            browser("wait", "--fn", "location.hostname === 'bank.example.test'")
+            url = browser("get", "url")
+            assert url.startswith("https://bank.example.test/form/")
+            return url.split("/")[-2:]
+        finally:
+            if recording:
+                browser("record", "stop")
+
+
+def mailbox(address):
+    with urlopen(status["mailboxUrl"] + "/api/v1/messages?limit=500", timeout=5) as response:
+        return [
+            message["Subject"]
+            for message in json.load(response)["messages"]
+            if any(recipient["Address"] == address for recipient in message["To"])
+        ]
+
+
+def edited_address():
+    login_email, buyer = account()
+    identity = expect(200, "account", session=buyer)[1]
+    destination = f"receipt-{uuid4().hex}@example.test"
+    offer, lesson = create_offer()
+    aid, reference = browser_checkout(
+        buyer, offer, login_email, destination.upper(), "purchaseAcceptance"
+    )
+    sale = dict(attempt=aid, reference=reference, amount=37001, connection="tbank")
+    order = sql("SELECT order_id FROM commerce_attempts WHERE id=:'a'", a=aid)
+    at_cashier(sale, "Init", destination)
+    assert notify(sale) == (200, "OK")
+    receipt(sale, 1)
+    for _ in range(8):
+        process()
+        if sql("SELECT mail_state FROM commerce_purchases WHERE order_id=:'o'", o=order) == "sent":
+            break
+    expect(200, lesson, session=buyer)
+    assert expect(200, "account", session=buyer)[1] == identity
+    assert mailbox(login_email).count("Покупка доступна") == 1
+    assert not mailbox(destination)
+    assert sql("""SELECT count(*) FROM identity."user" WHERE email=:'e'""", e=destination) == "0"
+    assert destination not in json.dumps(order_row(buyer, order))
+    refund = dict(action="refund", connection="tbank", external_id=reference)
+    assert expect(200, "support", refund, author)[1]["status"] == "confirmed"
+    receipt(sale, 2)
+    at_cashier(sale, "Cancel", destination)
+    assert not mailbox(destination)
+    checks.append(
+        "В браузере заменили предложенную почту. Касса получила новый адрес для обоих чеков. Письмо о покупке ушло только на подтверждённую почту, второй кабинет не создан."
+    )
+
+
 def no_email_course():
     buyer = telegram(user)
     identity = expect(200, "account", session=buyer)[1]
@@ -177,6 +261,7 @@ def no_email_course():
 
 output(*operator, "grant", data=owner_email)
 try:
+    edited_address()
     no_email_course()
 finally:
     output(*operator, "revoke", data=owner_email)

@@ -1,3 +1,4 @@
+import { receiptContact } from "../../packages/contracts/receipt-contact.js";
 import { commerceDestination } from "./entry-route.js";
 import { bindWaitlist } from "./enrollment-client.js";
 
@@ -52,6 +53,15 @@ async function post(route: string, body: unknown, orderId?: string) {
       "Проверь условия заказа и прими показанную редакцию.",
     );
   }
+  if (
+    r.status === 409 &&
+    result &&
+    typeof result === "object" &&
+    "receiptChanged" in result
+  )
+    throw new CheckoutError(
+      "В заказе уже указан другой контакт для чека. Проверь заказ в разделе «Мои покупки».",
+    );
   if (!r.ok)
     throw new CheckoutError(
       "Проверь состояние заказа в разделе «Мои покупки».",
@@ -66,6 +76,16 @@ function prepare(form: HTMLFormElement) {
   const spinner = button?.querySelector<HTMLElement>(".pspin");
   const error = form.querySelector<HTMLElement>("[data-error]");
   const email = form.querySelector<HTMLInputElement>('input[name="email"]');
+  const receipt = form.querySelector<HTMLInputElement>(
+    '[name="receiptContact"]',
+  );
+  const explainReceipt = () => {
+    const caption = form.querySelector("[data-receipt-label]");
+    const note = form.querySelector<HTMLElement>("#receipt-note");
+    if (caption && receipt?.ariaLabel) caption.textContent = receipt.ariaLabel;
+    if (note) note.hidden = false;
+  };
+  receipt?.addEventListener("focus", explainReceipt, { once: true });
   const consent = form.querySelector<HTMLInputElement>('input[name="consent"]');
   const purchase = form.querySelector<HTMLInputElement>(
     'input[name="purchaseAcceptance"]',
@@ -85,7 +105,7 @@ function prepare(form: HTMLFormElement) {
       error.textContent = message;
       error.hidden = !message;
     }
-    for (const input of [email, consent, purchase]) {
+    for (const input of [email, receipt, consent, purchase]) {
       input?.classList.toggle("err", Boolean(message) && input === field);
       input?.setAttribute(
         "aria-invalid",
@@ -95,16 +115,20 @@ function prepare(form: HTMLFormElement) {
     if (message) field?.focus();
   };
   email?.addEventListener("input", () => fail(""));
+  receipt?.addEventListener("input", () => {
+    explainReceipt();
+    fail("");
+  });
   purchase?.addEventListener("change", () => fail(""));
   consent?.addEventListener("change", () => fail(""));
-  const pay = async () => {
+  const pay = async (contact: string | undefined) => {
     let order = form.dataset.order;
     const id = form.dataset.offer;
     if (!order && id) {
       const key = "checkout-" + id;
       order = sessionStorage.getItem(key) ?? crypto.randomUUID();
       sessionStorage.setItem(key, order);
-      await post("orders", { id: order, offer: id });
+      await post("orders", { id: order, offer: id, receiptContact: contact });
     }
     const r = await post(
       "attempts",
@@ -124,6 +148,7 @@ function prepare(form: HTMLFormElement) {
             }
           : {}),
         order,
+        receiptContact: contact,
         connection: form.querySelector<HTMLInputElement | HTMLSelectElement>(
           '[name="method"]',
         )?.value,
@@ -152,6 +177,14 @@ function prepare(form: HTMLFormElement) {
       fail("Проверь почту", email);
       return;
     }
+    const contact = receiptContact.optional().safeParse(receipt?.value);
+    if (!contact.success) {
+      fail(
+        "Укажи почту или номер телефона с кодом страны, начиная с +.",
+        receipt,
+      );
+      return;
+    }
     if (purchase && !purchase.checked) {
       fail("Подтверди принятие оферты", purchase);
       return;
@@ -162,7 +195,7 @@ function prepare(form: HTMLFormElement) {
     }
     fail("");
     // A guest may prefill the optional email sign-in form.
-    if (email && !email.readOnly)
+    if (signIn && email)
       try {
         sessionStorage.setItem("checkout-email", address);
       } catch {
@@ -173,7 +206,7 @@ function prepare(form: HTMLFormElement) {
       return;
     }
     wait(true);
-    pay().catch((e: unknown) => {
+    pay(contact.data).catch((e: unknown) => {
       wait(false);
       fail(
         e instanceof CheckoutError
