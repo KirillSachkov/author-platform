@@ -55,7 +55,7 @@ async def original(writer, owner, kind, path, **target):
     await request(writer, "attachments", kind, offset=len(buf), error="invalid_offset", **target)
 
 
-async def exercise(writer, editor, publisher, owner, srv):
+def comparison(editor, owner):
     def cabinet(path, body=None, code=200):
         return expect(code, path, body, owner)[1]
 
@@ -64,6 +64,11 @@ async def exercise(writer, editor, publisher, owner, srv):
         assert response == cabinet(path, dict(action=action, **fields)), (tool, action)
         return response
 
+    return cabinet, same
+
+
+async def exercise(writer, editor, publisher, owner, srv):
+    cabinet, same = comparison(editor, owner)
     # Both clients and the browser observe and edit one versioned object.
     material = await request(writer, "material_draft", "create", title="Секрет черновика")
     mid = material["id"]
@@ -321,8 +326,7 @@ async def session_recording(editor, publisher, course, same):
 
 
 async def club_contracts(writer, editor, publisher, cabinet, same):
-    # No provider is configured in the editorial profile. Exercise a recorded
-    # mandate without issuing a purchase or trying to contact an acquirer.
+    # Exercise a recorded mandate without issuing a purchase or contacting an acquirer.
     path = "commerce/club-terms"
     assert (await request(writer, "sales", "clubTerms"))["document"] == cabinet(path)
     document = edition()
