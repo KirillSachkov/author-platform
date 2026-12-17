@@ -377,3 +377,10 @@ import { publishedTitles } from "./adapters/database.js";
 export function publishedMaterialTitles(ids: string[] | null) {
   return publishedTitles(ids);
 }
+
+import * as transferMaterials from "./adapters/database.js";
+export function transferPublications(
+  ...args: Parameters<typeof transferMaterials.transferPublications>
+) {
+  return transferMaterials.transferPublications(...args);
+}

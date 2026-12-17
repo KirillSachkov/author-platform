@@ -77,3 +77,15 @@ export async function renewalBlock(
     )
   ).rows[0];
 }
+
+export async function inspectTransferBilling(
+  query: TransactionQuery,
+  account: string,
+) {
+  const blocking = await renewalBlock({ query }, account);
+  const orders = await query(
+    "SELECT 1 FROM commerce_orders WHERE account_id=$1 LIMIT 1",
+    [account],
+  );
+  return { blocking: Boolean(blocking), ordered: Boolean(orders.rows.length) };
+}

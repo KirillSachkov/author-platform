@@ -1,3 +1,4 @@
+import { pollRedirects, redirectDestination } from "./redirect.js";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -41,8 +42,13 @@ const incoming = z
   .passthrough();
 const rejected = Symbol("rejected");
 async function run(file: string) {
-  cabinetAddress(process.env.TELEGRAM_ACCOUNT_URL);
-  const bot = config.parse(JSON.parse(await readFile(file, "utf8")));
+  const redirect = process.env.TELEGRAM_REDIRECT_FILE;
+  if (redirect && process.env.TELEGRAM_CONFIG_FILE)
+    throw new Error("Conflicting bot modes");
+  if (!redirect) cabinetAddress(process.env.TELEGRAM_ACCOUNT_URL);
+  const settings: unknown = JSON.parse(await readFile(file, "utf8"));
+  const bot = config.parse(settings);
+  const destination = redirect ? redirectDestination(settings) : null;
   async function call(method: string, body: string | FormData) {
     const response = await fetch(
       "https://api.telegram.org/bot" + bot.bot_token + "/" + method,
@@ -87,6 +93,19 @@ async function run(file: string) {
   )
     throw new Error("Bot identity mismatch");
   let offset: number | undefined;
+  // A separate process for the previous bot has no application API,
+  // membership actions, author queue or delivery worker.
+  if (destination) {
+    serveReadiness();
+    for (;;) {
+      try {
+        offset = await pollRedirects(call, destination, offset);
+      } catch {
+        console.error("Previous bot polling delayed");
+        await delay(2000);
+      }
+    }
+  }
   const chats = new Set(bot.communities?.targets.map((t) => t.chat));
   async function sendFunnel(job: FunnelDelivery) {
     const message = funnelMessage(job);
@@ -190,8 +209,10 @@ async function run(file: string) {
     }
   }
 }
-if (process.env.TELEGRAM_CONFIG_FILE)
-  await run(process.env.TELEGRAM_CONFIG_FILE).catch((error: unknown) => {
+const file =
+  process.env.TELEGRAM_REDIRECT_FILE ?? process.env.TELEGRAM_CONFIG_FILE;
+if (file)
+  await run(file).catch((error: unknown) => {
     const reason =
       error instanceof z.ZodError
         ? "invalid fields"

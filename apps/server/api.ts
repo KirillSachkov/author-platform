@@ -70,7 +70,22 @@ const identity = toNodeHandler((request: Request) =>
 );
 const reports = toNodeHandler(handleReports);
 const trial = toNodeHandler(handleTrial);
+import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
+import { formerLessonFor } from "./modules/transfer/index.js";
 export const apiServer = createServer((req, res) => {
+  if (req.method === "GET" && req.url?.startsWith(formerLessonPath)) {
+    res.setHeader("Cache-Control", "private, no-store");
+    formerLessonFor(req.url.slice(formerLessonPath.length))
+      .then((lesson) => {
+        if (!lesson) res.writeHead(404).end();
+        else
+          res
+            .writeHead(200, { "Content-Type": "application/json" })
+            .end(JSON.stringify(lesson));
+      })
+      .catch(() => res.writeHead(503).end());
+    return;
+  }
   if (req.url === reportsPath || req.url?.startsWith(simulationApi)) {
     res.setHeader("cache-control", "private, no-store");
     (req.url === reportsPath ? reports : trial)(req, res).catch(() =>
