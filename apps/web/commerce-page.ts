@@ -407,14 +407,15 @@ function unfinishedOrder(
   view?: ClubPresentation,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
+  const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
   const waitingForBank =
     o.state === "awaiting" &&
+    !paused &&
     o.editLocked &&
     !o.renewalBlocked &&
     !o.automatic &&
     !!clubPart(o.parts) &&
     !view;
-  const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
     watched

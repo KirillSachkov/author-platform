@@ -9,6 +9,7 @@ from controlled_evidence import report_passed
 from support_bank_fixture import container, setup, notify
 from club_card_refusal import protections
 from club_renewal_notices import reminders
+from club_restoration import settled as reconcile_attempt
 from club_terms_fixture import edition, show, acknowledge, agreement
 
 setup()
@@ -27,8 +28,8 @@ def call(path, session, body=None, code=200):
     return expect(code, "commerce/" + path, body, session)[1]
 
 
-def tariff(months, recurring=False, **fields):
-    body = dict(id=uid(), months=months, recurring=recurring, amount=53000, notify=False, **fields)
+def tariff(months, recurring=False, amount=53000, **fields):
+    body = dict(id=uid(), months=months, recurring=recurring, amount=amount, notify=False, **fields)
     return call("tariffs", author, body)["id"]
 
 
@@ -99,6 +100,16 @@ def check_documents():
     assert proof["presentation"] == newer and proof["consent"] == consent
     call("orders/" + key + "/club-agreement", other, code=404)
     assert f'data-order="{key}"' in order_page(key, buyer)
+    sql(
+        "UPDATE commerce_club_consents SET agreed_date=agreed_date-1 WHERE parent_attempt=:'a'",
+        a=aid,
+    )
+    call("club-presentation", buyer, dict(order=key), 409)
+    assert 'data-order="' not in order_page(key, buyer)
+    sql(
+        "UPDATE commerce_club_consents SET agreed_date=agreed_date+1 WHERE parent_attempt=:'a'",
+        a=aid,
+    )
     call("club-terms", author, edition(3, offer="Новые условия."))
     attempt(buyer, payload, 409)
     changed = order_page(key, buyer)
@@ -232,6 +243,7 @@ def one_time():
         )
     # A payment URL can predate the first agreement migration. There is no
     # authority to attach a replacement version to that pending bank form.
+    offer = tariff(6, amount=41008)
     oid = order(stranger, offer)
     old = attempt(
         stranger,
@@ -241,6 +253,26 @@ def one_time():
     page = order_page(oid, stranger)
     assert 'data-order="' not in page and "Ждём ответ банка" in page
     assert "data-order-agreement" not in page
+    original, ref = old["url"].split("/")[-2:]
+    payment = dict(attempt=original, reference=ref, amount=41008, connection="tbank")
+    assert notify(payment, "REJECTED") == (200, "OK")
+    reconcile_attempt(original)
+    retry = attempt(
+        stranger,
+        dict(order=oid, connection="tbank", clubAgreement=agreement(show(stranger, order=oid))),
+    )
+    assert retry["url"] != old["url"]
+    assert call("orders/" + oid + "/club-agreement", stranger)["paidAt"] is None
+    assert notify(payment) == (200, "OK")
+    call("orders/" + oid + "/club-agreement", stranger, code=404)
+    assert "data-order-agreement" not in order_page(oid, stranger)
+    assert (
+        sql("SELECT attempt_id FROM commerce_payments WHERE attempt_id=:'id'", id=original)
+        == original
+    )
+    checks.append(
+        "Поздняя оплата исторической попытки не получила условия следующей неоплаченной формы."
+    )
     checks.append(
         "За два разовых срока и бессрочный доступ приняты отдельные договоры без сохранения карты."
     )

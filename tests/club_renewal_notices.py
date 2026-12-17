@@ -9,6 +9,7 @@ from cabinet_fixture import account, expect, output, sql, status
 from identity_fixture import begin, cookie, decide, prefix, start, user
 from support_bank_fixture import container
 from club_card_refusal import notification, commerce
+from club_terms_fixture import show, agreement
 
 
 def run_notice(outcome="delivered"):
@@ -56,7 +57,39 @@ def reminders(author, checks):
     chat = cookie(expect(200, prefix + "complete", proof)[0])
     assert expect(200, "account", session=chat)[1]["email"] is None
     address = "receipt-" + uuid4().hex[:8] + "@example.test"
-    order, parent, _ = notification(author, chat, "351001", receipt=address)
+    order, parent, finish = notification(author, chat, "351001", receipt=address, defer=True)
+    view = show(chat, order=order)
+    assert view["reminder"]["channel"] == "telegram"
+    # The same edition cannot replace the channel promised at bank initialization.
+    verified = "added-" + uuid4().hex[:8] + "@example.test"
+    sql(
+        """UPDATE identity."user" SET email=:'mail',"emailVerified"=true
+            WHERE id=(SELECT account_id FROM commerce_orders WHERE id=:'id')""",
+        mail=verified,
+        id=order,
+    )
+    commerce("club-presentation", chat, dict(order=order), 409)
+    other = show(chat, offer=view["offer"])
+    assert other["reminder"]["channel"] == "email" and other["edition"] == view["edition"]
+    commerce(
+        "attempts",
+        chat,
+        dict(
+            order=order,
+            connection="tbank",
+            receiptContact=address,
+            clubAgreement=agreement(other),
+            consent=dict(
+                mode="recurring-card",
+                offer=view["offer"],
+                amount=view["calendar"]["nextAmount"],
+                nextDate=view["calendar"]["nextDate"],
+            ),
+        ),
+        409,
+    )
+    assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=order) == "1"
+    finish()
     assert (
         commerce("orders/" + order + "/club-agreement", chat)["presentation"]["reminder"]["channel"]
         == "telegram"
@@ -81,7 +114,7 @@ def reminders(author, checks):
         and notice["outcome"] == "delivered"
         and notice["channel"] == "telegram"
     )
-    assert not mails(address)
+    assert not mails(address) and "Скоро продление клуба" not in mails(verified)
     assert run_notice() == []
     sql(
         "UPDATE commerce_club_consents SET next_due=next_due+interval '1 month' WHERE parent_attempt=:'a'",

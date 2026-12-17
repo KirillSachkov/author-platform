@@ -174,6 +174,49 @@ async function project(
   };
 }
 
+// The same bank form can be reopened only while what the buyer sees still
+// matches the accepted contract. A new display ID and the time of day of an
+// unpaid forecast are not new terms. The exact active entitlement is locked.
+async function matchesBankForm(
+  c: Connection,
+  account: string,
+  order: string,
+  term: Term,
+  projected: Omit<ClubPresentation, "digest">,
+  attempt?: string,
+) {
+  const { id, document, expires, ...terms } = projected;
+  const forms = await c.query<{ same: boolean | null }>(
+    `
+    SELECT p.account_id=$2 AND p.edition=$3
+      AND p.basis IS NOT DISTINCT FROM $4::timestamptz
+      AND (p.snapshot - ARRAY['id','digest','expires'])=$5::jsonb
+      AND left(p.snapshot->>'expires',10) IS NOT DISTINCT FROM $6::text
+      AND ($7::date IS NULL OR (s.agreed_date=$7 AND s.amount=$8)) AS same
+    FROM commerce_attempts t
+    LEFT JOIN commerce_club_agreements a ON a.attempt_id=t.id
+    LEFT JOIN commerce_club_presentations p ON p.id=a.presentation_id
+    LEFT JOIN commerce_club_consents s ON s.parent_attempt=t.id
+    WHERE t.order_id=$1 AND CASE WHEN $9::uuid IS NULL
+      THEN commerce_needs_recheck(t.status,t.recheck_order) ELSE t.id=$9 END`,
+    [
+      order,
+      account,
+      document.edition,
+      term.expires,
+      JSON.stringify(terms),
+      expires?.slice(0, 10) ?? null,
+      projected.calendar?.nextDate ?? null,
+      projected.calendar?.nextAmount ?? null,
+      attempt ?? null,
+    ],
+  );
+  return (
+    (!attempt || forms.rowCount === 1) &&
+    forms.rows.every((row) => row.same === true)
+  );
+}
+
 export async function present(
   c: PoolClient,
   account: string,
@@ -185,21 +228,6 @@ export async function present(
   const term = await clubTerm(c, account, club.months ?? undefined);
   const doc = await applicable(c, club, sale.restore_parent);
   if (!doc) return;
-  if ("order" in target) {
-    // A previous or undocumented bank form can still settle. A new
-    // presentation would ask for consent that cannot apply to that form.
-    const pending = await c.query(
-      `
-      SELECT FROM commerce_attempts t
-      LEFT JOIN commerce_club_agreements a ON a.attempt_id=t.id
-      LEFT JOIN commerce_club_presentations p ON p.id=a.presentation_id
-      WHERE t.order_id=$1 AND commerce_needs_recheck(t.status,t.recheck_order)
-        AND p.edition IS DISTINCT FROM $2::integer
-      LIMIT 1`,
-      [target.order, doc.edition],
-    );
-    if (pending.rowCount) return;
-  }
   const change =
     "parent" in target ? { parent: target.parent, due: target.due } : null;
   const expires =
@@ -207,6 +235,11 @@ export async function present(
   const id = randomUUID();
   const snapshot = await project(account, id, sale, club, doc, expires, change);
   if (!snapshot) return;
+  if (
+    "order" in target &&
+    !(await matchesBankForm(c, account, target.order, term, snapshot))
+  )
+    return;
   const digest = createHash("sha256")
     .update(JSON.stringify(snapshot))
     .digest("hex");
@@ -316,14 +349,15 @@ export async function validateAgreement(
   if (!expected) return false;
   if (!isDeepStrictEqual(shown, { ...expected, digest: proof.digest }))
     return false;
-  if (attempt) {
-    const accepted = await c.query(
-      `SELECT FROM commerce_club_agreements a JOIN commerce_club_presentations p ON p.id=a.presentation_id
-     WHERE a.attempt_id=$1 AND p.edition=$2 AND p.account_id=$3`,
-      [attempt, proof.edition, order.account_id],
+  if (attempt)
+    return matchesBankForm(
+      c,
+      order.account_id,
+      order.id,
+      term,
+      expected,
+      attempt,
     );
-    if (!accepted.rowCount) return false;
-  }
   return true;
 }
 
@@ -408,14 +442,19 @@ export async function agreementFor(
     paid_at: Date | null;
   }>(
     `
- SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,m.confirmed_at AS paid_at
- FROM commerce_orders o JOIN commerce_attempts t ON t.order_id=o.id
- LEFT JOIN commerce_club_renewals r ON r.attempt_id=t.id
+ WITH chosen AS (
+    SELECT t.id,o.offer_id,m.confirmed_at FROM commerce_orders o
+    JOIN commerce_attempts t ON t.order_id=o.id
+    LEFT JOIN commerce_payments m ON m.attempt_id=t.id
+    WHERE o.id=$1 AND o.account_id=$2
+    ORDER BY m.confirmed_at ASC NULLS LAST,t.created_at DESC,t.id LIMIT 1
+ )
+ SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,t.confirmed_at AS paid_at
+ FROM chosen t LEFT JOIN commerce_club_renewals r ON r.attempt_id=t.id
  JOIN commerce_club_agreements a ON a.attempt_id=t.id OR a.attempt_id=r.parent_attempt
-    OR (a.parent_attempt=r.parent_attempt AND a.proposal=o.offer_id)
- JOIN commerce_club_presentations p ON p.id=a.presentation_id AND (r.attempt_id IS NULL OR p.snapshot->>'offer'=o.offer_id::text)
- JOIN commerce_club_editions e USING(edition) LEFT JOIN commerce_payments m ON m.attempt_id=t.id
- WHERE o.id=$1 AND o.account_id=$2 ORDER BY m.confirmed_at ASC NULLS LAST,a.acted_at DESC LIMIT 1`,
+    OR (a.parent_attempt=r.parent_attempt AND a.proposal=t.offer_id)
+ JOIN commerce_club_presentations p ON p.id=a.presentation_id AND (r.attempt_id IS NULL OR p.snapshot->>'offer'=t.offer_id::text)
+ JOIN commerce_club_editions e USING(edition) ORDER BY a.acted_at DESC LIMIT 1`,
     [order, account],
   );
   const row = result.rows[0];
