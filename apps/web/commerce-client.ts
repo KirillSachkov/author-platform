@@ -158,8 +158,11 @@ function prepare(form: HTMLFormElement) {
       if (editing && missing)
         throw new CheckoutError("Заказ не найден в этом кабинете.");
       order = prior && !missing ? prior : crypto.randomUUID();
-      sessionStorage.setItem(key, order);
+      // Keep new IDs across a lost response. An ID from the URL can belong
+      // to another offer, so cache it only after the server checks the pair.
+      if (!editing) sessionStorage.setItem(key, order);
       await post("orders", { id: order, offer: id, receiptContact: contact });
+      if (editing) sessionStorage.setItem(key, order);
     }
     const r = await post(
       "attempts",

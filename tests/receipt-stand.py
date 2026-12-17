@@ -266,6 +266,23 @@ def member_course():
     )
 
 
+def wrong_offer_link(buyer, order, contact):
+    from club_tariff_browser import tariff_browser
+
+    other, _ = create_offer()
+    with tariff_browser("receipt-wrong-offer") as (browser, login, _, _):
+        login(buyer, f"/offers/{other}#order-{order}")
+        browser("wait", '[name="receiptContact"]')
+        browser("fill", '[name="receiptContact"]', contact)
+        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="purchaseAcceptance"]')
+        browser("click", 'form[data-offer] button[type="submit"]')
+        browser("wait", "[data-error]:not([hidden])")
+        assert "Проверь состояние заказа" in browser("get", "text", "[data-error]")
+        assert browser("eval", f"!sessionStorage.getItem('checkout-{other}')") == "true"
+        assert sql("SELECT count(*) FROM commerce_orders WHERE offer_id=:'id'", id=other) == "0"
+
+
 def bank_return():
     from club_tariff_browser import tariff_browser
 
@@ -291,6 +308,7 @@ def bank_return():
     )
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'", a=first["attempt"])
     process_until(lambda: order_row(buyer, order)["state"] == "failed")
+    wrong_offer_link(buyer, order, next_contact)
     # Exercise the actual return link in a clean browser without a stored order ID.
     with tariff_browser("receipt-return") as (browser, login, capture, _):
         login(buyer, "/orders/" + order + "?return=payment")
