@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { reconcileBuyers } from "../apps/server/modules/transfer/index.js";
+
+const person = (id: string) =>
+  ({ id, ref: "cabinet-" + id, state: "active" }) as const;
+const origin = "https://login.example.test";
+const contact = (id: string) =>
+  ({
+    identity: "actor-" + id,
+    telegram: id,
+    bot: "2000001",
+    delivery: "allowed",
+  }) as const;
+const login = (account: string, telegram: string) => ({
+  account,
+  issuer: origin,
+  subject: "subject-" + account,
+  telegram,
+});
+const verified = (account: string, telegram: string) =>
+  ({
+    ref: person(account).ref,
+    identity: contact(telegram).identity,
+    version: 1,
+    state: "verified",
+  }) as const;
+const people = {
+  issuer: origin,
+  oldBot: "2000001",
+  newBot: "controlled",
+  accounts: [person("student"), person("free")],
+  logins: [
+    login("student", "1101"),
+    {
+      account: "free",
+      issuer: origin,
+      subject: "s-free",
+      email: "TEST@example.test",
+    },
+  ],
+  links: [verified("student", "1101")],
+  contacts: [contact("1101"), contact("1102")],
+};
+
+await test("reconcile different identity chains by Telegram ID, import free buyers and leave an unregistered contact out", () => {
+  const result = reconcileBuyers(people);
+  assert.deepEqual(result.buyers, [
+    { source: "student", telegram: "1101", email: null },
+    { source: "free", telegram: null, email: "test@example.test" },
+  ]);
+  assert.deepEqual(result.review, []);
+  assert.deepEqual(result.unregistered, ["actor-1102"]);
+});
+
+await test("hold all sides of ambiguous evidence, blocked and service rows, and reconcile every missing join", () => {
+  const source = {
+    ...people,
+    accounts: [
+      ...people.accounts,
+      person("sibling"),
+      person("without-login"),
+      { ...person("robot"), state: "service" },
+      { ...person("suspended"), state: "blocked" },
+    ],
+    logins: [
+      ...people.logins,
+      login("sibling", "1101"),
+      login("orphan", "1103"),
+      login("robot", "1104"),
+      login("suspended", "1105"),
+    ],
+    links: [...people.links, verified("unknown", "1102")],
+  };
+  const result = reconcileBuyers(source);
+  assert.deepEqual(
+    result.buyers.map((b) => b.source),
+    ["free"],
+  );
+  assert.deepEqual(
+    result.review.map((r) => [r.source, r.reason]).sort(),
+    [
+      ["student", "duplicate-telegram"],
+      ["sibling", "duplicate-telegram"],
+      ["without-login", "no-login"],
+      ["robot", "service"],
+      ["suspended", "blocked"],
+      ["orphan", "orphan-login"],
+      ["cabinet-unknown", "orphan-link"],
+    ].sort(),
+  );
+});
+await test("a current bot binding is checked independently of the login provider and both keys must be unambiguous", () => {
+  for (const mismatch of [
+    { links: [verified("student", "1102")] },
+    {
+      logins: [
+        { ...login("student", "1101"), issuer: "https://other.example.test" },
+      ],
+    },
+    { logins: [login("student", "1101"), login("student", "1102")] },
+    { links: [verified("student", "1101"), verified("student", "1102")] },
+    { links: [verified("student", "1103")] },
+    { contacts: [{ ...contact("1101"), bot: "999999" }] },
+    { contacts: [contact("1101"), { ...contact("1101"), telegram: "1102" }] },
+    {
+      accounts: [
+        person("student"),
+        { ...person("free"), ref: person("student").ref },
+      ],
+    },
+    {
+      logins: [
+        login("student", "1101"),
+        { ...login("free", "1102"), subject: "subject-student" },
+      ],
+    },
+    {
+      logins: [
+        { ...login("student", "1101"), email: "a@example.test" },
+        { ...login("free", "1102"), email: "A@example.test" },
+      ],
+    },
+  ]) {
+    const result = reconcileBuyers({ ...people, ...mismatch });
+    assert.ok(result.review.some((r) => r.source === "student"));
+    assert.ok(!result.buyers.some((r) => r.source === "student"));
+  }
+  const retired = reconcileBuyers({
+    ...people,
+    links: [{ ...verified("student", "1102"), state: "revoked" }],
+  });
+  assert.equal(retired.buyers[0]?.telegram, "1101");
+  assert.throws(() => reconcileBuyers({ ...people, newBot: people.oldBot }));
+  assert.throws(() =>
+    reconcileBuyers({
+      ...people,
+      contacts: [{ ...contact("1102"), email: "unverified@example.test" }],
+    }),
+  );
+});
