@@ -13,6 +13,7 @@ import {
   type ClubPresentation,
   type ClubAgreement,
   type PresentationRequest,
+  type TariffAcceptance,
 } from "../../../../../packages/contracts/club-agreement.js";
 import type {
   Part,
@@ -262,6 +263,49 @@ export async function validateAgreement(
   return true;
 }
 
+export async function validateTariff(
+  c: PoolClient,
+  account: string,
+  term: Term,
+  input: TariffAcceptance,
+) {
+  const change = { parent: input.id, due: input.due };
+  const sale = await displayedSale(c, account, {
+    ...change,
+    offer: input.offer,
+  });
+  return (
+    !!sale &&
+    !term.lifetime &&
+    !term.hasLifetimeGrant &&
+    validateAgreement(
+      c,
+      { ...sale, id: input.id, account_id: account },
+      term,
+      input.clubAgreement,
+      undefined,
+      change,
+    )
+  );
+}
+
+export async function recordTariffAgreement(
+  c: PoolClient,
+  input: TariffAcceptance,
+) {
+  await c.query(
+    `INSERT INTO commerce_club_agreements(presentation_id,parent_attempt,proposal,action,consent)
+    VALUES($1,$2,$3,$4,$5)`,
+    [
+      input.clubAgreement.id,
+      input.id,
+      input.offer,
+      input.clubAgreement.action,
+      JSON.stringify(input.consent),
+    ],
+  );
+}
+
 export async function recordAgreement(
   c: PoolClient,
   proof: ClubAgreement,
@@ -302,7 +346,10 @@ export async function agreementFor(
     `
  SELECT p.snapshot AS view,e.document,p.shown_at,a.acted_at,a.action,a.consent,m.confirmed_at AS paid_at
  FROM commerce_orders o JOIN commerce_attempts t ON t.order_id=o.id
- JOIN commerce_club_agreements a ON a.attempt_id=t.id JOIN commerce_club_presentations p ON p.id=a.presentation_id
+ LEFT JOIN commerce_club_renewals r ON r.attempt_id=t.id
+ JOIN commerce_club_agreements a ON a.attempt_id=t.id OR a.attempt_id=r.parent_attempt
+    OR (a.parent_attempt=r.parent_attempt AND a.proposal=o.offer_id)
+ JOIN commerce_club_presentations p ON p.id=a.presentation_id AND (r.attempt_id IS NULL OR p.snapshot->>'offer'=o.offer_id::text)
  JOIN commerce_club_editions e USING(edition) LEFT JOIN commerce_payments m ON m.attempt_id=t.id
  WHERE o.id=$1 AND o.account_id=$2 ORDER BY m.confirmed_at ASC NULLS LAST,a.acted_at DESC LIMIT 1`,
     [order, account],

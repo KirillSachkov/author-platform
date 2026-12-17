@@ -105,6 +105,81 @@ def check_documents():
     return aid, key
 
 
+def change_price(parent, order_id):
+    original = call("orders/" + order_id + "/club-agreement", buyer)
+    change = dict(
+        id=uid(),
+        months=1,
+        recurring=True,
+        notify=True,
+        amount=54000,
+        discount=dict(regularAmount=71000, periods=2),
+    )
+    call("tariffs", author, change)
+    before = call("subscription", buyer)
+    assert before["proposal"] == change and before["id"] == parent
+    target = dict(id=parent, offer=change["id"], due=before["next_due"])
+    presentation = dict(parent=parent, offer=change["id"], due=before["next_due"])
+    call("subscription/accept", buyer, target, 409)
+
+    def accept(seen):
+        doc = show(buyer, **presentation, seen=seen)
+        assert doc["change"] == dict(parent=parent, due=target["due"])
+        assert doc["calendar"]["nextAmount"] == 54000 and doc["calendar"]["regularFrom"]
+        assert doc["statement"] == "Принимаю новый график и оферту клуба"
+        consent = dict(
+            mode="recurring-card", offer=change["id"], amount=54000, nextDate=target["due"][:10]
+        )
+        return doc, dict(**target, clubAgreement=agreement(doc), consent=consent)
+
+    doc, payload = accept(False)
+    call("subscription/accept", buyer, payload, 409)
+    acknowledge(buyer, doc)
+    call("subscription/accept", other, payload, 409)
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "clubAgreement": dict(payload["clubAgreement"], action="pay")},
+        409,
+    )
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "consent": dict(payload["consent"], amount=1)},
+        409,
+    )
+    call("club-terms", author, edition(4))
+    call("subscription/accept", buyer, payload, 409)
+    assert call("subscription", buyer) == before
+    doc, payload = accept(True)
+    for _ in range(2):
+        assert call("subscription/accept", buyer, payload) == dict(ok=True)
+    call(
+        "subscription/accept",
+        buyer,
+        {**payload, "clubAgreement": dict(payload["clubAgreement"], digest="f" * 64)},
+        409,
+    )
+    assert call("orders/" + order_id + "/club-agreement", buyer) == original
+    after = call("subscription", buyer)
+    assert after["amount"] == 54000 and after["discounted_remaining"] == 2
+    assert (
+        sql(
+            "SELECT count(*) FROM commerce_club_agreements WHERE parent_attempt=:'p' AND proposal=:'o'",
+            p=parent,
+            o=change["id"],
+        )
+        == "1"
+    )
+    assert (
+        sql("SELECT count(*) FROM commerce_club_renewals WHERE parent_attempt=:'p'", p=parent)
+        == "0"
+    )
+    checks.append(
+        "Смена графика без нового платежа требовала двух отдельных согласий. Отказ без показа, после замены редакции, при подмене суммы и чужом кабинете. Прежний договор сохранён."
+    )
+
+
 def one_time():
     for months in (6, 12, None):
         _, who = account()
@@ -144,6 +219,7 @@ def one_time():
 output(*role, "grant", data=email)
 try:
     parent, key = check_documents()
+    change_price(parent, key)
     one_time()
     protections(author, checks)
     report_passed(159, "club-agreement.json", checks)

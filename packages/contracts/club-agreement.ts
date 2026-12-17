@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { renewsAutomatically, type Part, part } from "./commerce.js";
+import {
+  renewsAutomatically,
+  renewalConsent,
+  type Part,
+  part,
+} from "./commerce.js";
 
 const required = (max = 4000) => z.string().max(max).regex(/\S/u);
 const integer = z.int().positive().max(2147483647);
@@ -51,6 +56,25 @@ export const clubAgreement = z.strictObject({
 });
 export type ClubAgreement = z.infer<typeof clubAgreement>;
 
+// A future price change is a deliberate action today. No payment takes
+// place now, even when the offer allows acceptance by paying at checkout.
+export const tariffAcceptance = z
+  .strictObject({
+    id: z.uuid(),
+    offer: z.uuid(),
+    due: z.iso.datetime(),
+    clubAgreement,
+    consent: renewalConsent,
+  })
+  .refine(
+    ({ clubAgreement: proof, offer, consent, due }) =>
+      proof.action === "accept" &&
+      consent.mode === "recurring-card" &&
+      consent.offer === offer &&
+      consent.amount === proof.amount &&
+      consent.nextDate === due.slice(0, 10),
+  );
+export type TariffAcceptance = z.infer<typeof tariffAcceptance>;
 export function renewalSchedule(club: ClubPart, firstAmount: number) {
   const discount = club.discount;
   return {

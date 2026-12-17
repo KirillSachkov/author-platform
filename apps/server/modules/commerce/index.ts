@@ -7,6 +7,7 @@ import * as documents from "./adapters/club-agreements.js";
 import {
   clubAgreement,
   clubEdition,
+  tariffAcceptance,
   presentationRequest,
   shownPresentation,
   appliesTo,
@@ -646,10 +647,9 @@ export async function handleCommerce(
     return result ? Response.json(result) : fail(404);
   }
   if (route === "subscription/accept") {
-    const input = z
-      .strictObject({ id: z.uuid(), offer: z.uuid(), due: z.iso.datetime() })
-      .safeParse(body);
-    if (!input.success) return fail(400);
+    const input = tariffAcceptance.safeParse(body);
+    if (!input.success)
+      return Response.json({ termsChanged: true }, { status: 409 });
     return (await acceptTariff(account.accountId, input.data))
       ? Response.json({ ok: true })
       : fail(409);

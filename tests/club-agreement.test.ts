@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   clubEdition,
   clubAgreement,
+  tariffAcceptance,
   agreedStatement,
   renewalCalendar,
   appliesTo,
@@ -126,6 +127,52 @@ await test("the buyer identifies a specific version, action, displayed amount an
   ]) {
     assert.equal(
       clubAgreement.safeParse({ ...proof, ...change }).success,
+      false,
+    );
+  }
+});
+
+await test("changing a future tariff requires explicit acceptance and consent for that exact offer, amount and date", () => {
+  const id = crypto.randomUUID(),
+    offer = crypto.randomUUID();
+  const proof = {
+    id: crypto.randomUUID(),
+    digest: "1".repeat(64),
+    edition: 2,
+    amount: 56000,
+    action: "accept",
+  };
+  const consent = {
+    mode: "recurring-card",
+    offer,
+    amount: 56000,
+    nextDate: "2026-03-19",
+  };
+  const value = {
+    id,
+    offer,
+    due: "2026-03-19T13:00:00.000Z",
+    clubAgreement: proof,
+    consent,
+  };
+  assert.deepEqual(tariffAcceptance.parse(value), value);
+  for (const wrong of [
+    { consent: undefined },
+    { clubAgreement: undefined },
+    { clubAgreement: { ...proof, action: "pay" } },
+    { consent: { ...consent, amount: 62000 } },
+    { consent: { ...consent, offer: id } },
+    { consent: { ...consent, nextDate: "2026-03-20" } },
+    {
+      consent: {
+        mode: "monthly-card",
+        amount: 56000,
+        nextDate: consent.nextDate,
+      },
+    },
+  ]) {
+    assert.equal(
+      tariffAcceptance.safeParse({ ...value, ...wrong }).success,
       false,
     );
   }
