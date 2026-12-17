@@ -83,6 +83,7 @@ function touches(events: Fact[]) {
 export function salesReport(
   events: Fact[],
   activeMembers: ReadonlySet<string>,
+  owners: ReadonlyMap<string, string> = new Map(),
 ) {
   const entries = touches(events);
   const refunds = new Set<string>();
@@ -105,10 +106,13 @@ export function salesReport(
     if (!account || !order) continue;
     if (type !== "purchase.confirmed" || purchases.has(order)) continue;
     if (event.objects.targets?.some((t) => t.kind === "club")) {
-      const member = members.get(account) ?? { first: occurredAt, payments: 0 };
+      // Cohorts count today's member. Attribution below must retain the
+      // account and Telegram binding that actually existed at checkout.
+      const owner = owners.get(account) ?? account;
+      const member = members.get(owner) ?? { first: occurredAt, payments: 0 };
       if (member.first > occurredAt) member.first = occurredAt;
       member.payments++;
-      members.set(account, member);
+      members.set(owner, member);
     }
     const path = [
       ...(entries.get("site/" + account) ?? []),

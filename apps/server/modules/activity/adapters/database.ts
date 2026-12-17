@@ -115,13 +115,7 @@ export async function reportSnapshot(
     const members = await activeMembers(query);
     const owners = await historyOwners(query);
     await client.query("COMMIT");
-    // Match historical buyers to current rights only inside the report.
-    // The exported feed must keep the original account of every event.
-    for (const { objects } of events) {
-      const id = objects.account;
-      if (typeof id === "string") objects.account = owners.get(id) ?? id;
-    }
-    return { events, members };
+    return { events, members, owners };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

@@ -335,7 +335,9 @@ def member_report(person):
     def purchase(subject):
         key = str(uuid4())
         sql(
-            """SELECT activity.append('purchase.confirmed',:'key',
+            """SELECT activity.append('checkout.started',gen_random_uuid()::text,
+                jsonb_build_object('account',:'id','order',:'key'));
+            SELECT activity.append('purchase.confirmed',:'key',
              jsonb_build_object('account',:'id','order',:'key','targets','[{"kind":"club"}]'::jsonb))""",
             id=subject,
             key=key,
@@ -348,13 +350,35 @@ def member_report(person):
             VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',NULL)""",
         id=source,
     )
+    entry = sql(
+        """SELECT objects->>'contact' FROM activity.event
+             WHERE kind='account.linked' AND objects->>'account'=:'id' ORDER BY cursor DESC LIMIT 1""",
+        id=dest,
+    )
+    assert entry
+    sql(
+        """SELECT activity.append('bot.entered',gen_random_uuid()::text,
+          jsonb_build_object('contact',:'entry','source','test-video'))""",
+        entry=entry,
+    )
+
+    def sale(order):
+        return next(
+            r
+            for r in expect(200, "events/report", session=author)[1]["orders"]
+            if r["order"] == order
+        )
+
     original = purchase(source)
+    assert sale(original) == dict(order=original, first=None, last=None)
     before = totals()
     assert before == (previous[0] + 1, previous[1] + 1, previous[2])
     command = review(add_address(chat, person, email), email, person)
     expect(200, contact + "merge", command, chat)
     assert totals() == before
-    purchase(dest)
+    assert sale(original) == dict(order=original, first=None, last=None)
+    second = purchase(dest)
+    assert sale(second) == dict(order=second, first="test-video", last="test-video")
     assert totals() == (before[0], before[1], before[2] + 1)
     assert (
         sql("SELECT objects->>'account' FROM activity.event WHERE fact_key=:'key'", key=original)

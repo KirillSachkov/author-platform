@@ -99,8 +99,8 @@ export async function handleReport(
   }
   if (request.method !== "GET") return error(405);
   if (pathname === reportPath && !query.size) {
-    const { events, members } = await reportSnapshot(activeMembers);
-    return Response.json(salesReport(events, members));
+    const { events, members, owners } = await reportSnapshot(activeMembers);
+    return Response.json(salesReport(events, members, owners));
   }
   const contact = z.uuid().safeParse(query.get("contact"));
   if (pathname === contactPath && contact.success && query.size === 1) {
