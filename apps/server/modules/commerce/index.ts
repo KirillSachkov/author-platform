@@ -346,7 +346,11 @@ export async function handleCommerce(
       ...o,
       ...terms(o.parts, Boolean(o.purchaseQuote), o.id, o.amount),
     }));
-    return { offers, enrollment, methods: enabledMethods() };
+    return {
+      offers,
+      ...(includeEnrollment ? { enrollment } : {}),
+      methods: enabledMethods(),
+    };
   };
   if (req.method === "GET" && route === "offers")
     return Response.json(await catalog());

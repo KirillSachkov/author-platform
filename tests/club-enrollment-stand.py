@@ -253,8 +253,9 @@ try:
     config = save("waitlist")
     assert config["effective"] == "waitlist"
     assert not quote()["methods"] and not quote(other)["methods"]
-    legacy = expect(200, "commerce/offers", session=other)[1]["offers"]
-    legacy_club = next(item for item in legacy if item["id"] == tariff)
+    legacy = expect(200, "commerce/offers", session=other)[1]
+    assert set(legacy) == {"methods", "offers"}
+    legacy_club = next(item for item in legacy["offers"] if item["id"] == tariff)
     assert "enrollment" not in legacy_club and not legacy_club["methods"]
     old_order = expect(200, "commerce/orders", session=other)[1][0]
     assert "enrollment" not in old_order and not old_order["methods"]

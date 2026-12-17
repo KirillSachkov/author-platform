@@ -215,7 +215,7 @@ export async function clubPage(cookie: string) {
     });
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
-    get("commerce/offers"),
+    get("commerce/offers?enrollment=1"),
     get("commerce/subscription"),
     cabinetOrNull(cookie),
     readOrders(cookie).catch(() => []),
