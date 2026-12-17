@@ -148,12 +148,16 @@ export function acknowledgeFunnel(
   return internal(funnelBotPath + "ack", { id, outcome });
 }
 
-export function funnelOfferUrl(offer: FunnelDelivery["offer"]) {
+export function funnelOfferUrl(
+  offer: FunnelDelivery["offer"],
+  previewOffer?: string,
+) {
   const origin = process.env.TELEGRAM_ACCOUNT_URL;
-  if (!offer || !origin) return undefined;
-  const url = new URL("/offers/" + offer.id, origin);
+  const id = offer?.id ?? previewOffer;
+  if (!id || !origin) return undefined;
+  const url = new URL("/offers/" + id, origin);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
-  url.searchParams.set("source", offer.source);
+  if (offer) url.searchParams.set("source", offer.source);
   return url.href;
 }
 
@@ -171,7 +175,7 @@ export function funnelMessage(job: FunnelDelivery) {
   }
   const message = job.format ? formatTelegram(job.text) : { text: job.text };
   if (!message) throw new Error("Invalid Telegram formatting");
-  const offer = funnelOfferUrl(job.offer);
+  const offer = funnelOfferUrl(job.offer, job.previewOffer);
   const keyboard: (
     { text: string; callback_data: string } | { text: string; url: string }
   )[][] =

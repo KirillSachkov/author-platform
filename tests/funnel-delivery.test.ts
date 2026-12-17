@@ -166,3 +166,62 @@ await test("the author contract rejects malformed formatting before delivery", (
   ])
     assert.equal(draft(text), false);
 });
+
+await test("rich text cannot split a surrogate or expose a bot endpoint", () => {
+  for (const text of [
+    "<b>\ud83d</b>\ude80",
+    "<b>safe</b>\ud800",
+    '<a href="https://api.telegram.org/file/botSynthetic/private">невидимая ссылка</a>',
+    '<a href="https://%61pi.telegram.org./%62otTest/endpoint">скрытая</a>',
+    '<a href="https://example.test/&#10;">ввод</a>'.replace("&#10;", "\u0001"),
+    '<a href="https://example.test/%0a">ввод</a>',
+    '<a href="https://user@example.test/">адрес</a>',
+  ])
+    assert.equal(
+      funnelDelivery.safeParse({ ...sample, text, format: "rich" }).success,
+      false,
+    );
+});
+
+await test("preview and delivery treat an escaped query separator as a single ampersand", () => {
+  const message = payload({
+    ...sample,
+    format: "rich",
+    text: '<a href="https://example.test/?a=1&amp;b=2">сайт</a>',
+  });
+  assert.deepEqual(message.entities, [
+    {
+      type: "text_link",
+      offset: 0,
+      length: 4,
+      url: "https://example.test/?a=1&b=2",
+    },
+  ]);
+});
+
+await test("a private rehearsal has the same offer button without a live source tag", (t) => {
+  const old = process.env.TELEGRAM_ACCOUNT_URL;
+  process.env.TELEGRAM_ACCOUNT_URL = "https://courses.example.test/account";
+  t.after(() => {
+    if (old === undefined) delete process.env.TELEGRAM_ACCOUNT_URL;
+    else process.env.TELEGRAM_ACCOUNT_URL = old;
+  });
+  const rehearsal = { ...sample, format: "rich", previewOffer: sample.id };
+  const message = payload(rehearsal);
+  assert.deepEqual(
+    (message.reply_markup as { inline_keyboard: unknown[] }).inline_keyboard[0],
+    [
+      {
+        text: "Открыть предложение",
+        url: "https://courses.example.test/offers/" + sample.id,
+      },
+    ],
+  );
+  assert.equal(
+    funnelDelivery.safeParse({
+      ...rehearsal,
+      offer: { id: sample.id, source: "first" },
+    }).success,
+    false,
+  );
+});

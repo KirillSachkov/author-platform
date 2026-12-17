@@ -1,5 +1,7 @@
 import {
   formatTelegram,
+  telegramLink,
+  type TelegramStyle,
   funnelCatalog,
   funnelBranch,
   funnelCommand,
@@ -558,7 +560,7 @@ function setupFormatting(fieldset: Element, enabled: boolean) {
     blockquote: "Цитата",
     spoiler: "Спойлер",
     a: "Ссылка",
-  })) {
+  } satisfies Record<TelegramStyle, string>)) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn sm";
@@ -574,10 +576,15 @@ function setupFormatting(fieldset: Element, enabled: boolean) {
       }
       const url = tag === "a" ? window.prompt("Адрес ссылки HTTPS") : null;
       if (tag === "a" && !url) return;
+      if (url && !telegramLink(url)) {
+        notice.textContent = "Проверь адрес ссылки.";
+        area.focus();
+        return;
+      }
       const replacement =
         "<" +
         tag +
-        (url ? ' href="' + url + '"' : "") +
+        (url ? ' href="' + url.replaceAll("&", "&amp;") + '"' : "") +
         ">" +
         content +
         "</" +

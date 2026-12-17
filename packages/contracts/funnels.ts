@@ -1,5 +1,6 @@
 import { formatTelegram } from "./telegram-format.js";
 export { formatTelegram };
+export { telegramLink, type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
 
@@ -148,6 +149,7 @@ export type FunnelEvent = z.infer<typeof funnelEvent>;
 export const funnelDelivery = z
   .strictObject({
     format: z.literal("rich").optional(),
+    previewOffer: z.uuid().optional(),
     student: contactId.optional(),
     id: z.uuid(),
     chat: contactId,
@@ -157,7 +159,9 @@ export const funnelDelivery = z
     choices: z.array(z.string()).max(5).optional(),
   })
   .refine(
-    (job) => !job.format || (job.document === undefined && validText(job)),
+    (job) =>
+      (!job.format || (job.document === undefined && validText(job))) &&
+      (!job.previewOffer || (!job.offer && job.document === undefined)),
   );
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
 export const funnelAck = z.strictObject({
