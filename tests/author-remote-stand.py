@@ -307,7 +307,7 @@ async def run(srv):
                 (row["connectionId"], row["tool"], row["action"], row["status"]) for row in events
             }
             assert {
-                (third, "programme", "live", 403),
+                (third, "programme", "live.record", 403),
                 (writer_id, "funnel", "compose", 403),
                 (writer_id, "funnel", "confirm", 403),
                 (editor_id, "funnel", "confirm", 200),

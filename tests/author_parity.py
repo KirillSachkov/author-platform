@@ -152,7 +152,13 @@ async def exercise(writer, editor, publisher, owner, srv):
     await denied(writer, "funnel", "publish", slug=slug, expectedRevision=1)
     published = await request(editor, "funnel", "publish", slug=slug, expectedRevision=1)
     source = "proof_" + uuid4().hex[:8]
-    await request(editor, "funnel", "entry", source=source, versionId=published["versionId"])
+    entry = await request(
+        editor, "funnel", "entry", source=source, versionId=published["versionId"]
+    )
+    assert entry["botUrl"].endswith("?start=f_" + source)
+    assert entry == cabinet(
+        "funnels", dict(action="entry", source=source, versionId=published["versionId"])
+    )
     await same("funnel", "funnels", "list")
     # A draft grant cannot request an audience, trial, final approval or dispatch.
     media = (

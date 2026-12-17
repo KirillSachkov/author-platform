@@ -243,6 +243,17 @@ function responseShape(command: FunnelCommand): z.ZodType {
       return z.strictObject({
         source: z.literal(command.source),
         start: z.literal("f_" + command.source),
+        botUrl: z.string().refine((value) => {
+          const link = URL.parse(value);
+          return (
+            !!link &&
+            ((link.origin === "https://t.me" &&
+              /^\/[a-zA-Z0-9_]{1,32}$/.test(link.pathname)) ||
+              (link.origin === "https://telegram.invalid" &&
+                link.pathname === "/author_platform_bot")) &&
+            value === link.origin + link.pathname + "?start=f_" + command.source
+          );
+        }),
       });
     case "stop":
       return z.strictObject({

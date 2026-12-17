@@ -176,3 +176,35 @@ await test("a successful funnel response matches the requested action, item and 
     ),
   );
 });
+
+await test("entry returns the exact bot URL including a controlled offline fallback", () => {
+  const source = "proof_abc";
+  const start = "f_" + source;
+  const command = {
+    action: "entry",
+    source,
+    versionId: "00000000-0000-4000-8000-000000000158",
+  } as const;
+  const read = (botUrl?: string) =>
+    parseAuthorReply(
+      { tool: "funnel", command },
+      { status: 200, view: { source, start, botUrl } },
+    );
+  for (const url of [
+    "https://t.me/ExampleTestBot?start=" + start,
+    "https://telegram.invalid/author_platform_bot?start=" + start,
+  ]) {
+    assert.equal(read(url).view.botUrl, url);
+    for (const wrong of [
+      undefined,
+      url.replace("https:", "http:"),
+      url.replace("://", "://name@"),
+      url + "x",
+      url + "&extra=wrong",
+      url + "#injected",
+      url.replace("?", "/path?"),
+      "https://other.invalid/example?start=" + start,
+    ])
+      assert.throws(() => read(wrong));
+  }
+});
