@@ -1,0 +1,70 @@
+import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
+import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import { lockClub } from "./club.js";
+
+export async function planMerge(
+  query: TransactionQuery,
+  { source, destination }: AccountPair,
+) {
+  const ids = [source, destination];
+  for (const id of [...ids].sort()) await lockClub({ query }, id);
+  const {
+    rows: [summary],
+  } = await query<{ rights: number; facts: string; lifetime: boolean }>(
+    `
+    WITH basis AS (
+      SELECT account_id,purchase_id,kind,target_id,starts_at,expires_at,revoked_at
+      FROM access_purchase_rights WHERE account_id IN ($1,$2) FOR UPDATE
+    ), courses AS (
+      SELECT account_id,course_id,expires_at FROM access_course_grants
+      WHERE account_id IN ($1,$2) FOR UPDATE
+    ), materials AS (
+      SELECT account_id,material_id,expires_at FROM access_material_grants
+      WHERE account_id IN ($1,$2) FOR UPDATE
+    )
+    SELECT ((SELECT count(*) FROM basis WHERE revoked_at IS NULL)
+           + (SELECT count(DISTINCT course_id) FROM courses)
+           + (SELECT count(DISTINCT material_id) FROM materials))::int AS rights,
+           EXISTS(SELECT FROM basis WHERE kind='club' AND revoked_at IS NULL AND expires_at IS NULL) AS lifetime,
+           jsonb_build_array(
+             (SELECT jsonb_agg(b ORDER BY purchase_id,kind,target_id) FROM basis b),
+             (SELECT jsonb_agg(c ORDER BY course_id,account_id) FROM courses c),
+             (SELECT jsonb_agg(m ORDER BY material_id,account_id) FROM materials m)
+           )::text AS facts`,
+    ids,
+  );
+  if (!summary) throw new Error("Missing access summary");
+  return {
+    ...summary,
+    async apply() {
+      // Keep every independent purchase and revocation. A transfer is never
+      // an issuance and never recalculates how many days somebody paid for.
+      await query(
+        "UPDATE access_purchase_rights SET account_id=$2 WHERE account_id=$1",
+        ids,
+      );
+      await query(
+        "UPDATE access_club_periods SET account_id=$2 WHERE account_id=$1",
+        ids,
+      );
+      await query(
+        `WITH moved AS (DELETE FROM access_course_grants WHERE account_id=$1 RETURNING *)
+        INSERT INTO access_course_grants AS c(account_id,course_id,expires_at)
+        SELECT $2,course_id,expires_at FROM moved
+        ON CONFLICT(account_id,course_id) DO UPDATE SET expires_at=CASE
+        WHEN c.expires_at IS NOT NULL AND excluded.expires_at IS NOT NULL
+        THEN greatest(c.expires_at,excluded.expires_at) END`,
+        ids,
+      );
+      await query(
+        `WITH moved AS (DELETE FROM access_material_grants WHERE account_id=$1 RETURNING *)
+        INSERT INTO access_material_grants AS m(account_id,material_id,expires_at,received_at)
+        SELECT $2,material_id,expires_at,received_at FROM moved
+        ON CONFLICT(account_id,material_id) DO UPDATE SET expires_at=CASE
+        WHEN m.expires_at IS NOT NULL AND excluded.expires_at IS NOT NULL
+        THEN greatest(m.expires_at,excluded.expires_at) END,received_at=least(m.received_at,excluded.received_at)`,
+        ids,
+      );
+    },
+  };
+}

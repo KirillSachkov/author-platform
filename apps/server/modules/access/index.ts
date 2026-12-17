@@ -323,3 +323,8 @@ export function activeClubAccounts(
 ) {
   return club.activeClubAccounts(query);
 }
+
+import { planMerge as combineRightsPlan } from "./adapters/merge.js";
+export function combineRights(...args: Parameters<typeof combineRightsPlan>) {
+  return combineRightsPlan(...args);
+}

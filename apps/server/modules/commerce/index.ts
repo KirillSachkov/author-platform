@@ -535,3 +535,8 @@ export function purchaseSnapshot(
 ) {
   return readSnapshot(query, account, offer);
 }
+
+import { planMerge as combineOrdersPlan } from "./adapters/merge.js";
+export function combineOrders(...args: Parameters<typeof combineOrdersPlan>) {
+  return combineOrdersPlan(...args);
+}

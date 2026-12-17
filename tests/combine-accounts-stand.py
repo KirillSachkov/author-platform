@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from combined_purchases import purchase_history
 from identity_fixture import (
     account,
     api,
@@ -205,3 +206,26 @@ def combine_empty(person, from_email):
 
 combine_empty(user + 3, True)
 combine_empty(user + 4, False)
+
+
+def combine_purchases(person):
+    email, mail = account()
+    chat = telegram(person)
+    verify = purchase_history(author, email, mail, chat)
+    result = add_address(chat, person, email)
+    command = review(result, email, person)
+    preview = result["preview"]
+    assert preview["purchases"] == preview["payments"] == 2, preview["purchases"]
+    assert preview["rights"] == 3 and preview["lessons"] == 2 and preview["bookmarks"] == 2
+    assert expect(200, contact + "merge", command, chat)[1]["state"] == "merged"
+    verify(telegram(person))
+    print(
+        "PASS: combined independent rights, payments, progress and bookmarks without a repeat charge"
+    )
+
+
+output(*operator, "grant", data=owner_email)
+try:
+    combine_purchases(user + 5)
+finally:
+    output(*operator, "revoke", data=owner_email)

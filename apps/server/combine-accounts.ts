@@ -1,14 +1,27 @@
 import type { PrepareAccountMerge } from "../../packages/runtime/account-merge.js";
+import { combineRights } from "./modules/access/index.js";
+import { combineOrders } from "./modules/commerce/index.js";
+import { combineLearning } from "./modules/learning/index.js";
 
-export const prepareAccountMerge: PrepareAccountMerge = async () => ({
-  summary: {
-    purchases: 0,
-    payments: 0,
-    rights: 0,
-    lessons: 0,
-    bookmarks: 0,
-    renewals: 0,
-  },
-  facts: [],
-  apply: async () => {},
-});
+export const prepareAccountMerge: PrepareAccountMerge = async (query, pair) => {
+  const access = await combineRights(query, pair);
+  const orders = await combineOrders(query, pair);
+  if (!orders || (orders.renewals && access.lifetime)) return null;
+  const progress = await combineLearning(query, pair);
+  return {
+    summary: {
+      purchases: orders.purchases,
+      payments: orders.payments,
+      rights: access.rights,
+      lessons: progress.lessons,
+      bookmarks: progress.bookmarks,
+      renewals: orders.renewals,
+    },
+    facts: [access.facts, orders.facts, progress.facts],
+    async apply() {
+      await orders.apply();
+      await access.apply();
+      await progress.apply();
+    },
+  };
+};

@@ -47,3 +47,10 @@ export function courseHistory(
 ) {
   return database.courseHistory(account, scope);
 }
+
+import { planMerge as combineLearningPlan } from "./adapters/merge.js";
+export function combineLearning(
+  ...args: Parameters<typeof combineLearningPlan>
+) {
+  return combineLearningPlan(...args);
+}

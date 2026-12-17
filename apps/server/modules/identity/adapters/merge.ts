@@ -137,6 +137,7 @@ export async function combineBuyers(
   const pair = await lockOwners(db, row, actor);
   if (!pair || !actor.prepare) return null;
   const { source, destination, email, telegramId } = pair;
+  await db.query("SET LOCAL search_path=public,identity");
   const plan = await actor.prepare((sql, args) => db.query(sql, args), {
     source,
     destination,
