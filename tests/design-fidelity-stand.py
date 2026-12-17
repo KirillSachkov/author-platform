@@ -101,6 +101,8 @@ with ExitStack() as cleanup:
     run("owned-course.mjs", "owned-course")
     run("motion.mjs", "motion")
     run("compare.mjs", "buyer", "--set", "buyer")
+    facts["ids"]["edit"] = node("author", facts)
+    fixture.write_text(json.dumps(facts))
     # The pinned guide editor reads personal entitlements. First check that
     # the new author library recognises the recording without any purchase.
     # Then give both builds the same entitled reader for the visual pair.
@@ -110,10 +112,9 @@ with ExitStack() as cleanup:
         return next(card["live"] for card in cards if card["id"] == facts["ids"]["review"])
 
     assert recording(True) and not recording(False)
+    run("recording.mjs", "author-recording")
     apply({"purchase": facts["offers"]["club6"], "role": "author"})
     assert recording(False) and recording(True)
-    facts["ids"]["edit"] = node("author", facts)
-    fixture.write_text(json.dumps(facts))
     run("compare.mjs", "author", "--set", "edit")
     import hashlib
     demo = expect(200, "materials", dict(action="create", title="Разметка двух учебных записей"), cookies["author"])[1]["id"]
