@@ -362,8 +362,12 @@ export async function activeMessage(
       [operation, bot],
     )
   ).rows[0];
-  if (!row) return;
-  if (row.cancelled || !(await isAuthor(row.actor))) return false;
+  if (
+    !row ||
+    row.cancelled ||
+    !(await isAuthor(row.actor, (q, p) => db.query(q, p)))
+  )
+    return false;
   if (room)
     return (
       room === row.target &&

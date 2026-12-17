@@ -35,12 +35,15 @@ export async function identityTransaction<T>(
   }
 }
 
-export async function isAuthor(accountId: string) {
-  const result = await database.query(
-    "SELECT 1 FROM identity.author WHERE user_id = $1",
+export async function isAuthor(accountId: string, query?: TransactionQuery) {
+  const read: TransactionQuery =
+    query ?? ((stmt, args) => database.query(stmt, args));
+  const result = await read(
+    "SELECT 1 FROM identity.author WHERE user_id = $1" +
+      (query ? " FOR SHARE" : ""),
     [accountId],
   );
-  return result.rowCount === 1;
+  return result.rows.length === 1;
 }
 
 export async function readLinkedAccount(

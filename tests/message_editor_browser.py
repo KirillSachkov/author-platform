@@ -6,6 +6,18 @@ import json
 from club_tariff_browser import tariff_browser
 
 
+def replace_text(browser, area, text):
+    field = "document.querySelector(" + json.dumps(area) + ")"
+    browser(
+        "eval",
+        "(()=>{const e="
+        + field
+        + ";e.focus();const range=new Range(); range.selectNodeContents(e); const s=getSelection();s.removeAllRanges();s.addRange(range);})()",
+    )
+    browser("keyboard", "inserttext", text)
+    browser("wait", "--fn", field + ".textContent===" + json.dumps(text))
+
+
 def check_message_editor(owner, command, transport):
     with (
         tariff_browser("messages-157") as (browser, login, capture, proof),
@@ -39,7 +51,7 @@ def check_message_editor(owner, command, transport):
         area = root + "[data-field=text]"
         browser("fill", root + "[name=postTitle]", "Заметка о свете")
         browser("select", root + "[name=target]", "channel")
-        browser("fill", area, "Памятка перед занятием")
+        replace_text(browser, area, "Памятка перед занятием")
         click(root + "[data-new-button]")
         browser("fill", root + "[data-label]", "К уроку")
         browser("fill", root + "[data-link]", "https://example.test/lesson")
@@ -67,7 +79,7 @@ def check_message_editor(owner, command, transport):
         click("#message-consent")
         wait("!document.querySelector('#message-confirm').disabled")
         capture("message-review-mobile")
-        browser("fill", area, "Вторая версия")
+        replace_text(browser, area, "Вторая версия")
         wait("document.querySelector('#message-approval').hidden")
         click("#message-review")
         result("Сначала сохрани")

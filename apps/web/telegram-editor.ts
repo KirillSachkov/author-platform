@@ -139,7 +139,17 @@ export function messageEditor(
     paint(proof, runs);
     warn("");
   }
+  let replaceWhole = false;
   function refresh() {
+    if (replaceWhole) {
+      // Replacing the complete message must not inherit an old link or block style.
+      replaceWhole = false;
+      const text = parts(area)
+        .map((part) => part.text)
+        .join("");
+      area.textContent = text;
+      if (text) selectText(area, text.length, text.length);
+    }
     dirty = true;
     selection = undefined;
     links.hidden = true;
@@ -241,6 +251,18 @@ export function messageEditor(
   });
   // Keep line breaks as text nodes so offsets also work across paragraphs.
   area.addEventListener("beforeinput", (event) => {
+    const selection = getSelection();
+    replaceWhole = Boolean(
+      selection &&
+      !selection.isCollapsed &&
+      selection.rangeCount &&
+      area.contains(selection.getRangeAt(0).commonAncestorContainer) &&
+      !event.isComposing &&
+      ["insertText", "insertReplacementText", "insertFromPaste"].includes(
+        event.inputType,
+      ) &&
+      selection.getRangeAt(0).toString() === area.textContent,
+    );
     if (
       event.inputType !== "insertParagraph" &&
       event.inputType !== "insertLineBreak"

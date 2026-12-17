@@ -139,7 +139,7 @@ async function run(file: string) {
     prepared = { id: job.id, chat: job.chat, channel: job.channel, assets };
   }
   async function sendFunnel(job: FunnelDelivery) {
-    const ready = prepared;
+    const ready = prepared?.id === job.id ? prepared : undefined;
     if (
       (job.media || job.channel) &&
       (!ready ||
@@ -148,7 +148,7 @@ async function run(file: string) {
         ready.channel !== job.channel)
     )
       return "rejected";
-    prepared = undefined;
+    if (ready) prepared = undefined;
     try {
       const message = funnelMessage(job, ready?.assets);
       const result = await call(message.method, message.body);

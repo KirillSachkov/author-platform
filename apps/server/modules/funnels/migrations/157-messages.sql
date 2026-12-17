@@ -65,3 +65,6 @@ END $$;
 -- Reject the former direct command even during a rolling API upgrade.
 ALTER TABLE funnels.operation ADD CONSTRAINT broadcast_needs_confirmation
  CHECK (action<>'broadcast' OR (request->>'action' IS NOT DISTINCT FROM 'confirm' AND request ? 'approval')) NOT VALID;
+
+-- Legacy trials do not have an authenticated sender. Only newly bound trials can be delivered.
+ALTER TABLE funnels.operation ADD COLUMN trial_author text;

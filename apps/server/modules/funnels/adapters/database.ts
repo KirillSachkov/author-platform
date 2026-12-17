@@ -1,3 +1,4 @@
+import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
 import { activeMessage, messageCommand } from "./messages.js";
 import { validAssets, readMedia } from "./assets.js";
 import { workshopLink } from "./workshop-token.js";
@@ -337,9 +338,10 @@ async function activeParticipation(
        WHERE p.id = $1 FOR SHARE OF c, v`,
       [id],
     );
-  return (
-    await db.query<Participation>(
-      `SELECT p.* FROM funnels.participation p
+  const participant = (
+    await db.query<Participation & { trial_author: string | null }>(
+      `SELECT p.*,o.trial_author FROM funnels.participation p
+     LEFT JOIN funnels.operation o ON o.id=p.operation_id AND o.bot=p.bot AND o.action='test'
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
@@ -347,6 +349,17 @@ async function activeParticipation(
       [id],
     )
   ).rows[0];
+  if (participant?.operation_id) {
+    const { bot, contact_id, trial_author } = participant;
+    const query: TransactionQuery = (q, p) => db.query(q, p);
+    if (
+      !trial_author ||
+      !(await isAuthor(trial_author, query)) ||
+      (await confirmedTelegramAccount(query, bot, contact_id)) !== trial_author
+    )
+      return;
+  }
+  return participant;
 }
 
 async function choose(
@@ -457,14 +470,15 @@ async function commandOperation(
   db: Db,
   bot: string,
   command: Extract<Command, { action: "test" }>,
+  actor: string,
   ownerTelegram: string | undefined,
 ) {
   const { operationId } = command;
   const request = JSON.stringify(command);
   const existing = (
     await db.query<{ same: boolean }>(
-      "SELECT request = $2::jsonb AND bot = $3 AS same FROM funnels.operation WHERE id = $1",
-      [operationId, request, bot],
+      "SELECT request = $2::jsonb AND bot = $3 AND trial_author=$4 AS same FROM funnels.operation WHERE id = $1",
+      [operationId, request, bot, actor],
     )
   ).rows[0];
   if (existing)
@@ -482,8 +496,8 @@ async function commandOperation(
   const check = await readiness(draft.content);
   if (!check.valid) return error(422, check.reason);
   await db.query(
-    "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
-    [operationId, request, bot],
+    "INSERT INTO funnels.operation (id, action, request, bot, trial_author) VALUES ($1,'test',$2,$3,$4)",
+    [operationId, request, bot, actor],
   );
   await registerContact(db, bot, ownerTelegram);
   const participant: Participation = {
@@ -657,7 +671,7 @@ export function applyFunnelCommand(
       case "broadcast":
         return error(409, "confirmation_required");
       case "test":
-        return commandOperation(db, bot, command, ownerTelegram);
+        return commandOperation(db, bot, command, actor, ownerTelegram);
       case "status": {
         const op = await db.query<{ action: string }>(
           "SELECT action FROM funnels.operation WHERE id = $1 AND bot = $2",
@@ -722,7 +736,7 @@ export async function claimFunnelDelivery(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
-             AND ($2::boolean OR kind IN ('material','service'))
+             AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
              AND ($4::boolean OR NOT (body ?| ARRAY['media','buttons','channel']))
            ORDER BY due_at, id LIMIT 1)
@@ -751,7 +765,11 @@ export async function dispatchFunnelDelivery(
   ).rows[0];
   if (!reserved) return "stale";
   const offer = reserved.offer_id;
-  if (reserved.kind !== "step" && reserved.kind !== "broadcast") return "send";
+  if (
+    reserved.kind === "service" ||
+    (reserved.kind === "material" && !reserved.operation_id)
+  )
+    return "send";
   // Commit the dispatch marker before transport. An uncertain request is never retried.
   const started = await pool.query(
     `UPDATE funnels.delivery SET dispatch_started = true, claimed_at = clock_timestamp()
@@ -853,7 +871,7 @@ export function settleFunnelDelivery(
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = COALESCE(dispatch_outcome, $2::text), settled_at = clock_timestamp()
          WHERE id = $1 AND state = 'sending' AND bot = $3
-           AND CASE WHEN kind IN ('step','broadcast')
+           AND CASE WHEN kind IN ('step','broadcast') OR (kind='material' AND operation_id IS NOT NULL)
                     THEN dispatch_outcome IS NOT NULL ELSE $2::text IS NOT NULL END
          RETURNING *`,
         [id, outcome, bot],

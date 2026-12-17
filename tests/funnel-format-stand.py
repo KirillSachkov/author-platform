@@ -123,6 +123,8 @@ def delivered(recipient, trial):
 
 
 def browser_editor():
+    from message_editor_browser import replace_text
+
     with tariff_browser("format-156") as (browser, login, capture, proof):
         step = "#steps > fieldset:first-child "
         area = step + '[data-field="text"]'
@@ -187,19 +189,19 @@ def browser_editor():
             )
             == "true"
         )
-        browser("fill", area, "<pre>5 &lt; 9</pre>")
+        replace_text(browser, area, "<pre>5 &lt; 9</pre>")
         select_text(0, 5)
         mark("b")
         assert browser("get", "text", area + " strong") == "<pre>"
         assert browser("get", "text", preview) == "<pre>5 &lt; 9</pre>"
         assert browser("eval", field + ".querySelector('pre')===null") == "true"
-        browser("fill", area, "слово" * 60)
+        replace_text(browser, area, "слово" * 60)
         select_text(0, 300)
         mark("pre")
         browser("wait", preview + " pre")
         assert browser("eval", "document.documentElement.scrollWidth <= innerWidth") == "true"
         browser("record", "start", str((proof / "funnel-format.webm").resolve()))
-        browser("fill", area, "🚀 Тема урока 390")
+        replace_text(browser, area, "🚀 Тема урока 390")
         select_text(3, 7)
         mark("blockquote")
         assert browser("get", "text", area + " blockquote") == "Тема"

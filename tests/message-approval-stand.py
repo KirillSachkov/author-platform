@@ -5,6 +5,7 @@ from uuid import uuid4
 import json
 from concurrent.futures import ThreadPoolExecutor
 from approved_message import message_command
+from message_guards import welcome_replay, no_orphan, trial_binding
 from controlled_evidence import report_passed
 from identity_fixture import (
     account,
@@ -244,13 +245,19 @@ role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps
 checks = []
 output(*role, "grant", data=email)
 try:
+    welcome_replay()
     telegram_owner()
     trials()
+    no_orphan(transport)
     audience_checks()
     scheduling()
     from message_editor_browser import check_message_editor
 
     check_message_editor(owner, command, transport)
+    trial_binding(command, transport, owner, role, email)
+    checks.append(
+        "Повтор прежнего /start вернул подсказку о входе. Задание без подтверждения, проба после отзыва роли и шаг после отвязки Telegram остановлены. Старая кнопка не запустила следующий шаг."
+    )
     checks.append(
         "На 390 и 1440 пикселях автор добавил кнопку и файл, сбросил галочку правкой, вернул старую версию новой редакцией и подтвердил её один раз."
     )

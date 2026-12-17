@@ -52,8 +52,8 @@ import {
   isAuthor as hasGrant,
   withDeliveryReservation,
 } from "./adapters/database.js";
-export function isAuthor(accountId: string) {
-  return hasGrant(accountId);
+export function isAuthor(accountId: string, query?: TransactionQuery) {
+  return hasGrant(accountId, query);
 }
 export function configureAuthor(action: "grant" | "revoke", email: string) {
   return changeGrant(action, normalizedEmail.parse(email));
