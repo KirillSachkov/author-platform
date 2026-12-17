@@ -52,8 +52,8 @@ import {
   isAuthor as hasGrant,
   withDeliveryReservation,
 } from "./adapters/database.js";
-export function isAuthor(accountId: string) {
-  return hasGrant(accountId);
+export function isAuthor(accountId: string, query?: TransactionQuery) {
+  return hasGrant(accountId, query);
 }
 export function configureAuthor(action: "grant" | "revoke", email: string) {
   return changeGrant(action, normalizedEmail.parse(email));
@@ -377,6 +377,11 @@ export function withCurrentAccount(
 }
 
 import * as transferIdentity from "./adapters/transfer.js";
+export function importedAccounts(
+  ...args: Parameters<typeof transferIdentity.importedAccounts>
+) {
+  return transferIdentity.importedAccounts(...args);
+}
 export function inspectImportedBuyer(
   ...args: Parameters<typeof transferIdentity.inspectImportedBuyer>
 ) {

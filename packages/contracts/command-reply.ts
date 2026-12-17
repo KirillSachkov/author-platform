@@ -1,3 +1,5 @@
+import { announcementPlan } from "./announcements.js";
+export { announcementPlan };
 import { liveFeed } from "./live.js";
 import {
   supportTimeout,
@@ -51,6 +53,7 @@ const materialResults = {
 };
 const programmeResults = {
   live: liveFeed,
+  reviewAnnouncement: announcementPlan,
   announce: z.strictObject({ id: z.uuid() }),
   create: course,
   rename: course,

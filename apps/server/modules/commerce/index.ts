@@ -735,6 +735,13 @@ export async function publishedClubOffer(id: string) {
   );
 }
 import { purchaseSnapshot as readSnapshot } from "./adapters/database.js";
+export function purchasingAccounts(
+  query: TransactionQuery,
+  accounts: string[],
+  offer: string,
+) {
+  return db.purchasingAccounts(query, accounts, offer);
+}
 export function purchaseSnapshot(
   query: TransactionQuery,
   account: string,

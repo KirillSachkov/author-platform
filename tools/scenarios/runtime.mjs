@@ -163,8 +163,10 @@ async function seed() {
         chat: { id: 1001, type: "private" },
       },
     });
-    if (result?.reply?.kind !== "material") throw Error("Missing bot reply");
-    const caption = delivery(result.chat, result.reply).body.get("caption");
+    if (result?.reply?.kind !== "message") throw Error("Missing bot reply");
+    const message = delivery(result.chat, result.reply);
+    if (message.method !== "sendMessage") throw Error("Expected invitation");
+    const { text: caption } = JSON.parse(message.body);
     await result.acknowledge("delivered");
     return { start: "/__scenario/message", caption, cookie: "" };
   }

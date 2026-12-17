@@ -158,7 +158,8 @@ def compose(state, *arguments, capture=False, lock=None, preparing=False, stdin=
     if binding := state.get("telegram"):
         env.update(TELEGRAM_PRIVATE_FILE=binding["path"], TELEGRAM_FILE_OWNER=binding["owner"],
                    TELEGRAM_FILE_REVISION=binding["version"], TELEGRAM_ID=binding["id"],
-                   TELEGRAM_USERNAME=binding["username"], COMMUNITY_SETTINGS=json.dumps(binding.get("communities", {})))
+                   TELEGRAM_USERNAME=binding["username"], COMMUNITY_SETTINGS=json.dumps(binding.get("communities", {})),
+                   TELEGRAM_MESSAGE_CHANNELS=json.dumps(binding.get("message_channels", {})))
         command.extend(["-f", "compose.telegram.yaml"])
     command.extend(arguments)
     directory = Path(state["snapshot"])
@@ -570,6 +571,12 @@ def operate(action, light, lock, owner, revision, bundle=None, bundle_id=None):
                     raise ValueError()
                 telegram["origin"] = origin.rstrip("/")
             telegram["communities"] = profile.get("communities", {})
+            channels = profile.get("message_channels", {})
+            if (not isinstance(channels, dict) or set(channels) - {"preview", "publish"}
+                    or not all(isinstance(v, str) and re.fullmatch(r"-100[1-9]\d{0,12}", v) for v in channels.values())
+                    or len(set(channels.values())) != len(channels)):
+                raise ValueError()
+            telegram["message_channels"] = channels
             telegram.update(id=str(profile["bot_id"]), username=profile["bot_username"])
         except (OSError, ValueError, KeyError, TypeError):
             raise SystemExit("Некорректный профиль Telegram") from None

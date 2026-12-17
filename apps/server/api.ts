@@ -10,7 +10,11 @@ const events = toNodeHandler((request: Request) =>
 import { supportPath } from "../../packages/contracts/support.js";
 import { handleCommunity } from "./modules/community/index.js";
 const communities = toNodeHandler(handleCommunity);
-import { funnelPath, funnelBotPath } from "../../packages/contracts/funnels.js";
+import {
+  funnelPath,
+  funnelBotPath,
+  funnelMediaId,
+} from "../../packages/contracts/funnels.js";
 import { workshopPath } from "../../packages/contracts/workshop.js";
 import {
   handleWorkshop,
@@ -153,7 +157,10 @@ export const apiServer = createServer((req, res) => {
     workshop(req, res).catch(() => res.writeHead(503).end());
     return;
   }
-  const funnel = req.url === funnelPath || req.url?.startsWith(funnelBotPath);
+  const funnel =
+    req.url === funnelPath ||
+    !!funnelMediaId(req.url) ||
+    req.url?.startsWith(funnelBotPath);
   const payment =
     /^\/(?:api\/v1\/commerce\/|billing\/tbank\/notification$|integrations\/payments\/)/.test(
       req.url ?? "",

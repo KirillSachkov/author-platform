@@ -49,7 +49,7 @@ export function serveTelegramOperations(
     try {
       const chunks: Buffer[] = [];
       let size = 0;
-      const limit = relay ? 32768 : 4096;
+      const limit = relay ? 128 * 1024 : 4096;
       for await (const chunk of req as AsyncIterable<Buffer>) {
         size += chunk.length;
         if (size > limit) {

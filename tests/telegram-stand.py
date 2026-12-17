@@ -4,8 +4,9 @@ import json
 import subprocess
 from identity_fixture import (account, api, begin, bot, cookie, decide, expect, other, output, prefix, revision, sql, start, status, update, updates, user, web)
 
-material = update(user, "/start")
-assert material["method"] == "sendDocument" and material["accountUrl"] == web + "/account"
+welcome = update(user, "/start")
+assert welcome["method"] == "sendMessage" and welcome["accountUrl"] == web + "/account"
+assert "Войти через Telegram" in welcome["text"] and "Пробный урок" not in welcome["text"]
 refusal = next(updates)
 assert update(other, "/start", update_id=refusal, delivery="rejected")["outcome"] == "rejected"
 assert sql("SELECT outcome FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'n';", n=refusal) == "rejected"
@@ -90,6 +91,6 @@ expect(409,prefix+"complete",expired)
 assert sql("SELECT count(*) FROM identity.telegram_link WHERE account_id=:'id' AND telegram_id=:'tg';",id=identity["accountId"],tg=user) == "1"
 assert sql('SELECT count(*) FROM identity.session WHERE "userId"=:\'id\';', id=identity["accountId"]) == "2"
 print(json.dumps({"revision":revision,"provider":"controlled","database":"PostgreSQL",
-    "freeFile":"sendDocument","rollback":"approved_without_session","provider403":"rejected","originalAccount":True,"concurrentComplete":[200,409],"persistedSessions":2,
+    "welcome":"sendMessage","rollback":"approved_without_session","provider403":"rejected","originalAccount":True,"concurrentComplete":[200,409],"persistedSessions":2,
     "duplicateAfterRestart":"ignored","guestAuthor":401,"buyerAuthor":403,"grantedAuthor":200,"revokedAuthor":403,"occupied":"conflict",
     "forwarded":"pending","cancelled":"cancelled","expired":"expired"}))

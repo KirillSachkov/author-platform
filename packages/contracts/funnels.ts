@@ -1,15 +1,29 @@
-import { formatTelegram, telegramText } from "./telegram-format.js";
+import { formatTelegram } from "./telegram-format.js";
+import {
+  channelId,
+  messageCommands,
+  messageExtras,
+  messageText as text,
+  recipients,
+  revision,
+  saveRevision,
+  validMessage,
+} from "./communications.js";
 export { formatTelegram };
 export { telegramLink, type TelegramStyle } from "./telegram-format.js";
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
 
 export const funnelPath = "/api/v1/funnels";
+export const funnelMediaPath = funnelPath + "/media/";
+export function funnelMediaId(path: string | undefined) {
+  if (!path?.startsWith(funnelMediaPath)) return;
+  return z.uuid().safeParse(path.slice(funnelMediaPath.length)).data;
+}
 export const funnelBotPath = "/api/v1/internal/funnels/";
 export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
 const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 export const contactId = z.string().regex(/^[1-9]\d{0,15}$/);
-const text = z.string().trim().min(1).max(3500);
 const title = z
   .string()
   .trim()
@@ -44,13 +58,9 @@ export const funnelBranch = z.discriminatedUnion("kind", [
   }),
 ]);
 export type FunnelBranch = z.infer<typeof funnelBranch>;
-const validText = (message: { format?: "rich" | undefined; text: string }) =>
-  message.format
-    ? Boolean(formatTelegram(message.text))
-    : telegramText(message.text);
 const step = z
   .strictObject({
-    format: z.literal("rich").optional(),
+    ...messageExtras,
     branch: funnelBranch.optional(),
     id: stepId,
     text,
@@ -63,7 +73,7 @@ const step = z
     offerId: z.uuid().optional(),
     choices: z.array(choice).min(2).max(5).optional(),
   })
-  .refine(validText);
+  .refine(validMessage);
 export const funnelDraft = z.strictObject({
   title,
   material: z.union([
@@ -94,14 +104,20 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("save"),
     slug: sourceTag,
-    expectedRevision: z.number().int().nonnegative(),
+    expectedRevision: saveRevision,
     draft: funnelDraft,
   }),
-  z.strictObject({ action: z.literal("preview"), slug: sourceTag }),
+  z.strictObject({
+    action: z.literal("preview"),
+    slug: sourceTag,
+    revision: revision.optional(),
+  }),
+  z.strictObject({ action: z.literal("history"), slug: sourceTag }),
+  ...messageCommands,
   z.strictObject({
     action: z.literal("publish"),
     slug: sourceTag,
-    expectedRevision: z.number().int().positive(),
+    expectedRevision: revision,
   }),
   z.strictObject({
     action: z.literal("entry"),
@@ -112,13 +128,13 @@ export const funnelCommand = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("test"),
     slug: sourceTag,
-    expectedRevision: z.number().int().positive(),
+    expectedRevision: revision,
     operationId: z.uuid(),
   }),
   z.strictObject({
     action: z.literal("broadcast"),
     operationId: z.uuid(),
-    recipients: z.union([z.literal("all"), z.array(contactId).min(1).max(100)]),
+    recipients,
     offerId: z.uuid().optional(),
     text,
   }),
@@ -150,11 +166,12 @@ export type FunnelEvent = z.infer<typeof funnelEvent>;
 
 export const funnelDelivery = z
   .strictObject({
-    format: z.literal("rich").optional(),
+    ...messageExtras,
     previewOffer: z.uuid().optional(),
     student: contactId.optional(),
     id: z.uuid(),
-    chat: contactId,
+    chat: z.union([contactId, channelId]),
+    channel: z.enum(["preview", "publish"]).optional(),
     text: z.string(),
     document: z.string().optional(),
     offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
@@ -162,8 +179,8 @@ export const funnelDelivery = z
   })
   .refine(
     (job) =>
-      validText(job) &&
-      (!job.format || job.document === undefined) &&
+      validMessage(job) &&
+      !!job.channel === job.chat.startsWith("-") &&
       (!job.previewOffer || (!job.offer && job.document === undefined)),
   );
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
@@ -192,6 +209,34 @@ export const funnelReply = z.strictObject({
   status: z.number().int().min(200).max(599),
   view: z.record(z.string(), z.unknown()),
 });
+
+export function parseFunnelReply(command: FunnelCommand, value: unknown) {
+  const reply = funnelReply.parse(value);
+  if (reply.status !== 200) return reply;
+  const { view } = reply;
+  switch (command.action) {
+    case "test":
+    case "trial":
+    case "confirm":
+      if (view.operationId === command.operationId) return reply;
+      break;
+    case "cancelMessage":
+      if (view.cancelled === true) return reply;
+      break;
+    case "compose":
+      if (
+        view.id === command.id &&
+        view.revision === command.expectedRevision + 1
+      )
+        return reply;
+      break;
+    default:
+      return reply;
+  }
+  throw new Error(
+    "Не удалось подтвердить результат. Проверь статус операции перед повтором.",
+  );
+}
 
 export const funnelCatalog = z.strictObject({
   publications: z

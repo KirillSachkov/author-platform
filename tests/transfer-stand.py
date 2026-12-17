@@ -70,6 +70,27 @@ def command(action, snapshot, confirmation=None, error=None, *, replica=None):
     return json.loads(result.stdout)
 
 
+def review_club_news():
+    from identity_fixture import output
+
+    email, author = account()
+    role = ["docker", "exec", "-i", server, "node", "dist/apps/server/author.js"]
+    output(*role, "grant", data=email)
+    try:
+        request = dict(
+            action="reviewAnnouncement",
+            audience={"club": True},
+            operationId=str(uuid4()),
+            title="Встреча в клубе",
+            text="Практическое занятие",
+            notify=True,
+            publish=False,
+        )
+        return expect(200, "courses", request, author)[1]["approval"]["audience"]
+    finally:
+        output(*role, "revoke", data=email)
+
+
 def actor(i):
     return dict(id=i, ref="cabinet-" + i, state="active")
 
@@ -129,9 +150,15 @@ source = dict(
         ],
         links=[
             dict(ref="cabinet-first", identity="bot-1", version=9, state="verified"),
+            dict(ref="cabinet-second", identity="no-news", version=1, state="verified"),
             dict(ref="cabinet-mismatch", identity="bot-2", version=2, state="verified"),
         ],
-        contacts=[person("bot-1", user), person("bot-2", user + 4), person("visitor", user + 5)],
+        contacts=[
+            person("bot-1", user),
+            person("bot-2", user + 4),
+            person("visitor", user + 5),
+            dict(person("no-news", user + 1), delivery="opted-out"),
+        ],
     ),
     entitlements=dict(
         original="legacy",
@@ -226,7 +253,7 @@ plan = command("preview", source)
 assert len(plan["confirmation"]) == 64
 assert [r["source"] for r in plan["buyers"]] == ["first", "second", "free"]
 assert [r["source"] for r in plan["buyers"] if r["member"]] == ["first"]
-assert plan["notices"]["groups"] == dict(members=["bot-1"], others=["visitor"], excluded=1)
+assert plan["notices"]["groups"] == dict(members=["bot-1"], others=["visitor"], excluded=2)
 assert {row["reason"] for row in plan["review"]} == {
     "blocked",
     "telegram-mismatch",
@@ -290,6 +317,15 @@ decide(user, proof)
 session = cookie(expect(200, prefix + "complete", proof)[0])
 assert expect(200, "account", session=session)[1]["accountId"] == first
 
+# Eligibility in the former bot never opts a member into optional news in the new one.
+preference = "courses/news-preference"
+for category in [preference, "courses/live/preferences/announcements"]:
+    assert expect(200, category, session=session)[1] == {"enabled": False}
+assert review_club_news() == 0
+expect(200, preference, {"enabled": True}, session)
+assert review_club_news() == 1
+expect(200, preference, {"enabled": False}, session)
+assert review_club_news() == 0
 full_chat = check_existing_chat(user, session)
 rooms = expect(200, "community/" + cid, session=session)[1]["rows"]
 assert [row["id"] for row in rooms] == [room]
@@ -392,6 +428,8 @@ assert [r["source"] for r in delta["buyers"] if r["member"]] == ["second"]
 assert memberships(first) == "2|1|1"
 command("apply", next_source, delta["confirmation"])
 assert memberships(first) == "0|0|0" and memberships(second) == "2|1|1"
+# The second buyer declined messages with the old bot. The transfer created no consent.
+assert review_club_news() == 0, "Transferred opt-out included in club news"
 view = expect(200, lesson, session=session)[1]
 assert not view["saved"] and view["completed"]
 assert expect(200, extra, session=session)[1]["completed"]
@@ -454,7 +492,7 @@ report_passed(
     "transfer.json",
     [
         "Согласованный снимок рассчитан без записи. По контрольной сумме созданы три допустимых кабинета, одно бессрочное членство и независимые права.",
-        "При двух основаниях через год сохранилось одно членство. Авторизован тот же покупатель. Прежняя ссылка закрыта для гостя.",
+        "При двух основаниях сохранилось одно членство. Прежняя ссылка закрыта для гостя. Отписанный участник исключён из новостей.",
         "Действующее участие в группе проверено без входа заново "
         + ("через API сообщества." if full_chat else "через управляемую операцию Telegram."),
         "Восстановленная из логической копии база приняла повтор и откат без остатка. В кабинете проверены общая покупка курса с группой и единственное основание для материала.",

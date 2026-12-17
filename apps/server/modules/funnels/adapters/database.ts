@@ -1,3 +1,6 @@
+import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
+import { activeMessage, messageCommand } from "./messages.js";
+import { validAssets, readMedia } from "./assets.js";
 import { workshopLink } from "./workshop-token.js";
 import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
@@ -41,6 +44,8 @@ type Delivery = {
   body: Omit<FunnelDelivery, "id" | "chat">;
 };
 type ReservedDelivery = Delivery & {
+  operation_id: string | null;
+  channel_id: string | null;
   offer_source: string | null;
   event_id: string | null;
   event_notice: "announce" | "start" | "reminder" | null;
@@ -88,7 +93,18 @@ export async function knownSource(tag: string) {
   );
 }
 
-async function readDraft(db: Db, slug: string) {
+export function privateMedia(bot: string, id: string, delivery?: string) {
+  return readMedia(pool, bot, id, delivery);
+}
+
+async function readDraft(db: Db, slug: string, revision?: number) {
+  if (revision !== undefined)
+    return (
+      await db.query<DraftRow>(
+        "SELECT * FROM funnels.draft_history WHERE slug=$1 AND revision=$2",
+        [slug, revision],
+      )
+    ).rows[0];
   return (
     await db.query<DraftRow>("SELECT * FROM funnels.draft WHERE slug = $1", [
       slug,
@@ -154,6 +170,8 @@ async function enqueueStep(
     body: {
       text: step.text,
       format: step.format,
+      media: step.media,
+      buttons: step.buttons,
       previewOffer: participation.operation_id ? step.offerId : undefined,
       choices: step.choices?.map(({ label }) => label),
     },
@@ -181,6 +199,15 @@ function publications(material: FunnelDraft["material"]) {
   return "publicationId" in material
     ? [material.publicationId, ...(material.following ?? [])]
     : [];
+}
+
+async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
+  const valid = await validAssets(
+    db,
+    bot,
+    draft.steps.flatMap((step) => step.media ?? []),
+  );
+  return valid ? undefined : error(422, "invalid_media");
 }
 
 async function readiness(draft: FunnelDraft) {
@@ -311,9 +338,10 @@ async function activeParticipation(
        WHERE p.id = $1 FOR SHARE OF c, v`,
       [id],
     );
-  return (
-    await db.query<Participation>(
-      `SELECT p.* FROM funnels.participation p
+  const participant = (
+    await db.query<Participation & { trial_author: string | null }>(
+      `SELECT p.*,o.trial_author FROM funnels.participation p
+     LEFT JOIN funnels.operation o ON o.id=p.operation_id AND o.bot=p.bot AND o.action='test'
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
@@ -321,6 +349,17 @@ async function activeParticipation(
       [id],
     )
   ).rows[0];
+  if (participant?.operation_id) {
+    const { bot, contact_id, trial_author } = participant;
+    const query: TransactionQuery = (q, p) => db.query(q, p);
+    if (
+      !trial_author ||
+      !(await isAuthor(trial_author, query)) ||
+      (await confirmedTelegramAccount(query, bot, contact_id)) !== trial_author
+    )
+      return;
+  }
+  return participant;
 }
 
 async function choose(
@@ -430,23 +469,16 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
 async function commandOperation(
   db: Db,
   bot: string,
-  command: Extract<Command, { action: "test" | "broadcast" }>,
+  command: Extract<Command, { action: "test" }>,
+  actor: string,
   ownerTelegram: string | undefined,
 ) {
   const { operationId } = command;
-  const recipients =
-    command.action === "broadcast"
-      ? command.recipients === "all"
-        ? "all"
-        : [...new Set(command.recipients)].sort()
-      : [];
-  const request = JSON.stringify(
-    command.action === "broadcast" ? { ...command, recipients } : command,
-  );
+  const request = JSON.stringify(command);
   const existing = (
     await db.query<{ same: boolean }>(
-      "SELECT request = $2::jsonb AND bot = $3 AS same FROM funnels.operation WHERE id = $1",
-      [operationId, request, bot],
+      "SELECT request = $2::jsonb AND bot = $3 AND trial_author=$4 AS same FROM funnels.operation WHERE id = $1",
+      [operationId, request, bot, actor],
     )
   ).rows[0];
   if (existing)
@@ -454,73 +486,56 @@ async function commandOperation(
       ? ok({ operationId })
       : error(409, "operation_conflict");
 
-  if (command.action === "test") {
-    if (!ownerTelegram) return error(409, "owner_telegram_required");
-    const draft = await readDraft(db, command.slug);
-    if (!draft) return error(404, "draft_not_found");
-    if (draft.revision !== command.expectedRevision)
-      return error(409, "stale_draft");
-    const check = await readiness(draft.content);
-    if (!check.valid) return error(422, check.reason);
-    await db.query(
-      "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'test',$2,$3)",
-      [operationId, request, bot],
-    );
-    await registerContact(db, bot, ownerTelegram);
-    const participant: Participation = {
-      id: randomUUID(),
-      bot,
-      contact_id: ownerTelegram,
-      version_id: null,
-      operation_id: operationId,
-      content: draft.content,
-    };
-    await db.query(
-      `INSERT INTO funnels.participation (id, contact_id, operation_id, content, bot)
+  if (!ownerTelegram) return error(409, "owner_telegram_required");
+  const draft = await readDraft(db, command.slug);
+  if (!draft) return error(404, "draft_not_found");
+  if (draft.revision !== command.expectedRevision)
+    return error(409, "stale_draft");
+  const invalidMedia = await checkStepAssets(db, bot, draft.content);
+  if (invalidMedia) return invalidMedia;
+  const check = await readiness(draft.content);
+  if (!check.valid) return error(422, check.reason);
+  await db.query(
+    "INSERT INTO funnels.operation (id, action, request, bot, trial_author) VALUES ($1,'test',$2,$3,$4)",
+    [operationId, request, bot, actor],
+  );
+  await registerContact(db, bot, ownerTelegram);
+  const participant: Participation = {
+    id: randomUUID(),
+    bot,
+    contact_id: ownerTelegram,
+    version_id: null,
+    operation_id: operationId,
+    content: draft.content,
+  };
+  await db.query(
+    `INSERT INTO funnels.participation (id, contact_id, operation_id, content, bot)
        VALUES ($1,$2,$3,$4,$5)`,
-      [
-        participant.id,
-        ownerTelegram,
-        operationId,
-        JSON.stringify(draft.content),
-        bot,
-      ],
-    );
-    await enqueueMaterials(
-      db,
-      {
-        bot,
-        contact: ownerTelegram,
-        operation: operationId,
-        participation: participant.id,
-      },
-      draft.content.material,
-    );
-  } else {
-    await db.query(
-      "INSERT INTO funnels.operation (id, action, request, bot) VALUES ($1,'broadcast',$2,$3)",
-      [operationId, request, bot],
-    );
-    await db.query(
-      `INSERT INTO funnels.delivery (id, contact_id, operation_id, kind, body, due_at, bot, offer_id)
-       SELECT gen_random_uuid(), id, $1, 'broadcast', $2, clock_timestamp(), bot, $5
-       FROM funnels.contact WHERE ($3::text[] IS NULL OR id = ANY($3)) AND bot = $4
-         AND seen_entry_at IS NOT NULL AND unsubscribed_at IS NULL`,
-      [
-        operationId,
-        JSON.stringify({ text: command.text }),
-        recipients === "all" ? null : recipients,
-        bot,
-        command.offerId,
-      ],
-    );
-  }
+    [
+      participant.id,
+      ownerTelegram,
+      operationId,
+      JSON.stringify(draft.content),
+      bot,
+    ],
+  );
+  await enqueueMaterials(
+    db,
+    {
+      bot,
+      contact: ownerTelegram,
+      operation: operationId,
+      participation: participant.id,
+    },
+    draft.content.material,
+  );
   return ok({ operationId });
 }
 
 export function applyFunnelCommand(
   bot: string,
   command: Command,
+  actor: string,
   ownerTelegram?: string,
 ): Promise<Result> {
   return transaction(async (db) => {
@@ -554,8 +569,17 @@ export function applyFunnelCommand(
           publications: await publishedLessonSummaries(),
         });
       }
+      case "history": {
+        const revisions = (
+          await db.query(
+            "SELECT revision,content->>'title' AS title FROM funnels.draft_history WHERE slug=$1 ORDER BY revision DESC",
+            [command.slug],
+          )
+        ).rows;
+        return ok({ revisions });
+      }
       case "preview": {
-        const draft = await readDraft(db, command.slug);
+        const draft = await readDraft(db, command.slug, command.revision);
         return draft
           ? ok({
               revision: draft.revision,
@@ -569,6 +593,8 @@ export function applyFunnelCommand(
         const current = draft?.revision ?? 0;
         if (current !== command.expectedRevision)
           return error(409, "stale_draft");
+        const invalidMedia = await checkStepAssets(db, bot, command.draft);
+        if (invalidMedia) return invalidMedia;
         const revision = current + 1;
         await db.query(
           `INSERT INTO funnels.draft (slug, revision, content) VALUES ($1,$2,$3)
@@ -587,6 +613,8 @@ export function applyFunnelCommand(
         if (existing.rows[0]) return ok({ versionId: existing.rows[0].id });
         if (draft.revision !== command.expectedRevision)
           return error(409, "stale_draft");
+        const invalidMedia = await checkStepAssets(db, bot, draft.content);
+        if (invalidMedia) return invalidMedia;
         const check = await readiness(draft.content);
         if (!check.valid) return error(422, check.reason);
         const versionId = randomUUID();
@@ -640,9 +668,10 @@ export function applyFunnelCommand(
         );
         return ok({ versionId: command.versionId, stopped: true });
       }
-      case "test":
       case "broadcast":
-        return commandOperation(db, bot, command, ownerTelegram);
+        return error(409, "confirmation_required");
+      case "test":
+        return commandOperation(db, bot, command, actor, ownerTelegram);
       case "status": {
         const op = await db.query<{ action: string }>(
           "SELECT action FROM funnels.operation WHERE id = $1 AND bot = $2",
@@ -662,12 +691,13 @@ export function applyFunnelCommand(
         });
       }
     }
+    return messageCommand(db, bot, actor, ownerTelegram, command);
   });
 }
 
 const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
-  chat: job.contact_id,
+  chat: job.channel_id ?? job.contact_id,
   ...job.body,
   ...(job.offer_id && job.offer_source
     ? { offer: { id: job.offer_id, source: job.offer_source } }
@@ -678,6 +708,7 @@ export async function claimFunnelDelivery(
   bot: string,
   guarded: boolean,
   formatting: boolean,
+  messages: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -705,11 +736,12 @@ export async function claimFunnelDelivery(
         `UPDATE funnels.delivery SET state = 'sending', claimed_at = clock_timestamp()
          WHERE id = (SELECT id FROM funnels.delivery
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
-             AND ($2::boolean OR kind IN ('material','service'))
+             AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
+             AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting],
+        [bot, guarded, formatting, messages],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;
@@ -733,7 +765,11 @@ export async function dispatchFunnelDelivery(
   ).rows[0];
   if (!reserved) return "stale";
   const offer = reserved.offer_id;
-  if (reserved.kind !== "step" && reserved.kind !== "broadcast") return "send";
+  if (
+    reserved.kind === "service" ||
+    (reserved.kind === "material" && !reserved.operation_id)
+  )
+    return "send";
   // Commit the dispatch marker before transport. An uncertain request is never retried.
   const started = await pool.query(
     `UPDATE funnels.delivery SET dispatch_started = true, claimed_at = clock_timestamp()
@@ -757,12 +793,19 @@ export async function dispatchFunnelDelivery(
     const active =
       !suppress &&
       (reserved.kind === "broadcast"
-        ? (
+        ? ((await activeMessage(
+            db,
+            bot,
+            reserved.operation_id,
+            reserved.contact_id,
+            reserved.channel_id,
+          )) ??
+          (
             await db.query(
               "SELECT 1 FROM funnels.contact WHERE bot=$1 AND id=$2 AND unsubscribed_at IS NULL FOR SHARE",
               [bot, reserved.contact_id],
             )
-          ).rowCount
+          ).rowCount)
         : reserved.participation_id &&
           (await activeParticipation(db, reserved.participation_id, true)));
     // Transport replies with a start acknowledgement before waiting for Telegram.
@@ -828,7 +871,7 @@ export function settleFunnelDelivery(
       await db.query<Delivery>(
         `UPDATE funnels.delivery SET state = COALESCE(dispatch_outcome, $2::text), settled_at = clock_timestamp()
          WHERE id = $1 AND state = 'sending' AND bot = $3
-           AND CASE WHEN kind IN ('step','broadcast')
+           AND CASE WHEN kind IN ('step','broadcast') OR (kind='material' AND operation_id IS NOT NULL)
                     THEN dispatch_outcome IS NOT NULL ELSE $2::text IS NOT NULL END
          RETURNING *`,
         [id, outcome, bot],

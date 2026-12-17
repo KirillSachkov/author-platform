@@ -1,3 +1,7 @@
+import {
+  matchesChannel,
+  messageChannel,
+} from "../../packages/contracts/message-channels.js";
 import { pollRedirects, redirectDestination } from "./redirect.js";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,6 +12,7 @@ import {
   processUpdate,
   delivery,
   claimFunnel,
+  mediaFor,
   dispatchFunnel,
   acknowledgeFunnel,
   funnelMessage,
@@ -23,6 +28,7 @@ import {
 } from "../../packages/contracts/community.js";
 const config = z.object({
   communities: communitySettings.optional(),
+  message_channels: z.unknown().optional(),
   bot_token: z.string().regex(/^\d+:[\w-]+$/),
   bot_id: z.coerce.string().regex(/^\d+$/),
   bot_username: z.string().regex(/^[\w]+$/),
@@ -74,13 +80,15 @@ async function run(file: string) {
         return false;
       if (
         (method === "answerCallbackQuery" && reply.error_code === 400) ||
-        (method.startsWith("send") && reply.error_code === 403)
+        (method.startsWith("send") &&
+          (reply.error_code === 403 || reply.error_code === 400))
       )
         return rejected;
       throw new Error("Telegram request unsuccessful");
     }
-    if (method === "sendMessage" || method === "sendDocument")
-      return sentMessage.parse(reply.result);
+    if (method === "sendMediaGroup")
+      return z.array(sentMessage).min(2).max(10).parse(reply.result);
+    if (method.startsWith("send")) return sentMessage.parse(reply.result);
     return reply.result;
   }
   const me = z
@@ -107,12 +115,50 @@ async function run(file: string) {
     }
   }
   const chats = new Set(bot.communities?.targets.map((t) => t.chat));
+  // Only one reservation is processed at a time. Resolve media and verify
+  // a channel before the API takes the final eligibility locks.
+  let prepared:
+    | {
+        id: string;
+        chat: string;
+        channel: FunnelDelivery["channel"];
+        assets: Map<string, Blob>;
+      }
+    | undefined;
+  async function prepare(job: FunnelDelivery) {
+    const assets = await mediaFor(job);
+    if (job.channel) {
+      if (
+        messageChannel(job.channel, bot.message_channels, [...chats]) !==
+        job.chat
+      )
+        return;
+      const chat = await call("getChat", JSON.stringify({ chat_id: job.chat }));
+      if (!matchesChannel(job.channel, job.chat, chat)) return;
+    }
+    prepared = { id: job.id, chat: job.chat, channel: job.channel, assets };
+  }
   async function sendFunnel(job: FunnelDelivery) {
-    const message = funnelMessage(job);
+    const ready = prepared?.id === job.id ? prepared : undefined;
+    if (
+      (job.media || job.channel) &&
+      (!ready ||
+        ready.id !== job.id ||
+        ready.chat !== job.chat ||
+        ready.channel !== job.channel)
+    )
+      return "rejected";
+    if (ready) prepared = undefined;
     try {
-      return (await call(message.method, message.body)) === rejected
-        ? "rejected"
-        : "delivered";
+      const message = funnelMessage(job, ready?.assets);
+      const result = await call(message.method, message.body);
+      if (result === rejected) return "rejected";
+      if (
+        message.method === "sendMediaGroup" &&
+        (!Array.isArray(result) || result.length !== job.media?.length)
+      )
+        return "unknown";
+      return "delivered";
     } catch {
       return "unknown";
     }
@@ -130,8 +176,17 @@ async function run(file: string) {
       try {
         const pending = await claimFunnel();
         if (pending) {
-          if ((await dispatchFunnel(pending.id)) === "send")
-            await acknowledgeFunnel(pending.id, await sendFunnel(pending));
+          try {
+            try {
+              await prepare(pending);
+            } catch {
+              console.error("Telegram attachment or channel unavailable");
+            }
+            if ((await dispatchFunnel(pending.id)) === "send")
+              await acknowledgeFunnel(pending.id, await sendFunnel(pending));
+          } finally {
+            prepared = undefined;
+          }
           continue;
         }
       } catch {

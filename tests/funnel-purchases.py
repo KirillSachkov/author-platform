@@ -174,15 +174,27 @@ def check(owner, buyer, later_buyer):
     ])
     reserved = telegram("reserve")
     assert reserved["text"] == "Предложение уже куплено", reserved
+    from approved_message import broadcast, message_command
+    plan_id = str(uuid4())
+    recipients = dict(kind="broadcast",recipients=[str(user)],offerId=target)
+    reminder = dict(title="Проверка покупки",body=dict(text="Напоминание подписчику"),target=recipients,sendAt=None)
+    message_command(owner,"compose",id=plan_id,expectedRevision=0,draft=reminder)
+    version=dict(id=plan_id,expectedRevision=1)
+    approval=message_command(owner,"review",**version)["approval"]
+    assert approval["eligible"]==[str(user)]
+    broadcast(owner,operationId=str(uuid4()),offerId=target,recipients=[str(user)],text="Оплата после подтверждения")
+    late = telegram("reserve")
+    assert late["text"] == "Оплата после подтверждения"
     assert notify(payment) == (200, "OK")
     assert dispatch(reserved) == "suppressed"
     assert not relay_started(reserved)
     assert telegram("tick")["text"] == "Другое предложение"
     assert telegram("tick")["text"] == "Обычное сообщение"
 
-    expect(200, "funnels", {"action":"broadcast", "operationId":str(uuid4()),
-                            "offerId":target,"recipients":[str(user)],"text":"Напоминание подписчику"}, owner)
-    assert dispatch(telegram("reserve")) == "suppressed"
+    assert dispatch(late) == "suppressed" and not relay_started(late)
+    assert message_command(owner,"confirm",409,**version,operationId=str(uuid4()),approval=approval,confirmed=True)["error"]=="stale_approval"
+    assert message_command(owner,"review",409,**version)["error"]=="empty_audience"
+    assert telegram("tick")=={"kind":"idle"}
 
     def branch(kind, target, yes, no):
         return step(kind.lower(), kind) | {"branch":dict(kind=kind, target=target, yes=yes, no=no)}

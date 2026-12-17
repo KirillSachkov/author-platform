@@ -7,6 +7,7 @@ import { liveFeed } from "../../../../../packages/contracts/live.js";
 import { grantSessionMaterials } from "../../access/index.js";
 import {
   linkedRecipients,
+  importedAccounts,
   withCurrentAccount,
   lockCurrentAccount,
   confirmedTelegramAccount,
@@ -83,7 +84,11 @@ export async function preference(
         "SELECT enabled FROM funnels.live_preference WHERE account_id=$1 AND category=$2",
         [account, category],
       )
-    ).rows[0]?.enabled ?? true
+    ).rows[0]?.enabled ??
+    (category === "reminders" ||
+      !(await importedAccounts((s, p) => client.query(s, p), [account])).has(
+        account,
+      ))
   );
 }
 
@@ -135,6 +140,11 @@ async function enqueue(
   chat: string,
   body: { text: string },
 ) {
+  if (
+    notice !== "reminder" &&
+    !(await preference(account, "announcements", undefined, c))
+  )
+    return;
   await c.query(
     "INSERT INTO funnels.contact(bot,id) VALUES($1,$2) ON CONFLICT DO NOTHING",
     [bot, chat],

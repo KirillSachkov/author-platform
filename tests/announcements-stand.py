@@ -10,6 +10,7 @@ from urllib.parse import quote
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
 
+from approved_message import approved_announcement
 from cabinet_fixture import account, db, expect, output, revision, sql, status, web
 
 author_email, author = account()
@@ -144,12 +145,29 @@ try:
         assert expect(200,news+"?q="+quote(title),session=unauthorized)[1]=={"items":[]}
     second=str(uuid4())
     payload={"action":"announce",**base,"operationId":second,"link":"/lessons/"+lesson,"notify":True}
+    expect(400,"courses",payload,author)
+    expect(400,"courses",dict(payload,publish=False),author)
+    pending=approved_announcement(author,payload)
+    assert pending["approval"]["audience"]==1 and pending["approval"]["destination"]==course
+    expect(409,"courses",dict(pending,text="Новый текст"),author)
+    expect(409,"courses",pending,author)
+    changed=approved_announcement(author,payload)
+    expect(200,pref,{"enabled":False},student)
+    expect(409,"courses",changed,author)
+    expect(200,pref,{"enabled":True},student)
+    expect(409,"courses",changed,author)
+    assert not state(second) and tick()["kind"]=="idle"
     with TemporaryDirectory() as directory:
         env={**os.environ,"XDG_CONFIG_HOME":directory}
         fingerprint=subprocess.check_output(["./author-mcp","setup",status["project"]],text=True,env=env).strip()
         expect(200,"delegation/connect",{"fingerprint":fingerprint},author)
         try:
-            replies=subprocess.check_output(["node","dist/tests/mcp-sdk-client.js"],input=("programme "+json.dumps(payload)+"\n")*2,text=True,env=env)
+            client=["node","dist/tests/mcp-sdk-client.js"]
+            review={"action":"reviewAnnouncement",**{k:v for k,v in payload.items() if k!="action"}}
+            result=json.loads(subprocess.check_output(client,input="programme "+json.dumps(review)+"\n",text=True,env=env))["structuredContent"]
+            assert result["approval"]["audience"]==1 and title in result["body"] and second in result["body"]
+            payload.update(approval=result["approval"],confirmed=True)
+            replies=subprocess.check_output(client,input=("programme "+json.dumps(payload)+"\n")*2,text=True,env=env)
             for reply in replies.splitlines():
                 assert json.loads(reply)["structuredContent"]=={"id":second},reply
         finally:
@@ -161,7 +179,8 @@ try:
     assert job["chat"]==chat and title in job["text"] and state(second)=="delivered"
     def notify(**values):
         identifier=str(uuid4())
-        command("announce",operationId=identifier,notify=True,**base,**values)
+        draft=dict(operationId=identifier,notify=True,**base,**values)
+        expect(200,"courses",approved_announcement(author,draft),author)
         return identifier
     pending=notify(publish=False)
     assert_change_precedes_dispatch(pending,

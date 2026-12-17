@@ -35,12 +35,15 @@ export async function identityTransaction<T>(
   }
 }
 
-export async function isAuthor(accountId: string) {
-  const result = await database.query(
-    "SELECT 1 FROM identity.author WHERE user_id = $1",
+export async function isAuthor(accountId: string, query?: TransactionQuery) {
+  const read: TransactionQuery =
+    query ?? ((stmt, args) => database.query(stmt, args));
+  const result = await read(
+    "SELECT 1 FROM identity.author WHERE user_id = $1" +
+      (query ? " FOR SHARE" : ""),
     [accountId],
   );
-  return result.rowCount === 1;
+  return result.rows.length === 1;
 }
 
 export async function readLinkedAccount(
@@ -321,19 +324,19 @@ export async function demoAccount(role: "author" | "buyer") {
 
 export async function historyOwners(
   query: TransactionQuery,
-  account: string | null = null,
+  account: string | string[] | null = null,
 ) {
   // A merged buyer may later replace Telegram with email and then combine
   // accounts again. Keep the chain of IDs without rewriting prior events.
   const { rows } = await query<{ former: string; owner: string }>(
     `WITH RECURSIVE subjects(former,owner) AS (
       SELECT source_id,destination_id FROM identity.account_merge m
-      WHERE destination_id=$1 OR ($1 IS NULL AND NOT EXISTS (
+      WHERE destination_id=ANY($1::text[]) OR ($1::text[] IS NULL AND NOT EXISTS (
         SELECT FROM identity.account_merge next WHERE next.source_id=m.destination_id))
       UNION
       SELECT m.source_id,s.owner FROM identity.account_merge m JOIN subjects s ON s.former=m.destination_id
     ) SELECT former,owner FROM subjects`,
-    [account],
+    [typeof account === "string" ? [account] : account],
   );
   return new Map(rows.map(({ former, owner }) => [former, owner]));
 }

@@ -258,6 +258,7 @@ def combine_empty(person, from_email):
     tg_id = buyer(tg_session)["accountId"]
     assert mail_id != tg_id
     if from_email:
+        sql("INSERT INTO identity.imported_buyer(account_id,used) VALUES (:'id',true)", id=mail_id)
         initial, opposite = mail_session, tg_session
         result = add_telegram(email, initial, person)
     else:
@@ -287,6 +288,22 @@ def combine_empty(person, from_email):
     assert (
         sql("SELECT count(*) FROM identity.account_merge WHERE source_id=:'id'", id=mail_id) == "1"
     )
+    if from_email:
+        assert expect(200, "courses/news-preference", session=restored)[1] == dict(enabled=False)
+        removal = expect(200, contact + "begin", dict(kind="unlink", current="email"), restored)[1]
+        unlink = dict(id=removal["id"], code=code(email, "Отвязка Telegram"))
+        assert expect(200, contact + "current", unlink, restored)[1]["state"] == "done"
+        another = person + 40
+        final_id = buyer(telegram(another))["accountId"]
+        repeat = review(add_telegram(email, restored, another), email, another)
+        assert expect(200, contact + "merge", repeat, restored)[1]["state"] == "merged"
+        current = telegram(another)
+        assert buyer(current)["accountId"] == final_id
+        for route in ["courses/news-preference", "courses/live/preferences/announcements"]:
+            assert expect(200, route, session=current)[1] == dict(enabled=False), route
+            expect(200, route, {"enabled": True}, current)
+            assert expect(200, route, session=current)[1] == dict(enabled=True)
+        print("PASS: repeat account merge preserved imported opt-out until explicit choice")
     print("PASS: reviewed both contacts, merged one empty duplicate and revoked all old sessions")
 
 

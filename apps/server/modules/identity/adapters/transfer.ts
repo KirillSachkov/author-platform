@@ -1,4 +1,5 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
+import { historyOwners } from "./database.js";
 import { botIdentity } from "./telegram.js";
 
 type Login = { email: string | null; telegram: string | null };
@@ -75,4 +76,15 @@ export async function removeImportedBuyer(query: TransactionQuery, id: string) {
     [id],
   );
   if (!removed.rows.length) throw new Error("Buyer changed");
+}
+
+// A login transferred from a previous installation (including a merged login)
+// cannot serve as a local opt-in to optional messages.
+export async function importedAccounts(query: TransactionQuery, ids: string[]) {
+  const prior = await historyOwners(query, ids);
+  const rows = await query<{ id: string }>(
+    `SELECT account_id AS id FROM identity.imported_buyer WHERE account_id=ANY($1::text[])`,
+    [[...ids, ...prior.keys()]],
+  );
+  return new Set(rows.rows.map((row) => prior.get(row.id) ?? row.id));
 }

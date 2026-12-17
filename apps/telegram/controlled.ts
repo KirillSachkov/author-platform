@@ -3,6 +3,7 @@ import {
   delivery,
   acknowledgeFunnel,
   claimFunnel,
+  mediaFor,
   dispatchFunnel,
   funnelMessage,
   funnelOfferUrl,
@@ -34,6 +35,7 @@ if (command === "reserve") {
       console.log(JSON.stringify({ kind: "idle" }));
       break;
     }
+    const message = funnelMessage(job, await mediaFor(job));
     const dispatch = legacy ? "send" : await dispatchFunnel(job.id, outcome);
     if (dispatch === "stale" || dispatch === "suppressed") continue;
     if (dispatch === "send") await acknowledgeFunnel(job.id, outcome);
@@ -41,7 +43,7 @@ if (command === "reserve") {
       JSON.stringify({
         ...job,
         outcome,
-        method: funnelMessage(job).method,
+        method: message.method,
         offerUrl: funnelOfferUrl(job.offer, job.previewOffer),
       }),
     );

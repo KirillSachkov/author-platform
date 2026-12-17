@@ -16,7 +16,7 @@ def seed_identity_queue(account_id, order, author):
     try:
         update(user, "/start", update_id=receipt, delivery="unavailable")
     except CalledProcessError:
-        assert sql("SELECT reply->>'kind' FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'id' AND outcome IS NULL", id=receipt) == "material"
+        assert sql("SELECT reply->>'kind' FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'id' AND outcome IS NULL", id=receipt) == "message"
     else:
         raise AssertionError("Ожидался неподтверждённый ответ Telegram")
     assert update(user, "/start", update_id=settled)["outcome"] == "delivered"

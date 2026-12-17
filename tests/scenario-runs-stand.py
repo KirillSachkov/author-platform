@@ -397,7 +397,13 @@ try:
             library=json.loads(request(link.netloc,"/api/v1/courses/library",cookie)[2])
             assert library["courses"][0]["continueRoute"]
         if role == "telegram":
-            assert "Входящее сообщение: /start" in request(link.netloc,"/__scenario/message",cookie)[2].decode()
+            invitation = request(link.netloc, "/__scenario/message", cookie)[2].decode()
+            reply = re.search(r"<p>Входящее сообщение: /start</p><p>([^<]+)</p>", invitation)
+            assert reply and "Войти через Telegram" in reply[1] and "Пробный урок" not in reply[1]
+            assert 'href="/account"' in invitation and "Кабинет: /account" in reply[1]
+            assert sql("SELECT count(*) FROM funnels.contact", database) == "0"
+            assert sql("""SELECT objects->>'kind' FROM activity.event
+                WHERE kind='delivery.delivered' AND objects->>'entryUpdate'='1'""", database) == "service"
         finish(link,cookie)
     assert material(owner_host,owner,"read",materialId=outside["id"])["draft"]["title"]=="Контрольный черновик"
     print(json.dumps({"revision":status["revision"], "situations":4,"duplicateStart":True,"interruptedCreation":True,

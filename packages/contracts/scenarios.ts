@@ -69,7 +69,7 @@ export const situations = {
     role: "Гость",
     initial: "Бот ответил на синтетическое сообщение /start.",
     steps:
-      "Перейди по ссылке из ответа бота и зарегистрируйся с адресом reader@example.test.",
+      "Сверь приглашение без вложений. Перейди в кабинет и выбери «Войти через Telegram».",
   },
 };
 export type Situation = keyof typeof situations;

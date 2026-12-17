@@ -19,6 +19,7 @@ from identity_fixture import (
     start,
     status,
     update,
+    updates,
     user,
     web,
 )
@@ -122,6 +123,8 @@ def delivered(recipient, trial):
 
 
 def browser_editor():
+    from message_editor_browser import replace_text
+
     with tariff_browser("format-156") as (browser, login, capture, proof):
         step = "#steps > fieldset:first-child "
         area = step + '[data-field="text"]'
@@ -144,82 +147,132 @@ def browser_editor():
             )
             browser("click", control)
 
+        def select_text(start, end):
+            browser(
+                "eval",
+                """(()=>{
+            const field="""
+                + field
+                + """;field.focus();
+            const cursor=document.createTreeWalker(field,NodeFilter.SHOW_TEXT),range=new Range();
+            let at=0,set=false;
+            for(let n=cursor.nextNode();n;n=cursor.nextNode()){
+              const last=at+n.length;
+              if(!set && last>=START){range.setStart(n,START-at);set=true}
+              if(last>=END){range.setEnd(n,END-at);break}
+              at=last;
+            }
+            getSelection().removeAllRanges();getSelection().addRange(range);
+            })()""".replace("START", str(start)).replace("END", str(end)),
+            )
+
+        def mark(style):
+            click(step + '[data-style="' + style + '"]')
+
         def open_draft(code):
             login(author, "/author/funnels")
             wait_until(f"document.querySelector('#drafts option[value={slug}]') !== null")
             browser("select", "#drafts", slug)
-            browser("wait", preview + " strong")
-            wait_until(field + ".value === " + json.dumps(message.replace("123", code)))
+            browser("wait", area + " strong")
+            wait_until(field + ".textContent === " + json.dumps("🚀 Тема урока " + code))
+            click(step + "[data-message-preview] summary")
             assert browser("get", "text", preview) == "🚀 Тема урока " + code
             assert browser("get", "attr", preview + " a", "href") == "https://example.test/?a=1&b=2"
             assert browser("get", "text", preview + " code") == code
 
         browser("set", "viewport", "390", "844")
         open_draft("123")
-        browser("fill", area, "&lt;")
-        browser("eval", field + ".setSelectionRange(1,3)")
-        click(step + "[data-toolbar] button:first-child")
-        assert browser("get", "value", area) == "&lt;", "Do not split an encoded character"
-        browser("fill", area, "<pre>" + "слово" * 60 + "</pre>")
-        browser("wait", preview + " pre")
-        assert browser("eval", "document.documentElement.scrollWidth <= innerWidth") == "true", (
-            "Long code overflows mobile"
-        )
-        browser("fill", area, message)
-        browser("wait", preview + " a")
         assert (
             browser(
                 "eval",
                 "getComputedStyle(document.querySelector('[data-proof] a')).textDecorationLine.includes('underline')",
             )
             == "true"
-        ), "Preview link is indistinguishable"
-        browser("record", "start", str((proof / "funnel-format.webm").resolve()))
-        browser("fill", area, "🚀 Тема")
-        browser("eval", field + ".setSelectionRange(3,7)")
-        browser(
-            "eval",
-            """window.prompt = () => 'https://example.test/">1</a><b>другой</b><a href="https://example.test/'""",
         )
-        click(step + "[data-toolbar] button:last-child")
-        wait_until("document.querySelector('#notice').textContent.includes('адрес ссылки')")
-        wait_until(field + ".value === '🚀 Тема'")
-        browser("eval", field + ".setSelectionRange(3,7)")
-        click(step + "[data-toolbar] button:first-child")
+        replace_text(browser, area, "<pre>5 &lt; 9</pre>")
+        select_text(0, 5)
+        mark("b")
+        assert browser("get", "text", area + " strong") == "<pre>"
+        assert browser("get", "text", preview) == "<pre>5 &lt; 9</pre>"
+        assert browser("eval", field + ".querySelector('pre')===null") == "true"
+        replace_text(browser, area, "слово" * 60)
+        select_text(0, 300)
+        mark("pre")
+        browser("wait", preview + " pre")
+        assert browser("eval", "document.documentElement.scrollWidth <= innerWidth") == "true"
+        browser("record", "start", str((proof / "funnel-format.webm").resolve()))
+        replace_text(browser, area, "🚀 Тема урока 390")
+        select_text(3, 7)
+        mark("blockquote")
+        assert browser("get", "text", area + " blockquote") == "Тема"
+        select_text(3, 7)
+        mark("clear")
+        wait_until(field + ".querySelector('blockquote')===null")
+        select_text(3, 7)
+        mark("b")
         browser("wait", preview + " strong")
-        wait_until(field + ".value === '🚀 <b>Тема</b>'")
-        browser("fill", area, message[:-7])
-        wait_until("!" + field + ".checkValidity()")
-        assert "Проверь" in browser("get", "text", preview)
-        click('#draft button[type="submit"]')
-        wait_until("document.activeElement === " + field)
+        select_text(8, 13)
+        mark("a")
+        browser(
+            "fill",
+            step + "[data-address]",
+            'https://example.test/">1</a><b>другой</b><a href="https://example.test/',
+        )
+        click(step + "[data-link-apply]")
+        wait_until(
+            "document.querySelector('[data-composer-error]').textContent.includes('адрес ссылки')"
+        )
+        wait_until(field + ".querySelector('a')===null")
+        browser("fill", step + "[data-address]", "https://example.test/?a=1&b=2")
+        click(step + "[data-link-apply]")
+        browser("wait", preview + " a")
+        select_text(14, 17)
+        mark("code")
+        browser("wait", preview + " code")
+        wait_until(field + ".textContent==='🚀 Тема урока 390'")
+        click("#test-run")
+        wait_until("document.querySelector('#notice').textContent.includes('сохрани черновик')")
         assert command("preview", slug=slug)["revision"] == 1
         draft["steps"][0]["text"] = message.replace("123", "390")
-        browser("fill", area, draft["steps"][0]["text"])
-        browser("wait", preview + " code")
-        wait_until(field + ".checkValidity()")
-        browser(
-            "eval",
-            "document.querySelector("
-            + json.dumps(step + "[data-style-tools]")
-            + ").scrollIntoView({block:'center'})",
-        )
+        browser("eval", field + ".scrollIntoView({block:'center'})")
         capture("funnel-format-mobile")
         click('#draft button[type="submit"]')
         browser("wait", "--text", "Черновик сохранён.")
         browser("record", "stop")
         browser("set", "viewport", "1440", "1000")
         open_draft("390")
-        browser(
-            "eval",
-            "document.querySelector("
-            + json.dumps(step + "[data-style-tools]")
-            + ").scrollIntoView({block:'center'})",
-        )
+        browser("eval", field + ".scrollIntoView({block:'center'})")
         capture("funnel-format-desktop")
-        click(step + "[data-rich]")
-        wait_until("document.querySelector(" + json.dumps(step + "[data-style-tools]") + ").hidden")
-        wait_until(field + ".value === " + json.dumps(draft["steps"][0]["text"]))
+        wait_until(
+            "!document.querySelector('#draft-history').disabled && document.querySelector('#draft-history').value==='2'"
+        )
+        browser("network", "route", "**/api/v1/funnels", "--abort")
+        try:
+            browser("select", "#draft-history", "1")
+            wait_until(
+                "!document.querySelector('#draft-history').disabled && document.querySelector('#notice').textContent.length > 0"
+            )
+            assert browser("get", "value", "#draft-history") == "2"
+            assert browser("get", "text", area) == "🚀 Тема урока 390"
+        finally:
+            browser("network", "unroute", "**/api/v1/funnels")
+        browser("select", "#draft-history", "1")
+        wait_until(field + ".textContent==='🚀 Тема урока 123'")
+        browser("select", "#draft-history", "2")
+        wait_until(field + ".textContent==='🚀 Тема урока 390'")
+
+        draft["title"] = "Новая редакция цепочки"
+        command("save", slug=slug, expectedRevision=2, draft=draft)
+        click("#preview")
+        wait_until(
+            "document.querySelector('#notice').textContent.length > 0 || document.querySelector('#draft-result').textContent.includes('готова')"
+        )
+        assert "Черновик изменился" in browser("get", "text", "#notice")
+        assert browser("get", "value", "#draft [name=title]") != draft["title"]
+        select_text(3, 7)
+        browser("press", "Control+i")
+        browser("wait", area + " em")
+        wait_until(field + ".textContent==='🚀 Тема урока 390'")
 
 
 def mcp_save():
@@ -251,8 +304,37 @@ def mcp_save():
         assert run("preview")["isError"]
 
 
+def welcome():
+    receipt = next(updates)
+    answer = update(user, "/start", update_id=receipt)
+    assert answer["method"] == "sendMessage" and answer["kind"] == "message"
+    assert "Войти через Telegram" in answer["text"] and "Пробный урок" not in answer["text"]
+    assert update(user, "/start", update_id=receipt)["kind"] == "ignored"
+    assert (
+        sql("SELECT count(*) FROM funnels.contact WHERE bot='controlled' AND id=:'u'", u=user)
+        == "0"
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM identity.telegram_link WHERE bot='controlled' AND telegram_id=:'u'""",
+            u=user,
+        )
+        == "0"
+    )
+    assert (
+        sql(
+            """SELECT count(*) FROM activity.event
+      WHERE kind='delivery.delivered' AND objects->>'entryUpdate'=:'id'
+      AND objects->>'kind'='service'""",
+            id=receipt,
+        )
+        == "1"
+    )
+
+
 output(*role, "grant", data=email)
 try:
+    welcome()
     proof, token = begin("link", author)
     start(user, token)
     decide(user, proof)
@@ -260,11 +342,14 @@ try:
     mcp_save()
     browser_editor()
     view = command("preview", slug=slug)
-    assert view["revision"] == 2
+    assert view["revision"] == 3
     assert view["draft"] == draft
     version = dict(slug=slug, expectedRevision=view["revision"])
     op = str(uuid4())
     command("test", operationId=op, **version)
+    assert old_reservation() is None, (
+        "A previous client claimed a file which requires guarded relay"
+    )
     delivered(user, True)
     assert command("status", operationId=op)["deliveries"] == {"delivered": 3}
     published = command("publish", **version)
@@ -276,7 +361,7 @@ try:
         "funnel-format.json",
         [
             "MCP сохранил оформленный шаг и прочитал ту же редакцию. После отзыва подключение отклонено.",
-            "В браузере на 390 и 1440 пикселях проверены выделение после эмодзи, предпросмотр, отказ лишним тегам из поля ссылки, повторное открытие и обычный режим.",
+            "В браузере на 390 и 1440 пикселях проверены выделение после эмодзи, предпросмотр, отказ небезопасной ссылке, повторное открытие и редактирование без тегов.",
             "Пробу получил только автор. Кнопка предложения без метки, переход по второй кнопке сохранил ветку.",
             "В опубликованной цепочке сохранены эмодзи, выделение, ссылка с двумя параметрами, код, кнопки и исходная метка.",
             "Предыдущий протокол не забрал оформленное задание. Новый бот получил его из очереди один раз.",

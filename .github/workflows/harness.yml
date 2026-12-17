@@ -340,6 +340,8 @@ jobs:
           ./stand heavy -- sh -ec './stand up --light && TEST_LIGHT_STAND=1 python tests/editorial-stand.py'
       - name: Проверить оформление и совместимость двух версий клиента Telegram
         run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/funnel-format-stand.py
+      - name: Проверить версии, пробы и подтверждение сообщений
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/message-approval-stand.py
       - uses: actions/upload-artifact@v4
         with:
           name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
@@ -355,6 +357,10 @@ jobs:
             .evidence/stand-*/funnel-format-*.png
             .evidence/stand-*/funnel-format.webm
             .evidence/feature-checks/156.json
+            .evidence/stand-*/message-approval.json
+            .evidence/stand-*/message-review-*.png
+            .evidence/stand-*/message-review.webm
+            .evidence/feature-checks/157.json
           include-hidden-files: true
           if-no-files-found: error
       - run: ./stand clean --light

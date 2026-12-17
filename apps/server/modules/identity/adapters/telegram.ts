@@ -118,12 +118,18 @@ const decline: BotReply = {
   kind: "message",
   text: "Этот запрос недоступен. Начни заново в исходной вкладке.",
 };
+const welcome: BotReply = {
+  kind: "message",
+  text: "Здесь можно подтвердить вход в личный кабинет. Открой сайт, выбери «Войти через Telegram» и сверь номер запроса. Подтверди вход, только если сам его начал.",
+};
+
 async function decide(
   db: TelegramTransaction,
   event: TelegramEvent,
   supportsChanges: boolean,
 ): Promise<BotReply> {
-  if (event.action === "material") return { kind: "material" };
+  // Keep the existing private-chat event name for older bot processes.
+  if (event.action === "material") return welcome;
   const lookup =
     event.action === "start"
       ? await query<Attempt>(
@@ -219,11 +225,19 @@ export async function receiveTelegram(
     if (!claimed.numAffectedRows) {
       const prior = await query<{ reply: unknown; outcome: string | null }>(
         db,
-        "SELECT reply,outcome FROM identity.telegram_receipt WHERE bot=$1 AND update_id=$2",
+        "SELECT reply,outcome FROM identity.telegram_receipt WHERE bot=$1 AND update_id=$2 FOR UPDATE",
         [botIdentity(), event.updateId],
       );
       if (prior.rows[0]?.outcome) return null;
       const reply = botReply.parse(prior.rows[0]?.reply);
+      if (reply.kind === "material") {
+        await query(
+          db,
+          "UPDATE identity.telegram_receipt SET reply=$3 WHERE bot=$1 AND update_id=$2 AND outcome IS NULL",
+          [botIdentity(), event.updateId, JSON.stringify(welcome)],
+        );
+        return welcome;
+      }
       return !supportsChanges &&
         reply.kind === "prompt" &&
         reply.purpose.startsWith("change-")

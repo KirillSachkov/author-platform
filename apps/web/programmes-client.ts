@@ -1,5 +1,8 @@
 import { saveAnnotationDrafts } from "./lesson-draft.js";
-import { parseCommandSuccess } from "../../packages/contracts/command-reply.js";
+import {
+  announcementPlan,
+  parseCommandSuccess,
+} from "../../packages/contracts/command-reply.js";
 import type {
   Cover,
   Outline,
@@ -81,6 +84,16 @@ async function send(command: ProgrammeCommand) {
       body: JSON.stringify(command),
     });
     if (!reply.ok) {
+      if (
+        (command.action === "reviewAnnouncement" ||
+          command.action === "announce") &&
+        reply.status === 409
+      ) {
+        resetNews();
+        throw Error(
+          "Получатели или объявление изменились. Проверь отправку заново.",
+        );
+      }
       const failure: unknown = await reply.json().catch(() => null);
       if (
         failure &&
@@ -111,6 +124,11 @@ async function send(command: ProgrammeCommand) {
       command.action,
       await reply.json(),
     );
+    if (command.action === "reviewAnnouncement") {
+      busy = false;
+      showNewsReview(command, announcementPlan.parse(result));
+      return;
+    }
     if (
       command.action === "addLesson" &&
       typeof result.materialId === "string"
@@ -505,8 +523,72 @@ document
 const announcementForm =
   document.querySelector<HTMLFormElement>("#announcement");
 let operationId = crypto.randomUUID();
-announcementForm?.addEventListener("input", () => {
+type NewsPlan = ReturnType<typeof announcementPlan.parse>;
+let newsApproval: NewsPlan["approval"] | undefined;
+const newsSubmit =
+  announcementForm?.querySelector<HTMLButtonElement>("[data-news-submit]");
+const newsCheck = announcementForm?.querySelector<HTMLInputElement>(
+  "[data-news-consent]",
+);
+const newsReview =
+  announcementForm?.querySelector<HTMLElement>("[data-news-review]");
+
+function updateNewsAction() {
+  if (!announcementForm || !newsSubmit) return;
+  const notify = new FormData(announcementForm).has("notify");
+  newsSubmit.disabled = Boolean(newsApproval && !newsCheck?.checked);
+  newsSubmit.textContent = newsApproval
+    ? "Подтвердить отправку"
+    : notify
+      ? "Проверить отправку"
+      : "Опубликовать";
+}
+function resetNews() {
+  newsApproval = undefined;
+  if (newsReview) newsReview.hidden = true;
+  if (newsCheck) newsCheck.checked = false;
+  updateNewsAction();
+}
+function showNewsReview(
+  command: Extract<ProgrammeCommand, { action: "reviewAnnouncement" }>,
+  plan: NewsPlan,
+) {
+  if (
+    command.operationId !== operationId ||
+    command.operationId !== plan.approval.id ||
+    !newsReview ||
+    !announcementForm
+  )
+    return;
+  const text = newsReview.querySelector<HTMLElement>("[data-news-exact]")!;
+  const recipient =
+    "courseId" in command.audience
+      ? "Курс · " +
+        (announcementForm.querySelector<HTMLSelectElement>("[name=course]")
+          ?.selectedOptions[0]?.textContent ?? command.audience.courseId)
+      : "Клуб";
+  text.textContent = [
+    recipient + " · редакция 1",
+    command.publish ? "На главной и в Telegram" : "Только в Telegram",
+    "Адресатов в Telegram · " + plan.approval.audience,
+    "",
+    plan.body,
+    ...(command.publish && command.link
+      ? ["", "Ссылка в объявлении · " + command.link]
+      : []),
+  ].join("\n");
+  newsApproval = plan.approval;
+  newsReview.hidden = false;
+  updateNewsAction();
+  newsReview.scrollIntoView({ block: "center" });
+}
+announcementForm?.addEventListener("input", (event) => {
+  if (event.target === newsCheck) {
+    updateNewsAction();
+    return;
+  }
   operationId = crypto.randomUUID();
+  resetNews();
 });
 announcementForm?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -519,19 +601,28 @@ announcementForm?.addEventListener("submit", (event) => {
     if (status) status.textContent = "Выбери публикацию или доставку.";
     return;
   }
-  submit({
-    action: "announce",
+  const draft = {
     operationId,
     audience:
       audience === "club"
-        ? { club: true }
+        ? { club: true as const }
         : { courseId: field(data, "course") },
     title: field(data, "title"),
     text: field(data, "text"),
     publish,
-    notify,
     ...(link ? { link } : {}),
-  });
+  };
+  if (!notify) submit({ action: "announce", ...draft, notify: false });
+  else if (!newsApproval)
+    submit({ action: "reviewAnnouncement", ...draft, notify: true });
+  else if (newsCheck?.checked)
+    submit({
+      action: "announce",
+      ...draft,
+      notify: true,
+      approval: newsApproval,
+      confirmed: true,
+    });
 });
 
 // The card on the board shows what the form will publish.
