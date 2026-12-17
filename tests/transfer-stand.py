@@ -1,6 +1,7 @@
 """An offline, private handoff rehearsed only against synthetic PostgreSQL data."""
 
 from copy import deepcopy
+from transfer_backup import restored_transfer, COUNTS
 from transfer_library import (
     stage_import_library,
     old_link,
@@ -36,12 +37,20 @@ cutover = "2024-02-29T12:00:00.000Z"
 earlier = "2024-02-01T10:00:00.000Z"
 
 
-def command(action, snapshot, confirmation=None, error=None):
+def command(action, snapshot, confirmation=None, error=None, *, replica=None):
     value = dict(action=action, snapshot=snapshot)
     if confirmation is not None:
         value["confirmation"] = confirmation
     result = subprocess.run(
-        ["docker", "exec", "-i", server, "node", "dist/apps/server/transfer.js"],
+        [
+            "docker",
+            "exec",
+            "-i",
+            *(["-e", "PGDATABASE=" + replica] if replica else []),
+            server,
+            "node",
+            "dist/apps/server/transfer.js",
+        ],
         input=json.dumps(value),
         capture_output=True,
         text=True,
@@ -198,9 +207,12 @@ command("apply", source, "0" * 64, "transfer_confirmation_changed")
 command("preview", dict(source, secret=mail), error="invalid_transfer")
 assert counts() == initial and totals() == before
 assert plan["canApply"]
+baseline = sql(COUNTS)
 saved = command("apply", source, plan["confirmation"])
 assert saved["buyers"] == plan["buyers"] and saved["changes"] == plan["changes"]
 applied = counts()
+restored_transfer(command, source, baseline)
+assert counts() == applied
 first, second, free = [b["account"] for b in plan["buyers"]]
 assert (
     sql(
