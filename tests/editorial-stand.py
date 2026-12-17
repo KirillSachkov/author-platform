@@ -46,8 +46,14 @@ def page(path, cookie, code=200):
 
 
 def edit(block, text):
-    form = f'form[data-block="{block["id"]}"]'
-    browser("click", f'button[data-toggle="edit-{block["id"]}"]')
+    # Each conflict variant has another form with the same block ID.
+    form = f'#edit-{block["id"]} form.blockform'
+    toggle = f'button[data-toggle="edit-{block["id"]}"]'
+    # Reload restores the previous scroll position underneath the sticky toolbar.
+    browser("scrollintoview", toggle)
+    browser("click", toggle)
+    assert browser("get", "attr", toggle, "aria-expanded") == "true"
+    assert browser("get", "value", form + " textarea[name=text]") == block["body"]["text"]
     browser("fill", form + " textarea[name=text]", text)
     browser("click", form + " button")
     browser("wait", "--fn", f"""document.querySelector('{form}').dataset.version !== '{block["version"]}'
@@ -110,6 +116,7 @@ async def rehearse(client, author, student):
         assert expect(200, course[1:], session=student)[1]["progress"]["done"] == 1
     for name, value in SimpleCookie(author).items():
         browser("cookies", "set", name, value.value, "--url", web, "--http-only")
+    browser("set", "viewport", "1280", "577")
     browser("open", web + route)
     browser("record", "start", str((folder / "editor.webm").resolve()))
     for course, title in placements.items():
