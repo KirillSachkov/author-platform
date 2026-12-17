@@ -210,6 +210,7 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
           return [];
         case "announcements":
           return ["read"];
+        case "reminder":
         case "history":
           return ["settings"];
         default:

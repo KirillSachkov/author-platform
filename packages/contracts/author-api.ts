@@ -48,6 +48,10 @@ export const analyticsCommand = z.discriminatedUnion("action", [
 export const settingsCommand = z.discriminatedUnion("action", [
   action("connection"),
   action("announcements"),
+  action("reminder").extend({
+    id: z.uuid().toLowerCase(),
+    enabled: z.boolean(),
+  }),
   action("history"),
   action("disconnect").extend({ connectionId: z.uuid() }),
 ]);

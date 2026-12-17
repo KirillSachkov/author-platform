@@ -221,7 +221,9 @@ export const funnelReply = z.strictObject({
   view: z.record(z.string(), z.unknown()),
 });
 
-function responseShape(command: FunnelCommand): z.ZodType {
+function responseShape(
+  command: FunnelCommand,
+): z.ZodType<Record<string, unknown>> {
   switch (command.action) {
     case "list":
       return funnelCatalog;
@@ -263,14 +265,17 @@ function responseShape(command: FunnelCommand): z.ZodType {
     case "uploadMedia":
       return z.strictObject({
         asset: messageAsset.refine(
-          (a) => a.name === command.name && a.kind === command.kind,
+          (a) =>
+            a.name === command.name.trim() &&
+            a.kind === command.kind &&
+            a.bytes === atob(command.data).length,
         ),
       });
     case "messages":
       return z.strictObject({ messages: messageList });
     case "message":
       return messageEdition.extend({
-        id: z.literal(command.id),
+        id: z.literal(command.id.toLowerCase()),
         revision:
           command.revision === undefined
             ? revision
@@ -280,7 +285,7 @@ function responseShape(command: FunnelCommand): z.ZodType {
       return z.strictObject({
         draft: messageDraft,
         approval: messageApproval.extend({
-          id: z.literal(command.id),
+          id: z.literal(command.id.toLowerCase()),
           revision: z.literal(command.expectedRevision),
         }),
       });
@@ -317,11 +322,9 @@ function responseShape(command: FunnelCommand): z.ZodType {
 }
 export function parseFunnelReply(command: FunnelCommand, value: unknown) {
   const reply = funnelReply.parse(value);
-  if (
-    reply.status !== 200 ||
-    responseShape(command).safeParse(reply.view).success
-  )
-    return reply;
+  if (reply.status !== 200) return reply;
+  const result = responseShape(command).safeParse(reply.view);
+  if (result.success) return { status: reply.status, view: result.data };
   throw new Error(
     "Не удалось подтвердить результат. Проверь статус операции перед повтором.",
   );
@@ -329,7 +332,14 @@ export function parseFunnelReply(command: FunnelCommand, value: unknown) {
 
 export const funnelCatalog = z.strictObject({
   publications: z
-    .array(z.object({ id: z.uuid(), title: z.string() }))
+    .array(
+      z.object({
+        id: z.uuid(),
+        title: z.string(),
+        open: z.boolean(),
+        videoBlocks: z.array(z.uuid()),
+      }),
+    )
     .default([]),
   drafts: z.array(
     z.strictObject({

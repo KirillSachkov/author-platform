@@ -154,3 +154,9 @@ await test("adding a live recording changes access to its materials", () => {
   assert.equal(allowed("programme", record, "publish"), false);
   assert.ok(allowed("programme", record, "publish", "rights"));
 });
+
+await test("an author can grant access to personal session reminders separately", () => {
+  const reminder = { action: "reminder", id: randomUUID(), enabled: true };
+  assert.ok(allowed("settings", reminder, "settings"));
+  assert.ok(!allowed("settings", reminder, "publish", "read", "draft"));
+});

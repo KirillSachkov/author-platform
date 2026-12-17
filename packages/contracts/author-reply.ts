@@ -144,6 +144,12 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(success.parse(view));
         case "announcements":
           return ok(announcementFeed.parse(view));
+        case "reminder":
+          return ok(
+            z
+              .strictObject({ enabled: z.literal(call.command.enabled) })
+              .parse(view),
+          );
       }
     }
     case "workshop":

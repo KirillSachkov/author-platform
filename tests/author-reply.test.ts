@@ -153,6 +153,15 @@ await test("a successful funnel response matches the requested action, item and 
       { status: 200, view },
     );
   assert.deepEqual(read(item).view, item);
+  const upper = "AAAAAAAA-BBBB-4CCC-ADDD-EEEEEEEEEEEE";
+  const fromDatabase = { ...item, id: upper.toLowerCase() };
+  assert.deepEqual(
+    parseAuthorReply(
+      { tool: "funnel", command: { action: "message", id: upper } },
+      { status: 200, view: fromDatabase },
+    ).view,
+    fromDatabase,
+  );
   for (const wrong of [
     { ...item, id: other },
     { ...item, revision: 2 },
@@ -207,4 +216,41 @@ await test("entry returns the exact bot URL including a controlled offline fallb
     ])
       assert.throws(() => read(wrong));
   }
+});
+
+await test("funnel catalog sends validated fields only and media receipt matches the bytes", () => {
+  const id = "00000000-0000-4000-8000-000000000158";
+  const lesson = { id, title: "Свет", open: false, videoBlocks: [id] };
+  const catalog = {
+    drafts: [],
+    sources: [],
+    versions: [],
+    publications: [{ ...lesson, other: "never" }],
+  };
+  const result = parseAuthorReply(
+    { tool: "funnel", command: { action: "list" } },
+    { status: 200, view: catalog },
+  );
+  assert.deepEqual(result.view.publications, [lesson]);
+  const command = {
+    action: "uploadMedia",
+    name: " lesson.txt ",
+    kind: "document",
+    data: "YQ==",
+  } as const;
+  const asset = {
+    id,
+    name: "lesson.txt",
+    kind: "document",
+    bytes: 1,
+    sha256: "1".repeat(64),
+    mime: "text/plain",
+  };
+  const parse = (bytes: number) =>
+    parseAuthorReply(
+      { tool: "funnel", command },
+      { status: 200, view: { asset: { ...asset, bytes } } },
+    );
+  assert.deepEqual(parse(1).view.asset, asset);
+  assert.throws(() => parse(2048));
 });

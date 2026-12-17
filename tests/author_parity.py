@@ -156,6 +156,9 @@ async def exercise(writer, editor, publisher, owner, srv):
         editor, "funnel", "entry", source=source, versionId=published["versionId"]
     )
     assert entry["botUrl"].endswith("?start=f_" + source)
+    assert {"source": source, "versionId": published["versionId"]} in (
+        await same("funnel", "funnels", "list")
+    )["sources"]
     assert entry == cabinet(
         "funnels", dict(action="entry", source=source, versionId=published["versionId"])
     )
@@ -196,6 +199,9 @@ async def exercise(writer, editor, publisher, owner, srv):
     await denied(writer, "funnel", "confirm", **send)
     approved = await request(editor, "funnel", "confirm", **send)
     assert approved["operationId"] == send["operationId"]
+    assert (await same("funnel", "funnels", "status", operationId=send["operationId"]))[
+        "deliveries"
+    ] == {"pending": 1}
     assert approved == cabinet("funnels", dict(action="confirm", **send))
     await denied(writer, "funnel", "cancelMessage", **version)
     await denied(
@@ -211,7 +217,9 @@ async def exercise(writer, editor, publisher, owner, srv):
         "deliveries"
     ] == {"pending": 1}
     await request(editor, "funnel", "cancelMessage", **version)
-    await same("funnel", "funnels", "status", operationId=send["operationId"])
+    assert (await same("funnel", "funnels", "status", operationId=send["operationId"]))[
+        "deliveries"
+    ] == {"suppressed": 1}
     news = dict(
         title="Свет",
         text="Занятие в студии",
@@ -258,14 +266,21 @@ async def session_recording(editor, publisher, course, same):
         at=start,
         link="https://example.test/event",
     )
-    await live(publisher, "start", version=1, notify=False)
-    record = dict(action="record", id=session, version=2, materials=[mid])
-    await denied(publisher, "programme", "live", command=record)
 
     async def read():
         data = await same("programme", "courses", "live", command={"action": "list"})
         return next(x for x in data["items"] if x["id"] == session)
 
+    await denied(publisher, "settings", "reminder", id=session, enabled=True)
+    for enabled in (True, False):
+        assert await request(editor, "settings", "reminder", id=session, enabled=enabled) == dict(
+            enabled=enabled
+        )
+        assert (await read())["remind"] is enabled
+    await live(publisher, "start", version=1, notify=False)
+    await request(editor, "settings", "reminder", id=session, enabled=True, error="not_found")
+    record = dict(action="record", id=session, version=2, materials=[mid])
+    await denied(publisher, "programme", "live", command=record)
     before = await read()
     assert before["started"] and before["materials"] == [] and before["version"] == 2
     await request(editor, "programme", "live", command=record)

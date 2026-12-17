@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { LiveCommand } from "../../../../packages/contracts/live.js";
 import { livePreference } from "../../../../packages/contracts/live.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
-import { resolveAccount } from "../identity/index.js";
+import { accountForAuthorRoute } from "../delegation/index.js";
 import {
   liveSessions,
   selectReminder,
@@ -31,7 +31,7 @@ export async function authorLive(accountId: string, cmd: LiveCommand) {
 }
 
 export async function handleLive(req: Request, parts: string[]) {
-  const account = await resolveAccount(req.headers);
+  const account = await accountForAuthorRoute(req.headers);
   if (!account) return fail(401, "sign_in_required");
   const [id, action] = parts;
   if (parts.length > 2) return fail(404, "not_found");

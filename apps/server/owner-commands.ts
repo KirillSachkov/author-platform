@@ -165,6 +165,12 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
     case "settings":
       if (call.command.action === "announcements")
         return handleCourses(request("/api/v1/courses/announcements"));
+      if (call.command.action === "reminder")
+        return handleCourses(
+          request("/api/v1/courses/live/" + call.command.id + "/reminder", {
+            enabled: call.command.enabled,
+          }),
+        );
       break;
     case "checks": {
       const cmd = call.command;

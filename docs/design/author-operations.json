@@ -118,11 +118,13 @@
     ],
     "/author/live": [
       "programme.live.list",
-      "programme.live.schedule"
+      "programme.live.schedule",
+      "programme.live.record"
     ],
     "/author/live/:event": [
       "programme.live.list",
       "programme.live.reschedule",
+      "settings.reminder",
       "programme.live.announce",
       "programme.live.start",
       "programme.live.record"

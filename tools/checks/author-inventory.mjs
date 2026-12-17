@@ -195,6 +195,23 @@ for (const file of files) {
   ))
     found.add(full);
   if (!file.startsWith("apps/web/")) continue;
+  if (file === "apps/web/author-live-page.ts") {
+    const schedule = source.indexOf("function schedule(");
+    const manage = source.indexOf("function manage(");
+    if (schedule < 0 || manage <= schedule)
+      throw new Error("Не найдены формы эфиров");
+    for (const match of source.matchAll(/data-live=["']([a-zA-Z_]+)["']/g)) {
+      const name =
+        match[1] === "reminder"
+          ? "settings.reminder"
+          : "programme.live." + match[1];
+      browserActions.add(name);
+      // recordForm appears on both the schedule and the session detail.
+      if (match.index < manage) pair("/author/live", name);
+      if (match.index < schedule || match.index >= manage)
+        pair("/author/live/:event", name);
+    }
+  }
   for (const [, action] of source.matchAll(
     /\baction:\s*["']([a-zA-Z_]+)["']/g,
   )) {
