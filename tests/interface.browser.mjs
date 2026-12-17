@@ -174,47 +174,57 @@ async function telegramTabs(t, handler, options) {
   };
 }
 
-await test("concurrent sign-ins in two tabs cannot overwrite the first session", async (t) => {
-  const requests = [];
-  const { promise, resolve } = Promise.withResolvers();
-  let arrived = 0;
-  const tabs = await telegramTabs(t, async (req, res) => {
-    if (req.url === "/api/v1/auth/telegram/status") {
-      const { attemptId } = await readJson(req);
-      if (++arrived === 2) resolve();
-      await promise;
-      return json(res, 200, {
-        state: "approved",
-        telegramId: attemptId === id(1) ? "101010" : "101011",
+for (const nativeLock of [true, false])
+  await test(
+    "concurrent sign-ins in two tabs cannot overwrite the first session " +
+      (nativeLock ? "using Web Locks" : "using the fallback"),
+    async (t) => {
+      const requests = [];
+      const { promise, resolve } = Promise.withResolvers();
+      let arrived = 0;
+      const tabs = await telegramTabs(t, async (req, res) => {
+        if (req.url === "/api/v1/auth/telegram/status") {
+          const { attemptId } = await readJson(req);
+          if (++arrived === 2) resolve();
+          await promise;
+          return json(res, 200, {
+            state: "approved",
+            telegramId: attemptId === id(1) ? "101010" : "101011",
+          });
+        }
+        if (req.url === "/api/v1/auth/telegram/complete") {
+          requests.push(req.headers.cookie);
+          if (req.headers.cookie)
+            return json(res, 409, { error: "active_session" });
+          await new Promise((done) => setTimeout(done, 180));
+          return json(
+            res,
+            200,
+            { ok: true },
+            { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+          );
+        }
+        return json(res, 404, {});
       });
-    }
-    if (req.url === "/api/v1/auth/telegram/complete") {
-      requests.push(req.headers.cookie);
-      if (req.headers.cookie)
-        return json(res, 409, { error: "active_session" });
-      await new Promise((done) => setTimeout(done, 180));
-      return json(
-        res,
-        200,
-        { ok: true },
-        { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+      if (!nativeLock)
+        await tabs.context.addInitScript(() =>
+          Object.defineProperty(navigator, "locks", { value: undefined }),
+        );
+      const pages = await Promise.all([tabs.login(), tabs.login()]);
+      const views = await Promise.all(
+        pages.map(async (page) => {
+          const view = page.locator(
+            "#signed-in:visible, #telegram-conflict:visible",
+          );
+          await view.waitFor({ timeout: 5000 });
+          return view.getAttribute("id");
+        }),
       );
-    }
-    return json(res, 404, {});
-  });
-  const pages = await Promise.all([tabs.login(), tabs.login()]);
-  const views = await Promise.all(
-    pages.map(async (page) => {
-      const view = page.locator(
-        "#signed-in:visible, #telegram-conflict:visible",
-      );
-      await view.waitFor({ timeout: 5000 });
-      return view.getAttribute("id");
-    }),
+      if (nativeLock) assert.deepEqual(requests, [undefined, "session=buyer"]);
+      else assert.deepEqual(requests, [undefined]);
+      assert.deepEqual(views.sort(), ["signed-in", "telegram-conflict"]);
+    },
   );
-  assert.deepEqual(requests, [undefined, "session=buyer"]);
-  assert.deepEqual(views.sort(), ["signed-in", "telegram-conflict"]);
-});
 
 await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
   let cancel = 0;
@@ -271,24 +281,29 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
   assert.equal(cancel, 2);
 });
 
-await test("a browser without a cross-tab lock explains how to open the sign-in page", async (t) => {
-  const web = await startWebFixture((_req, res) => json(res, 401, {}));
-  t.after(web.close);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+await test("email entry remains available without Web Locks", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) => {
+    if (req.url === "/api/v1/auth/request-code")
+      return json(res, 200, { ok: true });
+    if (req.url === "/api/v1/auth/sign-in")
+      return json(
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+      );
+    return json(res, 404, {});
+  });
+  const page = await tabs.context.newPage();
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "locks", { value: undefined }),
   );
-  await page.goto(web.url + "/account");
-  await page
-    .getByText("Для безопасного входа", { exact: false })
-    .waitFor({ timeout: 1500 });
-  assert.equal(await page.locator("#telegram-login").isEnabled(), false);
-  assert.equal(
-    await page.locator("#email-form button[type=submit]").isEnabled(),
-    false,
-  );
+  await page.goto(tabs.url + "/account");
+  await page.locator("#email-login").click({ timeout: 2000 });
+  await page.locator("#email").fill("buyer@example.test");
+  await page.locator("#email-form button[type=submit]").click();
+  await page.locator("#code").fill("123456");
+  await page.locator("#signed-in").waitFor({ timeout: 5000 });
 });
 
 await test("approval can still be cancelled while another tab is finishing sign-in", async (t) => {

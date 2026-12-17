@@ -107,6 +107,35 @@ await test("checkout shows only methods available for that offer", async (t) => 
   assert.doesNotMatch(html, /value="tbank"/);
 });
 
+await test("an old offer with no payment methods still lets a guest sign in to check access", async (t) => {
+  const id = randomUUID();
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      offers: [
+        {
+          id,
+          title: "Курс",
+          amount: 100,
+          currency: "RUB",
+          parts: [
+            { kind: "course", id: randomUUID(), title: "Курс", days: null },
+          ],
+          methods: [],
+        },
+      ],
+      methods: [],
+    }),
+  );
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/offers/" + id)).text();
+  assert.ok(
+    html.includes(
+      'href="/account?returnTo=' + encodeURIComponent("/offers/" + id) + '"',
+    ),
+  );
+  assert.doesNotMatch(html, /Оплатить ·/);
+});
+
 await test("an issued historical course reports missing acceptance evidence", async (t) => {
   const id = randomUUID();
   const web = await startWebFixture((_req, res) =>

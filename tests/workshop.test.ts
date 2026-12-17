@@ -104,6 +104,25 @@ await test("public page returns after sign-in, offers waitlist between intakes a
   );
 });
 
+import { json, startWebFixture } from "./web-auth.fixture.js";
+await test("the workshop proxy rejects non-boolean backup availability", async (t) => {
+  const web = await startWebFixture((_req, res) =>
+    json(res, 200, {
+      items: [],
+      waiting: null,
+      identity: "account",
+      canEmailBackup: "false",
+    }),
+  );
+  t.after(web.close);
+  const response = await fetch(web.url + "/api/v1/workshop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: web.url },
+    body: JSON.stringify({ action: "list" }),
+  });
+  assert.equal(response.status, 502);
+});
+
 await test("recording links reject malformed input and normalize HTTPS before publication", () => {
   const cmd = { action: "record", slug: "demo", version: 1 };
   assert.equal(

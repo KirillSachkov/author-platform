@@ -1,3 +1,4 @@
+import { SignInBusy, withSignInLock } from "./sign-in-lock.js";
 import { commerceDestination, learningDestination } from "./entry-route.js";
 import {
   contactPaths,
@@ -410,22 +411,33 @@ function lockActions(locked: boolean) {
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
     field.readOnly = locked;
 }
-// Hold the lock until the browser has applied the session cookie. Telegram
-// can still be cancelled while a different tab is finishing sign-in.
-const signInLock = "cabinet-sign-in";
 function postAuth(
   operation: string,
   body: Record<string, string | undefined>,
   signal?: AbortSignal,
 ) {
-  const send = () =>
-    fetch(`/api/v1/auth/${operation}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      ...(signal ? { signal } : {}),
-    });
-  if (operation === "sign-in") return navigator.locks.request(signInLock, send);
+  const send = async () => {
+    // Don't leave a cookie-setting request running beyond the fallback lock.
+    const controller =
+      operation === "sign-in" || operation === "telegram/complete"
+        ? new AbortController()
+        : undefined;
+    const timeout = controller
+      ? window.setTimeout(() => controller.abort(), 25000)
+      : undefined;
+    const abort = controller?.signal ?? signal;
+    try {
+      return await fetch(`/api/v1/auth/${operation}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...(abort ? { signal: abort } : {}),
+      });
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  };
+  if (operation === "sign-in") return withSignInLock(send);
   return send();
 }
 function hasSuccess(result: unknown) {
@@ -467,7 +479,11 @@ async function submit(
         true,
       );
     }
-  } catch {
+  } catch (reason) {
+    if (reason instanceof SignInBusy) {
+      show("telegram-conflict");
+      return;
+    }
     showConnectionError(
       operation === "sign-out"
         ? undefined
@@ -551,10 +567,9 @@ async function checkTelegramStatus() {
           showTelegramApproval(attempt, status.telegramId);
         else {
           attempt.approved = true;
-          await navigator.locks.request(
-            signInLock,
-            { signal: request.signal },
+          await withSignInLock(
             () => finishTelegram("complete"),
+            request.signal,
           );
         }
         break;
@@ -569,11 +584,17 @@ async function checkTelegramStatus() {
         enterCabinet();
         break;
     }
-  } catch {
-    if (!request.signal.aborted && attempt === telegramAttempt)
-      showConnectionError(() => {
-        checkTelegramStatus().catch(connectionError);
-      });
+  } catch (reason) {
+    if (request.signal.aborted || attempt !== telegramAttempt) return;
+    if (reason instanceof SignInBusy) {
+      clearTelegramAttempt();
+      show("telegram-conflict");
+      return;
+    }
+    attempt.approved = false;
+    showConnectionError(() => {
+      checkTelegramStatus().catch(connectionError);
+    });
   } finally {
     if (attempt.statusRequest === request) delete attempt.statusRequest;
   }
@@ -798,17 +819,7 @@ window.addEventListener("pageshow", (event) => {
 
 const email = find<HTMLInputElement>("email");
 const code = find<HTMLInputElement>("code");
-if (email && code && !navigator.locks) {
-  lockActions(true);
-  if (screen === "entry-step") show("email-step", false);
-  setError(
-    "email",
-    "Для безопасного входа открой сайт по HTTPS в обновлённом браузере.",
-  );
-  find("email-form")?.addEventListener("submit", (event) =>
-    event.preventDefault(),
-  );
-} else if (email && code) {
+if (email && code) {
   try {
     email.value = sessionStorage.getItem("checkout-email") ?? "";
     sessionStorage.removeItem("checkout-email");

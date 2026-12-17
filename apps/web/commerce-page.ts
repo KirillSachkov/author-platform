@@ -282,7 +282,7 @@ function offerPage(
       : `<form class="pform" data-offer="${o.id}" novalidate><h1 class="h1">${title}</h1>${periods}${email}<span class="ferr" role="alert" data-error hidden></span>${
           o.methods.length
             ? `${terms(o)}${action}${clubTerms(o)}${courses.length ? "" : offerTerms()}`
-            : '<p class="empty">Способы оплаты пока недоступны.</p>'
+            : `<p class="empty">Способы оплаты пока недоступны.</p>${cabinet ? "" : `<a class="btn btn-acc" href="${h(signIn)}">Войти и проверить доступ</a>`}`
         }</form>`,
     aside: saleCard(o, cabinet),
   });
