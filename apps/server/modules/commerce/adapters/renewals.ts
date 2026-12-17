@@ -34,7 +34,7 @@ export async function subscription(account: string) {
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
        FROM commerce_club_consents s WHERE account_id=$1
-     ORDER BY agreed_on DESC LIMIT 1`,
+     ORDER BY (s.state IN ('active','pending')) DESC,agreed_on DESC,parent_attempt DESC LIMIT 1`,
         [account],
       )
     ).rows[0] ?? null

@@ -316,6 +316,31 @@ def verify_conflicting_renewals(person):
     )
     print("PASS: conflicting renewals left both buyers untouched with no new attempt")
 
+    # A resolved, newer cancellation on the second account must never hide
+    # a still active agreement, and the quoted amount must remain unchanged.
+    sql(
+        """UPDATE commerce_club_consents SET state='cancelled',agreed_on=agreed_on+interval '1 second',
+           stopped_at=now() WHERE account_id=:'id'""",
+        id=before[1]["accountId"],
+    )
+    preview = add_telegram(email, mail, person)
+    command = review(preview, email, person)
+    assert preview["preview"]["renewals"] == 1
+    sql(
+        "UPDATE commerce_club_consents SET amount=amount+100 WHERE account_id=:'id'",
+        id=before[0]["accountId"],
+    )
+    assert expect(409, contact + "merge", command, mail)[1] == {"error": "conflict"}
+    assert [buyer(mail), buyer(chat)] == before
+    consent = review(add_telegram(email, mail, person), email, person)
+    active = subscriptions()[0]
+    assert active["state"] == "active"
+    assert expect(200, contact + "merge", consent, mail)[1]["state"] == "merged"
+    restored = telegram(person)
+    assert expect(200, "commerce/subscription", session=restored)[1] == active
+    assert len(expect(200, "commerce/orders", session=restored)[1]) == 2
+    print("PASS: an active renewal stays visible after joining a more recent cancellation")
+
 
 conflicts(user + 6)
 author_conflict(user + 7)
