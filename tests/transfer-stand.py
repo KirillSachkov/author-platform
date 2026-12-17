@@ -154,6 +154,7 @@ source["progress"] = [
     dict(kind="read", target="lesson", account="first", at=earlier, completed=True),
     dict(kind="position", target="take", account="first", at=earlier, seconds=7.25),
     dict(kind="bookmark", target="lesson", account="first", at=earlier),
+    dict(kind="read", target="extra", account="first", at=earlier, completed=False),
 ]
 duplicate_address = uuid4().hex + "@example.test"
 source["directory"]["accounts"].append(actor("occupied"))
@@ -255,7 +256,18 @@ view = expect(200, lesson, session=session)[1]
 assert view["saved"] and view["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 7.25
 expect(200, "courses/" + cid, session=session)
+extra = "courses/" + cid + "/lessons/" + mapping["materials"][1]["target"]
+assert not expect(200, extra, session=session)[1]["completed"]
 check_old_lesson(session, mid)
+# Opening the lesson records a local visit. The learner owns this progress row now.
+assert (
+    sql(
+        "SELECT visit IS NOT NULL FROM learning_lessons WHERE account_id=:'u' AND material=:'m'",
+        u=first,
+        m=mid,
+    )
+    == "t"
+)
 expect(200, lesson + "/bookmark", dict(saved=False), session)
 for reason in ["blocked", "expired-binding", "mismatch"]:
     held = deepcopy(source)
@@ -281,6 +293,7 @@ command("preview", remapped, error="incomplete_transfer")
 next_source = deepcopy(source)
 next_source["progress"][1].update(seconds=18.5, at=cutover)
 next_source["progress"][0].update(completed=False, at=cutover)
+next_source["progress"][3].update(completed=True, at=cutover)
 next_source.update(revision=2, asOf="2024-03-01T00:00:00.000Z")
 batch = next_source["entitlements"]
 batch["payments"][0]["state"] = "refunded"
@@ -293,7 +306,8 @@ assert memberships(first) == "2|1|1"
 command("apply", next_source, delta["confirmation"])
 assert memberships(first) == "0|0|0" and memberships(second) == "2|1|1"
 view = expect(200, lesson, session=session)[1]
-assert not view["saved"] and not view["completed"]
+assert not view["saved"] and view["completed"]
+assert expect(200, extra, session=session)[1]["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 18.5
 visit = expect(200, video + "/progress", dict(visit=True), session)[1]["visitId"]
 expect(
