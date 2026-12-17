@@ -215,14 +215,15 @@ await test("a private rehearsal has the same offer button without a live source 
     if (old === undefined) delete process.env.TELEGRAM_ACCOUNT_URL;
     else process.env.TELEGRAM_ACCOUNT_URL = old;
   });
-  const rehearsal = { ...sample, format: "rich", previewOffer: sample.id };
+  const id = "BBCCDDEE-FEED-4567-8111-AACCBBCCDDDD";
+  const rehearsal = { ...sample, format: "rich", previewOffer: id };
   const message = payload(rehearsal);
   assert.deepEqual(
     (message.reply_markup as { inline_keyboard: unknown[] }).inline_keyboard[0],
     [
       {
         text: "Открыть предложение",
-        url: "https://courses.example.test/offers/" + sample.id,
+        url: "https://courses.example.test/offers/" + id.toLowerCase(),
       },
     ],
   );

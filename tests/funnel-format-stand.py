@@ -105,7 +105,7 @@ def delivered(recipient, trial):
     )
     result = next_message()
     assert result["chat_id"] == str(recipient)
-    assert result["text"] == "🚀 Тема урока 123"
+    assert result["text"] == "🚀 Тема урока 390"
     assert result["entities"] == [
         dict(type="bold", offset=3, length=4),
         dict(type="text_link", offset=8, length=5, url="https://example.test/?a=1&b=2"),
@@ -144,18 +144,22 @@ def browser_editor():
             )
             browser("click", control)
 
-        def open_draft():
+        def open_draft(code):
             login(author, "/author/funnels")
             wait_until(f"document.querySelector('#drafts option[value={slug}]') !== null")
             browser("select", "#drafts", slug)
             browser("wait", preview + " strong")
-            wait_until(field + ".value === " + json.dumps(message))
-            assert browser("get", "text", preview) == "🚀 Тема урока 123"
+            wait_until(field + ".value === " + json.dumps(message.replace("123", code)))
+            assert browser("get", "text", preview) == "🚀 Тема урока " + code
             assert browser("get", "attr", preview + " a", "href") == "https://example.test/?a=1&b=2"
-            assert browser("get", "text", preview + " code") == "123"
+            assert browser("get", "text", preview + " code") == code
 
         browser("set", "viewport", "390", "844")
-        open_draft()
+        open_draft("123")
+        browser("fill", area, "&lt;")
+        browser("eval", field + ".setSelectionRange(1,3)")
+        click(step + "[data-toolbar] button:first-child")
+        assert browser("get", "value", area) == "&lt;", "Do not split an encoded character"
         browser("fill", area, "<pre>" + "слово" * 60 + "</pre>")
         browser("wait", preview + " pre")
         assert browser("eval", "document.documentElement.scrollWidth <= innerWidth") == "true", (
@@ -190,7 +194,8 @@ def browser_editor():
         click('#draft button[type="submit"]')
         wait_until("document.activeElement === " + field)
         assert command("preview", slug=slug)["revision"] == 1
-        browser("fill", area, message)
+        draft["steps"][0]["text"] = message.replace("123", "390")
+        browser("fill", area, draft["steps"][0]["text"])
         browser("wait", preview + " code")
         wait_until(field + ".checkValidity()")
         browser(
@@ -204,7 +209,7 @@ def browser_editor():
         browser("wait", "--text", "Черновик сохранён.")
         browser("record", "stop")
         browser("set", "viewport", "1440", "1000")
-        open_draft()
+        open_draft("390")
         browser(
             "eval",
             "document.querySelector("
@@ -214,7 +219,7 @@ def browser_editor():
         capture("funnel-format-desktop")
         click(step + "[data-rich]")
         wait_until("document.querySelector(" + json.dumps(step + "[data-style-tools]") + ").hidden")
-        wait_until(field + ".value === " + json.dumps(message))
+        wait_until(field + ".value === " + json.dumps(draft["steps"][0]["text"]))
 
 
 def mcp_save():
@@ -255,6 +260,7 @@ try:
     mcp_save()
     browser_editor()
     view = command("preview", slug=slug)
+    assert view["revision"] == 2
     assert view["draft"] == draft
     version = dict(slug=slug, expectedRevision=view["revision"])
     op = str(uuid4())

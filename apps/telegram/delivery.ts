@@ -156,7 +156,7 @@ export function funnelOfferUrl(
   const origin = process.env.TELEGRAM_ACCOUNT_URL;
   const id = offer?.id ?? previewOffer;
   if (!id || !origin) return undefined;
-  const url = new URL("/offers/" + id, origin);
+  const url = new URL("/offers/" + id.toLowerCase(), origin);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
   if (offer) url.searchParams.set("source", offer.source);
   return url.href;

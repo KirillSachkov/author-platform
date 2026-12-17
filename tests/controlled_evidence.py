@@ -32,7 +32,7 @@ def report_passed(issue, filename, checks):
         actual=actual,
         reference=report.name,
     )
-    entry.write_text(
-        json.dumps(dict(evidence=[result], ownerAcceptance=[]), ensure_ascii=False, indent=2)
-    )
+    history = json.loads(entry.read_text()) if entry.exists() else dict(ownerAcceptance=[])
+    history.setdefault("evidence", []).append(result)
+    entry.write_text(json.dumps(history, ensure_ascii=False, indent=2))
     print(json.dumps(dict(**run, checks=len(checks))))

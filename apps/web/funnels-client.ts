@@ -590,11 +590,18 @@ function setupFormatting(fieldset: Element, enabled: boolean) {
         "</" +
         tag +
         ">";
+      const next =
+        area.value.slice(0, start) + replacement + area.value.slice(end);
+      const before = formatTelegram(area.value);
+      const after = formatTelegram(next);
       if (
-        !formatTelegram(replacement) ||
-        area.value.length - content.length + replacement.length > area.maxLength
+        !before ||
+        !after ||
+        before.text !== after.text ||
+        next.length > area.maxLength
       ) {
-        notice.textContent = "Проверь длину текста и адрес ссылки.";
+        notice.textContent =
+          "Проверь границы выделения, длину текста и адрес ссылки.";
         return;
       }
       area.setRangeText(replacement, start, end, "end");
