@@ -27,7 +27,7 @@ const confirmation = z.strictObject({
 interface Recovery {
   id: string;
   account_id: string;
-  old_email: string;
+  old_email: string | null;
   new_email: string;
   contact_version: number;
   telegram_links: string;
@@ -114,13 +114,15 @@ export async function beginRecovery(
     const {
       rows: [account],
     } = await db.query<{
-      email: string;
+      email: string | null;
       contact_version: number;
       occupied: boolean;
     }>(
       `SELECT email, contact_version,
               EXISTS (SELECT 1 FROM identity."user" WHERE email=$2) AS occupied
-       FROM identity."user" WHERE id=$1 AND "emailVerified"
+       FROM identity."user" WHERE id=$1
+         AND ("emailVerified" OR (email IS NULL AND EXISTS (
+           SELECT 1 FROM identity.telegram_link WHERE account_id=$1)))
          AND NOT EXISTS (SELECT 1 FROM identity.author WHERE user_id=$1)`,
       [accountId, email],
     );
@@ -191,11 +193,11 @@ function deliverRecovery(id: string) {
 async function applyRecovery(db: PoolClient, row: Recovery) {
   // Keep the account mapping stable while any in-flight email login finishes.
   for (const email of [row.old_email, row.new_email].sort())
-    await db.query(emailLock, [email]);
+    if (email !== null) await db.query(emailLock, [email]);
   await db.query("LOCK TABLE identity.author IN SHARE MODE");
   const account = await db.query(
-    `SELECT 1 FROM identity."user" WHERE id=$1 AND email=$2 AND contact_version=$3
-       AND "emailVerified" AND NOT EXISTS (SELECT 1 FROM identity.author WHERE user_id=$1)
+    `SELECT 1 FROM identity."user" WHERE id=$1 AND email IS NOT DISTINCT FROM $2 AND contact_version=$3
+       AND ("emailVerified" OR email IS NULL) AND NOT EXISTS (SELECT 1 FROM identity.author WHERE user_id=$1)
      FOR UPDATE`,
     [row.account_id, row.old_email, row.contact_version],
   );
@@ -208,7 +210,7 @@ async function applyRecovery(db: PoolClient, row: Recovery) {
   await db.query("SAVEPOINT apply_recovery");
   try {
     await db.query(
-      `UPDATE identity."user" SET email=$2, "updatedAt"=now(), contact_version=contact_version+1 WHERE id=$1`,
+      `UPDATE identity."user" SET email=$2, "emailVerified"=true, "updatedAt"=now(), contact_version=contact_version+1 WHERE id=$1`,
       [row.account_id, row.new_email],
     );
   } catch (err) {

@@ -3,11 +3,22 @@
 import json
 import re
 import time
-from urllib.parse import parse_qs, urlparse
-from urllib.request import urlopen
+from urllib.parse import parse_qs, quote, urlparse
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from identity_fixture import account, begin, cookie, decide, expect, output, prefix, start, status, user
+from identity_fixture import (
+    account,
+    begin,
+    cookie,
+    decide,
+    expect,
+    output,
+    prefix,
+    start,
+    status,
+    user,
+)
 
 contact = "account/contact/"
 
@@ -45,7 +56,9 @@ def code(address, subject):
 
 
 def add_address(session, person, email):
-    step = expect(200, contact + "begin", dict(kind="email", current="telegram", email=email), session)[1]
+    step = expect(
+        200, contact + "begin", dict(kind="email", current="telegram", email=email), session
+    )[1]
     command = dict(id=step["id"])
     expect(409, contact + "current", command, session)
     approve(step, person, "change-current")
@@ -73,8 +86,18 @@ def recover_lost_telegram(author, person):
     expect(401, contact + "begin", dict(kind="unlink", current="email"), session)
     assert expect(200, prefix + "link", session=session)[1] == {"telegramId": str(person)}
     email = f"verified-{uuid4().hex}@example.test"
-    request = dict(action="recover", accountId=before["accountId"], email=email,
-                   idempotencyKey=str(uuid4()), independentlyVerified=True)
+    request = dict(
+        action="recover",
+        accountId=before["accountId"],
+        email=email,
+        idempotencyKey=str(uuid4()),
+        independentlyVerified=True,
+    )
+    url = status["url"] + "/author/support/students/" + quote(before["accountId"], safe="")
+    with urlopen(Request(url, headers={"Cookie": author}), timeout=10) as response:
+        form = response.read().decode().split('id="begin-recovery"', 1)[1].split("</form>", 1)[0]
+        assert f'name="accountId" type="hidden" value="{before["accountId"]}"' in form
+        assert 'type="checkbox" required' in form and 'type="email"' in form
     expect(403, "support", request, session)
     expect(400, "support", dict(request, independentlyVerified=False), author)
     expect(400, "support", dict(request, id=str(uuid4())), author)
@@ -92,7 +115,14 @@ def recover_lost_telegram(author, person):
 
 
 owner_email, author = account()
-operator = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+operator = [
+    "docker",
+    "exec",
+    "-i",
+    status["project"] + "-api-1",
+    "node",
+    "dist/apps/server/author.js",
+]
 output(*operator, "grant", data=owner_email)
 try:
     recover_lost_telegram(author, user + 1)
