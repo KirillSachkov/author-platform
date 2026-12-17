@@ -7,14 +7,13 @@ export async function planMerge(
   { source, destination }: AccountPair,
 ) {
   const ids = [source, destination];
-  let member = false;
+  const terms = new Map<string, Awaited<ReturnType<typeof clubTerm>>>();
   for (const id of [...ids].sort()) {
-    const term = await clubTerm({ query }, id);
-    member ||= term.active;
+    terms.set(id, await clubTerm({ query }, id));
   }
   const {
     rows: [summary],
-  } = await query<{ rights: number; facts: string; lifetime: boolean }>(
+  } = await query<{ rights: number; facts: string }>(
     `
     WITH basis AS (
       SELECT account_id,purchase_id,kind,target_id,starts_at,expires_at,revoked_at
@@ -29,7 +28,6 @@ export async function planMerge(
     SELECT ((SELECT count(*) FROM basis WHERE revoked_at IS NULL)
            + (SELECT count(DISTINCT course_id) FROM courses)
            + (SELECT count(DISTINCT material_id) FROM materials))::int AS rights,
-           EXISTS(SELECT FROM basis WHERE kind='club' AND revoked_at IS NULL AND expires_at IS NULL) AS lifetime,
            jsonb_build_array(
              (SELECT jsonb_agg(b ORDER BY purchase_id,kind,target_id) FROM basis b),
              (SELECT jsonb_agg(c ORDER BY course_id,account_id) FROM courses c),
@@ -40,7 +38,25 @@ export async function planMerge(
   if (!summary) throw new Error("Missing access summary");
   return {
     ...summary,
-    member,
+    member: Array.from(terms.values()).some((term) => term.active),
+    overlapsRenewal(renewal: {
+      account_id: string;
+      next_due: Date | null;
+      state: string;
+    }) {
+      for (const [id, term] of terms) {
+        if (term.hasLifetimeGrant) return true;
+        if (id === renewal.account_id || !term.active) continue;
+        if (
+          renewal.state === "pending" ||
+          !renewal.next_due ||
+          !term.expires ||
+          new Date(term.expires) > renewal.next_due
+        )
+          return true;
+      }
+      return false;
+    },
     async apply() {
       // Keep every independent purchase and revocation. A transfer is never
       // an issuance and never recalculates how many days somebody paid for.

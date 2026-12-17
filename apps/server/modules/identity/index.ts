@@ -356,3 +356,16 @@ export function telegramSnapshot(
 ) {
   return readSnapshot(query, bot, telegramId);
 }
+
+import { historySubjects as previousSubjects } from "./adapters/database.js";
+export function historySubjects(account: string) {
+  return previousSubjects(account);
+}
+
+import { withCurrentAccount as currentAccountWrite } from "./adapters/database.js";
+export function withCurrentAccount(
+  account: string,
+  run: (query: TransactionQuery) => Promise<unknown>,
+) {
+  return currentAccountWrite(account, run);
+}

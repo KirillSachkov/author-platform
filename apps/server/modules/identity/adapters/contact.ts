@@ -23,6 +23,7 @@ import {
   beginTelegram,
   botIdentity,
   contactBotDestination,
+  pinConflictingLink,
 } from "./telegram.js";
 
 type Stage = ContactResult["state"];
@@ -145,6 +146,9 @@ async function begin(
   if (
     (!row.old_telegram &&
       (input.current === "telegram" || input.kind === "unlink")) ||
+    (input.kind === "telegram" &&
+      input.fromLink &&
+      !(await pinConflictingLink(db, row.id, input.fromLink))) ||
     row.new_email === row.old_email
   ) {
     await db.query("DELETE FROM identity.contact_change WHERE id=$1", [row.id]);
@@ -291,7 +295,14 @@ async function advance(
     if (action !== "status" && attempt.state !== "approved")
       return error(409, "pending");
     tg = attempt.telegram_id;
-    if (row.stage === "next") {
+    if (row.stage === "next" && action !== "status") {
+      if (
+        row.target_id &&
+        (row.target_id !== attempt.target_id ||
+          row.target_version !== attempt.target_version ||
+          row.next_telegram !== tg)
+      )
+        return terminal(db, row, "conflict");
       row.target_id = attempt.target_id;
       row.target_version = attempt.target_version;
       row.next_telegram = tg;

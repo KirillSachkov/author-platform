@@ -318,3 +318,30 @@ export async function demoAccount(role: "author" | "buyer") {
   );
   return result.rows[0]?.id;
 }
+
+export async function historySubjects(account: string) {
+  // A merged buyer may later replace Telegram with email and then combine
+  // accounts again. Keep the chain of IDs without rewriting prior events.
+  const { rows } = await database.query<{ id: string }>(
+    `WITH RECURSIVE subjects(id) AS (
+      SELECT $1::text
+      UNION
+      SELECT m.source_id FROM identity.account_merge m JOIN subjects s ON s.id=m.destination_id
+    ) SELECT id FROM subjects`,
+    [account],
+  );
+  return rows.map(({ id }) => id);
+}
+
+export function withCurrentAccount(
+  account: string,
+  run: (query: TransactionQuery) => Promise<unknown>,
+) {
+  return identityTransaction(async (client) => {
+    const query: TransactionQuery = client.query.bind(client);
+    if (!(await lockCurrentAccount(query, account))) return false;
+    await query("SET LOCAL search_path=public,identity");
+    await run(query);
+    return true;
+  });
+}

@@ -351,6 +351,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
       - name: Подготовить браузер для проверки набора
         run: |
           npm install --prefix "$RUNNER_TEMP/enrollment" --no-audit --no-fund agent-browser@0.43.0

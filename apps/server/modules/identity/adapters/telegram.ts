@@ -1,10 +1,12 @@
 import { createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { CompiledQuery, type Transaction } from "kysely";
 import {
   botReply,
   confirmationCode,
   type BotReply,
   type TelegramEvent,
+  type TelegramProof,
 } from "../../../../../packages/contracts/telegram.js";
 import { database, identityConnection as connection } from "./database.js";
 
@@ -36,6 +38,22 @@ export async function linkedTelegram(accountId: string) {
     [accountId, botIdentity()],
   );
   return result.rows[0]?.telegram_id;
+}
+export async function pinConflictingLink(
+  db: PoolClient,
+  change: string,
+  proof: TelegramProof,
+) {
+  const result = await db.query(
+    `UPDATE identity.contact_change c SET target_id=a.target_id,target_version=a.target_version,next_telegram=a.telegram_id
+     FROM identity.telegram_attempt a
+     WHERE c.id=$1 AND a.id=$2 AND a.secret_hash=$3 AND a.account_id=c.account_id
+       AND c.bot=a.bot AND a.purpose='link' AND a.state='conflict'
+       AND a.contact_version=c.initial_version AND a.expires>clock_timestamp()
+       AND a.telegram_id IS NOT NULL AND a.target_id IS NOT NULL AND a.target_version IS NOT NULL`,
+    [change, proof.attemptId, digest(proof.browserSecret)],
+  );
+  return result.rowCount === 1;
 }
 function contactStartToken(id: string) {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -129,23 +147,19 @@ async function decide(
   if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
     if (
-      (row.purpose === "change-next" || row.purpose === "link") &&
-      !row.telegram_id
+      !row.telegram_id &&
+      (row.identify_by_bot ||
+        row.purpose === "change-next" ||
+        row.purpose === "link")
     ) {
+      // Pin the owner at the first private /start. Later changes must not
+      // turn an occupied contact into a free one, or switch the signed-in buyer.
+      const owner = row.identify_by_bot
+        ? "account_id=u.id,contact_version=u.contact_version"
+        : "target_id=u.id,target_version=u.contact_version";
       await query(
         db,
-        `UPDATE identity.telegram_attempt a SET target_id=u.id,target_version=u.contact_version
-         FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
-         WHERE a.id=$1 AND l.bot=a.bot AND l.telegram_id=$2`,
-        [row.id, event.telegramId],
-      );
-    }
-    if (row.identify_by_bot && !row.telegram_id) {
-      // Pin the account seen in the private chat. A later replacement or
-      // recovery must invalidate the proof, even before browser completion.
-      await query(
-        db,
-        `UPDATE identity.telegram_attempt a SET account_id=u.id,contact_version=u.contact_version
+        `UPDATE identity.telegram_attempt a SET ${owner}
          FROM identity.telegram_link l JOIN identity."user" u ON u.id=l.account_id
          WHERE a.id=$1 AND l.bot=a.bot AND l.telegram_id=$2`,
         [row.id, event.telegramId],

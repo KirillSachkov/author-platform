@@ -3,6 +3,10 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import os
+import subprocess
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 import time
 from urllib.parse import parse_qs, quote, urlparse
 from urllib.request import Request, urlopen
@@ -86,6 +90,32 @@ assert buyer(account(address)[1]) == buyer(telegram(user)) == buyer(session)
 print("PASS: verified a voluntary second method without changing the buyer")
 
 
+def delegation_check(author, command, response):
+    with TemporaryDirectory() as directory:
+        env = {**os.environ, "XDG_CONFIG_HOME": directory}
+        fingerprint = subprocess.check_output(
+            ["./author-mcp", "setup", status["project"]], env=env, text=True
+        ).strip()
+
+        def delegated():
+            reply = subprocess.check_output(
+                ["node", "dist/tests/mcp-sdk-client.js"],
+                env=env,
+                input=json.dumps(command) + "\n",
+                text=True,
+                timeout=60,
+            )
+            return json.loads(reply)
+
+        expect(200, "delegation/connect", {"fingerprint": fingerprint}, author)
+        try:
+            assert delegated()["structuredContent"] == response
+        finally:
+            expect(200, "delegation/revoke", {}, author)
+        denied = delegated()
+        assert denied["isError"] and denied["structuredContent"] == {"error": "sign_in_required"}
+
+
 def recover_lost_telegram(author, person):
     session = telegram(person)
     before = buyer(session)
@@ -104,12 +134,19 @@ def recover_lost_telegram(author, person):
         form = response.read().decode().split('id="begin-recovery"', 1)[1].split("</form>", 1)[0]
         assert f'name="accountId" type="hidden" value="{before["accountId"]}"' in form
         assert 'type="checkbox" required' in form and 'type="email"' in form
+    for headers, denied in [({}, 401), ({"Cookie": session}, 403)]:
+        try:
+            with urlopen(Request(url, headers=headers), timeout=10):
+                raise AssertionError("Private buyer card available without author access")
+        except HTTPError as error:
+            assert error.code == denied and 'id="begin-recovery"' not in error.read().decode()
     expect(403, "support", request, session)
     expect(400, "support", dict(request, independentlyVerified=False), author)
     expect(400, "support", dict(request, id=str(uuid4())), author)
     step = expect(200, "support", request, author)[1]
     assert step["state"] == "pending" and buyer(session) == before
     assert expect(200, "support", request, author)[1] == step
+    delegation_check(author, request, step)
     confirm = dict(id=step["id"], code=code(email, "Подтверждение восстановления кабинета"))
     assert expect(200, "auth/recovery/confirm", confirm)[1]["state"] == "done"
     expect(401, "account", session=session)
@@ -184,6 +221,36 @@ def review(result, address, person):
     return dict(id=result["id"], confirmation=result["confirmation"], agree=True)
 
 
+def confirm_occupied_telegram(person):
+    email, mail = account()
+    chat = telegram(person)
+    before = [buyer(mail), buyer(chat)]
+    proof, token = begin("link", mail)
+    assert start(person, token)["purpose"] == "link"
+    decide(person, proof)
+    assert expect(409, prefix + "complete", proof, mail)[1] == {"error": "conflict"}
+    command = dict(kind="telegram", current="email", fromLink=proof)
+    expect(409, contact + "begin", command, account()[1])
+    expect(
+        409, contact + "begin", dict(command, fromLink=dict(proof, browserSecret="x" * 43)), mail
+    )
+
+    def complete_step(who, expected):
+        step = expect(200, contact + "begin", command, mail)[1]
+        verify = dict(id=step["id"], code=code(email, "Привязка Telegram"))
+        next_step = expect(200, contact + "current", verify, mail)[1]
+        approve(next_step, who, "change-next")
+        return expect(expected, contact + "next", dict(id=step["id"]), mail)[1]
+
+    assert complete_step(person + 1, 409) == {"error": "conflict"}
+    assert expect(200, prefix + "link", session=mail)[1] == {"telegramId": None}
+    assert [buyer(mail), buyer(chat)] == before
+    preview = complete_step(person, 200)
+    review(preview, email, person)
+    expect(200, contact + "cancel", dict(id=preview["id"]), mail)
+    print("PASS: the occupied Telegram and owner remain pinned throughout the second verification")
+
+
 def combine_empty(person, from_email):
     email, mail_session = account()
     tg_session = telegram(person)
@@ -223,8 +290,71 @@ def combine_empty(person, from_email):
     print("PASS: reviewed both contacts, merged one empty duplicate and revoked all old sessions")
 
 
+confirm_occupied_telegram(user + 17)
 combine_empty(user + 3, True)
 combine_empty(user + 4, False)
+
+
+def archived_lesson(person):
+    email, mail = account()
+    chat = telegram(person)
+    source, dest = buyer(mail)["accountId"], buyer(chat)["accountId"]
+    course = expect(200, "courses", dict(action="create", title="Свет в полдень"), author)[1]["id"]
+    lesson = expect(
+        200,
+        "courses",
+        dict(
+            action="addLesson",
+            courseId=course,
+            version=1,
+            title="Резкая тень",
+            text="Меняем точку съёмки",
+            publish=True,
+        ),
+        author,
+    )[1]["materialId"]
+    expect(200, "courses", dict(action="publishProgramme", courseId=course, version=2), author)
+    expect(200, "courses/club", dict(action="include", kind="course", id=course), author)
+    sql(
+        """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+              VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',NULL)""",
+        id=source,
+    )
+    route = f"courses/{course}/lessons/{lesson}"
+    expect(200, route, session=mail)
+    expect(200, route + "/progress", dict(completed=True), mail)
+    expect(200, "courses/club", dict(action="archive", kind="course", id=course), author)
+    expect(403, route, session=chat)
+    assert expect(200, route, session=mail)[1]["completed"]
+    first = sql(
+        "SELECT started_at FROM activity.club_course_start WHERE subject=:'id' AND course=:'course'",
+        id=source,
+        course=course,
+    )
+    assert first
+    # A later start must not hide proof of opening before the archive cutoff.
+    sql(
+        """INSERT INTO activity.club_course_start(subject,course,started_at) VALUES (:'id',:'course',now())""",
+        id=dest,
+        course=course,
+    )
+    before = expect(200, "support", dict(action="student", accountId=source), author)[1]["history"]
+    command = review(add_telegram(email, mail, person), email, person)
+    assert expect(200, contact + "merge", command, mail)[1]["state"] == "merged"
+    restored = telegram(person)
+    assert expect(200, route, session=restored)[1]["completed"]
+    assert (
+        sql(
+            "SELECT started_at FROM activity.club_course_start WHERE subject=:'id' AND course=:'course'",
+            id=dest,
+            course=course,
+        )
+        == first
+    )
+    after = expect(200, "support", dict(action="student", accountId=dest), author)[1]["history"]
+    assert any(e["kind"] == "lesson.opened" for e in before)
+    assert all(e in after for e in before if e["kind"] == "lesson.opened")
+    print("PASS: preserved the earliest club course start and original activity history")
 
 
 def combined_waitlist(person):
@@ -245,6 +375,9 @@ def combined_waitlist(person):
             chat = telegram(person_id)
             source, dest = buyer(mail)["accountId"], buyer(chat)["accountId"]
             expect(200, waitlist, join, mail)
+            first_joined = sql(
+                "SELECT joined_at FROM commerce_club_waitlist WHERE account_id=:'id'", id=source
+            )
             if variant == "both":
                 expect(200, waitlist, join, chat)
             if variant == "member":
@@ -261,6 +394,14 @@ def combined_waitlist(person):
                 right=dest,
             )
             assert waiting == ("" if variant == "member" else dest)
+            if variant != "member":
+                assert (
+                    sql(
+                        "SELECT joined_at FROM commerce_club_waitlist WHERE account_id=:'id'",
+                        id=dest,
+                    )
+                    == first_joined
+                )
             assert expect(200, waitlist, dict(action="leave"), telegram(person_id))[1] == {
                 "waiting": False
             }
@@ -305,6 +446,7 @@ def combine_purchases(person):
 
 output(*operator, "grant", data=owner_email)
 try:
+    archived_lesson(user + 14)
     combined_waitlist(user + 11)
     obsolete_checkout(user + 10)
     combine_purchases(user + 5)
@@ -356,6 +498,52 @@ def author_conflict(person):
     finally:
         output(*operator, "revoke", data=email)
     print("PASS: a role change after review cannot transfer an author account")
+
+
+def unresolved_renewal(person, conflict):
+    email, mail = account()
+    chat = telegram(person)
+    before = [buyer(mail), buyer(chat)]
+    left, right = [account["accountId"] for account in before]
+    sql(
+        """
+      WITH owners(account) AS (VALUES(:'first'),(:'second')),
+      origins AS (INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
+        SELECT gen_random_uuid(),account,'buyer@example.test',gen_random_uuid(),'Клуб',10000,'RUB','[{"kind":"club"}]'
+        FROM owners RETURNING id,account_id),
+      parents AS (INSERT INTO commerce_attempts (order_id,connection,method,status)
+        SELECT id,'tbank','card-parent','paid' FROM origins RETURNING id,order_id)
+      INSERT INTO commerce_club_consents (parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
+        SELECT p.id,o.account_id,'synthetic36',10000,current_date,
+         CASE WHEN o.account_id=:'first' THEN 'active' ELSE 'cancelled' END,now()+interval '30 days'
+        FROM origins o JOIN parents p ON p.order_id=o.id
+    """,
+        first=left,
+        second=right,
+    )
+    consent = review(add_address(chat, person, email), email, person)
+    if conflict == "charging":
+        sql(
+            """
+        WITH payment AS (INSERT INTO commerce_attempts (order_id,connection,method,status)
+          SELECT id,'tbank','card-renewal','pending' FROM commerce_orders WHERE account_id=:'id'
+          RETURNING id)
+        INSERT INTO commerce_club_renewals(parent_attempt, due, attempt_id,stage)
+          SELECT s.parent_attempt,now(),p.id,'charging' FROM commerce_club_consents s CROSS JOIN payment p
+          WHERE s.account_id=:'id'
+        """,
+            id=right,
+        )
+    else:
+        sql(
+            """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at)
+              VALUES (gen_random_uuid(),:'id','club','00000000-0000-4000-8000-000000000040',now()+interval '1 year')""",
+            id=right,
+        )
+    expect(409, contact + "merge", consent, chat)
+    assert add_address(chat, person, email, expected=409) == {"error": "conflict"}
+    assert [buyer(mail), buyer(chat)] == before
+    print("PASS: rejected a stale review and new merge before a conflicting renewal", conflict)
 
 
 def verify_conflicting_renewals(person):
@@ -425,6 +613,8 @@ def verify_conflicting_renewals(person):
 conflicts(user + 6)
 author_conflict(user + 7)
 verify_conflicting_renewals(user + 8)
+unresolved_renewal(user + 15, "charging")
+unresolved_renewal(user + 16, "prepaid")
 
 
 def manual_basis_and_preferences(person):
@@ -483,6 +673,27 @@ def manual_basis_and_preferences(person):
         )
         == "t|t|t|0"
     )
+    # The two original views may each still be submitting a preference.
+    output(
+        "docker",
+        "exec",
+        status["project"] + "-api-1",
+        "node",
+        "--input-type=module",
+        "-e",
+        """import {optionalNews, liveSetting} from './dist/apps/server/modules/funnels/index.js';
+         await optionalNews(process.argv[1],false);
+         await liveSetting(process.argv[1],'reminders',false);""",
+        source,
+    )
+    assert (
+        sql(
+            """SELECT (SELECT count(*) FROM funnels.news_preference WHERE account_id=:'id'),
+               (SELECT count(*) FROM funnels.live_preference WHERE account_id=:'id')""",
+            id=source,
+        )
+        == "0|0"
+    )
     assert student(dest)["changes"] == history
     assert expect(200, "support", grant, author)[1]["issued"][0]["basis"] == basis
     assert (
@@ -508,8 +719,8 @@ report_passed(
     [
         "Добровольная привязка свободного контакта в обоих порядках. Потеря единственного Telegram до покупки и восстановление после независимой проверки.",
         "Освобождённый контакт отклонил старое подтверждение. Пустой дубль объединён в обоих направлениях, в гонке прошло одно согласие. Отозваны все прежние сеансы.",
-        "Две покупки и два платежа сохранились. Повтор уведомления не добавил списаний. Сохранены два пройденных урока, две закладки и позиция 23,5 секунды.",
+        "Две покупки и два платежа сохранились. Повтор уведомления не добавил списаний. Сохранены два пройденных урока, две закладки, позиция 23,5 секунды, начатый архивный курс и его история.",
         "Устаревший запрос не создал заказ, отметку или закладку в прежнем кабинете. Отмена, истечение, подмена и изменение роли остановили объединение.",
-        "Два автопродления остались раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений. Две записи в лист ожидания сведены к одной. У действующего участника заявок нет.",
+        "Два автопродления, платёж на сверке и пересечение с предоплатой оставили кабинеты раздельными. Действующее продление видно после присоединения отменённого. Сохранены ручная выдача, её история и отказы от уведомлений. Две записи в лист ожидания сведены к одной. У действующего участника заявок нет.",
     ],
 )

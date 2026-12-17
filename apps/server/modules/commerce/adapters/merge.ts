@@ -1,6 +1,6 @@
 import type { AccountPair } from "../../../../../packages/runtime/account-merge.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
-import { blockingStates } from "./renewal-state.js";
+import { renewalBlock } from "./renewal-state.js";
 
 export async function planMerge(
   query: TransactionQuery,
@@ -14,7 +14,11 @@ export async function planMerge(
     SELECT id,account_id FROM commerce_orders WHERE account_id IN ($1,$2) ORDER BY id FOR UPDATE`,
     ids,
   );
-  const { rows: consents } = await query<{ state: string; account_id: string }>(
+  const { rows: consents } = await query<{
+    state: string;
+    account_id: string;
+    next_due: Date | null;
+  }>(
     `
     SELECT account_id,parent_attempt,state,amount,next_due FROM commerce_club_consents
     WHERE account_id IN ($1,$2) ORDER BY parent_attempt FOR UPDATE`,
@@ -26,12 +30,16 @@ export async function planMerge(
   if (current.length > 1) return null;
   const { rows: attempts } = await query<{ unsettled: boolean }>(
     `
-    SELECT a.id,a.status,a.recheck_order OR a.status=ANY($3::text[]) AS unsettled
+    SELECT a.id,a.status,commerce_needs_recheck(a.status,a.recheck_order) AS unsettled
     FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
     WHERE o.account_id IN ($1,$2) ORDER BY a.id FOR UPDATE OF a`,
-    [...ids, blockingStates],
+    ids,
   );
   if (attempts.some((a) => a.unsettled)) return null;
+  for (const id of ids) {
+    if ((await renewalBlock({ query }, id))?.reason === "reconciling")
+      return null;
+  }
   const { rows: purchases } = await query<{ issued: boolean }>(
     `
     SELECT p.order_id,p.issued,p.revoked_at FROM commerce_purchases p JOIN commerce_orders o ON o.id=p.order_id
@@ -58,7 +66,7 @@ export async function planMerge(
   return {
     purchases: purchases.length,
     payments: payments.length,
-    renewals: current.length,
+    renewal: current[0],
     facts: JSON.stringify([
       orders,
       consents,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { telegramProof } from "./telegram.js";
 import { normalizedEmail } from "./identity.js";
 export const contactBegin = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -7,7 +8,12 @@ export const contactBegin = z.discriminatedUnion("kind", [
     email: normalizedEmail,
   }),
   z.strictObject({
-    kind: z.enum(["telegram", "unlink"]),
+    kind: z.literal("telegram"),
+    current: z.literal("email"),
+    fromLink: telegramProof.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("unlink"),
     current: z.literal("email"),
   }),
 ]);

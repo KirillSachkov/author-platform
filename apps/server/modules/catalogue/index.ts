@@ -82,9 +82,10 @@ export async function handleCourses(req: Request) {
       .strictObject({ enabled: z.boolean() })
       .safeParse(await readJson(req, 4096));
     if (!input.success) return error(400, "invalid_command");
-    return Response.json({
-      enabled: await optionalNews(account.accountId, input.data.enabled),
-    });
+    const enabled = await optionalNews(account.accountId, input.data.enabled);
+    return enabled === null
+      ? error(401, "sign_in_required")
+      : Response.json({ enabled });
   }
   if (
     req.method === "GET" &&

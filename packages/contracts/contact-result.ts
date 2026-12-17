@@ -64,17 +64,19 @@ function isContactState(
   return contactStates[path].some((allowed) => allowed === state);
 }
 
+export const validEmail = (value: string) =>
+  value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 function readPreview(value: unknown): MergePreview {
   if (
     !value ||
     typeof value !== "object" ||
     !("email" in value) ||
     typeof value.email !== "string" ||
-    !value.email.includes("@") ||
-    value.email.length > 254 ||
+    !validEmail(value.email) ||
     !("telegramId" in value) ||
     typeof value.telegramId !== "string" ||
-    !/^[1-9]\d{0,19}$/.test(value.telegramId)
+    !/^[1-9]\d{0,15}$/.test(value.telegramId)
   )
     throw new TypeError("Invalid merge contacts");
   function count(key: string) {

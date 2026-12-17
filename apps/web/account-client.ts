@@ -3,6 +3,7 @@ import { commerceDestination, learningDestination } from "./entry-route.js";
 import {
   contactPaths,
   parseContactResponse,
+  validEmail,
   type ContactResult,
 } from "../../packages/contracts/contact-result.js";
 import type {
@@ -44,6 +45,7 @@ let deliveryAddress = "";
 let codeSentAt = 0;
 let submitting = false;
 let telegramAttempt: TelegramAttempt | undefined;
+let occupiedLink: TelegramAttempt["proof"] | undefined;
 let telegramPoll: number | undefined;
 let lastTelegram: TelegramBegin | undefined;
 let retry: (() => void) | undefined;
@@ -166,6 +168,7 @@ type ContactFlow = {
   current: "email" | "telegram";
   address: string;
   step?: ContactStep;
+  fromLink?: TelegramAttempt["proof"];
 };
 const contactCopy = {
   email: { title: "Новая почта", success: "Почта изменена." },
@@ -311,9 +314,15 @@ function renderContactWait(step: ContactStep) {
 function addingEmail() {
   return find("change-email")?.hasAttribute("data-add-email");
 }
-function openContact(kind: ContactKind) {
+function openContact(kind: ContactKind, fromLink?: TelegramAttempt["proof"]) {
   if (submitting) return;
-  contactFlow = { kind, current: "email", address: "" };
+  contactFlow = {
+    kind,
+    current: "email",
+    address: "",
+    ...(fromLink ? { fromLink } : {}),
+  };
+  occupiedLink = undefined;
   const contactAddress = find<HTMLInputElement>("contact-email");
   const contactMethod = find<HTMLSelectElement>("contact-method");
   if (contactAddress) contactAddress.value = "";
@@ -367,6 +376,7 @@ async function submitContact(action?: "cancel" | "status" | "merge") {
     : {
         kind,
         current: flow.current,
+        ...(flow.fromLink ? { fromLink: flow.fromLink } : {}),
         ...(kind === "email" ? { email: flow.address } : {}),
       };
   lockActions(true);
@@ -457,7 +467,7 @@ async function submitContact(action?: "cancel" | "status" | "merge") {
 }
 
 const emailProblem = "Проверь адрес: в нём нет «@» или домена.";
-const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
 // Only the pressed control fades; the rest keep their look while waiting.
 function lockActions(locked: boolean) {
   submitting = locked;
@@ -639,6 +649,10 @@ async function checkTelegramStatus() {
       case "cancelled":
       case "expired":
       case "conflict":
+        occupiedLink =
+          status.state === "conflict" && attempt.purpose === "link"
+            ? attempt.proof
+            : undefined;
         clearTelegramAttempt();
         show(telegramProblem(status.state));
         break;
@@ -764,6 +778,10 @@ async function finishTelegram(operation: "cancel" | "complete") {
           ? problem.error
           : undefined,
       );
+      occupiedLink =
+        failure === "telegram-conflict" && attempt.purpose === "link"
+          ? attempt.proof
+          : undefined;
       clearTelegramAttempt();
       show(failure);
       return;
@@ -941,7 +959,10 @@ function bindProfile() {
   on("change-email", () => openContact("email"));
   on("unlink-telegram", () => openContact("unlink"));
   on("replace-telegram", () => openContact("telegram"));
-  on("merge-start", () => openContact("telegram"));
+  on("merge-start", () => {
+    if (occupiedLink) openContact("telegram", occupiedLink);
+    else location.reload();
+  });
   on("merge-confirm", () => {
     submitContact("merge").catch(connectionError);
   });

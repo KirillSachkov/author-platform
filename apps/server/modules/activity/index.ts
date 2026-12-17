@@ -116,3 +116,13 @@ import { hasOpened as opened } from "./adapters/database.js";
 export function hasOpened(...args: Parameters<typeof opened>) {
   return opened(...args);
 }
+
+import type { AccountPair } from "../../../../packages/runtime/account-merge.js";
+import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
+import { combineCourseStarts as transferStarts } from "./adapters/database.js";
+export function combineCourseStarts(
+  query: TransactionQuery,
+  pair: AccountPair,
+) {
+  return transferStarts(query, pair.source, pair.destination);
+}

@@ -1,5 +1,6 @@
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { Pool } from "pg";
+import { historySubjects } from "../../identity/index.js";
 import { randomUUID } from "node:crypto";
 const db = new Pool({ allowExitOnIdle: true });
 
@@ -69,9 +70,9 @@ export async function materialDeliveries(account: string) {
      LEFT JOIN LATERAL (SELECT account FROM links WHERE contact=e.objects->>'contact'
         AND cursor>e.cursor AND kind<>'account.unlinked' ORDER BY cursor LIMIT 1) following ON true
      WHERE e.kind='delivery.delivered' AND e.objects->>'kind'='material' AND e.objects ? 'entryUpdate'
-       AND e.objects->>'contact' IN (SELECT contact FROM links WHERE account=$1)
-       AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=$1 ORDER BY e.occurred_at DESC,e.cursor DESC`,
-    [account],
+       AND e.objects->>'contact' IN (SELECT contact FROM links WHERE account=ANY($1::text[]))
+       AND CASE WHEN previous.kind IN ('account.linked','account.link_observed') THEN previous.account ELSE following.account END=ANY($1::text[]) ORDER BY e.occurred_at DESC,e.cursor DESC`,
+    [await historySubjects(account)],
   );
   return rows;
 }
@@ -80,8 +81,8 @@ export async function accountHistory(account: string) {
   return (
     await db.query<{ kind: string; at: string }>(
       `SELECT kind, occurred_at::text AS at
-    FROM activity.event WHERE objects->>'account'=$1 ORDER BY cursor DESC LIMIT 100`,
-      [account],
+    FROM activity.event WHERE objects->>'account'=ANY($1::text[]) ORDER BY cursor DESC LIMIT 100`,
+      [await historySubjects(account)],
     )
   ).rows;
 }
@@ -118,14 +119,30 @@ export async function hasOpened(
 ) {
   const lesson = kind === "lessonOpened";
   const result = await db.query(
-    `SELECT 1 FROM activity.event WHERE kind=$1 AND objects->>'account'=$2
+    `SELECT 1 FROM activity.event WHERE kind=$1 AND objects->>'account'=ANY($2::text[])
  AND objects->>($3::text)=$4 LIMIT 1`,
     [
       lesson ? "lesson.opened" : "offer.opened",
-      account,
+      await historySubjects(account),
       lesson ? "lesson" : "offer",
       target,
     ],
   );
   return result.rows.length > 0;
+}
+
+export async function combineCourseStarts(
+  query: TransactionQuery,
+  source: string,
+  destination: string,
+) {
+  // The immutable event stream retains both original IDs. Archived access
+  // depends on the earliest qualified opening, not on the last page view.
+  await query(
+    `WITH moved AS (DELETE FROM activity.club_course_start WHERE subject=$1 RETURNING course,started_at)
+     INSERT INTO activity.club_course_start AS s(subject,course,started_at)
+     SELECT $2,course,started_at FROM moved
+     ON CONFLICT(subject,course) DO UPDATE SET started_at=least(s.started_at,excluded.started_at)`,
+    [source, destination],
+  );
 }
