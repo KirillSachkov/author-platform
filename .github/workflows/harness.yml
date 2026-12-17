@@ -162,6 +162,9 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
+            cards=".evidence/stand-$(git rev-parse HEAD)/feature-checks"
+            mkdir -p "$cards"
+            cp .evidence/feature-checks/70.json "$cards/70.json"
           else
             ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
           fi
