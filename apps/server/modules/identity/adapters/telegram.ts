@@ -321,16 +321,17 @@ export async function browserTelegram(
       return Response.json({ error: state }, { status: 409 });
     if (row.identify_by_bot && !row.account_id)
       row.account_id = await registerTelegramBuyer(db, row.telegram_id);
-    if (!row.account_id)
-      return Response.json({ error: "conflict" }, { status: 409 });
-    if (row.purpose === "link") {
+    if (row.purpose === "link" && row.account_id) {
       await query(
         db,
         "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
         [row.account_id, row.telegram_id, botIdentity()],
       );
     }
-    if (!(await matchesLink(db, row.account_id, row.telegram_id))) {
+    if (
+      !row.account_id ||
+      !(await matchesLink(db, row.account_id, row.telegram_id))
+    ) {
       await query(
         db,
         "UPDATE identity.telegram_attempt SET state='conflict' WHERE id=$1",

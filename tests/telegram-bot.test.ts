@@ -54,22 +54,52 @@ await test("callbacks accept only an explicit decision by the same private sende
 });
 
 await test("forwarding a sign-in prompt does not transfer the decision", () => {
-  const forwarded = {
-    from: message.from,
-    chat: message.chat,
-    forward_origin: { type: "user" },
-  };
+  for (const forward_origin of [false, null, { type: "user" }]) {
+    const forwarded = {
+      from: message.from,
+      chat: message.chat,
+      forward_origin,
+    };
+    assert.equal(
+      readUpdate({
+        update_id: 47,
+        callback_query: {
+          id: "forwarded",
+          message: forwarded,
+          from: message.from,
+          data: "approve:533493d4-9708-4cf8-8026-080b395010ba",
+        },
+      }),
+      null,
+    );
+    assert.equal(
+      readUpdate({
+        update_id: 48,
+        message: {
+          ...message,
+          forward_origin,
+          text: "/start " + "a".repeat(32),
+        },
+      }),
+      null,
+    );
+  }
+});
+
+await test("the bot rejects an absent or unsafe cabinet address before processing updates", async () => {
+  const { cabinetAddress } = await import("../apps/telegram/delivery.js");
+  for (const address of [
+    undefined,
+    "",
+    "invalid",
+    "file:///account",
+    "https://a:b@example.test/account",
+  ]) {
+    assert.throws(() => cabinetAddress(address));
+  }
   assert.equal(
-    readUpdate({
-      update_id: 47,
-      callback_query: {
-        id: "forwarded",
-        message: forwarded,
-        from: message.from,
-        data: "approve:533493d4-9708-4cf8-8026-080b395010ba",
-      },
-    }),
-    null,
+    cabinetAddress("https://study.example.test/account").host,
+    "study.example.test",
   );
 });
 

@@ -54,6 +54,18 @@ export async function processUpdate(raw: unknown) {
       }
     : null;
 }
+export function cabinetAddress(value: string | undefined) {
+  if (!value) throw new Error("Missing cabinet address");
+  const url = new URL(value);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password
+  )
+    throw new Error("Invalid cabinet address");
+  return url;
+}
+
 export function delivery(chat: string, reply: BotReply) {
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
@@ -83,7 +95,7 @@ export function delivery(chat: string, reply: BotReply) {
               "change-next":
                 "Подтвердить замену Telegram в кабинете этим аккаунтом?",
             }[reply.purpose] +
-            (cabinet ? " Сайт " + new URL(cabinet).host + "." : "") +
+            (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
             " Сверь номер запроса с исходной вкладкой – " +
             confirmationCode(reply.attemptId) +
             ". Твой Telegram ID – " +

@@ -60,6 +60,19 @@ assert expect(200, "account", session=independent)[1]["accountId"] != buyer["acc
 expect(200, prefix + "cancel", pending)
 expect(409, prefix + "complete", pending)
 
+# The Telegram identity became linked to a different cabinet after approval.
+stale, token = begin("login")
+start(other+2, token)
+decide(other+2, stale)
+_, owner = account()
+claim, token = begin("link", owner)
+start(other+2, token)
+decide(other+2, claim)
+expect(200, prefix + "complete", claim, owner)
+expect(409, prefix + "complete", stale)
+assert expect(200, prefix + "status", stale)[1]["state"] == "conflict"
+expect(409, prefix + "complete", stale)
+
 for outcome in ("cancelled", "expired"):
     proof, token = begin("login")
     assert start(other,token)["purpose"] == "login"

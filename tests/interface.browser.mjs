@@ -115,7 +115,173 @@ await test("desktop entry shows the bot QR without disclosing the browser proof 
     await page.getByRole("button", { name: "Отвязать Telegram" }).count(),
     0,
   );
-  await page.screenshot({ path: join(args.out, "telegram-profile.png"), animations: "disabled" });
+  await page.screenshot({
+    path: join(args.out, "telegram-profile.png"),
+    animations: "disabled",
+  });
+});
+
+async function telegramTabs(t, handler, options) {
+  let index = 0;
+  const web = await startWebFixture(async (req, res) => {
+    switch (req.url) {
+      case "/api/v1/auth/telegram/begin":
+        index++;
+        return json(res, 200, {
+          attemptId: id(index),
+          browserSecret: String(index).repeat(43),
+          botUrl:
+            "https://t.me/synthetic_example_bot?start=" +
+            String(index).repeat(32),
+          confirmationCode: "00000000",
+        });
+      case "/api/v1/account":
+        return req.headers.cookie
+          ? json(res, 200, { accountId: "buyer", email: null, role: "buyer" })
+          : json(res, 401, {});
+      case "/api/v1/commerce/orders":
+        return json(res, 200, []);
+      case "/api/v1/auth/telegram/link":
+        return json(res, 200, { telegramId: "101010" });
+      default:
+        return handler(req, res);
+    }
+  });
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext(options);
+  const opened = Promise.withResolvers();
+  await context.route("https://t.me/**", (route) => {
+    opened.resolve(route.request().url());
+    return route.fulfill({ status: 200, body: "Synthetic private chat" });
+  });
+  return {
+    opened: opened.promise,
+    async login() {
+      const page = await context.newPage();
+      await page.goto(web.url + "/account");
+      await page.getByRole("button", { name: "Войти через Telegram" }).click();
+      return page;
+    },
+  };
+}
+
+await test("concurrent sign-ins in two tabs cannot overwrite the first session", async (t) => {
+  const requests = [];
+  const { promise, resolve } = Promise.withResolvers();
+  let arrived = 0;
+  const tabs = await telegramTabs(t, async (req, res) => {
+    if (req.url === "/api/v1/auth/telegram/status") {
+      const { attemptId } = await readJson(req);
+      if (++arrived === 2) resolve();
+      await promise;
+      return json(res, 200, {
+        state: "approved",
+        telegramId: attemptId === id(1) ? "101010" : "101011",
+      });
+    }
+    if (req.url === "/api/v1/auth/telegram/complete") {
+      requests.push(req.headers.cookie);
+      if (req.headers.cookie)
+        return json(res, 409, { error: "active_session" });
+      await new Promise((done) => setTimeout(done, 180));
+      return json(
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": "session=buyer; Path=/; HttpOnly" },
+      );
+    }
+    return json(res, 404, {});
+  });
+  const pages = await Promise.all([tabs.login(), tabs.login()]);
+  const views = await Promise.all(
+    pages.map(async (page) => {
+      const view = page.locator(
+        "#signed-in:visible, #telegram-conflict:visible",
+      );
+      await view.waitFor({ timeout: 5000 });
+      return view.getAttribute("id");
+    }),
+  );
+  assert.deepEqual(requests, [undefined, "session=buyer"]);
+  assert.deepEqual(views.sort(), ["signed-in", "telegram-conflict"]);
+});
+
+await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
+  let cancel = 0;
+  let completed = 0;
+  const tabs = await telegramTabs(
+    t,
+    (req, res) => {
+      switch (req.url) {
+        case "/api/v1/auth/telegram/status":
+          return json(
+            res,
+            200,
+            cancel
+              ? { state: "approved", telegramId: "101010" }
+              : { state: "pending", telegramId: null },
+          );
+        case "/api/v1/auth/telegram/cancel":
+          return ++cancel === 1
+            ? json(res, 503, {})
+            : json(res, 200, { ok: true });
+        case "/api/v1/auth/telegram/complete":
+          completed++;
+          return json(res, 200, { ok: true });
+        default:
+          return json(res, 404, {});
+      }
+    },
+    { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } },
+  );
+  const page = await tabs.login();
+  await page.locator("#telegram-bot").waitFor();
+  const opened = await Promise.race([
+    tabs.opened,
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+  assert.equal(
+    opened,
+    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
+  );
+  assert.equal(
+    await page.locator("#telegram-bot").getAttribute("href"),
+    opened,
+  );
+  await page.locator("#telegram-cancel").tap();
+  await page.locator("#retry").waitFor({ timeout: 3000 });
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.locator("#retry").tap({ timeout: 3000 });
+  await page
+    .getByRole("button", { name: "Войти через Telegram" })
+    .waitFor({ timeout: 4000 });
+  assert.equal(completed, 0);
+  assert.equal(cancel, 2);
+});
+
+await test("a browser without a cross-tab lock explains how to open the sign-in page", async (t) => {
+  const web = await startWebFixture((_req, res) => json(res, 401, {}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "locks", { value: undefined }),
+  );
+  await page.goto(web.url + "/account");
+  await page
+    .getByText("Для безопасного входа", { exact: false })
+    .waitFor({ timeout: 1500 });
+  assert.equal(await page.locator("#telegram-login").isEnabled(), false);
+  assert.equal(
+    await page.locator("#email-form button[type=submit]").isEnabled(),
+    false,
+  );
 });
 
 const course = id(1);
