@@ -2,6 +2,11 @@ import { formatTelegram } from "./telegram-format.js";
 import {
   channelId,
   messageCommands,
+  messageList,
+  messageEdition,
+  messageAsset,
+  messageDraft,
+  messageApproval,
   messageExtras,
   messageText as text,
   recipients,
@@ -216,29 +221,96 @@ export const funnelReply = z.strictObject({
   view: z.record(z.string(), z.unknown()),
 });
 
-export function parseFunnelReply(command: FunnelCommand, value: unknown) {
-  const reply = funnelReply.parse(value);
-  if (reply.status !== 200) return reply;
-  const { view } = reply;
+function responseShape(command: FunnelCommand): z.ZodType {
   switch (command.action) {
+    case "list":
+      return funnelCatalog;
+    case "preview":
+      return command.revision === undefined
+        ? funnelPreview
+        : funnelPreview.extend({ revision: z.literal(command.revision) });
+    case "save":
+      return funnelSaved.extend({
+        revision: z.literal(command.expectedRevision + 1),
+      });
+    case "history":
+      return z.strictObject({
+        revisions: z.array(z.strictObject({ revision, title: z.string() })),
+      });
+    case "publish":
+      return z.strictObject({ versionId: z.uuid() });
+    case "entry":
+      return z.strictObject({
+        source: z.literal(command.source),
+        start: z.literal("f_" + command.source),
+      });
+    case "stop":
+      return z.strictObject({
+        versionId: z.literal(command.versionId),
+        stopped: z.literal(true),
+      });
+    case "uploadMedia":
+      return z.strictObject({
+        asset: messageAsset.refine(
+          (a) => a.name === command.name && a.kind === command.kind,
+        ),
+      });
+    case "messages":
+      return z.strictObject({ messages: messageList });
+    case "message":
+      return messageEdition.extend({
+        id: z.literal(command.id),
+        revision:
+          command.revision === undefined
+            ? revision
+            : z.literal(command.revision),
+      });
+    case "review":
+      return z.strictObject({
+        draft: messageDraft,
+        approval: messageApproval.extend({
+          id: z.literal(command.id),
+          revision: z.literal(command.expectedRevision),
+        }),
+      });
     case "test":
     case "trial":
     case "confirm":
-      if (view.operationId === command.operationId) return reply;
-      break;
+      return z.strictObject({ operationId: z.literal(command.operationId) });
     case "cancelMessage":
-      if (view.cancelled === true) return reply;
-      break;
+      return z.strictObject({ cancelled: z.literal(true) });
     case "compose":
-      if (
-        view.id === command.id &&
-        view.revision === command.expectedRevision + 1
-      )
-        return reply;
-      break;
-    default:
-      return reply;
+      return z.strictObject({
+        id: z.literal(command.id),
+        revision: z.literal(command.expectedRevision + 1),
+      });
+    case "status":
+      return z.strictObject({
+        operationId: z.literal(command.operationId),
+        action: z.enum(["test", "broadcast"]),
+        deliveries: z.partialRecord(
+          z.enum([
+            "pending",
+            "sending",
+            "delivered",
+            "rejected",
+            "suppressed",
+            "unknown",
+          ]),
+          z.int().nonnegative(),
+        ),
+      });
+    case "broadcast":
+      return z.never();
   }
+}
+export function parseFunnelReply(command: FunnelCommand, value: unknown) {
+  const reply = funnelReply.parse(value);
+  if (
+    reply.status !== 200 ||
+    responseShape(command).safeParse(reply.view).success
+  )
+    return reply;
   throw new Error(
     "Не удалось подтвердить результат. Проверь статус операции перед повтором.",
   );

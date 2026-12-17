@@ -2,6 +2,8 @@ import { z } from "zod";
 import { type FunnelCommand } from "../../packages/contracts/funnels.js";
 import {
   messageApproval,
+  messageEdition as edition,
+  messageList as list,
   messageDraft,
   type MessageDraft,
   type MessageApproval,
@@ -11,28 +13,6 @@ import { paint } from "./telegram-editor.js";
 import { messageComposer, showAttachment } from "./message-composer.js";
 
 type Request = (command: FunnelCommand) => Promise<Record<string, unknown>>;
-const history = z.array(
-  z.object({ revision: z.int(), title: z.string(), savedAt: z.string() }),
-);
-const edition = z.object({
-  id: z.uuid(),
-  revision: z.int(),
-  draft: messageDraft,
-  history,
-  operation: z.uuid().nullable(),
-  cancelled: z.boolean(),
-});
-const list = z.array(
-  z.object({
-    id: z.uuid(),
-    title: z.string(),
-    revision: z.int(),
-    sendAt: z.string().nullable(),
-    target: z.enum(["channel", "broadcast"]),
-    operation: z.uuid().nullable(),
-    cancelled: z.boolean(),
-  }),
-);
 function when(value: string | null) {
   return value
     ? new Date(value).toLocaleString("ru-RU", {
@@ -176,7 +156,10 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
       throw new Error("Сначала сохрани сообщение.");
     return { id, expectedRevision: revision };
   }
-  function showHistory(selected: number, rows?: z.infer<typeof history>) {
+  function showHistory(
+    selected: number,
+    rows?: z.infer<typeof edition>["history"],
+  ) {
     const options =
       rows?.map(
         (i) =>

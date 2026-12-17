@@ -292,13 +292,22 @@ async def run(srv):
             await request(
                 editor, "settings", "disconnect", connectionId=writer_id, error="connection_changed"
             )
-            await exercise(writer, editor, owner, srv)
+            registered = {
+                **registration,
+                "fingerprint": setup(srv, target, "publisher"),
+                "grants": ["read", "publish"],
+            }
+            third = expect(200, path, registered, owner)[1]["profiles"][0]["connectionId"]
+            async with connect(srv, "publisher") as publisher:
+                await exercise(writer, editor, publisher, owner, srv)
+                await request(publisher, "settings", "disconnect", connectionId=third)
             events = (await request(editor, "settings", "history"))["history"]
             assert all(row["environment"] == "test" for row in events)
             entries = {
                 (row["connectionId"], row["tool"], row["action"], row["status"]) for row in events
             }
             assert {
+                (third, "programme", "live", 403),
                 (writer_id, "funnel", "compose", 403),
                 (writer_id, "funnel", "confirm", 403),
                 (editor_id, "funnel", "confirm", 200),
@@ -320,7 +329,7 @@ async def run(srv):
     assert view()["profiles"] == []
     leakage(srv)
     checks.append(
-        "Права на черновик не разрешили публикацию, пробу или отправку. Проверен отзыв роли и двух ключей по отдельности, в том числе после перезапуска клиента. Секреты в журнал не попали."
+        "Права на черновик не разрешили публикацию, пробу или отправку. Для выдачи записи эфира потребовалось отдельное право. Проверен отзыв роли и трёх ключей по отдельности, в том числе после перезапуска клиента. Секреты в журнал не попали."
     )
 
 

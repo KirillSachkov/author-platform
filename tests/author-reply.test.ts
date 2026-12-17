@@ -112,3 +112,67 @@ await test("reading a guide cannot be mistaken for saving or publishing one", ()
     ),
   );
 });
+
+await test("a successful funnel response matches the requested action, item and revision", () => {
+  const id = "00000000-0000-4000-8000-000000000158";
+  const other = id.replace("158", "159");
+  const stop = {
+    tool: "funnel",
+    command: { action: "stop", versionId: id },
+  } as const;
+  const check = (view: unknown) =>
+    parseAuthorReply(stop, { status: 200, view });
+  assert.equal(check({ versionId: id, stopped: true }).view.stopped, true);
+  for (const wrong of [
+    { versionId: other, stopped: true },
+    { versionId: id },
+    { stopped: true },
+    { versionId: id, stopped: false },
+  ])
+    assert.throws(() => check(wrong));
+  const history = [
+    { revision: 3, title: "Проверка", savedAt: "2026-03-17T00:00:00.000Z" },
+  ];
+  const draft = {
+    title: "Проверка",
+    target: { kind: "channel" },
+    sendAt: null,
+    body: { text: "Проверка" },
+  };
+  const item = {
+    id,
+    revision: 3,
+    draft,
+    operation: null,
+    cancelled: false,
+    history,
+  };
+  const read = (view: unknown) =>
+    parseAuthorReply(
+      { tool: "funnel", command: { action: "message", id, revision: 3 } },
+      { status: 200, view },
+    );
+  assert.deepEqual(read(item).view, item);
+  for (const wrong of [
+    { ...item, id: other },
+    { ...item, revision: 2 },
+    { messages: [item] },
+    { id, revision: 3 },
+  ])
+    assert.throws(() => read(wrong));
+  assert.throws(() =>
+    parseAuthorReply(
+      { tool: "funnel", command: { action: "status", operationId: id } },
+      { status: 200, view: { operationId: id } },
+    ),
+  );
+  assert.throws(() =>
+    parseAuthorReply(
+      {
+        tool: "funnel",
+        command: { action: "publish", slug: "example", expectedRevision: 2 },
+      },
+      { status: 200, view: { revision: 3, valid: true } },
+    ),
+  );
+});

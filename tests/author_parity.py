@@ -54,7 +54,7 @@ async def original(writer, owner, kind, path, **target):
     await request(writer, "attachments", kind, offset=len(buf), error="invalid_offset", **target)
 
 
-async def exercise(writer, editor, owner, srv):
+async def exercise(writer, editor, publisher, owner, srv):
     def cabinet(path, body=None, code=200):
         return expect(code, path, body, owner)[1]
 
@@ -132,7 +132,7 @@ async def exercise(writer, editor, owner, srv):
         editor, "programme", "publishProgramme", courseId=course, version=saved["version"]
     )
     assert (await same("programme", "courses", "read", courseId=course))["course"]["published"]
-    await same("programme", "courses", "live", command={"action": "list"})
+    await session_recording(editor, publisher, course, same)
     await same("programme", "courses", "list")
 
     collection = await request(writer, "club", "create", kind="collection", title="Свет")
@@ -228,6 +228,43 @@ async def exercise(writer, editor, owner, srv):
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
+
+
+async def session_recording(editor, publisher, course, same):
+    material = await request(editor, "material_draft", "create", title="Запись эфира")
+    mid = material["id"]
+    await request(
+        publisher, "programme", "publishLessons", lessons=[dict(materialId=mid, version=1)]
+    )
+    session = uid()
+    start = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+
+    async def live(client, action, **kw):
+        return await request(
+            client, "programme", "live", command=dict(action=action, id=session, **kw)
+        )
+
+    await live(
+        publisher,
+        "schedule",
+        audience=dict(courseId=course),
+        title="Проверка прав",
+        at=start,
+        link="https://example.test/event",
+    )
+    await live(publisher, "start", version=1, notify=False)
+    record = dict(action="record", id=session, version=2, materials=[mid])
+    await denied(publisher, "programme", "live", command=record)
+
+    async def read():
+        data = await same("programme", "courses", "live", command={"action": "list"})
+        return next(x for x in data["items"] if x["id"] == session)
+
+    before = await read()
+    assert before["started"] and before["materials"] == [] and before["version"] == 2
+    await request(editor, "programme", "live", command=record)
+    after = await read()
+    assert after["materials"] == [mid] and after["version"] == 3
 
 
 async def sales(writer, editor, cabinet, srv, course):
