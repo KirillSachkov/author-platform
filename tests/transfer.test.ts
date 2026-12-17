@@ -58,6 +58,8 @@ await test("reconcile different identity chains by Telegram ID, import free buye
   ]);
   assert.deepEqual(result.review, []);
   assert.deepEqual(result.unregistered, ["actor-1102"]);
+  const verifiedWithoutLink = reconcileBuyers({ ...people, links: [] });
+  assert.deepEqual(verifiedWithoutLink.unregistered, ["actor-1102"]);
 });
 
 await test("hold all sides of ambiguous evidence, blocked and service rows, and reconcile every missing join", () => {

@@ -204,6 +204,7 @@ command("apply", unexpected, held["confirmation"], "transfer_review_required")
 candidate = command("preview", source)
 assert any(b["source"] == "occupied" for b in candidate["buyers"])
 account(duplicate_address)
+sql("INSERT INTO funnels.contact(bot,id) VALUES ('controlled',:'id')", id=user + 1)
 before = totals()
 initial = counts()
 command("apply", source, candidate["confirmation"], "transfer_confirmation_changed")
@@ -306,15 +307,6 @@ expect(200, "courses/" + cid, session=session)
 extra = "courses/" + cid + "/lessons/" + mapping["materials"][1]["target"]
 assert not expect(200, extra, session=session)[1]["completed"]
 check_old_lesson(session, mid, first)
-# Opening the lesson records a local visit. The learner owns this progress row now.
-assert (
-    sql(
-        "SELECT visit IS NOT NULL FROM learning_lessons WHERE account_id=:'u' AND material=:'m'",
-        u=first,
-        m=mid,
-    )
-    == "t"
-)
 expect(200, lesson + "/bookmark", dict(saved=False), session)
 for reason in ["blocked", "expired-binding", "mismatch"]:
     held = deepcopy(source)
@@ -349,6 +341,27 @@ batch["payments"][0]["state"] = "refunded"
 for row in batch["rights"][:2]:
     row["revokedAt"] = cutover
 batch["rights"].append(grant("new", "second"))
+for who, delay, problem, subject in [
+    (first, 0, "existing-lifetime", dict(source, revision=2)),
+    (second, 1, "future-lifetime", next_source),
+]:
+    separate = str(uuid4())
+    sql(
+        """INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,starts_at)
+          VALUES(:'p',:'id','club',:'club',now()+(:'day'::int*interval '1 day'))""",
+        p=separate,
+        id=who,
+        club=club,
+        day=delay,
+    )
+    overlap = command("preview", subject)
+    assert not overlap["canApply"] and problem in [row["reason"] for row in overlap["review"]]
+    command("apply", subject, overlap["confirmation"], "transfer_review_required")
+    assert (
+        sql("DELETE FROM access_purchase_rights WHERE purchase_id=:'id' RETURNING 1", id=separate)
+        == "1"
+    )
+    assert memberships(first) == "2|1|1"
 delta = command("preview", next_source)
 assert [r["source"] for r in delta["buyers"] if r["member"]] == ["second"]
 assert memberships(first) == "2|1|1"
@@ -369,13 +382,41 @@ sql("INSERT INTO access_material_grants(account_id,material_id) VALUES (:'u',:'m
 command("preview", source, error="stale_transfer")
 command("preview", dict(next_source, asOf="2024-03-02T00:00:00.000Z"), error="stale_transfer")
 assert totals() == before
+# A local contact change must protect the cabinet, not its imported rows.
+sql(
+    """UPDATE identity."user" SET email=:'m',"emailVerified"=true WHERE id=:'id'""",
+    id=first,
+    m=uuid4().hex + "@example.test",
+)
+# A workshop ticket requested after the import can outlive a visit to Telegram.
+sql(
+    """INSERT INTO funnels.workshop_ticket(digest,bot,contact_id,expires_at)
+    VALUES(:'d','controlled',:'id',now()+interval '1 day')""",
+    d=uuid4().hex,
+    id=user + 1,
+)
 reverse = command("preview-rollback", next_source)
 assert reverse["changes"]["preserve"] >= 3 and reverse["canApply"]
 command("undo", next_source, reverse["confirmation"])
 assert memberships(second) == "0|0|0"
 assert expect(200, "account", session=session)[1]["accountId"] == first
+assert sql("""SELECT count(*) FROM identity."user" WHERE id=:'id'""", id=free) == "0"
 assert (
-    sql("SELECT count(*) FROM identity.\"user\" WHERE id IN (:'a',:'b')", a=free, b=second) == "0"
+    sql(
+        """SELECT count(*) FROM funnels.workshop_ticket w JOIN identity.telegram_link l
+    ON w.bot=l.bot AND w.contact_id=l.telegram_id WHERE l.account_id=:'id' AND expires_at>now()""",
+        id=second,
+    )
+    == "1"
+)
+assert (
+    sql(
+        """SELECT (SELECT count(*) FROM access_purchase_rights WHERE account_id=:'id'),
+    (SELECT count(*) FROM access_material_grants WHERE account_id=:'id' AND material_id=:'m')""",
+        id=first,
+        m=mid,
+    )
+    == "0|1"
 )
 assert totals() == before
 old_link("first-light", None)

@@ -211,7 +211,7 @@ def check_old_lesson(session, mid, buyer):
         browser("wait", "--text", "Войди, чтобы открыть курс")
         assert (
             browser("get", "attr", "[data-learning-sign-in]", "href")
-            == "/account?returnTo=%2Flessons%2F" + mid
+            == web + "/account?returnTo=%2Flessons%2F" + mid
         )
         assert "Закрытая синтетическая глава" not in browser("get", "text", "body")
         capture("transfer-visitor")
