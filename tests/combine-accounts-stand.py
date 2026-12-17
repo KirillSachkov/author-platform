@@ -158,6 +158,23 @@ def verify_new_telegram(person):
 verify_new_telegram(user + 2)
 
 
+def released_telegram():
+    _, other_session = account()
+    proof, token = begin("link", other_session)
+    assert start(user, token)["purpose"] == "link"
+    decide(user, proof)
+    removal = expect(200, contact + "begin", dict(kind="unlink", current="email"), session)[1]
+    command = dict(id=removal["id"], code=code(address, "Отвязка Telegram"))
+    assert expect(200, contact + "current", command, session)[1]["state"] == "done"
+    expect(409, prefix + "complete", proof, other_session)
+    for check in (session, other_session):
+        assert expect(200, prefix + "link", session=check)[1]["telegramId"] is None
+    print("PASS: an approval for an occupied Telegram cannot be used after unlinking")
+
+
+released_telegram()
+
+
 def review(result, address, person):
     assert result["state"] == "review"
     preview = result["preview"]

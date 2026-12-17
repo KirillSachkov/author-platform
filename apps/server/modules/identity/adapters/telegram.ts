@@ -15,6 +15,7 @@ interface Attempt {
   id: string;
   purpose: "link" | "login" | "change-current" | "change-next";
   account_id: string | null;
+  target_id: string | null;
   state: "pending" | "approved" | "cancelled" | "conflict" | "consumed";
   telegram_id: string | null;
   expired: boolean;
@@ -127,7 +128,10 @@ async function decide(
     return decline;
   if (row.purpose.startsWith("change-") && !supportsChanges) return updateBot;
   if (event.action === "start") {
-    if (row.purpose === "change-next" && !row.telegram_id) {
+    if (
+      (row.purpose === "change-next" || row.purpose === "link") &&
+      !row.telegram_id
+    ) {
       await query(
         db,
         `UPDATE identity.telegram_attempt a SET target_id=u.id,target_version=u.contact_version
@@ -330,7 +334,7 @@ export async function browserTelegram(
       return Response.json({ error: state }, { status: 409 });
     if (row.identify_by_bot && !row.account_id)
       row.account_id = await registerTelegramBuyer(db, row.telegram_id);
-    if (row.purpose === "link" && row.account_id) {
+    if (row.purpose === "link" && row.account_id && !row.target_id) {
       await query(
         db,
         "INSERT INTO identity.telegram_link(account_id,telegram_id,bot) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
@@ -339,6 +343,7 @@ export async function browserTelegram(
     }
     if (
       !row.account_id ||
+      (row.target_id && row.target_id !== row.account_id) ||
       !(await matchesLink(db, row.account_id, row.telegram_id))
     ) {
       await query(
