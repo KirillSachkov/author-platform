@@ -1,8 +1,9 @@
-"""Exercise the author UI on a synthetic, revision-checked stand on Kirill's Mac."""
+"""Exercise the author UI on a synthetic, revision-checked stand with a local browser."""
 from http.cookies import SimpleCookie
 from argparse import ArgumentParser
 import base64
 import math
+import os
 import struct
 import zlib
 import json
@@ -25,6 +26,8 @@ role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps
 folder = Path(".evidence") / ("author-" + revision)
 folder.mkdir(parents=True, exist_ok=True)
 session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "author-66")
+if os.getenv("GITHUB_ACTIONS") != "true":
+    output("agent-worktree","own","--browser","kirill-agents/" + session)
 
 def browser(*args):
     return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)

@@ -182,6 +182,28 @@ npm run build
 TEST_LIGHT_STAND=1 python3 tests/student-support-stand.py
 ```
 
+### Приёмка отдельной покупки курса
+
+Для #70 на своей свободной лёгкой сборке подготовь отдельный синтетический профиль. В Harness те же три прохода выполняет задание `course-release`. Используй свежую базу. Проход создаёт только учебные публикации, пользователей и заказы.
+
+```sh
+profile_dir=$(mktemp -d)
+export STAND_BANK_CONFIG_FILE="$profile_dir/course.env" TEST_LIGHT_STAND=1
+python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+./stand heavy -- sh -ec '
+  npm run build
+  ./stand up --light
+  python3 tests/author-browser-stand.py
+  python3 tests/student-support-stand.py
+  python3 tests/course-sale-browser-stand.py
+'
+```
+
+В артефакте `course-release-<SHA>` сверь публикацию после закрытого предпросмотра, карточку ученика и сохранённые права покупки после отзыва ручной выдачи. В записи урока проверь обрыв связи, повтор с клавиатуры и ожидание ответа. В другом браузере сравни возврат к заказу из письма и через личный чат управляемого бота. У ученика должна сохраниться отметка «Изучено». Два браузера на одной машине отмечены в `result.json` как `physicalDevices: false`.
+
+Для того же SHA проверь вступление в группу в `commerce-purchase`, запрет закрытого объявления в `stand`, пары экранов в `design` и восстановление покупки и файлов в `recovery`. Для личного прохода нужны два физических устройства. Результаты внешних интеграций зафиксируй отдельно в [карточке приёмки](feature-checks/70.json).
+
 ### Приёмка клуба
 
 На странице автора «Проверка платформы» открой «Приёмка членства, записи и эфиров клуба» (#74). В Harness выбери задание `commerce (club-acceptance)` для SHA стенда. Оно запускает отдельный полный стенд с Mailpit, управляемым банком и локальным обработчиком Telegram. Для ручного повторения на собственном чистом полном стенде подготовь профили командами из задания, затем выполни `python3 tests/club-acceptance-stand.py`. Параметр `--browser` на Linux дополнительно записывает проход участника в Chrome и снимает расписание автора. Зависимости браузера приведены в Harness.

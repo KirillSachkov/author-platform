@@ -23,6 +23,8 @@ group = str(uuid4())
 folder = Path(".evidence") / ("stand-" + revision) / "student-support"
 folder.mkdir(parents=True, exist_ok=True)
 session = output("agent-browser","session","id","--scope","worktree","--prefix","support68")
+if os.getenv("GITHUB_ACTIONS") != "true":
+    output("agent-worktree","own","--browser","kirill-agents/" + session)
 def browser(*args):
     return output("agent-browser","--namespace","kirill-agents","--session",session,*args)
 def support(action,**fields):
@@ -146,7 +148,9 @@ try:
     browser("check",'[data-student-action="revoke"] input[type=checkbox]')
     browser("click",'[data-student-action="revoke"] button')
     browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
-    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    remaining=support(**read)["student"]["bases"]
+    assert all(b["revoked"] for b in remaining if b["manual"])
+    assert [r["active"] for b in remaining if not b["manual"] for r in b["rights"]] == [True, True]
     second_email,_=account()
     with TemporaryDirectory() as upload_dir:
         recipients=Path(upload_dir)/"students.csv"
@@ -258,5 +262,7 @@ try:
     capture("ClubGrantPreview","#grant")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
-    browser("close")
-    output(*role,"revoke",data=owner_email)
+    try:
+        browser("close")
+    finally:
+        output(*role,"revoke",data=owner_email)
