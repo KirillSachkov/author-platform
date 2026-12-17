@@ -747,3 +747,10 @@ import { planMerge as combineOrdersPlan } from "./adapters/merge.js";
 export function combineOrders(...args: Parameters<typeof combineOrdersPlan>) {
   return combineOrdersPlan(...args);
 }
+
+import * as transferCommerce from "./adapters/renewal-state.js";
+export function inspectTransferBilling(
+  ...args: Parameters<typeof transferCommerce.inspectTransferBilling>
+) {
+  return transferCommerce.inspectTransferBilling(...args);
+}

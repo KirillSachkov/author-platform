@@ -401,3 +401,27 @@ export async function publishedTitles(ids: string[] | null) {
     )
   ).rows;
 }
+
+export async function transferPublications(
+  query: TransactionQuery,
+  ids: string[],
+) {
+  const materials = await query<{ id: string; version: number; open: boolean }>(
+    "SELECT id,version,open FROM materials_publications WHERE id=ANY($1::uuid[])",
+    [ids],
+  );
+  const videos = await query<{
+    recording: string;
+    material: string;
+    duration_seconds: number | null;
+  }>(
+    `SELECT p.recording,p.material,u.duration_seconds FROM materials_published_videos p
+   JOIN materials_video_uploads u ON u.id=p.recording AND p.material=u.material
+   WHERE p.material=ANY($1::uuid[])`,
+    [ids],
+  );
+  return {
+    materials: new Map(materials.rows.map((r) => [r.id, r])),
+    recordings: new Map(videos.rows.map((r) => [r.recording, r])),
+  };
+}

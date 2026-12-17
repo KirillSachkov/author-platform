@@ -548,7 +548,7 @@ async function readLesson(
       .filter((r) => r.material_id === mid)
       .map((r) => ({
         at: r.received_at.toISOString(),
-        personal: r.source === "Личная выдача",
+        personal: r.direct,
       }))
       .slice(0, 1),
     sizes: await attachmentSizes(material),
@@ -605,4 +605,11 @@ export async function supportMaterials(accountId: string) {
       ? [{ id, title, sources: [...sources.get(id)!] }]
       : [];
   });
+}
+
+import * as transferCatalogue from "./adapters/database.js";
+export function transferProgrammes(
+  ...args: Parameters<typeof transferCatalogue.transferProgrammes>
+) {
+  return transferCatalogue.transferProgrammes(...args);
 }

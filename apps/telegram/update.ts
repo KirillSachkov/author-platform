@@ -4,6 +4,10 @@ import {
 } from "../../packages/contracts/funnels.js";
 import { z } from "zod";
 import {
+  transferStart,
+  transferEntry,
+} from "../../packages/contracts/transfer-entry.js";
+import {
   telegramEvent,
   telegramMessageDate,
   type TelegramEvent,
@@ -84,4 +88,38 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
       );
   }
   return null;
+}
+
+// Public handoff only. Never forward the original token, link or callback.
+function privateTrigger(raw: unknown) {
+  const parsed = update.safeParse(raw);
+  if (!parsed.success) return null;
+  const { message, callback_query: button } = parsed.data;
+  if (message && !button && message.from.id === message.chat.id)
+    return { chat: String(message.from.id), text: message.text };
+  if (button && !message && button.from.id === button.message.chat.id)
+    return { chat: String(button.from.id), text: null };
+  return null;
+}
+export function oldBotRedirect(raw: unknown, username: string) {
+  const incoming = privateTrigger(raw);
+  if (
+    !incoming ||
+    (incoming.text !== null &&
+      !/^\/[A-Za-z0-9_]+(?:@\w+)?(?:\s|$)/.test(incoming.text))
+  )
+    return null;
+  return {
+    chat_id: incoming.chat,
+    text: "Кабинет переехал в новый бот. Для входа открой личный чат и следуй подсказкам.",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "Перейти в новый бот", url: transferEntry(username) }],
+      ],
+    },
+  };
+}
+export function transferChat(raw: unknown) {
+  const incoming = privateTrigger(raw);
+  return incoming?.text === "/start " + transferStart ? incoming.chat : null;
 }

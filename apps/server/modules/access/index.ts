@@ -220,16 +220,19 @@ export async function accountAccessBases(account: string) {
             ? "Личная выдача курса"
             : "Покупка",
     })),
-    ...received.map((row) => ({
-      id: row.basis,
-      source: row.direct ? ("direct" as const) : ("publication" as const),
-      title: row.direct ? "Личная выдача материала" : row.source,
-      kind: "material",
-      target: row.material_id,
-      expires: row.expires_at?.toISOString() ?? null,
-      active: row.active,
-      revoked: false,
-    })),
+    // Bundle components have already been counted by courseAndPurchaseRights.
+    ...received
+      .filter((row) => !row.bundled)
+      .map((row) => ({
+        id: row.basis,
+        source: row.direct ? ("direct" as const) : ("publication" as const),
+        title: row.direct ? "Личная выдача материала" : row.source,
+        kind: "material",
+        target: row.material_id,
+        expires: row.expires_at?.toISOString() ?? null,
+        active: row.active,
+        revoked: false,
+      })),
     ...membership.entries.map((entry) => ({
       id: clubId,
       source: "membership" as const,
@@ -328,3 +331,26 @@ import { planMerge as combineRightsPlan } from "./adapters/merge.js";
 export function combineRights(...args: Parameters<typeof combineRightsPlan>) {
   return combineRightsPlan(...args);
 }
+
+import * as transferAccess from "./adapters/transfer.js";
+export function inspectTransferAccess(
+  ...args: Parameters<typeof transferAccess.inspectTransferAccess>
+) {
+  return transferAccess.inspectTransferAccess(...args);
+}
+export function grantStamp(
+  ...args: Parameters<typeof transferAccess.grantStamp>
+) {
+  return transferAccess.grantStamp(...args);
+}
+export function removeImportedGrant(
+  ...args: Parameters<typeof transferAccess.removeImportedGrant>
+) {
+  return transferAccess.removeImportedGrant(...args);
+}
+export function importGrant(
+  ...args: Parameters<typeof transferAccess.importGrant>
+) {
+  return transferAccess.importGrant(...args);
+}
+export type { GrantHandle, GrantWindow } from "./transfer.js";

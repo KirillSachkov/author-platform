@@ -375,3 +375,25 @@ export function withCurrentAccount(
 ) {
   return currentAccountWrite(account, run);
 }
+
+import * as transferIdentity from "./adapters/transfer.js";
+export function inspectImportedBuyer(
+  ...args: Parameters<typeof transferIdentity.inspectImportedBuyer>
+) {
+  return transferIdentity.inspectImportedBuyer(...args);
+}
+export function importBuyer(
+  ...args: Parameters<typeof transferIdentity.importBuyer>
+) {
+  return transferIdentity.importBuyer(...args);
+}
+export function removeImportedBuyer(
+  ...args: Parameters<typeof transferIdentity.removeImportedBuyer>
+) {
+  return transferIdentity.removeImportedBuyer(...args);
+}
+export function transferBot(
+  ...args: Parameters<typeof transferIdentity.transferBot>
+) {
+  return transferIdentity.transferBot(...args);
+}

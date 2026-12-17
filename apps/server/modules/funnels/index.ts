@@ -211,3 +211,10 @@ export function combinePreferences(
 ) {
   return combinePreferencesPlan(...args);
 }
+
+import { inspectWorkshop } from "./adapters/workshops.js";
+export function inspectTransferWorkshop(
+  ...args: Parameters<typeof inspectWorkshop>
+) {
+  return inspectWorkshop(...args);
+}

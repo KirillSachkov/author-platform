@@ -12,7 +12,7 @@ import {
   botReply,
   type BotReply,
 } from "../../packages/contracts/telegram.js";
-import { readUpdate } from "./update.js";
+import { readUpdate, transferChat } from "./update.js";
 
 async function internal(path: string, body: unknown, timeout = 10000) {
   const response = await fetch(new URL(path, process.env.API_URL), {
@@ -30,6 +30,17 @@ async function internal(path: string, body: unknown, timeout = 10000) {
   return response;
 }
 export async function processUpdate(raw: unknown) {
+  const chat = transferChat(raw);
+  if (chat)
+    return {
+      chat,
+      reply: {
+        kind: "message" as const,
+        text: "Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь. Если раньше входил только по почте, воспользуйся кодом на тот же адрес.",
+      },
+      // No queued delivery, account creation or subscription at this stage.
+      acknowledge: () => Promise.resolve(),
+    };
   const event = readUpdate(raw);
   if (!event) return null;
   if (
