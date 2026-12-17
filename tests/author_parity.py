@@ -125,6 +125,48 @@ async def exercise(writer, editor, owner, srv):
     source = "proof_" + uuid4().hex[:8]
     await request(editor, "funnel", "entry", source=source, versionId=published["versionId"])
     await same("funnel", "funnels", "list")
+    # A draft grant cannot request an audience, trial, final approval or dispatch.
+    post_id = uid()
+    send_at = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    content = dict(
+        title="Свет в студии",
+        target={"kind": "channel"},
+        sendAt=send_at,
+        body={"text": "Дневная съёмка"},
+    )
+    version = dict(id=post_id, expectedRevision=1)
+    saved = await request(
+        writer, "funnel", "compose", id=post_id, expectedRevision=0, draft=content
+    )
+    assert saved["revision"] == 1
+    assert (await same("funnel", "funnels", "message", id=post_id))["draft"] == content
+    await denied(writer, "funnel", "review", **version)
+    await denied(writer, "funnel", "trial", target="preview", operationId=uid(), **version)
+    proof = await request(editor, "funnel", "review", **version)
+    assert proof["draft"] == content
+    send = dict(**version, approval=proof["approval"], operationId=uid(), confirmed=True)
+    await denied(writer, "funnel", "confirm", **send)
+    approved = await request(editor, "funnel", "confirm", **send)
+    assert approved["operationId"] == send["operationId"]
+    assert approved == cabinet("funnels", dict(action="confirm", **send))
+    await denied(writer, "funnel", "cancelMessage", **version)
+    await request(editor, "funnel", "cancelMessage", **version)
+    await same("funnel", "funnels", "status", operationId=send["operationId"])
+    news = dict(
+        title="Свет",
+        text="Занятие в студии",
+        audience=dict(courseId=course),
+        notify=True,
+        publish=True,
+        operationId=uid(),
+    )
+    await denied(writer, "programme", "reviewAnnouncement", **news)
+    news_review = await request(editor, "programme", "reviewAnnouncement", **news)
+    assert news_review["approval"]["destination"] == course
+    await denied(
+        writer, "programme", "announce", approval=news_review["approval"], confirmed=True, **news
+    )
+
     await same("support", "support", "list")
     await same("support", "support", "preferences")
     await same("support", "support", "students", query="example.test")

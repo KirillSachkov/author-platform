@@ -78,3 +78,33 @@ await test("consulting a sales plan cannot change it and client rights cannot be
     false,
   );
 });
+
+await test("a message editor cannot bypass an exact review, trial or approval", () => {
+  const id = randomUUID();
+  const version = { id, expectedRevision: 1 };
+  const test = {
+    action: "trial",
+    target: "preview",
+    operationId: randomUUID(),
+    ...version,
+  };
+  assert.ok(allowed("funnel", test, "trial"));
+  assert.equal(allowed("funnel", test, "draft", "read"), false);
+  for (const action of ["cancelMessage", "review"]) {
+    assert.ok(allowed("funnel", { action, ...version }, "send"));
+    assert.equal(
+      allowed("funnel", { action, ...version }, "draft", "trial", "publish"),
+      false,
+    );
+  }
+  const legacy = {
+    action: "broadcast",
+    operationId: randomUUID(),
+    recipients: "all",
+    text: "Урок",
+  };
+  assert.equal(
+    authorCall.safeParse({ tool: "funnel", command: legacy }).success,
+    false,
+  );
+});

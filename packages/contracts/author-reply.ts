@@ -4,7 +4,7 @@ import { authorContext } from "./delegation.js";
 import { currentConnection, operationLog } from "./author-connections.js";
 import { parseCommandReply, delegatedRequestTimeout } from "./command-reply.js";
 import { guideReply } from "./club-guides.js";
-import { funnelReply } from "./funnels.js";
+import { parseFunnelReply } from "./funnels.js";
 import { courseSales, clubSales, offer, methods, payment } from "./commerce.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
@@ -54,7 +54,7 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
     case "club":
       return guideReply.parse(raw);
     case "funnel":
-      return funnelReply.parse(raw);
+      return parseFunnelReply(call.command, raw);
     case "sales": {
       const cmd = call.command;
       switch (cmd.action) {

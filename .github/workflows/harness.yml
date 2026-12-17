@@ -316,6 +316,9 @@ jobs:
       - run: python3 tests/import-release.py .ci/bundle .ci/checked/release/release-*.json
   editorial:
     runs-on: ubuntu-24.04
+    env:
+      AUTHOR_AGENT_ENVIRONMENT: test
+      AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000158
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,7 +345,12 @@ jobs:
         run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/funnel-format-stand.py
       - name: Проверить версии, пробы и подтверждение сообщений
         run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/message-approval-stand.py
+      - name: Сверить реестр с кабинетом и тремя вариантами запуска MCP
+        run: node tools/checks/author-inventory.mjs ".evidence/stand-$(git rev-parse HEAD)/author-inventory.json"
+      - name: Проверить команды, права клиентов и конфликт версий через HTTPS
+        run: ./stand heavy -- env TEST_LIGHT_STAND=1 python tests/author-remote-stand.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: editorial-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
@@ -361,6 +369,10 @@ jobs:
             .evidence/stand-*/message-review-*.png
             .evidence/stand-*/message-review.webm
             .evidence/feature-checks/157.json
+            .evidence/stand-*/author-*.json
+            .evidence/stand-*/author-*.png
+            .evidence/stand-*/author-*.webm
+            .evidence/feature-checks/158.json
           include-hidden-files: true
           if-no-files-found: error
       - run: ./stand clean --light

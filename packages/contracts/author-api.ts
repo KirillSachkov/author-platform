@@ -2,7 +2,7 @@ import { z } from "zod";
 import { manualViews } from "./analytics.js";
 import { guideCommand } from "./club-guides.js";
 import { supportCommand } from "./support.js";
-import { funnelCommand } from "./funnels.js";
+import { authorFunnelCommand } from "./funnels.js";
 import { programmeCommand } from "./programmes.js";
 import { materialCommand } from "./materials.js";
 import {
@@ -74,7 +74,7 @@ export const authorCall = z.discriminatedUnion("tool", [
     command: materialCommand,
   }),
   z.strictObject({ tool: z.literal("club"), command: guideCommand }),
-  z.strictObject({ tool: z.literal("funnel"), command: funnelCommand }),
+  z.strictObject({ tool: z.literal("funnel"), command: authorFunnelCommand }),
   z.strictObject({ tool: z.literal("support"), command: supportCommand }),
   z.strictObject({ tool: z.literal("sales"), command: salesCommand }),
   z.strictObject({ tool: z.literal("workshop"), command: authorWorkshop }),

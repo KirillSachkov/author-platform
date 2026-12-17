@@ -1,6 +1,6 @@
 import { guideCommand } from "../../packages/contracts/club-guides.js";
 import { supportCommand } from "../../packages/contracts/support.js";
-import { funnelCommand } from "../../packages/contracts/funnels.js";
+import { authorFunnelCommand } from "../../packages/contracts/funnels.js";
 import { programmeCommand } from "../../packages/contracts/programmes.js";
 import { materialCommand } from "../../packages/contracts/materials.js";
 import { authorWorkshop } from "../../packages/contracts/workshop.js";
@@ -112,7 +112,7 @@ try {
       {
         description:
           "Управлять цепочками бота. Шаг с format=rich принимает невложенные парные теги b, i, u, s, code, pre, blockquote, spoiler, a с href в двойных кавычках (HTTPS). Для знака < используй &lt;. Без format текст буквальный. list показывает версии и источники. save сохраняет черновик, material.following перечисляет следующие уроки мини-курса. branch задаёт переход после сообщения по метке входа, открытию, доступу или покупке. preview проверяет граф. publish выпускает указанную редакцию. entry связывает новую метку с версией и возвращает ссылку бота. stop прекращает оставшиеся отправки версии. test отправляет только в подтверждённый Telegram автора, без ожидания. history и preview читают редакции. uploadMedia сохраняет файл. messages, compose и message управляют версиями рассылок и постов. trial отправляет только автору или в закрытый канал. review показывает точный план. Только по отдельному поручению владельца передай результат review в confirm с теми же id, expectedRevision, approval, уникальным operationId и confirmed=true. После потери ответа используй тот же operationId. cancelMessage останавливает отправку. Прямая команда broadcast отключена. status читает результат операции.",
-        inputSchema: z.strictObject({ command: funnelCommand }),
+        inputSchema: z.strictObject({ command: authorFunnelCommand }),
       },
       ({ command }) => run({ tool: "funnel", command }, profile),
     );

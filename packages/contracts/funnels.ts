@@ -99,7 +99,7 @@ export const funnelDraft = z.strictObject({
   steps: z.array(step).min(1).max(30),
 });
 export type FunnelDraft = z.infer<typeof funnelDraft>;
-export const funnelCommand = z.discriminatedUnion("action", [
+const supported = [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({
     action: z.literal("save"),
@@ -131,6 +131,13 @@ export const funnelCommand = z.discriminatedUnion("action", [
     expectedRevision: revision,
     operationId: z.uuid(),
   }),
+  z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),
+] as const;
+export const authorFunnelCommand = z.discriminatedUnion("action", supported);
+// Accept the former shape only on the versioned HTTP route so a legacy caller
+// receives the explicit refusal to send without confirmation.
+export const funnelCommand = z.discriminatedUnion("action", [
+  ...supported,
   z.strictObject({
     action: z.literal("broadcast"),
     operationId: z.uuid(),
@@ -138,7 +145,6 @@ export const funnelCommand = z.discriminatedUnion("action", [
     offerId: z.uuid().optional(),
     text,
   }),
-  z.strictObject({ action: z.literal("status"), operationId: z.uuid() }),
 ]);
 export type FunnelCommand = z.infer<typeof funnelCommand>;
 

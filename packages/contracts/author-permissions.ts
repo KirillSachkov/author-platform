@@ -84,6 +84,8 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
           return cmd.publish ? ["draft", "publish"] : ["draft"];
         case "syncVideoPrivacy":
           return ["media"];
+        case "reviewAnnouncement":
+          return ["send"];
         case "announce":
           return cmd.notify
             ? cmd.publish
@@ -103,13 +105,21 @@ export function requiredPermissions(call: AuthorCall): Permission[] {
       switch (cmd.action) {
         case "list":
         case "preview":
+        case "messages":
+        case "message":
+        case "history":
         case "status":
           return ["read"];
         case "save":
+        case "compose":
+        case "uploadMedia":
           return ["draft"];
         case "test":
+        case "trial":
           return ["trial"];
-        case "broadcast":
+        case "review":
+        case "confirm":
+        case "cancelMessage":
           return ["send"];
         case "entry":
         case "stop":
