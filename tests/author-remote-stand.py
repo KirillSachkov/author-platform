@@ -223,6 +223,28 @@ def mixed_history():
     assert not view()["localConnected"] and len(view()["profiles"]) == 1
 
 
+def recorded_actions(identity, writer, editor, publisher):
+    # The cabinet history shows only the latest 100 calls. Read every confirmed
+    # operation for these disposable clients without exporting identifiers.
+    from author_evidence import write_actions
+
+    names = sql(
+        """SELECT DISTINCT CASE WHEN tool='author_context' THEN tool
+                           ELSE tool || '.' || action END
+           FROM delegation_history
+           WHERE account_id=:'owner' AND environment='test' AND installation=:'installation'
+             AND connection_id IN (:'writer', :'editor', :'publisher') AND status=200
+           ORDER BY 1""",
+        owner=identity["accountId"],
+        installation=identity["installation"],
+        writer=writer,
+        editor=editor,
+        publisher=publisher,
+    ).splitlines()
+    assert "author_context" in names and "settings.disconnect" in names
+    write_actions(revision, "mcp", [dict(command=name, status=200) for name in names])
+
+
 async def run(srv):
     state = view()
     target = state["endpoint"]
@@ -328,6 +350,7 @@ async def run(srv):
         assert (await again.call_tool("author_context", {})).isError
     expect(409, path, registration, owner)
     assert view()["profiles"] == []
+    recorded_actions(identity, writer_id, editor_id, third)
     leakage(srv)
     checks.append(
         "Права на черновик не разрешили публикацию, пробу или отправку. Для выдачи записи эфира потребовалось отдельное право. Проверен отзыв роли и трёх ключей по отдельности, в том числе после перезапуска клиента. Секреты в журнал не попали."

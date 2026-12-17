@@ -42,7 +42,8 @@ if sys.argv[1:2]==["--prepare-profile"]:
     prepare_profile(sys.argv[2])
     sys.exit(0)
 
-from identity_fixture import account, expect, output, sql, status, web
+from identity_fixture import account, expect, output, revision, sql, status, web
+from author_evidence import write_actions
 
 project = "00000000-0000-4000-8000-000000000033"
 email, author = account()
@@ -63,6 +64,25 @@ def callback(external, token, code, credentials="synthetic:playback", kind="vod"
         assert response.status == code, (response.status,code)
 
 
+observations = {}
+
+
+def observe(action, code, result):
+    if not action.startswith("video_"):
+        return
+    name = "material_draft." + action
+    if code == 200 and not result.get("warning"):
+        if action in ("video_start", "video_replace", "video_status"):
+            if not result.get("attempt") or result["attempt"]["state"] != "ready":
+                return
+        if action == "video_delete":
+            assert result["deleted"]
+        observations[name] = dict(command=name, status=code)
+    if action == "video_preview":
+        assert code == 409 and result == {"error": "viewer_session_unverified"}
+        observations[name] = dict(command=name, status=code, error=result["error"])
+
+
 def provider(command, external, code=200, **fields):
     payload = dict(command=command, cookie=author, external=external, project=project, state="done", encrypted=True)
     payload.update(fields)
@@ -70,12 +90,17 @@ def provider(command, external, code=200, **fields):
                Path("tests/video-provider-fixture.mjs").read_text(),data=json.dumps(payload))
     result=json.loads(raw)
     assert result["code"]==code,(result["code"],code)
-    return json.loads(result["body"] or "{}")
+    body = json.loads(result["body"] or "{}")
+    if command:
+        observe(command["action"], result["code"], body)
+    return body
 
 
 def verify():
     def material(action, code=200, **fields):
-        return expect(code,"materials",dict(action=action,**fields),author)[1]
+        body = expect(code,"materials",dict(action=action,**fields),author)[1]
+        observe(action, code, body)
+        return body
     def course(action, code=200, **fields):
         return expect(code,"courses",dict(action=action,**fields),author)[1]
     mid=material("create",title="Синтетическая орбита")["id"]
@@ -108,7 +133,7 @@ def verify():
     preview=dict(action="video_preview",**ids)
     for cookie,code in [(None,401),(other,403)]:
         expect(code,"materials",preview,cookie)
-    assert expect(409,"materials",preview,author)[1] == {"error":"viewer_session_unverified"}
+    material(code=409, **preview)
     assert row["embed"] is None
     course_id=course("create",title="Орбиты")["id"]
     course("save",courseId=course_id,version=1,entries=[dict(id=str(uuid4()),materialId=mid)])
@@ -122,11 +147,11 @@ def verify():
     annotations = dict(action="video_annotations", **ids)
     for session, code in [(None,401),(other,403)]:
         expect(code,"materials",annotations,session)
-    original_notes = expect(200,"materials",annotations,author)[1]
+    original_notes = material(**annotations)
     track = dict(language="ru", vtt="WEBVTT\n\n00:00.000 --> 00:01.000\nОрбита")
     notes = dict(chapters=[dict(title="Орбита",position=0)],tracks=[track])
     save_notes = dict(action="video_annotations_save",**ids,recordingId=original_notes["recordingId"],version=original_notes["version"],**notes)
-    expect(200,"materials",save_notes,author)
+    material(**save_notes)
     expect(409,"materials",save_notes,author)
     assert "annotations" not in expect(200,path)[1]
     publish(True)
@@ -241,11 +266,11 @@ def verify():
     assert uploaded["id"] in [r["id"] for r in read["detached"]]
     provider(deletion(uploaded["id"]),ext3,title=uploaded["label"])
     proof_result()
+    write_actions(revision, "playback", list(observations.values()))
     print("PASS: published order, private preview denied, public guest, public licence revoked on closure, expired grant, replacement, foreign and referenced delete, late event")
 
 def proof_result():
     from datetime import date
-    from identity_fixture import revision
     ref=f"stand-{revision}/playback-controlled.json"
     entry=dict(revision=revision,date=date.today().isoformat(),result="passed",provider="controlled",actual="PostgreSQL и штатные маршруты подтвердили открытый просмотр гостем и покупателем, отказ в закрытой публикации и предпросмотре. Закрытие опубликованного урока отозвало гостевой доступ к тексту и вложению и прежнюю лицензию. Покупатель с правом получил опубликованный текст и вложение, после истечения права урок оказался закрыт. Обработчик лицензии отклонил изменённое разрешение и предыдущую редакцию. Конкурирующие варианты сохранены, до готовой публикации воспроизводилась старая редакция. Открепление во время init, отказ удаления используемой записи и поздний webhook проверены.",reference=ref)
     target=Path(".evidence",ref);target.parent.mkdir(parents=True,exist_ok=True)
