@@ -57,6 +57,7 @@ const statuses = [
   ["paid", "Оплачены"],
   ["issued", "Выданы"],
   ["refunded", "С возвратом"],
+  ["requested", "Запросы возврата"],
   ["receipt_missing", "Чек ожидается или недоступен"],
 ] as const;
 

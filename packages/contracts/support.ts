@@ -14,6 +14,7 @@ export const supportFilter = z.enum([
   "paid",
   "issued",
   "refunded",
+  "requested",
   "receipt_missing",
 ]);
 const reference = z.strictObject({ id: z.uuid(), title: z.string() });
@@ -230,6 +231,12 @@ export const supportCommand = z.discriminatedUnion("action", [
     .refine(oneSubject),
   z.strictObject({ action: z.literal("read"), id: z.uuid() }),
   z.strictObject({
+    action: z.literal("refuseCharges"),
+    id: z.uuid(),
+    parent: z.uuid(),
+    receivedByEmail: z.literal(true),
+  }),
+  z.strictObject({
     action: z.literal("refund"),
     connection: methods,
     external_id: z.string().min(1).max(256),
@@ -254,6 +261,9 @@ const summary = z.strictObject({
   paid: z.boolean(),
   issued: z.boolean(),
   refunded: z.boolean(),
+  refundRequest: z
+    .strictObject({ number: z.int().positive(), requestedAt: z.iso.datetime() })
+    .nullish(),
 });
 export const supportList = z.strictObject({
   orders: z.array(summary),
@@ -273,6 +283,16 @@ export const supportDetail = z.strictObject({
       connection: methods,
       acceptance: purchaseQuote
         .extend({ acceptedAt: z.string(), parts: z.array(part) })
+        .nullish(),
+      binding: z
+        .strictObject({
+          parent: z.uuid(),
+          prohibited: z.boolean(),
+          last4: z
+            .string()
+            .regex(/^[0-9]{4}$/)
+            .nullable(),
+        })
         .nullish(),
       externalId: z.string().nullable(),
       status: z.string(),
@@ -320,6 +340,11 @@ export const supportResults = {
   remind: z.strictObject({ state: outcome }),
   list: supportList,
   read: supportDetail,
+  refuseCharges: z.strictObject({
+    prohibited: z.literal(true),
+    refusedAt: z.iso.datetime(),
+    reconciling: z.boolean(),
+  }),
   refund: z.strictObject({
     status: z.enum(["pending", "confirmed", "failed"]),
   }),

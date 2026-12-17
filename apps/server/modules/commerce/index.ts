@@ -1,3 +1,4 @@
+import { refuseCharges, openRefundRequest } from "./adapters/card-refusals.js";
 import { restoreOffer } from "./adapters/restoration.js";
 import { clubPaymentBlock, renewalBlock } from "./adapters/renewal-state.js";
 import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
@@ -212,6 +213,7 @@ export async function handleCommerce(
           reference !== "original",
           rebill,
           observed?.status === "refunded",
+          "card" in r ? r.card : undefined,
         );
       },
       true,
@@ -626,6 +628,22 @@ export async function handleCommerce(
       updateWaitlist(c, account.accountId, parsed.data),
     );
     return result ? Response.json(result) : fail(409);
+  }
+  if (route === "subscription/refuse") {
+    const input = z.strictObject({ id: z.uuid() }).safeParse(body);
+    if (!input.success) return fail(400);
+    const result = await db.transaction((c) =>
+      refuseCharges(c, { account: account.accountId, parent: input.data.id }),
+    );
+    return result ? Response.json(result) : fail(404);
+  }
+  if (route === "refund-request") {
+    const input = z.strictObject({ order: z.uuid() }).safeParse(body);
+    if (!input.success) return fail(400);
+    const result = await db.transaction((c) =>
+      openRefundRequest(c, account.accountId, input.data.order),
+    );
+    return result ? Response.json(result) : fail(404);
   }
   if (route === "subscription/accept") {
     const input = z

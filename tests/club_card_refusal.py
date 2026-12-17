@@ -1,0 +1,176 @@
+"""Exercise the same dispatch path as a worker and a manual reconciliation."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+from cabinet_fixture import account, expect, output, sql
+from support_bank_fixture import container, notify, wait
+from stand_lock import hold_lock
+from club_terms_fixture import show, agreement
+from club_restoration import settled
+
+
+def commerce(path, who, body=None, code=200):
+    return expect(code, "commerce/" + path, body, who)[1]
+
+
+def notification(author, who, card, amount=53100, defer=False):
+    offer = str(uuid4())
+    commerce(
+        "tariffs", author, dict(id=offer, months=1, recurring=True, amount=amount, notify=False)
+    )
+    oid = str(uuid4())
+    commerce("orders", who, dict(id=oid, offer=offer))
+    view = show(who, order=oid)
+    consent = dict(
+        mode="recurring-card", offer=offer, amount=amount, nextDate=view["calendar"]["nextDate"]
+    )
+    body = dict(order=oid, connection="tbank", clubAgreement=agreement(view), consent=consent)
+    url = commerce("attempts", who, body)["url"]
+    aid, ref = url.split("/")[-2:]
+    payment = dict(attempt=aid, reference=ref, amount=amount, connection="tbank")
+
+    def finish():
+        assert notify(payment, RebillId=ref, CardId=card, Pan="400000******4321") == (200, "OK")
+        settled(aid)
+
+    if not defer:
+        finish()
+    return oid, aid, finish
+
+
+def use_bank(program):
+    return output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+      const r=await import('./dist/apps/server/modules/commerce/adapters/renewals.js');
+      const bank=await import('./dist/apps/server/modules/commerce/adapters/bank.js');
+      const {processRenewal}=await import('./dist/apps/server/modules/commerce/index.js');
+      const terminal=process.env.TBANK_TERMINAL;
+      if(terminal!=='synthetic36')throw Error('wrong terminal');
+    """
+        + program,
+    )
+
+
+def prepared(parent):
+    sql(
+        "UPDATE commerce_club_consents SET next_due=now()-interval '1 second' WHERE parent_attempt=:'a'",
+        a=parent,
+    )
+    use_bank("await r.reserveRenewal(terminal);await r.prepareRenewal(terminal)")
+    child = sql(
+        """SELECT r.attempt_id FROM commerce_club_renewals r JOIN commerce_attempts a ON a.id=r.attempt_id
+     WHERE r.parent_attempt=:'p' AND r.stage IN ('created','initializing') AND a.status='pending' AND a.external_id IS NOT NULL""",
+        p=parent,
+    )
+    assert child
+    return child
+
+
+def charges(child):
+    records = output(
+        "docker", "exec", container, "sh", "-ec", 'cat "/tmp/renewal-$1.jsonl"', "_", child
+    )
+    return sum(json.loads(line)["action"] == "charge" for line in records.splitlines())
+
+
+def protections(author, checks):
+    _, who = account()
+    _, someone = account()
+    order, first, _ = notification(author, who, "345678")
+    assert commerce("subscription", who)["state"] == "active"
+    commerce("subscription/cancel", who, dict(id=first))
+    assert not commerce("subscription", who)["prohibited"]
+    order2, second, _ = notification(author, who, "345678")
+    child = prepared(second)
+    assert not charges(child)
+    commerce("subscription/refuse", someone, dict(id=first), 404)
+    # The refusal is queued under the exclusive lock. Neither a manual
+    # dispatch nor a worker may pass it via another consent for this card.
+    with ThreadPoolExecutor(2) as pool:
+        with hold_lock("LOCK TABLE commerce_card_refusals IN SHARE MODE"):
+            refusing = pool.submit(commerce, "subscription/refuse", who, dict(id=first))
+            wait(
+                lambda: sql(
+                    "SELECT count(*) FROM pg_locks WHERE relation='commerce_card_refusals'::regclass AND NOT granted"
+                )
+                != "0"
+            )
+            worker = pool.submit(use_bank, "await processRenewal()")
+            use_bank(
+                "if(await r.dispatchCharge(terminal,bank.chargeRenewal))throw Error('refusal pending')"
+            )
+            worker.result(timeout=7)
+            assert charges(child) == 0
+        result = refusing.result(timeout=8)
+    assert result["prohibited"] and result["refusedAt"]
+    assert commerce("subscription/refuse", who, dict(id=first)) == result
+    current = commerce("subscription", who)
+    assert current["prohibited"] and current["last4"] == "4321" and current["state"] == "cancelled"
+    use_bank(
+        """await Promise.all([processRenewal(),processRenewal(),r.dispatchCharge(terminal,bank.chargeRenewal)])"""
+    )
+    assert charges(child) == 0
+    assert (
+        sql(
+            "SELECT count(*) FROM commerce_purchases WHERE order_id=:'o' AND revoked_at IS NULL",
+            o=order2,
+        )
+        == "1"
+    )
+    commerce("refund-request", someone, dict(order=order2), 404)
+    ticket = commerce("refund-request", who, dict(order=order2))
+    assert ticket["number"] > 0 and ticket["requestedAt"]
+    assert commerce("refund-request", who, dict(order=order2)) == ticket
+    card = expect(200, "support", dict(action="read", id=order2), author)[1]
+    assert card["order"]["refundRequest"] == ticket
+    assert any(a.get("binding", {}).get("prohibited") for a in card["attempts"])
+    queue = expect(200, "support", dict(action="list", status="requested"), author)[1]["orders"]
+    assert [row["id"] for row in queue] == [order2]
+    assert sql("SELECT count(*) FROM commerce_refunds WHERE attempt_id=:'a'", a=second) == "0"
+    checks.append(
+        "Отключение продления отделено от запрета по карте. Запрет по первой привязке остановил подготовленный платёж по второй у двух обработчиков и ручного вызова. Обращение за возвратом отделено от выплаты."
+    )
+    _, late = account()
+    oid, aid, finish = notification(author, late, "345679", defer=True)
+    by_mail = dict(action="refuseCharges", id=oid, parent=aid, receivedByEmail=True)
+    expect(403, "support", by_mail, someone)
+    refused = expect(200, "support", by_mail, author)[1]
+    assert refused["prohibited"]
+    finish()
+    assert commerce("subscription", late)["prohibited"]
+    assert commerce("subscription", late)["state"] == "cancelled"
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'a'", a=aid) == "1"
+    checks.append(
+        "Поддержка приняла отказ без входа покупателя. Позднее подтверждение оплаченного периода не возобновило списания."
+    )
+
+    _, unsure = account()
+    _, parent, _ = notification(author, unsure, "345680", amount=41004)
+    child = prepared(parent)
+    use_bank("""try { await r.dispatchCharge(terminal,bank.chargeRenewal);throw Error('expected lost response') }
+        catch(e){if(e.message!=='bank unavailable')throw e}""")
+    assert charges(child) == 1
+    refusal = commerce("subscription/refuse", unsure, dict(id=parent))
+    assert refusal["prohibited"] and refusal["reconciling"]
+    use_bank(
+        """await Promise.all([processRenewal(),processRenewal(),r.dispatchCharge(terminal,bank.chargeRenewal)])"""
+    )
+    assert charges(child) == 1
+    output("docker", "exec", container, "touch", "/tmp/resolve-" + child)
+    settled(child)
+    settled(child)
+    assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'id'", id=child) == "1"
+    end = commerce("subscription", unsure)
+    assert end["prohibited"] and not end["reconciling"] and end["state"] == "cancelled"
+    use_bank("await processRenewal()")
+    assert charges(child) == 1
+    checks.append(
+        "Запрос ушёл до отказа, банк потерял ответ. Повторные и параллельные запуски не списали второй раз. Две сверки учли подтверждённый период один раз и сохранили запрет."
+    )

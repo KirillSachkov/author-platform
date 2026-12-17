@@ -1,3 +1,4 @@
+import { chargeAllowed } from "./card-refusals.js";
 import {
   subscriptionState,
   chargePending,
@@ -31,6 +32,7 @@ export async function subscription(account: string) {
         next_due: Date | null;
       }>(
         `SELECT parent_attempt AS id,${subscriptionState} AS state,months,amount,next_due,regular_amount,discounted_remaining,
+       commerce_refused_at(s) IS NOT NULL AS prohibited,s.last_four AS last4,
        (SELECT t.command FROM commerce_tariff_notices n JOIN commerce_tariffs t USING(offer_id)
          WHERE ${actionableNotice}) AS proposal,
        ${chargePending} AS reconciling
@@ -266,6 +268,7 @@ export async function dispatchCharge(
     if (!(await tryLockClub(c, target.account_id))) return false;
     if (await stopLifetimeRenewal(c, target.account_id, target.parent_attempt))
       return false;
+    if (!(await chargeAllowed(c, target.parent_attempt))) return false;
     const claimed = await db.query(
       `WITH ready AS (SELECT r.attempt_id FROM commerce_club_renewals r
         JOIN commerce_club_consents s USING(parent_attempt)

@@ -218,6 +218,11 @@ export const subscriptionView = z
     amount: z.int().positive(),
     months: months.optional(),
     proposal: tariffCommand.nullish(),
+    prohibited: z.boolean().optional(),
+    last4: z
+      .string()
+      .regex(/^[0-9]{4}$/)
+      .nullish(),
     regular_amount: z.int().positive().nullish(),
     discounted_remaining: z.int().nonnegative().nullish(),
     reconciling: z.boolean(),

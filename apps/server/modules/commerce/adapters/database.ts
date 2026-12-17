@@ -1,3 +1,4 @@
+import { attachBinding, type BoundCard } from "./card-refusals.js";
 import {
   applicable,
   acceptedProof,
@@ -730,6 +731,7 @@ export async function record(
   additionalConfirmed = false,
   rebill?: string,
   observedRefund = false,
+  card?: BoundCard,
 ) {
   return transaction(async (c) => {
     const accepted = await recordPayment(
@@ -742,6 +744,8 @@ export async function record(
       url,
       additionalConfirmed,
       rebill,
+      true,
+      card,
     );
     if (accepted && observedRefund && status !== "refunded")
       await recordPayment(
@@ -767,6 +771,7 @@ export async function recordReconciliation(
     amount: number;
     status: PaymentState;
     rebill?: string;
+    card?: BoundCard;
   }[],
   retry: boolean,
   unavailable: string[] = [],
@@ -836,6 +841,7 @@ export async function recordReconciliation(
           !stale &&
             (state.external === current.external_id ||
               (!current.external_id && !retry && states.length === 1)),
+          state.card,
         ))
       )
         retry = true;
@@ -1030,6 +1036,7 @@ async function recordPayment(
   additionalConfirmed = false,
   rebill?: string,
   adoptReference = true,
+  card?: BoundCard,
 ) {
   const a = (
     await c.query<
@@ -1086,10 +1093,7 @@ async function recordPayment(
     (!a.external_id || a.external_id === external) &&
     (status === "paid" || status === "authorized")
   )
-    await c.query(
-      "UPDATE commerce_club_consents SET rebill_id=coalesce(rebill_id,$2),parent_payment=coalesce(parent_payment,$3) WHERE parent_attempt=$1 AND (parent_payment IS NULL OR parent_payment=$3)",
-      [aid, rebill, external],
-    );
+    await attachBinding(c, aid, external, rebill, card);
   if (status === "paid") {
     const fact = await c.query(
       "INSERT INTO commerce_payments(connection,external_id,attempt_id,amount) VALUES($1,$2,$3,$4) ON CONFLICT(connection,external_id) DO UPDATE SET amount=excluded.amount WHERE commerce_payments.attempt_id=excluded.attempt_id RETURNING attempt_id",
