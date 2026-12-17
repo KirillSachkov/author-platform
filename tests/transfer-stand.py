@@ -1,7 +1,13 @@
 """An offline, private handoff rehearsed only against synthetic PostgreSQL data."""
 
 from copy import deepcopy
-from transfer_library import stage_import_library, old_link, check_existing_chat
+from transfer_library import (
+    stage_import_library,
+    old_link,
+    check_existing_chat,
+    check_old_lesson,
+    transfer_entry,
+)
 from controlled_evidence import report_passed
 import json
 import subprocess
@@ -230,6 +236,8 @@ again = command("preview", source)
 assert again["changes"]["add"] == again["changes"]["replace"] == again["changes"]["remove"] == 0
 command("apply", source, again["confirmation"])
 assert counts() == applied and totals() == before
+transfer_entry(user)
+assert counts() == applied and totals() == before
 proof, token = begin("login")
 assert start(user, token)["purpose"] == "login"
 decide(user, proof)
@@ -247,6 +255,7 @@ view = expect(200, lesson, session=session)[1]
 assert view["saved"] and view["completed"]
 assert expect(200, playback, session=session)[1]["seconds"] == 7.25
 expect(200, "courses/" + cid, session=session)
+check_old_lesson(session, mid)
 expect(200, lesson + "/bookmark", dict(saved=False), session)
 for reason in ["blocked", "expired-binding", "mismatch"]:
     held = deepcopy(source)
@@ -320,6 +329,7 @@ report_passed(
         "Действующее участие в группе проверено без входа заново "
         + ("через API сообщества." if full_chat else "через управляемую операцию Telegram."),
         "Повтор не внёс изменений. Дельта учла выдачу, отзыв, возврат, прочтение и новую позицию. Удалённая закладка не появилась.",
+        "Команда, кнопка и старая ссылка открыли новый чат без старого кода. В браузере проверены запрет гостю, закрытый урок и бессрочный клуб.",
         "После отката оставлены самостоятельное право и позиция 3,75 с. Новых заказов, договоров, попыток оплаты и заданий на отправку нет.",
     ],
 )

@@ -156,3 +156,68 @@ def check_existing_chat(user, session):
     )
     assert result == "member", result
     return False
+
+
+def transfer_entry(user):
+    """Drive only the real handlers. No interaction with the Telegram network."""
+    from identity_fixture import bot
+
+    endpoint = web + "/account"
+    script = """
+      import {oldBotRedirect} from './dist/apps/telegram/update.js';
+      import {processUpdate,delivery} from './dist/apps/telegram/delivery.js';
+      const id=Number(process.argv[1]),from={id,is_bot:false},chat={id,type:'private'};
+      const message=text=>({update_id:41,message:{chat,from,text}});
+      const button={update_id:42,callback_query:{id:'old',message:{chat},from,data:'private-claim'}};
+      const links=[];
+      for(const src of [message('/help'),message('/start old-claim'),button]){
+        const reply=oldBotRedirect(src,'controlled_club_bot');
+        const url=new URL(reply.reply_markup.inline_keyboard[0][0].url);
+        const current=await processUpdate(message('/start '+url.searchParams.get("start")));
+        const text=JSON.parse(delivery(current.chat,current.reply).body).text;
+        links.push({link:url.href,text});
+      }
+      console.log(JSON.stringify(links));
+    """
+    links = json.loads(
+        output(
+            "docker",
+            "exec",
+            "-e",
+            "TELEGRAM_ACCOUNT_URL=" + endpoint,
+            bot,
+            "node",
+            "--input-type=module",
+            "-e",
+            script,
+            str(user),
+        )
+    )
+    assert len(links) == 3
+    for target in links:
+        assert target["link"] == "https://t.me/controlled_club_bot?start=transfer"
+        assert endpoint in target["text"] and "Войти через Telegram" in target["text"]
+        assert "claim" not in target["text"]
+
+
+def check_old_lesson(session, mid):
+    from club_tariff_browser import tariff_browser
+
+    with tariff_browser("transfer-151") as (browser, login, capture, proof):
+        browser("set", "viewport", "390", "844")
+        browser("open", web + "/materials/first-light")
+        assert "Закрытая синтетическая глава" not in browser("get", "text", "body")
+        capture("transfer-visitor")
+        browser("record", "start", str((proof / "transfer.webm").resolve()))
+        login(session, "/materials/first-light")
+        browser("wait", "--text", "Закрытая синтетическая глава")
+        assert browser("get", "url").split("?")[0] == web + "/lessons/" + mid
+        capture("transfer-lesson")
+        browser("open", web + "/club")
+        browser(
+            "wait",
+            "--fn",
+            "/бессрочн|без ограничения срока|навсегда/i.test(document.body.textContent)",
+        )
+        capture("transfer-club")
+        browser("record", "stop")

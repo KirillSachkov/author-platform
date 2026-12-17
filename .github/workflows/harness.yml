@@ -130,6 +130,13 @@ jobs:
           "$RUNNER_TEMP/club-browser/bin/pip" install playwright==1.56.0 Pillow==11.3.0
           "$RUNNER_TEMP/club-browser/bin/playwright" install ffmpeg
           echo "$RUNNER_TEMP/club-browser/bin" >> "$GITHUB_PATH"
+      - name: Подготовить браузер для репетиции переноса
+        if: matrix.scenario == 'transfer'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/transfer" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/transfer/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Проверить сценарий продажи на PostgreSQL
         env:
           SCENARIO: ${{ matrix.scenario }}
