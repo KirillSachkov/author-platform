@@ -25,7 +25,7 @@ interface Change {
   bot: string;
   kind: ContactBegin["kind"];
   current_method: ContactBegin["current"];
-  old_email: string;
+  old_email: string | null;
   old_telegram: string | null;
   new_email: string | null;
   initial_version: number;
@@ -123,7 +123,8 @@ async function begin(db: PoolClient, accountId: string, input: ContactBegin) {
     INSERT INTO identity.contact_change(id,account_id,bot,kind,current_method,old_email,old_telegram,new_email,initial_version)
     SELECT $1,u.id,$3,$4,$5,u.email,t.telegram_id,$6,u.contact_version FROM identity."user" u
     LEFT JOIN identity.telegram_link t ON t.account_id=u.id AND t.bot=$3
-    WHERE u.id=$2 AND u."emailVerified" RETURNING *`,
+    WHERE u.id=$2 AND (u."emailVerified" OR
+      (u.email IS NULL AND t.telegram_id IS NOT NULL AND $4='email' AND $5='telegram')) RETURNING *`,
     [
       randomUUID(),
       accountId,
@@ -169,7 +170,7 @@ async function finish(
   nextTelegram: string | null,
 ) {
   const account = await db.query(
-    `SELECT 1 FROM identity."user" WHERE id=$1 AND email=$2 AND contact_version=$3 FOR UPDATE`,
+    `SELECT 1 FROM identity."user" WHERE id=$1 AND email IS NOT DISTINCT FROM $2 AND contact_version=$3 FOR UPDATE`,
     [row.account_id, row.old_email, row.initial_version],
   );
   const link = await db.query<{ telegram_id: string }>(
@@ -186,13 +187,14 @@ async function finish(
   try {
     if (row.kind === "email") {
       await db.query(
-        'UPDATE identity."user" SET email=$2,"updatedAt"=now() WHERE id=$1',
+        'UPDATE identity."user" SET email=$2,"emailVerified"=true,"updatedAt"=now() WHERE id=$1',
         [row.account_id, row.new_email],
       );
-      await db.query(
-        "INSERT INTO identity.contact_notification(change_id,recipient) VALUES($1,$2)",
-        [row.id, row.old_email],
-      );
+      if (row.old_email)
+        await db.query(
+          "INSERT INTO identity.contact_notification(change_id,recipient) VALUES($1,$2)",
+          [row.id, row.old_email],
+        );
     } else {
       if (row.kind === "unlink")
         await db.query(

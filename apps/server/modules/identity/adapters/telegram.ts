@@ -76,7 +76,7 @@ export async function beginTelegram(
     `INSERT INTO identity.telegram_attempt(id,purpose,account_id,bot,secret_hash,start_hash,contact_version,identify_by_bot)
      SELECT $1,$2,u.id,$4,$5,$6,coalesce(u.contact_version,0),$8
      FROM (VALUES (1)) AS request(n) LEFT JOIN identity."user" u
-     ON u."emailVerified" AND (u.id=$3 OR ($3 IS NULL AND u.email=$7))`,
+     ON u.id=$3 OR ($3 IS NULL AND u."emailVerified" AND u.email=$7)`,
     [
       attemptId,
       purpose,

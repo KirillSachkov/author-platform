@@ -1,0 +1,67 @@
+"""Voluntary sign-in methods and account ownership on a synthetic stand."""
+
+import json
+import re
+import time
+from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
+from uuid import uuid4
+
+from identity_fixture import account, begin, cookie, decide, expect, prefix, start, status, user
+
+contact = "account/contact/"
+
+
+def buyer(session):
+    return expect(200, "account", session=session)[1]
+
+
+def telegram(person):
+    proof, token = begin("login")
+    assert start(person, token)["purpose"] == "login"
+    decide(person, proof)
+    return cookie(expect(200, prefix + "complete", proof)[0])
+
+
+def approve(step, person, purpose):
+    token = parse_qs(urlparse(step["botUrl"]).query)["start"][0]
+    prompt = start(person, token)
+    assert prompt["purpose"] == purpose
+    assert prompt["attemptId"][:8] == step["confirmationCode"]
+    decide(person, prompt)
+
+
+def code(address, subject):
+    def mail(path):
+        with urlopen(status["mailboxUrl"] + "/api/v1/" + path, timeout=4) as response:
+            return json.load(response)
+
+    for _ in range(50):
+        for item in mail("messages")["messages"]:
+            if item["Subject"] == subject and any(to["Address"] == address for to in item["To"]):
+                return re.search(r"\b\d{6}\b", mail("message/" + item["ID"])["Text"]).group()
+        time.sleep(0.1)
+    raise AssertionError("Missing confirmation message")
+
+
+def add_address(session, person, email):
+    step = expect(200, contact + "begin", dict(kind="email", current="telegram", email=email), session)[1]
+    command = dict(id=step["id"])
+    expect(409, contact + "current", command, session)
+    approve(step, person, "change-current")
+    assert expect(200, contact + "current", command, session)[1]["state"] == "next"
+    assert buyer(session)["email"] is None
+    otp = code(email, "Подтверждение новой почты")
+    expect(400, contact + "next", dict(command, code=otp, email="other@example.test"), session)
+    return expect(200, contact + "next", dict(command, code=otp), session)[1]
+
+
+session = telegram(user)
+original = buyer(session)
+assert original["email"] is None
+address = f"added-{uuid4().hex}@example.test"
+added = add_address(session, user, address)
+assert added["state"] == "done"
+assert buyer(session) == dict(original, email=address)
+assert buyer(account(address)[1]) == buyer(telegram(user)) == buyer(session)
+print("PASS: verified a voluntary second method without changing the buyer")
