@@ -25,7 +25,8 @@ const collectionRoute = new RegExp(`^/club/collections/(${id})$`);
 function messagePage(
   title: string,
   text: string,
-  cabinet: Cabinet | null = null,
+  cabinet: Cabinet | null,
+  returnTo = "/club",
 ) {
   const signIn = !cabinet;
   return cabinetPage({
@@ -36,7 +37,7 @@ function messagePage(
     bars: cabinet
       ? backBar("Подборки", "/courses/library?view=collections")
       : backBar("Знания", "/courses/library"),
-    body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
+    body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account?returnTo=${encodeURIComponent(returnTo)}" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
 }
 // The club's navigation and collections, for those who have them.
@@ -46,7 +47,9 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   if (!cabinet) {
     res
       .writeHead(401)
-      .end(messagePage("Клуб", "Войди, чтобы открыть раздел клуба"));
+      .end(
+        messagePage("Клуб", "Войди, чтобы открыть раздел клуба", null, path),
+      );
     return;
   }
   const guides = await readGuides(cookie);

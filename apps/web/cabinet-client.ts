@@ -1,4 +1,26 @@
 import { linkDirection, startReaderNavigation } from "./cabinet-navigation.js";
+import { learningDestination, commerceDestination } from "./entry-route.js";
+
+// The shell can survive navigation between different materials.
+function updateGuestEntry() {
+  const { pathname, search, hash } = location;
+  const destination =
+    learningDestination(pathname + search + hash) ??
+    learningDestination(pathname + hash) ??
+    learningDestination(pathname) ??
+    commerceDestination(pathname + search) ??
+    commerceDestination(pathname);
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    "[data-guest-sign-in]",
+  ))
+    link.href = destination
+      ? "/account?returnTo=" + encodeURIComponent(destination)
+      : "/account";
+}
+updateGuestEntry();
+window.addEventListener("hashchange", updateGuestEntry);
+document.addEventListener("cabinet:visit", updateGuestEntry);
+
 // Interface behaviour shared by every cabinet page: theme, steps, sheets, toasts.
 const toastTime = 2600;
 const sheetTime = 190;

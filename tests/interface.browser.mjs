@@ -341,6 +341,19 @@ await test("a guest enters a marked offer without an address or order and return
   const target = "/offers/" + offerId + "?source=autumn";
   let orders = 0;
   const tabs = await telegramTabs(t, (req, res) => {
+    if (
+      req.url === "/api/v1/courses/cabinet" &&
+      req.headers.cookie === "session=buyer"
+    )
+      return json(res, 200, {
+        email: null,
+        author: false,
+        club: { expires: null, previous: null },
+        mine: 0,
+        lives: false,
+        navigator: false,
+        courses: [],
+      });
     if (req.url.startsWith("/api/v1/commerce/offers"))
       return json(res, 200, {
         offers: [
@@ -375,8 +388,20 @@ await test("a guest enters a marked offer without an address or order and return
     .getByRole("link", { name: /Войти и продолжить/ })
     .click({ timeout: 3000 });
   assert.equal(new URL(page.url()).searchParams.get("returnTo"), target);
+  const reopened = page.waitForResponse(
+    (r) => r.request().isNavigationRequest() && r.url() === tabs.url + target,
+    { timeout: 5000 },
+  );
   await page.getByRole("button", { name: "Войти через Telegram" }).click();
+  assert.equal((await reopened).status(), 200);
   await page.waitForURL(tabs.url + target, { timeout: 5000 });
+  await page
+    .getByRole("button", { name: /Оплатить/ })
+    .waitFor({ timeout: 3000 });
+  assert.equal(
+    await page.locator("form[data-offer]").getAttribute("data-offer"),
+    offerId,
+  );
   assert.equal(orders, 0);
   assert.ok((await tabs.context.cookies()).some((c) => c.name === "session"));
 });

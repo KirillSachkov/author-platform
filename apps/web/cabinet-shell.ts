@@ -108,7 +108,7 @@ export const profileAvatar = (cabinet: Cabinet) => avatar(cabinet, "pava");
 // The heading row of the three sections; on a phone it leads to the account.
 export function hero(title: string, cabinet: Cabinet | null) {
   const label = isMember(cabinet) ? "Кабинет · участник клуба" : "Кабинет";
-  return `<div class="hero"><h1 class="h1">${h(title)}</h1>${cabinet ? avatar(cabinet, "ava", "a", `href="/account" aria-label="${label}"`) : '<a class="login" href="/account">Войти</a>'}</div>`;
+  return `<div class="hero"><h1 class="h1">${h(title)}</h1>${cabinet ? avatar(cabinet, "ava", "a", `href="/account" aria-label="${label}"`) : '<a class="login" data-guest-sign-in href="/account">Войти</a>'}</div>`;
 }
 export interface PanelItem {
   label: string;
@@ -202,7 +202,7 @@ export function cabinetPage(page: CabinetPage) {
     key === section && !page.profile ? ' aria-current="page"' : "";
   const profile = cabinet
     ? `<a class="gcab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}>${avatar(cabinet, "sava")}<span>Кабинет</span></a>`
-    : `<a class="gcab" href="/account">${icon("person", 18)}<span>Войти</span></a>`;
+    : `<a class="gcab" data-guest-sign-in href="/account">${icon("person", 18)}<span>Войти</span></a>`;
   // The author leaves for the cabinet where content is edited.
   const author = cabinet?.author
     ? `<a class="gadm" href="/author" aria-label="Админка">${workIcon("edit", 18)}<span>Админка</span></a>`
