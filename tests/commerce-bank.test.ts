@@ -491,4 +491,11 @@ await test("T-Bank uses only the chosen receipt contact on payment, renewal and 
   await initialize(corrected);
   assert.equal(calls.at(-1)?.receipt.Email, corrected.receipt_contact);
   assert.ok(!("Phone" in calls.at(-1)!.receipt));
+  await initialize({ ...sale, receipt_contact: null });
+  assert.equal(calls.at(-1)?.receipt.Email, sale.email);
+  const submitted = calls.length;
+  await assert.rejects(
+    initialize({ ...sale, email: null, receipt_contact: null }),
+  );
+  assert.equal(calls.length, submitted);
 });

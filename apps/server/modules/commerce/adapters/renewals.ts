@@ -7,6 +7,7 @@ import {
 import { actionableNotice, reservedRenewal } from "./tariffs.js";
 import { clubTerm, clubRights, tryLockClub } from "../../access/index.js";
 import { initialize, reconcile } from "./bank.js";
+import type { FiscalOrder } from "../receipt.js";
 import { randomUUID } from "node:crypto";
 import {
   availableReference,
@@ -171,13 +172,7 @@ export async function reserveRenewal(terminal: string) {
 // response. The row lock serializes Init and storing its payment reference.
 export async function prepareRenewal(terminal: string) {
   const job = (
-    await db.query<
-      Attempt & {
-        email: string | null;
-        receipt_contact: string | null;
-        title: string;
-      }
-    >(
+    await db.query<Attempt & FiscalOrder>(
       `WITH chosen AS (SELECT r.attempt_id FROM commerce_club_renewals r
        JOIN commerce_club_consents s USING(parent_attempt) JOIN commerce_attempts a ON a.id=r.attempt_id
        WHERE s.state='active' AND s.terminal=$1 AND a.terminal=$1 AND s.next_due=r.due

@@ -28,7 +28,12 @@ import {
   setPurchaseRevocation,
 } from "../../access/index.js";
 import { enabledMethods } from "./methods.js";
-import type { Receipt } from "../receipt.js";
+import {
+  receiptDestination,
+  type FiscalOrder,
+  type OrderContacts,
+  type Receipt,
+} from "../receipt.js";
 // Renewal dispatch holds a transaction while reserving a second connection.
 export const db = new Pool({ allowExitOnIdle: true, ...scenarioPool(4) });
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
@@ -45,13 +50,9 @@ export async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
     client.release();
   }
 }
-interface Order {
+interface Order extends FiscalOrder {
   id: string;
   account_id: string;
-  email: string | null;
-  receipt_contact: string | null;
-  title: string;
-  amount: number;
   currency: "RUB";
   parts: Part[];
 }
@@ -263,13 +264,13 @@ export async function reserve(
     // startAttempt locks this row too. The cashier destination is fixed from
     // the first attempt through reconciliation, renewal and refund.
     const order = (
-      await c.query<{ contact: string }>(
-        "SELECT coalesce(receipt_contact,email) AS contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 FOR UPDATE",
+      await c.query<OrderContacts>(
+        "SELECT email,receipt_contact FROM commerce_orders WHERE id=$1 AND account_id=$2 AND offer_id=$3 FOR UPDATE",
         [id, account, offer],
       )
     ).rows[0];
     if (!order) return;
-    if (order.contact !== receiptContact) {
+    if (receiptDestination(order) !== receiptContact) {
       const updated = await c.query(
         "UPDATE commerce_orders SET receipt_contact=$2 WHERE id=$1 AND NOT EXISTS (SELECT FROM commerce_attempts WHERE order_id=$1)",
         [id, receiptContact],
@@ -398,7 +399,7 @@ export async function startAttempt(
     if (!o) return null;
     if (
       expectedContact !== undefined &&
-      expectedContact !== (o.receipt_contact ?? o.email)
+      expectedContact !== receiptDestination(o)
     )
       return { receiptChanged: true } as const;
     const checkout = await courseCheckout(c, o, lifetimePurchase);
@@ -495,17 +496,9 @@ export async function startAttempt(
       ).rowCount
     )
       return { termsChanged: true } as const;
-    if (previous)
-      return {
-        attempt: {
-          ...previous,
-          amount: o.amount,
-          email: o.email,
-          receipt_contact: o.receipt_contact,
-          title: o.title,
-        },
-        fresh: false,
-      };
+    const { amount, email, receipt_contact, title } = o;
+    const sale: FiscalOrder = { amount, email, receipt_contact, title };
+    if (previous) return { attempt: { ...previous, ...sale }, fresh: false };
     if (course && (!quote || quote.token !== purchaseAcceptance))
       return { termsChanged: true } as const;
     if (attempts.length && o.parts.some((part) => part.kind === "course"))
@@ -562,13 +555,7 @@ export async function startAttempt(
         ],
       );
     return {
-      attempt: {
-        ...a,
-        amount: o.amount,
-        email: o.email,
-        receipt_contact: o.receipt_contact,
-        title: o.title,
-      },
+      attempt: { ...a, ...sale },
       fresh: true,
     };
   });
@@ -1043,7 +1030,8 @@ async function recordPayment(
           );
         }
         const { expires } = await clubTerm(c, a.account_id);
-        if (recurringClub(a.parts)) {
+        const recurring = recurringClub(a.parts);
+        if (recurring) {
           if (!purchase.issued && a.method === "card-renewal") {
             // Issuance is the one-time boundary, including reconciliation and duplicate callbacks.
             await c.query(
@@ -1057,21 +1045,17 @@ async function recordPayment(
           }
           if (!purchase.issued)
             await rescheduleActive(c, a.account_id, expires);
-          if (expires && !purchase.issued)
-            await c.query(
-              "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
-              [a.order_id, expires],
-            );
         } else if (!purchase.issued) {
           await c.query(
             "UPDATE commerce_club_consents SET state='prepaid',stopped_at=now() WHERE account_id=$1 AND state IN ('active','pending')",
             [a.account_id],
           );
+        }
+        if (!purchase.issued && (!recurring || expires))
           await c.query(
             "INSERT INTO commerce_club_reminders(order_id,expires_at) SELECT id,$2 FROM commerce_orders WHERE id=$1 AND email IS NOT NULL ON CONFLICT DO NOTHING",
             [a.order_id, expires],
           );
-        }
       }
     }
   }
@@ -1276,8 +1260,7 @@ export interface RefundPayment {
   amount: number;
 }
 
-export interface RefundRequest
-  extends RefundPayment, Pick<Order, "email" | "receipt_contact" | "title"> {
+export interface RefundRequest extends RefundPayment, FiscalOrder {
   request_id: string;
 }
 

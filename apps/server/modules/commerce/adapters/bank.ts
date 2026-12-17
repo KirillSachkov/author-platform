@@ -3,8 +3,11 @@ import { z } from "zod";
 import type { Attempt, RefundPayment, RefundRequest } from "./database.js";
 import { configuredMethods } from "./methods.js";
 import type { Method } from "../../../../../packages/contracts/commerce.js";
-import type { Receipt } from "../receipt.js";
-import { receiptContact } from "../../../../../packages/contracts/receipt-contact.js";
+import {
+  receiptDestination,
+  type FiscalOrder,
+  type Receipt,
+} from "../receipt.js";
 
 const external = z
   .union([z.string().min(1).max(100), z.int().nonnegative()])
@@ -235,13 +238,6 @@ function testBank(action: string, body: unknown) {
     authorization: "Bearer " + process.env.TEST_BANK_SECRET,
   });
 }
-interface Sale {
-  amount: number;
-  email: string | null;
-  receipt_contact?: string | null;
-  title: string;
-}
-
 const fiscalSettings = z.object({
   taxation: z.enum([
     "osn",
@@ -255,13 +251,12 @@ const fiscalSettings = z.object({
   tax: z.enum(["none", "vat0", "vat5", "vat7", "vat10", "vat20", "vat22"]),
 });
 
-function receiptPayload(sale: Sale) {
+function receiptPayload(sale: FiscalOrder) {
   const taxation = process.env.TBANK_RECEIPT_TAXATION;
   const tax = process.env.TBANK_RECEIPT_TAX;
   if (!taxation && !tax) return {};
   const fiscal = fiscalSettings.parse({ taxation, tax });
-  // Earlier orders used their original email snapshot for the receipt.
-  const contact = receiptContact.parse(sale.receipt_contact ?? sale.email);
+  const contact = receiptDestination(sale);
   return {
     Receipt: {
       ...(contact.includes("@") ? { Email: contact } : { Phone: contact }),
@@ -281,7 +276,7 @@ function receiptPayload(sale: Sale) {
   };
 }
 
-export async function initialize(a: Attempt & Sale, customer?: string) {
+export async function initialize(a: Attempt & FiscalOrder, customer?: string) {
   if (a.connection === "test") {
     const r = z.object({ reference: external, url: paymentUrl }).parse(
       await testBank("create", {
