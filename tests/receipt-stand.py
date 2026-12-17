@@ -283,6 +283,35 @@ def wrong_offer_link(buyer, order, contact):
         assert sql("SELECT count(*) FROM commerce_orders WHERE offer_id=:'id'", id=other) == "0"
 
 
+def interrupted_edit(buyer, order, offer, contact):
+    from club_tariff_browser import tariff_browser
+
+    path = f"/offers/{offer}#order-{order}"
+    expected = f"/orders/{order}"
+    with tariff_browser("receipt-interrupted") as (browser, login, _, _):
+        login(buyer, path)
+        browser("wait", '[name="receiptContact"]')
+        browser("fill", '[name="receiptContact"]', contact)
+        browser("select", '[name="method"]', "tbank")
+        browser("check", '[name="purchaseAcceptance"]')
+        browser("cookies", "clear")
+        browser("click", 'form[data-offer] button[type="submit"]')
+        browser("wait", "--fn", "location.pathname === '/account'")
+        assert (
+            json.loads(browser("eval", "new URLSearchParams(location.search).get('returnTo')"))
+            == expected
+        )
+        browser("open", status["url"] + path)
+        browser("wait", "[data-sign-in]")
+        browser("click", "[data-sign-in]")
+        browser("wait", "--fn", "location.pathname === '/account'")
+        assert (
+            json.loads(browser("eval", "new URLSearchParams(location.search).get('returnTo')"))
+            == expected
+        )
+        assert sql("SELECT count(*) FROM commerce_attempts WHERE order_id=:'o'", o=order) == "1"
+
+
 def bank_return():
     from club_tariff_browser import tariff_browser
 
@@ -309,6 +338,7 @@ def bank_return():
     sql("UPDATE commerce_attempts SET checked_at='epoch' WHERE id=:'a'", a=first["attempt"])
     process_until(lambda: order_row(buyer, order)["state"] == "failed")
     wrong_offer_link(buyer, order, next_contact)
+    interrupted_edit(buyer, order, offer, next_contact)
     # Exercise the actual return link in a clean browser without a stored order ID.
     with tariff_browser("receipt-return") as (browser, login, capture, _):
         login(buyer, "/orders/" + order + "?return=payment")

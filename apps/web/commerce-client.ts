@@ -5,6 +5,13 @@ import { bindWaitlist } from "./enrollment-client.js";
 bindWaitlist();
 
 class CheckoutError extends Error {}
+function checkoutSignIn(order?: string) {
+  const destination =
+    (order && commerceDestination("/orders/" + order)) ||
+    commerceDestination(location.pathname + location.search) ||
+    location.pathname;
+  return "/account?returnTo=" + encodeURIComponent(destination);
+}
 async function post(route: string, body: unknown, orderId?: string) {
   const r = await fetch("/api/v1/commerce/" + route, {
     method: "POST",
@@ -12,10 +19,7 @@ async function post(route: string, body: unknown, orderId?: string) {
     body: JSON.stringify(body),
   });
   if (r.status === 401) {
-    const destination =
-      commerceDestination(location.pathname + location.search) ??
-      location.pathname;
-    location.assign("/account?returnTo=" + encodeURIComponent(destination));
+    location.assign(checkoutSignIn(orderId));
     throw new CheckoutError("Войди в кабинет.");
   }
   const result: unknown = await r.json();
@@ -114,6 +118,8 @@ function prepare(form: HTMLFormElement) {
   );
   const signIn = form.querySelector<HTMLAnchorElement>("[data-sign-in]");
   if (!signIn && (!button || !label || !spinner)) return;
+  const editing = /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
+  if (signIn && editing) signIn.href = checkoutSignIn(editing);
   const caption = label?.textContent ?? "";
   const wait = (busy: boolean) => {
     if (!button || !label || !spinner) return;
@@ -152,7 +158,6 @@ function prepare(form: HTMLFormElement) {
       // switch the saved order may no longer belong to this buyer.
       // An explicit edit from purchase history also works in a clean tab.
       // The order endpoint checks both buyer and offer before changing it.
-      const editing = /^#order-([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
       const prior = editing ?? sessionStorage.getItem(key);
       const missing = prior && (await paymentState(prior)) === "missing";
       if (editing && missing)
@@ -161,7 +166,11 @@ function prepare(form: HTMLFormElement) {
       // Keep new IDs across a lost response. An ID from the URL can belong
       // to another offer, so cache it only after the server checks the pair.
       if (!editing) sessionStorage.setItem(key, order);
-      await post("orders", { id: order, offer: id, receiptContact: contact });
+      await post(
+        "orders",
+        { id: order, offer: id, receiptContact: contact },
+        editing,
+      );
       if (editing) sessionStorage.setItem(key, order);
     }
     const r = await post(
