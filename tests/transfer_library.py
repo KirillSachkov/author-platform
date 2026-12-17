@@ -200,18 +200,33 @@ def transfer_entry(user):
         assert "claim" not in target["text"]
 
 
-def check_old_lesson(session, mid):
+def check_old_lesson(session, mid, buyer):
+    from support_bank_fixture import wait
+    from identity_fixture import sql
     from club_tariff_browser import tariff_browser
 
     with tariff_browser("transfer-151") as (browser, login, capture, proof):
         browser("set", "viewport", "390", "844")
         browser("open", web + "/materials/first-light")
+        browser("wait", "--text", "Войди, чтобы открыть курс")
+        assert (
+            browser("get", "attr", "[data-learning-sign-in]", "href")
+            == "/account?returnTo=%2Flessons%2F" + mid
+        )
         assert "Закрытая синтетическая глава" not in browser("get", "text", "body")
         capture("transfer-visitor")
         browser("record", "start", str((proof / "transfer.webm").resolve()))
         login(session, "/materials/first-light")
         browser("wait", "--text", "Закрытая синтетическая глава")
         assert browser("get", "url").split("?")[0] == web + "/lessons/" + mid
+        wait(
+            lambda: sql(
+                "SELECT visit IS NOT NULL FROM learning_lessons WHERE account_id=:'u' AND material=:'m'",
+                u=buyer,
+                m=mid,
+            )
+            == "t"
+        )
         capture("transfer-lesson")
         browser("open", web + "/club")
         browser(
@@ -221,3 +236,23 @@ def check_old_lesson(session, mid):
         )
         capture("transfer-club")
         browser("record", "stop")
+
+
+def check_bases(buyer, mid, cid, room):
+    email, author = account()
+    role = [
+        "docker",
+        "exec",
+        "-i",
+        status["project"] + "-api-1",
+        "node",
+        "dist/apps/server/author.js",
+    ]
+    output(*role, "grant", data=email)
+    try:
+        card = expect(200, "support", dict(action="student", accountId=buyer), author)[1]
+        bundles = [{r["target"] for r in b["rights"]} for b in card["bases"]]
+        assert {cid, room} in bundles
+        assert sum(mid in b for b in bundles) == 1
+    finally:
+        output(*role, "revoke", data=email)

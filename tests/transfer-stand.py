@@ -3,6 +3,7 @@
 from copy import deepcopy
 from transfer_backup import restored_transfer, COUNTS
 from transfer_library import (
+    check_bases,
     stage_import_library,
     old_link,
     check_existing_chat,
@@ -33,6 +34,7 @@ old = "800001"
 series = str(uuid4())
 mail = uuid4().hex + "@example.test"
 club = "00000000-0000-4000-8000-000000000040"
+room = "00000000-0000-4000-8000-000000000039"
 cutover = "2024-02-29T12:00:00.000Z"
 earlier = "2024-02-01T10:00:00.000Z"
 
@@ -139,13 +141,16 @@ source = dict(
             dict(grant("bought"), basis="purchase", payment="paid"),
             grant("blocked-hand", "blocked"),
         ],
-        payments=[dict(id="paid", account="first", state="paid")],
+        payments=[
+            dict(id="paid", account="first", state="paid"),
+            dict(id="bundle", account="first", state="paid"),
+        ],
     ),
     destinations=dict(
         courses=[],
         materials=[],
         recordings=[],
-        communities=[],
+        communities=[dict(id="chat", target=room, chat="-1003801")],
         club=[dict(target=club, chat="-1003802")],
     ),
     progress=[],
@@ -155,7 +160,10 @@ mapping, cid, mid, film, block, recording = stage_import_library()
 source["destinations"].update(mapping)
 source["entitlements"]["rights"].extend(
     [
-        dict(grant("independent"), target="course"),
+        dict(grant("independent"), target="course", basis="purchase", payment="bundle"),
+        dict(
+            grant("classroom"), kind="community", target="chat", basis="purchase", payment="bundle"
+        ),
         dict(grant("material"), kind="material", target="lesson"),
     ]
 )
@@ -169,6 +177,19 @@ duplicate_address = uuid4().hex + "@example.test"
 source["directory"]["accounts"].append(actor("occupied"))
 source["directory"]["logins"].append(
     dict(account="occupied", issuer=issuer, subject="s-occupied", email=duplicate_address)
+)
+sql("INSERT INTO funnels.workshop_waitlist(subject) VALUES ('bot:'||:'id')", id=user + 1)
+conflict = command("preview", source)
+assert any(
+    r["reason"] == "workshop-conflict" and r["source"] == "second" for r in conflict["review"]
+)
+assert not conflict["canApply"]
+command("apply", source, conflict["confirmation"], "transfer_review_required")
+assert (
+    sql(
+        "DELETE FROM funnels.workshop_waitlist WHERE subject='bot:'||:'id' RETURNING 1", id=user + 1
+    )
+    == "1"
 )
 candidate = command("preview", source)
 assert any(b["source"] == "occupied" for b in candidate["buyers"])
@@ -237,8 +258,9 @@ def memberships(who):
     return sql(
         """SELECT count(*),count(DISTINCT purchase_id),count(*) FILTER(WHERE kind='club' AND expires_at IS NULL
           AND starts_at + interval '1 year' < now() AND revoked_at IS NULL)
-        FROM access_purchase_rights WHERE account_id=:'id' AND kind IN ('club','community')""",
+        FROM access_purchase_rights WHERE account_id=:'id' AND (kind='club' OR (kind='community' AND target_id=:'club'))""",
         id=who,
+        club=club,
     )
 
 
@@ -258,6 +280,9 @@ session = cookie(expect(200, prefix + "complete", proof)[0])
 assert expect(200, "account", session=session)[1]["accountId"] == first
 
 full_chat = check_existing_chat(user, session)
+rooms = expect(200, "community/" + cid, session=session)[1]["rows"]
+assert [row["id"] for row in rooms] == [room]
+check_bases(first, mid, cid, room)
 lesson = "lessons/" + mid
 video = "lessons/" + film
 playback = video + "/playback/" + block
@@ -270,7 +295,7 @@ assert expect(200, playback, session=session)[1]["seconds"] == 7.25
 expect(200, "courses/" + cid, session=session)
 extra = "courses/" + cid + "/lessons/" + mapping["materials"][1]["target"]
 assert not expect(200, extra, session=session)[1]["completed"]
-check_old_lesson(session, mid)
+check_old_lesson(session, mid, first)
 # Opening the lesson records a local visit. The learner owns this progress row now.
 assert (
     sql(
@@ -287,7 +312,9 @@ for reason in ["blocked", "expired-binding", "mismatch"]:
     if reason == "blocked":
         held["directory"]["accounts"][0]["state"] = "blocked"
     elif reason == "expired-binding":
-        held["directory"]["links"][0]["state"] = "revoked"
+        held["directory"]["links"].append(
+            dict(held["directory"]["links"][0], version=10, state="revoked")
+        )
     else:
         held["entitlements"]["payments"][0]["state"] = "refunded"
     review = command("preview", held)
@@ -354,6 +381,7 @@ report_passed(
         "При двух основаниях через год сохранилось одно членство. Авторизован тот же покупатель. Прежняя ссылка закрыта для гостя.",
         "Действующее участие в группе проверено без входа заново "
         + ("через API сообщества." if full_chat else "через управляемую операцию Telegram."),
+        "Восстановленная из логической копии база приняла повтор и откат без остатка. В кабинете проверены общая покупка курса с группой и единственное основание для материала.",
         "Повтор не внёс изменений. Дельта учла выдачу, отзыв, возврат, прочтение и новую позицию. Удалённая закладка не появилась.",
         "Команда, кнопка и старая ссылка открыли новый чат без старого кода. В браузере проверены запрет гостю, закрытый урок и бессрочный клуб.",
         "После отката оставлены самостоятельное право и позиция 3,75 с. Новых заказов, договоров, попыток оплаты и заданий на отправку нет.",
