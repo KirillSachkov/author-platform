@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 import json
+from club_terms_fixture import configure_club
 from cabinet_fixture import account, expect, output, sql, status
 
 email, author = account()
@@ -22,6 +23,7 @@ def shift(start, end):
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     offer = expect(200, "commerce/offers", dict(title="Клуб", amount=490000, parts=[
         dict(kind="club", id="00000000-0000-4000-8000-000000000040", title="Клуб", days=None, months=6)
     ]), author)[1]["id"]

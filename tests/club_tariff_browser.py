@@ -80,6 +80,8 @@ def publish_and_accept(author, buyer, current, proposed):
         browser("eval", "document.querySelector('[data-accept-tariff]').scrollIntoView({block:'center'})")
         browser("record", "start", str((proof / "price-change.webm").resolve()))
         capture("tariff-buyer")
+        browser("check", "[name=clubAcceptance]")
+        browser("check", "[name=consent]")
         browser("click", "[data-accept-tariff]")
         browser("wait", "--fn", "!document.querySelector('[data-accept-tariff]') && document.querySelector('#renewal-state')?.textContent.includes('520')")
         assert current()["amount"] == 52000

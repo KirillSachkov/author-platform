@@ -3,6 +3,7 @@
 from uuid import uuid4
 from urllib.request import Request, urlopen
 
+from club_terms_fixture import configure_club
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
 from club_pending import check_pending_form
@@ -63,6 +64,7 @@ def enrollment_mode(mode):
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     expect(401, path)
     expect(403, path, session=student)
     old = settings()

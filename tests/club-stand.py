@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
+from club_terms_fixture import configure_club
 from cabinet_fixture import accepted_purchase, publish_test_offer, account, db, expect, output, revision, sql, status, web
 from community_purchase import wait
 
@@ -190,6 +191,7 @@ def check_historical_starts(previous_043):
         output(*psql,"-c","DROP DATABASE "+scratch)
 
 try:
+    configure_club(author)
     for previous_043 in [False,True]:
         check_historical_starts(previous_043)
     cid,mid=new_course("Композиция")

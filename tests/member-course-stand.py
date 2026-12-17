@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from community_purchase import wait
 from pathlib import Path
 from uuid import uuid4
+from club_terms_fixture import configure_club
 from cabinet_fixture import account, accepted_purchase, expect, sql, output, publish_test_offer, revision, status, web
 
 container = status["project"] + "-api-1"
@@ -43,6 +44,7 @@ def confirm(url, order):
     wait(lambda:any(o["id"]==order and o["issued"] and o["payments"]==1 for o in expect(200,"commerce/orders",session=member)[1]))
 
 try:
+    configure_club(author)
     cid = course("create", title="Цвет и ритм")["id"]
     mid = course("addLesson", courseId=cid, version=1, title="Палитра", text="Тест", publish=True)["materialId"]
     course("publishProgramme", courseId=cid, version=2)
@@ -91,7 +93,7 @@ try:
     ]),author)["id"]
     membership = str(uuid4())
     expect(200, "commerce/orders", dict(id=membership, offer=club), member)
-    confirm(expect(200, "commerce/attempts", dict(order=membership, connection="test"), member)[1]["url"], membership)
+    confirm(expect(200, "commerce/attempts", dict(order=membership, connection="test", **accepted_purchase(membership,member)), member)[1]["url"], membership)
     lesson = f"courses/{cid}/lessons/{mid}"
     for included in (False, True):
         if included:

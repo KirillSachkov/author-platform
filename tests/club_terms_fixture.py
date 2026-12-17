@@ -52,3 +52,13 @@ def agreement(view):
 def agree(buyer, body):
     view = show(buyer, order=body["order"])
     return dict(body, clubAgreement=agreement(view))
+
+
+def configure_club(author):
+    assert expect(200, "commerce/club-terms", edition(), author)[1] == {"edition": 1}
+
+
+def agreed_change(buyer, parent, offer, due):
+    view = show(buyer, parent=parent, offer=offer, due=due)
+    return dict(id=parent, offer=offer, due=due, clubAgreement=agreement(view),
+                consent=dict(mode="recurring-card", offer=offer, amount=view["amount"], nextDate=due[:10]))

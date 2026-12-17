@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from club_terms_fixture import configure_club
 from cabinet_fixture import account, expect, output, sql, web
 from controlled_evidence import report_passed
 from support_bank_fixture import attempt, container, notify, setup
@@ -214,6 +215,7 @@ def terms_at(at):
 
 output(*role, "grant", data=email)
 try:
+    configure_club(author)
     expect(401, path)
     expect(403, path, session=student)
     expect(403, path, dict(mode="open", revision=0, window=None), student)

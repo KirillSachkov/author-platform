@@ -5,6 +5,7 @@ from uuid import uuid4
 import json
 import os
 
+from club_terms_fixture import configure_club, agree
 from cabinet_fixture import account, expect, output, revision, sql, status
 
 assert os.getenv("TEST_LIGHT_STAND") == "1"
@@ -29,6 +30,7 @@ def offer(part):
 
 output(*role, "grant", data=owner_email)
 try:
+    configure_club(owner)
     course = expect(200, "courses", dict(action="create", title="Графика"), owner)[1]["id"]
     lesson = expect(200, "courses", dict(action="addLesson",courseId=course,version=1,title="Перспектива",text="Линии",publish=True),owner)[1]["materialId"]
     expect(200, "courses", dict(action="publishProgramme",courseId=course,version=2),owner)
@@ -189,7 +191,7 @@ try:
     expect(200, "commerce/orders", dict(id=paid,offer=tariff), buyer)
     quote = expect(200, "commerce/offers/"+tariff, session=buyer)[1]["offers"][0]
     consent = dict(mode="monthly-card",amount=100,nextDate=quote["nextDate"])
-    attempt, ref = expect(200,"commerce/attempts",dict(order=paid,connection="tbank",consent=consent),buyer)[1]["url"].split("/")[-2:]
+    attempt, ref = expect(200,"commerce/attempts",agree(buyer,dict(order=paid,connection="tbank",consent=consent)),buyer)[1]["url"].split("/")[-2:]
     payment = dict(connection="tbank",amount=100,attempt=attempt,reference=ref)
     assert notify(payment,"CONFIRMED") == (200,"OK")
     assert notify(payment,"AUTHORIZED",RebillId=ref) == (200,"OK")
@@ -218,7 +220,7 @@ try:
     assert not expect(200,"courses/club",session=future_buyer)[1]["expires"]
     old_consent = dict(mode="monthly-card",amount=100,nextDate=old_date)
     old_attempt = dict(order=opened,connection="tbank",consent=old_consent)
-    expect(409,"commerce/attempts",old_attempt,future_buyer)
+    expect(409,"commerce/attempts",agree(future_buyer,old_attempt),future_buyer)
     for result in (expect(200,"commerce/orders",session=future_buyer)[1][0],
                    expect(200,"commerce/offers/"+tariff,session=future_buyer)[1]["offers"][0]):
         assert result["methods"] == [] and "nextDate" not in result

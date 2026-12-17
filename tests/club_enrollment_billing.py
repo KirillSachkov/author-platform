@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from uuid import uuid4
 
+from club_terms_fixture import agree
 from cabinet_fixture import account, expect, output, sql
 from stand_lock import hold_lock
 from support_bank_fixture import container, notify, wait
@@ -32,7 +33,7 @@ def verify_subscription(author, save, page, bot_offer):
         order = str(uuid4())
         expect(200, "commerce/orders", dict(id=order, offer=plan), buyer)
         consent = dict(mode="recurring-card", offer=plan, amount=amount, nextDate=offer["nextDate"])
-        return buyer, dict(order=order, connection="tbank", consent=consent)
+        return buyer, agree(buyer,dict(order=order, connection="tbank", consent=consent))
 
     def submissions():
         records = output(
