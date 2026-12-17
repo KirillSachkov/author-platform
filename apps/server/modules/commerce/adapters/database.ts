@@ -1533,10 +1533,13 @@ export async function recordMissing(
 ) {
   await transaction(async (c) => {
     const absent = await c.query(
-      // A renewal may still be initialized on its original date unless superseded.
+      // A reserved renewal can still be initialized while its mandate is
+      // active. Never infer failure after the durable charge marker.
       `SELECT FROM commerce_attempts a
       WHERE a.id=$1 AND (a.method<>'card-renewal' OR EXISTS (
-        SELECT FROM commerce_club_renewals r WHERE r.attempt_id=a.id AND r.superseded_due IS NOT NULL))
+        SELECT FROM commerce_club_renewals r JOIN commerce_club_consents s USING(parent_attempt)
+        WHERE r.attempt_id=a.id AND (r.superseded_due IS NOT NULL OR
+          (r.stage IN ('created','initializing','deferred') AND s.state='cancelled'))))
       AND a.status='unknown' AND a.external_id IS NULL AND cardinality(a.discovered)=0
       AND a.created_at<now()-interval '2 minutes' FOR UPDATE`,
       [attempt.id],
@@ -1544,6 +1547,13 @@ export async function recordMissing(
     // Serialize the final negative lookup with a delayed first Init.
     if (!absent.rowCount || !(await confirm())) return;
     await failUnsent(c, attempt.id);
+    if (attempt.method === "card-renewal") {
+      await c.query(
+        `UPDATE commerce_club_renewals SET stage='closed'
+        WHERE attempt_id=$1 AND stage IN ('created','initializing','deferred')`,
+        [attempt.id],
+      );
+    }
   });
 }
 

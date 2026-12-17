@@ -12,14 +12,17 @@ CREATE TABLE commerce_card_refusals (
 -- when the binding arrives, including re-use of a card on another mandate.
 -- If either card cannot be identified, do not infer a different card from a
 -- different RebillId on the same account. A one-time payment stays possible.
-CREATE FUNCTION commerce_refused_at(candidate commerce_club_consents)
+-- During a merge evaluate the same policy for the prospective owner
+-- before either account or any of its stored mandates is moved.
+CREATE FUNCTION commerce_refused_at(candidate commerce_club_consents, other_account text DEFAULT NULL)
 RETURNS timestamptz LANGUAGE sql STABLE AS $$
  SELECT min(r.refused_at) FROM commerce_card_refusals r
  JOIN commerce_club_consents previous USING(parent_attempt)
  WHERE previous.parent_attempt=candidate.parent_attempt OR
    (previous.terminal=candidate.terminal AND (
      previous.rebill_id=candidate.rebill_id OR previous.card_key=candidate.card_key OR
-     (previous.account_id=candidate.account_id AND (previous.card_key IS NULL OR candidate.card_key IS NULL)
+     ((previous.account_id=candidate.account_id OR previous.account_id=other_account)
+        AND (previous.card_key IS NULL OR candidate.card_key IS NULL)
         AND candidate.rebill_id IS NOT NULL)))
 $$;
 
