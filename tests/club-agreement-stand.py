@@ -84,7 +84,7 @@ def check_documents():
     proof = call("orders/" + key + "/club-agreement", buyer)
     assert proof["shownAt"] <= proof["actedAt"] and proof["paidAt"] is None
     assert proof["presentation"] == newer and proof["consent"] == consent
-    call("orders/" + key + "/club-agreement", other, 404)
+    call("orders/" + key + "/club-agreement", other, code=404)
     call("club-terms", author, edition(3, offer="Новые условия."))
     attempt(buyer, payload, 409)
     payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
@@ -99,14 +99,51 @@ def check_documents():
     assert call("club-terms/1", buyer) == edition()
     assert sql("SELECT count(*) FROM commerce_payments WHERE attempt_id=:'k'", k=aid) == "1"
     checks.append(
-        "Без документа и при подмене суммы, даты, действия, редакции или контакта отказ до банка. Позднее подтверждение сохранило прежний договор."
+        "Без документа и при подмене суммы, даты, действия или редакции отказ до банка. Позднее подтверждение сохранило прежний договор."
     )
     return aid, key
+
+
+def one_time():
+    for months in (6, 12, None):
+        _, who = account()
+        offer = tariff(months)
+        proof = show(who, offer=offer)
+        assert bool(proof["expires"]) == (months is not None)
+        assert proof["calendar"] is None and proof["permission"] is None
+        first = order(who, offer)
+        second = order(who, offer)
+        _, stranger = account()
+        alien = order(stranger, offer)
+        payload = dict(order=first, connection="tbank", clubAgreement=agreement(proof))
+        attempt(stranger, dict(payload, order=alien), 409)
+        attempt(
+            who,
+            dict(payload, consent=dict(mode="monthly-card", amount=53000, nextDate="2080-08-01")),
+            409,
+        )
+        started = attempt(who, payload)
+        assert attempt(who, payload) == started
+        attempt(who, dict(payload, order=second), 409)
+        aid, ref = started["url"].split("/")[-2:]
+        payment = dict(attempt=aid, reference=ref, amount=53000, connection="tbank")
+        assert notify(payment) == (200, "OK")
+        record = call("orders/" + first + "/club-agreement", who)
+        assert record["paidAt"] and record["consent"] is None
+        assert record["presentation"] == proof
+        assert (
+            sql("SELECT count(*) FROM commerce_club_consents WHERE parent_attempt=:'a'", a=aid)
+            == "0"
+        )
+    checks.append(
+        "Два разовых срока и бессрочная покупка. Один договор и один платёж, без сохранения карты. Чужой заказ и повторное использование показа отклонены."
+    )
 
 
 output(*role, "grant", data=email)
 try:
     parent, key = check_documents()
+    one_time()
     report_passed(159, "club-agreement.json", checks)
 finally:
     output(*role, "revoke", data=email)
