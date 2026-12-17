@@ -153,6 +153,7 @@ async function enqueueStep(
     delay: participation.operation_id ? 0 : step.delaySeconds,
     body: {
       text: step.text,
+      format: step.format,
       choices: step.choices?.map(({ label }) => label),
     },
   });

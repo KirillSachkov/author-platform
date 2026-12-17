@@ -1,5 +1,6 @@
 import { sampleFile } from "../../packages/contracts/telegram.js";
 import {
+  formatTelegram,
   funnelBotPath,
   funnelDelivery,
   funnelDispatchResult,
@@ -168,6 +169,8 @@ export function funnelMessage(job: FunnelDelivery) {
     form.set("caption", job.text);
     return { method: "sendDocument", body: form };
   }
+  const message = job.format ? formatTelegram(job.text) : { text: job.text };
+  if (!message) throw new Error("Invalid Telegram formatting");
   const offer = funnelOfferUrl(job.offer);
   const keyboard: (
     { text: string; callback_data: string } | { text: string; url: string }
@@ -184,7 +187,7 @@ export function funnelMessage(job: FunnelDelivery) {
     method: "sendMessage",
     body: JSON.stringify({
       chat_id: job.chat,
-      text: job.text,
+      ...message,
       ...(keyboard.length
         ? { reply_markup: { inline_keyboard: keyboard } }
         : {}),

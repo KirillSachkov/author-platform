@@ -1,3 +1,5 @@
+import { formatTelegram } from "./telegram-format.js";
+export { formatTelegram };
 import { z } from "zod";
 import { telegramMessageDate } from "./telegram.js";
 
@@ -41,19 +43,24 @@ export const funnelBranch = z.discriminatedUnion("kind", [
   }),
 ]);
 export type FunnelBranch = z.infer<typeof funnelBranch>;
-const step = z.strictObject({
-  branch: funnelBranch.optional(),
-  id: stepId,
-  text,
-  delaySeconds: z
-    .number()
-    .int()
-    .min(0)
-    .max(30 * 86400),
-  next: stepId.optional(),
-  offerId: z.uuid().optional(),
-  choices: z.array(choice).min(2).max(5).optional(),
-});
+const validText = (message: { format?: "rich" | undefined; text: string }) =>
+  !message.format || Boolean(formatTelegram(message.text));
+const step = z
+  .strictObject({
+    format: z.literal("rich").optional(),
+    branch: funnelBranch.optional(),
+    id: stepId,
+    text,
+    delaySeconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(30 * 86400),
+    next: stepId.optional(),
+    offerId: z.uuid().optional(),
+    choices: z.array(choice).min(2).max(5).optional(),
+  })
+  .refine(validText);
 export const funnelDraft = z.strictObject({
   title,
   material: z.union([
@@ -138,15 +145,20 @@ export const funnelEvent = z.discriminatedUnion("action", [
 ]);
 export type FunnelEvent = z.infer<typeof funnelEvent>;
 
-export const funnelDelivery = z.strictObject({
-  student: contactId.optional(),
-  id: z.uuid(),
-  chat: contactId,
-  text: z.string(),
-  document: z.string().optional(),
-  offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
-  choices: z.array(z.string()).max(5).optional(),
-});
+export const funnelDelivery = z
+  .strictObject({
+    format: z.literal("rich").optional(),
+    student: contactId.optional(),
+    id: z.uuid(),
+    chat: contactId,
+    text: z.string(),
+    document: z.string().optional(),
+    offer: z.strictObject({ id: z.uuid(), source: sourceTag }).optional(),
+    choices: z.array(z.string()).max(5).optional(),
+  })
+  .refine(
+    (job) => !job.format || (job.document === undefined && validText(job)),
+  );
 export type FunnelDelivery = z.infer<typeof funnelDelivery>;
 export const funnelAck = z.strictObject({
   id: z.uuid(),

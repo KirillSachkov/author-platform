@@ -118,3 +118,51 @@ await test("automatic transitions distinguish sources, observed actions, rights 
     assert.equal(save(kind, "video_1").success, false);
   }
 });
+
+import { funnelDelivery, funnelDraft } from "../packages/contracts/funnels.js";
+
+const sample = {
+  id: "00000000-0000-4000-8000-000000000068",
+  chat: "100",
+  text: '🚀 <b>Тест</b> <a href="https://example.test/">сайт</a>',
+  choices: ["Да", "Нет"],
+};
+function payload(input: unknown) {
+  const result = funnelMessage(funnelDelivery.parse(input));
+  if (typeof result.body !== "string") assert.fail();
+  return JSON.parse(result.body) as {
+    text: string;
+    entities?: unknown;
+    reply_markup?: unknown;
+  };
+}
+await test("Telegram formatting is opt-in and keeps UTF-16 ranges and buttons", () => {
+  const plain = payload(sample);
+  assert.equal(plain.text, sample.text);
+  const formatted = payload({ ...sample, format: "rich" });
+  assert.equal(formatted.text, "🚀 Тест сайт");
+  assert.deepEqual(formatted.entities, [
+    { type: "bold", offset: 3, length: 4 },
+    { type: "text_link", url: "https://example.test/", offset: 8, length: 4 },
+  ]);
+  assert.deepEqual(plain.reply_markup, formatted.reply_markup);
+});
+await test("the author contract rejects malformed formatting before delivery", () => {
+  const draft = (text: string) =>
+    funnelDraft.safeParse({
+      title: "План",
+      material: { title: "Файл", content: "Текст" },
+      first: "intro",
+      steps: [{ id: "intro", text, delaySeconds: 0, format: "rich" }],
+    }).success;
+  assert.equal(draft("<b>Привет</b>"), true);
+  for (const text of [
+    '<a href="javascript:alert(1)">ссылка</a>',
+    "<b>",
+    "<b> </b>",
+    "<b>без конца",
+    "<b><i>x</b></i>",
+    "<script>x</script>",
+  ])
+    assert.equal(draft(text), false);
+});
