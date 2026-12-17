@@ -27,7 +27,7 @@ function coordinates(key: GrantHandle) {
 }
 export async function grantStamp(query: TransactionQuery, key: GrantHandle) {
   const { rows } = await query<{ stamp: string; account_id: string }>(
-    "SELECT xmin::text AS stamp,account_id FROM access_purchase_rights WHERE purchase_id=$1 AND kind=$2 AND target_id=$3",
+    "SELECT coalesce(transfer_stamp::text,'local') AS stamp,account_id FROM access_purchase_rights WHERE purchase_id=$1 AND kind=$2 AND target_id=$3",
     coordinates(key).slice(0, 3),
   );
   const row = rows[0];
@@ -40,7 +40,7 @@ export async function removeImportedGrant(
   stamp: string,
 ) {
   const { rows } = await query(
-    "DELETE FROM access_purchase_rights WHERE purchase_id=$1 AND kind=$2 AND target_id=$3 AND account_id=$4 AND xmin::text=$5 RETURNING purchase_id",
+    "DELETE FROM access_purchase_rights WHERE purchase_id=$1 AND kind=$2 AND target_id=$3 AND account_id=$4 AND transfer_stamp=$5 RETURNING purchase_id",
     [...coordinates(key), stamp],
   );
   if (!rows.length) throw new Error("Grant changed");
@@ -52,9 +52,9 @@ export async function importGrant(
   window: GrantWindow,
 ) {
   const result = await query<{ stamp: string }>(
-    `INSERT INTO access_purchase_rights(purchase_id,kind,target_id,account_id,starts_at,expires_at,cohort_cutover,migration_title)
- VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $5::timestamptz END,CASE $2::text WHEN 'club' THEN 'Клуб по праву на курс' WHEN 'community' THEN 'Сообщество по прежним условиям' WHEN 'material' THEN 'Материал по прежним условиям' ELSE 'Курс по прежним условиям' END)
- RETURNING xmin::text AS stamp`,
+    `INSERT INTO access_purchase_rights(purchase_id,kind,target_id,account_id,starts_at,expires_at,cohort_cutover,migration_title,transfer_stamp)
+ VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $5::timestamptz END,CASE $2::text WHEN 'club' THEN 'Клуб по праву на курс' WHEN 'community' THEN 'Сообщество по прежним условиям' WHEN 'material' THEN 'Материал по прежним условиям' ELSE 'Курс по прежним условиям' END,gen_random_uuid())
+ RETURNING transfer_stamp AS stamp`,
     [...coordinates(key), window.startsAt, window.expiresAt, window.cohort],
   );
   return result.rows[0]!.stamp;

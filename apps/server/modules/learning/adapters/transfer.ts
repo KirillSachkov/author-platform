@@ -2,16 +2,35 @@ import type { TransactionQuery } from "../../../../../packages/runtime/transacti
 import type { TransferSnapshot } from "../../../../../packages/contracts/transfer.js";
 import type { ProgressHandle } from "../transfer.js";
 
+// SQL identifiers and parameter positions come only from this closed table.
+const targets = {
+  read: {
+    table: "learning_lessons",
+    target: "material",
+    fields: "completed,updated_at",
+    values: "$3,$4",
+  },
+  bookmark: {
+    table: "learning_bookmarks",
+    target: "material_id",
+    fields: "saved_at",
+    values: "$3",
+  },
+  position: {
+    table: "learning_positions",
+    target: "recording",
+    fields: "seconds",
+    values: "$3",
+  },
+} as const;
+
 export async function progressStamp(
   query: TransactionQuery,
   key: ProgressHandle,
 ) {
+  const { table, target } = targets[key.kind];
   const { rows } = await query<{ stamp: string }>(
-    key.kind === "read"
-      ? "SELECT xmin::text AS stamp FROM learning_lessons WHERE account_id=$1 AND material=$2"
-      : key.kind === "bookmark"
-        ? "SELECT xmin::text AS stamp FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2"
-        : "SELECT xmin::text AS stamp FROM learning_positions WHERE account_id=$1 AND recording=$2",
+    `SELECT coalesce(transfer_stamp::text,'local') AS stamp FROM ${table} WHERE account_id=$1 AND ${target}=$2`,
     [key.account, key.target],
   );
   return rows[0]?.stamp ?? null;
@@ -21,12 +40,9 @@ export async function removeImportedProgress(
   key: ProgressHandle,
   stamp: string,
 ) {
+  const { table, target } = targets[key.kind];
   const { rows } = await query(
-    key.kind === "read"
-      ? "DELETE FROM learning_lessons WHERE account_id=$1 AND material=$2 AND xmin::text=$3 RETURNING material"
-      : key.kind === "bookmark"
-        ? "DELETE FROM learning_bookmarks WHERE account_id=$1 AND material_id=$2 AND xmin::text=$3 RETURNING material_id"
-        : "DELETE FROM learning_positions WHERE account_id=$1 AND recording=$2 AND xmin::text=$3 RETURNING recording",
+    `DELETE FROM ${table} WHERE account_id=$1 AND ${target}=$2 AND transfer_stamp=$3 RETURNING ${target}`,
     [key.account, key.target, stamp],
   );
   if (!rows.length) throw new Error("Progress changed");
@@ -36,19 +52,16 @@ export async function importProgress(
   key: ProgressHandle,
   item: TransferSnapshot["progress"][number],
 ) {
-  const params = [key.account, key.target];
-  const { rows } = await query<{ stamp: string }>(
+  if (key.kind !== item.kind) throw new Error("Progress kind mismatch");
+  const { table, target, fields, values } = targets[key.kind];
+  const args =
     item.kind === "read"
-      ? "INSERT INTO learning_lessons(account_id,material,completed,updated_at) VALUES($1,$2,$3,$4) RETURNING xmin::text AS stamp"
-      : item.kind === "bookmark"
-        ? "INSERT INTO learning_bookmarks(account_id,material_id,saved_at) VALUES($1,$2,$3) RETURNING xmin::text AS stamp"
-        : "INSERT INTO learning_positions(account_id,recording,seconds) VALUES($1,$2,$3) RETURNING xmin::text AS stamp",
-    [
-      ...params,
-      ...(item.kind === "read"
-        ? [item.completed, item.at]
-        : [item.kind === "bookmark" ? item.at : item.seconds]),
-    ],
+      ? [item.completed, item.at]
+      : [item.kind === "bookmark" ? item.at : item.seconds];
+  const { rows } = await query<{ stamp: string }>(
+    `INSERT INTO ${table}(account_id,${target},${fields},transfer_stamp)
+      VALUES($1,$2,${values},gen_random_uuid()) RETURNING transfer_stamp AS stamp`,
+    [key.account, key.target, ...args],
   );
   return rows[0]!.stamp;
 }

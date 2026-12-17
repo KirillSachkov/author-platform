@@ -66,7 +66,7 @@ export async function planLibrary(
   const aliases = new Map(
     (
       await query<{ slug: string; stamp: string }>(
-        "SELECT slug,xmin::text AS stamp FROM transfer_alias",
+        "SELECT slug,coalesce(transfer_stamp::text,'local') AS stamp FROM transfer_alias",
       )
     ).rows.map((r) => [r.slug, r.stamp]),
   );
@@ -81,7 +81,7 @@ export async function planLibrary(
           insert: async () =>
             (
               await query<{ stamp: string }>(
-                "INSERT INTO transfer_alias(slug,material) VALUES($1,$2) RETURNING xmin::text AS stamp",
+                "INSERT INTO transfer_alias(slug,material,transfer_stamp) VALUES($1,$2,gen_random_uuid()) RETURNING transfer_stamp AS stamp",
                 [slug, target],
               )
             ).rows[0]!.stamp,
@@ -131,7 +131,7 @@ export async function removeAlias(
   stamp: string,
 ) {
   const { rows } = await query(
-    "DELETE FROM transfer_alias WHERE slug=$1 AND xmin::text=$2 RETURNING slug",
+    "DELETE FROM transfer_alias WHERE slug=$1 AND transfer_stamp=$2 RETURNING slug",
     [slug, stamp],
   );
   if (!rows.length) throw new Error("Alias changed");

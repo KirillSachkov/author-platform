@@ -24,7 +24,8 @@ export async function inspectImportedBuyer(
     occupied: boolean;
   }>(
     `SELECT
-    (SELECT concat_ws('/',u.xmin::text,l.xmin::text)
+    (SELECT concat_ws('/',coalesce(u.transfer_stamp::text,'local'),
+                  CASE WHEN l.bot IS NOT NULL THEN coalesce(l.transfer_stamp::text,'local') END)
        FROM identity."user" u LEFT JOIN identity.telegram_link l ON l.account_id=u.id AND l.bot=$2
       WHERE u.id=$1) AS stamp,
     EXISTS(SELECT FROM identity.imported_buyer WHERE account_id=$1 AND used)
@@ -52,8 +53,8 @@ export async function importBuyer(
   login: Login,
 ) {
   await query(
-    `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
-              VALUES ($1,'',$2,$2::text IS NOT NULL,now(),now())`,
+    `INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt",transfer_stamp)
+              VALUES ($1,'',$2,$2::text IS NOT NULL,now(),now(),gen_random_uuid())`,
     [id, login.email],
   );
   await query("INSERT INTO identity.imported_buyer(account_id) VALUES($1)", [
@@ -61,7 +62,7 @@ export async function importBuyer(
   ]);
   if (login.telegram)
     await query(
-      "INSERT INTO identity.telegram_link(bot,telegram_id,account_id) VALUES($1,$2,$3)",
+      "INSERT INTO identity.telegram_link(bot,telegram_id,account_id,transfer_stamp) VALUES($1,$2,$3,gen_random_uuid())",
       [botIdentity(), login.telegram, id],
     );
   return (await inspectImportedBuyer(query, id)).stamp!;
