@@ -4,7 +4,7 @@ import {
   clubEdition,
   clubPresentation,
   clubEvidence,
-  agreedStatement,
+  acceptanceFor,
   renewalCalendar,
   renewalPermission,
   reminderDisclosure,
@@ -53,12 +53,7 @@ export async function fetchPresentation(
   const change =
     "parent" in target ? { parent: target.parent, due: target.due } : null;
   if (!isDeepStrictEqual(view.change, change)) return;
-  if (
-    view.statement !==
-    (change
-      ? "Принимаю новый график и оферту клуба"
-      : agreedStatement(view.document))
-  )
+  if (view.statement !== acceptanceFor(view.document, !!change).statement)
     return;
   if (club.months === null || change ? view.expires !== null : !view.expires)
     return;
@@ -135,19 +130,20 @@ function expiry(when: string) {
 export function agreementForm(view: ClubPresentation) {
   const { id, digest, document: doc, calendar, edition, amount, offer } = view;
   const club = clubPart(view.parts)!;
-  const separate = view.change || doc.acceptance === "separate";
+  const { action } = acceptanceFor(doc, !!view.change);
   const label = offerLabel(view);
   const proof = {
     id,
     digest,
     edition,
     amount,
-    action: separate ? "accept" : "pay",
+    action,
   };
   const title = view.change ? "Новая цена" : "К оплате";
-  const acceptance = separate
-    ? `<label class="pcons"><input type="checkbox" name="clubAcceptance" required autocomplete="off"><span>${label}</span></label>`
-    : `<p class="club-statement">${label}</p>`;
+  const acceptance =
+    action === "accept"
+      ? `<label class="pcons"><input type="checkbox" name="clubAcceptance" required autocomplete="off"><span>${label}</span></label>`
+      : `<p class="club-statement">${label}</p>`;
   const permission =
     calendar && view.permission
       ? `<label class="pcons"><input type="checkbox" required autocomplete="off" name="consent" data-date="${calendar.nextDate}" data-amount="${calendar.nextAmount}" data-plan="${offer}"><span>${h(view.permission)} ${termLink(edition, "renewal", "Условия автопродления")}</span></label>`

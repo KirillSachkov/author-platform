@@ -5,7 +5,7 @@ import {
   clubEdition,
   clubAgreement,
   tariffAcceptance,
-  agreedStatement,
+  acceptanceFor,
   renewalCalendar,
   reminderDisclosure,
   chargeReminder,
@@ -70,8 +70,19 @@ await test("edition one always requires a separate acceptance and covers only it
     edition: 2,
     acceptance: "payment",
   });
-  assert.equal(agreedStatement(payment), "Оплачивая, принимаю оферту клуба");
-  assert.equal(agreedStatement(edition), "Принимаю оферту клуба");
+  assert.deepEqual(acceptanceFor(payment), {
+    action: "pay",
+    statement: "Оплачивая, принимаю оферту клуба",
+  });
+  assert.deepEqual(acceptanceFor(edition), {
+    action: "accept",
+    statement: "Принимаю оферту клуба",
+  });
+  for (const doc of [edition, payment])
+    assert.deepEqual(acceptanceFor(doc, true), {
+      action: "accept",
+      statement: "Принимаю новый график и оферту клуба",
+    });
 });
 
 await test("the calendar counts the current payment and clips each renewal independently at month end", () => {

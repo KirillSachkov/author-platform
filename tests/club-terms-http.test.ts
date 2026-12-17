@@ -6,7 +6,7 @@ import { clubId } from "../packages/contracts/club-id.js";
 import {
   renewalCalendar,
   renewalPermission,
-  agreedStatement,
+  acceptanceFor,
   reminderDisclosure,
   type ClubEdition,
 } from "../packages/contracts/club-agreement.js";
@@ -74,7 +74,7 @@ function shown(document: ClubEdition) {
     expires: expiry,
     change: null,
     calendar,
-    statement: agreedStatement(document),
+    statement: acceptanceFor(document).statement,
     permission: renewalPermission(club, calendar),
     reminder: { channel: "telegram", text: reminderDisclosure("telegram") },
     document,

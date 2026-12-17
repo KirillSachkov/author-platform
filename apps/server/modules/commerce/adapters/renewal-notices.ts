@@ -7,6 +7,7 @@ import {
   sendTransactionalMail,
 } from "../../identity/index.js";
 import { db, transaction } from "./database.js";
+import { currentPresentation } from "./club-agreements.js";
 
 const upcoming = `s.state='active' AND s.next_due>clock_timestamp() AND s.next_due<=clock_timestamp()+interval '3 days'
  AND commerce_refused_at(s) IS NULL AND NOT EXISTS
@@ -35,10 +36,7 @@ export async function processRenewalNotice() {
           channel: string | null;
         }>(
           `SELECT amount,next_due::text AS due,to_char(next_due AT TIME ZONE 'UTC','YYYY-MM-DD') AS day,
- (SELECT p.snapshot->'reminder'->>'channel' FROM commerce_club_agreements a
- JOIN commerce_club_presentations p ON p.id=a.presentation_id
- WHERE a.attempt_id=s.parent_attempt OR (a.parent_attempt=s.parent_attempt AND a.proposal=s.current_tariff)
- ORDER BY a.acted_at DESC LIMIT 1) AS channel
+ (SELECT p.snapshot->'reminder'->>'channel' ${currentPresentation}) AS channel
  FROM commerce_club_consents s WHERE s.account_id=$1 AND s.parent_attempt=$2 AND ${upcoming}
  FOR NO KEY UPDATE OF s SKIP LOCKED`,
           [account, parent],

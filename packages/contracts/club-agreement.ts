@@ -43,10 +43,18 @@ export function appliesTo(doc: ClubEdition, club: ClubPart) {
       p.months === club.months && p.recurring === renewsAutomatically(club),
   );
 }
-export function agreedStatement(doc: ClubEdition) {
+export function acceptanceFor(doc: ClubEdition, changingPrice = false) {
+  if (changingPrice)
+    return {
+      action: "accept",
+      statement: "Принимаю новый график и оферту клуба",
+    } as const;
   return doc.acceptance === "payment"
-    ? "Оплачивая, принимаю оферту клуба"
-    : "Принимаю оферту клуба";
+    ? ({
+        action: "pay",
+        statement: "Оплачивая, принимаю оферту клуба",
+      } as const)
+    : ({ action: "accept", statement: "Принимаю оферту клуба" } as const);
 }
 export const clubAgreement = z.strictObject({
   id: z.uuid(),

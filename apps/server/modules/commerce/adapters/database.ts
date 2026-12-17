@@ -291,7 +291,8 @@ export async function reserve(
       );
       if (!prior || prior.id !== offer) return "closed" as const;
       const club = prior.parts.find((p) => p.kind === "club");
-      if (!club || !(await applicable(c, club))) return "termsChanged" as const;
+      if (!club || !(await applicable(c, club, restore)))
+        return "termsChanged" as const;
       await c.query(
         `INSERT INTO commerce_orders(id,account_id,email,offer_id,title,amount,currency,parts,receipt_contact,restore_parent)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,

@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import {
   clubEdition,
   clubPresentation,
-  agreedStatement,
+  acceptanceFor,
   renewalCalendar,
   renewalPermission,
   reminderDisclosure,
@@ -51,6 +51,7 @@ export async function addClubEdition(
 ) {
   await c.query("SELECT pg_advisory_xact_lock(159,1)");
   const current = await readEdition(c);
+  if (!current && doc.acceptance !== "separate") return false;
   if (current?.edition === doc.edition) return isDeepStrictEqual(current, doc);
   if (current && current.edition > doc.edition) return false;
   await c.query(
@@ -59,9 +60,34 @@ export async function addClubEdition(
   );
   return true;
 }
-export async function applicable(c: PoolClient, club: ClubPart) {
+// The accepted tariff amendment takes priority over the first charge.
+// A new public edition cannot withdraw an existing restoration promise.
+export const currentPresentation = `FROM commerce_club_agreements a
+ JOIN commerce_club_presentations p ON p.id=a.presentation_id
+ WHERE a.attempt_id=s.parent_attempt OR (a.parent_attempt=s.parent_attempt AND a.proposal=s.current_tariff)
+ ORDER BY (a.proposal IS NOT NULL) DESC LIMIT 1`;
+
+export async function saleEdition(c: Connection, restoreParent: string | null) {
+  if (!restoreParent) return readEdition(c);
+  const contract = (
+    await c.query<{ edition: number | null }>(
+      `SELECT (SELECT p.edition ${currentPresentation}) AS edition FROM commerce_club_consents s WHERE s.parent_attempt=$1`,
+      [restoreParent],
+    )
+  ).rows[0];
+  if (!contract) return null;
+  // Older contracts without an archived presentation still need a matching
+  // public document before any new authorization can be made.
+  return readEdition(c, contract.edition ?? undefined);
+}
+
+export async function applicable(
+  c: PoolClient,
+  club: ClubPart,
+  restoreParent: string | null = null,
+) {
   await c.query("SELECT pg_advisory_xact_lock_shared(159,1)");
-  const doc = await readEdition(c);
+  const doc = await saleEdition(c, restoreParent);
   return doc && appliesTo(doc, club) ? doc : null;
 }
 
@@ -142,9 +168,7 @@ async function project(
     change,
     calendar,
     reminder,
-    statement: change
-      ? "Принимаю новый график и оферту клуба"
-      : agreedStatement(doc),
+    statement: acceptanceFor(doc, !!change).statement,
     permission: renewalPermission(club, calendar, !!change),
     document: doc,
   };
@@ -159,8 +183,23 @@ export async function present(
   const club = sale?.parts.find((p) => p.kind === "club");
   if (!sale || !club) return;
   const term = await clubTerm(c, account, club.months ?? undefined);
-  const doc = await applicable(c, club);
+  const doc = await applicable(c, club, sale.restore_parent);
   if (!doc) return;
+  if ("order" in target) {
+    // A previous or undocumented bank form can still settle. A new
+    // presentation would ask for consent that cannot apply to that form.
+    const pending = await c.query(
+      `
+      SELECT FROM commerce_attempts t
+      LEFT JOIN commerce_club_agreements a ON a.attempt_id=t.id
+      LEFT JOIN commerce_club_presentations p ON p.id=a.presentation_id
+      WHERE t.order_id=$1 AND commerce_needs_recheck(t.status,t.recheck_order)
+        AND p.edition IS DISTINCT FROM $2::integer
+      LIMIT 1`,
+      [target.order, doc.edition],
+    );
+    if (pending.rowCount) return;
+  }
   const change =
     "parent" in target ? { parent: target.parent, due: target.due } : null;
   const expires =
@@ -218,12 +257,11 @@ export async function validateAgreement(
   const club = order.parts.find((p) => p.kind === "club");
   if (!club) return !proof;
   if (!proof || proof.amount !== order.amount) return false;
-  const doc = await applicable(c, club);
+  const doc = await applicable(c, club, order.restore_parent);
   if (
     !doc ||
     doc.edition !== proof.edition ||
-    proof.action !==
-      (change || doc.acceptance === "separate" ? "accept" : "pay")
+    proof.action !== acceptanceFor(doc, !!change).action
   )
     return false;
   const row = (

@@ -407,6 +407,12 @@ function unfinishedOrder(
   view?: ClubPresentation,
 ) {
   const watched = ["awaiting", "unknown", "paid"].includes(o.state);
+  const waitingForBank =
+    o.state === "awaiting" &&
+    o.editLocked &&
+    !o.automatic &&
+    !!clubPart(o.parts) &&
+    !view;
   const paused = o.state === "awaiting" && !o.automatic && pausedEnrollment(o);
   const path = `/orders/${o.id}?return=payment`;
   const check = (link: string) =>
@@ -414,7 +420,7 @@ function unfinishedOrder(
       ? `<a class="${link}" href="${path}" data-payment-order="${o.id}" data-payment-state="${o.state}" hidden>Проверить статус</a>`
       : "";
   const notes =
-    (termsChanged
+    (termsChanged && !waitingForBank
       ? '<p role="status">Условия заказа обновились. Проверь показанную редакцию перед оплатой.</p>'
       : "") + orderNotes(o, returning);
   const views = {
@@ -423,12 +429,18 @@ function unfinishedOrder(
         {
           ring: paused ? "mutr" : "wait",
           mark: ringIcon("card"),
-          title: paused ? "Заказ не оплачен" : "Ждём оплату",
+          title: waitingForBank
+            ? "Ждём ответ банка"
+            : paused
+              ? "Заказ не оплачен"
+              : "Ждём оплату",
           actions:
-            (paused ||
-              (o.automatic
-                ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
-                : payAgain(o, "Перейти к оплате", view))) +
+            (waitingForBank
+              ? '<p class="psub">Оплата уже начата. Проверь статус заказа перед новой попыткой.</p>'
+              : paused ||
+                (o.automatic
+                  ? '<a class="btn btn-acc" href="/club">Выбрать тариф клуба</a>'
+                  : payAgain(o, "Перейти к оплате", view))) +
             check("link") +
             notes,
         },

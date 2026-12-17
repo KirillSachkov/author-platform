@@ -364,8 +364,10 @@ export async function handleCommerce(
       offer: string,
       amount: number,
       order?: string,
-      restoring = false,
+      restoration?: typeof edition,
     ) => {
+      const restoring = restoration !== undefined;
+      const document = restoring ? restoration : edition;
       const club = parts.find((p) => p.kind === "club");
       const recurring = recurringClub(parts);
       const otherForm = club
@@ -399,7 +401,7 @@ export async function handleCommerce(
         paymentOrder: checking ? undefined : paymentOrder,
         ...(club && includeEnrollment && !restoring ? { enrollment } : {}),
         methods:
-          (club && (!edition || !appliesTo(edition, club))) ||
+          (club && (!document || !appliesTo(document, club))) ||
           (club && !restoring && enrollment.mode !== "open") ||
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
@@ -476,7 +478,7 @@ export async function handleCommerce(
               quote.id,
               quote.amount,
               undefined,
-              true,
+              await documents.saleEdition(db.db, quote.restoration.parent),
             ),
           },
         ],
@@ -567,6 +569,9 @@ export async function handleCommerce(
             renewal?.reason === "pending" ? renewal.order_id : undefined,
           )
         : null;
+    const restoration = prior
+      ? await documents.saleEdition(db.db, prior.restoration.parent)
+      : null;
     return Response.json(
       orders
         .filter(compatible)
@@ -604,7 +609,7 @@ export async function handleCommerce(
                     order.offer,
                     order.amount,
                     order.id,
-                    !!restoring,
+                    restoring ? restoration : undefined,
                   )
                 : {}),
               ...(!selling && !order.paid
