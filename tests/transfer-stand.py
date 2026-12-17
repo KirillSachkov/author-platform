@@ -301,7 +301,7 @@ old_link("first-light?returnTo=https://other.example.test/", "/" + lesson)
 old_link("missing", None)
 expect(401, lesson)
 view = expect(200, lesson, session=session)[1]
-assert view["saved"] and view["completed"]
+assert view["saved"] and view["completed"] and view["received"][0]["personal"]
 assert expect(200, playback, session=session)[1]["seconds"] == 7.25
 expect(200, "courses/" + cid, session=session)
 extra = "courses/" + cid + "/lessons/" + mapping["materials"][1]["target"]
