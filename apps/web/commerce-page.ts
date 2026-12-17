@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   recurringClub,
   offer,
+  extendedClubPlans,
   commerceBodyBytes,
   orderView,
   methods,
@@ -684,9 +685,8 @@ export async function serveCommerce(req: IncomingMessage, res: ServerResponse) {
   const get = (route: string) => {
     const endpoint = new URL("/api/v1/commerce/" + route, process.env.API_URL);
     endpoint.searchParams.set("enrollment", "1");
-    endpoint.searchParams.set("plans", "2");
     return fetch(endpoint, {
-      headers: { cookie: req.headers.cookie ?? "" },
+      headers: { cookie: req.headers.cookie ?? "", ...extendedClubPlans },
       redirect: "error",
     });
   };
@@ -860,11 +860,8 @@ async function serveOrders(
   signIn: string,
 ) {
   const reply = await fetch(
-    new URL(
-      "/api/v1/commerce/orders?enrollment=1&plans=2",
-      process.env.API_URL,
-    ),
-    { headers: { cookie }, redirect: "error" },
+    new URL("/api/v1/commerce/orders?enrollment=1", process.env.API_URL),
+    { headers: { cookie, ...extendedClubPlans }, redirect: "error" },
   );
   if (!reply.ok) {
     res

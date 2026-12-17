@@ -9,6 +9,7 @@ import { clubView } from "../../packages/contracts/club.js";
 import {
   clubSales,
   restorationView,
+  extendedClubPlans,
   recurringClub,
   offer,
   subscriptionView,
@@ -225,24 +226,26 @@ function selection(data: Club, manage = false) {
 export async function clubPage(cookie: string) {
   const get = (path: string) =>
     fetch(new URL("/api/v1/" + path, process.env.API_URL), {
-      headers: { cookie },
+      headers: { cookie, ...extendedClubPlans },
       redirect: "error",
     });
-  const [club, catalog, recurring, cabinet, orders, recovery] =
-    await Promise.all([
-      get("courses/club"),
-      get("commerce/offers?enrollment=1&plans=2"),
-      get("commerce/subscription"),
-      cabinetOrNull(cookie),
-      readOrders(cookie).catch(() => []),
-      get("commerce/club-restoration"),
-    ]);
+  const [club, catalog, recurring, cabinet, orders] = await Promise.all([
+    get("courses/club"),
+    get("commerce/offers?enrollment=1"),
+    get("commerce/subscription"),
+    cabinetOrNull(cookie),
+    readOrders(cookie).catch(() => []),
+  ]);
   if (!club.ok && club.status !== 401) throw new Error("Club unavailable");
   const data = club.ok ? clubView.parse(await club.json()) : null;
   const sub = recurring.ok
     ? subscriptionView.parse(await recurring.json())
     : null;
-  const restore = recovery.ok
+  const recovery =
+    sub?.state === "declined" && !sub.reconciling
+      ? await get("commerce/club-restoration")
+      : null;
+  const restore = recovery?.ok
     ? restorationView.parse(await recovery.json())
     : null;
   const { plan, discount } = subscriptionPrices(sub);

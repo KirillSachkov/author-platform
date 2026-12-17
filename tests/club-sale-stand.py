@@ -145,6 +145,8 @@ try:
     checks.append(
         "Восемь прямых ссылок открыли клуб. Бессрочный участник не создал новый заказ или попытку со старого экрана."
     )
+    previous = expect(200, "commerce/offers/" + half + "?enrollment=1", session=student)[1]
+    assert previous["offers"][0]["renewalBlocked"] == "lifetime" and "openClub" not in previous
     check_pending_form(order, half, lifetime)
     checks.append(
         "Два параллельных заказа открыли одну форму. Повтор вернул её же. Напоминание о прежнем сроке снято."

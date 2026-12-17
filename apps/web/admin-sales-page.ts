@@ -8,6 +8,7 @@ import {
   recurringClub,
   courseSales,
   clubSales,
+  extendedClubPlans,
 } from "../../packages/contracts/commerce.js";
 import {
   supportList,
@@ -49,7 +50,7 @@ export const price = (amount: number) =>
 
 const get = (path: string, cookie: string) =>
   fetch(new URL("/api/v1/commerce/" + path, process.env.API_URL), {
-    headers: { cookie },
+    headers: { cookie, ...extendedClubPlans },
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
@@ -64,7 +65,7 @@ export async function readPayments(cookie: string) {
 export async function readOffers(cookie: string) {
   return z
     .object({ offers: z.array(offer), methods: z.array(methods) })
-    .parse(await read("offers?plans=2", cookie));
+    .parse(await read("offers", cookie));
 }
 export const clubTitles = (offers: z.infer<typeof offer>[]) =>
   new Set(

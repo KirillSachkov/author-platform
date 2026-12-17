@@ -316,7 +316,7 @@ export async function mailClub(
         await send(
           failure.email,
           "Банк отклонил оплату клуба",
-          "Автопродление остановлено. Открой раздел «Клуб» в кабинете и проверь доступные условия ручной оплаты.",
+          "Автопродление остановлено. Открой раздел «Клуб» в кабинете. Если условия подходят, оплати новый период вручную.",
         );
       await c.query(
         "UPDATE commerce_club_consents SET declined_notified=true WHERE parent_attempt=$1",

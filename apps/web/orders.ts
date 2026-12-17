@@ -1,5 +1,6 @@
 import {
   orderView,
+  extendedClubPlans,
   renewsAutomatically,
   type offer,
   type OrderView,
@@ -27,9 +28,9 @@ export const orderStates = {
 
 export async function readOrders(cookie: string) {
   const reply = await fetch(
-    new URL("/api/v1/commerce/orders?plans=2", process.env.API_URL),
+    new URL("/api/v1/commerce/orders", process.env.API_URL),
     {
-      headers: { cookie },
+      headers: { cookie, ...extendedClubPlans },
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     },

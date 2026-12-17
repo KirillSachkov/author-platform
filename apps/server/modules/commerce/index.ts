@@ -291,9 +291,12 @@ export async function handleCommerce(
   // Entry restrictions apply regardless of the requested representation.
   const query = new URL(req.url).searchParams;
   const includeEnrollment = query.get("enrollment") === "1";
-  const extendedPlans = query.get("plans") === "2";
+  const extendedPlans =
+    query.get("plans") === "2" || req.headers.get("X-Club-Plans") === "2";
   const compatible = ({ parts }: { parts: Part[] }) =>
-    extendedPlans || !parts.some((p) => p.kind === "club" && p.months === null);
+    req.method !== "GET" ||
+    extendedPlans ||
+    !parts.some((p) => p.kind === "club" && p.months === null);
   const checkoutTerms = async () => {
     const [access, renewal, pending] = account
       ? await Promise.all([
@@ -356,7 +359,12 @@ export async function handleCommerce(
           renewalBlocked ||
           (parts.some((p) => p.kind === "course") && !configured)
             ? []
-            : enabledMethods(parts),
+            : enabledMethods(parts).filter(
+                (method) =>
+                  !pending?.permanent ||
+                  order !== pending.order_id ||
+                  method === pending.connection,
+              ),
         ...courseDestination(
           parts,
           access,
@@ -434,6 +442,7 @@ export async function handleCommerce(
     // A previous or disabled tariff link still has a destination for
     // an existing lifetime member. No price is exposed for a hidden plan.
     if (
+      extendedPlans &&
       includeEnrollment &&
       account &&
       z.uuid().safeParse(offerId).success &&

@@ -91,6 +91,61 @@ def restorable(buyer):
     return call("club-restoration", buyer)
 
 
+def preserve_retry(buyer, purchase, consent, renewal):
+    # A gift moved the previous period before it was sent to the bank.
+    abandoned = sql(
+        """WITH abandoned AS (
+      INSERT INTO commerce_orders (id,account_id,email,receipt_contact,offer_id,title,amount,currency,parts)
+      SELECT gen_random_uuid(),o.account_id,o.email,o.receipt_contact,o.offer_id,o.title,o.amount,o.currency,o.parts
+      FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id WHERE a.id=:'rid' RETURNING id
+    ),unused AS (
+      INSERT INTO commerce_attempts(order_id,connection,method,terminal)
+      SELECT id,'tbank','card-renewal','synthetic36' FROM abandoned RETURNING id)
+    INSERT INTO commerce_club_renewals(parent_attempt,due,attempt_id,stage)
+    SELECT r.parent_attempt,r.due-interval '2 days',unused.id,'deferred'
+    FROM commerce_club_renewals r CROSS JOIN unused WHERE r.attempt_id=:'rid' RETURNING attempt_id""",
+        rid=renewal,
+    )
+    assert restorable(buyer)
+    sql("UPDATE commerce_attempts SET recheck_order=true WHERE id=:'id'", id=abandoned)
+    assert not restorable(buyer)
+    sql("UPDATE commerce_attempts SET recheck_order=false WHERE id=:'id'", id=abandoned)
+    assert restorable(buyer)
+    # Simulate the gap after committing an attempt and before starting Init.
+    draft = dict(purchase, id=str(uuid4()))
+    call("orders", buyer, draft)
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+      const d=await import('./dist/apps/server/modules/commerce/adapters/database.js');
+      const [order,terms]=process.argv.slice(1);
+      const {account_id}= (await d.db.query("SELECT account_id FROM commerce_orders WHERE id=$1",[order])).rows[0];
+      const result=await d.startAttempt(order,account_id,'tbank',JSON.parse(terms));
+      if(!result?.fresh)throw Error("new checkout required");
+      const a=result.attempt;
+      await d.db.query("UPDATE commerce_attempts SET created_at=now()-interval '3 minutes' WHERE id=$1",[a.id]);
+      await d.recordMissing(a,async()=>true);
+      await d.db.end();
+    """,
+        draft["id"],
+        json.dumps(consent),
+    )
+    assert restorable(buyer)
+    assert (
+        sql(
+            """SELECT a.status,s.state,s.declined_notified FROM commerce_attempts a
+       JOIN commerce_club_consents s ON s.parent_attempt=a.id WHERE a.order_id=:'o'""",
+            o=draft["id"],
+        )
+        == "failed|declined|t"
+    )
+
+
 def verify_restoration(tariff, order, enrollment_mode, checks):
     early, cancelled, _ = prepare(tariff, order, True)
     renewals()
@@ -148,6 +203,8 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
         "Добровольная отмена и невыясненный результат не дают повторной попытки. Окончательный отказ сохраняет последнюю скидку без бесплатного доступа."
     )
 
+    preserve_retry(buyer, purchase, consent, renewal)
+
     # A tab opened earlier is not authority to charge after the deadline.
     def set_age(hours):
         sql(
@@ -164,7 +221,10 @@ def verify_restoration(tariff, order, enrollment_mode, checks):
     assert call(path, buyer)["openClub"]
     call("orders", buyer, purchase, 409)
     call("attempts", buyer, attempt, 409)
-    assert call("orders?enrollment=1&plans=2", buyer)[0]["saleClosed"]
+    expired = next(
+        o for o in call("orders?enrollment=1&plans=2", buyer) if o["id"] == purchase["id"]
+    )
+    assert expired["saleClosed"]
     set_age(71)
     assert all("restoration" not in o for o in call("orders?enrollment=1", buyer))
     assert restorable(buyer)

@@ -25,6 +25,8 @@ def check_pending_form(order, half, lifetime):
         first, second = sorted(pool.map(start, forms), key=lambda r: r[0])
     assert [first[0], second[0]] == [200, 409], [first[0], second[0]]
     assert start(first[2]) == first
+    rows = expect(200, "commerce/orders?plans=2", session=buyer)[1]
+    assert next(row for row in rows if row["id"] == first[2])["methods"] == ["test"]
     assert start(second[2])[0] == 409, "second form after Init"
     expect(409, "commerce/attempts", dict(order=first[2], connection="tbank"), buyer)
     assert (

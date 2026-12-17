@@ -3,6 +3,7 @@ import { admitsPayment } from "./enrollment.js";
 import {
   clubSales,
   type ClubSales,
+  type Method,
   type Part,
   renewsAutomatically,
 } from "../../../../../packages/contracts/commerce.js";
@@ -62,9 +63,9 @@ export function lifetimeBlocks(term: Membership, club: Club) {
 // extended by a second payment, even on a different offer or connection.
 export async function pendingClubForm(c: Connection, account: string) {
   return (
-    await c.query<{ order_id: string; permanent: boolean }>(
+    await c.query<{ order_id: string; permanent: boolean; connection: Method }>(
       `
- SELECT o.id AS order_id,o.parts @> '[{"kind":"club","months":null}]' AS permanent
+ SELECT o.id AS order_id,a.connection,o.parts @> '[{"kind":"club","months":null}]' AS permanent
  FROM commerce_orders o JOIN commerce_attempts a ON a.order_id=o.id
  WHERE o.account_id=$1 AND o.parts @> '[{"kind":"club"}]'
    AND a.method <> 'card-renewal' AND a.status IN ('pending','authorized','unknown')
