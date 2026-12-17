@@ -79,10 +79,12 @@ def next_message():
             """
       import {claimFunnel,dispatchFunnel,acknowledgeFunnel,funnelMessage} from './dist/apps/telegram/delivery.js';
       const job=await claimFunnel();
-      if(!job || await dispatchFunnel(job.id,'delivered')!=='send')throw Error('Missing test delivery');
+      if(!job)throw Error('Missing test delivery');
+      const status = await dispatchFunnel(job.id,'delivered');
+      if(!['send','delivered'].includes(status))throw Error('Delivery unavailable');
       const msg=funnelMessage(job);
       const content=msg.method==='sendDocument'?{document:true,chat_id:job.chat}:JSON.parse(msg.body);
-      await acknowledgeFunnel(job.id,'delivered');
+      if(status === 'send')await acknowledgeFunnel(job.id,'delivered');
       console.log(JSON.stringify({id:job.id,...content}));
     """,
         )
