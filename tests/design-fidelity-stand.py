@@ -23,6 +23,7 @@ if "--prepare-profile" in sys.argv:
     sys.exit(0)
 
 from cabinet_fixture import configure_purchase, account, expect, output, revision, sql, status, web
+from club_terms_fixture import configure_club
 from community_purchase import start_provider_state, wait
 from design_fixture import STATEMENTS
 from design_accepted import accepted_web
@@ -44,6 +45,7 @@ for role in ("author", "new", "empty", "bought", "learner", "member", "joined", 
     cookies[role] = account(role + "@example.test")[1]
 grant = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 output(*grant, "grant", data="author@example.test")
+configure_club(cookies["author"])
 
 
 def apply(request):
