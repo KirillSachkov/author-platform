@@ -59,7 +59,7 @@ def code(address, subject):
     raise AssertionError("Missing confirmation message")
 
 
-def add_address(session, person, email):
+def add_address(session, person, email, expected=200):
     step = expect(
         200, contact + "begin", dict(kind="email", current="telegram", email=email), session
     )[1]
@@ -70,7 +70,7 @@ def add_address(session, person, email):
     assert buyer(session)["email"] is None
     otp = code(email, "Подтверждение новой почты")
     expect(400, contact + "next", dict(command, code=otp, email="other@example.test"), session)
-    return expect(200, contact + "next", dict(command, code=otp), session)[1]
+    return expect(expected, contact + "next", dict(command, code=otp), session)[1]
 
 
 session = telegram(user)
@@ -229,3 +229,93 @@ try:
     combine_purchases(user + 5)
 finally:
     output(*operator, "revoke", data=owner_email)
+
+
+def conflicts(person):
+    email, mail = account()
+    chat = telegram(person)
+    before = [buyer(mail), buyer(chat)]
+
+    def snapshot():
+        return [buyer(mail), buyer(chat)]
+
+    request = add_address(chat, person, email)
+    consent = review(request, email, person)
+    expect(200, contact + "cancel", dict(id=consent["id"]), chat)
+    expect(409, contact + "merge", consent, chat)
+    assert snapshot() == before
+    request = add_telegram(email, mail, person)
+    consent = review(request, email, person)
+    sql(
+        "UPDATE identity.contact_change SET expires=now()-interval '1 second' WHERE id=:'id'",
+        id=consent["id"],
+    )
+    expect(409, contact + "merge", consent, mail)
+    assert snapshot() == before
+    address = f"contact-changed-{uuid4().hex}@example.test"
+    request = add_address(chat, person, email)
+    consent = review(request, email, person)
+    # A legitimate destination change while the dialog is open must invalidate the review.
+    assert add_address(chat, person, address)["state"] == "done"
+    expect(409, contact + "merge", consent, chat)
+    assert buyer(mail) == before[0] and buyer(chat) == dict(before[1], email=address)
+    print("PASS: cancellation, timeout and a replaced contact cannot move data")
+
+
+def author_conflict(person):
+    email, mail = account()
+    chat = telegram(person)
+    original = buyer(chat)
+    request = add_telegram(email, mail, person)
+    consent = review(request, email, person)
+    output(*operator, "grant", data=email)
+    try:
+        assert expect(409, contact + "merge", consent, mail)[1] == {"error": "conflict"}
+        assert buyer(mail)["role"] == "author" and buyer(chat) == original
+    finally:
+        output(*operator, "revoke", data=email)
+    print("PASS: a role change after review cannot transfer an author account")
+
+
+def verify_conflicting_renewals(person):
+    email, mail = account()
+    chat = telegram(person)
+    before = [buyer(mail), buyer(chat)]
+    settings = sql(
+        """
+        WITH owners(account) AS (VALUES(:'first'),(:'second')),
+        orders AS (INSERT INTO commerce_orders (id,account_id,email,offer_id,title,amount,currency,parts)
+          SELECT gen_random_uuid(),account,'buyer@example.test',gen_random_uuid(),'Клуб',10000,'RUB','[]' FROM owners
+          RETURNING id,account_id),
+        payments AS (INSERT INTO commerce_attempts (order_id,connection,method,status)
+          SELECT id,'tbank','card-parent','paid' FROM orders RETURNING id,order_id)
+        INSERT INTO commerce_club_consents (parent_attempt,account_id,terminal,amount,agreed_date,state,next_due)
+          SELECT p.id,o.account_id,'synthetic36',10000,current_date,'active',now()+interval '30 days'
+            FROM orders o JOIN payments p ON p.order_id=o.id RETURNING state
+        """,
+        first=before[0]["accountId"],
+        second=before[1]["accountId"],
+    )
+    assert settings.splitlines() == ["active", "active"]
+
+    def subscriptions():
+        return [expect(200, "commerce/subscription", session=x)[1] for x in (mail, chat)]
+
+    unchanged = subscriptions()
+    assert add_address(chat, person, email, expected=409) == {"error": "conflict"}
+    assert [buyer(mail), buyer(chat)] == before and subscriptions() == unchanged
+    assert (
+        sql(
+            """SELECT count(*) FROM commerce_attempts a JOIN commerce_orders o ON o.id=a.order_id
+        WHERE o.account_id IN (:'first',:'second')""",
+            first=before[0]["accountId"],
+            second=before[1]["accountId"],
+        )
+        == "2"
+    )
+    print("PASS: conflicting renewals left both buyers untouched with no new attempt")
+
+
+conflicts(user + 6)
+author_conflict(user + 7)
+verify_conflicting_renewals(user + 8)

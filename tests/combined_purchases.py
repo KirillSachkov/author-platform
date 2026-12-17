@@ -43,6 +43,7 @@ def paid_course(author, buyer, old_identity=None):
     wait(lambda: order_row(buyer, order)["issued"])
     route = f"courses/{course}/lessons/{lesson}"
     expect(200, route, session=buyer)
+    assert expect(200, route + "/progress", {"visit": True}, buyer)[1]["visitId"]
     expect(200, f"lessons/{lesson}/progress", dict(completed=True), buyer)
     return sale, route, lesson
 

@@ -72,6 +72,7 @@ const errorOf = () =>
     "code-step": "code",
     "contact-step": "contact",
     "contact-wait": "contact-wait",
+    "contact-review": "merge",
   })[screen];
 function announce(message = "", error = false) {
   const name = errorOf();
@@ -89,7 +90,13 @@ function showConnectionError(again?: () => void) {
 }
 const connectionError = () => showConnectionError();
 
-const order = ["email-step", "signed-in", "code-step", "contact-step"];
+const order = [
+  "email-step",
+  "signed-in",
+  "code-step",
+  "contact-step",
+  "contact-review",
+];
 function show(next: string, focus = true) {
   const steps = document.querySelector<HTMLElement>("[data-steps]");
   const pageView = document.querySelector<HTMLElement>(".view");
@@ -153,7 +160,7 @@ function enterCabinet() {
 }
 
 type ContactKind = "email" | "telegram" | "unlink";
-type ContactStep = ContactResult & { state: "current" | "next" };
+type ContactStep = ContactResult & { state: "current" | "next" | "review" };
 type ContactFlow = {
   kind: ContactKind;
   current: "email" | "telegram";
@@ -208,14 +215,44 @@ function setHidden(id: string, hidden: boolean) {
 function showContactStatus(visible: boolean) {
   setHidden("contact-status", !visible);
   setHidden("contact-wait-status", !visible);
+  setHidden("merge-status", !visible);
 }
 
+function renderReview(step: ContactStep) {
+  const { preview, confirmation } = step;
+  if (!preview || !confirmation) throw new Error("Missing merge review");
+  element("merge-email").textContent = preview.email;
+  element("merge-telegram").textContent = preview.telegramId;
+  const counts = element("merge-counts");
+  counts.replaceChildren();
+  for (const [label, value] of [
+    ["Покупок", preview.purchases],
+    ["Платежей", preview.payments],
+    ["Прав доступа", preview.rights],
+    ["Пройдено уроков", preview.lessons],
+    ["Закладок", preview.bookmarks],
+    ["Автопродлений", preview.renewals],
+  ] as const) {
+    const line = document.createElement("div");
+    line.className = "row";
+    const count = document.createElement("b");
+    count.textContent = String(value);
+    const title = document.createElement("span");
+    title.className = "rt";
+    title.textContent = label;
+    line.append(title, count);
+    counts.append(line);
+  }
+  setError("merge");
+  show("contact-review");
+}
 function renderContact(flow: ContactFlow) {
   const { kind, step } = flow;
   const viaBot = step !== undefined && contactUsesTelegram(flow, step.state);
   showContactStatus(false);
   setError("contact");
   setError("contact-wait");
+  if (step?.state === "review") return renderReview(step);
   if (viaBot) {
     renderContactWait(step);
     return;
@@ -231,7 +268,9 @@ function renderContact(flow: ContactFlow) {
     ? "Введи код"
     : kind === "email" && addingEmail()
       ? "Добавить почту"
-      : contactCopy[kind].title;
+      : kind === "telegram" && find("telegram-link")
+        ? "Проверить оба кабинета"
+        : contactCopy[kind].title;
   const detail = element("contact-detail");
   detail.textContent = step
     ? step.state === "current"
@@ -239,7 +278,9 @@ function renderContact(flow: ContactFlow) {
       : flow.address
     : kind === "email"
       ? ""
-      : "Прежний Telegram потеряет доступ к кабинету и будет удалён из закрытых чатов, открытых через этот кабинет.";
+      : kind === "telegram" && find("telegram-link")
+        ? "Сначала запроси код на почту этого кабинета. Затем подтверди запрос в Telegram."
+        : "Прежний Telegram потеряет доступ к кабинету и будет удалён из закрытых чатов, открытых через этот кабинет.";
   detail.hidden = !detail.textContent;
   element("contact-submit").textContent = step ? "Подтвердить" : "Продолжить";
   show("contact-step");
@@ -286,7 +327,7 @@ function closeContact(message: string, error = false) {
     toast(message);
   } else reloadWith(message);
 }
-async function submitContact(action?: "cancel" | "status") {
+async function submitContact(action?: "cancel" | "status" | "merge") {
   const flow = contactFlow;
   if (submitting || !flow) return;
   const { kind, step } = flow;
@@ -312,9 +353,13 @@ async function submitContact(action?: "cancel" | "status") {
         ? "telegram"
         : "email";
   }
+  if (action === "merge" && step?.state !== "review") return;
   const body = step
     ? {
         id: step.id,
+        ...(action === "merge"
+          ? { confirmation: step.confirmation, agree: true }
+          : {}),
         ...(!action && !contactUsesTelegram(flow, step.state)
           ? { code: contactCode?.value.trim() ?? "" }
           : {}),
@@ -328,6 +373,7 @@ async function submitContact(action?: "cancel" | "status") {
   announce();
   try {
     const operation = action ?? step?.state;
+    if (operation === "review") return;
     const path = operation ? contactPaths[operation] : contactPaths.begin;
     const response = await fetch(path, {
       method: "POST",
@@ -381,6 +427,11 @@ async function submitContact(action?: "cancel" | "status") {
       case "conflict":
         closeContact(contactErrors[result.state], true);
         break;
+      case "merged":
+        contactFlow = undefined;
+        show("contact-merged");
+        break;
+      case "review":
       case "current":
       case "next":
         flow.step =
@@ -414,7 +465,7 @@ function lockActions(locked: boolean) {
   for (const field of document.querySelectorAll<
     HTMLButtonElement | HTMLInputElement
   >(
-    "#entry-step button,#email-form button,#contact-form button,#sign-out,[data-cancel-telegram],#telegram-complete",
+    "#entry-step button,#email-form button,#contact-form button,#contact-review button,#sign-out,[data-cancel-telegram],#telegram-complete",
   ))
     field.disabled = locked;
   for (const field of document.querySelectorAll<HTMLInputElement>("input"))
@@ -890,6 +941,10 @@ function bindProfile() {
   on("change-email", () => openContact("email"));
   on("unlink-telegram", () => openContact("unlink"));
   on("replace-telegram", () => openContact("telegram"));
+  on("merge-start", () => openContact("telegram"));
+  on("merge-confirm", () => {
+    submitContact("merge").catch(connectionError);
+  });
   on("telegram-link", () => {
     beginTelegram({ purpose: "link" }).catch(connectionError);
   });
@@ -897,7 +952,7 @@ function bindProfile() {
     event.preventDefault();
     submitContact().catch(connectionError);
   });
-  for (const id of ["contact-status", "contact-wait-status"])
+  for (const id of ["contact-status", "contact-wait-status", "merge-status"])
     on(id, () => {
       submitContact("status").catch(connectionError);
     });
