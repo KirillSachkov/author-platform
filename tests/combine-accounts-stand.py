@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 from uuid import uuid4
 
-from identity_fixture import account, begin, cookie, decide, expect, prefix, start, status, user
+from identity_fixture import account, begin, cookie, decide, expect, output, prefix, start, status, user
 
 contact = "account/contact/"
 
@@ -65,3 +65,36 @@ assert added["state"] == "done"
 assert buyer(session) == dict(original, email=address)
 assert buyer(account(address)[1]) == buyer(telegram(user)) == buyer(session)
 print("PASS: verified a voluntary second method without changing the buyer")
+
+
+def recover_lost_telegram(author, person):
+    session = telegram(person)
+    before = buyer(session)
+    expect(401, contact + "begin", dict(kind="unlink", current="email"), session)
+    assert expect(200, prefix + "link", session=session)[1] == {"telegramId": str(person)}
+    email = f"verified-{uuid4().hex}@example.test"
+    request = dict(action="recover", accountId=before["accountId"], email=email,
+                   idempotencyKey=str(uuid4()), independentlyVerified=True)
+    expect(403, "support", request, session)
+    expect(400, "support", dict(request, independentlyVerified=False), author)
+    expect(400, "support", dict(request, id=str(uuid4())), author)
+    step = expect(200, "support", request, author)[1]
+    assert step["state"] == "pending" and buyer(session) == before
+    assert expect(200, "support", request, author)[1] == step
+    confirm = dict(id=step["id"], code=code(email, "Подтверждение восстановления кабинета"))
+    assert expect(200, "auth/recovery/confirm", confirm)[1]["state"] == "done"
+    expect(401, "account", session=session)
+    restored = account(email)[1]
+    assert buyer(restored) == dict(before, email=email)
+    assert expect(200, prefix + "link", session=restored)[1] == {"telegramId": None}
+    assert buyer(telegram(person))["accountId"] != before["accountId"]
+    print("PASS: lost Telegram only replaced after manual verification and a fresh email code")
+
+
+owner_email, author = account()
+operator = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
+output(*operator, "grant", data=owner_email)
+try:
+    recover_lost_telegram(author, user + 1)
+finally:
+    output(*operator, "revoke", data=owner_email)
