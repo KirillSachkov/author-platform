@@ -73,6 +73,19 @@ def attempt(buyer, order, amount, connection):
     return dict(order=order, attempt=attempt_id, reference=reference, amount=amount, connection=connection)
 
 
+def process_purchases():
+    """Run one production worker step inside the light stand."""
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        "import {processPurchases} from './dist/apps/server/modules/commerce/index.js'; await processPurchases()",
+    )
+
+
 def checkout(author, buyer, course, amount, connection="test", *, communities=(), additional_course=None):
     offer = publish_test_offer(
                       dict(title="Практика поддержки", amount=amount,

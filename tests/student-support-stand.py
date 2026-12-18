@@ -1,11 +1,10 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
 from club_terms_fixture import configure_club
 from controlled_evidence import report_passed
-from cabinet_fixture import publish_test_offer
+from cabinet_fixture import publish_test_offer, support_message
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
 from uuid import uuid4
 import json
 import os
@@ -101,10 +100,7 @@ try:
     assert {b["manual"]: [r["active"] for r in b["rights"]] for b in page["student"]["bases"]}=={True:[False,False],False:[True,True]}
     key=str(uuid4())
     assert support("remind",id=order,idempotencyKey=key)==support("remind",id=order,idempotencyKey=key)=={"state":"delivered"}
-    mailbox=status["mailboxUrl"]+"/api/v1/"
-    mails=json.load(urlopen(mailbox+"messages"))["messages"]
-    matching=[m for m in mails if m["Subject"]=="Подключи Telegram в кабинете" and any(p["Address"]==buyer_email for p in m["To"])]
-    assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
+    assert web+"/account#connect-telegram" in support_message(buyer_email, "Подключи Telegram в кабинете")
     future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
     planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
     sign_in(browser_args, web, owner)

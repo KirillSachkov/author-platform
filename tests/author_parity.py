@@ -55,7 +55,7 @@ async def original(writer, owner, kind, path, **target):
     await request(writer, "attachments", kind, offset=len(buf), error="invalid_offset", **target)
 
 
-async def exercise(writer, editor, publisher, owner, srv):
+def comparison(editor, owner):
     def cabinet(path, body=None, code=200):
         return expect(code, path, body, owner)[1]
 
@@ -64,10 +64,18 @@ async def exercise(writer, editor, publisher, owner, srv):
         assert response == cabinet(path, dict(action=action, **fields)), (tool, action)
         return response
 
+    return cabinet, same
+
+
+async def exercise(writer, editor, publisher, owner, srv):
+    cabinet, same = comparison(editor, owner)
     # Both clients and the browser observe and edit one versioned object.
     material = await request(writer, "material_draft", "create", title="Секрет черновика")
     mid = material["id"]
-    text = lambda value: dict(kind="text", style="heading", text=value)
+
+    def text(value):
+        return dict(kind="text", style="heading", text=value)
+
     await request(writer, "material_draft", "append", materialId=mid, body=text("Свет"))
     saved = await same("material_draft", "materials", "read", materialId=mid)
     block = saved["draft"]["blocks"][0]
@@ -269,10 +277,14 @@ async def exercise(writer, editor, publisher, owner, srv):
     await same("support", "support", "preferences")
     await same("support", "support", "students", query="example.test")
     assert await request(editor, "settings", "announcements") == cabinet("courses/announcements")
+    # Only the latest 100 calls are visible. Capture the earlier permission
+    # refusals through MCP before the sales and reporting checks can displace them.
+    earlier = (await request(editor, "settings", "history"))["history"]
     await club_contracts(writer, editor, publisher, cabinet, same)
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
+    return earlier
 
 
 async def session_recording(editor, publisher, course, same):
@@ -321,8 +333,7 @@ async def session_recording(editor, publisher, course, same):
 
 
 async def club_contracts(writer, editor, publisher, cabinet, same):
-    # No provider is configured in the editorial profile. Exercise a recorded
-    # mandate without issuing a purchase or trying to contact an acquirer.
+    # Exercise a recorded mandate without issuing a purchase or contacting an acquirer.
     path = "commerce/club-terms"
     assert (await request(writer, "sales", "clubTerms"))["document"] == cabinet(path)
     document = edition()
@@ -387,7 +398,11 @@ async def sales(writer, editor, cabinet, srv, course):
     assert await call("clubSales") == {**changed, "revision": changed["revision"] + 1}
     stale = cabinet("commerce/club-sales", changed, 409)
     await call("setClubSales", plan=changed, error=stale["error"])
-    assert await call("clubSales") == cabinet("commerce/club-sales")
+    updated = await call("clubSales")
+    assert updated == cabinet("commerce/club-sales")
+    restored = await call("setClubSales", plan={**plan, "revision": updated["revision"]})
+    assert restored == {**plan, "revision": updated["revision"] + 1}
+    assert restored == await call("clubSales") == cabinet("commerce/club-sales")
     plan = await call("enrollment")
     edit = dict(mode="waitlist", window=None, revision=plan["revision"])
     assert await call("setEnrollment", plan=edit) == cabinet("commerce/club-enrollment")
@@ -407,9 +422,20 @@ async def sales(writer, editor, cabinet, srv, course):
     terms = json.loads(Path("tools/scenarios/purchase-terms.json").read_text())
     terms["terms"].update(baseAmount=12400, materialsAmount=12400)
     await call("setTerms", offer=offer, **terms)
-    await call("setCourseSales", course=course, selling=True)
-    await call("setMemberSales", offer=offer, members=False)
-    assert (await call("courseSales"))["courses"] == cabinet("commerce/course-sales")
+
+    async def availability(selling, members):
+        courses = cabinet("commerce/course-sales")
+        assert (await call("courseSales"))["courses"] == courses
+        (setting,) = [row for row in courses if row["course"] == course]
+        (variant,) = [row for row in setting["offers"] if row["id"] == offer]
+        assert setting["selling"] is selling and variant["members"] is members
+
+    await availability(True, False)
+    for selling, members in [(False, True), (True, False)]:
+        assert await call("setCourseSales", course=course, selling=selling) == {"ok": True}
+        await availability(selling, not members)
+        assert await call("setMemberSales", offer=offer, members=members) == {"ok": True}
+        await availability(selling, members)
     tariff = dict(id=uid(), months=1, recurring=False, amount=53000, notify=False)
     assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
     # A new term starts at the read time for a buyer without a current membership.
@@ -425,7 +451,10 @@ async def sales(writer, editor, cabinet, srv, course):
     assert earlier == catalog == later
     assert (await call("payments"))["payments"] == cabinet("commerce/payments")
     starts = datetime.now(timezone.utc) + timedelta(days=10)
-    instant = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    def instant(value):
+        return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
     event = dict(
         slug="light_" + uuid4().hex[:8],
         title="Практикум",

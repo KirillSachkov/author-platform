@@ -68,6 +68,19 @@ def cookie(headers):
     assert jar and all(value["httponly"] for value in jar.values())
     return "; ".join(f"{key}={value.value}" for key, value in jar.items())
 
+def support_message(address, subject):
+    mailbox = status["mailboxUrl"] + "/api/v1/"
+    with urlopen(mailbox + "messages", timeout=3) as response:
+        messages = json.load(response)["messages"]
+    matching = [
+        m for m in messages if m["Subject"] == subject
+        and [p["Address"] for p in m["To"]] == [address]
+    ]
+    assert len(matching) == 1
+    with urlopen(mailbox + "message/" + matching[0]["ID"], timeout=3) as response:
+        return json.load(response)["Text"]
+
+
 def account(email=None):
     email = email or f"reader-{uuid4().hex}@example.test"
     expect(200, "auth/request-code", {"email": email})

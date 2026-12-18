@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 from identity_fixture import account, expect, output, revision, sql, status
+from author_evidence import write_actions
 
 project = "00000000-0000-4000-8000-000000000034"
 email, author = account()
@@ -69,7 +70,8 @@ def verify():
     assert edit("read",materialId=mid)["publication"]["privacyPending"]
     lost=sync(custom,mode="privacy_lost_response")
     assert lost["code"]==503 and lost["privacyWrites"]==[hidden]
-    retried=sync(lost["privacy"])
+    retry = dict(action="syncVideoPrivacy", materialId=mid)
+    retried=sync(lost["privacy"], retry)
     assert retried["code"]==200 and not retried["privacyWrites"]
     assert not edit("read",materialId=mid)["publication"]["privacyPending"]
     restored=sync(hidden,visibility(True))
@@ -101,6 +103,7 @@ def verify():
     proof.write_text(json.dumps(dict(revision=revision,provider="controlled",courses=2,sharedExternalPreserved=shared["privacyWrites"]==[],
         lastReferenceRevoked=last["privacyWrites"]==[hidden],lostResponse=lost["code"],retryWrites=len(retried["privacyWrites"]),
         restoredPolicy=restored["privacy"]["privacy_type"],concurrent=sorted(r["code"] for r in results),releasedText=True),indent=2))
+    write_actions(revision, "privacy", [dict(command="programme." + retry["action"], status=retried["code"])])
     print("PASS: plain embed in two courses, local closure, ownership, lost response, retry, restore domains and concurrent publication")
 
 output(*role,"grant",data=email)

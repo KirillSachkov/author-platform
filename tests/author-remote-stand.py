@@ -1,5 +1,6 @@
 """Exercise scoped clients and their credentials on a synthetic, closed installation."""
 
+import argparse
 import asyncio
 import json
 from pathlib import Path
@@ -15,6 +16,11 @@ from club_tariff_browser import tariff_browser
 from controlled_evidence import report_passed
 from author_parity import exercise, request, denied
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--acceptance", action="store_true", help="включить управляемый банк и сверку всех операций"
+)
+args = parser.parse_args()
 assert status["telegramMode"] == "controlled" and status["mailMode"] == "local"
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 path = "delegation/profiles"
@@ -223,6 +229,32 @@ def mixed_history():
     assert not view()["localConnected"] and len(view()["profiles"]) == 1
 
 
+def recorded_actions(identity, writer, editor, publisher):
+    # The cabinet history shows only the latest 100 calls. Read every confirmed
+    # operation for these disposable clients without exporting identifiers.
+    from author_evidence import write_actions
+
+    names = sql(
+        """SELECT DISTINCT CASE WHEN tool='author_context' THEN tool
+                           ELSE tool || '.' || action END
+           FROM delegation_history
+           WHERE account_id=:'owner' AND environment='test' AND installation=:'installation'
+             AND connection_id IN (:'writer', :'editor', :'publisher') AND status=200
+           ORDER BY 1""",
+        owner=identity["accountId"],
+        installation=identity["installation"],
+        writer=writer,
+        editor=editor,
+        publisher=publisher,
+    ).splitlines()
+    # Registration and profile revocation belong to the cabinet alone.
+    profile_events = {"settings.register", "settings.revoke"}
+    assert profile_events <= set(names)
+    assert "author_context" in names and "settings.disconnect" in names
+    calls = [dict(command=name, status=200) for name in names if name not in profile_events]
+    write_actions(revision, "mcp", calls)
+
+
 async def run(srv):
     state = view()
     target = state["endpoint"]
@@ -300,9 +332,9 @@ async def run(srv):
             }
             third = expect(200, path, registered, owner)[1]["profiles"][0]["connectionId"]
             async with connect(srv, "publisher") as publisher:
-                await exercise(writer, editor, publisher, owner, srv)
+                events = await exercise(writer, editor, publisher, owner, srv)
                 await request(publisher, "settings", "disconnect", connectionId=third)
-            events = (await request(editor, "settings", "history"))["history"]
+            events.extend((await request(editor, "settings", "history"))["history"])
             assert all(row["environment"] == "test" for row in events)
             entries = {
                 (row["connectionId"], row["tool"], row["action"], row["status"]) for row in events
@@ -315,6 +347,10 @@ async def run(srv):
                 (editor_id, "sales", "setClubSales", 409),
                 (editor_id, "checks", "record", 200),
             } <= entries
+            if args.acceptance:
+                from author_release import release_operations
+
+                await release_operations(owner, writer, editor)
             assert (await request(editor, "settings", "disconnect", connectionId=editor_id)) == {
                 "ok": True
             }
@@ -328,11 +364,18 @@ async def run(srv):
         assert (await again.call_tool("author_context", {})).isError
     expect(409, path, registration, owner)
     assert view()["profiles"] == []
+    if args.acceptance:
+        recorded_actions(identity, writer_id, editor_id, third)
     leakage(srv)
     checks.append(
         "Права на черновик не разрешили публикацию, пробу или отправку. Для выдачи записи эфира потребовалось отдельное право. Проверен отзыв роли и трёх ключей по отдельности, в том числе после перезапуска клиента. Секреты в журнал не попали."
     )
 
+
+if args.acceptance:
+    from support_bank_fixture import setup as controlled_bank
+
+    controlled_bank()
 
 output(*role, "grant", data=email)
 try:
