@@ -328,9 +328,11 @@ async function startLesson(article: HTMLElement) {
           "click",
           () => {
             button.disabled = true;
-            mount(section, visitId, true).finally(() => {
-              button.disabled = false;
-            });
+            mount(section, visitId, true)
+              .catch(() => notify("Не удалось загрузить видео."))
+              .finally(() => {
+                button.disabled = false;
+              });
           },
           { once: true },
         );
