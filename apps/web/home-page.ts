@@ -286,7 +286,7 @@ export function personalHomePage(
     cabinet,
     section: "home",
     menu: personalMenu(tab),
-    body: `<div class="page ${materials ? "kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
+    body: `<div class="page${readerPreview && materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
 // Home uses the reader's existing routes. No local role is required.

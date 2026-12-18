@@ -306,7 +306,7 @@ export function collectionPage(
           ),
         )
         .join("");
-      return `${title}<ol class="feed kc-grid collection-materials" role="list">${items}</ol>`;
+      return `${title}<ol class="feed collection-materials" role="list">${items}</ol>`;
     })
     .join("");
   return cabinetPage({
