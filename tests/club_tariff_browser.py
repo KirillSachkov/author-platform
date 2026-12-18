@@ -1,9 +1,9 @@
 """Verify publishing and buyer confirmation on the same isolated stand as the API."""
 from contextlib import contextmanager
-from http.cookies import SimpleCookie
 from pathlib import Path
 
-from cabinet_fixture import browser_command, output, revision, web
+from cabinet_fixture import output, revision, web
+from stand_browser import browser_command, sign_in
 from support_bank_fixture import wait
 
 
@@ -17,8 +17,7 @@ def tariff_browser(prefix="club-117"):
         return output(*command, *args)
 
     def login(cookie, path):
-        for name, value in SimpleCookie(cookie).items():
-            browser("cookies", "set", name, value.value, "--url", web, "--http-only")
+        sign_in(command, web, cookie)
         browser("open", web + path)
         browser("snapshot", "-i")
 

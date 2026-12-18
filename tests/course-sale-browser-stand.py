@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 from urllib.request import urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, browser_command, expect, output, revision, status, web
+from cabinet_fixture import account, expect, output, revision, status, web
+from stand_browser import browser_command
 from community_purchase import confirmed_marked_order
 from course_return import complete_on_phone, bot_return, open_studied_lesson
 from controlled_evidence import report_passed

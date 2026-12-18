@@ -3,7 +3,6 @@ from club_terms_fixture import configure_club
 from controlled_evidence import report_passed
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
-from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -11,7 +10,8 @@ from uuid import uuid4
 import json
 import os
 
-from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from stand_browser import browser_command, sign_in
 from support_bank_fixture import attempt, notify, profile, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
@@ -108,8 +108,7 @@ try:
     assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
     future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
     planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
-    for name,value in SimpleCookie(owner).items():
-        browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    sign_in(browser_args, web, owner)
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
     capture("AdminStudents","#student")

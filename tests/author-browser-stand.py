@@ -1,5 +1,4 @@
 """Exercise the author UI on a synthetic, revision-checked stand with a local browser."""
-from http.cookies import SimpleCookie
 from argparse import ArgumentParser
 import base64
 import math
@@ -13,7 +12,8 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from controlled_evidence import report_passed
-from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from stand_browser import browser_command, sign_in
 
 parser = ArgumentParser()
 parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
@@ -102,9 +102,7 @@ try:
     assert "Запись голоса" not in path_as(root,buyer,200)
     assert "Проверь уровень записи." not in path_as(path+"?preview=1",buyer,403)
     assert "Проверь уровень записи." not in path_as(path,buyer,404)
-    cookies=SimpleCookie(author)
-    for name,value in cookies.items():
-        browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    sign_in(browser_args, web, author)
     browser("set","media","light")
     browser("open",web+"/author/materials")
     browser("click",'a[href="#create"]')
