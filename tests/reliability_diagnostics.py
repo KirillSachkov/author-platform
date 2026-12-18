@@ -60,9 +60,15 @@ def observe(command, folder, phase, labels, width):
           const label = row.querySelector('.rt');
           const value = row.querySelector('strong');
           if (!label || !value) return [];
-          const a = label.getBoundingClientRect();
-          const b = value.getBoundingClientRect();
-          return b.top >= a.bottom || b.left - a.right >= 8 ? [] : [label.innerText];
+          const lines = el => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return [...range.getClientRects()];
+          };
+          const values = lines(value);
+          return lines(label).some(a => values.some(b =>
+            a.top < b.bottom && b.top < a.bottom && a.right + 8 > b.left
+          )) ? [label.innerText] : [];
         })""",
         "--json",
     )
