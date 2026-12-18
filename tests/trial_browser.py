@@ -1,8 +1,53 @@
 """Browser observations of the owner controls on the built synthetic stand."""
+from calendar import monthrange
+from datetime import date
 import re
 from http.cookies import SimpleCookie
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+
+
+def expect_calendar_step(page, action, label, months):
+    stamp = page.locator(".trial summary")
+    match = re.search(r"(\d{4}-\d{2}-\d{2}) UTC$", stamp.inner_text())
+    assert match
+    before = date.fromisoformat(match[1])
+    years, month = divmod(before.month - 1 + months, 12)
+    year = before.year + years
+    day = min(before.day, monthrange(year, month + 1)[1])
+    action(label, "Без оплаты · Клуб доступен")
+    expect(stamp).to_contain_text(date(year, month + 1, day).isoformat() + " UTC")
+
+
+def start_from_home(page, origin, destination, width, role, label):
+    """Open the entitled programme, visit a closed lesson and come back to it."""
+    page.get_by_role("button", name=f"Начать проверку «{label}»").click()
+    expect(page.locator(".trial summary")).to_contain_text(label)
+    card = page.locator(".day-page a.ccard")
+    expect(card).to_have_count(1)
+    expect(card).to_contain_text("Наблюдение за светом")
+    programme = card.get_attribute("href")
+    assert re.fullmatch(r"/courses/[a-f0-9-]{36}\?published=1", programme)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=destination / f"home-{role}-{width}.png", animations="disabled")
+    card.focus()
+    card.press("Enter")
+    expect(page).to_have_url(origin + programme)
+    lesson = page.locator(".prog a.les").filter(has_text="Вечерний свет")
+    expect(lesson).to_have_count(1)
+    route = lesson.get_attribute("href")
+    assert route.startswith(programme.split("?")[0] + "/lessons/")
+    with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
+        lesson.click()
+    assert visit.value.status == 200 and visit.value.json()["visitId"]
+    expect(page.locator("article [data-completed]").first).to_be_visible()
+    page.goto(origin + "/")
+    resume = page.locator(".day-flow a.contm")
+    expect(resume).to_have_count(1)
+    expect(resume).to_have_attribute("href", route)
+    expect(resume).to_contain_text("Вечерний свет")
+    expect(card).to_have_count(0)
+    page.screenshot(path=destination / f"home-resume-{role}-{width}.png", animations="disabled")
 
 
 def exercise(origin, owner, destination):
@@ -21,7 +66,8 @@ def exercise(origin, owner, destination):
                     page = context.new_page()
                     page.goto(origin+"/author/verification")
                     page.get_by_role("link", name="Открыть проверочные профили").click()
-                    page.get_by_role("button", name="Начать проверку «Участник клуба»").click()
+                    start_from_home(page, origin, destination, width, "member", "Участник клуба")
+
                     def action(label, expected, after=None):
                         page.locator(".trial summary").click()
                         page.locator(".trial").get_by_text(expected, exact=False).first.wait_for()
@@ -43,12 +89,23 @@ def exercise(origin, owner, destination):
                     action("Сбросить профиль", "Возврат подтверждён")
                     action("Завершить и очистить", "Клуб доступен")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
-                    page.get_by_role("button", name="Начать проверку «Подписчик · полгода»").click()
+                    start_from_home(page, origin, destination, width, "subscriber", "Подписчик · полгода")
                     action("Завершить скидку", "60 ₽")
                     due = action("Продлить по графику", "120 ₽")
                     assert due
                     action("Отключить продление", "Клуб доступен", after=due)
                     action("К концу членства", "Продление отключено")
+                    action("Завершить и очистить", "Нет членства")
+                    page.get_by_role("heading", name="Годовой цикл").wait_for()
+                    start_from_home(page, origin, destination, width, "lifetime", "Бессрочный участник")
+                    expect_calendar_step(page, action, "Через год", 12)
+                    expect_calendar_step(page, action, "Через месяц", 1)
+                    expect(page.locator(".day-flow a.contm")).to_contain_text("Вечерний свет")
+                    action("Завершить и очистить", "Без оплаты · Клуб доступен")
+                    start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
+                    action("К концу членства", "Клуб доступен")
+                    expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
+                    expect(page.locator(".chero")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     expect(page.locator(".trial")).to_have_count(0)
