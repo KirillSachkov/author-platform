@@ -32,6 +32,7 @@ import {
 } from "../../../../packages/contracts/programmes.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
+  sessionTickets,
   issuePlayback,
   authorizePlayback,
   materialFacts,
@@ -582,6 +583,7 @@ async function readLesson(
     sizes: await attachmentSizes(material),
     inCourse: edition.courses.length > 0,
     author: account?.role === "author",
+    ...(sessionTickets() && !edition.info.open ? { deferPlayback: true } : {}),
     needsTelegramLink: !edition.allowed,
     saved:
       account && edition.allowed

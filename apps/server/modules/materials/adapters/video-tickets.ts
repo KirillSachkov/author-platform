@@ -51,7 +51,7 @@ async function current(
   );
   if (result.rowCount !== 1) return null;
   const row = recording.safeParse(result.rows[0]);
-  return row.success && playbackAvailable(row.data, true) ? row.data : null;
+  return row.success && playbackAvailable(row.data, false) ? row.data : null;
 }
 
 export async function createTicket(

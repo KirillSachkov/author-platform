@@ -18,11 +18,16 @@ type Recording = {
 // Experimental provider profile. A bearer ticket proves the source session,
 // not physical possession of that browser at the time of licence delivery.
 export function sessionTickets() {
-  return process.env.KINESCOPE_SESSION_TICKETS === "1";
+  return !!process.env.KINESCOPE_SESSION_TICKET_VIDEOS;
 }
 export function playbackAvailable(recording: Recording, open: boolean) {
   if (
-    (!open && (!sessionTickets() || !recording.encrypted)) ||
+    (!open &&
+      (!recording.encrypted ||
+        !recording.external ||
+        !process.env.KINESCOPE_SESSION_TICKET_VIDEOS?.split(",").includes(
+          recording.external,
+        ))) ||
     recording.project !== process.env.KINESCOPE_PROJECT_ID
   )
     return false;

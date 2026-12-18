@@ -1,3 +1,4 @@
+export { sessionTickets } from "./protection.js";
 export { issuePlayback, authorizePlayback } from "./playback.js";
 import {
   publicRecording,
