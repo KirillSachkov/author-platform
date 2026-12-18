@@ -140,7 +140,12 @@ try:
     browser("fill",form+' textarea[name=answer]',"Уровень входного сигнала.")
     browser("click",form+" button")
     browser("wait","--fn","Array.from(document.querySelectorAll('article .edc summary')).some(el => el.textContent === 'Что влияет на громкость?')")
-    browser("click",'a[href$="?preview=1"]')
+    preview = editor + "?preview=1"
+    switch = f'nav a[href="{preview}"]'
+    browser("wait", switch)
+    browser("focus", switch)
+    browser("press", "Enter")
+    browser("wait", "--url", web + preview)
     browser("wait","--text","Предпросмотр черновика")
     browser("wait","article.lpad")
     assert browser("get","count","#programme-sheet")=="1"

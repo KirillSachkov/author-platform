@@ -8,6 +8,10 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+# Both open and reset create an isolated database behind the 65 s gateway.
+TRIAL_TIMEOUT_MS = 70_000
+
+
 def expect_calendar_step(page, action, label, months):
     stamp = page.locator(".trial summary")
     match = re.search(r"(\d{4}-\d{2}-\d{2}) UTC$", stamp.inner_text())
@@ -21,11 +25,10 @@ def expect_calendar_step(page, action, label, months):
 
 
 def open_trial(page, origin, role, label):
-    # Creating the isolated database and starting its child can take up to 65 s.
     url = f"{origin}/author/profiles/trial/{role}/open"
     button = page.get_by_role("button", name=f"Начать проверку «{label}»", exact=True)
-    with page.expect_response(url, timeout=70000) as opened:
-        button.press("Enter", timeout=70000)
+    with page.expect_response(url, timeout=TRIAL_TIMEOUT_MS) as opened:
+        button.press("Enter", timeout=TRIAL_TIMEOUT_MS)
     assert opened.value.status == 303 and opened.value.request.method == "POST"
     page.wait_for_url(origin + "/")
     expect(page.locator(".trial summary")).to_contain_text(label)
@@ -158,8 +161,9 @@ def exercise(origin, owner, destination):
                         if after:
                             assert date and date > after, (after, date)
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                        with page.expect_navigation():
-                            page.get_by_role("button", name=label, exact=True).click()
+                        button = page.get_by_role("button", name=label, exact=True)
+                        with page.expect_navigation(timeout=TRIAL_TIMEOUT_MS):
+                            button.click(timeout=TRIAL_TIMEOUT_MS)
                         return date
 
                     action("Завершить скидку", "Клуб доступен")
