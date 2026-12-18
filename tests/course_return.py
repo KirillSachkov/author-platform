@@ -1,9 +1,11 @@
 """The marked buyer returns via the same private bot in a separate browser."""
 
 import json
+from urllib.parse import urlencode
+
 from cabinet_fixture import sql, web
 from identity_fixture import decide, update
-from stand_browser import capture_viewport, wait_for_layout
+from stand_browser import capture_viewport, reveal, wait_for_layout
 from stand_lock import hold_lock
 from support_bank_fixture import wait
 
@@ -18,11 +20,27 @@ def approve(page, person, purpose):
     assert decide(person, prompt)["kind"] == "message"
 
 
+def follow(page, selector, path):
+    reveal(page, selector)
+    page("focus", selector)
+    page("press", "Enter")
+    page("wait", "--fn", "location.href === " + json.dumps(web + path))
+
+
+def programme_lesson_link(lesson):
+    return f'.prog a.les[href="{lesson}"]'
+
+
+def open_from_programme(page, lesson):
+    course = lesson.split("/lessons/")[0] + "?published=1"
+    assert page("get", "url") == web + course
+    target = lesson + "?" + urlencode({"from": course})
+    follow(page, programme_lesson_link(lesson), target)
+
+
 def complete_on_phone(page, lesson, evidence):
     page("set", "viewport", "390", "844")
-    page("wait", f'a.les[href="{lesson}"]')
-    page("click", f'a.les[href="{lesson}"]')
-    page("wait", "--url", web + lesson)
+    open_from_programme(page, lesson)
     button = '.acts:not(.end) [data-completed="false"]'
     page("wait", button)
     wait_for_layout(page)
@@ -79,15 +97,50 @@ def complete_on_phone(page, lesson, evidence):
         page("record", "stop")
 
 
-def open_studied_lesson(desktop, course, lesson, evidence, via):
-    desktop("click", f'a[href="/courses/{course}?published=1"]')
-    desktop("wait", "--text", "Как устроен курс")
-    link = f'a.les[href="{lesson}"]'
-    desktop("wait", link + " .sti.done")
+def check_saved_mark(desktop, buyer, lesson):
+    material = lesson.rsplit("/", 1)[-1]
+    stored = sql(
+        """SELECT count(*) FROM learning_lessons
+           WHERE account_id=:'buyer' AND material=:'material' AND completed""",
+        buyer=buyer,
+        material=material,
+    )
+    assert stored == "1", "Нет отметки покупателя в базе"
+    observed = desktop(
+        "eval",
+        f"""(async () => {{
+            const who = await fetch('/api/v1/account');
+            const view = await fetch({json.dumps("/api/v1" + lesson)});
+            const lesson = await view.json();
+            return [who.status, (await who.json()).accountId === {json.dumps(buyer)},
+                    view.status, lesson.material?.id === {json.dumps(material)},
+                    lesson.completed === true];
+        }})()""",
+    )
+    assert json.loads(observed) == [200, True, 200, True, True], (
+        "Не совпали кабинет, урок или отметка в API"
+    )
+
+
+def open_studied_lesson(desktop, course, lesson, evidence, via, *, order, buyer):
+    desktop("wait", "--url", order)
+    assert desktop("get", "url") == order
+    reveal(desktop, ".pstat p.fine", "Чек готов")
+    reveal(desktop, ".pstat p.fine", "Заказ " + order.rsplit("/", 1)[-1])
+    check_saved_mark(desktop, buyer, lesson)
+
+    # The receipt already shows the lesson title. Verify the programme itself.
+    path = f"/courses/{course}?published=1"
+    follow(desktop, f'.pstat a.navt[href="{path}"]', path)
+    link = programme_lesson_link(lesson)
+    reveal(desktop, link + " .sti.done")
+    reveal(desktop, link + " .ltt", "Как устроен курс")
     capture_viewport(desktop, evidence / f"{via}-to-programme-1440.png", 1440, 900)
-    desktop("click", link)
-    desktop("wait", "--url", web + lesson)
-    desktop("wait", '.acts:not(.end) [data-completed="true"][aria-pressed="true"]')
+
+    open_from_programme(desktop, lesson)
+    material = lesson.rsplit("/", 1)[-1]
+    actions = f'.acts:not(.end):has([data-share="/lessons/{material}"])'
+    reveal(desktop, actions + ' [data-completed="true"][aria-pressed="true"]')
     capture_viewport(desktop, evidence / f"{via}-return-1440.png", 1440, 900)
 
 
@@ -109,10 +162,4 @@ def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):
     desktop("focus", "#telegram-login")
     desktop("press", "Enter")
     approve(desktop, person, "login")
-    desktop("wait", "--url", order)
-    desktop("wait", "--text", "Чек готов")
-    who = json.loads(
-        desktop("eval", """fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)""")
-    )
-    assert who == buyer
-    open_studied_lesson(desktop, course, lesson, evidence, "bot")
+    open_studied_lesson(desktop, course, lesson, evidence, "bot", order=order, buyer=buyer)

@@ -343,15 +343,16 @@ try:
     desktop("find", "role", "button", "click", "--name", "Получить код")
     desktop("wait", "--text", "Введи код")
     private_batch(desktop_args, [["fill", "#code", wait(lambda: code_for_buyer(previous))]])
-    desktop("wait", "--url", order_url)
-    desktop("wait", "--text", "Чек готов")
-    open_studied_lesson(desktop, course_id, lesson, evidence, "mail")
+    open_studied_lesson(
+        desktop, course_id, lesson, evidence, "mail", order=order_url, buyer=buyer_id
+    )
     bot_return(browser, desktop, person, buyer_id, order_url, course_id, lesson, evidence)
     result = {
         "revision": revision,
         "botOfferOpenedOnSecondBrowser": True,
         "controlledBotReturn": True,
         "sharedLessonCompletion": True,
+        "completionComparedWithStorageAndApi": True,
         "offlineRetry": True,
         "pendingCompletion": True,
         "keyboardConfirmation": True,
@@ -386,7 +387,7 @@ report_passed(
         "В двух браузерах открылась ссылка из тестового бота. Покупатель повторно принял изменившиеся условия после отказа банка.",
         "Повтор подтверждения оставил один платёж, чек доступен в истории.",
         "После обрыва сети ученик повторил отметку с клавиатуры. До ответа кнопки недоступны, после успеха прежняя ошибка исчезла.",
-        "Ссылка из письма и вход через личный чат бота открыли ту же программу и сохранённую отметку. Физические устройства и внешние сервисы требуют отдельной проверки.",
+        "После входа из письма и через личный чат проверены тот же заказ, адрес программы и урок. Отметка покупателя совпала в базе, API и кабинете. Физические устройства и внешние сервисы требуют отдельной проверки.",
     ],
     channel="browser",
 )
