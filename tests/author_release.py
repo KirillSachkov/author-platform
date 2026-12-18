@@ -5,13 +5,13 @@ from uuid import uuid4
 import json
 
 from author_parity import comparison, denied, request, uid
-from cabinet_fixture import account, expect, output, publish_test_offer, sql
+from cabinet_fixture import account, expect, output, publish_test_offer, sql, support_message, web
 from identity_fixture import begin, bot, decide, start, user
 from support_bank_fixture import checkout, notify, order_row, process_purchases, wait
 
 
 def instant(hours):
-    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat().replace("+00:00", "Z")
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 async def course_release(writer, editor, same):
@@ -125,6 +125,8 @@ async def sessions(editor, same, course, cabinet):
     appointment.update(at=instant(7), title="Сведение")
     changed = await live("reschedule", version=announced["version"], **appointment)
     assert changed["version"] == announced["version"] + 1 and changed["title"] == "Сведение"
+
+    assert datetime.fromisoformat(changed["at"]) == datetime.fromisoformat(appointment["at"])
 
     # The news entry is visible to students only. Its approval is bound to this exact operation.
     news = dict(
@@ -242,6 +244,7 @@ async def assistance(owner, writer, editor, same, course, material, news):
     remind = dict(id=order, idempotencyKey=uid())
     await denied(writer, "support", "remind", **remind)
     assert await request(editor, "support", "remind", **remind) == {"state": "delivered"}
+    assert web + "/account#connect-telegram" in support_message(address, "Подключи Telegram в кабинете")
     token = dict(
         id=order,
         email="help-" + uuid4().hex + "@example.test",
@@ -251,6 +254,13 @@ async def assistance(owner, writer, editor, same, course, material, news):
     recovery = await request(editor, "support", "recover", **token)
     assert recovery["state"] == "pending"
     assert recovery == await request(editor, "support", "recover", **token)
+    assert recovery["id"] == sql(
+        """SELECT id FROM identity.account_recovery
+           WHERE idempotency_key=:'key' AND account_id=:'buyer' AND old_email=:'old'
+             AND new_email=:'new' AND state='pending' AND delivered_at IS NOT NULL""",
+        key=token["idempotencyKey"], buyer=buyer_id, old=address, new=token["email"],
+    )
+    assert support_message(token["email"], "Подтверждение восстановления кабинета")
     assert expect(200, "account", session=buyer)[1]["email"] == address
 
     offer = publish_test_offer(
