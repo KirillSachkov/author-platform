@@ -1,4 +1,5 @@
 """Browser observations of the owner controls on the built synthetic stand."""
+
 from calendar import monthrange
 from datetime import date
 import re
@@ -48,30 +49,100 @@ def start_from_home(page, origin, destination, width, role, label):
     expect(resume).to_contain_text("Вечерний свет")
     expect(card).to_have_count(0)
     page.screenshot(path=destination / f"home-resume-{role}-{width}.png", animations="disabled")
+    return role
+
+
+def other_profiles(page, origin, destination, width, action):
+    """Observe home, protected navigation and the bank result for the six other profiles."""
+    observed = []
+
+    def start(label):
+        page.get_by_role("button", name=f"Начать проверку «{label}»").click()
+        expect(page.locator(".trial summary")).to_contain_text(label)
+        expect(page.locator(".day-page a.ccard")).to_have_count(0)
+
+    def finish(role, state):
+        page.evaluate("async () => { await document.fonts.ready }")
+        page.screenshot(path=destination / f"home-{role}-{width}.png", animations="disabled")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        action("Завершить и очистить", state)
+        page.get_by_role("heading", name="Годовой цикл").wait_for()
+        expect(page.locator(".trial")).to_have_count(0)
+        observed.append(role)
+
+    start("Гость")
+    expect(page.get_by_role("button", name="Войти через Telegram")).to_be_visible()
+    page.locator(".trial").get_by_role("link", name="Открытый урок").click()
+    expect(page.locator("article")).to_contain_text("Утренний свет")
+    expect(page.locator("article [data-completed]")).to_have_count(0)
+    finish("guest", "Без оплаты · Нет членства")
+
+    start("Без покупок")
+    page.goto(origin + "/courses?mine=1")
+    expect(page.get_by_text("Пока нет своих курсов", exact=True)).to_be_visible()
+    finish("registered", "Без оплаты · Нет членства")
+
+    start("Получатель материала")
+    page.goto(origin + "/courses/library?filter=received")
+    expect(page.locator("main")).to_contain_text("Лист наблюдений")
+    expect(page.locator("main")).to_contain_text("Личная выдача")
+    expect(page.locator("main")).not_to_contain_text("Вечерний свет")
+    finish("recipient", "Без оплаты · Нет членства")
+
+    start("Покупатель курса")
+    expect(page.locator(".chero")).to_contain_text("Наблюдение за светом")
+    page.locator(".chero").get_by_role("link", name="Программа").click()
+    expect(page.locator(".prog")).to_contain_text("Вечерний свет")
+    finish("buyer", "Без оплаты · Нет членства")
+
+    start("Бывший участник")
+    expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
+    page.goto(origin + "/club")
+    expect(page.locator("main")).to_contain_text("Вернуться в клуб")
+    finish("former", "Оплачено · Нет членства")
+
+    start("Отказ оплаты")
+    expect(page.locator("main")).to_contain_text("Оплата не прошла")
+    expect(page.locator("main")).not_to_contain_text("Наблюдение за светом")
+    finish("declined", "Банк отказал · Нет членства")
+    return observed
 
 
 def exercise(origin, owner, destination):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
+    seen = {}
     with sync_playwright() as pw:
         for width, height in [(390, 844), (1366, 850)]:
             browser = pw.chromium.launch(channel="chrome")
             try:
                 viewport = dict(width=width, height=height)
-                context = browser.new_context(viewport=viewport, record_video_dir=destination,
-                                              record_video_size=viewport)
+                context = browser.new_context(
+                    viewport=viewport, record_video_dir=destination, record_video_size=viewport
+                )
                 try:
-                    context.add_cookies([dict(name=name, value=value.value, url=origin, httpOnly=True)
-                                         for name, value in SimpleCookie(owner).items()])
+                    context.add_cookies(
+                        [
+                            dict(name=name, value=value.value, url=origin, httpOnly=True)
+                            for name, value in SimpleCookie(owner).items()
+                        ]
+                    )
                     page = context.new_page()
-                    page.goto(origin+"/author/verification")
+                    page.goto(origin + "/author/verification")
                     page.get_by_role("link", name="Открыть проверочные профили").click()
-                    start_from_home(page, origin, destination, width, "member", "Участник клуба")
+                    observed = []
+                    observed.append(
+                        start_from_home(
+                            page, origin, destination, width, "member", "Участник клуба"
+                        )
+                    )
 
                     def action(label, expected, after=None):
                         page.locator(".trial summary").click()
                         page.locator(".trial").get_by_text(expected, exact=False).first.wait_for()
-                        renewal = page.locator(".trial p").filter(has_text=re.compile(r"Продление \d{4}-\d{2}-\d{2}"))
+                        renewal = page.locator(".trial p").filter(
+                            has_text=re.compile(r"Продление \d{4}-\d{2}-\d{2}")
+                        )
                         if after:
                             expect(renewal).not_to_contain_text(after)
                         date = renewal.inner_text().split()[1] if renewal.count() else None
@@ -81,6 +152,7 @@ def exercise(origin, owner, destination):
                         with page.expect_navigation():
                             page.get_by_role("button", name=label, exact=True).click()
                         return date
+
                     action("Завершить скидку", "Клуб доступен")
                     action("К концу членства", "120 ₽")
                     action("Задержать ответ", "Нет членства")
@@ -89,7 +161,11 @@ def exercise(origin, owner, destination):
                     action("Сбросить профиль", "Возврат подтверждён")
                     action("Завершить и очистить", "Клуб доступен")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
-                    start_from_home(page, origin, destination, width, "subscriber", "Подписчик · полгода")
+                    observed.append(
+                        start_from_home(
+                            page, origin, destination, width, "subscriber", "Подписчик · полгода"
+                        )
+                    )
                     action("Завершить скидку", "60 ₽")
                     due = action("Продлить по графику", "120 ₽")
                     assert due
@@ -97,20 +173,30 @@ def exercise(origin, owner, destination):
                     action("К концу членства", "Продление отключено")
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
-                    start_from_home(page, origin, destination, width, "lifetime", "Бессрочный участник")
+                    observed.append(
+                        start_from_home(
+                            page, origin, destination, width, "lifetime", "Бессрочный участник"
+                        )
+                    )
                     expect_calendar_step(page, action, "Через год", 12)
                     expect_calendar_step(page, action, "Через месяц", 1)
                     expect(page.locator(".day-flow a.contm")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Без оплаты · Клуб доступен")
-                    start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
+                    observed.append(
+                        start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
+                    )
                     action("К концу членства", "Клуб доступен")
                     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
                     expect(page.locator(".chero")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     expect(page.locator(".trial")).to_have_count(0)
+                    observed.extend(other_profiles(page, origin, destination, width, action))
+                    assert len(set(observed)) == len(observed) == 10
+                    seen[width] = observed
                 finally:
                     context.close()
                 Path(page.video.path()).replace(destination / f"annual-{width}.webm")
             finally:
                 browser.close()
+    return seen

@@ -364,16 +364,18 @@ for(let n=0;n<40;n++){
         retry=dict(report,command=str(uuid4()))
         assert request(report_api,owner,retry)[0]==200
         assert len(array(report_api,owner))==len(saved)+1
+        browser_profiles = {}
         if browser:
             from trial_browser import exercise
-            exercise(origin,owner,browser)
+            browser_profiles = exercise(origin,owner,browser)
             observation=dict(report,command=str(uuid4()),channel="browser",reference="annual-390.webm",
-                             actual="Годовой цикл через кабинет на ширине 390 и 1366 пикселей. Банк управляемый.")
+                             actual="Десять профилей и годовой цикл через кабинет на ширине 390 и 1366 пикселей. Банк управляемый.")
             assert request(report_api,owner,observation)[0]==200
             assert observation["actual"] in request("/author/verification",owner)[1]
         assert snapshot()==main_before
         assert 'data-completed="true"' in request(route,again)[1]
-        return {"revision":status["revision"],"browserWidths":[390,1366] if browser else [],
+        return {"revision":status["revision"],"browserWidths":list(browser_profiles),
+                "browserProfiles":browser_profiles,
                 "isolatedReset":True,"assetUnchanged":True,"mailUnchanged":True,"revokedDelegationDenied":True,
                 "payments":[6000,12000],"refunds":1,"revokedRights":1,"lifetimeMonthsObserved":13,"trialRoles":10,"subscription":[6000,6000,12000],"yearCycle":True,"roles":4,"scheme":url.scheme,"guestPublicLesson":True,"standaloneGrant":True,"courseProgressPreserved":True,"clubAccess":True,"mainSalesAndEventsUnchanged":True,"ownerSessionPreserved":True}
     finally:
