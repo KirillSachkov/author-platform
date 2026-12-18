@@ -332,9 +332,9 @@ async def run(srv):
             }
             third = expect(200, path, registered, owner)[1]["profiles"][0]["connectionId"]
             async with connect(srv, "publisher") as publisher:
-                await exercise(writer, editor, publisher, owner, srv)
+                events = await exercise(writer, editor, publisher, owner, srv)
                 await request(publisher, "settings", "disconnect", connectionId=third)
-            events = (await request(editor, "settings", "history"))["history"]
+            events.extend((await request(editor, "settings", "history"))["history"])
             assert all(row["environment"] == "test" for row in events)
             entries = {
                 (row["connectionId"], row["tool"], row["action"], row["status"]) for row in events

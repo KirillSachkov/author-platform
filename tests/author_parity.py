@@ -277,10 +277,14 @@ async def exercise(writer, editor, publisher, owner, srv):
     await same("support", "support", "preferences")
     await same("support", "support", "students", query="example.test")
     assert await request(editor, "settings", "announcements") == cabinet("courses/announcements")
+    # Only the latest 100 calls are visible. Capture the earlier permission
+    # refusals through MCP before the sales and reporting checks can displace them.
+    earlier = (await request(editor, "settings", "history"))["history"]
     await club_contracts(writer, editor, publisher, cabinet, same)
     await sales(writer, editor, cabinet, srv, course)
     await same("workshop", "workshop", "list")
     await reports(editor, cabinet, source)
+    return earlier
 
 
 async def session_recording(editor, publisher, course, same):
