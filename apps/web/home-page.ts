@@ -286,6 +286,7 @@ export function personalHomePage(
     cabinet,
     section: "home",
     menu: personalMenu(tab),
+    scripts: readerPreview && materials ? ["/knowledge.js"] : [],
     body: `<div class="page${readerPreview && materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }

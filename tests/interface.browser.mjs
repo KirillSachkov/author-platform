@@ -1256,7 +1256,7 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     }
     if (url === "/api/v1/courses/knowledge")
       return json(res, 200, { topics: [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
-        title,id:id(401+i),route:path(i+1),saved:false,course:null,
+        title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
         open:true,recent:null,received:[],repeat:null,
       })) : [] });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: [] });
@@ -1324,6 +1324,17 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     programme: `/courses/${learner}?published=1`,
   };
 }
+test("reader preview can remove a bookmark after opening personal materials directly", async (t) => {
+  const { page, state, go } = await openCourse(t, { preview: true });
+  state.saved.add(1);
+  await go("/?tab=materials");
+  const button = page.locator(".kc-grid [data-bookmark]");
+  assert.equal(await button.getAttribute("aria-pressed", { timeout: 5000 }), "true");
+  await button.click();
+  await page.locator('.kc-grid [data-bookmark][aria-pressed="false"]').waitFor({ timeout: 5000 });
+  assert.equal(state.saved.has(1), false);
+});
+
 test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
   const { page, go, path } = await openCourse(t, { preview: true });
   page.setDefaultTimeout(3500);
