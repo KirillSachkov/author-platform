@@ -8,6 +8,7 @@ import subprocess
 
 
 def browser_command(prefix, *, worktree=None):
+    """Register temporary recovery clones against their owning worktree."""
     def run(*args):
         return subprocess.check_output(args, cwd=worktree, text=True).strip()
 

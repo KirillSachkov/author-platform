@@ -128,6 +128,8 @@ def exercise(origin, owner, destination):
         for width, height in [(390, 844), (1366, 850)]:
             browser = pw.chromium.launch(channel="chrome")
             try:
+                # Keep Chrome alive until the recorded context finishes writing its video.
+                browser.new_page()
                 viewport = dict(width=width, height=height)
                 context = browser.new_context(
                     viewport=viewport, record_video_dir=destination, record_video_size=viewport
