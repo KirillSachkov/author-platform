@@ -254,6 +254,38 @@ class Reliability(unittest.TestCase):
         receipt.write_bytes(original)
         self.assertEqual(self.watch.daily_copies(), 1)
 
+    def test_daily_marker_must_select_the_first_point_even_within_one_day(self):
+        self.watch.capture()
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        marker = self.vault / "daily-2025-01-01"
+        marker.write_bytes((self.vault / "latest").read_bytes())
+        self.assertEqual(self.watch.daily_copies(), 0)
+
+    def test_failed_rotation_reuses_checks_until_the_intermediate_copy_changes(self):
+        import backup
+        from unittest.mock import patch
+
+        self.watch.capture()
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        second = self.vault / json.loads((self.vault / "latest").read_text())
+        archive = second / "sources.tar"
+        original = archive.read_bytes()
+        archive.write_bytes(b"partial")
+        self.now += timedelta(hours=2)
+        self.watch.capture()
+        self.watch.daily_copies()
+        self.now += timedelta(seconds=1)
+        with patch.object(backup, "digest", wraps=backup.digest) as digest:
+            self.watch.capture()
+            self.assertFalse(any(call.args[0].parent == second for call in digest.call_args_list))
+        self.assertTrue(second.is_dir())
+        archive.write_bytes(original)
+        self.now += timedelta(seconds=1)
+        self.watch.capture()
+        self.assertFalse(second.exists())
+
     def test_rotation_preserves_the_other_points_of_a_damaged_day(self):
         self.watch.capture()
         first = self.vault / json.loads((self.vault / "latest").read_text())

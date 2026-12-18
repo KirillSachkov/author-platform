@@ -158,14 +158,30 @@ def checked(point, now, prior):
     return valid, stamp if valid else "failed-" + stamp
 
 
+def grouped_points(vault):
+    groups = {}
+    for point in vault.iterdir():
+        if re.fullmatch(POINT_KEY, point.name):
+            groups.setdefault(point.name[:10], []).append(point)
+    return groups
+
+
+def daily_point(marker, points):
+    point = selected(marker)
+    require(point == min(points))
+    return point
+
+
 def daily_copies(vault, now, today):
     previous = cached_results(vault)
-    results = {}
+    groups = grouped_points(vault)
+    results = previous.copy()
     total = 0
     for offset in range(DAYS):
-        day = vault / ("daily-" + str(today - timedelta(days=offset)))
+        date = str(today - timedelta(days=offset))
+        day = vault / ("daily-" + date)
         try:
-            point = selected(day)
+            point = daily_point(day, groups[date])
             valid, proof = checked(point, now, previous.get(point.name))
             require(point == selected(day))
             results[point.name] = proof
@@ -180,15 +196,12 @@ def daily_copies(vault, now, today):
 def expire(vault, now):
     latest = selected(vault / "latest")
     cache = cached_results(vault)
-    groups = {}
-    for point in vault.iterdir():
-        if re.fullmatch(POINT_KEY, point.name):
-            groups.setdefault(point.name[:10], []).append(point)
+    groups = grouped_points(vault)
+    results = {p.name: cache[p.name] for group in groups.values() for p in group if p.name in cache}
     for date, points in groups.items():
         marker = vault / ("daily-" + date)
         try:
-            retained = selected(marker)
-            require(retained == min(points))
+            retained = daily_point(marker, points)
             due = []
             for point in points:
                 if point == latest:
@@ -199,13 +212,16 @@ def expire(vault, now):
             if not due:
                 continue
             # A damaged daily point must never displace a usable fallback.
-            for point in set(due) | {retained}:
-                valid, _ = checked(point, now, cache.get(point.name))
+            for point in sorted(set(due) | {retained}):
+                valid, results[point.name] = checked(point, now, cache.get(point.name))
                 require(valid)
             require(selected(marker) == retained)
         except DAMAGED:
             continue
         for point in due:
             shutil.rmtree(point)
+            results.pop(point.name, None)
         if retained in due:
             marker.unlink()
+    if results != cache:
+        write(vault / CACHE, results)
