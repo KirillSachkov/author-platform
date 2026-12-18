@@ -158,6 +158,7 @@ const coverLines = new Map([
 export function materialCard(
   card: KnowledgeCard,
   href: string | null = card.route,
+  { bookmark = true } = {},
 ) {
   const { fact } = card;
   const kind = fact?.kind ?? "text";
@@ -231,7 +232,7 @@ export function materialCard(
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,
       ),
     );
-    return `<div class="kc-item">${tile}${href ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
+    return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
   }
   if (kind === "file") {
     return open(

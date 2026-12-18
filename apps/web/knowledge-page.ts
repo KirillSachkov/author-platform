@@ -99,13 +99,23 @@ export interface KnowledgeData {
   guides: ReaderGuide[];
   lives: LiveItem[];
 }
+type Pair = [string, string];
+const stateOptions: Pair[] = [
+  ["", "Все"],
+  ["new", "Новые"],
+  ["started", "Начатые видео"],
+];
+const durationOptions: Pair[] = [
+  ["", "Любое"],
+  ["short", "До 5 минут"],
+  ["long", "Больше 5 минут"],
+];
 function libraryTools(
   params: URLSearchParams,
   topics: string[],
   courses: [string, string][],
   types: [string, string][],
 ) {
-  type Pair = [string, string];
   const value = (key: string) => params.get(key) ?? "";
   const field = (key: string, opts: Pair[]) =>
     `<input type="hidden" name="${key}" value="${h(opts.find(([id]) => id === value(key))?.[0] ?? "")}">`;
@@ -127,16 +137,8 @@ function libraryTools(
   const row = (key: string, label: string, opts: Pair[]) =>
     `<div class="kf-row">${field(key, opts)}<span>${label}</span>${group(key, label, opts)}</div>`;
   const extra =
-    row("state", "Просмотр", [
-      ["", "Все"],
-      ["new", "Новые"],
-      ["started", "Начатые видео"],
-    ]) +
-    row("duration", "Время", [
-      ["", "Любое"],
-      ["short", "До 5 минут"],
-      ["long", "Больше 5 минут"],
-    ]) +
+    row("state", "Просмотр", stateOptions) +
+    row("duration", "Время", durationOptions) +
     row("course", "Курс", [["", "Все курсы"], ...courses]) +
     row("access", "Доступ", [
       ["", "Любой"],
@@ -170,7 +172,14 @@ function libraryTools(
  )}</div></form>`;
 }
 export function knowledgePage(data: KnowledgeData) {
-  const { cabinet, params, guides } = data;
+  const { cabinet, guides } = data;
+  const params = new URLSearchParams(data.params);
+  for (const [key, choices] of Object.entries({
+    state: stateOptions,
+    duration: durationOptions,
+  })) {
+    if (!choices.some(([id]) => id === params.get(key))) params.delete(key);
+  }
   const collections = guides.filter((g) => g.kind === "collection");
   const parsed = knowledgeView.safeParse(data.view);
   const get = (key: string) => params.get(key) ?? "";

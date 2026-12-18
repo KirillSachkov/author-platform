@@ -523,7 +523,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         body: `<div class="page">${hero("Курсы", cabinet, "navigation")}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
-            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? "Пока нет начатых курсов" : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
+            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? (readerPreview ? "Пока нет начатых курсов" : "Пока нет своих курсов") : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
         }</div>`,
       }),
     );

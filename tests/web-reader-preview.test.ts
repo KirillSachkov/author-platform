@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { json, startWebFixture } from "./web-auth.fixture.js";
 
 for (const preview of [true, false]) {
-  test(
+  await test(
     "reader layout is independent of local roles, preview " + preview,
     async (t) => {
       const web = await startWebFixture(
