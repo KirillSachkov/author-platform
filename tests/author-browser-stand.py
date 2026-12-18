@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from controlled_evidence import report_passed
 from cabinet_fixture import account, expect, output, revision, sql, status, web
-from stand_browser import browser_command, capture_viewport, sign_in, wait_for_layout
+from stand_browser import browser_command, capture_viewport, reveal, sign_in
 
 parser = ArgumentParser()
 parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
@@ -48,33 +48,14 @@ def waveform():
 
 
 def click_visible(selector, control=browser):
-    control("wait", selector)
-    wait_for_layout(control)
-    control(
-        "eval",
-        "document.querySelector(" + json.dumps(selector)
-        + ").scrollIntoView({block:'center',behavior:'instant'})",
-    )
+    reveal(control, selector)
     control("click", selector)
 
 
 def capture(name, selector, label):
     # Keep both viewports fixed throughout the phone recording.
     for control, width, height in ((browser, 390, 844), (desktop, 1440, 900)):
-        target = f"""[...document.querySelectorAll({json.dumps(selector)})].find(el =>
-          el.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) &&
-          (el.value ?? el.innerText).trim() === {json.dumps(label)})"""
-        control("wait", "--fn", "Boolean(" + target + ")")
-        control("eval", target + ".scrollIntoView({block:'center',behavior:'instant'})")
-        control(
-            "wait", "--fn",
-            f"""(() => {{
-              const el = {target};
-              if (!el) return false;
-              const r = el.getBoundingClientRect();
-              return el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
-            }})()""",
-        )
+        reveal(control, selector, label)
         capture_viewport(control, folder / f"{name}-{width}.png", width, height)
 
 
@@ -163,7 +144,8 @@ try:
     saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
     assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
     desktop("reload")
-    capture("AuthorLesson", "#material-title", "Запись голоса в студии")
+    for control in (browser, desktop):
+        reveal(control, "#material-title", "Запись голоса в студии")
     click_visible('[data-toggle="new-block"]')
     form='form[data-block=""][data-material]'
     browser("select",form+' select[name=kind]',"interactive")
@@ -174,8 +156,7 @@ try:
     preview = editor + "?preview=1"
     switch = f'nav a[href="{preview}"]'
     for control in (browser, desktop):
-        control("wait", switch)
-        wait_for_layout(control)
+        reveal(control, switch)
         control("focus", switch)
         control("press", "Enter")
         control("wait", "--url", web + preview)
@@ -213,11 +194,8 @@ try:
         click_visible(f'.abar a[href="{editor}"]', control)
         control("wait", "--url", web + editor)
         control("wait", "form[data-rename]")
-        control(
-            "wait", "--fn",
-            """Array.from(document.querySelectorAll('article .edc summary')).some(el =>
-              el.checkVisibility() && el.innerText === 'Что влияет на громкость?')""",
-        )
+    capture("AuthorLesson", "article .edc summary", "Что влияет на громкость?")
+    for control in (browser, desktop):
         control("open", web + "/author/materials/" + lesson)
     capture("AuthorMaterial", "section h2", "Публикация урока")
     click_visible('button[form="release-lesson"]')
@@ -234,10 +212,9 @@ try:
     material("append",body={"kind":"video","text":"Демонстрация записи"})
     for control in (browser, desktop):
         control("open", web + editor)
-        control("wait", "[data-video] h2 span")
-        assert control("get", "text", "[data-video] h2 span").strip() == "· Демонстрация записи"
+        reveal(control, "[data-video] h2 span", "· Демонстрация записи")
         control("open", web + preview)
-        control("wait", '.video-block[aria-label="Демонстрация записи"] button[data-draft-player]')
+        reveal(control, '.video-block[aria-label="Демонстрация записи"] button[data-draft-player]')
     assert "Демонстрация записи" not in path_as(path,buyer,200)
     print("PASS", revision, "автор создал блок, предпросмотрен черновик, прямой доступ закрыт до публикации; 390 и 1440 px")
 finally:
@@ -255,9 +232,8 @@ if not options.author_email and status["telegramMode"] == "controlled":
         66, "course-author.json",
         [
             "Ученик не получил закрытый черновик по прямой ссылке и в предпросмотре.",
-            "Автор добавил блок, проверил урок и выпустил новую редакцию. Ученик увидел её и сохранил отметку после изменения программы.",
-            "На ширинах 390 и 1440 автор перешёл в предпросмотр и вернулся к правке с тем же вопросом. Размеры десяти PNG проверены.",
-            "Последний видеоблок доступен автору в редакторе и предпросмотре, для ученика он закрыт.",
+            "На ширинах 390 и 1440 автор открыл предпросмотр и вернулся к правке с тем же вопросом. Размеры десяти PNG проверены.",
+            "Ученик увидел новую редакцию и сохранил отметку после изменения программы. Последний видеоблок доступен только автору.",
         ],
         channel="browser",
     )

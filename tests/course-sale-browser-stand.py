@@ -10,7 +10,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, status, web
-from stand_browser import browser_command, capture_viewport, wait_for_layout
+from stand_browser import browser_command, capture_viewport, private_batch, reveal, wait_for_layout
 from community_purchase import confirmed_marked_order
 from course_return import complete_on_phone, bot_return, open_studied_lesson
 from controlled_evidence import report_passed
@@ -230,7 +230,7 @@ try:
     browser("fill", "#email", buyer_email)
     click("Получить код")
     browser("wait", "--text", "Введи код")
-    browser("fill", "#code", wait(code_for_buyer))
+    private_batch(browser_args, [["fill", "#code", wait(code_for_buyer)]])
     browser("wait", "--url", offer_url)
     wait_for_layout(browser)
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
@@ -238,6 +238,7 @@ try:
     browser("check", "[name=purchaseAcceptance]")
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
     assert evaluate("document.querySelector('form[data-offer] select').value") == "test"
+    reveal(browser, "form[data-offer] .v4")
     browser("focus", "form[data-offer] .v4")
     browser("press", "Enter")
     browser("wait", "--url", "https://bank.example.test/form/**")
@@ -341,7 +342,7 @@ try:
     desktop("fill", "#email", buyer_email)
     desktop("find", "role", "button", "click", "--name", "Получить код")
     desktop("wait", "--text", "Введи код")
-    desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
+    private_batch(desktop_args, [["fill", "#code", wait(lambda: code_for_buyer(previous))]])
     desktop("wait", "--url", order_url)
     desktop("wait", "--text", "Чек готов")
     open_studied_lesson(desktop, course_id, lesson, evidence, "mail")

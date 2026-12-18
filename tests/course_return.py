@@ -3,6 +3,7 @@
 import json
 from cabinet_fixture import sql, web
 from identity_fixture import decide, update
+from stand_browser import capture_viewport
 from stand_lock import hold_lock
 from support_bank_fixture import wait
 
@@ -39,7 +40,7 @@ def complete_on_phone(page, lesson, evidence):
                 "--fn",
                 "getComputedStyle(document.querySelector('[data-toasts] .toast')).opacity === '1'",
             )
-            page("screenshot", str((evidence / "lesson-retry-390.png").resolve()))
+            capture_viewport(page, evidence / "lesson-retry-390.png", 390, 844)
             # Keep each observed state readable in the recording.
             page("wait", "900")
         finally:
@@ -60,7 +61,7 @@ def complete_on_phone(page, lesson, evidence):
               '.acts button[data-completed="false"]:disabled').length===2""",
             )
             assert "Не удалось сохранить" not in page("get", "text", "[data-toasts]")
-            page("screenshot", str((evidence / "lesson-pending-390.png").resolve()))
+            capture_viewport(page, evidence / "lesson-pending-390.png", 390, 844)
             page("wait", "900")
         page(
             "wait",
@@ -69,7 +70,7 @@ def complete_on_phone(page, lesson, evidence):
             '.acts button[data-completed="true"][aria-pressed="true"]:enabled').length===2""",
         )
         assert "Не удалось сохранить" not in page("get", "text", "[data-toasts]")
-        page("screenshot", str((evidence / "lesson-studied-390.png").resolve()))
+        capture_viewport(page, evidence / "lesson-studied-390.png", 390, 844)
         page("wait", "900")
     finally:
         page("record", "stop")
@@ -80,11 +81,11 @@ def open_studied_lesson(desktop, course, lesson, evidence, via):
     desktop("wait", "--text", "Как устроен курс")
     link = f'a.les[href="{lesson}"]'
     desktop("wait", link + " .sti.done")
-    desktop("screenshot", str((evidence / f"{via}-to-programme-1440.png").resolve()))
+    capture_viewport(desktop, evidence / f"{via}-to-programme-1440.png", 1440, 900)
     desktop("click", link)
     desktop("wait", "--url", web + lesson)
     desktop("wait", '.acts:not(.end) [data-completed="true"][aria-pressed="true"]')
-    desktop("screenshot", str((evidence / f"{via}-return-1440.png").resolve()))
+    capture_viewport(desktop, evidence / f"{via}-return-1440.png", 1440, 900)
 
 
 def bot_return(phone, desktop, person, buyer, order, course, lesson, evidence):

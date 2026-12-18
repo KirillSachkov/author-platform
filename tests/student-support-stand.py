@@ -11,7 +11,7 @@ import json
 import os
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
-from stand_browser import browser_command, capture_viewport, sign_in, wait_for_layout
+from stand_browser import browser_command, capture_viewport, reveal, sign_in
 from support_bank_fixture import attempt, notify, profile, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
@@ -45,11 +45,10 @@ def link(email,person):
     # Synthetic pre-existing confirmed link. Telegram authentication is covered by identity-stand.py.
     sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
         SELECT id,:'person','controlled' FROM identity."user" WHERE email=:'email';""",email=email,person=person)
-def capture(page,selector):
+def capture(page, selector, text):
     for width,height in [(390,844),(1280,900)]:
         browser("set","viewport",str(width),str(height))
-        wait_for_layout(browser)
-        browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
+        reveal(browser, selector, text)
         capture_viewport(browser, folder / f"{page}-{width}.png", width, height)
 
 output(*role,"grant",data=owner_email)
@@ -111,8 +110,8 @@ try:
     sign_in(browser_args, web, owner)
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
-    capture("AdminStudents","#student")
-    capture("AdminSales","#finance")
+    capture("AdminStudents", "#student h2", buyer_email)
+    capture("AdminSales", "#finance h2", "Заказ")
     assert "Запланировано" in browser("get","text","#basis")
     assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
     options=browser("get","text","#grant [name=offer]")
@@ -152,7 +151,8 @@ try:
     remaining=support(**read)["student"]["bases"]
     assert all(b["revoked"] for b in remaining if b["manual"])
     assert [r["active"] for b in remaining if not b["manual"] for r in b["rights"]] == [True, True]
-    second_email,_=account()
+    second_email, second = account()
+    second_id = expect(200, "account", session=second)[1]["accountId"]
     with TemporaryDirectory() as upload_dir:
         recipients=Path(upload_dir)/"students.csv"
         recipients.write_text(buyer_email+"\n"+second_email+"\n")
@@ -163,18 +163,18 @@ try:
         browser("click","#grant button")
         browser("wait","--text","Подтвердить выдачу")
         assert second_email in browser("get","text","#grant [data-preview]")
-        capture("GrantPreview","#grant")
+        capture("GrantPreview", "#grant [data-preview] .rtt", second_email + " · " + second_id)
         assert json.loads(browser("eval","[...document.querySelectorAll('#grant [data-preview] .rtt')].every(e=>e.scrollWidth<=e.clientWidth)","--json"))["data"]["result"]
         browser("click","#grant button")
         browser("wait","--text","Выдач выполнено · 2")
         assert len([b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]])==1
     browser("open",web+"/author/support/orders")
     browser("wait","#support-orders .tr")
-    capture("AdminOverview","#support-orders")
+    capture("AdminOverview", f'#support-orders a[href="/author/support/{order}"] .badge', "Доступ выдан")
     browser("open",web+"/author/settings")
     browser("wait","--text","Личные сообщения о продажах")
     browser("wait","--fn","!document.querySelector('#owner-notices button').disabled")
-    capture("AdminSettings","#notice-settings")
+    capture("AdminSettings", "#notice-settings .rtt", "Новые покупки")
     browser("uncheck",'#owner-notices [name=renewals]')
     browser("click",'#owner-notices button')
     browser("wait","--text","Настройки сохранены.")
@@ -266,7 +266,7 @@ try:
     browser("wait","--text","Подтвердить выдачу")
     preview=browser("get","text","#grant [data-preview]")
     assert "через клуб" in preview and "Действующего доступа нет" not in preview
-    capture("ClubGrantPreview","#grant")
+    capture("ClubGrantPreview", "#grant [data-preview] .rts", "Курс доступен через клуб")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
     try:
