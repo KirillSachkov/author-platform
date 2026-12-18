@@ -27,11 +27,15 @@ def follow(page, selector, path):
     page("wait", "--fn", "location.href === " + json.dumps(web + path))
 
 
+def programme_lesson_link(lesson):
+    return f'.prog a.les[href="{lesson}"]'
+
+
 def open_from_programme(page, lesson):
     course = lesson.split("/lessons/")[0] + "?published=1"
     assert page("get", "url") == web + course
     target = lesson + "?" + urlencode({"from": course})
-    follow(page, f'.prog a.les[href="{lesson}"]', target)
+    follow(page, programme_lesson_link(lesson), target)
 
 
 def complete_on_phone(page, lesson, evidence):
@@ -107,29 +111,36 @@ def check_saved_mark(desktop, buyer, lesson):
         f"""(async () => {{
             const who = await fetch('/api/v1/account');
             const view = await fetch({json.dumps("/api/v1" + lesson)});
+            const lesson = await view.json();
             return [who.status, (await who.json()).accountId === {json.dumps(buyer)},
-                    view.status, (await view.json()).completed === true];
+                    view.status, lesson.material?.id === {json.dumps(material)},
+                    lesson.completed === true];
         }})()""",
     )
-    assert json.loads(observed) == [200, True, 200, True], "Не совпали кабинет или отметка в API"
+    assert json.loads(observed) == [200, True, 200, True, True], (
+        "Не совпали кабинет, урок или отметка в API"
+    )
 
 
 def open_studied_lesson(desktop, course, lesson, evidence, via, *, order, buyer):
     desktop("wait", "--url", order)
-    desktop("wait", "--text", "Чек готов")
     assert desktop("get", "url") == order
+    reveal(desktop, ".pstat p.fine", "Чек готов")
+    reveal(desktop, ".pstat p.fine", "Заказ " + order.rsplit("/", 1)[-1])
     check_saved_mark(desktop, buyer, lesson)
 
     # The receipt already shows the lesson title. Verify the programme itself.
     path = f"/courses/{course}?published=1"
     follow(desktop, f'.pstat a.navt[href="{path}"]', path)
-    link = f'.prog a.les[href="{lesson}"]'
+    link = programme_lesson_link(lesson)
     reveal(desktop, link + " .sti.done")
     reveal(desktop, link + " .ltt", "Как устроен курс")
     capture_viewport(desktop, evidence / f"{via}-to-programme-1440.png", 1440, 900)
 
     open_from_programme(desktop, lesson)
-    reveal(desktop, '.acts:not(.end) [data-completed="true"][aria-pressed="true"]')
+    material = lesson.rsplit("/", 1)[-1]
+    actions = f'.acts:not(.end):has([data-share="/lessons/{material}"])'
+    reveal(desktop, actions + ' [data-completed="true"][aria-pressed="true"]')
     capture_viewport(desktop, evidence / f"{via}-return-1440.png", 1440, 900)
 
 
