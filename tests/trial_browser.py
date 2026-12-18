@@ -1,8 +1,22 @@
 """Browser observations of the owner controls on the built synthetic stand."""
+from calendar import monthrange
+from datetime import date
 import re
 from http.cookies import SimpleCookie
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+
+
+def expect_calendar_step(page, action, label, months):
+    stamp = page.locator(".trial summary")
+    match = re.search(r"(\d{4}-\d{2}-\d{2}) UTC$", stamp.inner_text())
+    assert match
+    before = date.fromisoformat(match[1])
+    years, month = divmod(before.month - 1 + months, 12)
+    year = before.year + years
+    day = min(before.day, monthrange(year, month + 1)[1])
+    action(label, "Без оплаты · Клуб доступен")
+    expect(stamp).to_contain_text(date(year, month + 1, day).isoformat() + " UTC")
 
 
 def start_from_home(page, origin, destination, width, role, label):
@@ -84,8 +98,8 @@ def exercise(origin, owner, destination):
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     start_from_home(page, origin, destination, width, "lifetime", "Бессрочный участник")
-                    action("Через год", "Без оплаты")
-                    action("Через месяц", "Клуб доступен")
+                    expect_calendar_step(page, action, "Через год", 12)
+                    expect_calendar_step(page, action, "Через месяц", 1)
                     expect(page.locator(".day-flow a.contm")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Клуб доступен")
                     start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
