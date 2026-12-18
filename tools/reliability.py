@@ -56,11 +56,10 @@ class Watch:
             previous = self.vault / "latest"
             if previous.exists():
                 require(key > points.selected(previous).name)
-            write(
-                point / "receipt.json",
-                dict(record=record, manifest=manifest, sources=backup.digest(point / "sources.tar")),
-            )
-            if not (self.vault / "started").exists():
+            points.save_receipt(point, record, manifest)
+            if not (self.vault / "started").exists() and not previous.exists() and not any(
+                re.fullmatch(points.POINT_KEY, p.name) or p.name.startswith("daily-") for p in self.vault.iterdir()
+            ):
                 write(self.vault / "started", stamp)
             point.rename(self.vault / key)
             write(self.vault / "latest", key)
@@ -137,7 +136,7 @@ class Watch:
                 age(now, record["recordedAt"]) <= LIMIT
                 and age(now, drill["restoredAt"]) <= 86400
                 and 0 <= drill["lossSeconds"] <= LIMIT
-                and report["dailyCopies"] >= min(days, 30)
+                and report["dailyCopies"] == min(days, points.DAYS)
                 and not any((self.vault / (job + ".failed")).exists() for job in ("capture", "drill"))
             )
             points.verify_point(latest, receipt)

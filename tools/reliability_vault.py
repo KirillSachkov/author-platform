@@ -37,7 +37,12 @@ def age(now, stamp):
 
 
 POINT_KEY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{12}"
-DAMAGED = (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError)
+DAYS = 30
+CONTENTS = (*backup.FILES, "backup.json", "sources.tar")
+SEAL = "receipt-sha256.json"
+CACHE = "verified-days.json"
+INVALID = (ValueError, TypeError, KeyError, OverflowError, RecursionError)
+DAMAGED = (*INVALID, OSError)
 
 
 def utc(stamp):
@@ -69,17 +74,36 @@ def selected(marker):
     return marker.parent / key
 
 
+def save_receipt(point, record, manifest):
+    path = point / "receipt.json"
+    write(
+        path,
+        dict(
+            format=2, record=record, manifest=manifest, sources=backup.digest(point / "sources.tar")
+        ),
+    )
+    write(point / SEAL, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
 def read_receipt(point):
     require(not point.is_symlink() and point.is_dir())
     path = point / "receipt.json"
     require(not path.is_symlink() and path.is_file())
-    receipt = read(path)
+    raw = path.read_bytes()
+    receipt = json.loads(raw)
+    fields = {"record", "manifest", "sources"}
+    seal = point / SEAL
+    if "format" in receipt or seal.is_symlink() or seal.exists():
+        require(not seal.is_symlink() and seal.is_file())
+        require(read(seal) == hashlib.sha256(raw).hexdigest() and receipt["format"] == 2)
+        fields.add("format")
+    require(set(receipt) == fields and re.fullmatch("[a-f0-9]{64}", receipt["sources"]))
     require(point.name == key_for(recorded_at(receipt["record"])))
     return receipt
 
 
 def verify_point(point, receipt):
-    for name in (*backup.FILES, "backup.json", "sources.tar"):
+    for name in CONTENTS:
         path = point / name
         require(not path.is_symlink() and path.is_file())
     require(
@@ -92,58 +116,96 @@ def signature(point, now):
     # Recheck immutable points at least daily, spreading the 30 reads across UTC.
     require(not point.is_symlink() and point.is_dir())
     day = datetime.strptime(point.name[:10], "%Y-%m-%d").date()
-    slot = (day.toordinal() % 30) * (timedelta(days=1) / 30)
+    slot = (day.toordinal() % DAYS) * (timedelta(days=1) / DAYS)
     state = [(now - slot).date().isoformat()]
-    for name in (*backup.FILES, "sources.tar", "backup.json", "receipt.json"):
-        info = (point / name).lstat()
+    for name in (*CONTENTS, "receipt.json", SEAL):
+        try:
+            info = (point / name).lstat()
+        except FileNotFoundError:
+            if name == SEAL:  # Older receipts predate the separate checksum.
+                state.append(None)
+                continue
+            raise
         require(stat.S_ISREG(info.st_mode))
         state.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
     return hashlib.sha256(json.dumps(state).encode()).hexdigest()
 
 
-def daily_copies(vault, now, today):
-    cache = vault / "verified-days.json"
+def cached_results(vault):
+    path = vault / CACHE
     try:
-        require(not cache.is_symlink() and cache.is_file())
-        previous = read(cache)
-        require(isinstance(previous, dict))
+        require(not path.is_symlink() and path.is_file())
+        cache = read(path)
+        require(isinstance(cache, dict))
+        return cache
     except DAMAGED:
-        previous = {}
-    verified = {}
-    for offset in range(30):
+        return {}
+
+
+def checked(point, now, prior):
+    stamp = signature(point, now)
+    if prior == stamp:
+        return True, stamp
+    if prior == "failed-" + stamp:
+        return False, prior
+    try:
+        verify_point(point, read_receipt(point))
+        valid = True
+    except INVALID:
+        # A checksum mismatch is stable. An I/O error must be retried next time.
+        valid = False
+    require(signature(point, now) == stamp)
+    return valid, stamp if valid else "failed-" + stamp
+
+
+def daily_copies(vault, now, today):
+    previous = cached_results(vault)
+    results = {}
+    total = 0
+    for offset in range(DAYS):
         day = vault / ("daily-" + str(today - timedelta(days=offset)))
         try:
             point = selected(day)
-            state = signature(point, now)
-            if previous.get(point.name) != state:
-                verify_point(point, read_receipt(point))
-                require(state == signature(point, now) and point == selected(day))
-            verified[point.name] = state
+            valid, proof = checked(point, now, previous.get(point.name))
+            require(point == selected(day))
+            results[point.name] = proof
+            total += int(valid)
         except DAMAGED:
             continue
-    if verified != previous:
-        write(cache, verified)
-    return len(verified)
+    if results != previous:
+        write(vault / CACHE, results)
+    return total
 
 
 def expire(vault, now):
-    # If a receipt or the retention decision is ambiguous, keep the point.
     latest = selected(vault / "latest")
+    cache = cached_results(vault)
+    groups = {}
     for point in vault.iterdir():
-        if not re.fullmatch(POINT_KEY, point.name) or point == latest:
-            continue
-        day = vault / ("daily-" + point.name[:10])
+        if re.fullmatch(POINT_KEY, point.name):
+            groups.setdefault(point.name[:10], []).append(point)
+    for date, points in groups.items():
+        marker = vault / ("daily-" + date)
         try:
-            seconds = age(now, read_receipt(point)["record"]["recordedAt"])
-            retained = selected(day)
-            if retained != point:
-                require(retained.name < point.name)
-                read_receipt(retained)
+            retained = selected(marker)
+            require(retained == min(points))
+            due = []
+            for point in points:
+                if point == latest:
+                    continue
+                seconds = age(now, read_receipt(point)["record"]["recordedAt"])
+                if seconds > (DAYS * 86400 if point == retained else 3600):
+                    due.append(point)
+            if not due:
+                continue
+            # A damaged daily point must never displace a usable fallback.
+            for point in set(due) | {retained}:
+                valid, _ = checked(point, now, cache.get(point.name))
+                require(valid)
+            require(selected(marker) == retained)
         except DAMAGED:
             continue
-        if retained == point:
-            if seconds <= 30 * 86400:
-                continue
-            day.unlink()
-        if seconds > 3600:
+        for point in due:
             shutil.rmtree(point)
+        if retained in due:
+            marker.unlink()
