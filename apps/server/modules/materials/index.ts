@@ -14,6 +14,10 @@ import type { LessonTransaction } from "./adapters/database.js";
 import { newCourseLesson } from "./adapters/database.js";
 export { videoWebhook, verifyPublishedVideos } from "./video.js";
 import { videoCommand, recoverDetached } from "./video.js";
+import { playbackSessionId } from "../identity/index.js";
+import { issuePlayback } from "./playback.js";
+import { sessionTickets } from "./protection.js";
+import { closedRecordingId } from "./adapters/video-tickets.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -254,6 +258,21 @@ export async function handleMaterials(
     const command = materialCommand.safeParse(
       await readJson(request, materialLimit),
     );
+    if (
+      command.success &&
+      command.data.action === "video_preview" &&
+      sessionTickets() &&
+      !("connectionId" in auth)
+    ) {
+      const session = await playbackSessionId(request.headers);
+      if (session)
+        return issuePlayback(command.data.materialId, command.data.blockId, 0, {
+          account: auth.accountId,
+          session,
+          course: null,
+          draft: true,
+        });
+    }
     return command.success
       ? run(command.data, courseUsages)
       : error(400, "invalid_command");
@@ -369,7 +388,8 @@ export async function publishedRecordingId(
   generation: number,
 ) {
   return (
-    (await publicRecording({ material: mid, block, generation }))?.id ?? null
+    (await publicRecording({ material: mid, block, generation }))?.id ??
+    (sessionTickets() ? await closedRecordingId(mid, block, generation) : null)
   );
 }
 
