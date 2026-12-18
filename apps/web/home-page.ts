@@ -1,14 +1,13 @@
+import { readerPreview } from "./reader-preview.js";
+import { homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
-import type { z } from "zod";
-import type { announcement } from "../../packages/contracts/announcements.js";
+import type { HomeData } from "./home-data.js";
+export type { HomeData } from "./home-data.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
-import type { communityView } from "../../packages/contracts/community.js";
-import type { ReaderGuide } from "../../packages/contracts/club-guides.js";
 import type {
   KnowledgeCard,
   LearnerProgramme,
 } from "../../packages/contracts/learning.js";
-import type { LiveItem } from "../../packages/contracts/live.js";
 import { newsBoard } from "./announcements-page.js";
 import {
   cabinetPage,
@@ -27,6 +26,7 @@ import {
   courseRoute,
   kindLabel,
   lead,
+  previewTile,
   materialCard,
   row,
 } from "./course-cards.js";
@@ -35,22 +35,6 @@ import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
-export interface HomeData {
-  cabinet: Cabinet;
-  programme: LearnerProgramme | null;
-  news: z.infer<typeof announcement>[] | null;
-  lives: LiveItem[] | null;
-  cards: KnowledgeCard[] | null;
-  files: {
-    id?: string | undefined;
-    title: string;
-    source?: string | null | undefined;
-  }[];
-  guides: ReaderGuide[];
-  community: z.infer<typeof communityView> | null;
-  seen: boolean;
-  payment?: string;
-}
 interface Part {
   side?: boolean;
   body: string;
@@ -123,10 +107,21 @@ function nextLessons(programme: LearnerProgramme) {
           .join("")}</div>`
     : "";
 }
-function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
+function personalMaterialRows(
+  data: Pick<HomeData, "cards" | "files">,
+  tiles = false,
+) {
   const own = (data.cards ?? [])
     .filter((c) => c.saved || c.received.length)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
+  if (tiles)
+    return [
+      ...data.files.map(
+        (f) =>
+          `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", artwork("cover-first"), "template")}</a>`,
+      ),
+      ...own.map((c) => materialCard(c)),
+    ];
   return [
     ...data.files.map((f) =>
       row({
@@ -269,17 +264,20 @@ export function personalHomePage(
 ) {
   const title = tab === "courses" ? "Мои курсы" : "Мои материалы";
   const rows = materials
-    ? personalMaterialRows({
-        cards: materials.cards,
-        files: materials.files ?? [],
-      })
+    ? personalMaterialRows(
+        {
+          cards: materials.cards,
+          files: materials.files ?? [],
+        },
+        !!readerPreview,
+      )
     : cabinet.courses.map(courseCard);
   const error =
     materials && (!materials.cards || !materials.files)
       ? failed("Не удалось загрузить материалы", "/?tab=materials")
       : "";
   const list = rows.length
-    ? `<div class="sec ${tab === "courses" ? "cshelf" : "rows"}">${rows.join("")}</div>`
+    ? `<div class="sec ${tab === "courses" ? "cshelf" : readerPreview ? "kc-grid" : "rows"}">${rows.join("")}</div>`
     : error
       ? ""
       : `<p class="empty">${tab === "courses" ? "Пока нет курсов" : "Пока нет материалов"}</p>`;
@@ -288,7 +286,7 @@ export function personalHomePage(
     cabinet,
     section: "home",
     menu: personalMenu(tab),
-    body: `<div class="page">${hero(title, cabinet)}${list}${error}</div>`,
+    body: `<div class="page ${materials ? "kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
 // Home uses the reader's existing routes. No local role is required.
@@ -314,7 +312,7 @@ function clubHome(data: HomeData) {
   });
   if (data.guides.some((g) => g.kind === "navigation"))
     shortcuts.push({
-      label: "Навигация",
+      label: readerPreview ? "Маршруты" : "Навигация",
       route: "/club/navigation",
       icon: "compass",
     });
@@ -364,8 +362,14 @@ function clubHome(data: HomeData) {
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
-    scripts: ["/home.js", "/live.js"],
+    body: readerPreview
+      ? homePrototype(data, errors, tiles(shortcuts))
+      : `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
+    scripts: [
+      "/home.js",
+      "/live.js",
+      ...(readerPreview ? ["/knowledge.js"] : []),
+    ],
   });
 }
 export function homePage(data: HomeData) {
@@ -392,11 +396,15 @@ export function homePage(data: HomeData) {
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: `<div class="page">${hero("Главная", cabinet)}${quiet}${
+    body: `<div class="page">${hero("Главная", cabinet, "navigation")}${quiet}${
       all.length
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`
         : '<div class="emptycard" style="margin-top: 16px"><div class="bt">Здесь появятся твои курсы и материалы</div><a class="btn btn-pri" href="/courses/library">Знания</a></div>'
     }</div>`,
-    scripts: ["/home.js", "/live.js"],
+    scripts: [
+      "/home.js",
+      "/live.js",
+      ...(readerPreview ? ["/knowledge.js"] : []),
+    ],
   });
 }

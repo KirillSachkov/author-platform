@@ -1,6 +1,8 @@
+import { readerPreview } from "./reader-preview.js";
 import { liveFeed, type LiveItem } from "../../packages/contracts/live.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
+  hero,
   backBar,
   cabinetPage,
   clock,
@@ -10,6 +12,7 @@ import {
 } from "./cabinet-shell.js";
 import { icon } from "./graphics.js";
 import {
+  materialCard,
   asterisk,
   courseMenu,
   coursePanel,
@@ -122,7 +125,7 @@ function card(event: LiveItem, detail: boolean, source: string) {
     detail && !event.materials.length
       ? `<a class="bellb" href="${h(event.link)}" rel="noreferrer">${icon("radio", 17)}Перейти на встречу</a>`
       : "";
-  return `<div class="livec">${dateTile(event)}<span class="rt">${detail ? `<span class="rtitle">${h(event.title)}</span>` : `<a class="rtitle" href="${route}">${h(event.title)}</a>`}<span class="rsub"><time datetime="${h(event.at)}">${shortTime(event.at)}</time>${event.started && !event.materials.length ? " · эфир начался" : ""}</span></span><span class="la">${join}<a class="bellb" href="${chat}">${icon("chat", 17)}Вопрос</a>${reminder(event)}</span></div>`;
+  return `<div class="livec">${dateTile(event)}<span class="rt">${detail ? (readerPreview ? "" : `<span class="rtitle">${h(event.title)}</span>`) : `<a class="rtitle" href="${route}">${h(event.title)}</a>`}<span class="rsub"><time datetime="${h(event.at)}">${shortTime(event.at)}</time>${event.started && !event.materials.length ? " · эфир начался" : ""}</span></span><span class="la">${join}<a class="bellb" href="${chat}">${icon("chat", 17)}Вопрос</a>${reminder(event)}</span></div>`;
 }
 export function livePage(
   items: LiveItem[],
@@ -142,15 +145,55 @@ export function livePage(
       ? "?from=knowledge"
       : "";
   const [event] = items;
-  const soon = items.filter(upcoming);
+  const lab = !!readerPreview && !detail && !context;
+  const now = Date.now();
+  const soon = items.filter(
+    (e) => upcoming(e) && (!lab || Date.parse(e.at) >= now),
+  );
+  const past = lab
+    ? items.filter((e) => upcoming(e) && Date.parse(e.at) < now).reverse()
+    : [];
+  const started = past.length
+    ? sectionHead("Уже начались · без записи") +
+      past.map((e) => card(e, false, source)).join("")
+    : "";
   const recorded = recordings(items);
-  const list = recorded.length
-    ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials, liveRoute + source)).join("")}</div>`
-    : `<p class="empty">${isMember(cabinet) || cabinet.author ? "Записей пока нет" : "Записи эфиров клуба доступны участникам клуба."}</p>`;
+  const list =
+    lab && recorded.length
+      ? `<div class="kc-grid">${recorded
+          .map((e) => {
+            const id = e.materials[0]!;
+            const item = materials.get(id);
+            return item && item.route
+              ? materialCard(
+                  { ...item, live: true },
+                  recordingRoute(id, liveRoute + source),
+                )
+              : recordingRow(e, materials, liveRoute + source);
+          })
+          .join("")}</div>`
+      : recorded.length
+        ? `<div class="rows">${recorded.map((e) => recordingRow(e, materials, liveRoute + source)).join("")}</div>`
+        : `<p class="empty">${isMember(cabinet) || cabinet.author ? "Записей пока нет" : "Записи эфиров клуба доступны участникам клуба."}</p>`;
   const body =
     detail && event
       ? `<h1 class="h1">${h(event.title)}</h1>${card(event, true, source)}${event.materials.length ? sectionHead("Запись и материалы") + `<div class="rows">${event.materials.map((id, i) => row({ title: i ? h(materials.get(id)?.title ?? "Материал") : "Смотреть запись", route: recordingRoute(id, liveRoute + "/" + event.id + source), lead: lead(i ? "doc" : "video", i ? "ic-mut" : "ic-ink") })).join("")}</div>` : ""}`
-      : `<h1 class="h1">Эфиры</h1>${sectionHead("Ближайшие")}${soon.length ? soon.map((e) => card(e, false, source)).join("") : '<div class="emptycard"><div class="bt">Эфиров пока не запланировано</div></div>'}${sectionHead("Записи", recorded.length ? { label: "В Знаниях", route: "/courses/library?filter=live" } : undefined)}${list}`;
+      : `${lab ? hero("Эфиры", cabinet, "navigation") : '<h1 class="h1">Эфиры</h1>'}${
+          lab && soon.length
+            ? `<section class="kf-next">${sectionHead("Ближайший эфир")}${card(soon[0]!, false, source)}</section>${
+                soon.length > 1
+                  ? sectionHead("Расписание") +
+                    soon
+                      .slice(1)
+                      .map((e) => card(e, false, source))
+                      .join("")
+                  : ""
+              }`
+            : sectionHead("Ближайшие") +
+              (soon.length
+                ? soon.map((e) => card(e, false, source)).join("")
+                : '<div class="emptycard"><div class="bt">Эфиров пока не запланировано</div></div>')
+        }${started}${sectionHead("Записи", recorded.length ? { label: "В Знаниях", route: "/courses/library?filter=live" } : undefined)}${list}`;
   return cabinetPage({
     title: detail && event ? event.title : "Эфиры",
     cabinet,
@@ -159,7 +202,9 @@ export function livePage(
       ? backBar("Эфиры курса", courseRoute(context.programme.id) + "&tab=lives")
       : detail
         ? backBar("Эфиры", liveRoute + source)
-        : backBar("Знания", "/courses/library"),
+        : lab
+          ? ""
+          : backBar("Знания", "/courses/library"),
     ...(context ? { panelCourse: coursePanel(context.programme) } : {}),
     menu: context
       ? courseMenu(context.programme, {
@@ -168,7 +213,7 @@ export function livePage(
           guide: context.guide,
         })
       : knowledgeMenu(cabinet, "lives"),
-    body: `<div class="page narrow cpage">${body}</div>`,
-    scripts: ["/live.js"],
+    body: `<div class="page ${lab ? "kp" : "narrow cpage"}">${body}</div>`,
+    scripts: lab ? ["/live.js", "/knowledge.js"] : ["/live.js"],
   });
 }

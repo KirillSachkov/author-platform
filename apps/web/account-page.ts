@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -296,7 +297,10 @@ function profilePage(profile: Profile, tab: string | null) {
       : active === "notifications"
         ? "Уведомления"
         : "Кабинет";
-  const heading = `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${h(account.email ?? "Вход через Telegram")}</span></span></div>`;
+  const identity = h(account.email ?? "Вход через Telegram");
+  const heading = readerPreview
+    ? `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`
+    : `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${identity}</span></span></div>`;
   let content = notifications;
   if (active === "purchases") {
     content =
@@ -369,7 +373,7 @@ function profilePage(profile: Profile, tab: string | null) {
     cabinet,
     section: "home",
     profile: true,
-    bars: `<div data-bar="profile">${active === "profile" ? backBar("Главная", "/") : backBar("Кабинет", "/account")}</div>${sideBar("contact", "Кабинет")}`,
+    bars: `<div data-bar="profile">${readerPreview ? "" : active === "profile" ? backBar("Главная", "/") : backBar("Кабинет", "/account")}</div>${sideBar("contact", "Кабинет")}`,
     body: `<div class="page cpage" data-steps>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
