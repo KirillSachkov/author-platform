@@ -1,4 +1,4 @@
-"""Own each browser on the task worktree, including disposable recovery clones."""
+"""Worktree-owned browser sessions and evidence for the isolated stand."""
 
 from http.cookies import SimpleCookie
 import json
@@ -24,6 +24,11 @@ def sign_in(browser, web, cookie):
         for row in SimpleCookie(cookie).values()
     ]
     assert commands
+    private_batch(browser, commands)
+
+
+def private_batch(browser, commands):
+    """Keep cookies and login codes out of process arguments and diagnostics."""
     subprocess.run(
         [*browser, "batch", "--json", "--bail", "--omit-command"],
         input=json.dumps(commands),
@@ -44,8 +49,28 @@ def wait_for_layout(browser):
     )
 
 
-def capture_viewport(browser, file, width, height):
+def reveal(browser, selector, text=None):
+    """Show the expected content and confirm that it is unobstructed."""
     wait_for_layout(browser)
+    target = f"""[...document.querySelectorAll({json.dumps(selector)})].find(el =>
+      el.checkVisibility({{opacityProperty:true,visibilityProperty:true}}) &&
+      ({json.dumps(text)} === null || (el.matches('input,textarea,select') ? el.value : el.innerText).trim() === {json.dumps(text)}))"""
+    browser("wait", "--fn", "Boolean(" + target + ")")
+    browser("eval", target + ".scrollIntoView({block:'center',behavior:'instant'})")
+    browser(
+        "wait", "--fn",
+        f"""(() => {{
+          const el = {target};
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+        }})()""",
+    )
+
+
+def capture_viewport(browser, file, width, height, *, transient=False):
+    if not transient:
+        wait_for_layout(browser)
     metrics = browser(
         "eval", "[innerWidth, innerHeight, document.documentElement.scrollWidth]", "--json"
     )

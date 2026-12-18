@@ -10,7 +10,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from cabinet_fixture import account, expect, output, revision, status, web
-from stand_browser import browser_command, capture_viewport, wait_for_layout
+from stand_browser import browser_command, capture_viewport, private_batch, reveal, wait_for_layout
 from community_purchase import confirmed_marked_order
 from course_return import complete_on_phone, bot_return, open_studied_lesson
 from controlled_evidence import report_passed
@@ -230,7 +230,7 @@ try:
     browser("fill", "#email", buyer_email)
     click("Получить код")
     browser("wait", "--text", "Введи код")
-    browser("fill", "#code", wait(code_for_buyer))
+    private_batch(browser_args, [["fill", "#code", wait(code_for_buyer)]])
     browser("wait", "--url", offer_url)
     wait_for_layout(browser)
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
@@ -238,6 +238,7 @@ try:
     browser("check", "[name=purchaseAcceptance]")
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
     assert evaluate("document.querySelector('form[data-offer] select').value") == "test"
+    reveal(browser, "form[data-offer] .v4")
     browser("focus", "form[data-offer] .v4")
     browser("press", "Enter")
     browser("wait", "--url", "https://bank.example.test/form/**")
@@ -341,16 +342,17 @@ try:
     desktop("fill", "#email", buyer_email)
     desktop("find", "role", "button", "click", "--name", "Получить код")
     desktop("wait", "--text", "Введи код")
-    desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
-    desktop("wait", "--url", order_url)
-    desktop("wait", "--text", "Чек готов")
-    open_studied_lesson(desktop, course_id, lesson, evidence, "mail")
+    private_batch(desktop_args, [["fill", "#code", wait(lambda: code_for_buyer(previous))]])
+    open_studied_lesson(
+        desktop, course_id, lesson, evidence, "mail", order=order_url, buyer=buyer_id
+    )
     bot_return(browser, desktop, person, buyer_id, order_url, course_id, lesson, evidence)
     result = {
         "revision": revision,
         "botOfferOpenedOnSecondBrowser": True,
         "controlledBotReturn": True,
         "sharedLessonCompletion": True,
+        "completionComparedWithStorageAndApi": True,
         "offlineRetry": True,
         "pendingCompletion": True,
         "keyboardConfirmation": True,
@@ -385,7 +387,7 @@ report_passed(
         "В двух браузерах открылась ссылка из тестового бота. Покупатель повторно принял изменившиеся условия после отказа банка.",
         "Повтор подтверждения оставил один платёж, чек доступен в истории.",
         "После обрыва сети ученик повторил отметку с клавиатуры. До ответа кнопки недоступны, после успеха прежняя ошибка исчезла.",
-        "Ссылка из письма и вход через личный чат бота открыли ту же программу и сохранённую отметку. Физические устройства и внешние сервисы требуют отдельной проверки.",
+        "После входа из письма и через личный чат проверены тот же заказ, адрес программы и урок. Отметка покупателя совпала в базе, API и кабинете. Физические устройства и внешние сервисы требуют отдельной проверки.",
     ],
     channel="browser",
 )
