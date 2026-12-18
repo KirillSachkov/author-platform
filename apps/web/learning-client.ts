@@ -89,7 +89,11 @@ async function refreshProgramme(article: HTMLElement) {
     }
   }
 }
-async function mount(section: HTMLElement, visitId: string | null) {
+async function mount(
+  section: HTMLElement,
+  visitId: string | null,
+  play = false,
+) {
   const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
@@ -109,7 +113,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
     () => {
       failure.hidden = true;
       if (frame) frame.hidden = false;
-      mount(section, visitId).catch(() => fail("Видео не загрузилось"));
+      mount(section, visitId, play).catch(() => fail("Видео не загрузилось"));
     },
     { once: true },
   );
@@ -166,6 +170,12 @@ async function mount(section: HTMLElement, visitId: string | null) {
         facade.hidden = false;
       });
     });
+    if (play && facade) {
+      facade.hidden = true;
+      player.play().catch(() => {
+        facade.hidden = false;
+      });
+    }
     player.on(player.Events.Play, () => {
       if (facade) facade.hidden = true;
     });
@@ -248,6 +258,12 @@ async function mount(section: HTMLElement, visitId: string | null) {
         status.textContent = "Не удалось сохранить позицию.";
       });
     }
+    if (play && facade) {
+      facade.hidden = true;
+      player.play().catch(() => {
+        facade.hidden = false;
+      });
+    }
     player.on(player.Events.Play, () => {
       playing = true;
     });
@@ -302,7 +318,26 @@ async function startLesson(article: HTMLElement) {
   await Promise.all(
     Array.from(
       article.querySelectorAll<HTMLElement>("[data-recording-player]"),
-      (section) => mount(section, visitId),
+      (section) => {
+        const button = section.querySelector<HTMLButtonElement>(
+          "[data-video-cover] button",
+        );
+        if (!article.hasAttribute("data-defer-playback") || !button)
+          return mount(section, visitId);
+        button.addEventListener(
+          "click",
+          () => {
+            button.disabled = true;
+            mount(section, visitId, true)
+              .catch(() => notify("Не удалось загрузить видео."))
+              .finally(() => {
+                button.disabled = false;
+              });
+          },
+          { once: true },
+        );
+        return Promise.resolve();
+      },
     ),
   );
 }

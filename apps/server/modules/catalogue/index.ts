@@ -32,6 +32,7 @@ import {
 } from "../../../../packages/contracts/programmes.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import {
+  sessionTickets,
   issuePlayback,
   authorizePlayback,
   materialFacts,
@@ -44,7 +45,12 @@ import {
   attachmentSizes,
 } from "../materials/index.js";
 import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
-import { resolveAccount } from "../identity/index.js";
+import {
+  resolveAccount,
+  sessionActive,
+  isAuthor,
+  playbackSessionId,
+} from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
   lockedCourses,
@@ -469,8 +475,20 @@ async function readLesson(
       return error(account ? 403 : 401, "course_required");
   }
   if (key && resource === "playback") {
-    if (!edition.info.open) return error(409, "viewer_session_unverified");
-    const playback = await issuePlayback(mid, key, edition.info.generation);
+    const session =
+      !edition.info.open && account && edition.allowed
+        ? await playbackSessionId(headers)
+        : undefined;
+    if (!edition.info.open && !session)
+      return error(409, "viewer_session_unverified");
+    const playback = await issuePlayback(
+      mid,
+      key,
+      edition.info.generation,
+      session && account
+        ? { account: account.accountId, session, course, draft: false }
+        : undefined,
+    );
     if (!account || !playback.ok) return playback;
     const data = playbackReply.parse(await playback.json());
     return Response.json(
@@ -565,6 +583,7 @@ async function readLesson(
     sizes: await attachmentSizes(material),
     inCourse: edition.courses.length > 0,
     author: account?.role === "author",
+    ...(sessionTickets() && !edition.info.open ? { deferPlayback: true } : {}),
     needsTelegramLink: !edition.allowed,
     saved:
       account && edition.allowed
@@ -579,7 +598,22 @@ async function readLesson(
         : null,
   });
 }
-export { authorizePlayback as providerAuthorization };
+export function providerAuthorization(req: Request) {
+  return authorizePlayback(req, async (ticket) => {
+    if (!(await sessionActive(ticket.account, ticket.session))) return false;
+    const author = await isAuthor(ticket.account);
+    if (ticket.draft) return author;
+    const edition = await editionAccess(ticket.material, ticket.course, {
+      accountId: ticket.account,
+      role: author ? "author" : "buyer",
+    });
+    return (
+      !!edition?.allowed &&
+      !edition.info.open &&
+      edition.info.generation === ticket.generation
+    );
+  });
+}
 
 export function publicationCourses(materialId: string) {
   return publishedCoursesFor(materialId);

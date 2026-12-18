@@ -133,13 +133,56 @@ def verify():
     preview=dict(action="video_preview",**ids)
     for cookie,code in [(None,401),(other,403)]:
         expect(code,"materials",preview,cookie)
-    material(code=409, **preview)
+    tickets = "--tickets" in sys.argv
+    if tickets:
+        from urllib.parse import parse_qs
+        result=expect(200,"materials",preview,author)[1]
+        permit=parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
+        callback(original,permit,200)
+        callback(replacement,permit,403)
+    else:
+        material(code=409, **preview)
     assert row["embed"] is None
     course_id=course("create",title="Орбиты")["id"]
     course("save",courseId=course_id,version=1,entries=[dict(id=str(uuid4()),materialId=mid)])
     course("publishProgramme",courseId=course_id,version=2)
     path=f"lessons/{mid}/playback/{block}"
     scoped=f"courses/{course_id}/{path}"
+    if tickets:
+        publish(False)
+        uid=expect(200,"account",session=buyer)[1]["accountId"]
+        sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'uid',:'cid')",uid=uid,cid=course_id)
+        expect(401,path)
+        expect(403,path,session=other)
+        assert expect(200,f"lessons/{mid}",session=buyer)[1]["deferPlayback"]
+        def issue():
+            return expect(200,scoped,session=buyer)[1]["drm"]["auth"]["token"]
+        permit=issue()
+        callback(original,permit,200)
+        callback(original,permit,200)
+        callback(original,permit,403)
+        permit=issue()
+        callback(replacement,permit,403)
+        callback(original,permit+"x",403)
+        callback(original,permit,200)
+        stale=issue()
+        publish(False)
+        callback(original,stale,403)
+        permit=issue()
+        callback(original,permit,200)
+        sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
+        callback(original,permit,403)
+        expect(403,scoped,session=buyer)
+        draft=expect(200,"materials",preview,author)[1]
+        ticket=parse_qs(urlsplit(draft["embed"]).query)["drmauthtoken"][0]
+        callback(original,ticket,200)
+        expect(200,"auth/sign-out",{},author)
+        callback(original,ticket,403)
+        evidence=Path(".evidence")/("stand-"+revision)
+        evidence.mkdir(parents=True,exist_ok=True)
+        (evidence/"tickets.json").write_text(json.dumps(dict(revision=revision,provider="controlled",checks=["preview","closed","two callbacks","edition","revocation","sign-out"])))
+        print("PASS: private draft, edition, grant revocation and licence")
+        return
     assert publish(False,409)=={"error":"viewer_session_unverified"}
     expect(404,f"lessons/{mid}")
     publish(True)
