@@ -72,7 +72,10 @@ async def exercise(writer, editor, publisher, owner, srv):
     # Both clients and the browser observe and edit one versioned object.
     material = await request(writer, "material_draft", "create", title="Секрет черновика")
     mid = material["id"]
-    text = lambda value: dict(kind="text", style="heading", text=value)
+
+    def text(value):
+        return dict(kind="text", style="heading", text=value)
+
     await request(writer, "material_draft", "append", materialId=mid, body=text("Свет"))
     saved = await same("material_draft", "materials", "read", materialId=mid)
     block = saved["draft"]["blocks"][0]
@@ -391,7 +394,11 @@ async def sales(writer, editor, cabinet, srv, course):
     assert await call("clubSales") == {**changed, "revision": changed["revision"] + 1}
     stale = cabinet("commerce/club-sales", changed, 409)
     await call("setClubSales", plan=changed, error=stale["error"])
-    assert await call("clubSales") == cabinet("commerce/club-sales")
+    current = await call("clubSales")
+    assert current == cabinet("commerce/club-sales")
+    restored = await call("setClubSales", plan={**plan, "revision": current["revision"]})
+    assert restored == {**plan, "revision": current["revision"] + 1}
+    assert restored == await call("clubSales") == cabinet("commerce/club-sales")
     plan = await call("enrollment")
     edit = dict(mode="waitlist", window=None, revision=plan["revision"])
     assert await call("setEnrollment", plan=edit) == cabinet("commerce/club-enrollment")
@@ -429,7 +436,10 @@ async def sales(writer, editor, cabinet, srv, course):
     assert earlier == catalog == later
     assert (await call("payments"))["payments"] == cabinet("commerce/payments")
     starts = datetime.now(timezone.utc) + timedelta(days=10)
-    instant = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    def instant(value):
+        return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
     event = dict(
         slug="light_" + uuid4().hex[:8],
         title="Практикум",

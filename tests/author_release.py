@@ -285,6 +285,27 @@ async def assistance(owner, writer, editor, same, course, material, news):
     assert delivery == await request(editor, "support", "applyGrant", **batch)
     (manual,) = delivery["issued"]
     assert manual["accountId"] == buyer_id
+
+    def check_manual_right(*, revoked):
+        # The paid course still opens without this grant. Require exactly one
+        # matching row for this basis, including its original start and term.
+        assert (
+            sql(
+                """SELECT account_id=:'buyer' AND kind='course' AND target_id=:'course'
+                      AND starts_at=:'start'::timestamptz AND starts_at<=access_term_now()
+                      AND expires_at=starts_at+interval '720 hours' AND expires_at>access_term_now()
+                      AND (revoked_at IS NOT NULL)=:'revoked'::boolean
+               FROM access_purchase_rights WHERE purchase_id=:'basis'""",
+                buyer=buyer_id,
+                course=course,
+                start=target["startsAt"],
+                basis=manual["basis"],
+                revoked=revoked,
+            )
+            == "t"
+        )
+
+    check_manual_right(revoked=False)
     # The legacy single grant can replay an existing receipt only. Its key is distinct
     # from the batch key and must never create a second manual basis.
     key = sql("SELECT request_key FROM commerce_manual_bases WHERE id=:'id'", id=manual["basis"])
@@ -294,6 +315,7 @@ async def assistance(owner, writer, editor, same, course, material, news):
         sql("SELECT count(*) FROM commerce_manual_bases WHERE account_id=:'id'", id=buyer_id) == "1"
     )
     await request(editor, "support", "revoke", accountId=buyer_id, basis=manual["basis"])
+    check_manual_right(revoked=True)
     expect(200, lesson, session=buyer)
     assert paid_rights() == "2"
     refund = dict(connection=payment["connection"], external_id=payment["reference"])

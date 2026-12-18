@@ -185,9 +185,22 @@ def exercise(origin, owner, destination):
                     observed.append(
                         start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
                     )
+                    route = page.locator(".day-flow a.contm").get_attribute("href")
                     action("К концу членства", "Клуб доступен")
                     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
                     expect(page.locator(".chero")).to_contain_text("Вечерний свет")
+                    resume = page.locator(".chero a.chgo")
+                    expect(resume).to_have_accessible_name("Продолжить")
+                    expect(resume).to_have_attribute("href", route)
+                    with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
+                        resume.click()
+                    assert visit.value.status == 200 and visit.value.json()["visitId"]
+                    expect(page).to_have_url(origin + route)
+                    expect(page.locator("article [data-completed]").first).to_be_visible()
+                    page.screenshot(
+                        path=destination / f"home-retained-multiple-{width}.png",
+                        animations="disabled",
+                    )
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     expect(page.locator(".trial")).to_have_count(0)
