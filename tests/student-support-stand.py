@@ -3,7 +3,6 @@ from club_terms_fixture import configure_club
 from controlled_evidence import report_passed
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
-from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -11,7 +10,8 @@ from uuid import uuid4
 import json
 import os
 
-from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from stand_browser import browser_command, capture_viewport, sign_in, wait_for_layout
 from support_bank_fixture import attempt, notify, profile, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
@@ -48,9 +48,9 @@ def link(email,person):
 def capture(page,selector):
     for width,height in [(390,844),(1280,900)]:
         browser("set","viewport",str(width),str(height))
-        assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
+        wait_for_layout(browser)
         browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
-        browser("screenshot",str((folder/f"{page}-{width}.png").resolve()))
+        capture_viewport(browser, folder / f"{page}-{width}.png", width, height)
 
 output(*role,"grant",data=owner_email)
 try:
@@ -108,8 +108,7 @@ try:
     assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
     future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
     planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
-    for name,value in SimpleCookie(owner).items():
-        browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    sign_in(browser_args, web, owner)
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
     capture("AdminStudents","#student")
@@ -204,7 +203,8 @@ try:
     link(buyer_email,buyer_tg)
     club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])
     for number in range(3):
-        if number==2:support("preferences",update={"sales":True,"renewals":False})
+        if number == 2:
+            support("preferences", update={"sales": True, "renewals": False})
         purchase(club)
         messages=json.loads(run_node(telegram_script))
         if number==2:

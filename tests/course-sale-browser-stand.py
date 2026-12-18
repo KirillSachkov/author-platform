@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 from urllib.request import urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, browser_command, expect, output, revision, status, web
+from cabinet_fixture import account, expect, output, revision, status, web
+from stand_browser import browser_command, capture_viewport, wait_for_layout
 from community_purchase import confirmed_marked_order
 from course_return import complete_on_phone, bot_return, open_studied_lesson
 from controlled_evidence import report_passed
@@ -149,19 +150,13 @@ def capture(name):
         browser("wait", "--fn", f"document.documentElement.dataset.scheme === '{theme}'")
         for width, height in ((390, 844), (1280, 900), (1440, 900)):
             browser("set", "viewport", str(width), str(height))
-            browser(
-                "wait",
-                "--fn",
-                """document.fonts.status==='loaded' &&
-              !document.getAnimations().some(a => a.playState==='running' &&
-                Number.isFinite(a.effect?.getComputedTiming().endTime))""",
-            )
+            wait_for_layout(browser)
             if name in ("payment", "order"):
                 dock_colors[theme, width] = evaluate("""(() => {
                     const dock = document.querySelector('.cbar');
                     return [getComputedStyle(dock).backgroundColor, getComputedStyle(dock.querySelector('a')).color];
                 })()""")
-            browser("screenshot", str((evidence / f"{name}-{theme}-{width}.png").resolve()))
+            capture_viewport(browser, evidence / f"{name}-{theme}-{width}.png", width, height)
     for width in (390, 1280, 1440):
         if dock_colors:
             light, dark = dock_colors["light", width], dock_colors["dark", width]
@@ -237,10 +232,14 @@ try:
     browser("wait", "--text", "Введи код")
     browser("fill", "#code", wait(code_for_buyer))
     browser("wait", "--url", offer_url)
+    wait_for_layout(browser)
     buyer_id = evaluate("fetch('/api/v1/account').then(r=>r.json()).then(x=>x.accountId)")
     browser("select", "form[data-offer] select", "test")
     browser("check", "[name=purchaseAcceptance]")
-    browser("click", "form[data-offer] .v4")
+    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
+    assert evaluate("document.querySelector('form[data-offer] select').value") == "test"
+    browser("focus", "form[data-offer] .v4")
+    browser("press", "Enter")
     browser("wait", "--url", "https://bank.example.test/form/**")
     payment = payment_on_form()
     browser("open", web + "/orders")
