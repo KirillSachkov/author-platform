@@ -1,14 +1,13 @@
 """Cross-check the current backup status through the author API, key and cabinet."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
-import struct
 from urllib.request import Request, urlopen
 
 from cabinet_fixture import expect, output, revision, web
-from stand_browser import browser_command, reveal, sign_in, wait_for_layout
+from stand_browser import browser_command, capture_viewport, reveal, sign_in, wait_for_layout
 
 
 def check_page(author, token, report):
@@ -30,36 +29,44 @@ def check_page(author, token, report):
     return labels
 
 
-def observe(browser, folder, phase, labels):
+def observe(command, folder, phase, labels, width):
+    def browser(*args):
+        return output(*command, *args)
+
     if phase:
         browser("reload")
     else:
         browser("click", 'a[href="/author/diagnostics"]')
     browser("wait", "--url", web + "/author/diagnostics")
     browser("wait", "--text", "Восстановленная запись")
+    wait_for_layout(browser)
     view = browser("snapshot")
     assert revision[:12] in view and "управляемый бот" in view and "900 с" in view
-    for width in (390, 1280):
-        browser("set", "viewport", str(width), "850")
-        wait_for_layout(browser)
-        for label, value in labels.items():
-            reveal(browser, ".row .rt", label)
-            actual = browser(
-                "eval",
-                f"""[...document.querySelectorAll('.row .rt')]
-                  .find(el => el.innerText === {json.dumps(label)})
-                  .nextElementSibling.innerText""",
-                "--json",
-            )
-            assert json.loads(actual)["data"]["result"] == value
-        assert json.loads(
-            browser("eval", "document.documentElement.scrollWidth <= innerWidth", "--json")
-        )["data"]["result"]
-        image = folder / f"diagnostics{phase}-{width}.png"
-        browser("screenshot", str(image), "--full")
-        with image.open("rb") as stream:
-            header = stream.read(24)
-        assert header[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">I", header[16:20])[0] == width
+    for label, value in labels.items():
+        reveal(browser, ".row .rt", label)
+        actual = browser(
+            "eval",
+            f"""[...document.querySelectorAll('.row .rt')]
+              .find(el => el.innerText === {json.dumps(label)})
+              .nextElementSibling.innerText""",
+            "--json",
+        )
+        assert json.loads(actual)["data"]["result"] == value
+    image = folder / f"diagnostics{phase}-{width}.png"
+    capture_viewport(browser, image, width, 850)
+    collisions = browser(
+        "eval",
+        """[...document.querySelectorAll('.rows .row')].flatMap(row => {
+          const label = row.querySelector('.rt');
+          const value = row.querySelector('strong');
+          if (!label || !value) return [];
+          const a = label.getBoundingClientRect();
+          const b = value.getBoundingClientRect();
+          return b.top >= a.bottom || b.left - a.right >= 8 ? [] : [label.innerText];
+        })""",
+        "--json",
+    )
+    assert not json.loads(collisions)["data"]["result"], (width, collisions)
 
 
 @contextmanager
@@ -68,19 +75,23 @@ def diagnostic_views(author, token):
         yield lambda report, phase: check_page(author, token, report)
         return
     folder = Path(os.environ["RELIABILITY_BROWSER"]).resolve()
-    command = browser_command("recovery112", worktree=folder.parents[1])
+    sessions = {}
 
-    def browser(*args):
-        return output(*command, *args)
+    def verify(report, phase):
+        labels = check_page(author, token, report)
+        for width, command in sessions.items():
+            observe(command, folder, phase, labels, width)
 
-    try:
-        sign_in(command, web, author)
-        browser("open", web + "/author/settings")
-        browser("record", "start", str(folder / "diagnostics.webm"))
-        browser("open", web + "/author/settings")
-        yield lambda report, phase: observe(
-            browser, folder, phase, check_page(author, token, report)
-        )
-        browser("record", "stop")
-    finally:
-        browser("close")
+    with ExitStack() as stack:
+        for width in (390, 320, 1280):
+            command = browser_command(f"recovery112-{width}", worktree=folder.parents[1])
+            sessions[width] = command
+            stack.callback(output, *command, "close")
+            output(*command, "set", "viewport", str(width), "850")
+            sign_in(command, web, author)
+            output(*command, "open", web + "/author/settings")
+            if width == 390:
+                output(*command, "record", "start", str(folder / "diagnostics.webm"))
+                stack.callback(output, *command, "record", "stop")
+                output(*command, "open", web + "/author/settings")
+        yield verify
