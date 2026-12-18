@@ -88,6 +88,284 @@ class Reliability(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.watch.capture()
 
+    def test_damaged_daily_copy_is_reported_even_after_a_fresh_restore(self):
+        for day in range(30):
+            if day:
+                self.now += timedelta(days=1)
+            self.watch.capture()
+        self.watch.drill()
+        messages = []
+        send = controlled_telegram(messages)
+        key = json.loads((self.vault / "daily-2025-01-03").read_text())
+        self.assertEqual(self.watch.monitor(send)["dailyCopies"], 30)
+        self.assertEqual(messages, [])
+
+        for name in ("database.dump", "objects.tar", "sources.tar", "backup.json", "receipt.json"):
+            with self.subTest(name=name):
+                path = self.vault / key / name
+                original = path.read_bytes()
+                path.write_bytes(original[: len(original) // 2])
+                report = self.watch.monitor(lambda _: False)
+                self.assertEqual(report["dailyCopies"], 29)
+                self.assertFalse(report["checks"]["backup"])
+                self.assertEqual(report["telegram"], "pending")
+                self.watch.monitor(send)
+                self.watch.monitor(send)
+                self.assertEqual(len(messages), 1)
+                self.assertIn("Сбой – резервные копии", messages[0])
+                self.assertEqual(path.read_bytes(), original[: len(original) // 2])
+
+                path.write_bytes(original)
+                report = self.watch.monitor(send)
+                self.assertEqual(report["dailyCopies"], 30)
+                self.assertTrue(report["checks"]["backup"])
+                self.assertEqual(len(messages), 2)
+                self.assertIn("Восстановлено – резервные копии", messages[1])
+                messages.clear()
+
+    def test_calendar_rejects_misdated_or_ambiguous_points_without_deleting_them(self):
+        self.watch.capture()
+        day = self.vault / "daily-2025-01-01"
+        key = json.loads(day.read_text())
+        old = self.vault / key
+        receipt = old / "receipt.json"
+        raw = receipt.read_bytes()
+        self.now += timedelta(days=1)
+        self.watch.capture()
+        self.watch.drill()
+        self.assertEqual(self.watch.daily_copies(), 2)
+
+        for change in ({"recordedAt": self.now.isoformat()}, {"fingerprints": {}}):
+            altered = json.loads(raw)
+            altered["record"].update(change)
+            receipt.write_text(json.dumps(altered))
+            self.assertEqual(self.watch.daily_copies(), 1)
+        receipt.write_bytes(raw)
+
+        other = self.vault / "copy"
+        archive = old / "objects.tar"
+        archive.rename(other)
+        archive.symlink_to(other)
+        self.assertEqual(self.watch.daily_copies(), 1)
+        archive.unlink()
+        other.rename(archive)
+        self.assertEqual(self.watch.daily_copies(), 2)
+
+        day.write_text(json.dumps(json.loads((self.vault / "latest").read_text())))
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        self.assertEqual(self.watch.daily_copies(), 1)
+        self.assertEqual(receipt.read_bytes(), raw)
+        day.write_text(json.dumps(key))
+        receipt.write_text("{")
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        self.assertEqual(self.watch.daily_copies(), 1)
+        self.assertEqual(receipt.read_text(), "{")
+        receipt.write_bytes(raw)
+        self.assertEqual(self.watch.daily_copies(), 2)
+
+    def test_offsets_use_the_utc_day_of_the_database_mark(self):
+        self.now = datetime.fromisoformat("2025-01-02T00:01:00+03:00")
+        self.watch.capture()
+        self.now = datetime.fromisoformat("2025-01-01T21:02:00+00:00")
+        self.watch.drill()
+        result = self.watch.monitor(lambda _: True)
+        self.assertEqual(result["dailyCopies"], 1)
+        self.assertTrue(result["checks"]["backup"])
+        self.now = datetime.fromisoformat("2025-01-02T00:01:00+00:00")
+        self.watch.capture()
+        self.watch.drill()
+        self.assertEqual(self.watch.daily_copies(), 2)
+        (self.vault / "daily-2025-01-01").unlink()
+        report = self.watch.monitor(lambda _: True)
+        self.assertEqual(report["dailyCopies"], 1)
+        self.assertFalse(report["checks"]["backup"])
+
+    def test_repeat_monitor_reuses_only_unchanged_daily_checks_across_processes(self):
+        import backup
+        import os
+        from unittest.mock import patch
+
+        self.watch.capture()
+        old = self.vault / json.loads((self.vault / "latest").read_text())
+        self.now += timedelta(days=1)
+        self.watch.capture()
+        self.watch.drill()
+        self.assertTrue(self.watch.monitor(lambda _: True)["checks"]["backup"])
+        again = Watch(self.vault, self.adapter, "b" * 64, lambda: self.now)
+        with patch.object(backup, "digest", wraps=backup.digest) as digest:
+            report = again.monitor(lambda _: True)
+            self.assertTrue(report["checks"]["backup"])
+            self.assertFalse(any(call.args[0].parent == old for call in digest.call_args_list))
+
+        archive = old / "sources.tar"
+        original, stamp = archive.read_bytes(), archive.stat()
+        archive.write_bytes(b"x" * len(original))
+        os.utime(archive, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(again.daily_copies(), 1)
+        archive.write_bytes(original)
+        self.assertEqual(again.daily_copies(), 2)
+
+        self.now += timedelta(days=1)
+        with patch.object(backup, "digest", wraps=backup.digest) as digest:
+            self.assertEqual(again.daily_copies(), 2)
+            digest.assert_any_call(archive)
+
+    def test_change_during_an_integrity_check_is_not_confirmed(self):
+        import backup
+        from unittest.mock import patch
+
+        self.watch.capture()
+        path = self.vault / json.loads((self.vault / "latest").read_text()) / "database.dump"
+        digest = backup.digest
+
+        def interrupted(file):
+            result = digest(file)
+            if path == file:
+                file.write_bytes(b"partial")
+            return result
+
+        with patch.object(backup, "digest", side_effect=interrupted):
+            self.assertEqual(self.watch.daily_copies(), 0)
+        self.assertEqual(self.watch.daily_copies(), 0)
+
+    def test_bad_receipt_does_not_prevent_taking_the_next_snapshot(self):
+        self.watch.capture()
+        first = self.vault / json.loads((self.vault / "latest").read_text())
+        (first / "receipt.json").write_text("{")
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        self.watch.drill()
+        self.assertFalse(self.watch.monitor(lambda _: True)["checks"]["backup"])
+        self.assertEqual((first / "receipt.json").read_text(), "{")
+
+    def test_receipt_fingerprint_is_bound_to_the_captured_point(self):
+        self.watch.capture()
+        point = self.vault / json.loads((self.vault / "latest").read_text())
+        receipt = point / "receipt.json"
+        original = receipt.read_bytes()
+        record = json.loads(original)
+        record["record"]["fingerprints"]["rights"] = "0" + "e" * 63
+        changed = json.dumps(record).encode()
+        self.assertEqual(len(changed), len(original))
+        receipt.write_bytes(changed)
+        self.assertEqual(self.watch.daily_copies(), 0)
+        receipt.write_bytes(original)
+        self.assertEqual(self.watch.daily_copies(), 1)
+
+    def test_daily_marker_must_select_the_first_point_even_within_one_day(self):
+        self.watch.capture()
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        marker = self.vault / "daily-2025-01-01"
+        marker.write_bytes((self.vault / "latest").read_bytes())
+        self.assertEqual(self.watch.daily_copies(), 0)
+
+    def test_failed_rotation_reuses_checks_until_the_intermediate_copy_changes(self):
+        import backup
+        from unittest.mock import patch
+
+        self.watch.capture()
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        second = self.vault / json.loads((self.vault / "latest").read_text())
+        archive = second / "sources.tar"
+        original = archive.read_bytes()
+        archive.write_bytes(b"partial")
+        self.now += timedelta(hours=2)
+        self.watch.capture()
+        self.watch.daily_copies()
+        self.now += timedelta(seconds=1)
+        with patch.object(backup, "digest", wraps=backup.digest) as digest:
+            self.watch.capture()
+            self.assertFalse(any(call.args[0].parent == second for call in digest.call_args_list))
+        self.assertTrue(second.is_dir())
+        archive.write_bytes(original)
+        self.now += timedelta(seconds=1)
+        self.watch.capture()
+        self.assertFalse(second.exists())
+
+    def test_rotation_preserves_the_other_points_of_a_damaged_day(self):
+        self.watch.capture()
+        first = self.vault / json.loads((self.vault / "latest").read_text())
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        second = self.vault / json.loads((self.vault / "latest").read_text())
+        self.assertEqual(self.watch.daily_copies(), 1)
+        archive = first / "sources.tar"
+        original = archive.read_bytes()
+        archive.write_bytes(b"partial")
+        self.now += timedelta(hours=2)
+        self.watch.capture()
+        self.assertTrue(second.is_dir())
+        archive.write_bytes(original)
+        receipt = first / "receipt.json"
+        raw = receipt.read_bytes()
+        receipt.write_text(json.dumps({"record": json.loads(raw)["record"]}))
+        self.now += timedelta(days=31)
+        self.watch.capture()
+        self.assertTrue(first.is_dir())
+        self.assertTrue(second.is_dir())
+        receipt.write_bytes(raw)
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        self.assertFalse(first.exists())
+        self.assertFalse(second.exists())
+
+    def test_missing_start_never_resets_a_broken_calendar_to_healthy(self):
+        self.watch.capture()
+        first = self.vault / json.loads((self.vault / "latest").read_text())
+        started = self.vault / "started"
+        original = started.read_bytes()
+        self.now += timedelta(days=1)
+        self.watch.capture()
+        self.watch.drill()
+        (first / "sources.tar").write_bytes(b"partial")
+        messages = []
+        send = controlled_telegram(messages)
+        self.assertFalse(self.watch.monitor(send)["checks"]["backup"])
+        started.unlink()
+        self.now += timedelta(minutes=5)
+        self.watch.capture()
+        self.assertFalse(self.watch.monitor(send)["checks"]["backup"])
+        self.assertFalse(started.exists())
+        self.assertEqual(len(messages), 1)
+        started.write_bytes(original)
+        self.assertFalse(self.watch.monitor(send)["checks"]["backup"])
+
+    def test_unchanged_damage_is_not_rescanned_but_io_errors_are_retried(self):
+        import backup
+        from unittest.mock import patch
+
+        self.watch.capture()
+        point = self.vault / json.loads((self.vault / "latest").read_text())
+        archive = point / "sources.tar"
+        original = archive.read_bytes()
+        archive.write_bytes(b"partial")
+        self.assertEqual(self.watch.daily_copies(), 0)
+        with patch.object(backup, "digest", wraps=backup.digest) as digest:
+            self.assertEqual(self.watch.daily_copies(), 0)
+            digest.assert_not_called()
+        archive.write_bytes(original)
+        with patch.object(backup, "digest", side_effect=OSError):
+            self.assertEqual(self.watch.daily_copies(), 0)
+        self.assertEqual(self.watch.daily_copies(), 1)
+
+    def test_receipt_without_a_seal_remains_readable_only_for_legacy_points(self):
+        self.watch.capture()
+        point = self.vault / json.loads((self.vault / "latest").read_text())
+        self.assertEqual(self.watch.daily_copies(), 1)
+        marker = point / "receipt-sha256.json"
+        marker.unlink()
+        self.assertEqual(self.watch.daily_copies(), 0)
+        receipt = point / "receipt.json"
+        legacy = json.loads(receipt.read_text())
+        legacy.pop("format")
+        receipt.write_text(json.dumps(legacy))
+        self.assertEqual(self.watch.daily_copies(), 1)
+        self.assertEqual(self.watch.drill()["lossSeconds"], 0)
+
     def test_corruption_and_wrong_rights_never_pass_a_drill(self):
         self.watch.capture()
         self.restored["fingerprints"] = self.sample["fingerprints"] | dict(rights="f" * 64)

@@ -7,9 +7,10 @@ import struct
 import subprocess
 
 
-def browser_command(prefix):
+def browser_command(prefix, *, worktree=None):
+    """Register temporary recovery clones against their owning worktree."""
     def run(*args):
-        return subprocess.check_output(args, text=True).strip()
+        return subprocess.check_output(args, cwd=worktree, text=True).strip()
 
     session = run("agent-browser", "session", "id", "--scope", "worktree", "--prefix", prefix)
     namespace = "kirill-agents"

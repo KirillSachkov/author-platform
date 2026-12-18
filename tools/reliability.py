@@ -5,41 +5,19 @@ import fcntl
 import hashlib
 import http.client
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
-import math
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 
 import backup
+import reliability_vault as points
+from reliability_vault import age, read, require, write
 
-FINGERPRINTS = {"materials", "orders", "payments", "purchases", "rights", "objects", "sources"}
 LIMIT = 900
-
-
-def require(condition):
-    if not condition:
-        raise ValueError("Не пройдена проверка надёжности")
-
-
-def write(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
-        json.dump(data, out)
-    Path(out.name).replace(path)
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def age(now, stamp):
-    seconds = (now - datetime.fromisoformat(stamp)).total_seconds()
-    require(seconds >= 0)
-    return math.ceil(seconds)
 
 
 def read_probe(adapter, author_bot=None):
@@ -72,75 +50,34 @@ class Watch:
             record = self.adapter("snapshot", point)
             manifest = backup.inspect(point)
             require(manifest["revision"] == probe["revision"])
-            require(
-                set(record["fingerprints"]) == FINGERPRINTS
-                and all(re.fullmatch("[a-f0-9]{64}", value) for value in record["fingerprints"].values())
-            )
-            stamp = record["recordedAt"]
+            stamp = points.recorded_at(record)
             require(age(self.clock(), stamp) <= LIMIT)
+            key = points.key_for(stamp)
             previous = self.vault / "latest"
             if previous.exists():
-                last = read(self.vault / read(previous) / "receipt.json")["record"]["recordedAt"]
-                require(datetime.fromisoformat(stamp) > datetime.fromisoformat(last))
-            write(
-                point / "receipt.json",
-                dict(record=record, manifest=manifest, sources=backup.digest(point / "sources.tar")),
-            )
-            key = datetime.fromisoformat(stamp).astimezone(timezone.utc).strftime("%Y-%m-%d-%H%M%S%f")
-            if not (self.vault / "started").exists():
+                require(key > points.selected(previous).name)
+            points.save_receipt(point, record, manifest)
+            if not (self.vault / "started").exists() and not previous.exists() and not any(
+                re.fullmatch(points.POINT_KEY, p.name) or p.name.startswith("daily-") for p in self.vault.iterdir()
+            ):
                 write(self.vault / "started", stamp)
             point.rename(self.vault / key)
             write(self.vault / "latest", key)
             day = self.vault / ("daily-" + key[:10])
             if not day.exists():
                 write(day, key)
-            self._expire()
+            points.expire(self.vault, self.clock())
             return record
 
     def daily_copies(self, today=None):
-        today = today or self.clock().date()
-        total = 0
-        for offset in range(30):
-            day = self.vault / ("daily-" + str(today - timedelta(days=offset)))
-            if day.exists():
-                key = read(day)
-                require(
-                    re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{12}", key)
-                    and key.startswith(day.name[6:])
-                )
-                path = self.vault / key
-                if all(
-                    (path / name).is_file()
-                    for name in (*backup.FILES, "backup.json", "sources.tar", "receipt.json")
-                ):
-                    total += 1
-        return total
-
-    def _expire(self):
-        # Only remove points recorded by this controller in its dedicated private vault.
-        for point in self.vault.iterdir():
-            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{12}", point.name):
-                continue
-            receipt = point / "receipt.json"
-            if point.is_symlink() or not receipt.is_file() or point.name == read(self.vault / "latest"):
-                continue
-            seconds = age(self.clock(), read(receipt)["record"]["recordedAt"])
-            day = self.vault / ("daily-" + point.name[:10])
-            if day.exists() and read(day) == point.name:
-                if seconds <= 30 * 86400:
-                    continue
-                day.unlink()
-            if seconds > 3600:
-                shutil.rmtree(point)
+        now = self.clock().astimezone(timezone.utc)
+        return points.daily_copies(self.vault, now, today or now.date())
 
     def drill(self):
         start = self.clock()
-        point = self.vault / read(self.vault / "latest")
-        receipt = read(point / "receipt.json")
-        require(
-            backup.inspect(point) == receipt["manifest"]
-            and backup.digest(point / "sources.tar") == receipt["sources"]
-        )
+        point = points.selected(self.vault / "latest")
+        receipt = points.read_receipt(point)
+        points.verify_point(point, receipt)
         actual = self.adapter("restore", point)
         require(
             actual.get("isolated") is True and actual["fingerprints"] == receipt["record"]["fingerprints"]
@@ -184,28 +121,27 @@ class Watch:
             dailyCopies=0,
         )
         try:
-            latest = self.vault / read(self.vault / "latest")
-            receipt = read(latest / "receipt.json")
+            latest = points.selected(self.vault / "latest")
+            receipt = points.read_receipt(latest)
             record = receipt["record"]
             report["recordedAt"] = record["recordedAt"]
             drill = read(self.vault / "drill.json")
             require(receipt["manifest"]["revision"] == revision == drill.pop("revision"))
             report.update(drill)
-            day = datetime.fromisoformat(record["recordedAt"]).date()
+            day = points.utc(record["recordedAt"]).date()
             report["dailyCopies"] = self.daily_copies(day)
-            days = (day - datetime.fromisoformat(read(self.vault / "started")).date()).days + 1
+            days = (day - points.utc(read(self.vault / "started")).date()).days + 1
+            require(days >= 1)
             require(
                 age(now, record["recordedAt"]) <= LIMIT
                 and age(now, drill["restoredAt"]) <= 86400
                 and 0 <= drill["lossSeconds"] <= LIMIT
-                and backup.inspect(latest) == receipt["manifest"]
-                and backup.digest(latest / "sources.tar") == receipt["sources"]
-                and report["dailyCopies"] >= min(days, 30)
-                and all((latest / name).is_file() for name in (*backup.FILES, "sources.tar", "backup.json"))
+                and report["dailyCopies"] == min(days, points.DAYS)
                 and not any((self.vault / (job + ".failed")).exists() for job in ("capture", "drill"))
             )
+            points.verify_point(latest, receipt)
             checks["backup"] = checks["backup"] is not False
-        except (OSError, ValueError, KeyError, TypeError):
+        except points.DAMAGED:
             checks["backup"] = False
 
         failed = {key for key, ok in checks.items() if ok is False}

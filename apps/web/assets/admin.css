@@ -16,6 +16,13 @@
 .adm .rts {
   overflow-wrap: anywhere;
 }
+.adm .diagnostic-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.adm .diagnostic-row .rt {
+  flex-basis: auto;
+}
 .adm .adm-note:empty {
   display: none;
 }

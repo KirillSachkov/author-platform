@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
@@ -16,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from reliability import Watch, transport
 from reliability_source import probe
 from reliability_fixture import controlled_telegram
+from reliability_diagnostics import diagnostic_views
 from unittest.mock import patch
 import subprocess
 from cabinet_fixture import account, expect, output, revision, sql, status, web
@@ -86,53 +86,44 @@ with tempfile.TemporaryDirectory() as scratch:
         RELIABILITY_AUTHOR_BOT_ID="43",
     )
     watch = Watch(vault, transport(Path("tools/reliability_adapter.py").resolve()), "b" * 64)
+    # Keep one retained point independent of the latest successful restore.
+    watch.capture()
+    older = vault / json.loads((vault / "latest").read_text())
     record = watch.capture()
+    assert older.name != json.loads((vault / "latest").read_text())
     drill = watch.drill()
     assert drill["restoredRecord"] == record["recordedAt"] and drill["lossSeconds"] <= 900
     messages = []
-
     receive = controlled_telegram(messages)
     report = watch.monitor(receive)
+    healthy = report["dailyCopies"]
     assert report["checks"]["backup"] and not report["checks"]["bot"]
     assert messages and "авторский бот" in messages[0]
-    with urlopen(
-        Request(web + "/api/v1/diagnostics", headers={"Authorization": "Bearer " + token})
-    ) as response:
-        result = json.load(response)
-    assert result == expect(200, "diagnostics", session=author)[1]
-    assert result["state"] == "current" and result["report"] == report
-    with urlopen(Request(web + "/author/diagnostics", headers={"Cookie": author})) as response:
-        page = response.read().decode()
-        assert "Восстановленная запись" in page and revision[:12] in page
-    if folder := os.getenv("RELIABILITY_BROWSER"):
-        session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "recovery112")
-
-        def browser(*args):
-            return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
-
+    assert healthy in (1, 2)  # UTC midnight can fall between captures.
+    archive = older / "objects.tar"
+    original = archive.read_bytes()
+    assert original
+    with diagnostic_views(author, token) as verify:
+        verify(report, "")
+        messages.clear()
         try:
-            for name, value in SimpleCookie(author).items():
-                browser("cookies", "set", name, value.value, "--url", web, "--http-only")
-            browser("open", web + "/author/settings")
-            browser("record", "start", str(Path(folder) / "diagnostics.webm"))
-            browser("open", web + "/author/settings")
-            browser("click", 'a[href="/author/diagnostics"]')
-            browser("wait", "--text", "Восстановленная запись")
-            view = browser("snapshot")
-            assert revision[:12] in view and "управляемый бот" in view and "900 с" in view
-            for width in ("390", "1280"):
-                browser("set", "viewport", width, "850")
-                assert json.loads(
-                    browser("eval", "document.documentElement.scrollWidth <= innerWidth", "--json")
-                )["data"]["result"]
-                browser("screenshot", str(Path(folder) / ("diagnostics-" + width + ".png")), "--full")
-            browser("record", "stop")
+            archive.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            assert watch.monitor(lambda _: False)["telegram"] == "pending"
+            broken = watch.monitor(receive)
+            assert len(messages) == 1 and "резервные копии" in messages[0]
+            assert broken["telegram"] == "confirmed" and not broken["checks"]["backup"]
+            assert broken["dailyCopies"] == healthy - 1
+            verify(broken, "-damaged")
         finally:
-            browser("close")
-    stale = report | dict(checkedAt="2025-01-01T00:00:00Z")
+            archive.write_bytes(original)
+        repaired = watch.monitor(receive)
+        assert len(messages) == 2 and "Восстановлено – резервные копии" in messages[-1]
+        assert repaired["checks"]["backup"] and repaired["dailyCopies"] == healthy
+        verify(repaired, "-repaired")
+    stale = repaired | dict(checkedAt="2025-01-01T00:00:00Z")
     assert watch.adapter("report", stale)["ok"]
     assert expect(200, "diagnostics", session=author)[1]["state"] == "stale"
-    assert watch.adapter("report", report)["ok"]
+    assert watch.adapter("report", repaired)["ok"]
     expect(200, "delegation/revoke", {}, author)
     try:
         urlopen(Request(web + "/api/v1/diagnostics", headers={"Authorization": "Bearer " + token}))
@@ -182,7 +173,17 @@ with tempfile.TemporaryDirectory() as scratch:
                 revision=revision,
                 provider="controlled",
                 queueAlerts=list(faults),
-                report=report,
+                report=repaired,
+                dailyIntegrity=dict(
+                    healthy=healthy,
+                    damaged=broken["dailyCopies"],
+                    afterRepair=repaired["dailyCopies"],
+                    latestRestored=True,
+                    olderSeparate=True,
+                    alertRetried=True,
+                    recoveryConfirmed=True,
+                    apiAndCabinetAgree=True,
+                ),
                 amount=36000,
                 payments=1,
                 rights=1,

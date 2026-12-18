@@ -42,7 +42,7 @@ export async function serveDiagnostics(
   }
   const { revision, state, report } = diagnostics.parse(await reply.json());
   const row = (name: string, value: string) =>
-    `<div class="row"><span class="rt">${h(name)}</span><strong>${h(value)}</strong></div>`;
+    `<div class="row diagnostic-row"><span class="rt">${h(name)}</span><strong>${h(value)}</strong></div>`;
   const summary =
     state === "missing"
       ? "Нет отчёта. Проверь подключение мониторинга."
