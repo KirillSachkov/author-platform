@@ -5,6 +5,34 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+def start_from_home(page, origin, destination, width):
+    """Open the entitled programme, visit a closed lesson and come back to it."""
+    card = page.locator(".day-page a.ccard")
+    expect(card).to_have_count(1)
+    expect(card).to_contain_text("Наблюдение за светом")
+    programme = card.get_attribute("href")
+    assert re.fullmatch(r"/courses/[a-f0-9-]{36}\?published=1", programme)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=destination / f"home-member-{width}.png", animations="disabled")
+    card.focus()
+    card.press("Enter")
+    expect(page).to_have_url(origin + programme)
+    lesson = page.locator(".prog a.les").filter(has_text="Вечерний свет")
+    expect(lesson).to_have_count(1)
+    route = lesson.get_attribute("href")
+    assert route.startswith(programme.split("?")[0] + "/lessons/")
+    with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
+        lesson.click()
+    assert visit.value.status == 200 and visit.value.json()["visitId"]
+    expect(page.locator("article [data-completed]").first).to_be_visible()
+    page.goto(origin + "/")
+    resume = page.locator(".day-flow a.contm")
+    expect(resume).to_have_attribute("href", route)
+    expect(resume).to_contain_text("Вечерний свет")
+    expect(card).to_have_count(0)
+    page.screenshot(path=destination / f"home-resume-{width}.png", animations="disabled")
+
+
 def exercise(origin, owner, destination):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
@@ -22,6 +50,8 @@ def exercise(origin, owner, destination):
                     page.goto(origin+"/author/verification")
                     page.get_by_role("link", name="Открыть проверочные профили").click()
                     page.get_by_role("button", name="Начать проверку «Участник клуба»").click()
+                    start_from_home(page, origin, destination, width)
+
                     def action(label, expected, after=None):
                         page.locator(".trial summary").click()
                         page.locator(".trial").get_by_text(expected, exact=False).first.wait_for()

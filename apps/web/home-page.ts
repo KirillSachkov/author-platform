@@ -347,6 +347,10 @@ function clubHome(data: HomeData) {
   const latest = fresh.length
     ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card, i) => `<a href="${h(card.route!)}"><span class="art">${card.fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">` : artwork("cover-" + covers[i % covers.length])}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`
     : "";
+  const courses =
+    !flow && !notices && !latest && cabinet.courses.length
+      ? `<section>${sectionHead("Мои курсы")}<div class="cshelf">${cabinet.courses.map(courseCard).join("")}</div></section>`
+      : "";
   const errors = [
     !community && failed("Не удалось загрузить сообщества"),
     !news && failed("Не удалось загрузить объявления"),
@@ -360,7 +364,7 @@ function clubHome(data: HomeData) {
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${errors}</div>`,
+    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
     scripts: ["/home.js", "/live.js"],
   });
 }

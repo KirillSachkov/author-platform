@@ -772,3 +772,70 @@ await test("club home puts shortcuts before onboarding and keeps saved items ava
   assert.match(seen, /class="start-club".*?>1\/3</s);
   assert.ok(!body.includes('href="/club/navigation"'));
 });
+
+await test("new club members can open precisely their own programmes from an otherwise empty Home", async (t) => {
+  const first = {
+    id: "00000168-0000-4000-8000-000000000001",
+    title: "Звук в студии",
+    cover: "sound",
+    modules: 0,
+    lessons: 3,
+    club: true,
+    stopped: null,
+    updated: false,
+  };
+  const second = {
+    ...first,
+    id: "00000168-0000-4000-8000-000000000002",
+    title: "Цвет и свет",
+    club: false,
+  };
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/courses/cabinet":
+        return json(res, 200, {
+          ...cabinet,
+          club: { lifetime: true, expires: null, previous: null },
+          courses:
+            req.headers.cookie === "session=other" ? [] : [first, second],
+        });
+      case "/api/v1/community/club":
+        return json(res, 200, {
+          introduction:
+            req.headers.cookie === "session=new"
+              ? { video: "https://media.example.test/hello" }
+              : null,
+          linked: true,
+          rows: [],
+        });
+      case "/api/v1/courses/knowledge":
+      case "/api/v1/courses/knowledge?filter=recent":
+        return json(res, 200, { cards: [] });
+      case "/api/v1/courses/announcements":
+      case "/api/v1/courses/live":
+        return json(res, 200, { items: [] });
+      default:
+        return json(res, 503, {});
+    }
+  });
+  t.after(web.close);
+  const links = async (session: string, path: string) => {
+    const response = await fetch(web.url + path, {
+      headers: { cookie: "session=" + session },
+    });
+    assert.equal(response.status, 200);
+    const page = await response.text();
+    return Array.from(
+      page.matchAll(/href="(\/courses\/[\da-f-]{36}\?published=1)"/g),
+      ([, route]) => route,
+    );
+  };
+  const available = await links("member", "/?tab=courses");
+  assert.deepEqual(
+    available,
+    [first, second].map((c) => `/courses/${c.id}?published=1`),
+  );
+  assert.deepEqual(await links("member", "/"), available);
+  assert.deepEqual(await links("other", "/"), []);
+  assert.deepEqual(await links("new", "/"), []);
+});
