@@ -64,7 +64,12 @@ function features(page: Document) {
   const scripts: string[] = [];
   for (const script of page.querySelectorAll<HTMLScriptElement>("script")) {
     const src = script.getAttribute("src") ?? "";
-    if (src === "/cabinet-theme.js" || src === "/cabinet.js") continue;
+    if (
+      src === "/cabinet-theme.js" ||
+      src === "/cabinet.js" ||
+      src === "/navigation-prototype.js"
+    )
+      continue;
     if (
       src === "/account.js" &&
       !page.querySelector('#signed-in:not([hidden]):not([aria-busy="true"])')

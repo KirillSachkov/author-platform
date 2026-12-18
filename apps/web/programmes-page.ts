@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
   authorCourse,
@@ -54,7 +55,12 @@ import {
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { programmePage, lessonPage } from "./learner-page.js";
-import { courseCard, lessonsCount, ownCourses } from "./course-cards.js";
+import {
+  courseCard,
+  lessonsCount,
+  ownCourses,
+  courseInProgress,
+} from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
@@ -472,7 +478,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const mine = url.searchParams.get("mine") === "1";
     const all = cabinet?.courses ?? [];
-    const cards = mine ? ownCourses(all) : all;
+    const complete =
+      readerPreview && !mine && url.searchParams.get("completed") === "1";
+    const started = readerPreview
+      ? all.filter(courseInProgress)
+      : ownCourses(all);
+    const finished = all.filter((c) => c.progress?.completedAt);
+    const cards = mine ? started : complete ? finished : all;
     const segment = (label: string, route: string, on: boolean) =>
       `<a class="segb${on ? " on" : ""}" href="${route}"${on ? ' aria-current="true"' : ""}>${label}</a>`;
     const menu = [
@@ -480,16 +492,27 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         label: "Все курсы",
         icon: "grid",
         route: "/courses",
-        on: !mine,
+        on: !mine && !complete,
         count: all.length,
       },
       {
-        label: "Мои курсы",
+        label: readerPreview ? "В процессе" : "Мои курсы",
         icon: "book",
         route: "/courses?mine=1",
         on: mine,
-        count: ownCourses(all).length,
+        count: started.length,
       },
+      ...(readerPreview
+        ? [
+            {
+              label: "Завершённые",
+              icon: "book",
+              route: "/courses?completed=1",
+              on: complete,
+              count: finished.length,
+            },
+          ]
+        : []),
     ];
     res.end(
       cabinetPage({
@@ -497,10 +520,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         cabinet,
         section: "courses",
         menu: cabinet ? menu : [],
-        body: `<div class="page">${hero("Курсы", cabinet)}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
+        body: `<div class="page">${hero("Курсы", cabinet, "navigation")}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
-            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${mine ? "Пока нет своих курсов" : "Опубликованных курсов пока нет"}</div>${mine ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
+            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? (readerPreview ? "Пока нет начатых курсов" : "Пока нет своих курсов") : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
         }</div>`,
       }),
     );
@@ -512,6 +535,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       return;
     }
     if (url.searchParams.get("view") === "collections") {
+      if (readerPreview) {
+        res.writeHead(302, { Location: "/courses/library#collections" }).end();
+        return;
+      }
       const guides = await readGuides(cookie).catch(() => null);
       if (guides) res.end(collectionsPage(cabinet, guides));
       else notice(503, "Не удалось загрузить подборки", retry, "knowledge");

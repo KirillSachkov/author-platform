@@ -40,6 +40,7 @@ async function toggleBookmark(button: HTMLButtonElement) {
           saved ? "Убрать из сохранённого" : "Сохранить",
         );
     }
+    button.dispatchEvent(new Event("bookmark-change", { bubbles: true }));
     notify(
       saved
         ? "Сохранено · на Главной в «Мои материалы»"

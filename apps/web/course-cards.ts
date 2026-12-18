@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
   KnowledgeCard,
@@ -125,9 +126,39 @@ export function materialSource(card: KnowledgeCard, showCourse = true) {
     return { text: `Курс «${card.courses[0].title}»`, club: false };
   return null;
 }
+export function previewTile(
+  title: string,
+  label: string,
+  image: string,
+  symbol: string,
+  status = "",
+) {
+  const file = symbol === "template" || symbol === "download";
+  const art =
+    file && !image.includes("<img")
+      ? `<span class="kc-file">${icon("doc", 36)}${h(label.split(" · ").at(-1)!)}</span>`
+      : image;
+  return `<span class="kc-art">${art}<span class="kc-kind">${icon(symbol, 14)}${h(file ? "Файл" : label)}</span>${status}</span><span class="kc-info"><span class="kc-title">${title}</span></span>`;
+}
+// Short cover lines for the local sound workshop.
+const coverLines = new Map([
+  ["Два микрофона и один голос", "Два микрофона"],
+  ["Звуковой переход", "Переходы"],
+  ["Как убрать гул в комнате", "Без гула"],
+  ["Первая минута истории", "00:00 – 01:00"],
+  ["Разбор финальной сцены", "Финал"],
+  ["Расстояние до источника", "Дистанция"],
+  ["Склейка без щелчка", "Склейка"],
+  ["Чек-лист перед выездом", "На выезд"],
+  ["Что слышно за кадром", "За кадром"],
+  ["Как слушать пространство", "Пространство"],
+  ["Проверка записи", "Контроль"],
+  ["Схема расстановки", "Расстановка"],
+]);
 export function materialCard(
   card: KnowledgeCard,
   href: string | null = card.route,
+  { bookmark = true } = {},
 ) {
   const { fact } = card;
   const kind = fact?.kind ?? "text";
@@ -149,8 +180,60 @@ export function materialCard(
           `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
       )
       .join("");
+    if (readerPreview)
+      return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
     return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
   };
+  if (readerPreview) {
+    const tone =
+      Array.from(fact?.topic || card.title).reduce(
+        (sum, c) => sum + c.charCodeAt(0),
+        0,
+      ) % 6;
+    const line =
+      coverLines.get(card.title) ??
+      (card.title.split(":")[0]!.length <= 18
+        ? card.title.split(":")[0]!
+        : fact?.topic || "Статья");
+    const bars = Array.from({ length: 27 }, (_, i) => {
+      const length =
+        3 +
+        Math.round(
+          13 *
+            (1 + Math.cos(i * 0.48 + tone)) *
+            Math.abs(Math.sin((i + 1) * card.title.length)),
+        );
+      return `<path stroke="${i === 13 ? "#ce430f" : "currentColor"}" d="M${3 + i * 5} ${17 - length / 2}v${length}"/>`;
+    }).join("");
+    const cover =
+      fact?.image && href
+        ? `<img loading="lazy" alt="" src="/api/v1/lessons/${card.id}/assets/${fact.image}">`
+        : kind === "video"
+          ? artwork("wave")
+          : `<span aria-hidden="true" class="kc-paper tone-${tone}"><svg viewBox="0 0 136 34" stroke-width="2.4" stroke-linecap="round">${bars}</svg><b>${h(line)}</b></span>`;
+    const progress =
+      fact?.position && fact.seconds && kind === "video"
+        ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
+        : "";
+    const status =
+      lock ||
+      (fact?.files.length && kind !== "file"
+        ? icon("clip", 15, { label: "Есть вложения" })
+        : "");
+    const tile = open(
+      "kc",
+      previewTile(
+        `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
+        card.live
+          ? kindLabel(fact).replace("Видео", "Запись эфира")
+          : kindLabel(fact),
+        cover,
+        kind === "video" ? "play" : kind === "file" ? "template" : "doc",
+        (status ? `<span class="kc-status">${status}</span>` : "") + progress,
+      ),
+    );
+    return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
+  }
   if (kind === "file") {
     return open(
       "fcard",

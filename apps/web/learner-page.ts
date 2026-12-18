@@ -203,6 +203,7 @@ function courseMaterials(view: ProgrammeView) {
           repeat: null,
         },
         m.route ?? `/courses/${course.id}/lessons/${m.id}`,
+        { bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
         h(lessonPlace(course, m.id, false)),

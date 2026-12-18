@@ -139,6 +139,19 @@ def click(name):
     browser("find", "role", "button", "click", "--name", name)
 
 
+def retry_payment():
+    # The failed-payment form replaces the polling document. Wait for the
+    # replacement and use the same explicit bank as for the original attempt.
+    wait_for_layout(browser)
+    browser("select", "form[data-order] select", "test")
+    browser("check", "form[data-order] [name=purchaseAcceptance]")
+    assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is True
+    button = "form[data-order] button[type=submit]"
+    reveal(browser, button, "Попробовать ещё раз")
+    browser("focus", button)
+    browser("press", "Enter")
+
+
 def capture(name):
     dock_colors = {}
     # The reader starts with a light cabinet. Use the same theme event as the settings.
@@ -270,15 +283,13 @@ try:
         dict(edition=2, terms=edition["terms"]),
         author,
     )
-    browser("check", "[name=purchaseAcceptance]")
-    click("Попробовать ещё раз")
+    retry_payment()
+    browser("wait", "--fn", "location.search === '?terms=changed'")
     browser("wait", "--text", "Условия заказа обновились")
     browser("wait", "--text", "три календарных месяца")
     assert evaluate("document.querySelector('[name=purchaseAcceptance]').checked") is False
     capture("terms-changed")
-    browser("select", "form[data-order] select", "test")
-    browser("check", "[name=purchaseAcceptance]")
-    click("Попробовать ещё раз")
+    retry_payment()
     browser("wait", "--url", "https://bank.example.test/form/**")
     retry = payment_on_form()
     assert retry["attempt"] != payment["attempt"]

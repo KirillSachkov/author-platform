@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
@@ -114,6 +115,7 @@ const scripts = new Map(
     "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
     "/cabinet-navigation.js": "./cabinet-navigation.js",
+    "/navigation-prototype.js": "./navigation-prototype.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
     "/telegram-qr.js": "../../browser/telegram-qr.js",
@@ -144,6 +146,14 @@ const style = (...names: string[]) => ({
   bytes: Buffer.concat(names.map(asset)),
 });
 const assets = new Map([
+  ...(readerPreview
+    ? [
+        [
+          "/cards-prototype.mp4",
+          { type: "video/mp4", bytes: asset("cards-prototype.mp4") },
+        ] as const,
+      ]
+    : []),
   ...["manrope.ttf", "jetbrains-mono.ttf"].map(
     (name) =>
       ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,
@@ -160,6 +170,7 @@ const assets = new Map([
       "top.css",
       "local-roles.css",
       "mist.css",
+      ...(readerPreview ? ["navigation-prototype.css"] : []),
     ),
   ],
   [
@@ -186,6 +197,27 @@ const serve: RequestListener = (req, res) => {
   }
   const asset = req.method === "GET" && assets.get(req.url ?? "");
   if (asset) {
+    if (asset.type === "video/mp4") {
+      const size = asset.bytes.length;
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+      res.setHeader("Accept-Ranges", "bytes");
+      if (range) {
+        const start = Number(range[1]);
+        const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+        if (start > end)
+          res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+        else
+          res
+            .writeHead(206, {
+              "Content-Type": asset.type,
+              "Content-Range": `bytes ${start}-${end}/${size}`,
+              "Content-Length": end - start + 1,
+            })
+            .end(asset.bytes.subarray(start, end + 1));
+        return;
+      }
+      res.setHeader("Content-Length", size);
+    }
     res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
     return;
   }
