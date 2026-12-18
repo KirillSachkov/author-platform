@@ -20,10 +20,20 @@ def expect_calendar_step(page, action, label, months):
     expect(stamp).to_contain_text(date(year, month + 1, day).isoformat() + " UTC")
 
 
+def open_trial(page, origin, role, label):
+    # Creating the isolated database and starting its child can take up to 65 s.
+    url = f"{origin}/author/profiles/trial/{role}/open"
+    button = page.get_by_role("button", name=f"Начать проверку «{label}»", exact=True)
+    with page.expect_response(url, timeout=70000) as opened:
+        button.press("Enter", timeout=70000)
+    assert opened.value.status == 303 and opened.value.request.method == "POST"
+    page.wait_for_url(origin + "/")
+    expect(page.locator(".trial summary")).to_contain_text(label)
+
+
 def start_from_home(page, origin, destination, width, role, label):
     """Open the entitled programme, visit a closed lesson and come back to it."""
-    page.get_by_role("button", name=f"Начать проверку «{label}»").click()
-    expect(page.locator(".trial summary")).to_contain_text(label)
+    open_trial(page, origin, role, label)
     card = page.locator(".day-page a.ccard")
     expect(card).to_have_count(1)
     expect(card).to_contain_text("Наблюдение за светом")
@@ -56,9 +66,8 @@ def other_profiles(page, origin, destination, width, action):
     """Observe home, protected navigation and the bank result for the six other profiles."""
     observed = []
 
-    def start(label):
-        page.get_by_role("button", name=f"Начать проверку «{label}»").click()
-        expect(page.locator(".trial summary")).to_contain_text(label)
+    def start(role, label):
+        open_trial(page, origin, role, label)
         expect(page.locator(".day-page a.ccard")).to_have_count(0)
 
     def finish(role, state):
@@ -70,38 +79,38 @@ def other_profiles(page, origin, destination, width, action):
         expect(page.locator(".trial")).to_have_count(0)
         observed.append(role)
 
-    start("Гость")
+    start("guest", "Гость")
     expect(page.get_by_role("button", name="Войти через Telegram")).to_be_visible()
     page.locator(".trial").get_by_role("link", name="Открытый урок").click()
     expect(page.locator("article")).to_contain_text("Утренний свет")
     expect(page.locator("article [data-completed]")).to_have_count(0)
     finish("guest", "Без оплаты · Нет членства")
 
-    start("Без покупок")
+    start("registered", "Без покупок")
     page.goto(origin + "/courses?mine=1")
     expect(page.get_by_text("Пока нет своих курсов", exact=True)).to_be_visible()
     finish("registered", "Без оплаты · Нет членства")
 
-    start("Получатель материала")
+    start("recipient", "Получатель материала")
     page.goto(origin + "/courses/library?filter=received")
     expect(page.locator("main")).to_contain_text("Лист наблюдений")
     expect(page.locator("main")).to_contain_text("Личная выдача")
     expect(page.locator("main")).not_to_contain_text("Вечерний свет")
     finish("recipient", "Без оплаты · Нет членства")
 
-    start("Покупатель курса")
+    start("buyer", "Покупатель курса")
     expect(page.locator(".chero")).to_contain_text("Наблюдение за светом")
     page.locator(".chero").get_by_role("link", name="Программа").click()
     expect(page.locator(".prog")).to_contain_text("Вечерний свет")
     finish("buyer", "Без оплаты · Нет членства")
 
-    start("Бывший участник")
+    start("former", "Бывший участник")
     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
     page.goto(origin + "/club")
     expect(page.locator("main")).to_contain_text("Вернуться в клуб")
     finish("former", "Оплачено · Нет членства")
 
-    start("Отказ оплаты")
+    start("declined", "Отказ оплаты")
     expect(page.locator("main")).to_contain_text("Оплата не прошла")
     expect(page.locator("main")).not_to_contain_text("Наблюдение за светом")
     finish("declined", "Банк отказал · Нет членства")
@@ -196,12 +205,17 @@ def exercise(origin, owner, destination):
                         resume.click()
                     assert visit.value.status == 200 and visit.value.json()["visitId"]
                     expect(page).to_have_url(origin + route + "?from=%2F")
-                    expect(page.get_by_role("link", name="К главной")).to_have_attribute("href", "/")
+                    back = page.get_by_role("link", name="К главной")
+                    expect(back).to_have_attribute("href", "/")
                     expect(page.locator("article [data-completed]").first).to_be_visible()
                     page.screenshot(
                         path=destination / f"home-retained-multiple-{width}.png",
                         animations="disabled",
                     )
+                    back.click()
+                    expect(page).to_have_url(origin + "/")
+                    expect(page.locator(".chero")).to_contain_text("Вечерний свет")
+                    expect(resume).to_have_attribute("href", route)
                     action("Завершить и очистить", "Нет членства")
                     page.get_by_role("heading", name="Годовой цикл").wait_for()
                     expect(page.locator(".trial")).to_have_count(0)
