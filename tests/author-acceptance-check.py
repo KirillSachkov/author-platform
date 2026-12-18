@@ -50,19 +50,41 @@ class AuthorEvidence(unittest.TestCase):
             for report in self.reports:
                 name = "author-actions-" + report["source"] + ".json"
                 (root / name).write_text(json.dumps(report))
-            self.assertEqual(collect(root, revision)["blocked"], [preview])
+            self.assertEqual(collect(root, revision, local=True)["blocked"], [preview])
+            with self.assertRaises(ValueError):
+                collect(root, revision)
             nested = root / "older"
             nested.mkdir()
             duplicate = nested / "author-actions-playback.json"
             duplicate.write_text(json.dumps(self.reports[1]))
             with self.assertRaises(ValueError):
-                collect(root, revision)
+                collect(root, revision, local=True)
             duplicate.unlink()
             for index in (0, 1):
                 name = "author-actions-" + self.reports[index]["source"] + ".json"
                 (root / name).write_text(json.dumps(self.reports[1 - index]))
             with self.assertRaises(ValueError):
-                collect(root, revision)
+                collect(root, revision, local=True)
+
+    def test_require_the_actual_artifact_for_each_report(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            editorial = root / "editorial" / ("stand-" + revision)
+            folders = [editorial, root / "playback", root / "progress"]
+            for parent in folders:
+                parent.mkdir(parents=True)
+            (editorial / "author-inventory.json").write_text(json.dumps(self.inventory))
+            for parent, report in zip(folders, self.reports):
+                path = parent / ("author-actions-" + report["source"] + ".json")
+                path.write_text(json.dumps(report))
+            self.assertEqual(collect(root, revision)["blocked"], [preview])
+            for file in list(root.rglob("*.json")):
+                with self.subTest(file=file.name):
+                    wrong = "progress" if file.parent.name == "playback" else "playback"
+                    moved = file.rename(root / wrong / file.name)
+                    with self.assertRaises(ValueError):
+                        collect(root, revision)
+                    moved.rename(file)
 
     def test_reject_coverage_claims_from_unrelated_scenarios(self):
         mcp, playback, privacy = self.reports

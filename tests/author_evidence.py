@@ -1,10 +1,10 @@
 """Combine actual owner operations from the controlled stands of a single build."""
 
+from argparse import ArgumentParser
 from pathlib import Path
 import json
 import re
 import subprocess
-import sys
 
 
 sources = {"mcp": "MCP", "playback": "API", "privacy": "API"}
@@ -67,17 +67,26 @@ def assess(revision, inventory, reports):
     )
 
 
-def collect(root, revision):
-    def read(name):
-        files = list(root.rglob(name + ".json"))
-        if len(files) != 1:
-            raise ValueError("Нужен один файл " + name)
-        return json.loads(files[0].read_text())
+def collect(root, revision, *, local=False):
+    # The editorial archive also contains the feature registry, so only it retains
+    # the stand directory. Playback and progress archive that directory directly.
+    folders = {
+        "mcp": root / "editorial" / ("stand-" + revision),
+        "playback": root / "playback",
+        "privacy": root / "progress",
+    }
 
-    inventory = read("author-inventory")
+    def read(name, source):
+        file = name + ".json"
+        expected = (root if local else folders[source]) / file
+        if list(root.rglob(file)) != [expected]:
+            raise ValueError("Нужен один файл из соответствующего сценария " + name)
+        return json.loads(expected.read_text())
+
+    inventory = read("author-inventory", "mcp")
     reports = []
     for source in sources:
-        report = read("author-actions-" + source)
+        report = read("author-actions-" + source, source)
         if report["source"] != source:
             raise ValueError("Имя файла не соответствует сценарию " + source)
         reports.append(report)
@@ -86,8 +95,11 @@ def collect(root, revision):
 
 if __name__ == "__main__":
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    result = collect(Path(sys.argv[1]), revision)
+    parser = ArgumentParser()
+    parser.add_argument("artifacts", type=Path, nargs="?")
+    folder = parser.parse_args().artifacts
     target = Path(".evidence") / ("stand-" + revision)
+    result = collect(folder or target, revision, local=folder is None)
     target.mkdir(parents=True, exist_ok=True)
     (target / "author-acceptance.json").write_text(json.dumps(result, indent=2, sort_keys=True))
     print("Проверено", len(result["actions"]), "доступно", result["available"])
