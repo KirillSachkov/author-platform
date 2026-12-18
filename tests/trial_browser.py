@@ -101,7 +101,7 @@ def exercise(origin, owner, destination):
                     expect_calendar_step(page, action, "Через год", 12)
                     expect_calendar_step(page, action, "Через месяц", 1)
                     expect(page.locator(".day-flow a.contm")).to_contain_text("Вечерний свет")
-                    action("Завершить и очистить", "Клуб доступен")
+                    action("Завершить и очистить", "Без оплаты · Клуб доступен")
                     start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
                     action("К концу членства", "Клуб доступен")
                     expect(page.get_by_text("Клуб закончился", exact=True)).to_be_visible()
