@@ -11,7 +11,7 @@ import json
 import os
 
 from cabinet_fixture import account, expect, output, revision, sql, status, web
-from stand_browser import browser_command, sign_in
+from stand_browser import browser_command, capture_viewport, sign_in, wait_for_layout
 from support_bank_fixture import attempt, notify, profile, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
@@ -48,9 +48,9 @@ def link(email,person):
 def capture(page,selector):
     for width,height in [(390,844),(1280,900)]:
         browser("set","viewport",str(width),str(height))
-        assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
+        wait_for_layout(browser)
         browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
-        browser("screenshot",str((folder/f"{page}-{width}.png").resolve()))
+        capture_viewport(browser, folder / f"{page}-{width}.png", width, height)
 
 output(*role,"grant",data=owner_email)
 try:
@@ -203,7 +203,8 @@ try:
     link(buyer_email,buyer_tg)
     club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])
     for number in range(3):
-        if number==2:support("preferences",update={"sales":True,"renewals":False})
+        if number == 2:
+            support("preferences", update={"sales": True, "renewals": False})
         purchase(club)
         messages=json.loads(run_node(telegram_script))
         if number==2:

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from cabinet_fixture import output, revision, web
-from stand_browser import browser_command, sign_in
+from stand_browser import browser_command, capture_viewport, sign_in, wait_for_layout
 
 
 @contextmanager
@@ -28,26 +28,13 @@ def views(browser, folder, name, selector, text):
     for width, height in [(390, 844), (1440, 960)]:
         browser("set", "viewport", str(width), str(height))
         browser("wait", selector)
-        browser(
-            "wait",
-            "--fn",
-            "document.fonts.status === 'loaded' && document.documentElement.scrollWidth <= innerWidth",
-        )
+        wait_for_layout(browser)
         browser(
             "eval",
             "document.querySelector(" + json.dumps(selector) + ").scrollIntoView({block:'center'})",
         )
-        browser(
-            "eval",
-            """(async () => {
-          await document.fonts.ready;
-          await Promise.allSettled(document.getAnimations().filter(animation =>
-            Number.isFinite(animation.effect?.getComputedTiming().endTime))
-            .map(animation => animation.finished));
-        })()""",
-        )
         assert text in browser("get", "text", selector)
-        browser("screenshot", str(folder / f"cutover-{name}-{width}.png"))
+        capture_viewport(browser, folder / f"cutover-{name}-{width}.png", width, height)
         widths.append(width)
     return widths
 
