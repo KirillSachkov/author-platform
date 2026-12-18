@@ -72,7 +72,8 @@ def observe(command, folder, phase, labels, width):
         })""",
         "--json",
     )
-    assert not json.loads(collisions)["data"]["result"], (width, collisions)
+    overlaps = json.loads(collisions)["data"]["result"]
+    assert not overlaps, (width, overlaps)
 
 
 @contextmanager
