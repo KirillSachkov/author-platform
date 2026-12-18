@@ -135,7 +135,7 @@ try:
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
     picture = next(b for b in material("read")["draft"]["blocks"] if b["body"]["kind"] == "image")
     edit_picture = "form[data-block='" + picture["id"] + "'][data-version]"
-    click_visible("button[data-toggle='edit-" + picture["id"] + "']")
+    click_visible("[data-edit-block='edit-" + picture["id"] + "'] figcaption")
     replacement = folder / "replacement.svg"
     replacement.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)
     browser("upload", edit_picture+" input[name=file]", str(replacement.resolve()))

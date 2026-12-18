@@ -68,8 +68,9 @@ def reveal(browser, selector, text=None):
     )
 
 
-def capture_viewport(browser, file, width, height):
-    wait_for_layout(browser)
+def capture_viewport(browser, file, width, height, *, transient=False):
+    if not transient:
+        wait_for_layout(browser)
     metrics = browser(
         "eval", "[innerWidth, innerHeight, document.documentElement.scrollWidth]", "--json"
     )

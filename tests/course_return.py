@@ -3,7 +3,7 @@
 import json
 from cabinet_fixture import sql, web
 from identity_fixture import decide, update
-from stand_browser import capture_viewport
+from stand_browser import capture_viewport, wait_for_layout
 from stand_lock import hold_lock
 from support_bank_fixture import wait
 
@@ -25,6 +25,7 @@ def complete_on_phone(page, lesson, evidence):
     page("wait", "--url", web + lesson)
     button = '.acts:not(.end) [data-completed="false"]'
     page("wait", button)
+    wait_for_layout(page)
     progress = web + "/api/v1" + lesson + "/progress"
     page("record", "start", str((evidence / "lesson-retry-390.webm").resolve()), "--fps", "10")
     try:
@@ -40,14 +41,16 @@ def complete_on_phone(page, lesson, evidence):
                 "--fn",
                 "getComputedStyle(document.querySelector('[data-toasts] .toast')).opacity === '1'",
             )
-            capture_viewport(page, evidence / "lesson-retry-390.png", 390, 844)
-            # Keep each observed state readable in the recording.
-            page("wait", "900")
+            # The toast disappears at animation end. Check that the same error spans the frame.
+            capture_viewport(page, evidence / "lesson-retry-390.png", 390, 844, transient=True)
+            assert "Не удалось сохранить отметку" in page("get", "text", "[data-toasts]")
+            page("wait", "650")
         finally:
             page("network", "unroute", progress)
         # Hold the real response until we have observed both controls disabled.
         with hold_lock("LOCK TABLE learning_lessons IN SHARE MODE"):
             page("focus", button)
+            assert "Не удалось сохранить отметку" in page("get", "text", "[data-toasts]")
             page("press", "Enter")
             wait(
                 lambda: sql("""SELECT EXISTS (SELECT FROM pg_locks
