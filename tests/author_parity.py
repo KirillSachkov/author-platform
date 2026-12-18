@@ -394,10 +394,10 @@ async def sales(writer, editor, cabinet, srv, course):
     assert await call("clubSales") == {**changed, "revision": changed["revision"] + 1}
     stale = cabinet("commerce/club-sales", changed, 409)
     await call("setClubSales", plan=changed, error=stale["error"])
-    current = await call("clubSales")
-    assert current == cabinet("commerce/club-sales")
-    restored = await call("setClubSales", plan={**plan, "revision": current["revision"]})
-    assert restored == {**plan, "revision": current["revision"] + 1}
+    updated = await call("clubSales")
+    assert updated == cabinet("commerce/club-sales")
+    restored = await call("setClubSales", plan={**plan, "revision": updated["revision"]})
+    assert restored == {**plan, "revision": updated["revision"] + 1}
     assert restored == await call("clubSales") == cabinet("commerce/club-sales")
     plan = await call("enrollment")
     edit = dict(mode="waitlist", window=None, revision=plan["revision"])
@@ -418,9 +418,20 @@ async def sales(writer, editor, cabinet, srv, course):
     terms = json.loads(Path("tools/scenarios/purchase-terms.json").read_text())
     terms["terms"].update(baseAmount=12400, materialsAmount=12400)
     await call("setTerms", offer=offer, **terms)
-    await call("setCourseSales", course=course, selling=True)
-    await call("setMemberSales", offer=offer, members=False)
-    assert (await call("courseSales"))["courses"] == cabinet("commerce/course-sales")
+
+    async def availability(selling, members):
+        courses = cabinet("commerce/course-sales")
+        assert (await call("courseSales"))["courses"] == courses
+        (setting,) = [row for row in courses if row["course"] == course]
+        (variant,) = [row for row in setting["offers"] if row["id"] == offer]
+        assert setting["selling"] is selling and variant["members"] is members
+
+    await availability(True, False)
+    for selling, members in [(False, True), (True, False)]:
+        assert await call("setCourseSales", course=course, selling=selling) == {"ok": True}
+        await availability(selling, not members)
+        assert await call("setMemberSales", offer=offer, members=members) == {"ok": True}
+        await availability(selling, members)
     tariff = dict(id=uid(), months=1, recurring=False, amount=53000, notify=False)
     assert await call("tariff", tariff=tariff) == dict(id=tariff["id"])
     # A new term starts at the read time for a buyer without a current membership.

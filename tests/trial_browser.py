@@ -195,7 +195,8 @@ def exercise(origin, owner, destination):
                     with page.expect_response(origin + "/api/v1" + route + "/progress") as visit:
                         resume.click()
                     assert visit.value.status == 200 and visit.value.json()["visitId"]
-                    expect(page).to_have_url(origin + route)
+                    expect(page).to_have_url(origin + route + "?from=%2F")
+                    expect(page.get_by_role("link", name="К главной")).to_have_attribute("href", "/")
                     expect(page.locator("article [data-completed]").first).to_be_visible()
                     page.screenshot(
                         path=destination / f"home-retained-multiple-{width}.png",
