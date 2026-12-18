@@ -3,7 +3,6 @@ from club_terms_fixture import configure_club
 from controlled_evidence import report_passed
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
-from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -11,7 +10,8 @@ from uuid import uuid4
 import json
 import os
 
-from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from stand_browser import browser_command, capture_viewport, reveal, sign_in
 from support_bank_fixture import attempt, notify, profile, setup
 
 assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
@@ -45,12 +45,11 @@ def link(email,person):
     # Synthetic pre-existing confirmed link. Telegram authentication is covered by identity-stand.py.
     sql("""INSERT INTO identity.telegram_link(account_id,telegram_id,bot)
         SELECT id,:'person','controlled' FROM identity."user" WHERE email=:'email';""",email=email,person=person)
-def capture(page,selector):
+def capture(page, selector, text):
     for width,height in [(390,844),(1280,900)]:
         browser("set","viewport",str(width),str(height))
-        assert json.loads(browser("eval","document.documentElement.scrollWidth <= innerWidth","--json"))["data"]["result"]
-        browser("eval",f"document.querySelector({json.dumps(selector)}).scrollIntoView()")
-        browser("screenshot",str((folder/f"{page}-{width}.png").resolve()))
+        reveal(browser, selector, text)
+        capture_viewport(browser, folder / f"{page}-{width}.png", width, height)
 
 output(*role,"grant",data=owner_email)
 try:
@@ -108,12 +107,11 @@ try:
     assert len(matching)==1 and web+"/account#connect-telegram" in json.load(urlopen(mailbox+"message/"+matching[0]["ID"]))["Text"]
     future=dict(request,startsAt="2099-01-01T00:00:00.000Z",days=7,reason="Будущий доступ")
     planned=support(**dict(future,action="applyGrant",token=support(**future)["token"],idempotencyKey=str(uuid4())))["issued"][0]
-    for name,value in SimpleCookie(owner).items():
-        browser("cookies","set",name,value.value,"--url",web,"--http-only")
+    sign_in(browser_args, web, owner)
     browser("open",web+"/author/support/"+order)
     browser("wait","--text","Напомнить по почте")
-    capture("AdminStudents","#student")
-    capture("AdminSales","#finance")
+    capture("AdminStudents", "#student h2", buyer_email)
+    capture("AdminSales", "#finance h2", "Заказ")
     assert "Запланировано" in browser("get","text","#basis")
     assert json.loads(browser("eval","!document.querySelector('#basis [data-grant]')","--json"))["data"]["result"]
     options=browser("get","text","#grant [name=offer]")
@@ -153,7 +151,8 @@ try:
     remaining=support(**read)["student"]["bases"]
     assert all(b["revoked"] for b in remaining if b["manual"])
     assert [r["active"] for b in remaining if not b["manual"] for r in b["rights"]] == [True, True]
-    second_email,_=account()
+    second_email, second = account()
+    second_id = expect(200, "account", session=second)[1]["accountId"]
     with TemporaryDirectory() as upload_dir:
         recipients=Path(upload_dir)/"students.csv"
         recipients.write_text(buyer_email+"\n"+second_email+"\n")
@@ -164,18 +163,18 @@ try:
         browser("click","#grant button")
         browser("wait","--text","Подтвердить выдачу")
         assert second_email in browser("get","text","#grant [data-preview]")
-        capture("GrantPreview","#grant")
+        capture("GrantPreview", "#grant [data-preview] .rtt", second_email + " · " + second_id)
         assert json.loads(browser("eval","[...document.querySelectorAll('#grant [data-preview] .rtt')].every(e=>e.scrollWidth<=e.clientWidth)","--json"))["data"]["result"]
         browser("click","#grant button")
         browser("wait","--text","Выдач выполнено · 2")
         assert len([b for b in support(**read)["student"]["bases"] if b["manual"] and not b["revoked"]])==1
     browser("open",web+"/author/support/orders")
     browser("wait","#support-orders .tr")
-    capture("AdminOverview","#support-orders")
+    capture("AdminOverview", f'#support-orders a[href="/author/support/{order}"] .badge', "Доступ выдан")
     browser("open",web+"/author/settings")
     browser("wait","--text","Личные сообщения о продажах")
     browser("wait","--fn","!document.querySelector('#owner-notices button').disabled")
-    capture("AdminSettings","#notice-settings")
+    capture("AdminSettings", "#notice-settings .rtt", "Новые покупки")
     browser("uncheck",'#owner-notices [name=renewals]')
     browser("click",'#owner-notices button')
     browser("wait","--text","Настройки сохранены.")
@@ -204,7 +203,8 @@ try:
     link(buyer_email,buyer_tg)
     club=offer("Клуб рисунка",[dict(id="00000000-0000-4000-8000-000000000040",kind="club",title="Клуб",days=None,months=6)])
     for number in range(3):
-        if number==2:support("preferences",update={"sales":True,"renewals":False})
+        if number == 2:
+            support("preferences", update={"sales": True, "renewals": False})
         purchase(club)
         messages=json.loads(run_node(telegram_script))
         if number==2:
@@ -266,7 +266,7 @@ try:
     browser("wait","--text","Подтвердить выдачу")
     preview=browser("get","text","#grant [data-preview]")
     assert "через клуб" in preview and "Действующего доступа нет" not in preview
-    capture("ClubGrantPreview","#grant")
+    capture("ClubGrantPreview", "#grant [data-preview] .rts", "Курс доступен через клуб")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
     try:
