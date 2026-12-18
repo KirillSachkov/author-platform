@@ -165,8 +165,9 @@ actual = ("В новом проекте после рестарта покупа
           "Сверка показала срок продления до резервирования, чек, операции приватности видео, заявки сообщества, проверку членства и неподтверждённые доставки. При активном автопродлении напоминания подавлены, после отмены видно одно для последней покупки. Бот в ожидании, почтовых отправок нет. "
           "Управляемый банк зарегистрировал одно списание за период. Два повтора обработчика "
           "того же периода после восстановления сохранили один платёж, без новых Init и Charge.")
-reference = proof.relative_to(root / ".evidence") / "recovery.json"
-(proof / "recovery.json").write_text(json.dumps(dict(revision=revision, provider="controlled", actual=actual,
+report = proof / ("recovery.json" if args.browser else "recovery-api.json")
+reference = report.relative_to(root / ".evidence")
+report.write_text(json.dumps(dict(revision=revision, provider="controlled", actual=actual,
     backup=manifest, reconciliation=backlog, bank=bank, cutover=cutover), ensure_ascii=False, indent=2))
 
 
