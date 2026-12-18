@@ -1,5 +1,4 @@
 """Exercise the author UI on a synthetic, revision-checked stand with a local browser."""
-from http.cookies import SimpleCookie
 from argparse import ArgumentParser
 import base64
 import math
@@ -7,13 +6,13 @@ import struct
 import zlib
 import json
 from pathlib import Path
-from shutil import copyfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from controlled_evidence import report_passed
-from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from cabinet_fixture import account, expect, output, revision, sql, status, web
+from stand_browser import browser_command, capture_viewport, reveal, sign_in
 
 parser = ArgumentParser()
 parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
@@ -26,10 +25,15 @@ role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps
 folder = Path(".evidence") / ("author-" + revision)
 folder.mkdir(parents=True, exist_ok=True)
 browser_args = browser_command("author-66")
+desktop_args = browser_command("author-66-desktop")
 
 
 def browser(*args):
     return output(*browser_args, *args)
+
+
+def desktop(*args):
+    return output(*desktop_args, *args)
 
 
 def waveform():
@@ -42,16 +46,18 @@ def waveform():
     pixels=b"".join(b"\0"+b"".join(pixel(x,y) for x in range(width)) for y in range(height))
     return base64.b64encode(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")).decode()
 
-def click_visible(selector):
-    browser("eval","document.querySelector("+json.dumps(selector)+").scrollIntoView({block:'center'})")
-    browser("click",selector)
 
-def capture(name):
-    for width, height in ((390,844),(1440,900)):
-        browser("set", "viewport", str(width), str(height))
-        assert json.loads(browser("eval", "document.documentElement.scrollWidth <= innerWidth", "--json"))["data"]["result"], name
-        shot = json.loads(browser("screenshot", "--json"))["data"]["path"]
-        copyfile(shot, folder / f"{name}-{width}.png")
+def click_visible(selector, control=browser):
+    reveal(control, selector)
+    control("click", selector)
+
+
+def capture(name, selector, label):
+    # Keep both viewports fixed throughout the phone recording.
+    for control, width, height in ((browser, 390, 844), (desktop, 1440, 900)):
+        reveal(control, selector, label)
+        capture_viewport(control, folder / f"{name}-{width}.png", width, height)
+
 
 def course(action, **fields):
     return expect(200, "courses", dict(action=action, **fields), author)[1]
@@ -102,15 +108,16 @@ try:
     assert "Запись голоса" not in path_as(root,buyer,200)
     assert "Проверь уровень записи." not in path_as(path+"?preview=1",buyer,403)
     assert "Проверь уровень записи." not in path_as(path,buyer,404)
-    cookies=SimpleCookie(author)
-    for name,value in cookies.items():
-        browser("cookies","set",name,value.value,"--url",web,"--http-only")
-    browser("set","media","light")
-    browser("open",web+"/author/materials")
-    browser("click",'a[href="#create"]')
-    browser("wait","--text","Новый материал")
-    capture("AdminContent")
-    browser("set","viewport","390","844")
+    for command, control, width, height in (
+        (browser_args, browser, 390, 844), (desktop_args, desktop, 1440, 900)
+    ):
+        sign_in(command, web, author)
+        control("set", "media", "light")
+        control("set", "viewport", str(width), str(height))
+    for control in (browser, desktop):
+        control("open", web + "/author/materials")
+        click_visible('a[href="#create"]', control)
+    capture("AdminContent", "#create form[data-create] h2", "Новый материал")
     browser("record","start",str((folder/"author-journey.webm").resolve()))
     browser("open",web+"/author"+root)
     browser("wait","--text","Программа")
@@ -118,67 +125,80 @@ try:
     click_visible("#rename-programme [data-when-dirty]")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Первый выпуск · практика'")
     assert "Первый выпуск · практика" not in path_as(root,buyer,200)
-    capture("AuthorCourse")
-    browser("click",f'a[href="{editor}"]')
+    desktop("open", web + "/author" + root)
+    capture("AuthorCourse", "#rename-programme textarea", "Первый выпуск · практика")
+    for control in (browser, desktop):
+        click_visible(f'a[href="{editor}"]', control)
     browser("wait","--text","Проверь уровень записи.")
     browser("fill","form[data-rename] input","Запись голоса в студии")
     click_visible("form[data-rename] [data-when-dirty]")
     browser("wait","--fn","document.querySelector('h1')?.textContent === 'Запись голоса в студии'")
     picture = next(b for b in material("read")["draft"]["blocks"] if b["body"]["kind"] == "image")
     edit_picture = "form[data-block='" + picture["id"] + "'][data-version]"
-    browser("click", "button[data-toggle='edit-" + picture["id"] + "']")
+    click_visible("[data-edit-block='edit-" + picture["id"] + "'] figcaption")
     replacement = folder / "replacement.svg"
     replacement.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)
     browser("upload", edit_picture+" input[name=file]", str(replacement.resolve()))
-    browser("click", edit_picture+" button")
+    click_visible(edit_picture+" button")
     browser("wait","--fn","document.querySelector("+json.dumps(edit_picture)+").dataset.asset !== "+json.dumps(figure))
     saved = next(b["body"] for b in material("read")["draft"]["blocks"] if b["id"] == picture["id"])
     assert saved["assetId"] != figure and saved["portraitAssetId"] == portrait
-    capture("AuthorLesson")
+    desktop("reload")
+    for control in (browser, desktop):
+        reveal(control, "#material-title", "Запись голоса в студии")
     click_visible('[data-toggle="new-block"]')
     form='form[data-block=""][data-material]'
     browser("select",form+' select[name=kind]',"interactive")
     browser("fill",form+' textarea[name=text]',"Что влияет на громкость?")
     browser("fill",form+' textarea[name=answer]',"Уровень входного сигнала.")
-    browser("click",form+" button")
+    click_visible(form+" button")
     browser("wait","--fn","Array.from(document.querySelectorAll('article .edc summary')).some(el => el.textContent === 'Что влияет на громкость?')")
-    browser("click",'a[href$="?preview=1"]')
-    browser("wait","--text","Предпросмотр черновика")
-    browser("wait","article.lpad")
-    assert browser("get","count","#programme-sheet")=="1"
-    assert browser("get","attr",".lbar a[data-back]","href")=="/author"+root+"?preview=1"
-    browser("click", "main section[id] > details > summary")
+    preview = editor + "?preview=1"
+    switch = f'nav a[href="{preview}"]'
+    for control in (browser, desktop):
+        reveal(control, switch)
+        control("focus", switch)
+        control("press", "Enter")
+        control("wait", "--url", web + preview)
+        control("wait", "--text", "Предпросмотр черновика")
+        control("wait", "article.lpad")
+        assert control("get", "count", "#programme-sheet") == "1"
+        assert control("get", "attr", ".lbar a[data-back]", "href") == "/author" + root + "?preview=1"
+    click_visible("main section[id] > details > summary")
     browser("wait", "main section[id] > details[open] > p")
     assert browser("get","text","main section[id] > details[open] > p") == "Уровень входного сигнала."
     unique = '[data-lesson-match="pairs"]'
     first = unique+" fieldset:first-of-type"
     second = unique+" fieldset:last-of-type"
-    browser("click",first+' input[value="0"]')
+    click_visible(first+' input[value="0"]')
     assert browser("get","count",second+' input[value="0"]:disabled') == "1"
-    browser("click",first+' input[value="1"]')
+    click_visible(first+' input[value="1"]')
     assert browser("get","count",second+' input[value="0"]:enabled') == "1"
-    browser("click",first+" [data-clear-match]")
+    click_visible(first+" [data-clear-match]")
     assert browser("get","count",second+' input:disabled') == "0"
     pair = '[data-lesson-match="groups"]'
     first = pair+" fieldset:first-of-type"
     second = pair+" fieldset:last-of-type"
-    browser("click",first+" input[data-expected=false]")
+    click_visible(first+" input[data-expected=false]")
     assert browser("get","count",pair+" button:disabled") == "1"
-    browser("click",second+" input[data-expected=true]")
+    click_visible(second+" input[data-expected=true]")
     assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
-    browser("click",pair+" button")
+    click_visible(pair+" button")
     assert browser("get","text",pair+" [aria-live]") == "Верных пар: 1 из 2."
-    browser("click",first+" input[data-expected=true]")
+    click_visible(first+" input[data-expected=true]")
     assert browser("get","count",pair+" [data-explanation]:not([hidden])") == "0"
-    browser("click",pair+" button")
+    click_visible(pair+" button")
     assert browser("get","text",pair+" [aria-live]") == "Верных пар: 2 из 2."
-    capture("AuthorPreview")
-    browser("click", f'.abar a[href="{editor}"]')
-    browser("wait", "form[data-rename]")
-    browser("open",web+"/author/materials/"+lesson)
-    browser("wait","--text","Публикация урока")
-    capture("AuthorMaterial")
-    browser("click",'button[form="release-lesson"]')
+    capture("AuthorPreview", "article.lpad summary", "Что влияет на громкость?")
+    for control in (browser, desktop):
+        click_visible(f'.abar a[href="{editor}"]', control)
+        control("wait", "--url", web + editor)
+        control("wait", "form[data-rename]")
+    capture("AuthorLesson", "article .edc summary", "Что влияет на громкость?")
+    for control in (browser, desktop):
+        control("open", web + "/author/materials/" + lesson)
+    capture("AuthorMaterial", "section h2", "Публикация урока")
+    click_visible('button[form="release-lesson"]')
     browser("wait","--text","Опубликована версия")
     browser("record","stop")
     learner=path_as(path,buyer,200)
@@ -190,17 +210,19 @@ try:
     course("publishProgramme",courseId=course_id,version=current["version"]+1)
     assert expect(200,"courses/"+course_id,session=buyer)[1]["progress"]["done"]==1
     material("append",body={"kind":"video","text":"Демонстрация записи"})
-    for mode in ("edit", "preview"):
-        browser("open", web+editor+("?preview=1" if mode == "preview" else ""))
-        browser("wait","--text","Демонстрация записи")
-        for width in (390,1440):
-            browser("set","viewport",str(width),"844")
-            assert "Демонстрация записи" in browser("get","text","body")
+    for control in (browser, desktop):
+        control("open", web + editor)
+        reveal(control, "[data-video] h2 span", "· Демонстрация записи")
+        control("open", web + preview)
+        reveal(control, '.video-block[aria-label="Демонстрация записи"] button[data-draft-player]')
     assert "Демонстрация записи" not in path_as(path,buyer,200)
     print("PASS", revision, "автор создал блок, предпросмотрен черновик, прямой доступ закрыт до публикации; 390 и 1440 px")
 finally:
     try:
-        browser("close")
+        try:
+            browser("close")
+        finally:
+            desktop("close")
     finally:
         if not options.author_email:
             output(*role, "revoke", data=email)
@@ -210,8 +232,8 @@ if not options.author_email and status["telegramMode"] == "controlled":
         66, "course-author.json",
         [
             "Ученик не получил закрытый черновик по прямой ссылке и в предпросмотре.",
-            "Автор добавил блок, проверил урок и выпустил новую редакцию. Ученик увидел её и сохранил отметку после изменения программы.",
-            "Последняя неопубликованная правка осталась доступна только автору. Ширины 390 и 1440 пикселей.",
+            "На ширинах 390 и 1440 автор открыл предпросмотр и вернулся к правке с тем же вопросом. Размеры десяти PNG проверены.",
+            "Ученик увидел новую редакцию и сохранил отметку после изменения программы. Последний видеоблок доступен только автору.",
         ],
         channel="browser",
     )
