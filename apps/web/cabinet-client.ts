@@ -36,6 +36,11 @@ export function toast(text: string) {
 document.addEventListener("cabinet-toast", (event) =>
   toast((event as CustomEvent<string>).detail),
 );
+document.addEventListener("cabinet-toast-dismiss", (event) => {
+  const active = document.querySelector("[data-toasts] .toast");
+  if (active && active.textContent === (event as CustomEvent<string>).detail)
+    active.remove();
+});
 
 function setTheme(theme: string) {
   document.dispatchEvent(new CustomEvent("cabinet-theme", { detail: theme }));

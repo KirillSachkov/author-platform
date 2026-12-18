@@ -162,14 +162,18 @@ jobs:
             ./stand heavy -- sh -ec './stand up && python3 tests/club-acceptance-stand.py --browser'
           elif [ "$SCENARIO" = club-community ]; then
             ./stand heavy -- sh -ec './stand up && python3 tests/club-community-stand.py'
+            cards=".evidence/stand-$(git rev-parse HEAD)/feature-checks"
+            mkdir -p "$cards"
+            cp .evidence/feature-checks/70.json "$cards/70.json"
           else
             ./stand heavy -- sh -ec './stand up && python3 tests/commerce-stand.py && python3 tests/community-stand.py && python3 tests/support-stand.py && python3 tests/club-stand.py && python3 tests/club-renewals-stand.py && python3 tests/member-course-stand.py'
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: commerce-${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .evidence/stand-*/
+          path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
           include-hidden-files: true
+          if-no-files-found: error
       - run: ./stand clean
         if: always()
   learning-video:
@@ -199,8 +203,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.scenario }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: .evidence/stand-*/
+          path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/
           include-hidden-files: true
+          if-no-files-found: error
       - run: ./stand clean
         if: always()
   design:
@@ -373,6 +378,53 @@ jobs:
             .evidence/stand-*/author-*.png
             .evidence/stand-*/author-*.webm
             .evidence/feature-checks/158.json
+          include-hidden-files: true
+          if-no-files-found: error
+      - run: ./stand clean --light
+        if: always()
+  course-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Подготовить браузер для проверки курса
+        run: |
+          npm install --prefix "$RUNNER_TEMP/course" --no-audit --no-fund agent-browser@0.43.0
+          echo "$RUNNER_TEMP/course/node_modules/.bin" >> "$GITHUB_PATH"
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Проверить публикацию, поддержку и возвращение к уроку с другого браузера
+        run: |
+          export STAND_BANK_CONFIG_FILE="$RUNNER_TEMP/course.env"
+          python3 tests/commerce-profile.py "$STAND_BANK_CONFIG_FILE"
+          python3 tests/community-profile.py "$STAND_BANK_CONFIG_FILE"
+          export TEST_LIGHT_STAND=1
+          ./stand heavy -- sh -ec '
+            ./stand up --light
+            python3 tests/author-browser-stand.py
+            python3 tests/student-support-stand.py
+            python3 tests/course-sale-browser-stand.py
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: course-release-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            .evidence/author-*/**/*.png
+            .evidence/author-*/author-journey.webm
+            .evidence/stand-*/student-support/*.png
+            .evidence/course-sale-browser-*/*
+            .evidence/stand-*/course-release.json
+            .evidence/stand-*/course-author.json
+            .evidence/stand-*/course-support.json
+            .evidence/feature-checks/66.json
+            .evidence/feature-checks/68.json
+            .evidence/feature-checks/70.json
           include-hidden-files: true
           if-no-files-found: error
       - run: ./stand clean --light

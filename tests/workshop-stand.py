@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 import json
 from club_terms_fixture import configure_club
-from cabinet_fixture import account, expect, output, sql, status
+from cabinet_fixture import account, expect, output, revision, sql, status
 
 email, author = account()
 _, student = account()
@@ -73,6 +73,6 @@ try:
         cursor = page["nextCursor"]
     assert events.count("workshop.registered") == 1
     assert all("workshop."+k+"_clicked" in events for k in ["live","replay","offer"])
-    print(json.dumps({"events":events,"closed":True}))
+    print(json.dumps({"revision": revision, "events": events, "closed": True}))
 finally:
     output(*role, "revoke", data=email)

@@ -7,11 +7,12 @@ from pathlib import Path
 from cabinet_fixture import revision
 
 
-def report_passed(issue, filename, checks):
+def report_passed(issue, filename, checks, *, channel="automatic"):
     report = Path(".evidence") / ("stand-" + revision) / filename
     report.parent.mkdir(parents=True, exist_ok=True)
     actual = " ".join(checks)
     assert 0 < len(actual) <= 1000
+    assert channel in ("automatic", "browser")
     run = dict(revision=revision, result="passed", provider="controlled")
     report.write_text(
         json.dumps(
@@ -30,6 +31,7 @@ def report_passed(issue, filename, checks):
         **run,
         date=datetime.now(timezone.utc).date().isoformat(),
         actual=actual,
+        channel=channel,
         reference=report.name,
     )
     history = json.loads(entry.read_text()) if entry.exists() else dict(ownerAcceptance=[])

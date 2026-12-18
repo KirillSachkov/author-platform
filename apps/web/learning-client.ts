@@ -25,6 +25,9 @@ async function save(body: object, path = location.pathname) {
 function mountCompletions(article: HTMLElement) {
   const completions =
     article.querySelectorAll<HTMLButtonElement>("[data-completed]");
+  const failed = "Не удалось сохранить отметку. Повтори попытку.";
+  const stale =
+    "Отметка сохранена. Обнови страницу, чтобы увидеть прогресс в программе.";
   function mark(done: boolean) {
     for (const button of completions) {
       button.dataset.completed = String(done);
@@ -36,16 +39,23 @@ function mountCompletions(article: HTMLElement) {
     completion.addEventListener("click", () => {
       const next = completion.dataset.completed !== "true";
       for (const button of completions) button.disabled = true;
+      for (const detail of [failed, stale])
+        document.dispatchEvent(
+          new CustomEvent("cabinet-toast-dismiss", { detail }),
+        );
       save({ completed: next })
-        .then(() => {
-          if (!completion.isConnected) return;
-          mark(next);
-          return refreshProgramme(article);
-        })
-        .catch(() => {
-          if (completion.isConnected)
-            notify("Не удалось сохранить отметку. Повтори попытку.");
-        })
+        .then(
+          () => {
+            if (!completion.isConnected) return;
+            mark(next);
+            return refreshProgramme(article).catch(() => {
+              if (completion.isConnected) notify(stale);
+            });
+          },
+          () => {
+            if (completion.isConnected) notify(failed);
+          },
+        )
         .finally(() => {
           for (const button of completions) button.disabled = false;
           if (completion.isConnected) completion.focus({ preventScroll: true });
@@ -56,7 +66,7 @@ function mountCompletions(article: HTMLElement) {
 async function refreshProgramme(article: HTMLElement) {
   if (!document.querySelector("[data-live]")) return;
   const reply = await fetch(location.href);
-  if (!reply.ok) return;
+  if (!reply.ok) throw new Error("programme_unavailable");
   const fresh = new DOMParser().parseFromString(
     await reply.text(),
     "text/html",
@@ -66,7 +76,7 @@ async function refreshProgramme(article: HTMLElement) {
     const from = fresh.querySelector(
       `[data-live="${CSS.escape(part.dataset.live ?? "")}"]`,
     );
-    if (!from) continue;
+    if (!from) throw new Error("programme_unavailable");
     const bar = part.querySelector<HTMLElement>(".bar > span");
     const updatedBar = from.querySelector<HTMLElement>(".bar > span");
     if (bar && updatedBar) {

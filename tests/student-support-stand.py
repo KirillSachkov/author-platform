@@ -1,5 +1,6 @@
 """Owner support through the web, delegated MCP, PostgreSQL and controlled providers on the light stand."""
 from club_terms_fixture import configure_club
+from controlled_evidence import report_passed
 from cabinet_fixture import publish_test_offer
 from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
@@ -10,10 +11,10 @@ from uuid import uuid4
 import json
 import os
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
-from support_bank_fixture import attempt, notify, setup
+from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
+from support_bank_fixture import attempt, notify, profile, setup
 
-assert os.getenv("TEST_LIGHT_STAND") == "1"
+assert os.getenv("TEST_LIGHT_STAND") == "1" and status["telegramMode"] == "controlled"
 setup()
 api = status["project"] + "-api-1"
 owner_email, owner = account()
@@ -22,9 +23,12 @@ role = ["docker", "exec", "-i", api, "node", "dist/apps/server/author.js"]
 group = str(uuid4())
 folder = Path(".evidence") / ("stand-" + revision) / "student-support"
 folder.mkdir(parents=True, exist_ok=True)
-session = output("agent-browser","session","id","--scope","worktree","--prefix","support68")
+browser_args = browser_command("support68")
+
+
 def browser(*args):
-    return output("agent-browser","--namespace","kirill-agents","--session",session,*args)
+    return output(*browser_args, *args)
+
 def support(action,**fields):
     return expect(200,"support",dict(action=action,**fields),owner)[1]
 def offer(title,parts):
@@ -146,7 +150,9 @@ try:
     browser("check",'[data-student-action="revoke"] input[type=checkbox]')
     browser("click",'[data-student-action="revoke"] button')
     browser("wait","--fn","!document.querySelector('[data-student-action=revoke]')")
-    assert all(b["revoked"] for b in support(**read)["student"]["bases"] if b["manual"])
+    remaining=support(**read)["student"]["bases"]
+    assert all(b["revoked"] for b in remaining if b["manual"])
+    assert [r["active"] for b in remaining if not b["manual"] for r in b["rights"]] == [True, True]
     second_email,_=account()
     with TemporaryDirectory() as upload_dir:
         recipients=Path(upload_dir)/"students.csv"
@@ -206,7 +212,12 @@ try:
         else:
             assert len(messages)==1 and messages[0]["student"]==buyer_tg
             assert ("Покупка клуба" if number==0 else "Продление клуба") in messages[0]["text"]
-    config={"targets":[dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345")]}
+    # Keep the club targets of the synthetic profile alongside the course group.
+    config=json.loads(profile.get("COMMUNITY_SETTINGS","{}").strip("'"))
+    targets=config.setdefault("targets",[])
+    targets.append(dict(id=group,scope="course",kind="group",title="Группа рисунка",chat="-10012345"))
+    expected=[dict(id=t["id"],title=t["title"],state="outside")
+              for t in targets if t["scope"]=="club" or t["id"]==group]
     group_result=run_node("""
       const [session,id,group]=process.argv.slice(2);
       const messages=[];
@@ -235,7 +246,7 @@ try:
       console.log(JSON.stringify({outside,first,replay,skip,rejected,messages}));
       """,owner,order,group,env=("-e","COMMUNITY_SETTINGS="+json.dumps(config)))
     result=json.loads(group_result)
-    assert result["outside"]==[dict(id=group,title="Группа рисунка",state="outside")]
+    assert sorted(result["outside"],key=lambda t:t["id"])==sorted(expected,key=lambda t:t["id"])
     assert result["first"]==result["replay"]=={"state":"delivered"} and result["skip"]=={"state":"skipped"}
     assert result["rejected"]=={"state":"rejected"} and len(result["messages"])==2 and result["messages"][0]["chat"]==buyer_tg and "/communities/"+group in result["messages"][0]["text"]
     assert support("remind",id=order,idempotencyKey=str(uuid4()))=={"state":"skipped"}
@@ -258,5 +269,17 @@ try:
     capture("ClubGrantPreview","#grant")
     print("PASS",revision,"owner sale/renewal, preferences, private cards, independent basis and replay, Telegram controlled, Mailpit, MCP, phone and desktop")
 finally:
-    browser("close")
-    output(*role,"revoke",data=owner_email)
+    try:
+        browser("close")
+    finally:
+        output(*role,"revoke",data=owner_email)
+
+report_passed(
+    68, "course-support.json",
+    [
+        "Два подтверждения дали одну продажу. Автор получил управляемое уведомление с переходом к заказу.",
+        "Карточка, ручная выдача, повтор и отзыв проверены в кабинете и через MCP. У покупки сохранились оба права.",
+        "Проверены массовая выдача, выбор тарифа, срок и уведомления. Письма и Telegram остались на тестовом стенде.",
+    ],
+    channel="browser",
+)

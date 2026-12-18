@@ -1,4 +1,4 @@
-"""Exercise the author UI on a synthetic, revision-checked stand on Kirill's Mac."""
+"""Exercise the author UI on a synthetic, revision-checked stand with a local browser."""
 from http.cookies import SimpleCookie
 from argparse import ArgumentParser
 import base64
@@ -12,7 +12,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, sql, status, web
+from controlled_evidence import report_passed
+from cabinet_fixture import account, browser_command, expect, output, revision, sql, status, web
 
 parser = ArgumentParser()
 parser.add_argument("--author-email", help="Reuse an existing synthetic author on an owner stand")
@@ -24,10 +25,12 @@ _, buyer = account()
 role = ["docker", "exec", "-i", status["project"] + "-api-1", "node", "dist/apps/server/author.js"]
 folder = Path(".evidence") / ("author-" + revision)
 folder.mkdir(parents=True, exist_ok=True)
-session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "author-66")
+browser_args = browser_command("author-66")
+
 
 def browser(*args):
-    return output("agent-browser", "--namespace", "kirill-agents", "--session", session, *args)
+    return output(*browser_args, *args)
+
 
 def waveform():
     width, height = 480, 128
@@ -201,3 +204,14 @@ finally:
     finally:
         if not options.author_email:
             output(*role, "revoke", data=email)
+
+if not options.author_email and status["telegramMode"] == "controlled":
+    report_passed(
+        66, "course-author.json",
+        [
+            "Ученик не получил закрытый черновик по прямой ссылке и в предпросмотре.",
+            "Автор добавил блок, проверил урок и выпустил новую редакцию. Ученик увидел её и сохранил отметку после изменения программы.",
+            "Последняя неопубликованная правка осталась доступна только автору. Ширины 390 и 1440 пикселей.",
+        ],
+        channel="browser",
+    )

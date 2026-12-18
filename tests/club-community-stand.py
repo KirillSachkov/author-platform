@@ -1,12 +1,12 @@
 """On a fresh controlled stand, check actual Telegram membership after loss of club rights."""
 import json
-from pathlib import Path
 from uuid import uuid4
 
 from club_terms_fixture import configure_club
 from cabinet_fixture import sql
+from controlled_evidence import report_passed
 from community_purchase import provider_state_file as state_file, start_provider_state, patch_provider_state as patch, submit_join, submit_membership, wait
-from identity_fixture import account, begin, bot, decide, expect, output, prefix, revision, start, status, updates, user
+from identity_fixture import account, begin, bot, decide, expect, output, prefix, start, status, updates, user
 from support_bank_fixture import attempt, notify, order_row, setup
 
 club = "00000000-0000-4000-8000-000000000040"
@@ -158,4 +158,13 @@ try:
 finally:
     output(*role, "revoke", data=email)
 
-print("PASS", revision, "controlled PostgreSQL: decline, overlapping rights, final refund and expiry, retry, unrelated memberships")
+report_passed(
+    70,
+    "club-community.json",
+    [
+        "Отказ банка не прервал участие. После истечения первого права сохранилось другое основание.",
+        "После отзыва последнего права повторный запрос приглашения получил HTTP 403. Участник покинул группу.",
+        "При повторе после ошибки удаления учтена новая покупка. После возврата за группу курса сохранилась клубная группа.",
+        "Участник по независимому приглашению и другой участник остались в группе.",
+    ],
+)

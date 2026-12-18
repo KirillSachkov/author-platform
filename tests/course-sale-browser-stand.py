@@ -1,16 +1,18 @@
 """Check the marked browser purchase on an owned light stand with a synthetic bank."""
+
 from cabinet_fixture import publish_test_offer
 from pathlib import Path
 import json
-import os
 import re
 import subprocess
 from urllib.parse import urlparse
 from urllib.request import urlopen
 from uuid import uuid4
 
-from cabinet_fixture import account, expect, output, revision, status, web
+from cabinet_fixture import account, browser_command, expect, output, revision, status, web
 from community_purchase import confirmed_marked_order
+from course_return import complete_on_phone, bot_return, open_studied_lesson
+from controlled_evidence import report_passed
 from support_bank_fixture import notify, setup, wait
 
 assert status["health"] == "ready" and "telegram" not in status["services"]
@@ -20,96 +22,187 @@ evidence = Path(".evidence") / ("course-sale-browser-" + revision)
 evidence.mkdir(parents=True, exist_ok=True)
 email, author = account()
 buyer_email = f"buyer-{uuid4().hex}@example.test"
-output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "grant", data=email)
+
 
 def course(action, **fields):
     return expect(200, "courses", {"action": action, **fields}, author)[1]
 
-course_id = course("create", title="Первый выпуск")["id"]
-course("addLesson", courseId=course_id, version=1, title="Как устроен курс", text="Знакомство", publish=True)
-course("publishProgramme", courseId=course_id, version=2)
-offer = publish_test_offer({"title": "Первый выпуск", "amount": 38000, "parts": [
-    {"kind": "course", "id": course_id, "title": "Первый выпуск", "days": None},
-    {"kind": "community", "id": "00000000-0000-4000-8000-000000000039", "title": "Практикум", "days": 30}
-]}, author)["id"]
-source = "video_" + uuid4().hex[:10]
+
+def publish_course():
+    course_id = course("create", title="Первый выпуск")["id"]
+    material = course(
+        "addLesson",
+        courseId=course_id,
+        version=1,
+        title="Как устроен курс",
+        text="Знакомство",
+        publish=True,
+    )["materialId"]
+    lesson = f"/courses/{course_id}/lessons/{material}"
+    course("publishProgramme", courseId=course_id, version=2)
+    offer = publish_test_offer(
+        {
+            "title": "Первый выпуск",
+            "amount": 38000,
+            "parts": [
+                {"kind": "course", "id": course_id, "title": "Первый выпуск", "days": None},
+                {
+                    "kind": "community",
+                    "id": "00000000-0000-4000-8000-000000000039",
+                    "title": "Практикум",
+                    "days": 30,
+                },
+            ],
+        },
+        author,
+    )["id"]
+    source = "video_" + uuid4().hex[:10]
+    return course_id, lesson, offer, source
+
 
 def controlled(*args, event=None):
-    return json.loads(output("docker", "exec", "-i", "-e", "TELEGRAM_ACCOUNT_URL=" + web + "/account",
-                             container, "node", "dist/apps/telegram/controlled.js", *args,
-                             data=json.dumps(event) if event else None))
+    return json.loads(
+        output(
+            "docker",
+            "exec",
+            "-i",
+            "-e",
+            "TELEGRAM_ACCOUNT_URL=" + web + "/account",
+            container,
+            "node",
+            "dist/apps/telegram/controlled.js",
+            *args,
+            data=json.dumps(event) if event else None,
+        )
+    )
+
 
 def funnel(action, **fields):
     return expect(200, "funnels", {"action": action, **fields}, author)[1]
 
-draft = {"title": "Первый выпуск", "material": {"title": "Памятка", "content": "Упражнение из ролика"},
-         "first": "offer", "steps": [{"id": "offer", "text": "Продолжи с практикумом", "delaySeconds": 0, "offerId": offer}]}
-saved = funnel("save", slug=source, expectedRevision=0, draft=draft)
-published = funnel("publish", slug=source, expectedRevision=saved["revision"])
-entry = funnel("entry", source=source, versionId=published["versionId"])
-assert urlparse(entry["botUrl"]).query == "start=f_" + source
-person = uuid4().int % 1_000_000_000 + 1
-assert controlled(event={"update_id": person, "message": {"chat": {"id": person, "type": "private"},
-                  "from": {"id": person, "is_bot": False}, "text": "/start f_" + source}})["kind"] == "queued"
-assert controlled("tick")["document"] == "Упражнение из ролика"
-offer_url = controlled("tick")["offerUrl"]
-assert offer_url == web + "/offers/" + offer + "?source=" + source
-funnel("stop", versionId=published["versionId"])
 
-session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale")
-browser_args = ["agent-browser", "--namespace", "kirill-agents", "--session", session]
+def open_offer(offer, source):
+    draft = {
+        "title": "Первый выпуск",
+        "material": {"title": "Памятка", "content": "Упражнение из ролика"},
+        "first": "offer",
+        "steps": [
+            {"id": "offer", "text": "Продолжи с практикумом", "delaySeconds": 0, "offerId": offer}
+        ],
+    }
+    saved = funnel("save", slug=source, expectedRevision=0, draft=draft)
+    published = funnel("publish", slug=source, expectedRevision=saved["revision"])
+    entry = funnel("entry", source=source, versionId=published["versionId"])
+    assert urlparse(entry["botUrl"]).query == "start=f_" + source
+    person = uuid4().int % 1_000_000_000 + 1
+    assert (
+        controlled(
+            event={
+                "update_id": person,
+                "message": {
+                    "chat": {"id": person, "type": "private"},
+                    "from": {"id": person, "is_bot": False},
+                    "text": "/start f_" + source,
+                },
+            }
+        )["kind"]
+        == "queued"
+    )
+    material = controlled("tick")
+    assert (material["method"], material["chat"], material["document"]) == (
+        "sendDocument",
+        str(person),
+        "Упражнение из ролика",
+    )
+    message = controlled("tick")
+    assert (message["method"], message["chat"]) == ("sendMessage", str(person))
+    offer_url = message["offerUrl"]
+    assert offer_url == web + "/offers/" + offer + "?source=" + source
+    funnel("stop", versionId=published["versionId"])
+    return person, offer_url
 
-second_session = output("agent-browser", "session", "id", "--scope", "worktree", "--prefix", "course-sale-desktop")
-desktop_args = ["agent-browser", "--namespace", "kirill-agents", "--session", second_session]
+
+browser_args = browser_command("course-sale")
+desktop_args = browser_command("course-sale-desktop")
+
 
 def desktop(*args):
     return output(*desktop_args, *args)
 
+
 def browser(*args):
     return output(*browser_args, *args)
+
 
 def click(name):
     browser("find", "role", "button", "click", "--name", name)
 
+
 def capture(name):
     dock_colors = {}
+    # The reader starts with a light cabinet. Use the same theme event as the settings.
+    browser(
+        "eval", """document.dispatchEvent(new CustomEvent("cabinet-theme",{detail:"system"}))"""
+    )
     for theme in ("light", "dark"):
         browser("set", "media", theme)
+        browser("wait", "--fn", f"document.documentElement.dataset.scheme === '{theme}'")
         for width, height in ((390, 844), (1280, 900), (1440, 900)):
             browser("set", "viewport", str(width), str(height))
+            browser(
+                "wait",
+                "--fn",
+                """document.fonts.status==='loaded' &&
+              !document.getAnimations().some(a => a.playState==='running' &&
+                Number.isFinite(a.effect?.getComputedTiming().endTime))""",
+            )
             if name in ("payment", "order"):
-                dock_colors[theme,width] = evaluate("""(() => {
+                dock_colors[theme, width] = evaluate("""(() => {
                     const dock = document.querySelector('.cbar');
                     return [getComputedStyle(dock).backgroundColor, getComputedStyle(dock.querySelector('a')).color];
                 })()""")
             browser("screenshot", str((evidence / f"{name}-{theme}-{width}.png").resolve()))
-    for width in (390,1280,1440):
+    for width in (390, 1280, 1440):
         if dock_colors:
-            light, dark = dock_colors["light",width], dock_colors["dark",width]
-            assert light[0] != dark[0] and light[1] != dark[1],(name,width,light,dark)
+            light, dark = dock_colors["light", width], dock_colors["dark", width]
+            assert light[0] != dark[0] and light[1] != dark[1], (name, width, light, dark)
     browser("set", "media", "light")
+    browser("set", "viewport", "390", "844")
+    browser("wait", "--fn", "document.documentElement.dataset.scheme === 'light'")
+
 
 def buyer_message(subject):
     mailbox = status["mailboxUrl"] + "/api/v1/"
     with urlopen(mailbox + "messages") as response:
         messages = json.load(response)["messages"]
-    message = next((msg for msg in messages if msg["Subject"] == subject
-                   and any(address["Address"] == buyer_email for address in msg["To"])), None)
+    message = next(
+        (
+            msg
+            for msg in messages
+            if msg["Subject"] == subject
+            and any(address["Address"] == buyer_email for address in msg["To"])
+        ),
+        None,
+    )
     if message:
         with urlopen(mailbox + "message/" + message["ID"]) as response:
             return message["ID"], json.load(response)["Text"]
+
 
 def code_for_buyer(previous=None):
     letter = buyer_message("Код входа в кабинет")
     if letter and letter[0] != previous:
         return re.search(r"\b\d{6}\b", letter[1]).group()
 
+
 def evaluate(expression):
     return json.loads(browser("eval", expression, "--json"))["data"]["result"]
+
 
 def current_orders():
     # The browser creates the order. Read its identity through the buyer's history.
     return evaluate("fetch('/api/v1/commerce/orders').then(r=>r.json())")
+
 
 def payment_on_form():
     url = urlparse(browser("get", "url"))
@@ -117,7 +210,13 @@ def payment_on_form():
     attempt, reference = url.path.split("/")[-2:]
     return {"connection": "test", "attempt": attempt, "reference": reference, "amount": 38000}
 
+
 try:
+    output(
+        "docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "grant", data=email
+    )
+    course_id, lesson, offer, source = publish_course()
+    person, offer_url = open_offer(offer, source)
     browser("set", "media", "light")
     browser("set", "viewport", "390", "844")
     browser("open", offer_url)
@@ -153,12 +252,24 @@ try:
     browser("wait", "--text", "Ждём оплату")
     assert notify(payment, state="failed") == (200, "OK")
     browser("wait", "--text", "Попробовать ещё раз")
-    edition = json.loads((Path(__file__).parents[1] / "tools/scenarios/purchase-terms.json").read_text())
-    edition["terms"].update(baseAmount=38000,materialsAmount=19000,supportAmount=19000,
-                            text="Синтетическая редакция 2 для проверки повтора.",url="https://example.test/legal/purchase/v2",
-                            summary="В тестовом предложении помощь по курсу доступна три календарных месяца после подтверждения оплаты.",
-                            label="Принимаю тестовую редакцию 2")
-    expect(200, f"commerce/offers/{offer}/purchase-terms", dict(edition=2,terms=edition["terms"]),author)
+    edition = json.loads(
+        (Path(__file__).parents[1] / "tools/scenarios/purchase-terms.json").read_text()
+    )
+    edition["terms"].update(
+        baseAmount=38000,
+        materialsAmount=19000,
+        supportAmount=19000,
+        text="Синтетическая редакция 2 для проверки повтора.",
+        url="https://example.test/legal/purchase/v2",
+        summary="В тестовом предложении помощь по курсу доступна три календарных месяца после подтверждения оплаты.",
+        label="Принимаю тестовую редакцию 2",
+    )
+    expect(
+        200,
+        f"commerce/offers/{offer}/purchase-terms",
+        dict(edition=2, terms=edition["terms"]),
+        author,
+    )
     browser("check", "[name=purchaseAcceptance]")
     click("Попробовать ещё раз")
     browser("wait", "--text", "Условия заказа обновились")
@@ -174,17 +285,32 @@ try:
     browser("open", returning)
     assert notify(retry) == notify(retry) == (200, "OK")
     browser("wait", "--text", "Открываем доступ")
-    output("docker", "exec", container, "node", "--input-type=module", "-e",
-           "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();")
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();",
+    )
     browser("wait", "--url", web + "/courses/" + course_id + "?published=1")
     browser("wait", "--text", "Как устроен курс")
     browser("wait", "--text", "Подключить")
     confirmed_marked_order(author, buyer_id, source, offer, order)
+    complete_on_phone(browser, lesson, evidence)
     browser("open", web + "/orders/" + order)
     browser("wait", "--text", "Чек формируется")
-    assert notify(retry, state="receipt", receipt={
-        "kind": "payment", "status": "issued", "id": "synthetic-67", "url": None,
-    }) == (200, "OK")
+    assert notify(
+        retry,
+        state="receipt",
+        receipt={
+            "kind": "payment",
+            "status": "issued",
+            "id": "synthetic-67",
+            "url": None,
+        },
+    ) == (200, "OK")
     browser("reload")
     browser("wait", "--text", "Чек готов")
     records = current_orders()
@@ -195,13 +321,21 @@ try:
     desktop("open", offer_url)
     desktop("wait", "--text", "30 дней")
     assert desktop("get", "url") == offer_url
-    output("docker", "exec", container, "node", "--input-type=module", "-e",
-           "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();")
+    output(
+        "docker",
+        "exec",
+        container,
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { processPurchases } from './dist/apps/server/modules/commerce/index.js'; await processPurchases();",
+    )
     _, letter = wait(lambda: buyer_message("Покупка доступна"))
     order_url = re.search(r"https?://[^\s]+", letter).group()
     assert order_url == web + "/orders/" + order
     desktop("open", order_url)
     desktop("find", "role", "link", "click", "--name", "Войти в кабинет")
+    desktop("wait", "#email-login")
     desktop("click", "#email-login")
     desktop("wait", "--text", "Получить код")
     previous, _ = buyer_message("Код входа в кабинет")
@@ -211,15 +345,48 @@ try:
     desktop("fill", "#code", wait(lambda: code_for_buyer(previous)))
     desktop("wait", "--url", order_url)
     desktop("wait", "--text", "Чек готов")
-    desktop("click", 'a[href="/courses/' + course_id + '?published=1"]')
-    desktop("wait", "--text", "Как устроен курс")
-    desktop("screenshot", str((evidence / "mail-to-programme-1440.png").resolve()))
-    result = {"revision": revision, "botOfferOpenedOnSecondDevice": True,
-              "mailOrderReopenedAfterSignInOnSecondDevice": True, "provider": "controlled", "browserCreatedOrder": True,
-              "markedOfferAfterSignIn": True, "oneSaleAfterReplay": True, "receiptInHistory": True}
+    open_studied_lesson(desktop, course_id, lesson, evidence, "mail")
+    bot_return(browser, desktop, person, buyer_id, order_url, course_id, lesson, evidence)
+    result = {
+        "revision": revision,
+        "botOfferOpenedOnSecondBrowser": True,
+        "controlledBotReturn": True,
+        "sharedLessonCompletion": True,
+        "offlineRetry": True,
+        "pendingCompletion": True,
+        "keyboardConfirmation": True,
+        "physicalDevices": False,
+        "mailOrderReopenedAfterSignInOnSecondBrowser": True,
+        "provider": "controlled",
+        "browserCreatedOrder": True,
+        "markedOfferAfterSignIn": True,
+        "oneSaleAfterReplay": True,
+        "receiptInHistory": True,
+    }
     (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 finally:
     for args in (browser_args, desktop_args):
         subprocess.run([*args, "close"], check=False, capture_output=True)
-    output("docker", "exec", "-i", container, "node", "dist/apps/server/author.js", "revoke", data=email)
+    output(
+        "docker",
+        "exec",
+        "-i",
+        container,
+        "node",
+        "dist/apps/server/author.js",
+        "revoke",
+        data=email,
+    )
+
+report_passed(
+    70,
+    "course-release.json",
+    [
+        "В двух браузерах открылась ссылка из тестового бота. Покупатель повторно принял изменившиеся условия после отказа банка.",
+        "Повтор подтверждения оставил один платёж, чек доступен в истории.",
+        "После обрыва сети ученик повторил отметку с клавиатуры. До ответа кнопки недоступны, после успеха прежняя ошибка исчезла.",
+        "Ссылка из письма и вход через личный чат бота открыли ту же программу и сохранённую отметку. Физические устройства и внешние сервисы требуют отдельной проверки.",
+    ],
+    channel="browser",
+)

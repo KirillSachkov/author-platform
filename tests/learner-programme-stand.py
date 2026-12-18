@@ -70,11 +70,6 @@ try:
     assert read()["progress"]["completedAt"] == first["completedAt"]
     rendered = html("/"+route+"?published=1")
     assert "Новые уроки" in rendered and "Курс пройден" in rendered
-    proof = Path(".evidence", "stand-" + revision, "learner-programme.json")
-    proof.parent.mkdir(parents=True, exist_ok=True)
-    proof.write_text(json.dumps({"before":progress["done"], "atCompletion":first["done"],
-      "afterPublication":[after["done"],after["total"]], "newLessons":len(after["newLessons"]),
-      "firstCompletedAt":first["completedAt"],"afterPublicationCompletedAt":after["completedAt"]}, indent=2))
     # Pause the mark before its account lock, publish a different composition,
     # then let the learner finish the old last lesson through the public operation.
     _, late_buyer = account()
@@ -106,6 +101,18 @@ try:
     endpoint="courses/continuation"
     expect(401,endpoint)
     assert expect(200,endpoint,session=late_buyer)[1]["progress"]==result
+    proof = Path(".evidence", "stand-" + revision, "learner-programme.json")
+    proof.parent.mkdir(parents=True, exist_ok=True)
+    proof.write_text(json.dumps({
+        "revision": revision,
+        "before": progress["done"],
+        "atCompletion": first["done"],
+        "afterPublication": [after["done"], after["total"]],
+        "newLessons": len(after["newLessons"]),
+        "firstCompletedAt": first["completedAt"],
+        "afterPublicationCompletedAt": after["completedAt"],
+        "duringPublication": [result["done"], result["total"], result["completedAt"]],
+    }, indent=2))
     print("PASS: 7/8, skipped lesson, first completion, two new lessons and stable date")
 finally:
     output(*role, "revoke", data=email)

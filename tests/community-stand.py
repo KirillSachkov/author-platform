@@ -33,7 +33,7 @@ decide(user, proof)
 second_session = cookie(expect(200, prefix + "complete", proof)[0])
 assert second_session != buyer and rows(second_session) == ["member", "outside"]
 assert expect(200, path, session=second_session)[1]["linked"]
-# Follow the transaction email on the device signed in through the linked bot.
+# Open the transaction email in a separate session signed in through the linked bot.
 mailbox = status["mailboxUrl"] + "/api/v1/"
 def purchase_letter():
     with urlopen(mailbox + "messages", timeout=5) as response:
@@ -52,7 +52,7 @@ proof_dir = Path(".evidence") / ("stand-" + revision)
 proof_dir.mkdir(parents=True, exist_ok=True)
 (proof_dir / "cross-device.json").write_text(json.dumps({
     "revision": revision, "provider": "controlled", "mail": "Mailpit",
-    "markedBotOffer": True, "separateEmailAndTelegramSessions": True,
+    "markedBotOffer": True, "separateEmailAndTelegramSessions": True, "physicalDevices": False,
     "mailOrderOpenedInTelegramSession": True, "sharedLessonCompletion": True,
     "communitiesInSecondSession": rows(second_session)
 }, indent=2))
@@ -218,7 +218,8 @@ observed = {
     "revision": revision, "provider": "controlled", "database": "PostgreSQL",
     "markedOfferAndFreeFile": True, "failedPaymentRetried": True,
     "duplicateConfirmationOneSale": True, "issuedOrderOpensProgramme": True,
-    "receiptUpdatesInHistory": True, "linkedTelegramOnSecondDevice": True,
+    "receiptUpdatesInHistory": True, "linkedTelegramInSecondSession": True,
+    "physicalDevices": False,
     "membershipObserved": True, "expiredInvitationAndRejoin": True,
     "independentRightPreserved": True,
 }

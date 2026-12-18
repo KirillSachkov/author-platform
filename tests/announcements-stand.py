@@ -49,6 +49,11 @@ def tick():
 def state(operation):
     return sql("SELECT state FROM funnels.delivery WHERE announcement_id=:'id'", id=operation)
 
+def student_state(operation):
+    # Other club members may have independent deliveries for the same announcement.
+    return sql("""SELECT state FROM funnels.delivery WHERE announcement_id=:'id'
+        AND recipient_account=:'buyer'""",id=operation,buyer=student_id)
+
 def assert_change_precedes_dispatch(operation, statement, **variables):
     # Hold a real writer transaction open while the reserved job attempts admission.
     args=[item for key,value in variables.items() for item in ("-v",f"{key}={value}")]
@@ -129,6 +134,11 @@ try:
     returned=[tick(),tick()]
     assert {job["chat"] for job in returned}=={chat,stopped} and next(job for job in returned if job["chat"]==stopped)["text"]=="Рассылка отключена." and tick()["kind"]=="idle"
     sql("INSERT INTO access_material_grants(account_id,material_id) VALUES(:'a',:'m')",a=recipient_id,m=file_lesson)
+    # A linked reader who actively wants updates for their free handout
+    # still has no entitlement to the course or its private announcements.
+    assert expect(200,pref,{"enabled":True},recipient)[1]=={"enabled":True}
+    expect(200,"lessons/"+file_lesson,session=recipient)
+    expect(403,"courses/"+course+"/lessons/"+lesson,session=recipient)
     base={"audience":{"courseId":course},"title":title,"text":"Встреча в четверг"}
     first=str(uuid4())
     route="/"+news+"/"+first
@@ -173,10 +183,14 @@ try:
         finally:
             expect(200,"delegation/revoke",{},author)
     assert state(second)=="pending"
+    assert sql("""SELECT recipient_account=:'buyer' AND contact_id=:'chat'
+        FROM funnels.delivery WHERE announcement_id=:'id'""",buyer=student_id,chat=chat,id=second)=="t"
     for _ in range(25):
         job=tick()
         if job.get("chat")==chat: break
     assert job["chat"]==chat and title in job["text"] and state(second)=="delivered"
+    page("/"+news+"/"+second,recipient,404)
+    assert tick()["kind"]=="idle"
     def notify(**values):
         identifier=str(uuid4())
         draft=dict(operationId=identifier,notify=True,**base,**values)
@@ -209,11 +223,15 @@ try:
     pending=notify()
     event={"update_id":uuid4().int % 2**40,"message":{"chat":{"type":"private","id":int(chat)},"from":{"id":int(chat),"is_bot":False},"text":"/stop"}}
     output("docker","exec","-i","-e","API_URL=http://127.0.0.1:8080",api,"node","dist/apps/telegram/controlled.js",data=json.dumps(event))
-    assert state(pending)=="suppressed" and not state(notify())
+    assert student_state(pending)=="suppressed" and not student_state(notify())
+    assert sql("""SELECT count(*) FROM funnels.delivery
+        WHERE announcement_id=:'id' AND recipient_account=:'reader'""",
+        id=pending,reader=recipient_id)=="0"
     assert tick()["text"]=="Рассылка отключена."
     sql("UPDATE access_purchase_rights SET revoked_at=now() WHERE purchase_id=:'p'",p=club)
     expect(403,"courses/"+course+"/lessons/"+lesson,session=student)
     print(json.dumps({"revision":revision,"provider":"controlled","MCP":True,"homeFeedSearchAndDirect":True,
+                      "freeReaderHasHandout":True,"freeReaderDeniedCourseAndNews":True,"onlyStudentQueuedAndNotified":True,
                       "unregisteredAccessAndRevocation":True,"materialAudienceAndRevocation":True,"clubAudience":True,"stop":True,"protectedAttachments":True,"replayAndOverlappingRights":True,"concurrentWriterBeforeAdmission":True,"preferenceAtDispatch":True,"revocationAtDispatch":True}))
 finally:
     output(*role, "revoke", data=author_email)
