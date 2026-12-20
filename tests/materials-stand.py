@@ -69,6 +69,23 @@ async def check(directory, author, buyer):
             await programme("publishLessons",lessons=[dict(materialId=mid,version=lesson_version+1)])
             assert published_names()==("Новое название курса","Новое название урока","Новое название урока")
 
+            data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aPgAAAABJRU5ErkJggg=="
+            inline = (await tool("upload", materialId=mid, mime="image/png", data=data))["assetId"]
+            await tool("append", materialId=mid, body=dict(kind="image", text="Схема", assetId=inline))
+            svg_data = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>').decode()
+            cover_id = (await tool("upload", materialId=mid, mime="image/svg+xml", data=svg_data))["assetId"]
+            cover = dict(kind="image", text="Обложка", assetId=cover_id, cover=True)
+            await tool("append", materialId=mid, body=cover)
+            duplicate = await client.call_tool("material_draft", {"command":dict(action="append",materialId=mid,body=cover)})
+            assert duplicate.isError and duplicate.structuredContent["error"] == "cover_exists"
+            def card_image():
+                return expect(200,"courses/"+cid,session=buyer)[1]["materials"][0]["fact"]["image"]
+            assert card_image() is None
+            version = (await tool("read", materialId=mid))["publication"]["version"]
+            await programme("publishLessons", lessons=[dict(materialId=mid, version=version)])
+            assert card_image() == cover_id
+            assert direct("/api/v1/lessons/"+mid+"/assets/"+cover_id,buyer)[0] == 200
+
             protected = await tool("create", title="Закрытый видеоурок")
             async def publish(edition, **intent):
                 return await client.call_tool("programme", {"command":{"action":"publishLessons","lessons":[
@@ -143,7 +160,6 @@ async def check(directory, author, buyer):
             await tool("append", materialId=linked["id"], body={"kind":"reference", "target":mid, "text":"Исходник"})
             usages = (await tool("read", materialId=mid))["usages"]
             assert any(u["route"].startswith(linked["route"] + "#") for u in usages)
-            data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aPgAAAABJRU5ErkJggg=="
             asset = (await tool("upload", materialId=mid, mime="image/png", data=data))["assetId"]
             path = "/api/v1/materials/" + mid + "/assets/" + asset
             assert direct(path, author)[0] == 404

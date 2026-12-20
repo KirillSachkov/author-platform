@@ -123,7 +123,7 @@ await test("one knowledge card links to both permitted course placements", async
   const html = await (
     await fetch(web.url + "/courses/library", session)
   ).text();
-  assert.equal(html.split("Свет и тень").length, 2);
+  assert.equal(html.split('<span class="mtitle">Свет и тень').length, 2);
   for (const course of courses) {
     assert.ok(
       html.includes('href="/courses/' + course.id + "/lessons/" + id + '"'),

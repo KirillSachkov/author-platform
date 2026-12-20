@@ -117,6 +117,13 @@ for (const item of motions(fixture)) {
         browser.newContext(settings),
       ]);
       const revised = accepted.motions.includes(item.name);
+      const catalogue = accepted.catalogue.motions.includes(item.name);
+      const origin = catalogue
+        ? process.env.DESIGN_CATALOGUE_WEB
+        : process.env.DESIGN_ACCEPTED_WEB;
+      const revision = catalogue
+        ? accepted.catalogue.revision
+        : accepted.revision;
       const applicationPage = async (context, origin) => {
         if (item.role)
           await context.addCookies(
@@ -144,11 +151,11 @@ for (const item of motions(fixture)) {
         return page;
       };
       const ref = revised
-        ? await applicationPage(refContext, process.env.DESIGN_ACCEPTED_WEB)
+        ? await applicationPage(refContext, origin)
         : await openReference(refContext, item);
       if (!revised) await prepareReference(ref, item, fixture, "light");
       const app = await applicationPage(appContext, args.app);
-      entry.reference = revised ? accepted.revision : "canvas";
+      entry.reference = revised ? revision : "canvas";
       const sides = [];
       for (const [side, page] of [
         [revised ? "accepted" : "design", ref],

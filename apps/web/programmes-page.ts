@@ -187,15 +187,15 @@ export function programmeEditor(
     `<div class="row" style="padding: 10px 0 0"><span class="pl${tone}">${workIcon(mark, 18)}</span><span class="rt"><span class="rtt">${title}</span><span class="rts">${note}</span></span>${link}</div>`;
   const settings = `<div class="card" style="display: flex; flex-direction: column; gap: 14px"><h2 class="h2">Настройки курса</h2>${settingsRow(" gold", "sign", "Навигация по курсу", navigation ? plural(navigation.draft.sections.length, ["раздел", "раздела", "разделов"]) : "Нет", `<a class="link" href="${authorGuides}${navigation ? "/" + navigation.id : ""}">${navigation ? "Изменить" : "Создать"}</a>`)}${settingsRow("", "live", "Эфиры курса", plural(planned, ["запланирован", "запланировано", "запланировано"]), `<a class="link" href="${authorLive}">Открыть</a>`)}${settingsRow("", "eye", "Страница ученика", courseRow.published ? "Опубликована" : "Не опубликована", `<a class="link" href="${reader}?published=1">Открыть</a>`)}${settingsRow("", "bell", "Объявление о курсе", "На главной и в Telegram", composeLink(courseRow.id, courseRow.title, reader, "Объявить"))}</div>`;
   const coverNames = {
-    first: "Микрофон",
-    sound: "Звук",
-    light: "Свет",
-    free: "Телефон",
+    first: "Инженерия",
+    sound: "Агенты",
+    light: "Инженерия · зелёная",
+    free: "Агенты · бордовая",
   };
   const covers = cover.options
     .map(
       (key) =>
-        `<button type="button" class="cvb" data-cover="${key}" aria-pressed="${key === courseRow.cover}" aria-label="Обложка «${coverNames[key]}»">${artwork("work-cover-" + key)}</button>`,
+        `<button type="button" class="cvb" data-cover="${key}" aria-pressed="${key === courseRow.cover}" aria-label="Обложка «${coverNames[key]}»">${artwork("cover-" + key)}</button>`,
     )
     .join("");
   const destinations = `${option("root", "Вне модулей")}${modules.join("")}`;
@@ -219,7 +219,7 @@ export function programmeEditor(
           : '<p class="fine">Все размещённые уроки выпущены.</p>'
       }`,
     );
-  return `${editorBar({ label: "Курсы", route: "/author/materials" }, state, `${authorModes(base, false)}<button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button>`)}<div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("work-cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
+  return `${editorBar({ label: "Курсы", route: "/author/materials" }, state, `${authorModes(base, false)}<button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button>`)}<div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
 }
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
