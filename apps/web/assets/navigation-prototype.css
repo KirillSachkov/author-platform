@@ -1994,3 +1994,55 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
     right: 12px;
   }
 }
+
+/* Keep the server-rendered page visible from first paint through navigation. */
+html[data-layout] .app .view.enA,
+html[data-layout] .app .mlist { animation: none; }
+
+.chapter-picker {display:flex;flex-wrap:wrap;gap:3px;margin:0 0 16px;font-size:13px;font-weight:600}
+.chapter-picker a {padding:9px 11px;border-radius:12px;color:var(--mfg)}
+.chapter-picker a:hover {color:var(--acct)}
+.chapter-picker [aria-current] {background:var(--fg);color:var(--card) !important}
+[data-programme] .course-resume-title,
+[data-programme] .course-identity p,
+[data-programme] .course-identity .ccov {display:none}
+[data-programme] .course-heading {padding:14px 18px}
+[data-programme] .course-resume {margin-top:10px;gap:0 16px}
+[data-programme] .course-resume a.v4 {padding:10px 18px;min-height:40px;font-size:14px}
+[data-programme] .cm .prog {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px;background:none;border:0;padding:0;overflow:visible}
+[data-programme] .prog .mod {grid-column:1/-1;margin:0;min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:18px;overflow:hidden;padding:0}
+[data-programme] .prog .chapter-card {grid-column:auto;display:flex;flex-direction:column}
+.app.app .cpage [data-programme] .chapter-card .mhead {display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;padding:0;gap:0;flex:auto;background:none;color:var(--fg);text-align:left}
+.chapter-card:has(button:enabled:hover) {box-shadow:var(--lift)}
+.chapter-card .chapter-art {display:block;width:100%;height:auto;flex:none}
+.chapter-copy {display:flex;flex-direction:column;gap:7px;flex:auto;min-width:0;padding:15px;overflow-wrap:anywhere}
+.chapter-copy strong {font-size:16px;letter-spacing:-.025em;font-weight:650;line-height:1.32}
+.chapter-count,.chapter-index {display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.4;color:var(--mfg);font-weight:500}
+.chapter-index b {color:var(--acct)}
+.chapter-count {margin-top:auto;padding-top:10px}
+.chapter-count progress {width:40%;height:6px;accent-color:var(--acct)}
+.chapter-count .chev {margin-left:auto}
+.chapter-card .mlist {padding:0 14px}
+[data-programme=B] .course-heading {background:none;border:none;padding:0}
+[data-programme=B] .cm .prog {grid-template-columns:1fr;gap:10px}
+[data-programme=C] .cm .prog {grid-template-columns:repeat(2,minmax(0,1fr))}
+[data-programme=C] .prog .focus-chapter {grid-column:1/-1;order:-1;border-color:var(--acct)}
+.app.app .cpage [data-programme=B] .chapter-card .mhead,
+.app.app .cpage [data-programme=C] .chapter-card .mhead {flex-direction:row;align-items:center}
+:is([data-programme=B],[data-programme=C]) .chapter-art {width:28%;max-width:170px;border-radius:12px;margin-left:12px}
+[data-programme=C] .focus-chapter .chapter-art {max-width:230px}
+:is([data-programme=B],[data-programme=C]) .chapter-count {padding:0}
+@container (max-width: 700px) {
+  [data-programme=A] .cm .prog {grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-programme=C] .cm .prog {grid-template-columns:1fr}
+}
+@container (max-width: 480px) {
+  .chapter-picker a {font-size:12px;padding:8px 6px}
+  [data-programme=A] .cm .prog {grid-template-columns:1fr}
+  .chapter-card .chapter-art {max-height:160px}
+  .chapter-copy {padding:12px}
+  .chapter-copy strong {font-size:15px}
+  [data-programme] .course-heading {padding:10px}
+  .app.app .cpage [data-programme=C] .focus-chapter .mhead {flex-direction:column;align-items:stretch}
+  [data-programme=C] .focus-chapter .chapter-art {margin:0;width:100%;max-width:none}
+}

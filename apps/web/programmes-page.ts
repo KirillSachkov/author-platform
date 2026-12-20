@@ -1,3 +1,4 @@
+import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { inspection } from "./reader-view.js";
 import { readerPreview } from "./reader-preview.js";
 import { knowledgeCards } from "./knowledge-reader.js";
@@ -746,10 +747,29 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       );
     return;
   }
-  const lives = cabinet ? await readLives(cookie).catch(() => []) : [];
+  const [lives, steps] = await Promise.all([
+    cabinet ? readLives(cookie).catch(() => []) : [],
+    readerPreview && cabinet && result.full && !inspection()
+      ? request("/api/v1/community/" + result.id)
+          .then(async (response) =>
+            response.ok
+              ? renderSteps(await response.json(), {
+                  scope: "course",
+                  seen: welcomeSeen(cookie, result.id),
+                  navigation: guides.some((g) => g.kind === "navigation")
+                    ? "/courses/" + result.id + "/navigation"
+                    : null,
+                })
+              : undefined,
+          )
+          .catch(() => undefined)
+      : undefined,
+  ]);
   const tab = url.searchParams.get("tab");
   res.end(
     programmePage({
+      steps,
+      variant: url.searchParams.get("variant"),
       course: result,
       cabinet,
       tab: tab === "materials" || tab === "lives" ? tab : "programme",

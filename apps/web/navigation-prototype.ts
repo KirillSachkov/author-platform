@@ -572,15 +572,20 @@ const switcher =
   document.querySelector<HTMLDetailsElement>("[data-view-switch]");
 if (switcher) {
   const active = switcher.dataset.viewSwitch;
-  for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
-    "[data-view-choice]",
-  )) {
-    const url = new URL(location.href);
-    const choice = link.dataset.viewChoice;
-    if (choice) url.searchParams.set("viewAs", choice);
-    else url.searchParams.delete("viewAs");
-    link.href = url.href;
-  }
+  const updateChoices = () => {
+    for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
+      "[data-view-choice]",
+    )) {
+      const url = new URL(location.href);
+      const choice = link.dataset.viewChoice;
+      if (choice) url.searchParams.set("viewAs", choice);
+      else url.searchParams.delete("viewAs");
+      link.href = url.href;
+    }
+  };
+  updateChoices();
+  switcher.addEventListener("toggle", updateChoices);
+  document.addEventListener("cabinet:visit", updateChoices);
   document.addEventListener("click", (event) => {
     if (event.target instanceof Node && !switcher.contains(event.target))
       switcher.open = false;

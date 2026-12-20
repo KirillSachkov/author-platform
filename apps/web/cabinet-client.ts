@@ -58,7 +58,7 @@ function markThemes() {
 }
 markThemes();
 document.addEventListener("cabinet:visit", markThemes);
-if (!document.querySelector("[data-view-switch]")) startReaderNavigation(enter);
+startReaderNavigation(enter);
 
 // Page steps. A tab click has no direction; a deeper step and a return do.
 function remember(direction: "fwd" | "bwd" | "") {
@@ -138,7 +138,7 @@ document.addEventListener("click", (event) => {
   )
     return;
   remember(linkDirection(anchor));
-  if (slow)
+  if (slow && !document.documentElement.dataset.layout)
     skeleton = window.setTimeout(() => {
       drawSkeleton(anchor.pathname);
     }, 250);

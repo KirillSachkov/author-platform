@@ -1,3 +1,4 @@
+import { illustration, layoutChoice } from "./course-layouts.js";
 import {
   backBar,
   backLink,
@@ -92,7 +93,11 @@ function moduleOf(course: LearnerProgramme, id: string | undefined) {
     (e) => "lessons" in e && e.lessons.some((p) => p.materialId === id),
   );
 }
-function programmeRows(course: LearnerProgramme, preview: boolean) {
+function programmeRows(
+  course: LearnerProgramme,
+  preview: boolean,
+  variant?: string,
+) {
   const facts = new Map(course.materials.map((m) => [m.id, m]));
   const resume = course.progress?.resume?.id;
   const opened =
@@ -135,25 +140,38 @@ function programmeRows(course: LearnerProgramme, preview: boolean) {
     const open = entry.id === opened?.id;
     const here = open && resume && moduleOf(course, resume) === entry;
     const list = `programme-${entry.id}`;
+    if (variant) {
+      const expanded = variant !== "A" && open && all > 0;
+      const count = done
+        ? done + " из " + all
+        : all
+          ? plural(all, ["урок", "урока", "уроков"])
+          : "В планах";
+      return `<div class="mod chapter-card${open ? " focus-chapter" : ""}">
+      <button type="button" class="mhead" aria-expanded="${expanded}" aria-controls="${list}" ${all ? "" : "disabled"}>
+      ${illustration(number, !all)}
+      <span class="chapter-copy"><span class="chapter-index">Глава ${number}${here ? "<b>Сейчас</b>" : ""}</span><strong>${h(entry.title)}</strong>
+      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon("down", 16, { cls: "chev" + (expanded ? " open" : "") }) : ""}</span></span></button>
+      <div class="mlist" id="${list}"${expanded ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
+    }
     return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}">${moduleNumber(number, Boolean(here))}<span class="mt"><span class="mtt">${h(entry.title)}</span><span class="mono mutc">${moduleCount(done, all, " уроков")}</span></span>${icon("down", 20, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
   }
   return (
     groups
-      .map((group) =>
-        group
-          .map((entry) => ("lessons" in entry ? module(entry) : lesson(entry)))
-          .join("")
-          .replace(
-            /^(?!<div class="mod">)([\s\S]+)$/,
-            '<div class="mod">$1</div>',
-          ),
-      )
+      .map((group) => {
+        const first = group[0];
+        if (first && "lessons" in first) return module(first);
+        const rows = group.flatMap(lessonsOf).map(lesson).join("");
+        return rows ? `<div class="mod">${rows}</div>` : "";
+      })
       .join("") ||
     '<p class="empty">В программе пока нет опубликованных уроков.</p>'
   );
 }
 
 export interface ProgrammeView {
+  variant?: string | null;
+  steps?: string | undefined;
   course: LearnerProgramme;
   cabinet: Cabinet | null;
   preview?: string;
@@ -218,6 +236,11 @@ export function programmePage(view: ProgrammeView) {
   const resume = p?.resume;
   const previewing = Boolean(preview);
   const { pct, text } = progressOf(course);
+  const layout =
+    cabinet?.author && course.full && !previewing && tab === "programme"
+      ? layoutChoice(course.id, view.variant)
+      : undefined;
+  const variant = layout?.current;
   const newLessons = (p?.newLessons ?? []).flatMap(
     (id) => course.materials.find((m) => m.id === id) ?? [],
   );
@@ -259,7 +282,7 @@ export function programmePage(view: ProgrammeView) {
       ? courseMaterials(view)
       : tab === "lives" && lives
         ? lives.body
-        : `<div class="prog">${programmeRows(course, previewing)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
+        : `<div class="prog">${programmeRows(course, previewing, variant)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
   return cabinetPage({
     title: course.title,
     cabinet,
@@ -269,14 +292,14 @@ export function programmePage(view: ProgrammeView) {
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
     body: (
       sectionTabs,
-    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body">
+    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body"${variant ? ` data-programme="${variant}"` : ""}>${layout?.picker ?? ""}
       <header class="course-heading">
         <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
           <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
         </div>${action}
       </header>
       ${sectionTabs}
-      ${course.full && !previewing ? onboarding(course.id) : ""}
+      ${course.full && !previewing && !variant ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
     scripts: tab === "lives" ? ["/live.js"] : [],
   });

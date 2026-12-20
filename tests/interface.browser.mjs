@@ -1163,7 +1163,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { preview = false, flat = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { author = false, preview = false, flat = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1223,7 +1223,7 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
-        author: false,
+        author,
         club: { expires: null, previous: null },
         mine: 0,
         lives: true,
@@ -2199,4 +2199,41 @@ test("the states of a lesson differ without colour on every width and in both th
       }
       await page.context().close();
     }
+});
+
+test("studio author keeps the header and visible content across reader pages", async (t) => {
+  const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
+  await go("/");
+  await page.locator("[data-view-switch]").waitFor({timeout:3000});
+  await page.evaluate(() => {
+    window.header = document.querySelector(".ghead");
+    function sample() {
+      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9 || document.querySelector("[data-skeleton]:not([hidden])")) window.flash = true;
+      requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/", "/?tab=materials", "/"]) {
+    await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
+    await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
+    assert.ok(await page.evaluate(() => window.header === document.querySelector(".ghead") && !window.flash));
+    assert.equal(await page.locator("[data-view-choice]").first().evaluate(a => a.pathname), new URL(page.url()).pathname);
+  }
+});
+
+for (const width of [390, 1360]) test("studio author compares chapter layouts at " + width, async (t) => {
+  const { page, go, programme } = await openCourse(t, {preview:true, author:true, viewport:{width,height:820}});
+  await go(programme + "&variant=A");
+  for (const variant of ["A","B","C"]) {
+    await page.locator('[data-layout-choice="'+variant+'"]').click({timeout:3000});
+    const cards = page.locator('[data-programme="'+variant+'"] .chapter-card');
+    await cards.first().waitFor({timeout:3000});
+    assert.equal(await cards.count(), 2);
+    if (variant === "A" && width > 1000)
+      assert.equal((await cards.first().boundingBox()).y, (await cards.last().boundingBox()).y);
+    assert.equal(await page.locator(".cm .les").count(), 6);
+    await cards.last().locator("button").click();
+    await cards.last().locator(".les").first().waitFor({timeout:3000});
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll(".view,.chapter-card")].every(e=>e.scrollWidth<=e.clientWidth+1)));
+  }
 });

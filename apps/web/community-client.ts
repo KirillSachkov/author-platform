@@ -142,7 +142,13 @@ function watchCommunity(
     },
     { signal },
   );
-  window.addEventListener("pageshow", update, { signal });
+  window.addEventListener(
+    "pageshow",
+    (event) => {
+      if (event.persisted) update();
+    },
+    { signal },
+  );
   document.addEventListener(
     "visibilitychange",
     () => {
@@ -156,7 +162,8 @@ function watchCommunity(
   signal.addEventListener("abort", () => window.clearInterval(timer), {
     once: true,
   });
-  update();
+  if (!panel.hasAttribute("data-ready")) update();
+  else panel.dataset.rendered = panel.innerHTML;
 }
 visit();
 document.addEventListener("cabinet:visit", visit);
