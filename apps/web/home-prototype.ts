@@ -127,7 +127,7 @@ function broadcasts(data: HomeData) {
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
     .map(([id, e], i) => {
       const time = recordingSeconds(id) ?? cards.get(id)?.fact?.seconds;
-      return `<a class="itile" href="${h(e.route)}" ${i >= 2 ? "hidden" : ""}><span class="iposter t${i % 4}">${artwork("anDart-" + ["live", "task", "col", "les"][i % 4])}<i>${icon("play", 16)}</i>${time ? `<b>${clock(time)}</b>` : ""}</span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}</a>`;
+      return `<a class="itile" href="${h(e.route)}" ${i >= 2 ? "hidden" : ""}><span class="iposter t${i % 4}">${artwork("anDart-" + ["live", "task", "col", "les"][i % 4])}<i>${icon("play", 16)}</i>${time ? `<b>${clock(time)}</b>` : ""}</span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
     });
   return `<section class="replay" aria-label="Эфиры"><div class="ihead"><a href="${liveRoute}">Эфиры ${icon("chevron", 16)}</a>${tiles.length > 2 ? `<div class="replayNav"><button data-shift="-1" aria-label="Предыдущая запись">${icon("prev", 18)}</button><button data-shift="1" aria-label="Следующая запись">${icon("next", 18)}</button></div>` : ""}</div>
  <div class="airGrid">${next ? `<a class="airPlan" href="${liveRoute}/${next.id}"><span class="airTag">${icon("radio", 19)} Ближайший эфир</span><strong>${h(next.title)}</strong><span class="airDate">${shortTime(next.at)} МСК ${icon("chevron", 16)}</span></a>` : ""}

@@ -930,16 +930,38 @@
 #islands .airGrid > *:only-child {
   grid-column: 1/-1;
 }
-#islands .airRecords:only-child {
-  max-width: 720px;
+#islands .boardTop > :only-child {
+  grid-column: 1 / -1;
 }
-#islands .airPlan:only-child {
-  max-width: 670px;
+#islands .boardTop .i-study:only-child {
+  min-height: 0;
+  gap: clamp(12px, 2cqw, 18px);
 }
-#islands .boardTop > *:only-child {
-  grid-column: 1/-1;
-  width: 100%;
-  max-width: 740px;
+@container (width >= 680px) {
+  #islands .i-study:only-child .iactions {
+    width: clamp(180px, 23cqw, 230px);
+    flex: none;
+  }
+  .hp .i-study:only-child .ifocus {
+    gap: 22px;
+  }
+  .hp .airPlan:only-child {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    padding: 24px;
+  }
+  .hp .airGrid:has(.airPlan):has(.airRecords .itile:only-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hp .airGrid:has(.airRecords .itile:only-child) .airPlan {
+    display: flex;
+    align-items: start;
+  }
+  .hp .airGrid:has(.airPlan) .airRecords .itile:only-child .iposter {
+    max-height: 160px;
+    width: 100%;
+  }
 }
 #islands .iactions > a:only-child {
   grid-column: 1/-1;
@@ -957,8 +979,26 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hp .i-courses .ishelf:has(.itile:nth-child(2):last-child) .iposter {
-    max-height: 180px;
-    width: 100%;
+    aspect-ratio: 2.65;
+  }
+  .hp .i-courses .ishelf:has(.itile:nth-child(2):last-child) .iposter svg {
+    width: 82%;
+  }
+  .hp
+    .i-courses
+    .ishelf:has(.itile:nth-child(2):last-child)
+    .iposter:has(svg rect[width="320"])
+    svg {
+    overflow: visible;
+  }
+  .hp
+    .i-courses
+    .ishelf:has(.itile:nth-child(2):last-child)
+    .iposter
+    svg
+    rect:first-child {
+    transform-origin: center;
+    transform: scaleX(1.3);
   }
 }
 .hp .airRecords .ishelf:has(.itile:only-child) {
@@ -966,12 +1006,12 @@
 }
 .hp .airRecords:only-child .itile:only-child {
   display: grid;
-  grid-template-columns: minmax(120px, 38%) 1fr;
+  grid-template-columns: minmax(120px, 32%) minmax(0, 1fr);
   align-items: center;
   padding: 0;
 }
 .hp .airRecords:only-child .itile:only-child .icopy {
-  padding: 14px;
+  padding: clamp(14px, 2.4cqw, 26px);
 }
 .hp .airRecords:only-child .itile:only-child .iposter {
   aspect-ratio: auto;
@@ -986,4 +1026,85 @@
   font-size: 10px;
   bottom: 4px;
   right: 4px;
+}
+
+.hp .watchReplay {
+  display: none;
+}
+@container (width >= 680px) {
+  .hp .airRecords:only-child .itile:only-child {
+    grid-template-columns: calc((100% - 12px) / 3) minmax(0, 1fr) auto;
+    padding-right: 24px;
+  }
+  .hp .airRecords:only-child .itile:only-child .iposter {
+    min-height: clamp(128px, 15cqw, 158px);
+  }
+  .hp .airRecords:only-child .itile:only-child .iposter i {
+    display: none;
+  }
+  .hp .airRecords:only-child .itile:only-child .iposter > svg {
+    width: 100%;
+    right: 0;
+    height: 85%;
+    top: 7.5%;
+  }
+  .hp .airRecords:only-child .itile:only-child .iposter b {
+    right: 10px;
+    bottom: 10px;
+    font-size: 12px;
+  }
+  #islands .airRecords:only-child .itile:only-child strong {
+    font-size: clamp(18px, 2.1cqw, 22px);
+    line-height: 1.28;
+  }
+  .hp .airRecords:only-child .itile:only-child .watchReplay {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--sec);
+    color: var(--fg);
+    font-size: 15px;
+    font-weight: 730;
+    border-radius: 15px;
+    padding: 13px 20px;
+  }
+  .hp .airRecords .itile:hover .watchReplay {
+    color: var(--acct);
+  }
+}
+.hp .boardMid .i-courses .ishelf .itile:only-child {
+  width: 100%;
+}
+@container (width >= 500px) {
+  .hp .i-courses .itile:only-child {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: calc((100% - 36px) / 3) minmax(0, 1fr);
+    padding: 0;
+    align-items: end;
+  }
+  .hp .i-courses .itile:only-child .iposter {
+    grid-row: span 2;
+    width: 100%;
+    height: 100%;
+    min-height: 110px;
+    aspect-ratio: auto;
+  }
+  .hp .i-courses .itile:only-child .iposter svg {
+    min-width: 196px;
+  }
+  .hp .i-courses .itile:only-child .iline {
+    align-self: start;
+    margin: 14px 22px;
+  }
+  .hp .i-courses .itile:only-child .icopy {
+    padding: 14px 22px 0;
+  }
+}
+@media (min-width: 960px) {
+  body:has(#islands) .reader-switch {
+    right: auto;
+    left: 20px;
+  }
 }

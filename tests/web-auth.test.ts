@@ -932,7 +932,25 @@ await test("reader preview shares one dashboard across course, author, member an
           return json(res, 200, { cards: [], topics: [], programmes: [] });
         case "/api/v1/courses/announcements":
         case "/api/v1/courses/live":
-          return json(res, 200, { items: [] });
+          return json(res, 200, {
+            items:
+              session === "session=author"
+                ? [
+                    {
+                      id: courseId,
+                      courseId: null,
+                      title: "Разбор записи",
+                      at: "2025-01-01T10:00:00Z",
+                      link: "https://example.test/live",
+                      version: 1,
+                      announced: true,
+                      started: true,
+                      materials: [current.id],
+                      remind: false,
+                    },
+                  ]
+                : [],
+          });
         default:
           return json(res, 503, {});
       }
@@ -950,6 +968,10 @@ await test("reader preview shares one dashboard across course, author, member an
       dashboard,
       /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
     );
+    if (account === "author") {
+      assert.match(dashboard, /Разбор записи.*watchReplay.*Смотреть/s);
+      assert.doesNotMatch(dashboard, /replayNav|airPlan|clubPanel/);
+    }
     const shelf = dashboard.match(
       /data-block="courses">(.*?)<\/section>/s,
     )?.[1];
