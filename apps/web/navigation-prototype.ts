@@ -634,3 +634,25 @@ if (switcher) {
       });
   }
 }
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const opener = target.closest<HTMLElement>("[data-open-chapter]");
+  if (opener) {
+    const dialog = document.getElementById(opener.dataset.openChapter ?? "");
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    opener.focus({ preventScroll: true });
+    dialog.showModal();
+    const lessons = dialog.querySelector(".chapter-lessons");
+    if (lessons) lessons.scrollTop = 0;
+    dialog.querySelector(".les.cur")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const dialog = target.closest<HTMLDialogElement>(".chapter-dialog");
+  if (dialog && (target === dialog || target.closest("[data-close-chapter]")))
+    dialog.close();
+});
+document.addEventListener("cabinet:before-visit", () => {
+  document.querySelector<HTMLDialogElement>(".chapter-dialog[open]")?.close();
+});

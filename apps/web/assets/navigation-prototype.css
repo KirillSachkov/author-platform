@@ -2046,3 +2046,40 @@ html[data-layout] .app .mlist { animation: none; }
   .app.app .cpage [data-programme=C] .focus-chapter .mhead {flex-direction:column;align-items:stretch}
   [data-programme=C] .focus-chapter .chapter-art {margin:0;width:100%;max-width:none}
 }
+
+dialog.chapter-dialog {
+  width:min(580px, calc(100vw - 28px));
+  max-width:none;
+  max-height:90dvh;
+  margin:auto;
+  padding:0;
+  border:0;
+  border-radius:24px;
+  color:var(--fg);
+  background:var(--card);
+  box-shadow:0 24px 80px #10121433;
+  overscroll-behavior:contain;
+}
+.chapter-dialog::backdrop {background:rgb(17 19 24 / 42%);backdrop-filter:blur(4px)}
+.chapter-inner {display:flex;flex-direction:column;max-height:90dvh}
+.chapter-top {display:flex;gap:16px;align-items:center;padding:22px;border-bottom:1px solid var(--bd);overflow:auto;flex-shrink:0;max-height:42dvh}
+.chapter-top h2 {margin:5px 0 0;font-size:21px;line-height:1.2;letter-spacing:-.03em;overflow-wrap:anywhere}
+.chapter-card .chapter-top .chapter-art {width:86px;border-radius:12px}
+.chapter-top button {display:grid;place-items:center;align-self:start;margin-left:auto;border-radius:50%;width:40px;height:40px;flex:none;color:inherit;background:var(--sec)}
+.chapter-top button:hover {color:var(--acct)}
+.chapter-lessons {overflow:auto;overscroll-behavior:contain;padding:10px 16px 16px;counter-reset:lesson}
+.app.app .cpage .chapter-lessons .les {counter-increment:lesson;align-items:center;width:100%;margin:0;padding:15px 12px;border-radius:12px}
+.chapter-lessons .stc:has(.sti:not(.done,.opt)) .sti {display:none}
+.chapter-lessons .stc:has(.sti:not(.done,.opt))::before {content:counter(lesson,decimal-leading-zero);font:500 13px ui-monospace,monospace;color:var(--mfg)}
+.chapter-lessons .les:hover {background:var(--sec)}
+.chapter-lessons .les:focus-visible {outline-offset:-3px}
+@media (max-width:540px) {
+  .chapter-card .chapter-top .chapter-art {display:none}
+  .chapter-top {padding:18px;gap:8px}
+  .chapter-top h2 {font-size:19px}
+  .chapter-lessons {padding:8px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .chapter-dialog[open] {animation:chapter-in .14s ease-out}
+  @keyframes chapter-in {from {transform:translateY(5px);opacity:.88}}
+}

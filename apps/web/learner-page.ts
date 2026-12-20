@@ -147,12 +147,30 @@ function programmeRows(
         : all
           ? plural(all, ["урок", "урока", "уроков"])
           : "В планах";
+      const modal = variant === "A";
+      const control = modal
+        ? `aria-haspopup="dialog" data-open-chapter="${list}"`
+        : `aria-expanded="${expanded}" aria-controls="${list}"`;
+      const rows = entry.lessons.map(lesson).join("");
+      const panel = modal
+        ? `<dialog class="chapter-dialog" id="${list}" aria-labelledby="${list}-title">
+        <div class="chapter-inner">
+          <div class="chapter-top">
+            ${illustration(number, !all)}
+            <div><span class="chapter-index">Глава ${number} · ${plural(all, ["урок", "урока", "уроков"])}</span>
+            <h2 id="${list}-title">${h(entry.title)}</h2></div>
+            <button type="button" aria-label="Закрыть" data-close-chapter autofocus><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+          </div>
+          <div class="chapter-lessons">${rows}</div>
+        </div>
+      </dialog>`
+        : `<div class="mlist" id="${list}"${expanded ? "" : " hidden"}>${rows}</div>`;
       return `<div class="mod chapter-card${open ? " focus-chapter" : ""}">
-      <button type="button" class="mhead" aria-expanded="${expanded}" aria-controls="${list}" ${all ? "" : "disabled"}>
+      <button type="button" class="mhead" ${control} ${all ? "" : "disabled"}>
       ${illustration(number, !all)}
       <span class="chapter-copy"><span class="chapter-index">Глава ${number}${here ? "<b>Сейчас</b>" : ""}</span><strong>${h(entry.title)}</strong>
-      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon("down", 16, { cls: "chev" + (expanded ? " open" : "") }) : ""}</span></span></button>
-      <div class="mlist" id="${list}"${expanded ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
+      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon(modal ? "chevron" : "down", 16, { cls: "chev" + (expanded ? " open" : "") }) : ""}</span></span></button>
+      ${panel}</div>`;
     }
     return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}">${moduleNumber(number, Boolean(here))}<span class="mt"><span class="mtt">${h(entry.title)}</span><span class="mono mutc">${moduleCount(done, all, " уроков")}</span></span>${icon("down", 20, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
   }

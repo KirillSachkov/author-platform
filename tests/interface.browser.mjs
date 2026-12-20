@@ -2232,8 +2232,45 @@ for (const width of [390, 1360]) test("studio author compares chapter layouts at
     if (variant === "A" && width > 1000)
       assert.equal((await cards.first().boundingBox()).y, (await cards.last().boundingBox()).y);
     assert.equal(await page.locator(".cm .les").count(), 6);
-    await cards.last().locator("button").click();
+    await cards.last().locator(".mhead").click();
     await cards.last().locator(".les").first().waitFor({timeout:3000});
+    if (variant === "A") {
+      const dialog = page.getByRole("dialog", { name: /Запись дома/ });
+      await dialog.waitFor({ timeout: 2000 });
+      assert.equal(await dialog.getByRole("link").count(), 2);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden", timeout:2000});
+    }
     assert.ok(await page.evaluate(() => [...document.querySelectorAll(".view,.chapter-card")].every(e=>e.scrollWidth<=e.clientWidth+1)));
   }
+});
+
+for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
+  const { page, go, programme, path } = await openCourse(t, {
+    preview:true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+  });
+  page.setDefaultTimeout(3000);
+  await go(programme + "&variant=A");
+  const button = page.locator(".chapter-card .mhead").first();
+  const dialog = page.getByRole("dialog", { name:/Замысел/ });
+  await button.focus();
+  const before = await button.boundingBox();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  assert.ok(await dialog.evaluate(el => el.matches(":modal") && el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await button.boundingBox(), before);
+  await dialog.getByRole("button", {name:"Закрыть"}).click();
+  assert.ok(await button.evaluate(el => el === document.activeElement));
+  assert.deepEqual(await button.boundingBox(), before);
+  if (width < 500) await button.tap();
+  else await button.click();
+  await dialog.waitFor();
+  await page.mouse.click(3, 3);
+  await dialog.waitFor({state:"hidden"});
+  await button.click();
+  await dialog.getByRole("link").last().click();
+  await page.waitForURL(u => u.pathname === path(3));
+  await page.goBack();
+  await button.waitFor();
+  assert.equal(await page.locator("dialog:modal").count(), 0);
 });
