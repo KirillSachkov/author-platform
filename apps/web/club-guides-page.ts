@@ -1,5 +1,6 @@
 import {
   guideWorkspace,
+  collectionArt,
   type Guide,
   type GuideCommand,
 } from "../../packages/contracts/club-guides.js";
@@ -93,9 +94,30 @@ function editor(workspace: Workspace, current: Guide, cards: LibraryCard[]) {
         : "Клуб";
       return `<a class="segb${g.id === current.id ? " on" : ""}" href="${route(g.id)}"${g.id === current.id ? ' aria-current="page"' : ""}>${h(label)}</a>`;
     });
+  const designs: Record<(typeof collectionArt.options)[number], string> = {
+    models: "Модели",
+    cost: "Расходы",
+    prompts: "Промпты",
+    context: "Контекст",
+    skills: "Скиллы",
+    harness: "Харнес",
+    orchestration: "Оркестрация",
+    verification: "Проверка",
+    tools: "Инструменты",
+  };
+  const art = field(
+    "Обложка",
+    select(
+      "cover",
+      option("", "Автоматически", !current.draft.cover) +
+        collectionArt.options
+          .map((key) => option(key, designs[key], current.draft.cover === key))
+          .join(""),
+    ),
+  );
   const head = navigation
     ? `<div style="display: flex; align-items: center; gap: 12px"><span class="pl gold">${workIcon("sign")}</span><span class="rt">${titleField(current.draft.title, "font-size: 26px")}<span class="rts"></span></span></div><nav class="seg" style="margin-top: 16px; max-width: 420px" aria-label="Навигация">${scopes.join("")}</nav><div class="sh"><h2 class="h2">Разделы</h2></div>`
-    : `<h1 class="sr">${h(current.draft.title)}</h1>${field("Название", `<input class="inp" style="font-size: 18px; font-weight: 700" name="title" value="${h(current.draft.title)}" maxlength="200" required>`)}<div class="sh"><h2 class="h2">Материалы · <span data-count></span></h2></div>`;
+    : `<h1 class="sr">${h(current.draft.title)}</h1>${field("Название", `<input class="inp" style="font-size: 18px; font-weight: 700" name="title" value="${h(current.draft.title)}" maxlength="200" required>`)}${art}<div class="sh"><h2 class="h2">Материалы · <span data-count></span></h2></div>`;
   const add = navigation
     ? `<button type="button" class="addb wide" style="margin-top: 12px" data-add-section>${workIcon("plus", 16)}Раздел</button>`
     : `<button type="button" class="addb wide" style="margin-top: 12px" data-add-step>${workIcon("plus", 16)}Добавить материал или урок</button><button type="button" class="addb wide" style="margin-top: 8px" data-add-section>${workIcon("plus", 16)}Раздел</button>`;

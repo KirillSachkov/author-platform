@@ -1,3 +1,4 @@
+import { cardArt } from "./catalogue-cover.js";
 // Local comparison: overview, course-first dashboard or club-first feed?
 import type { HomeData } from "./home-data.js";
 import { progressOf, clock, sectionHead } from "./cabinet-shell.js";
@@ -31,7 +32,7 @@ function study({ cabinet, programme }: HomeData) {
           : "Начать обучение";
       const route = courseRoute(c.id);
       return `<article class="hp-study hp-box" ${i ? "hidden" : ""}>
- <div class="hp-lead"><div class="hp-cover">${artwork("chcov-" + c.cover)}</div><div><small>${title}</small><h2>${h(c.title)}</h2></div>
+ <div class="hp-lead"><div class="hp-cover">${artwork("cover-" + c.cover)}</div><div><small>${title}</small><h2>${h(c.title)}</h2></div>
  ${courses.length > 1 ? `<label class="hp-pick">${icon("chevron", 17)}<select aria-label="Выбрать курс" data-pick>${courses.map((x, j) => `<option value="${j}" ${i === j ? "selected" : ""}>${h(x.title)}</option>`).join("")}</select></label>` : ""}</div>
  <div class="hp-count"><span>${text ? "Пройдено " + text : "Курс ещё не начат"}</span><b>${pct}%</b></div><div class="hp-bar"><div style="width:${pct}%"></div></div>
  ${resume && !finished ? `<div class="hp-lesson"><small>${h(place || "Следующий урок")}</small><strong>${h(resume.title)}</strong></div>` : ""}
@@ -56,7 +57,7 @@ export function homePrototype(
     .filter((c) => c.saved)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
   const list = (items: typeof cards) =>
-    `<div class="hp-box hp-list">${items.map((c, i) => `<a href="${h(c.route!)}"><span class="hp-thumb">${c.fact?.image ? `<img alt="" src="/api/v1/lessons/${c.id}/assets/${c.fact.image}">` : artwork("cover-" + ["sound", "light", "first", "free"][i % 4])}</span><span><b>${h(c.title)}</b><small>${h(kindLabel(c.fact))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
+    `<div class="hp-box hp-list">${items.map((c) => `<a href="${h(c.route!)}"><span class="hp-thumb">${cardArt(c, !!c.route)}</span><span><b>${h(c.title)}</b><small>${h(kindLabel(c.fact))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
   const block = (name: string, body: string) =>
     body
       ? `<section class="hp-${name}" data-block="${name}">${body}</section>`

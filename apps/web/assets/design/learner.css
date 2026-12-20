@@ -1766,3 +1766,9 @@ h2 {margin:0}
 .app.app .feed .mbody .mmeta {flex-wrap:wrap;white-space:normal;overflow:visible}
 }
 .feed .mmeta .src {overflow:visible}
+
+.catalogue-art {display:block;position:relative;container-type:inline-size;aspect-ratio:16/9;width:100%;overflow:hidden;border-radius:12px}
+.catalogue-art > :is(img,svg){display:block;width:100%;height:100%;object-fit:contain}
+.fcard .catalogue-art{width:34%;flex:none}
+.catalogue-kind{position:absolute;top:5%;left:4%;font:600 clamp(9px,4cqw,14px)/1.3 sans-serif;color:white;background:#202934;padding:1cqw 2.5cqw;border-radius:20px}
+.app .ccard .cover{aspect-ratio:16/7}

@@ -31,6 +31,7 @@ async function pages(
   t: { after(close: () => Promise<void>): void },
   options: {
     entries?: LearnerProgramme["entries"];
+    withCover?: boolean;
     guest?: boolean;
     botDelivery?: boolean;
     recorded?: boolean;
@@ -100,6 +101,7 @@ async function pages(
             id: id(32),
             kind: "collection",
             title: "Звук в комнате",
+            cover: "tools",
             sections: options.sections ?? [
               {
                 title: "Звук",
@@ -157,7 +159,23 @@ async function pages(
     )
       return json(res, 200, {
         programme,
-        material: { id: id(200 + n), title: titles[n - 1], blocks: [] },
+        material: {
+          id: id(200 + n),
+          title: titles[n - 1],
+          blocks: options.withCover
+            ? [true, false].map((cover, i) => ({
+                id: id(700 + i),
+                version: 1,
+                alternatives: [],
+                body: {
+                  kind: "image",
+                  text: cover ? "Служебная обложка" : "Схема урока",
+                  assetId: id(800 + i),
+                  ...(cover ? { cover: true } : {}),
+                },
+              }))
+            : [],
+        },
         author: false,
         needsTelegramLink: Boolean(options.botDelivery),
         completed: options.guest ? null : n === 2,
@@ -361,6 +379,7 @@ await test("collection cards keep guide order, notes and only the permitted prev
   assert.ok(grid.includes("Отрывок из урока"));
   assert.ok(grid.includes("Слушай &lt;в наушниках&gt;"));
   assert.ok(grid.includes("/assets/" + id(987)));
+  assert.match(grid, /class="catalogue-kind">Текст</);
   assert.ok(grid.includes("/lessons/" + id(203) + "?fromGuide=" + id(32)));
   assert.ok(grid.includes("/lessons/" + id(201) + "?fromGuide=" + id(32)));
   assert.ok(!grid.includes(id(202)) && !grid.includes(id(765)));
@@ -611,4 +630,16 @@ await test("a shared library lesson groups both course links inside its card", a
       ),
     );
   }
+});
+
+await test("course lesson keeps its illustration but does not repeat the card cover", async (t) => {
+  const open = await pages(t, { withCover: true });
+  const html = await open(route(1));
+  assert.ok(html.includes("Схема урока") && html.includes(id(801)));
+  assert.ok(!html.includes("Служебная обложка") && !html.includes(id(800)));
+});
+await test("collection keeps the selected fan on its card and detail", async (t) => {
+  const open = await pages(t);
+  const page = await open("/club/collections/" + id(32));
+  assert.match(page, /data-collection-cover="tools"/);
 });

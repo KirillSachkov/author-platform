@@ -130,6 +130,7 @@ export function lessonContent(
     files = [];
   };
   for (const { id, body } of material.blocks) {
+    if (body.kind === "image" && body.cover) continue;
     if (preview || body.kind !== "file") flush();
     const wrap = preview && !(body.kind === "text" && body.style === "step");
     if (wrap) out.push(`<section id="${id}">`);

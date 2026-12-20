@@ -109,6 +109,7 @@ async function save(form: HTMLFormElement, reload = true) {
         kind === "image" && form.dataset.portrait
           ? { kind, text, assetId, portraitAssetId: form.dataset.portrait }
           : { kind, text, assetId };
+      if (body.kind === "image" && data.has("cover")) body.cover = true;
       break;
     }
     default: {

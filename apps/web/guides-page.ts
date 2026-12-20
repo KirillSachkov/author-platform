@@ -245,7 +245,6 @@ function collectionMaterial(
 }
 export function collectionPage(
   guide: ReaderGuide,
-  index: number,
   cabinet: Cabinet,
   cards: KnowledgeCard[],
 ) {
@@ -316,6 +315,6 @@ export function collectionPage(
     bars: backBar("Подборки", "/courses/library?view=collections"),
     menu: knowledgeMenu(cabinet, "collections"),
 
-    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
+    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(guide)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
   });
 }
