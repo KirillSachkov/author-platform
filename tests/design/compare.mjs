@@ -151,7 +151,7 @@ async function supplement(page, item) {
 const accepted = JSON.parse(
   await readFile(new URL("./accepted-layouts.json", import.meta.url)),
 );
-const acceptedOrigin = process.env.DESIGN_ACCEPTED_WEB;
+
 const summary = [];
 // Text smoothing depends on the compositing layer of a machine, not on the interface.
 const browser = await chromium.launch({
@@ -169,6 +169,11 @@ for (const item of cases(fixture)) {
   const refContext = await browser.newContext(settings);
   let canvas;
   const app = await openApplication(browser, settings, item, args.app);
+  const catalogue = accepted.catalogue.screens.includes(item.name);
+  const acceptedOrigin = catalogue
+    ? process.env.DESIGN_CATALOGUE_WEB
+    : process.env.DESIGN_ACCEPTED_WEB;
+  const revision = catalogue ? accepted.catalogue.revision : accepted.revision;
   const revisions = accepted.screens[item.name];
   const prior = revisions
     ? await openApplication(browser, settings, item, acceptedOrigin)
@@ -255,7 +260,7 @@ for (const item of cases(fixture)) {
           role: item.role ?? "guest",
           route: item.route,
           status: reply.status(),
-          reference: useAccepted ? accepted.revision : "canvas",
+          reference: useAccepted ? revision : "canvas",
           height,
           ...result,
           original,
