@@ -709,9 +709,50 @@ document.addEventListener("pointerdown", (event) => {
   dialog.addEventListener("close", reset, options);
 });
 
+function mountRecordings(prose: Element) {
+  for (const section of prose.querySelectorAll(".linked-recording")) {
+    const video = section.querySelector("video");
+    if (!video || video.dataset.ready) continue;
+    video.dataset.ready = "1";
+    const error = section.querySelector<HTMLElement>("[data-video-error]");
+    video.onerror = () => {
+      if (error) error.hidden = false;
+    };
+    video.onplaying = () => {
+      if (error) error.hidden = true;
+    };
+    const chapters = [
+      ...section.querySelectorAll<HTMLButtonElement>("button[data-seek]"),
+    ];
+    let active: HTMLButtonElement | undefined;
+    function highlight(seconds: number) {
+      const current = [...chapters]
+        .reverse()
+        .find((item) => Number(item.dataset.seek) <= seconds);
+      if (current === active) return;
+      active?.removeAttribute("aria-current");
+      current?.setAttribute("aria-current", "time");
+      active = current;
+    }
+    video.ontimeupdate = () => highlight(video.currentTime);
+    for (const button of chapters) {
+      button.onclick = () => {
+        video.currentTime = Number(button.dataset.seek);
+        void video.play().catch(() => {
+          if (video.error && error) error.hidden = false;
+        });
+        const bounds = video.getBoundingClientRect();
+        if (bounds.top < 78 || bounds.bottom > innerHeight)
+          video.scrollIntoView({ block: "center" });
+      };
+    }
+  }
+}
+
 function mountReadingTools() {
   const prose = document.querySelector(".prose");
   if (!prose) return;
+  mountRecordings(prose);
   for (const image of prose.querySelectorAll<HTMLImageElement>(
     "figure .fig img",
   )) {
@@ -720,9 +761,10 @@ function mountReadingTools() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "zoom-figure";
-    button.textContent = "⤢";
+    button.innerHTML =
+      '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6m0 6 7-7"/></svg>';
     button.setAttribute("aria-label", "Увеличить схему или изображение");
-    figure.append(button);
+    image.closest(".fig")?.append(button);
     button.onclick = () => {
       const dialog = document.createElement("dialog");
       dialog.className = "reading-zoom";

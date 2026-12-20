@@ -2074,7 +2074,8 @@ dialog.chapter-dialog {
 
 /* Material reading column, including standalone lessons. */
 .app .prose {
-  --paper: color-mix(in srgb,var(--card) 90%,#b99972);
+  --paper: color-mix(in srgb,var(--card) 77%,#b99972);
+  --paper-line: color-mix(in srgb,var(--fg) 17%,var(--paper));
   font-size:clamp(16px,1.3vw,18px);
   line-height:1.65;
   min-width:0;
@@ -2102,7 +2103,7 @@ dialog.chapter-dialog {
 .app .prose a[href^="#term-"] {text-decoration-style:dotted;color:inherit}
 .app .prose :target {scroll-margin-top:120px;text-decoration:underline;text-decoration-color:var(--acct);text-underline-offset:.23em}
 .app .prose :is(.callout,.lesson-exercise) {
-  padding:1em 1.15em;border-radius:20px;background:var(--paper);color:var(--fg);line-height:inherit;font-size:inherit;
+  padding:1em 1.15em;border-radius:20px;background:var(--paper);border:1px solid var(--paper-line);color:var(--fg);line-height:inherit;font-size:inherit;
 }
 .app .prose :is(.callout,.lesson-exercise)>:first-child {margin-top:0}
 .app .prose :is(.callout,.lesson-exercise)>:last-child {margin-bottom:0}
@@ -2111,17 +2112,17 @@ dialog.chapter-dialog {
 .app .prose summary::before {content:"";display:inline-block;width:.42em;height:.42em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 .8em .12em .12em}
 .app .prose details[open]>summary::before {transform:rotate(45deg);vertical-align:.12em}
 .app .prose .lesson-question {display:flex;justify-content:flex-end;align-items:flex-end;gap:12px;margin:2.8em 0 1.6em}
-.lesson-question span {max-width:85%;background:var(--paper);border-radius:24px 24px 4px 24px;padding:.62em 1em;position:relative}
+.lesson-question span {max-width:85%;overflow-wrap:anywhere;background:color-mix(in srgb,var(--card) 67%,#b99972);border:1px solid var(--paper-line);border-radius:24px 24px 4px 24px;padding:.62em 1em;position:relative}
 .lesson-question small {position:absolute;bottom:calc(100% + 4px);right:0;font-size:12px;color:var(--mfg)}
 .lesson-question svg {margin-bottom:10px;flex-shrink:0}
 .app .prose figure {position:relative}
-.app .prose .fig {height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
+.app .prose .fig {position:relative;height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
 .app .prose .fig img {height:auto}
-.app .prose .figcap {margin:.6em 44px 0 0;min-height:36px}
+.app .prose .figcap {margin:.65em 0 0;color:color-mix(in srgb,var(--fg) 82%,var(--card));line-height:1.55}
 .app .prose :is(button.zoom-figure,.reading-code button,.reading-zoom button,.lesson-exercise button) {
   background:var(--card);border:1px solid var(--bd);color:var(--fg);border-radius:14px;cursor:pointer;padding:9px 14px;font-size:14px;font-weight:650;
 }
-.app .prose button.zoom-figure {position:absolute;right:0;bottom:0;font-size:23px;width:44px;height:44px;padding:0}
+.app .prose button.zoom-figure {position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:44px;height:44px;padding:0;box-shadow:0 2px 9px #0002}
 .reading-zoom {background:var(--bg);color:var(--fg);border:0;border-radius:18px;padding:12px;max-width:96vw;max-height:94dvh;overscroll-behavior:contain}
 .reading-zoom::backdrop {background:#0d0e11bb}
 .reading-zoom button {position:sticky;top:0;left:0;display:block;margin-bottom:8px}
@@ -2140,7 +2141,16 @@ dialog.chapter-dialog {
 .app .prose .recording-link {background:linear-gradient(112deg,#202124 50%,#502d20);color:white;min-height:155px;border-radius:22px;padding:24px;font-size:1.35em;font-weight:750;line-height:1.22}
 .recording-link svg {flex:none}
 .recording-link small {display:block;color:#ffbc9b;font-size:14px;margin-bottom:8px;font-weight:550}
-.linked-recording nav {max-height:15rem;overflow:auto;margin-top:12px;font-size:.88em}
+.linked-recording video {display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:16px;object-fit:contain}
+.linked-recording video:fullscreen {border-radius:0;height:100%}
+.linked-recording nav {max-height:15rem;overflow:auto;margin-top:10px;font-size:.88em}
+.app .prose .linked-recording button[data-seek] {display:flex;align-items:baseline;gap:16px;width:100%;min-height:44px;padding:10px 14px;text-align:left;background:transparent;color:var(--fg);border:0;border-radius:10px;cursor:pointer;font:inherit;line-height:1.5}
+.app .prose .linked-recording button[data-seek]:is(:hover,:focus-visible,[aria-current]) {background:var(--paper)}
+.app .prose .linked-recording button[data-seek][aria-current] {font-weight:650;box-shadow:inset 3px 0 var(--acct)}
+.app .prose :is(button.zoom-figure,.linked-recording button):focus-visible {outline:2px solid var(--acct);outline-offset:-3px}
+.app .prose button.zoom-figure:hover {color:var(--acct);border-color:currentColor}
+.linked-recording button time {flex:none;text-align:right}
+.linked-recording button span {overflow-wrap:anywhere}
 .app .prose .linked-recording nav a {color:var(--fg);padding:11px 14px;border-radius:12px}
 .linked-recording nav a:is(:hover,:focus-visible) {background:var(--paper)}
 .linked-recording time {font-variant-numeric:tabular-nums;color:var(--acct);min-width:3em}
