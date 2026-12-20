@@ -59,10 +59,15 @@
   color: var(--acct);
 }
 .app.nv-top .view[aria-busy="true"]::before {
-  position: absolute;
-  left: var(--left);
-  right: 0;
-  top: var(--head);
+  content: none;
+}
+/* Keep progress outside the scrolling lesson, independent of header height. */
+.app.nv-top:has(.view[aria-busy="true"])::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  pointer-events: none;
   z-index: 22;
   background: linear-gradient(90deg, transparent, var(--acct), transparent) 0
     0/50% 100% no-repeat;
@@ -77,7 +82,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app.nv-top .view[aria-busy="true"]::before {
+  .app.nv-top:has(.view[aria-busy="true"])::before {
     animation: none;
     background: var(--acct);
   }
