@@ -85,19 +85,6 @@ document.addEventListener("touchend", (e) => {
 // Compare the same results without changing the learner's library.
 root.dataset.cards = "A";
 root.dataset.tools = "B";
-function refreshIntro() {
-  const intro = document.querySelector<HTMLElement>(".hp-intro");
-  if (!intro) return;
-  const inputs = [...intro.querySelectorAll("input")];
-  const done = inputs.filter((x) => x.checked).length;
-  const ring = intro.querySelector<HTMLElement>(".hp-ring")!;
-  ring.textContent = done + "/" + inputs.length;
-  ring.style.setProperty("--done", (100 * done) / inputs.length + "%");
-  intro.hidden = done === inputs.length;
-}
-refreshIntro();
-document.addEventListener("cabinet:visit", refreshIntro);
-document.addEventListener("change", refreshIntro);
 document.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
 

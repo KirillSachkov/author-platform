@@ -516,10 +516,9 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
   gap: 26px;
   align-items: start;
 }
-.hp-wide {
+.hp-stack:only-child {
   grid-column: 1/-1;
 }
-.hp-wide:empty,
 .hp [hidden],
 .hp-board:not(:has(.story)) {
   display: none;
@@ -549,8 +548,6 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
 .hp-actions a,
 .hp-list a,
 .hp-links a,
-.hp-intro summary,
-.hp-intro label,
 .hp-switch {
   display: flex;
   align-items: center;
@@ -558,8 +555,7 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
 }
 .hp-lead > div:nth-child(2),
 .hp-list a > span:nth-child(2),
-.hp-links a span,
-.hp-intro summary span:nth-child(2) {
+.hp-links a span {
   flex: 1;
 }
 .hp-pick {
@@ -572,8 +568,7 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
   background: var(--sec);
   flex: none;
 }
-.hp-pick svg,
-.hp-intro[open] summary svg {
+.hp-pick svg {
   transform: rotate(90deg);
 }
 .hp-pick select {
@@ -681,54 +676,6 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
 }
 .hp-right .hp-actions a {
   padding: 0 8px;
-}
-.hp-intro summary {
-  cursor: pointer;
-  list-style: none;
-  font-weight: 700;
-  font-size: 19px;
-  letter-spacing: -0.025em;
-}
-.hp-intro summary::-webkit-details-marker {
-  display: none;
-}
-.hp-intro summary small {
-  margin-top: 3px;
-  letter-spacing: 0;
-  font-size: 13px;
-}
-.hp-intro details[open] summary {
-  margin-bottom: 13px;
-}
-.hp-intro details[open] summary svg {
-  transform: rotate(-90deg);
-}
-.hp-intro label {
-  cursor: pointer;
-  font-size: 15px;
-  min-height: 40px;
-}
-.hp-intro label:has(:checked) {
-  color: var(--mfg);
-}
-.hp-intro input {
-  margin: 0;
-  width: 19px;
-  height: 19px;
-  accent-color: var(--acct);
-  cursor: pointer;
-}
-.hp-ring {
-  display: grid;
-  place-items: center;
-  width: 51px;
-  height: 51px;
-  flex: none;
-  border-radius: 50%;
-  background:
-    radial-gradient(closest-side, var(--card) 82%, transparent 84%),
-    conic-gradient(var(--acct) var(--done), var(--sec) 0);
-  font-size: 15px;
 }
 .hp-links a,
 .hp-list a {
@@ -890,13 +837,13 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
     align-items: stretch;
     gap: 20px;
   }
-  .hp-wide,
   .hp-stack {
     display: contents;
   }
   .hp-learning {
     order: 1;
   }
+  .hp-next,
   .hp-intro {
     order: 2;
   }
@@ -906,12 +853,14 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
   .hp-event {
     order: 4;
   }
+  .hp-community,
   .hp-links {
     order: 5;
   }
   .hp-fresh {
     order: 6;
   }
+  .hp-received,
   .hp-saved {
     order: 7;
   }
@@ -966,10 +915,6 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
 }
 .hp .hp-switch [data-person]:hover {
   background: #ffe5d9;
-}
-.hp-intro input {
-  border-radius: 50%;
-  flex: none;
 }
 @media (width < 960px) {
   .hp .hp-switch {

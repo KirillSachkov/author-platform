@@ -839,3 +839,119 @@ await test("new club members can open precisely their own programmes from an oth
   assert.deepEqual(await links("other", "/"), []);
   assert.deepEqual(await links("new", "/"), []);
 });
+
+await test("reader preview shares one dashboard across course, author, member and empty accounts", async (t) => {
+  const materials = ["Введение", "Микрофон", "Дубль"].map((title, i) => ({
+    id: "00000168-0000-4000-8000-00000000001" + i,
+    title,
+    open: true,
+    completed: i === 0,
+  }));
+  const current = materials[1]!;
+  const courseId = "00000168-0000-4000-8000-000000000001";
+  const progress = {
+    done: 1,
+    total: 3,
+    visitedAt: "2026-01-01T00:00:00Z",
+    completedAt: null,
+    newLessons: [],
+    missing: null,
+    resume: { ...current, route: `/courses/${courseId}/lessons/${current.id}` },
+  };
+  const course = {
+    id: courseId,
+    progress,
+    title: "Звук в студии",
+    cover: "sound",
+    modules: 0,
+    lessons: 3,
+    club: false,
+    stopped: null,
+    updated: false,
+  };
+  const web = await startWebFixture(
+    (req, res) => {
+      const session = req.headers.cookie;
+      const member = session === "session=member";
+      switch (req.url) {
+        case "/api/v1/courses/cabinet":
+          return json(res, 200, {
+            ...cabinet,
+            author: session === "session=author",
+            club: { ...cabinet.club, lifetime: member || undefined },
+            courses:
+              session === "session=empty"
+                ? []
+                : member
+                  ? [
+                      course,
+                      {
+                        ...course,
+                        progress: undefined,
+                        id: "00000168-0000-4000-8000-000000000002",
+                        title: "Свет",
+                      },
+                    ]
+                  : [course],
+          });
+        case "/api/v1/courses/" + courseId:
+          return json(res, 200, {
+            ...course,
+            materials,
+            entries: materials.map((m, i) => ({
+              id: "00000168-0000-4000-8000-00000000002" + i,
+              materialId: m.id,
+            })),
+            full: true,
+          });
+        case "/api/v1/community/mine":
+        case "/api/v1/community/club":
+          return json(res, 200, {
+            introduction: member
+              ? { video: "https://media.example.test/hello" }
+              : null,
+            linked: true,
+            rows: [],
+          });
+        case "/api/v1/courses/knowledge":
+        case "/api/v1/courses/knowledge?filter=recent":
+          return json(res, 200, { cards: [], topics: [], programmes: [] });
+        case "/api/v1/courses/announcements":
+        case "/api/v1/courses/live":
+          return json(res, 200, { items: [] });
+        default:
+          return json(res, 503, {});
+      }
+    },
+    { STAND_SERVER_PREVIEW: "1", STAND_ROLE_KEY: "" },
+  );
+  t.after(web.close);
+  for (const account of ["reader", "author", "member", "empty"]) {
+    const body = await (
+      await fetch(web.url, { headers: { cookie: "session=" + account } })
+    ).text();
+    assert.ok(body.includes('data-home="dashboard"'), account);
+    const dashboard = body.slice(body.indexOf('data-home="dashboard"'));
+    assert.doesNotMatch(
+      dashboard,
+      /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
+    );
+    if (account === "member") {
+      assert.match(dashboard, /data-pick/);
+      assert.match(dashboard, /Знакомство с клубом/);
+    } else
+      assert.doesNotMatch(dashboard, /data-pick|Знакомство с клубом|navtiles/);
+    if (account === "empty") {
+      assert.doesNotMatch(dashboard, /hp-study|hp-stack/);
+      assert.match(dashboard, /Здесь появятся твои курсы/);
+    } else {
+      assert.ok(dashboard.includes(progress.resume.route));
+      if (account !== "member")
+        assert.match(dashboard, /data-block="next".*Дубль/s);
+      assert.match(dashboard, /hp-study.*Звук в студии/s);
+      assert.ok(
+        dashboard.includes('href="/courses/' + course.id + '?published=1"'),
+      );
+    }
+  }
+});
