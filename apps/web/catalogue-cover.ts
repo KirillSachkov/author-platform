@@ -38,7 +38,29 @@ export function fallbackCover(
       ? chars.slice(0, 10).join("") + "…"
       : line;
   });
-  return `<svg aria-hidden="true" viewBox="0 0 320 180"><rect width="320" height="180" fill="${palette[seed % palette.length]}"/><g stroke="#202934" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${icons[kind]}</g>${caption.map((s, i) => `<text fill="#202934" x="16" y="${caption.length === 1 ? 101 : 86 + i * 29}" font-size="${Array.from(s).length > 8 ? 19 : 24}" font-family="Arial,sans-serif" font-weight="700" ${Array.from(s).length > 6 ? 'textLength="161" lengthAdjust="spacingAndGlyphs"' : ""}>${h(s)}</text>`).join("")}</svg>`;
+  // Reserve the left half for type. Never stretch a short line to fit.
+  const units = Math.max(
+    ...caption.map((line) =>
+      Array.from(line).reduce(
+        (sum, letter) =>
+          sum +
+          (/[ЖШЩЮМЫФW@…]/u.test(letter)
+            ? 1.15
+            : /[A-ZА-ЯЁшщюжмы]/u.test(letter)
+              ? 0.9
+              : 0.68),
+        0,
+      ),
+    ),
+  );
+  const size = Math.min(24, Math.floor(166 / units));
+  const text = caption
+    .map(
+      (line, i) =>
+        `<text x="16" y="${caption.length === 1 ? 101 : 86 + i * 29}">${h(line)}</text>`,
+    )
+    .join("");
+  return `<svg aria-hidden="true" viewBox="0 0 320 180"><rect width="320" height="180" fill="${palette[seed % palette.length]}"/><g stroke="#202934" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${icons[kind]}</g><g fill="#202934" font-size="${size}" font-family="Arial,sans-serif" font-weight="700">${text}</g></svg>`;
 }
 export function cardArt(card: KnowledgeCard, accessible: boolean) {
   return accessible && card.fact?.image

@@ -50,9 +50,13 @@ export function collectionCover(guide: ReaderGuide) {
   const designs = collectionArt.options;
   const key =
     guide.cover ?? designs[parseInt(guide.id.slice(-8), 16) % designs.length];
-  return artwork("colcov-" + key).replace(
+  const svg = artwork("colcov-" + key);
+  // Fill the extra space in wide shelves with the artwork's own background.
+  const background =
+    /<rect [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1] ?? "transparent";
+  return svg.replace(
     "<svg ",
-    `<svg data-collection-cover="${key}" `,
+    `<svg data-collection-cover="${key}" style="background:${background}" `,
   );
 }
 export function collectionSize(guide: ReaderGuide) {
