@@ -2,7 +2,7 @@ import { cardArt } from "./catalogue-cover.js";
 // Local comparison: overview, course-first dashboard or club-first feed?
 import type { HomeData } from "./home-data.js";
 import { progressOf, clock, sectionHead } from "./cabinet-shell.js";
-import { courseRoute, courseInProgress, kindLabel } from "./course-cards.js";
+import { courseRoute, courseInProgress, cardLabel } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
@@ -57,7 +57,7 @@ export function homePrototype(
     .filter((c) => c.saved)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
   const list = (items: typeof cards) =>
-    `<div class="hp-box hp-list">${items.map((c) => `<a href="${h(c.route!)}"><span class="hp-thumb">${cardArt(c, !!c.route)}</span><span><b>${h(c.title)}</b><small>${h(kindLabel(c.fact))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
+    `<div class="hp-box hp-list">${items.map((c) => `<a href="${h(c.route!)}"><span class="hp-thumb">${cardArt(c, !!c.route)}</span><span><b>${h(c.title)}</b><small>${h(cardLabel(c))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
   const block = (name: string, body: string) =>
     body
       ? `<section class="hp-${name}" data-block="${name}">${body}</section>`

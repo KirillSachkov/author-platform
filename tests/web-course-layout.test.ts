@@ -642,4 +642,8 @@ await test("collection keeps the selected fan on its card and detail", async (t)
   const open = await pages(t);
   const page = await open("/club/collections/" + id(32));
   assert.match(page, /data-collection-cover="tools"/);
+  assert.match(
+    await open("/courses/library?view=collections"),
+    /data-collection-cover="tools"/,
+  );
 });

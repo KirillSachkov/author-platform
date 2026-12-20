@@ -93,7 +93,7 @@ function fileCard(file: BotFile) {
   const extension = "TXT";
   if (readerPreview)
     return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", fallbackCover(file.title, file.id ?? file.title, "file"), "download")}</a>`;
-  return `<div class="fcard"${file.id ? ` id="file-${h(file.id)}"` : ""}><span class="fth">${icon("template", 22)}<span class="fext">${extension}</span></span><span class="fbody"><span class="mtitle">${h(file.title)}</span><span class="mmeta"><span>Шаблон</span></span><span class="mmeta"><span class="src">${file.source ? "Получен в боте · " + h(file.source) : "Получен в боте"}</span></span></span><a class="dl" download="${h(file.title)}.txt" aria-label="Скачать файл «${h(file.title)}»" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${icon("download")}</a></div>`;
+  return `<div class="fcard"${file.id ? ` id="file-${h(file.id)}"` : ""}><span class="catalogue-art">${fallbackCover(file.title, file.id ?? file.title, "file")}<span class="catalogue-kind">Файл · ${extension}</span></span><span class="fbody"><span class="mtitle">${h(file.title)}</span><span class="mmeta"><span>Шаблон</span></span><span class="mmeta"><span class="src">${file.source ? "Получен в боте · " + h(file.source) : "Получен в боте"}</span></span></span><a class="dl" download="${h(file.title)}.txt" aria-label="Скачать файл «${h(file.title)}»" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${icon("download")}</a></div>`;
 }
 export interface KnowledgeData {
   cabinet: Cabinet;

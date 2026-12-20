@@ -107,6 +107,17 @@ export function kindLabel(fact?: PublicationFact) {
 export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
+export function cardLabel(card: KnowledgeCard) {
+  const format = card.live
+    ? "Запись эфира"
+    : card.fact?.kind === "file"
+      ? "Файл"
+      : undefined;
+  const label = kindLabel(card.fact);
+  return format
+    ? label.replace(/^[^·]+/u, format + (label.includes("·") ? " " : ""))
+    : label;
+}
 export function materialSource(card: KnowledgeCard, showCourse = true) {
   const received = card.received[0];
   if (card.live)
@@ -166,13 +177,7 @@ export function materialCard(
     return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
   };
   const cover = cardArt(card, !!href);
-  const badge = card.live
-    ? "Запись эфира"
-    : kind === "video"
-      ? "Видео"
-      : kind === "file"
-        ? "Файл"
-        : "Текст";
+  const badge = cardLabel(card);
   if (readerPreview) {
     const progress =
       fact?.position && fact.seconds && kind === "video"

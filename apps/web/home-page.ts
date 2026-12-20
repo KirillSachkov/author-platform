@@ -22,6 +22,7 @@ import {
 } from "./cabinet-shell.js";
 import {
   courseCard,
+  cardLabel,
   courseInProgress,
   courseMeta,
   courseRoute,
@@ -345,7 +346,7 @@ function clubHome(data: HomeData) {
     ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
     : "";
   const latest = fresh.length
-    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art">${cardArt(card, !!card.route)}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`
+    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art catalogue-art">${cardArt(card, !!card.route)}<span class="catalogue-kind">${h(cardLabel(card))}</span></span><b>${h(card.title)}</b></a>`).join("")}</div></section>`
     : "";
   const courses =
     !flow && !notices && !latest && cabinet.courses.length
