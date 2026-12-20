@@ -9,6 +9,7 @@ export const recordingDirectory =
 // Only the operator can configure destinations. Never accept embeds from Markdown.
 const recording = z.object({
   material: z.uuid(),
+  seconds: z.int().positive().optional(),
   digest: z.string().length(64),
   url: z.url({ protocol: /^https$/ }),
   chapters: z.array(
@@ -24,6 +25,8 @@ const linkedMaterials = new Set(
 );
 export const hasRecordingLink = (id: string) => linkedMaterials.has(id);
 
+export const recordingSeconds = (id: string) =>
+  Object.values(links).find((l) => l.material === id)?.seconds;
 export const recordingLesson = (block: string) => links[block]?.material;
 export function matchesRecording(
   material: string,

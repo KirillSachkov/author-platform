@@ -724,6 +724,18 @@ function mountRecordings(prose: Element) {
     const chapters = [
       ...section.querySelectorAll<HTMLButtonElement>("button[data-seek]"),
     ];
+    for (const link of prose.querySelectorAll<HTMLAnchorElement>(
+      'a[href^="#t="]',
+    )) {
+      const chapter = chapters.find(
+        (b) => b.dataset.seek === link.hash.slice(3),
+      );
+      if (chapter)
+        link.onclick = (event) => {
+          event.preventDefault();
+          chapter.click();
+        };
+    }
     let active: HTMLButtonElement | undefined;
     function highlight(seconds: number) {
       const current = [...chapters]

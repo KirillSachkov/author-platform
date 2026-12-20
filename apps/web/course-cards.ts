@@ -1,4 +1,4 @@
-import { hasRecordingLink } from "./linked-recording.js";
+import { hasRecordingLink, recordingSeconds } from "./linked-recording.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -186,6 +186,8 @@ export function materialCard(
     return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
   };
   if (readerPreview) {
+    const linked = hasRecordingLink(card.id);
+    const duration = recordingSeconds(card.id);
     const tone =
       Array.from(fact?.topic || card.title).reduce(
         (sum, c) => sum + c.charCodeAt(0),
@@ -207,7 +209,7 @@ export function materialCard(
       return `<path stroke="${i === 13 ? "#ce430f" : "currentColor"}" d="M${3 + i * 5} ${17 - length / 2}v${length}"/>`;
     }).join("");
     const cover =
-      kind === "video"
+      kind === "video" || linked
         ? artwork("wave")
         : `<span aria-hidden="true" class="kc-paper tone-${tone}"><svg viewBox="0 0 136 34" stroke-width="2.4" stroke-linecap="round">${bars}</svg><b>${h(line)}</b></span>`;
     const progress =
@@ -223,13 +225,19 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        card.live
-          ? kindLabel(fact).replace("Видео", "Запись эфира")
-          : kind === "text" && hasRecordingLink(card.id)
-            ? "Текст + видео"
-            : kindLabel(fact),
+        card.live && linked
+          ? "Запись эфира" + (duration ? " · " + clock(duration) : "")
+          : card.live
+            ? kindLabel(fact).replace("Видео", "Запись эфира")
+            : kind === "text" && linked
+              ? "Текст + видео"
+              : kindLabel(fact),
         cover,
-        kind === "video" ? "play" : kind === "file" ? "template" : "doc",
+        kind === "video" || linked
+          ? "play"
+          : kind === "file"
+            ? "template"
+            : "doc",
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,
       ),
     );
