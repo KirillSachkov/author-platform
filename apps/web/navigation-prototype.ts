@@ -463,6 +463,12 @@ function mountLibrary() {
       else url.searchParams.delete(c.name);
     }
     if (saved) url.searchParams.set("filter", "saved");
+    if (
+      document.querySelector("[data-view-switch]:not([data-view-switch=''])")
+    ) {
+      timer = window.setTimeout(() => location.assign(url), delay);
+      return;
+    }
     const fragment = new URL(url);
     fragment.searchParams.set("fragment", "results");
     if (Number(sessionStorage.getItem("demo-video")) > 0)
@@ -561,3 +567,65 @@ document.addEventListener(
   },
   true,
 );
+
+const switcher =
+  document.querySelector<HTMLDetailsElement>("[data-view-switch]");
+if (switcher) {
+  const active = switcher.dataset.viewSwitch;
+  for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
+    "[data-view-choice]",
+  )) {
+    const url = new URL(location.href);
+    const choice = link.dataset.viewChoice;
+    if (choice) url.searchParams.set("viewAs", choice);
+    else url.searchParams.delete("viewAs");
+    link.href = url.href;
+  }
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Node && !switcher.contains(event.target))
+      switcher.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && switcher.open) {
+      switcher.open = false;
+      switcher.querySelector("summary")?.focus();
+    }
+  });
+  if (active) {
+    const decorate = (link: HTMLAnchorElement) => {
+      if (link.closest("[data-view-switch]")) return;
+      const url = new URL(link.href);
+      if (
+        url.origin === location.origin &&
+        /^\/(?:account|courses(?:\/[^/]+)*|lessons\/[^/]+|club(?:\/navigation|\/collections\/[^/]+)?)?$/.test(
+          url.pathname,
+        )
+      ) {
+        url.searchParams.set("viewAs", active);
+        link.href = url.href;
+      } else if (
+        url.origin !== location.origin ||
+        !url.pathname.startsWith("/api/v1/lessons/")
+      ) {
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+      }
+    };
+    document.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(decorate);
+    document
+      .querySelectorAll("template")
+      .forEach((t) =>
+        t.content
+          .querySelectorAll<HTMLAnchorElement>("a[href]")
+          .forEach(decorate),
+      );
+    document
+      .querySelectorAll<HTMLButtonElement>(
+        "form:not(.kf) button,form:not(.kf) input,[data-telegram-login],[data-bookmark],[data-reminder],[data-completed],[data-share],#signed-in button:not([data-theme-choice])",
+      )
+      .forEach((button) => {
+        button.disabled = true;
+        button.title = "Только просмотр";
+      });
+  }
+}

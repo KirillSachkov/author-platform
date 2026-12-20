@@ -1,8 +1,32 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ReaderView } from "../../../../packages/contracts/reader-view.js";
+interface SimulatedReader {
+  accountId: string;
+  view: ReaderView;
+}
+const simulation = new AsyncLocalStorage<SimulatedReader>();
+export function simulatedReader() {
+  return simulation.getStore();
+}
+export function withSimulatedReader<T>(reader: SimulatedReader, run: () => T) {
+  return simulation.run(reader, run);
+}
 import * as club from "./adapters/club.js";
 export function clubRights(
   account: string,
   client?: Parameters<typeof club.clubRights>[1],
 ) {
+  const reader = simulatedReader();
+  if (!client && reader?.accountId === account && reader.view === "member")
+    return Promise.all([club.clubRights(account), club.clubSelections()]).then(
+      ([rights, entries]) => ({
+        ...rights,
+        active: true,
+        lifetime: true,
+        hasLifetimeGrant: true,
+        entries: entries.filter((e) => !e.archived),
+      }),
+    );
   return club.clubRights(account, client);
 }
 export async function offerRights(
@@ -179,9 +203,17 @@ export function publicationFromToken(token: string) {
 }
 
 export async function programmeRights(account?: string) {
-  const [direct, membership] = account
+  const [courses, membership] = account
     ? await Promise.all([activeCourses(account), clubRights(account)])
     : ([[], null] as const);
+  const direct = [...courses];
+  const reader = simulatedReader();
+  if (
+    reader &&
+    reader.accountId === account &&
+    !["member", "registered", "guest"].includes(reader.view)
+  )
+    direct.push(reader.view);
   const grants = new Set<string>(direct);
   const clubCourses = new Set<string>();
   for (const item of membership?.entries ?? []) {

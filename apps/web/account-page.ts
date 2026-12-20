@@ -1,3 +1,4 @@
+import { inspection } from "./reader-view.js";
 import { readerPreview } from "./reader-preview.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -439,6 +440,28 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy", pagePolicy);
+  if (inspection()) {
+    const cabinet = await cabinetOrNull(cookie);
+    if (!cabinet || cabinet.unavailable) res.end(entryPage());
+    else
+      res.end(
+        profilePage(
+          {
+            account: {
+              accountId: "preview",
+              email: cabinet.email,
+              role: "buyer",
+            },
+            cabinet,
+            orders: [],
+            telegram: null,
+            choices: Object.fromEntries(preferences.map((p) => [p.key, false])),
+          },
+          url.searchParams.get("tab"),
+        ),
+      );
+    return;
+  }
   const destination = wantedPlace(url);
   const reply = await readAccount(cookie, "account").catch(() => null);
   if (reply?.status === 401) {

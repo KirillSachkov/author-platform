@@ -1,3 +1,4 @@
+import { catalogueAccount } from "./reader-view.js";
 import {
   guideCommand,
   visibleSections,
@@ -12,7 +13,7 @@ import {
   lessonAccess,
 } from "../access/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { resolveAccount } from "../identity/index.js";
+
 import { publishedLessonSummaries } from "../materials/index.js";
 import { placements } from "../../../../packages/contracts/programmes.js";
 import {
@@ -121,7 +122,7 @@ export async function handleClubGuides(req: Request) {
   const fail = (status: number, error: string) =>
     Response.json({ error }, { status });
   if (req.method === "GET") {
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     if (!account) return fail(401, "sign_in_required");
     const scope = new URL(req.url).searchParams.get("course");
     const result = await readerGuides(account, scope);

@@ -58,7 +58,7 @@ function markThemes() {
 }
 markThemes();
 document.addEventListener("cabinet:visit", markThemes);
-startReaderNavigation(enter);
+if (!document.querySelector("[data-view-switch]")) startReaderNavigation(enter);
 
 // Page steps. A tab click has no direction; a deeper step and a return do.
 function remember(direction: "fwd" | "bwd" | "") {
@@ -513,6 +513,10 @@ document.addEventListener("click", (event) => {
       : null;
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
+  if (document.querySelector("[data-view-switch]:not([data-view-switch=''])")) {
+    location.assign(link.href);
+    return;
+  }
   const turn = ++filterTurn;
   const { href } = link;
   fetch(href)

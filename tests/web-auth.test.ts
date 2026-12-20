@@ -955,3 +955,52 @@ await test("reader preview shares one dashboard across course, author, member an
     }
   }
 });
+
+await test("only the author can inspect another reader view without changing their session", async (t) => {
+  const web = await startWebFixture(
+    (req, res) => {
+      if (req.url === "/api/v1/courses/cabinet") {
+        const cookie = req.headers.cookie ?? "";
+        return json(res, 200, {
+          ...cabinet,
+          author: cookie === "session=author",
+        });
+      }
+      return json(res, 503, {});
+    },
+    { STAND_SERVER_PREVIEW: "1" },
+  );
+  t.after(web.close);
+  const open = (path: string, role = "author") =>
+    fetch(web.url + path, { headers: { cookie: "session=" + role } });
+  assert.equal((await open("/?viewAs=member", "reader")).status, 403);
+  assert.doesNotMatch(
+    await (await open("/", "reader")).text(),
+    /data-view-switch/,
+  );
+  assert.match(await (await open("/")).text(), /Смотреть как/);
+  for (const role of ["guest", "registered", "member"]) {
+    const reply = await open("/?viewAs=" + role);
+    assert.equal(reply.headers.get("set-cookie"), null);
+    const html = await reply.text();
+    assert.match(html, /Вернуться к автору/);
+    assert.ok(html.includes('data-view-switch="' + role + '"'));
+    assert.doesNotMatch(html, /aria-label="Админка"/);
+  }
+  assert.equal((await open("/?viewAs=author")).status, 400);
+  assert.equal(
+    (await open("/?viewAs=00000168-0000-4000-8000-000000000001")).status,
+    404,
+  );
+  assert.equal((await open("/author?viewAs=member")).status, 404);
+  assert.equal(
+    (
+      await fetch(web.url + "/?viewAs=member", {
+        method: "POST",
+        headers: { cookie: "session=author" },
+      })
+    ).status,
+    404,
+  );
+  assert.match(await (await open("/")).text(), /aria-label="Админка"/);
+});
