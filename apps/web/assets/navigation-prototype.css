@@ -2082,3 +2082,76 @@ dialog.chapter-dialog {
     @keyframes chapter-up {from {transform:translateY(100%)}}
   }
 }
+
+/* Material reading column, including standalone lessons. */
+.app .prose {
+  --paper: color-mix(in srgb,var(--card) 90%,#b99972);
+  font-size:clamp(16px,1.3vw,18px);
+  line-height:1.65;
+  min-width:0;
+  padding-bottom:1em;
+}
+.app .prose :is(h1,h2,h3,h4,h5,h6) {
+  font-size:1.16em;
+  font-weight:750;
+  letter-spacing:-.025em;
+  line-height:1.28;
+  margin:1.6em 0 .72em;
+  scroll-margin-top:120px;
+}
+.app .prose :is(h1,h2) {font-size:1.52em}
+.app .prose h3 {font-size:1.28em}
+.app .prose :is(p,ol,ul,blockquote,table,figure,.lesson-exercise,.callout,.reading-code,.linked-recording) {margin:1.25em 0}
+.app .prose :is(p:empty,p[hidden]) {display:none}
+.app .prose :is(ul,ol) {padding-inline-start:1.55em}
+.app .prose li+li {margin-top:.55em}
+.app .prose li :is(ul,ol,p) {margin:.45em 0}
+.app .prose li::marker {color:var(--acct);font-weight:700}
+.app .prose a:not(.row,.btn,.recording-link,.linked-recording a) {
+  color:var(--acct); text-decoration:underline; text-underline-offset:.2em;
+}
+.app .prose a[href^="#term-"] {text-decoration-style:dotted;color:inherit}
+.app .prose :target {scroll-margin-top:120px;text-decoration:underline;text-decoration-color:var(--acct);text-underline-offset:.23em}
+.app .prose :is(.callout,.lesson-exercise) {
+  padding:1em 1.15em;border-radius:20px;background:var(--paper);color:var(--fg);line-height:inherit;font-size:inherit;
+}
+.app .prose :is(.callout,.lesson-exercise)>:first-child {margin-top:0}
+.app .prose :is(.callout,.lesson-exercise)>:last-child {margin-bottom:0}
+.app .prose .callout p {margin-block:.65em}
+.app .prose summary {font-weight:650;cursor:pointer}
+.app .prose summary::before {content:"";display:inline-block;width:.42em;height:.42em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 .8em .12em .12em}
+.app .prose details[open]>summary::before {transform:rotate(45deg);vertical-align:.12em}
+.app .prose .lesson-question {display:flex;justify-content:flex-end;align-items:flex-end;gap:12px;margin:2.8em 0 1.6em}
+.lesson-question span {max-width:85%;background:var(--paper);border-radius:24px 24px 4px 24px;padding:.62em 1em;position:relative}
+.lesson-question small {position:absolute;bottom:calc(100% + 4px);right:0;font-size:12px;color:var(--mfg)}
+.lesson-question svg {margin-bottom:10px;flex-shrink:0}
+.app .prose figure {position:relative}
+.app .prose .fig {height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
+.app .prose .fig img {height:auto}
+.app .prose .figcap {margin:.6em 44px 0 0;min-height:36px}
+.app .prose :is(button.zoom-figure,.reading-code button,.reading-zoom button,.lesson-exercise button) {
+  background:var(--card);border:1px solid var(--bd);color:var(--fg);border-radius:14px;cursor:pointer;padding:9px 14px;font-size:14px;font-weight:650;
+}
+.app .prose button.zoom-figure {position:absolute;right:0;bottom:0;font-size:23px;width:44px;height:44px;padding:0}
+.reading-zoom {background:var(--bg);color:var(--fg);border:0;border-radius:18px;padding:12px;max-width:96vw;max-height:94dvh;overscroll-behavior:contain}
+.reading-zoom::backdrop {background:#0d0e11bb}
+.reading-zoom button {position:sticky;top:0;left:0;display:block;margin-bottom:8px}
+.reading-zoom img {display:block;width:max(75vw,760px);max-width:none;height:auto}
+.app .prose .reading-code {border-radius:16px;overflow:hidden;background:var(--sec);padding-top:10px}
+.app .prose .reading-code button {display:block;margin:0 10px 0 auto}
+.app .prose pre {margin:0;white-space:pre;overflow:auto}
+.app .prose :not(pre)>code {font-size:.9em;padding:2px 5px;background:var(--sec);border-radius:5px}
+.app .prose table {font-size:.92em;line-height:1.5}
+.app .prose :is(td,th) {border-color:var(--bd);min-width:8em;vertical-align:top}
+.app .prose th {background:var(--sec)}
+.app .prose .lesson-exercise :is(details,label) {background:var(--card);padding:.65em .8em;margin:.45em 0;border-radius:14px;cursor:pointer}
+.app .prose .lesson-exercise button:disabled {opacity:.55;cursor:default}
+.app .prose .lesson-exercise input {accent-color:var(--acct)}
+.app .prose .linked-recording a {display:flex;align-items:center;gap:16px;text-decoration:none}
+.app .prose .recording-link {background:linear-gradient(112deg,#202124 50%,#502d20);color:white;min-height:155px;border-radius:22px;padding:24px;font-size:1.35em;font-weight:750;line-height:1.22}
+.recording-link svg {flex:none}
+.recording-link small {display:block;color:#ffbc9b;font-size:14px;margin-bottom:8px;font-weight:550}
+.linked-recording nav {max-height:15rem;overflow:auto;margin-top:12px;font-size:.88em}
+.app .prose .linked-recording nav a {color:var(--fg);padding:11px 14px;border-radius:12px}
+.linked-recording nav a:is(:hover,:focus-visible) {background:var(--paper)}
+.linked-recording time {font-variant-numeric:tabular-nums;color:var(--acct);min-width:3em}

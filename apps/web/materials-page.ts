@@ -1,3 +1,5 @@
+import { readerPreview } from "./reader-preview.js";
+import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
 import { lessonPage } from "./learner-page.js";
 import { previewProgramme, programmeDraft } from "./draft-programme.js";
@@ -152,19 +154,29 @@ export function lessonContent(
           );
         else
           files.push(
-            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">Файл этого урока</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
+            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${size || "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
           );
         break;
       }
       case "text":
         if (body.style === "step") {
+          if (readerPreview) {
+            out.push(
+              `<div class="lesson-question"${preview ? ` id="${id}"` : ""}><span><small>Вы</small>${text}</span>${icon("profile")}</div>`,
+            );
+            break;
+          }
           if (stepOpen) out.push("</details>");
           out.push(
             `<details class="lesson-step"${preview ? ` id="${id}"` : ""}><summary>${text}</summary>`,
           );
           stepOpen = true;
         } else if (body.style === "markdown")
-          out.push(renderMarkdown(body.text));
+          out.push(
+            (readerPreview && !preview
+              ? linkedRecording(material.id, id, material.title, body.text)
+              : undefined) ?? renderMarkdown(body.text),
+          );
         else if (body.style === "formatted")
           out.push(
             formattedText(body.text)

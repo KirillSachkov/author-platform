@@ -2,6 +2,7 @@
 // usage: node tests/interface.browser.mjs [--out DIR] (after npm run build)
 // The playwright package is taken from DESIGN_TOOLS and stays outside the product.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -1163,7 +1164,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { longChapter = false, author = false, preview = false, flat = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1278,7 +1279,14 @@ async function openCourse(t, { longChapter = false, author = false, preview = fa
         material: {
           id: id(400 + lesson),
           title: lessonTitles[lesson - 1],
-          blocks: Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
+          blocks: rich ? [
+            {kind:"text", style:"markdown", text:"> [!note]+ О занятии\n> Введение\n\n[К заданию](#задание)"},
+            {kind:"text",style:"markdown",text:"Запись урока"},
+            {kind:"text", style:"step", text:"Как записать звук?"},
+            {kind:"text", style:"markdown", text:"## Ответ\n\n- [Справка](https://example.org/)\n\n~~~js\nlet n = 1\n~~~"},
+            {kind:"image", text:"Схема", assetId:id(900)},
+            {kind:"text", style:"markdown", text:"## Задание\n\nПопробуй сам."},
+          ].map((body,i)=>({body,id:id(500+i),version:1,alternatives:[]})) : Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
             id: id(500 + i),
             version: 1,
             body: {
@@ -1298,7 +1306,12 @@ async function openCourse(t, { longChapter = false, author = false, preview = fa
     if (url === "/api/v1/courses/" + learner)
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
-  }, { STAND_SERVER_PREVIEW: preview ? "1" : "0" });
+  }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
+    STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
+      material:id(401),url:"https://example.org/lesson",
+      digest:createHash("sha256").update("Запись урока").digest("hex"),
+      chapters:[{start:75,title:"Настройки"}]
+    }} : {}) });
   const browser = await chromium.launch(
     process.env.CHROME ? { executablePath: process.env.CHROME } : {},
   );
@@ -2292,3 +2305,24 @@ for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,fals
     }
   });
 }
+
+for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {preview:true, rich:true, viewport:{width,height:800}});
+  page.setDefaultTimeout(3000);
+  await go(path(1));
+  const content = page.locator(".prose");
+  await content.locator("h2").first().waitFor();
+  assert.ok(await content.locator("li a").isVisible());
+  assert.equal(await content.locator(".linked-recording nav a").getAttribute("href"),"https://example.org/lesson#t=75");
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),true);
+  await content.locator("summary").first().click();
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),false);
+  await content.getByText("К заданию").click();
+  assert.ok(await page.locator("#задание").isVisible());
+  await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
+  await page.locator("dialog[open]").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  assert.ok(await content.getByText("Копировать").isVisible());
+  assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+});

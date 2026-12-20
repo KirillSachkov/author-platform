@@ -599,6 +599,12 @@ if (switcher) {
   if (active) {
     const decorate = (link: HTMLAnchorElement) => {
       if (link.closest("[data-view-switch]")) return;
+      if (
+        link.closest(".prose") &&
+        (link.getAttribute("href")?.startsWith("#") ||
+          (link.origin !== location.origin && /^https?:$/.test(link.protocol)))
+      )
+        return;
       const url = new URL(link.href);
       if (
         url.origin === location.origin &&
@@ -696,3 +702,68 @@ document.addEventListener("pointerdown", (event) => {
   grip.addEventListener("lostpointercapture", reset, options);
   dialog.addEventListener("close", reset, options);
 });
+
+function mountReadingTools() {
+  const prose = document.querySelector(".prose");
+  if (!prose) return;
+  for (const image of prose.querySelectorAll<HTMLImageElement>(
+    "figure .fig img",
+  )) {
+    const figure = image.closest("figure")!;
+    if (figure.querySelector(".zoom-figure")) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "zoom-figure";
+    button.textContent = "⤢";
+    button.setAttribute("aria-label", "Увеличить схему или изображение");
+    figure.append(button);
+    button.onclick = () => {
+      const dialog = document.createElement("dialog");
+      dialog.className = "reading-zoom";
+      dialog.setAttribute("aria-label", image.alt || "Иллюстрация");
+      const full = image.cloneNode() as HTMLImageElement;
+      full.src = image.currentSrc || image.src;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Закрыть";
+      close.onclick = () => dialog.close();
+      dialog.onclick = (e) => {
+        if (e.target === dialog) dialog.close();
+      };
+      dialog.onclose = () => dialog.remove();
+      dialog.append(close, full);
+      figure.append(dialog);
+      dialog.showModal();
+    };
+  }
+  for (const pre of prose.querySelectorAll("pre")) {
+    if (pre.parentElement?.classList.contains("reading-code")) continue;
+    const wrap = document.createElement("div");
+    wrap.className = "reading-code";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Копировать";
+    copy.setAttribute("aria-live", "polite");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent || "");
+        copy.textContent = "Скопировано";
+      } catch {
+        copy.textContent = "Не удалось скопировать";
+      }
+      window.setTimeout(() => {
+        copy.textContent = "Копировать";
+      }, 2000);
+    };
+    pre.replaceWith(wrap);
+    wrap.append(copy, pre);
+  }
+  for (const link of prose.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    if (link.origin !== location.origin) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+  }
+}
+mountReadingTools();
+document.addEventListener("cabinet:visit", mountReadingTools);
