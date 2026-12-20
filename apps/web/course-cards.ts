@@ -1,3 +1,4 @@
+import { cardArt } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -106,6 +107,25 @@ export function kindLabel(fact?: PublicationFact) {
 export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
+function formatBadge(card: KnowledgeCard) {
+  if (card.live) return "Запись эфира";
+  if (card.fact?.kind === "file") return "Файл";
+  return card.fact?.kind === "video" ? "Видео" : "Текст";
+}
+export function cardLabel(card: KnowledgeCard) {
+  const fact = card.fact;
+  const detail =
+    fact?.kind === "file"
+      ? fileExtension(fact)
+      : fact?.kind === "video"
+        ? fact.seconds
+          ? clock(fact.seconds)
+          : ""
+        : fact?.minutes
+          ? `${fact.minutes} мин`
+          : "";
+  return [formatBadge(card), detail].filter(Boolean).join(" · ");
+}
 export function materialSource(card: KnowledgeCard, showCourse = true) {
   const received = card.received[0];
   if (card.live)
@@ -133,28 +153,8 @@ export function previewTile(
   symbol: string,
   status = "",
 ) {
-  const file = symbol === "template" || symbol === "download";
-  const art =
-    file && !image.includes("<img")
-      ? `<span class="kc-file">${icon("doc", 36)}${h(label.split(" · ").at(-1)!)}</span>`
-      : image;
-  return `<span class="kc-art">${art}<span class="kc-kind">${icon(symbol, 14)}${h(file ? "Файл" : label)}</span>${status}</span><span class="kc-info"><span class="kc-title">${title}</span></span>`;
+  return `<span class="kc-art">${image}<span class="kc-kind">${icon(symbol, 14)}${h(label)}</span>${status}</span><span class="kc-info"><span class="kc-title">${title}</span></span>`;
 }
-// Short cover lines for the local sound workshop.
-const coverLines = new Map([
-  ["Два микрофона и один голос", "Два микрофона"],
-  ["Звуковой переход", "Переходы"],
-  ["Как убрать гул в комнате", "Без гула"],
-  ["Первая минута истории", "00:00 – 01:00"],
-  ["Разбор финальной сцены", "Финал"],
-  ["Расстояние до источника", "Дистанция"],
-  ["Склейка без щелчка", "Склейка"],
-  ["Чек-лист перед выездом", "На выезд"],
-  ["Что слышно за кадром", "За кадром"],
-  ["Как слушать пространство", "Пространство"],
-  ["Проверка записи", "Контроль"],
-  ["Схема расстановки", "Расстановка"],
-]);
 export function materialCard(
   card: KnowledgeCard,
   href: string | null = card.route,
@@ -184,33 +184,8 @@ export function materialCard(
       return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
     return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
   };
+  const cover = cardArt(card, !!href);
   if (readerPreview) {
-    const tone =
-      Array.from(fact?.topic || card.title).reduce(
-        (sum, c) => sum + c.charCodeAt(0),
-        0,
-      ) % 6;
-    const line =
-      coverLines.get(card.title) ??
-      (card.title.split(":")[0]!.length <= 18
-        ? card.title.split(":")[0]!
-        : fact?.topic || "Статья");
-    const bars = Array.from({ length: 27 }, (_, i) => {
-      const length =
-        3 +
-        Math.round(
-          13 *
-            (1 + Math.cos(i * 0.48 + tone)) *
-            Math.abs(Math.sin((i + 1) * card.title.length)),
-        );
-      return `<path stroke="${i === 13 ? "#ce430f" : "currentColor"}" d="M${3 + i * 5} ${17 - length / 2}v${length}"/>`;
-    }).join("");
-    const cover =
-      fact?.image && href
-        ? `<img loading="lazy" alt="" src="/api/v1/lessons/${card.id}/assets/${fact.image}">`
-        : kind === "video"
-          ? artwork("wave")
-          : `<span aria-hidden="true" class="kc-paper tone-${tone}"><svg viewBox="0 0 136 34" stroke-width="2.4" stroke-linecap="round">${bars}</svg><b>${h(line)}</b></span>`;
     const progress =
       fact?.position && fact.seconds && kind === "video"
         ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
@@ -224,9 +199,7 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        card.live
-          ? kindLabel(fact).replace("Видео", "Запись эфира")
-          : kindLabel(fact),
+        cardLabel(card),
         cover,
         kind === "video" ? "play" : kind === "file" ? "template" : "doc",
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,
@@ -234,21 +207,22 @@ export function materialCard(
     );
     return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
   }
+  const art = `<span class="catalogue-art">${cover}<span class="catalogue-kind">${formatBadge(card)}</span></span>`;
   if (kind === "file") {
     return open(
       "fcard",
-      `<span class="fth">${icon("template", 22)}<span class="fext">${h(fileExtension(fact) ?? "Файл")}</span></span><span class="fbody">${title}<span class="mmeta"><span>${h(kindLabel(fact))}</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
+      `${art}<span class="fbody">${title}<span class="mmeta"><span>${h(kindLabel(fact))}</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
     );
   }
   if (kind === "video")
     return open(
       "mcard",
-      `<span class="mth">${fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${fact.image}">` : artwork("wave")}<span class="mplay">${icon("play", 18)}</span>${fact?.seconds ? `<span class="mono mdur">${clock(fact.seconds)}</span>` : ""}</span><span class="mbody">${title}<span class="mmeta">${src}${lock}</span></span>`,
+      `${art}<span class="mbody">${title}<span class="mmeta">${src}${fact?.seconds ? clock(fact.seconds) : ""}${lock}</span></span>`,
     );
   const files = fact?.files ?? [];
   return open(
     "mcard",
-    `${fact?.image ? `<span class="tcov" aria-hidden="true"><img src="/api/v1/lessons/${card.id}/assets/${fact.image}" alt="" loading="lazy"></span>` : ""}<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
+    `${art}<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
   );
 }
 export function courseInProgress(course: CourseCard) {

@@ -2001,3 +2001,7 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 .app .set-group {background:var(--sec);border-radius:22px;padding:16px;margin-block:16px}
 .app .set-group .h2 {margin:0 6px}
 .app .set-group ol {margin-bottom:0}
+.app .kc-item .kc.kc .kc-art .kc-kind,.app .kc.kc .kc-art .kc-kind{top:5%;left:4%;right:auto;bottom:auto;color:#fff;background:#202934;font-size:clamp(9px,4cqw,14px);line-height:1.25;padding:1cqw 2.5cqw}
+.app .kc.kc .kc-art{container-type:inline-size}
+.app .kc.kc .kc-art .kc-kind svg{display:none}
+.app .kc.kc .kc-art .kc-status{top:auto;bottom:8px;left:auto;right:8px}

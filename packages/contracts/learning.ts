@@ -16,7 +16,7 @@ export const publicationFact = z.object({
   seconds: z.int().nullable(),
   position: z.number().nonnegative(),
   topic: z.string().nullable(),
-  // The first picture of the publication illustrates its card.
+  // Explicit cover, falling back to the first illustration of this publication.
   image: z.uuid().nullable().default(null),
 });
 export type PublicationFact = z.infer<typeof publicationFact>;
