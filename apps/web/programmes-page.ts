@@ -56,7 +56,7 @@ import {
   type Section,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { programmePage, lessonPage } from "./learner-page.js";
+import { programmePage, lessonPage, courseMaterials } from "./learner-page.js";
 import {
   courseCard,
   lessonsCount,
@@ -747,6 +747,20 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       );
     return;
   }
+  const tab = url.searchParams.get("tab");
+  const search = {
+    query: url.searchParams.get("q")?.trim() ?? "",
+    topic: url.searchParams.get("topic") ?? "",
+    filters: url.searchParams,
+  };
+  if (
+    readerPreview &&
+    tab === "materials" &&
+    url.searchParams.get("fragment") === "results"
+  ) {
+    res.end(courseMaterials({ course: result, cabinet, ...search }));
+    return;
+  }
   const [lives, steps] = await Promise.all([
     cabinet ? readLives(cookie).catch(() => []) : [],
     readerPreview && cabinet && result.full && !inspection()
@@ -765,15 +779,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
           .catch(() => undefined)
       : undefined,
   ]);
-  const tab = url.searchParams.get("tab");
   res.end(
     programmePage({
       steps,
       course: result,
       cabinet,
       tab: tab === "materials" || tab === "lives" ? tab : "programme",
-      query: url.searchParams.get("q")?.trim() ?? "",
-      topic: url.searchParams.get("topic") ?? "",
+      ...search,
       guide: guides.some((g) => g.kind === "navigation"),
       lives: courseLives(
         lives,

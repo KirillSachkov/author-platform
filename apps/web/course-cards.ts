@@ -1,3 +1,4 @@
+import { hasRecordingLink } from "./linked-recording.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -206,11 +207,9 @@ export function materialCard(
       return `<path stroke="${i === 13 ? "#ce430f" : "currentColor"}" d="M${3 + i * 5} ${17 - length / 2}v${length}"/>`;
     }).join("");
     const cover =
-      fact?.image && href
-        ? `<img loading="lazy" alt="" src="/api/v1/lessons/${card.id}/assets/${fact.image}">`
-        : kind === "video"
-          ? artwork("wave")
-          : `<span aria-hidden="true" class="kc-paper tone-${tone}"><svg viewBox="0 0 136 34" stroke-width="2.4" stroke-linecap="round">${bars}</svg><b>${h(line)}</b></span>`;
+      kind === "video"
+        ? artwork("wave")
+        : `<span aria-hidden="true" class="kc-paper tone-${tone}"><svg viewBox="0 0 136 34" stroke-width="2.4" stroke-linecap="round">${bars}</svg><b>${h(line)}</b></span>`;
     const progress =
       fact?.position && fact.seconds && kind === "video"
         ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
@@ -226,7 +225,9 @@ export function materialCard(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
         card.live
           ? kindLabel(fact).replace("Видео", "Запись эфира")
-          : kindLabel(fact),
+          : kind === "text" && hasRecordingLink(card.id)
+            ? "Текст + видео"
+            : kindLabel(fact),
         cover,
         kind === "video" ? "play" : kind === "file" ? "template" : "doc",
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,

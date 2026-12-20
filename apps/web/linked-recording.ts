@@ -17,6 +17,11 @@ const links = z
   .record(z.uuid(), recording)
   .parse(JSON.parse(process.env.STAND_RECORDING_LINKS || "{}"));
 
+const linkedMaterials = new Set(
+  Object.values(links).map((link) => link.material),
+);
+export const hasRecordingLink = (id: string) => linkedMaterials.has(id);
+
 export function linkedRecording(
   material: string,
   block: string,

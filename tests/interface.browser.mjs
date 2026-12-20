@@ -2326,3 +2326,41 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   assert.ok(await content.getByText("Копировать").isVisible());
   assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 });
+
+for (const width of [390, 1320]) test("studio course materials share library controls at " + width, async t => {
+  const { page, go, programme } = await openCourse(t, {preview:true, author:true, rich:true, viewport:{width,height:840}});
+  page.setDefaultTimeout(3500);
+  await go(programme + "&tab=materials");
+  const cards = page.locator("#materials .kc");
+  const waitCount = n => page.waitForFunction(count =>
+    document.querySelectorAll("#materials .kc").length === count &&
+    !document.querySelector("#materials[aria-busy]"), n);
+  await waitCount(6);
+  assert.equal(await cards.locator(".kc-paper").count(),6);
+  await page.locator('[aria-controls="kf-type"]').click();
+  await page.locator('#kf-type button[value="video"]').click();
+  await waitCount(1);
+  assert.ok(await cards.getByText("Текст + видео").isVisible());
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator("#kf-topic button").nth(1).click();
+  await waitCount(2);
+  assert.ok(await page.locator(".kf").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator("[data-more]").click();
+  await page.getByRole("button",{name:"Изученные",exact:true}).click();
+  await waitCount(0);
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  const title = await cards.first().locator(".kc-title").innerText();
+  await page.locator(".kf input[type=search]").fill(title);
+  await waitCount(1);
+  await page.reload();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+  await cards.first().click();
+  await page.locator(".lpad").waitFor();
+  await page.goBack();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+});

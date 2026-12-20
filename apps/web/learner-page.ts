@@ -1,3 +1,5 @@
+import { hasRecordingLink } from "./linked-recording.js";
+import { libraryTools, materialTypes } from "./library-tools.js";
 import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
 import {
@@ -20,6 +22,7 @@ import {
   courseRoute,
   kindLabel,
   materialCard,
+  materialsCount,
 } from "./course-cards.js";
 import {
   chapterBlock,
@@ -190,10 +193,11 @@ export interface ProgrammeView {
   tab?: "programme" | "materials" | "lives";
   query?: string;
   topic?: string;
+  filters?: URLSearchParams;
   lives?: { count: number; body: string };
   guide?: boolean;
 }
-function courseMaterials(view: ProgrammeView) {
+export function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
   const base = courseRoute(course.id) + "&tab=materials";
   const topicOf = (m: Lesson) => {
@@ -203,7 +207,7 @@ function courseMaterials(view: ProgrammeView) {
   const topics = [
     ...new Set(course.materials.map(topicOf).filter((t) => t !== "")),
   ];
-  const found = course.materials.filter(
+  let found = course.materials.filter(
     (m) =>
       (!topic || topicOf(m) === topic) &&
       (!query ||
@@ -211,6 +215,41 @@ function courseMaterials(view: ProgrammeView) {
           t.toLocaleLowerCase("ru").includes(query.toLocaleLowerCase("ru")),
         )),
   );
+  const params = new URLSearchParams(view.filters);
+  if (readerPreview) {
+    const type = params.get("type");
+    const duration = params.get("duration");
+    const state = params.get("state");
+    const key = params.get("order");
+    found = found.filter((m) => {
+      const fact = m.fact;
+      const seconds =
+        fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60;
+      return (
+        (!type ||
+          !materialTypes.some(([id]) => id === type) ||
+          (fact?.kind ?? "text") === type ||
+          (type === "video" && hasRecordingLink(m.id))) &&
+        (state !== "done" || m.completed) &&
+        (state !== "pending" || !m.completed) &&
+        (duration !== "short" || (!!seconds && seconds <= 300)) &&
+        (duration !== "long" || (!!seconds && seconds > 300)) &&
+        (params.get("attachment") !== "yes" ||
+          fact?.kind === "file" ||
+          !!fact?.files.length)
+      );
+    });
+    const sortValue =
+      key === "topic"
+        ? topicOf
+        : key === "type"
+          ? (m: Lesson) => m.fact?.kind ?? "text"
+          : key === "title"
+            ? (m: Lesson) => m.title
+            : null;
+    if (sortValue)
+      found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
+  }
   const link = (value: string, label: string) =>
     `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
   const cards = found
@@ -240,6 +279,11 @@ function courseMaterials(view: ProgrammeView) {
       ),
     )
     .join("");
+  if (readerPreview) {
+    const results = `<div id="materials" data-count="${materialsCount(found.length)}"><div class="kc-grid">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
+    if (params.get("fragment") === "results") return results;
+    return `<div class="kp course-library"><div class="kf-applied" hidden></div><div class="kf-layout">${libraryTools(params, topics, null)}${results}</div></div>`;
+  }
   return `<form class="searchw" role="search" action="/courses/${course.id}" style="margin-top: 14px"><input type="hidden" name="published" value="1"><input type="hidden" name="tab" value="materials">${topic ? `<input type="hidden" name="topic" value="${h(topic)}">` : ""}${icon("search")}<input class="search" type="search" name="q" value="${h(query)}" placeholder="Найти в курсе" aria-label="Поиск по материалам курса"></form>${topics.length > 1 ? `<div class="ctrl">${link("", "Все темы")}${topics.map((t) => link(t, t)).join("")}</div>` : ""}<div class="count"><span class="mono">${plural(found.length, ["материал", "материала", "материалов"])}</span><span class="mono mutc">По программе</span></div><div class="feed">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось</p>'}`;
 }
 export function programmePage(view: ProgrammeView) {

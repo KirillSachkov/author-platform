@@ -72,7 +72,7 @@ export function homePrototype(
     .filter((c) => c.saved)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
   const list = (items: typeof cards) =>
-    `<div class="hp-box hp-list">${items.map((c, i) => `<a href="${h(c.route!)}"><span class="hp-thumb">${c.fact?.image ? `<img alt="" src="/api/v1/lessons/${c.id}/assets/${c.fact.image}">` : artwork("cover-" + ["sound", "light", "first", "free"][i % 4])}</span><span><b>${h(c.title)}</b><small>${h(kindLabel(c.fact))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
+    `<div class="hp-box hp-list">${items.map((c, i) => `<a href="${h(c.route!)}"><span class="hp-thumb">${artwork("cover-" + ["sound", "light", "first", "free"][i % 4])}</span><span><b>${h(c.title)}</b><small>${h(kindLabel(c.fact))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
   const block = (name: string, body: string) =>
     body
       ? `<section class="hp-${name}" data-block="${name}">${body}</section>`

@@ -2155,3 +2155,8 @@ dialog.chapter-dialog {
 .app .prose .linked-recording nav a {color:var(--fg);padding:11px 14px;border-radius:12px}
 .linked-recording nav a:is(:hover,:focus-visible) {background:var(--paper)}
 .linked-recording time {font-variant-numeric:tabular-nums;color:var(--acct);min-width:3em}
+
+.course-library {margin-top:16px;min-width:0}
+.app .course-library .kf #kf-topic {max-width:min(420px,calc(100vw - 20px))}
+.app .course-library .kf #kf-topic button {white-space:normal;text-align:start;line-height:1.4}
+.app .course-library .kf #kf-topic button span {min-width:0}

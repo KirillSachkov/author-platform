@@ -143,7 +143,9 @@ document.addEventListener(
       originPage = {
         url: location.href,
         lesson: link.pathname,
-        label: document.querySelector(".kp h1")?.textContent || "Знания",
+        label: link.closest(".course-library")
+          ? "Материалы курса"
+          : document.querySelector(".kp h1")?.textContent || "Знания",
       };
   },
   true,
