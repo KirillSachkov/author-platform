@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { serveRecording } from "./recording-stream.js";
 import { inspectPage } from "./reader-view.js";
 import { readCabinet } from "./cabinet-shell.js";
@@ -55,7 +56,12 @@ import { serveSettings, settingsRoute } from "./admin-settings-page.js";
 import { isAuthorClient, proxyAuthorClient } from "./author-client-proxy.js";
 import { serveDelegation } from "./delegation-page.js";
 import { readFileSync } from "node:fs";
-import { createServer, type RequestListener } from "node:http";
+import {
+  createServer,
+  type RequestListener,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { fetchSample } from "../../packages/contracts/stand.js";
 
@@ -191,6 +197,40 @@ const assets = new Map([
   ],
 ]);
 
+// Only immutable in-process asset buffers get validators. HTML remains private.
+const validators = new WeakMap<Buffer, string>();
+function sendStatic(
+  req: IncomingMessage,
+  res: ServerResponse,
+  bytes: Buffer,
+  type: string,
+) {
+  let tag = validators.get(bytes);
+  if (!tag) {
+    tag = `"${createHash("sha256").update(bytes).digest("base64url")}"`;
+    validators.set(bytes, tag);
+  }
+  res.setHeader("ETag", tag);
+  res.setHeader("Cache-Control", "no-cache");
+  if (
+    req.headers["if-none-match"]
+      ?.split(",")
+      .some(
+        (value) =>
+          value.trim().replace(/^W\//, "") === tag || value.trim() === "*",
+      )
+  ) {
+    res.writeHead(304).end();
+    return;
+  }
+  res
+    .writeHead(200, {
+      "Content-Type": type,
+      "X-Content-Type-Options": "nosniff",
+    })
+    .end(bytes);
+}
+
 const handleRequest: RequestListener = (req, res) => {
   const render = () =>
     localRequest.run(allowLocalRoles(req), () => serve(req, res));
@@ -231,7 +271,9 @@ const serve: RequestListener = (req, res) => {
       }
       res.setHeader("Content-Length", size);
     }
-    res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    if (asset.type === "video/mp4")
+      res.writeHead(200, { "Content-Type": asset.type }).end(asset.bytes);
+    else sendStatic(req, res, asset.bytes, asset.type);
     return;
   }
   if (req.url?.startsWith(trialForm) || req.url?.startsWith(simulationApi)) {
@@ -444,12 +486,7 @@ const serve: RequestListener = (req, res) => {
   }
   const script = req.method === "GET" && scripts.get(req.url ?? "");
   if (script) {
-    res
-      .writeHead(200, {
-        "Content-Type": "text/javascript; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
-      })
-      .end(script);
+    sendStatic(req, res, script, "text/javascript; charset=utf-8");
     return;
   }
   if (isAccountApiRoute(req)) {

@@ -32,7 +32,16 @@ const copy = (name: string, meta: string) =>
   `<span class="icopy"><strong>${h(name)}</strong><small>${h(meta)}</small></span>`;
 const bar = (pct: number) =>
   `<span class="imeter"><i style="width:${pct}%"></i></span>`;
-const links = `<nav class="imobile"><a href="/?tab=courses">${icon("grid", 18)}Мои курсы</a><a href="/?tab=materials">${icon("mark", 18)}Мои материалы</a></nav>`;
+export function personalLinks(active?: "courses" | "materials") {
+  const link = (
+    tab: "courses" | "materials",
+    symbol: "grid" | "mark",
+    title: string,
+  ) =>
+    `<a href="/?tab=${tab}"${active === tab ? ' aria-current="page"' : ""}>${icon(symbol, 18)}${title}</a>`;
+  return `<nav class="imobile" aria-label="Личные разделы">${link("courses", "grid", "Мои курсы")}${link("materials", "mark", "Мои материалы")}</nav>`;
+}
+const links = personalLinks();
 function study({ cabinet, programme }: HomeData) {
   const c = currentCourse(cabinet.courses);
   if (!c) return "";

@@ -33,3 +33,24 @@ for (const preview of [true, false]) {
     },
   );
 }
+
+await test("unchanged shared assets revalidate without retransmitting their bodies", async (t) => {
+  const web = await startWebFixture((_req, res) => json(res, 404, {}));
+  t.after(web.close);
+  for (const path of [
+    "/cabinet.css",
+    "/author.css",
+    "/cabinet.js",
+    "/fonts/manrope.ttf",
+  ]) {
+    const first = await fetch(web.url + path);
+    const tag = first.headers.get("etag");
+    assert.ok(tag);
+    await first.arrayBuffer();
+    const next = await fetch(web.url + path, {
+      headers: { "If-None-Match": tag },
+    });
+    assert.equal(next.status, 304);
+    assert.equal(await next.text(), "");
+  }
+});

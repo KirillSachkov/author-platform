@@ -918,3 +918,8 @@
 @media (max-width: 999.98px) {
   .home-communities { margin-top: 12px; }
 }
+
+/* The scrollport receives focus after a visit. Keep rings on its controls. */
+main.view[tabindex="-1"]:focus {
+  outline: none;
+}
