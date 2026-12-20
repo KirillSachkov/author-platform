@@ -228,9 +228,87 @@ export function startReaderNavigation(enter: (direction: string) => void) {
   if (typeof initialTop === "number" && !location.hash)
     workspace.scrollTop = initialTop;
 
+  // Start read-only lists during the press. Never speculate on lessons
+  // (visit progress), account actions, or a switch of viewing identity.
+  function readPage(url: URL, signal: AbortSignal) {
+    return fetch(url, {
+      signal,
+      credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+    });
+  }
+  let press:
+    | {
+        href: string;
+        controller: AbortController;
+        response: Promise<Response | null>;
+      }
+    | undefined;
+  function cancelPress() {
+    press?.controller.abort();
+    press = undefined;
+  }
+  window.addEventListener("pagehide", cancelPress);
+  document.addEventListener("pointercancel", cancelPress);
+  document.addEventListener("pointerdown", (event) => {
+    cancelPress();
+    if (
+      !event.isPrimary ||
+      event.button ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      inAccountFlow()
+    )
+      return;
+    const link =
+      event.target instanceof Element &&
+      event.target.closest<HTMLAnchorElement>(
+        "a[href]:not([target]):not([download])",
+      );
+    if (
+      !link ||
+      link.href === location.href ||
+      link.origin !== location.origin ||
+      ![
+        "/",
+        "/?tab=courses",
+        "/?tab=materials",
+        "/courses",
+        "/courses?mine=1",
+        "/courses?completed=1",
+        "/courses/library",
+      ].includes(link.pathname + link.search) ||
+      link.hash
+    )
+      return;
+    const controller = new AbortController();
+    press = {
+      href: link.href,
+      controller,
+      response: readPage(new URL(link.href), controller.signal).catch(
+        () => null,
+      ),
+    };
+    window.setTimeout(() => {
+      if (press?.controller === controller) cancelPress();
+    }, 1000);
+  });
+
   async function visit(url: URL, traverse: boolean, direction: string) {
     request?.abort();
-    const active = new AbortController();
+    const pending = !traverse && press?.href === url.href ? press : undefined;
+    if (pending) press = undefined;
+    else cancelPress();
+    const active = pending?.controller ?? new AbortController();
+    const dock = document.querySelector<HTMLElement>("body > .nav");
+    const slot = dock
+      ? [...dock.querySelectorAll("a")].findIndex((a) => a.href === url.href)
+      : -1;
+    if (dock && slot >= 0) dock.style.setProperty("--offset", slot * 100 + "%");
+    else dock?.style.removeProperty("--offset");
     request = active;
     const targetState = traverse ? readerState() : null;
     const busy = window.setTimeout(
@@ -238,14 +316,9 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       180,
     );
     try {
-      const result = await fetch(url, {
-        signal: active.signal,
-        credentials: "same-origin",
-        redirect: "error",
-        cache: "no-store",
-      });
+      const result = await (pending?.response ?? readPage(url, active.signal));
       if (
-        !result.ok ||
+        !result?.ok ||
         !result.headers.get("content-type")?.startsWith("text/html")
       )
         throw Error();
@@ -367,7 +440,10 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       }
     } finally {
       clearTimeout(busy);
-      if (request === active) workspace.removeAttribute("aria-busy");
+      if (request === active) {
+        workspace.removeAttribute("aria-busy");
+        dock?.style.removeProperty("--offset");
+      }
     }
   }
   document.addEventListener("click", (event) => {
