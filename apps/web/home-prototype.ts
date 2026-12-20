@@ -150,9 +150,9 @@ function broadcasts(data: HomeData) {
 function material(c: KnowledgeCard, i: number, latest: boolean) {
   const f = c.fact;
   const video = hasRecordingLink(c.id) || f?.kind === "video";
-  const time = recordingSeconds(c.id);
+  const time = recordingSeconds(c.id) ?? f?.seconds;
   const label = c.live
-    ? "Запись эфира"
+    ? "Запись эфира" + (time ? " · " + clock(time) : "")
     : time
       ? "Видео · " + clock(time)
       : kindLabel(f);
