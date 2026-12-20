@@ -1,22 +1,3 @@
-import { readerPreview } from "./reader-preview.js";
-
-export function layoutChoice(id: string, requested: string | null | undefined) {
-  if (!readerPreview) return;
-  const variants = ["A", "B", "C"];
-  const current = variants.find((v) => v === requested);
-  const base = "/courses/" + id + "?published=1";
-  const picker =
-    '<nav class="chapter-picker" aria-label="Варианты программы">' +
-    [...variants, ""]
-      .map(
-        (v, i) =>
-          `<a data-layout-choice="${v}" href="${base}${v ? "&amp;variant=" + v : ""}" ${v === (current ?? "") ? 'aria-current="page"' : ""}>${["A · Сетка", "B · Список", "C · Фокус", "Исходный"][i]}</a>`,
-      )
-      .join("") +
-    "</nav>";
-  return { current, picker };
-}
-
 const images = [
   '<rect x="61" y="23" width="109" height="74" rx="8"/><rect x="49" y="34" width="109" height="74" rx="8"/><path d="m64 53 4 4 6-7m-10 23 4 4 6-7M84 54h57M84 74h50M84 94h35"/><circle cx="69" cy="94" r="5" fill="#d64a20"/><circle cx="171" cy="86" r="16" fill="#d64a20"/><path stroke="none" d="M167 79v14l11-7z"/>',
   '<rect x="24" y="29" width="119" height="83" rx="9" fill="#393c43"/><path fill="none" d="M24 46h119M36 37h1m7 0h1m7 0h1M37 59l7 5-7 5M37 83h83M37 96h62M143 72h20" /><path stroke="#ec6234" d="M53 68h34"/><rect x="163" y="54" width="48" height="39" rx="10" fill="#393c43"/><path d="M187 54V38m-10 55v12m20-12v12"/><circle cx="187" cy="36" r="5" fill="#dc4a20"/><circle cx="179" cy="73" r="2"/><circle cx="195" cy="73" r="2"/>',

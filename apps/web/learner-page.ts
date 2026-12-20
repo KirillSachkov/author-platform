@@ -1,4 +1,5 @@
-import { illustration, layoutChoice } from "./course-layouts.js";
+import { readerPreview } from "./reader-preview.js";
+import { illustration } from "./course-layouts.js";
 import {
   backBar,
   backLink,
@@ -96,7 +97,7 @@ function moduleOf(course: LearnerProgramme, id: string | undefined) {
 function programmeRows(
   course: LearnerProgramme,
   preview: boolean,
-  variant?: string,
+  grid: boolean,
 ) {
   const facts = new Map(course.materials.map((m) => [m.id, m]));
   const resume = course.progress?.resume?.id;
@@ -140,21 +141,16 @@ function programmeRows(
     const open = entry.id === opened?.id;
     const here = open && resume && moduleOf(course, resume) === entry;
     const list = `programme-${entry.id}`;
-    if (variant) {
-      const expanded = variant !== "A" && open && all > 0;
+    if (grid) {
       const count = done
         ? done + " из " + all
         : all
           ? plural(all, ["урок", "урока", "уроков"])
           : "В планах";
-      const modal = variant === "A";
-      const control = modal
-        ? `aria-haspopup="dialog" data-open-chapter="${list}"`
-        : `aria-expanded="${expanded}" aria-controls="${list}"`;
       const rows = entry.lessons.map(lesson).join("");
-      const panel = modal
-        ? `<dialog class="chapter-dialog" id="${list}" aria-labelledby="${list}-title">
+      const panel = `<dialog class="chapter-dialog" id="${list}" aria-labelledby="${list}-title">
         <div class="chapter-inner">
+          <div class="chapter-grip" aria-hidden="true"></div>
           <div class="chapter-top">
             ${illustration(number, !all)}
             <div><span class="chapter-index">Глава ${number} · ${plural(all, ["урок", "урока", "уроков"])}</span>
@@ -163,13 +159,12 @@ function programmeRows(
           </div>
           <div class="chapter-lessons">${rows}</div>
         </div>
-      </dialog>`
-        : `<div class="mlist" id="${list}"${expanded ? "" : " hidden"}>${rows}</div>`;
-      return `<div class="mod chapter-card${open ? " focus-chapter" : ""}">
-      <button type="button" class="mhead" ${control} ${all ? "" : "disabled"}>
+      </dialog>`;
+      return `<div class="mod chapter-card">
+      <button type="button" class="mhead" aria-haspopup="dialog" data-open-chapter="${list}" ${all ? "" : "disabled"}>
       ${illustration(number, !all)}
       <span class="chapter-copy"><span class="chapter-index">Глава ${number}${here ? "<b>Сейчас</b>" : ""}</span><strong>${h(entry.title)}</strong>
-      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon(modal ? "chevron" : "down", 16, { cls: "chev" + (expanded ? " open" : "") }) : ""}</span></span></button>
+      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon("chevron", 16, { cls: "chev" }) : ""}</span></span></button>
       ${panel}</div>`;
     }
     return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}">${moduleNumber(number, Boolean(here))}<span class="mt"><span class="mtt">${h(entry.title)}</span><span class="mono mutc">${moduleCount(done, all, " уроков")}</span></span>${icon("down", 20, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
@@ -188,7 +183,6 @@ function programmeRows(
 }
 
 export interface ProgrammeView {
-  variant?: string | null;
   steps?: string | undefined;
   course: LearnerProgramme;
   cabinet: Cabinet | null;
@@ -254,11 +248,13 @@ export function programmePage(view: ProgrammeView) {
   const resume = p?.resume;
   const previewing = Boolean(preview);
   const { pct, text } = progressOf(course);
-  const layout =
-    cabinet?.author && course.full && !previewing && tab === "programme"
-      ? layoutChoice(course.id, view.variant)
-      : undefined;
-  const variant = layout?.current;
+  const grid =
+    readerPreview &&
+    !!cabinet &&
+    course.full &&
+    !previewing &&
+    tab === "programme" &&
+    course.entries.some((entry) => "lessons" in entry);
   const newLessons = (p?.newLessons ?? []).flatMap(
     (id) => course.materials.find((m) => m.id === id) ?? [],
   );
@@ -300,7 +296,7 @@ export function programmePage(view: ProgrammeView) {
       ? courseMaterials(view)
       : tab === "lives" && lives
         ? lives.body
-        : `<div class="prog">${programmeRows(course, previewing, variant)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
+        : `<div class="prog">${programmeRows(course, previewing, grid)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
   return cabinetPage({
     title: course.title,
     cabinet,
@@ -310,14 +306,14 @@ export function programmePage(view: ProgrammeView) {
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
     body: (
       sectionTabs,
-    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body"${variant ? ` data-programme="${variant}"` : ""}>${layout?.picker ?? ""}
+    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body"${grid ? " data-programme" : ""}>
       <header class="course-heading">
         <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
           <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
         </div>${action}
       </header>
       ${sectionTabs}
-      ${course.full && !previewing && !variant ? onboarding(course.id, view.steps) : ""}
+      ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
     scripts: tab === "lives" ? ["/live.js"] : [],
   });

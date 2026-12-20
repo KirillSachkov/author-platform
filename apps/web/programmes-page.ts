@@ -769,7 +769,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   res.end(
     programmePage({
       steps,
-      variant: url.searchParams.get("variant"),
       course: result,
       cabinet,
       tab: tab === "materials" || tab === "lives" ? tab : "programme",

@@ -1999,10 +1999,6 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 html[data-layout] .app .view.enA,
 html[data-layout] .app .mlist { animation: none; }
 
-.chapter-picker {display:flex;flex-wrap:wrap;gap:3px;margin:0 0 16px;font-size:13px;font-weight:600}
-.chapter-picker a {padding:9px 11px;border-radius:12px;color:var(--mfg)}
-.chapter-picker a:hover {color:var(--acct)}
-.chapter-picker [aria-current] {background:var(--fg);color:var(--card) !important}
 [data-programme] .course-resume-title,
 [data-programme] .course-identity p,
 [data-programme] .course-identity .ccov {display:none}
@@ -2023,34 +2019,23 @@ html[data-layout] .app .mlist { animation: none; }
 .chapter-count progress {width:40%;height:6px;accent-color:var(--acct)}
 .chapter-count .chev {margin-left:auto}
 .chapter-card .mlist {padding:0 14px}
-[data-programme=B] .course-heading {background:none;border:none;padding:0}
-[data-programme=B] .cm .prog {grid-template-columns:1fr;gap:10px}
-[data-programme=C] .cm .prog {grid-template-columns:repeat(2,minmax(0,1fr))}
-[data-programme=C] .prog .focus-chapter {grid-column:1/-1;order:-1;border-color:var(--acct)}
-.app.app .cpage [data-programme=B] .chapter-card .mhead,
-.app.app .cpage [data-programme=C] .chapter-card .mhead {flex-direction:row;align-items:center}
-:is([data-programme=B],[data-programme=C]) .chapter-art {width:28%;max-width:170px;border-radius:12px;margin-left:12px}
-[data-programme=C] .focus-chapter .chapter-art {max-width:230px}
-:is([data-programme=B],[data-programme=C]) .chapter-count {padding:0}
 @container (max-width: 700px) {
-  [data-programme=A] .cm .prog {grid-template-columns:repeat(2,minmax(0,1fr))}
-  [data-programme=C] .cm .prog {grid-template-columns:1fr}
+  [data-programme] .cm .prog {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container (max-width: 480px) {
-  .chapter-picker a {font-size:12px;padding:8px 6px}
-  [data-programme=A] .cm .prog {grid-template-columns:1fr}
+  [data-programme] .cm .prog {grid-template-columns:1fr}
   .chapter-card .chapter-art {max-height:160px}
   .chapter-copy {padding:12px}
   .chapter-copy strong {font-size:15px}
   [data-programme] .course-heading {padding:10px}
-  .app.app .cpage [data-programme=C] .focus-chapter .mhead {flex-direction:column;align-items:stretch}
-  [data-programme=C] .focus-chapter .chapter-art {margin:0;width:100%;max-width:none}
 }
 
 dialog.chapter-dialog {
   width:min(580px, calc(100vw - 28px));
   max-width:none;
-  max-height:90dvh;
+  height:min(640px, 88dvh);
+  max-height:none;
+  overflow:hidden;
   margin:auto;
   padding:0;
   border:0;
@@ -2061,25 +2046,39 @@ dialog.chapter-dialog {
   overscroll-behavior:contain;
 }
 .chapter-dialog::backdrop {background:rgb(17 19 24 / 42%);backdrop-filter:blur(4px)}
-.chapter-inner {display:flex;flex-direction:column;max-height:90dvh}
+.chapter-inner {display:flex;flex-direction:column;height:100%}
 .chapter-top {display:flex;gap:16px;align-items:center;padding:22px;border-bottom:1px solid var(--bd);overflow:auto;flex-shrink:0;max-height:42dvh}
 .chapter-top h2 {margin:5px 0 0;font-size:21px;line-height:1.2;letter-spacing:-.03em;overflow-wrap:anywhere}
 .chapter-card .chapter-top .chapter-art {width:86px;border-radius:12px}
 .chapter-top button {display:grid;place-items:center;align-self:start;margin-left:auto;border-radius:50%;width:40px;height:40px;flex:none;color:inherit;background:var(--sec)}
 .chapter-top button:hover {color:var(--acct)}
-.chapter-lessons {overflow:auto;overscroll-behavior:contain;padding:10px 16px 16px;counter-reset:lesson}
+.chapter-lessons {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:10px 16px 16px;counter-reset:lesson}
 .app.app .cpage .chapter-lessons .les {counter-increment:lesson;align-items:center;width:100%;margin:0;padding:15px 12px;border-radius:12px}
 .chapter-lessons .stc:has(.sti:not(.done,.opt)) .sti {display:none}
 .chapter-lessons .stc:has(.sti:not(.done,.opt))::before {content:counter(lesson,decimal-leading-zero);font:500 13px ui-monospace,monospace;color:var(--mfg)}
 .chapter-lessons .les:hover {background:var(--sec)}
 .chapter-lessons .les:focus-visible {outline-offset:-3px}
-@media (max-width:540px) {
-  .chapter-card .chapter-top .chapter-art {display:none}
-  .chapter-top {padding:18px;gap:8px}
-  .chapter-top h2 {font-size:19px}
-  .chapter-lessons {padding:8px}
-}
 @media (prefers-reduced-motion:no-preference) {
   .chapter-dialog[open] {animation:chapter-in .14s ease-out}
   @keyframes chapter-in {from {transform:translateY(5px);opacity:.88}}
+}
+@media (max-width:700px), (pointer:coarse) and (max-height:540px) {
+  dialog.chapter-dialog {
+    width:100%;
+    height:min(92dvh, calc(100dvh - env(safe-area-inset-top,0px) - 6px));
+    margin:auto 0 0;
+    border-radius:24px 24px 0 0;
+  }
+  .chapter-inner {padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
+  .chapter-grip {display:grid;place-items:center;flex:none;height:28px;touch-action:none;cursor:grab}
+  .chapter-grip::before {content:"";width:40px;height:5px;border-radius:4px;background:var(--mfg);opacity:.4}
+  .chapter-card .chapter-top .chapter-art {display:none}
+  .chapter-top {padding:0 16px 14px;gap:8px}
+  .chapter-top button {width:44px;height:44px}
+  .chapter-top h2 {font-size:19px}
+  .chapter-lessons {padding:8px 8px calc(14px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+  @media (prefers-reduced-motion:no-preference) {
+    .chapter-dialog[open] {animation:chapter-up .24s cubic-bezier(.2,.8,.2,1)}
+    @keyframes chapter-up {from {transform:translateY(100%)}}
+  }
 }

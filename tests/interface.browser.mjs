@@ -1163,7 +1163,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { author = false, preview = false, flat = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { longChapter = false, author = false, preview = false, flat = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1178,7 +1178,7 @@ async function openCourse(t, { author = false, preview = false, flat = false, sh
         {
           id: id(31),
           title: "Замысел: о чём говорить и для кого",
-          lessons: [2, 3].map(place),
+          lessons: (longChapter ? [2, ...Array.from({ length: 10 }, (_, i) => i + 7), 3] : [2, 3]).map(place),
         },
         {
           id: id(32),
@@ -1192,7 +1192,7 @@ async function openCourse(t, { author = false, preview = false, flat = false, sh
     id: learner,
     title: "Подкаст и видео с нуля: от идеи выпуска до постоянной аудитории",
     entries,
-    materials: lessonTitles.map((title, i) => ({
+    materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
       title,
       open: true,
@@ -2221,36 +2221,16 @@ test("studio author keeps the header and visible content across reader pages", a
   }
 });
 
-for (const width of [390, 1360]) test("studio author compares chapter layouts at " + width, async (t) => {
-  const { page, go, programme } = await openCourse(t, {preview:true, author:true, viewport:{width,height:820}});
-  await go(programme + "&variant=A");
-  for (const variant of ["A","B","C"]) {
-    await page.locator('[data-layout-choice="'+variant+'"]').click({timeout:3000});
-    const cards = page.locator('[data-programme="'+variant+'"] .chapter-card');
-    await cards.first().waitFor({timeout:3000});
-    assert.equal(await cards.count(), 2);
-    if (variant === "A" && width > 1000)
-      assert.equal((await cards.first().boundingBox()).y, (await cards.last().boundingBox()).y);
-    assert.equal(await page.locator(".cm .les").count(), 6);
-    await cards.last().locator(".mhead").click();
-    await cards.last().locator(".les").first().waitFor({timeout:3000});
-    if (variant === "A") {
-      const dialog = page.getByRole("dialog", { name: /Запись дома/ });
-      await dialog.waitFor({ timeout: 2000 });
-      assert.equal(await dialog.getByRole("link").count(), 2);
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({state:"hidden", timeout:2000});
-    }
-    assert.ok(await page.evaluate(() => [...document.querySelectorAll(".view,.chapter-card")].every(e=>e.scrollWidth<=e.clientWidth+1)));
-  }
-});
-
 for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
   const { page, go, programme, path } = await openCourse(t, {
     preview:true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
   });
   page.setDefaultTimeout(3000);
-  await go(programme + "&variant=A");
+  await go(programme);
+  if(width>1000) {
+    const cards=page.locator(".chapter-card");
+    assert.equal((await cards.first().boundingBox()).y,(await cards.last().boundingBox()).y);
+  }
   const button = page.locator(".chapter-card .mhead").first();
   const dialog = page.getByRole("dialog", { name:/Замысел/ });
   await button.focus();
@@ -2274,3 +2254,41 @@ for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in p
   await button.waitFor();
   assert.equal(await page.locator("dialog:modal").count(), 0);
 });
+
+for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
+  test("studio chapter size and scrolling at " + width, async t => {
+    const { page, go, programme } = await openCourse(t, {
+      preview:true, longChapter:true, viewport:{ width,height },
+      hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
+    });
+    page.setDefaultTimeout(2500);
+    await go(programme);
+    assert.equal(await page.locator(".chapter-picker").count(),0);
+    const buttons = page.locator(".chapter-card .mhead");
+    const dialog = page.getByRole("dialog");
+    await buttons.first().click();
+    const box = await dialog.boundingBox();
+    assert.ok(Math.abs(box.height - (phone ? height * .92 : 640)) < 1);
+    if (phone) {
+      assert.equal(box.width,width);
+      assert.ok(Math.abs(box.y+box.height-height)<1);
+    }
+    const list=dialog.locator(".chapter-lessons");
+    const head=dialog.locator(".chapter-top");
+    const top=await head.boundingBox();
+    assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollTop>0));
+    await list.evaluate(el=>{el.scrollTop=0;});
+    assert.deepEqual(await head.boundingBox(),top);
+    await dialog.getByRole("button",{name:"Закрыть"}).click();
+    await buttons.last().click();
+    assert.deepEqual(await dialog.boundingBox(),box);
+    if(phone){
+      const grip=await dialog.locator(".chapter-grip").boundingBox();
+      await page.mouse.move(width/2,grip.y+8);
+      await page.mouse.down();
+      await page.mouse.move(width/2,grip.y+135,{steps:5});
+      await page.mouse.up();
+      await dialog.waitFor({state:"hidden"});
+    }
+  });
+}

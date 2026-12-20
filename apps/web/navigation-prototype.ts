@@ -656,3 +656,43 @@ document.addEventListener("click", (event) => {
 document.addEventListener("cabinet:before-visit", () => {
   document.querySelector<HTMLDialogElement>(".chapter-dialog[open]")?.close();
 });
+
+document.addEventListener("pointerdown", (event) => {
+  if (
+    !event.isPrimary ||
+    event.button !== 0 ||
+    !(event.target instanceof Element)
+  )
+    return;
+  const grip = event.target.closest<HTMLElement>(".chapter-grip");
+  const dialog = grip?.closest<HTMLDialogElement>("dialog");
+  if (!grip || !dialog) return;
+  const start = event.clientY;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  grip.setPointerCapture(event.pointerId);
+  grip.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerId === event.pointerId)
+        dialog.style.translate = `0 ${Math.max(0, e.clientY - start)}px`;
+    },
+    options,
+  );
+  const reset = () => {
+    listeners.abort();
+    dialog.style.removeProperty("translate");
+  };
+  grip.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.pointerId !== event.pointerId) return;
+      if (e.clientY - start > Math.min(96, dialog.clientHeight * 0.2))
+        dialog.close();
+      reset();
+    },
+    options,
+  );
+  grip.addEventListener("lostpointercapture", reset, options);
+  dialog.addEventListener("close", reset, options);
+});
