@@ -2364,3 +2364,23 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
 });
+
+for(const width of [320,390,1320]) test("studio course header stays compact across tabs at "+width, async t=>{
+  const {page,go,programme,path}=await openCourse(t,{preview:true,author:true,viewport:{width,height:820}});
+  const header=page.locator(".course-heading");
+  let height;
+  for(const tab of ["programme","materials","lives"]){
+    await go(programme+"&tab="+tab);
+    await page.evaluate(()=>document.fonts.ready);
+    assert.equal(await header.locator(".ccov,.course-resume-title").count(),0);
+    assert.equal(await header.locator(".course-mark").innerText(),"ПВ");
+    assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
+    assert.equal(await page.locator(".course-continue").getAttribute("href"),path(3));
+    const box=await header.boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=width);
+    height??=box.height;
+    assert.equal(box.height,height);
+  }
+  await page.locator(".course-continue").click();
+  await page.waitForURL(u=>u.pathname===path(3),{timeout:3500});
+});

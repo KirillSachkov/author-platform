@@ -156,7 +156,11 @@ function mountPageHeading() {
   const title = main?.querySelector<HTMLElement>(
     ".view :is(.page,.lpad) h1.h1",
   );
-  if (!main || !title || title.closest(".object-heading,.authw,.pform,.pstat"))
+  if (
+    !main ||
+    !title ||
+    title.closest(".course-summary,.object-heading,.authw,.pform,.pstat")
+  )
     return;
   const source =
     main.querySelector(".course-path,.lhead") ??

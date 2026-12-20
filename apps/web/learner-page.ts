@@ -286,6 +286,40 @@ export function courseMaterials(view: ProgrammeView) {
   }
   return `<form class="searchw" role="search" action="/courses/${course.id}" style="margin-top: 14px"><input type="hidden" name="published" value="1"><input type="hidden" name="tab" value="materials">${topic ? `<input type="hidden" name="topic" value="${h(topic)}">` : ""}${icon("search")}<input class="search" type="search" name="q" value="${h(query)}" placeholder="Найти в курсе" aria-label="Поиск по материалам курса"></form>${topics.length > 1 ? `<div class="ctrl">${link("", "Все темы")}${topics.map((t) => link(t, t)).join("")}</div>` : ""}<div class="count"><span class="mono">${plural(found.length, ["материал", "материала", "материалов"])}</span><span class="mono mutc">По программе</span></div><div class="feed">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось</p>'}`;
 }
+function compactCourseHeading(
+  { course, preview, guide }: ProgrammeView,
+  section: string,
+) {
+  const words = course.title.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const first = words[0] ?? "";
+  const mark =
+    first.length === 2 || words.length === 1
+      ? Array.from(first).slice(0, 2).join("")
+      : words
+          .filter((w) => w.length > 1)
+          .slice(0, 2)
+          .map((w) => Array.from(w)[0])
+          .join("");
+  const p = course.progress;
+  const { pct, text } = progressOf(course);
+  const chapters = course.entries.filter((e) => "lessons" in e).length;
+  const meta = [
+    chapters ? plural(chapters, ["глава", "главы", "глав"]) : "",
+    materialsCount(course.materials.length),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<nav class="course-crumbs" aria-label="Путь к курсу">
+    ${backLink("Курсы", "/courses")}${icon("chevron", 14)}<span aria-current="page">${h(section)}</span>
+    ${guide ? `<a href="/courses/${course.id}/navigation">${icon("compass", 18)}Навигация</a>` : ""}
+    ${p?.resume ? `<a class="course-continue" href="${withPreview(p.resume.route, Boolean(preview))}">${resumeAction(p)}${icon("next", 16)}</a>` : ""}
+  </nav>
+  <header class="course-heading course-summary">
+    <div class="course-name"><span aria-hidden="true" class="course-mark">${h(mark.toUpperCase() || "•")}</span>
+    <div><h1 class="h1">${h(course.title)}</h1><p>${meta}</p></div></div>
+    ${p?.total ? `<div class="course-progress"><div class="prow"><span>Изучено ${text}</span><span>${pct}%</span></div>${progressBar(pct)}</div>${finishedNote(p)}` : ""}
+  </header>`;
+}
 export function programmePage(view: ProgrammeView) {
   const { course, cabinet, preview = "", tab = "programme" } = view;
   const p = course.progress;
@@ -335,6 +369,16 @@ export function programmePage(view: ProgrammeView) {
           <p class="course-resume-title">${h(resume.title)}${resumeFact?.position ? " · с " + clock(resumeFact.position) : ""}</p>
         </div>${finishedNote(p)}`
       : "";
+  const heading = readerPreview
+    ? compactCourseHeading(
+        view,
+        tabs.find((t) => t.key === tab)?.label ?? "Программа",
+      )
+    : `<header class="course-heading">
+        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
+          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
+        </div>${action}
+      </header>`;
   const content =
     tab === "materials"
       ? courseMaterials(view)
@@ -350,12 +394,8 @@ export function programmePage(view: ProgrammeView) {
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
     body: (
       sectionTabs,
-    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body"${grid ? " data-programme" : ""}>
-      <header class="course-heading">
-        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
-          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
-        </div>${action}
-      </header>
+    ) => `<div class="page cpage course-page">${readerPreview ? "" : `<div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div>`}<div class="course-body"${grid ? " data-programme" : ""}>
+      ${heading}
       ${sectionTabs}
       ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,

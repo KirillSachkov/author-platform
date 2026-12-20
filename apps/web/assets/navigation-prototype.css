@@ -1932,11 +1932,7 @@ html[data-cards] .app .view .page.cpage:has(.object-heading, #signed-in:not([hid
 .app .page-context + .phead strong {font-weight:600;font-size:18px;overflow-wrap:anywhere}
 .app .page-context + .catalog-segments + .ccards {margin-top:0}
 .app .kp .livec + .sechead {margin-top:26px}
-.app .course-heading .course-resume {border-top:0;padding-top:0}
-.app .course-identity:has(.object-heading) .ccov {order:1}
-@media(max-width:599px){.app .course-identity:has(.object-heading) .ccov {display:none}}
-.app .course-identity:has(.object-heading)>div {flex:1;min-width:0}
-.app .course-identity .object-heading + p {margin-left:52px}
+
 html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 .app .lpad .object-heading {margin:6px 0 16px}
 .app .lpad .object-heading h1 {flex-basis:0}
@@ -1999,12 +1995,6 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 html[data-layout] .app .view.enA,
 html[data-layout] .app .mlist { animation: none; }
 
-[data-programme] .course-resume-title,
-[data-programme] .course-identity p,
-[data-programme] .course-identity .ccov {display:none}
-[data-programme] .course-heading {padding:14px 18px}
-[data-programme] .course-resume {margin-top:10px;gap:0 16px}
-[data-programme] .course-resume a.v4 {padding:10px 18px;min-height:40px;font-size:14px}
 [data-programme] .cm .prog {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px;background:none;border:0;padding:0;overflow:visible}
 [data-programme] .prog .mod {grid-column:1/-1;margin:0;min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:18px;overflow:hidden;padding:0}
 [data-programme] .prog .chapter-card {grid-column:auto;display:flex;flex-direction:column}
@@ -2027,7 +2017,6 @@ html[data-layout] .app .mlist { animation: none; }
   .chapter-card .chapter-art {max-height:160px}
   .chapter-copy {padding:12px}
   .chapter-copy strong {font-size:15px}
-  [data-programme] .course-heading {padding:10px}
 }
 
 dialog.chapter-dialog {
@@ -2160,3 +2149,29 @@ dialog.chapter-dialog {
 .app .course-library .kf #kf-topic {max-width:min(420px,calc(100vw - 20px))}
 .app .course-library .kf #kf-topic button {white-space:normal;text-align:start;line-height:1.4}
 .app .course-library .kf #kf-topic button span {min-width:0}
+
+.app .course-crumbs,.app .course-crumbs a,.course-name {display:flex;align-items:center}
+.app .course-crumbs {gap:8px;flex-wrap:wrap;font-size:14px;margin:0 0 10px}
+.app .course-crumbs a {gap:6px;min-height:42px;color:var(--mfg);font-size:inherit}
+.app .course-crumbs .course-continue {margin-left:auto;color:var(--acct);font-weight:650}
+.app .course-crumbs a:hover {color:var(--fg)}
+.app .course-crumbs .back-link svg {display:none}
+.app .course-body .course-heading.course-summary {
+  border:0;box-shadow:none;background:color-mix(in srgb,var(--card) 74%,var(--bg));padding:20px;border-radius:22px;
+}
+.course-name {gap:13px}
+.course-mark {display:flex;flex:none;align-items:baseline;justify-content:center;line-height:48px;width:48px;height:48px;border-radius:12px;background:#202124;color:white;letter-spacing:-.04em;font-size:19px;font-weight:800}
+.course-mark::after {content:"";width:6px;height:3px;background:#ed5e26;margin-left:4px;border-radius:1px}
+html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:clamp(19px,3.3cqi,25px);line-height:1.2;font-weight:680;letter-spacing:-.035em;margin:0;overflow-wrap:anywhere}
+.course-name>div {min-width:0}
+.course-name p {margin:5px 0 0;color:var(--mfg);font-size:14px}
+.course-summary .course-progress {border-top:1px solid var(--bd);margin-top:16px;padding-top:13px}
+.course-summary .course-progress .prow {font:inherit;font-size:13px;color:var(--mfg);margin-bottom:8px;display:flex;justify-content:space-between}
+.course-summary .course-progress .bar {height:6px;display:block;width:100%}
+@container(max-width:480px) {
+  .app .course-crumbs {gap:6px;font-size:13px;margin:0 0 5px}
+  .app .course-body .course-heading.course-summary {padding:15px}
+  .course-name {gap:10px;align-items:flex-start}
+  .course-mark {width:40px;height:40px;line-height:40px;font-size:16px}
+  .course-name p {font-size:13px}
+}
