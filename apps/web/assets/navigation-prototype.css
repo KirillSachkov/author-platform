@@ -533,6 +533,23 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
   grid-template-columns: minmax(0, 1fr);
   gap: 26px;
 }
+.hp-courses {
+  container-type: inline-size;
+}
+.hp-courses .sechead {
+  margin: 0 0 14px;
+}
+.hp-course-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-wrap: anywhere;
+}
+@container (width < 530px) {
+  .hp-course-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .hp-box {
   background: var(--card);
   border-radius: 23px;
@@ -845,7 +862,8 @@ html[data-layout="D"] .side :is(.navtree, .navgroup.selected, .navchildren) {
   .hp-stack {
     display: contents;
   }
-  .hp-learning {
+  .hp-learning,
+  .hp-courses {
     order: 1;
   }
   .hp-next,
