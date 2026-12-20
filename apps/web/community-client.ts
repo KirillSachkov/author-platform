@@ -54,6 +54,19 @@ function watchCommunity(
         const first = panel.dataset.rendered === undefined;
         panel.innerHTML = html;
         panel.dataset.rendered = html;
+        const meter = panel
+          .closest(".i-start")
+          ?.querySelector<HTMLElement>(".meter");
+        const counts =
+          panel.querySelector<HTMLElement>("[data-total]")?.dataset;
+        if (meter && counts && Number(counts.total) > 0) {
+          meter.style.setProperty(
+            "--pct",
+            (100 * Number(counts.done)) / Number(counts.total) + "%",
+          );
+          meter.querySelector("b")!.textContent =
+            counts.done + "/" + counts.total;
+        }
         applyOpened();
         if (first && location.hash === "#community") panel.scrollIntoView();
       }

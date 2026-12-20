@@ -1,3 +1,5 @@
+import { currentCourse } from "./home-prototype.js";
+import { readerPreview } from "./reader-preview.js";
 import { inspection } from "./reader-view.js";
 import { welcomeSeen } from "./onboarding.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -62,9 +64,10 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const member = isMember(cabinet);
-  const course =
-    (member ? cabinet.courses.find(courseInProgress) : undefined) ??
-    cabinet.courses[0];
+  const course = readerPreview
+    ? currentCourse(cabinet.courses)
+    : ((member ? cabinet.courses.find(courseInProgress) : undefined) ??
+      cabinet.courses[0]);
   const [programme, news, lives, knowledge, recent, guides, community] =
     await Promise.all([
       course
@@ -74,7 +77,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
             ),
           )
         : null,
-      part(readNews(cookie)),
+      readerPreview ? [] : part(readNews(cookie)),
       part(readLives(cookie)),
       part(
         api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v)),

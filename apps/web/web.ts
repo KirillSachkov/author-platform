@@ -173,7 +173,7 @@ const assets = new Map([
       "top.css",
       "local-roles.css",
       "mist.css",
-      ...(readerPreview ? ["navigation-prototype.css"] : []),
+      ...(readerPreview ? ["navigation-prototype.css", "overview.css"] : []),
     ),
   ],
   [

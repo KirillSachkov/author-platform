@@ -887,7 +887,15 @@ await test("reader preview shares one dashboard across course, author, member an
                       course,
                       {
                         ...course,
-                        progress: undefined,
+                        progress: {
+                          ...progress,
+                          visitedAt: "2026-02-01T00:00:00Z",
+                          resume: {
+                            ...current,
+                            title: "Новый урок",
+                            route: `/courses/00000168-0000-4000-8000-000000000002/lessons/${current.id}`,
+                          },
+                        },
                         id: "00000168-0000-4000-8000-000000000002",
                         title: "Свет",
                       },
@@ -948,33 +956,38 @@ await test("reader preview shares one dashboard across course, author, member an
     if (account === "empty") assert.equal(shelf, undefined);
     else {
       assert.ok(shelf);
-      assert.match(dashboard, /hp-study.*data-block="courses"/s);
+      assert.match(dashboard, /i-study.*data-block="courses"/s);
       assert.match(shelf, /Мои курсы.*href="\/\?tab=courses"/s);
       assert.equal(
-        shelf.match(/class="ccard"/g)?.length,
-        account === "member" ? 4 : 1,
+        shelf.match(/class="itile"/g)?.length,
+        account === "member" ? 3 : 1,
       );
       assert.ok(
         shelf.includes('href="/courses/' + course.id + '?published=1"'),
       );
       if (account === "member") {
-        assert.match(shelf, /Звук в студии.*Свет.*Камера 1/s);
-        assert.doesNotMatch(shelf, /Камера 2/);
+        assert.match(shelf, /Звук в студии.*Свет.*Камера 0/s);
+        assert.doesNotMatch(shelf, /Камера 1/);
       }
     }
     if (account === "member") {
-      assert.match(dashboard, /data-pick/);
+      assert.doesNotMatch(dashboard, /data-pick|Сменить/);
       assert.match(dashboard, /Знакомство с клубом/);
     } else
       assert.doesNotMatch(dashboard, /data-pick|Знакомство с клубом|navtiles/);
     if (account === "empty") {
-      assert.doesNotMatch(dashboard, /hp-study|hp-stack/);
+      assert.doesNotMatch(dashboard, /i-study|hp-stack/);
       assert.match(dashboard, /Здесь появятся твои курсы/);
     } else {
-      assert.ok(dashboard.includes(progress.resume.route));
+      if (account === "member")
+        assert.match(
+          dashboard,
+          /i-study.*Новый урок.*href="\/courses\/00000168-0000-4000-8000-000000000002\/lessons\//s,
+        );
+      else assert.ok(dashboard.includes(progress.resume.route));
       if (account !== "member")
-        assert.match(dashboard, /data-block="next".*Дубль/s);
-      assert.match(dashboard, /hp-study.*Звук в студии/s);
+        assert.doesNotMatch(dashboard, /data-block="next"/);
+      assert.match(dashboard, /i-study.*Звук в студии/s);
       assert.ok(
         dashboard.includes('href="/courses/' + course.id + '?published=1"'),
       );

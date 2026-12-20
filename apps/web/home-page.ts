@@ -294,6 +294,27 @@ export function personalHomePage(
 function dashboard(data: HomeData) {
   const member = isMember(data.cabinet);
   const { cabinet, community, programme, lives, cards, news } = data;
+  const errors = [
+    !community && failed("Не удалось загрузить сообщества"),
+    !readerPreview && !news && failed("Не удалось загрузить объявления"),
+    !cards && failed("Не удалось загрузить материалы"),
+    !lives && failed("Не удалось загрузить эфиры"),
+  ]
+    .filter(Boolean)
+    .join("");
+  if (readerPreview)
+    return cabinetPage({
+      title: "Главная",
+      cabinet,
+      section: "home",
+      menu: personalMenu("overview"),
+      body: homePrototype(data, {
+        errors,
+        community: member ? "" : communityLinks(community),
+        renewal: renewal(cabinet),
+      }),
+      scripts: ["/home.js", "/live.js", "/knowledge.js"],
+    });
   const shortcuts: Tile[] = [];
   const chat =
     community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
@@ -307,15 +328,14 @@ function dashboard(data: HomeData) {
       icon: "chat",
     });
   if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
-  if (!readerPreview || cards?.some((c) => c.saved && c.route))
-    shortcuts.push({
-      label: "Закладки",
-      route: "/courses/library?filter=saved",
-      icon: "mark",
-    });
+  shortcuts.push({
+    label: "Закладки",
+    route: "/courses/library?filter=saved",
+    icon: "mark",
+  });
   if (member && data.guides.some((g) => g.kind === "navigation"))
     shortcuts.push({
-      label: readerPreview ? "Маршруты" : "Навигация",
+      label: "Навигация",
       route: "/club/navigation",
       icon: "compass",
     });
@@ -327,50 +347,6 @@ function dashboard(data: HomeData) {
     done < steps
       ? `<a class="start-club" href="/club#community"><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span><span class="rt"><span class="rtitle">Знакомство с клубом</span></span>${icon("chevron", 18)}</a>`
       : "";
-  const errors = [
-    !community && failed("Не удалось загрузить сообщества"),
-    !news && failed("Не удалось загрузить объявления"),
-    !cards && failed("Не удалось загрузить материалы"),
-    !lives && failed("Не удалось загрузить эфиры"),
-  ]
-    .filter(Boolean)
-    .join("");
-  if (readerPreview) {
-    const received = personalMaterialRows({
-      files: data.files,
-      cards: cards?.filter((c) => c.route && !c.saved) ?? null,
-    }).slice(0, 3);
-    return cabinetPage({
-      title: "Главная",
-      cabinet,
-      section: "home",
-      menu: personalMenu("overview"),
-      body: homePrototype(data, {
-        errors,
-        shortcuts: shortcuts.length ? tiles(shortcuts) : "",
-        start,
-        community: member ? "" : communityLinks(community),
-        lessons:
-          cabinet.courses.length === 1 &&
-          programme &&
-          programme.full &&
-          programme.id === cabinet.courses[0]?.id
-            ? nextLessons(programme)
-            : "",
-        received: received.length
-          ? sectionHead("Мои материалы", {
-              label: "Все",
-              route: "/?tab=materials",
-            }) +
-            '<div class="rows">' +
-            received.join("") +
-            "</div>"
-          : "",
-        renewal: renewal(cabinet),
-      }),
-      scripts: ["/home.js", "/live.js", "/knowledge.js"],
-    });
-  }
   const current = cabinet.courses.find(courseInProgress);
   const next = nextSession(lives ?? []);
   const flow = [
