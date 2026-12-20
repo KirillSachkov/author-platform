@@ -107,16 +107,24 @@ export function kindLabel(fact?: PublicationFact) {
 export function fileExtension(fact?: PublicationFact) {
   return /\.([a-z\d]{1,5})$/i.exec(fact?.files[0] ?? "")?.[1]?.toUpperCase();
 }
+function formatBadge(card: KnowledgeCard) {
+  if (card.live) return "Запись эфира";
+  if (card.fact?.kind === "file") return "Файл";
+  return card.fact?.kind === "video" ? "Видео" : "Текст";
+}
 export function cardLabel(card: KnowledgeCard) {
-  const format = card.live
-    ? "Запись эфира"
-    : card.fact?.kind === "file"
-      ? "Файл"
-      : undefined;
-  const label = kindLabel(card.fact);
-  return format
-    ? label.replace(/^[^·]+/u, format + (label.includes("·") ? " " : ""))
-    : label;
+  const fact = card.fact;
+  const detail =
+    fact?.kind === "file"
+      ? fileExtension(fact)
+      : fact?.kind === "video"
+        ? fact.seconds
+          ? clock(fact.seconds)
+          : ""
+        : fact?.minutes
+          ? `${fact.minutes} мин`
+          : "";
+  return [formatBadge(card), detail].filter(Boolean).join(" · ");
 }
 export function materialSource(card: KnowledgeCard, showCourse = true) {
   const received = card.received[0];
@@ -177,7 +185,6 @@ export function materialCard(
     return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
   };
   const cover = cardArt(card, !!href);
-  const badge = cardLabel(card);
   if (readerPreview) {
     const progress =
       fact?.position && fact.seconds && kind === "video"
@@ -192,7 +199,7 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        badge,
+        cardLabel(card),
         cover,
         kind === "video" ? "play" : kind === "file" ? "template" : "doc",
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,
@@ -200,7 +207,7 @@ export function materialCard(
     );
     return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
   }
-  const art = `<span class="catalogue-art">${cover}<span class="catalogue-kind">${badge}</span></span>`;
+  const art = `<span class="catalogue-art">${cover}<span class="catalogue-kind">${formatBadge(card)}</span></span>`;
   if (kind === "file") {
     return open(
       "fcard",
