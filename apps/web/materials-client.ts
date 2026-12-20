@@ -207,7 +207,9 @@ draftButton?.addEventListener("click", () => {
       e instanceof HTMLTextAreaElement
         ? e.value !== e.defaultValue
         : e instanceof HTMLInputElement
-          ? e.value !== e.defaultValue
+          ? e.type === "checkbox"
+            ? e.checked !== e.defaultChecked
+            : e.value !== e.defaultValue
           : e instanceof HTMLSelectElement &&
             form.dataset.block !== "" &&
             [...e.options].some((o) => o.selected !== o.defaultSelected),
