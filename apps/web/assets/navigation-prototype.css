@@ -2152,6 +2152,7 @@ dialog.chapter-dialog {
 .app .prose .recording-link {background:linear-gradient(112deg,#202124 50%,#502d20);color:white;min-height:155px;border-radius:22px;padding:24px;font-size:1.35em;font-weight:750;line-height:1.22}
 .recording-link svg {flex:none}
 .recording-link small {display:block;color:#ffbc9b;font-size:14px;margin-bottom:8px;font-weight:550}
+.app .prose a[href^="#t="], .linked-recording button[data-seek] {scroll-margin-top:120px}
 .linked-recording video {display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:16px;object-fit:contain}
 .linked-recording video:fullscreen {border-radius:0;height:100%}
 .linked-recording nav {max-height:15rem;overflow:auto;margin-top:10px;font-size:.88em}
