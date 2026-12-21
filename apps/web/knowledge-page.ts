@@ -1,7 +1,7 @@
-import { hasRecordingLink } from "./linked-recording.js";
 import {
   libraryTools,
   matchesDuration,
+  matchesMaterialType,
   materialTypes,
   stateOptions,
   durationOptions,
@@ -159,9 +159,7 @@ export function knowledgePage(data: KnowledgeData) {
       (c) =>
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
-        (!type ||
-          c.fact?.kind === type ||
-          (readerPreview && type === "video" && hasRecordingLink(c.id))) &&
+        matchesMaterialType(c.id, c.fact, type) &&
         (!course || c.courses.some((item) => item.id === course)) &&
         (!access || (access === "open" ? c.open : c.route !== null)),
     )
