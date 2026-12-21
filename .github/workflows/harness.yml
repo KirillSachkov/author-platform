@@ -180,7 +180,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        scenario: [playback, progress]
+        scenario: [playback, progress, tickets]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -192,10 +192,15 @@ jobs:
         run: |
           umask 077
           export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
-          if [ "$SCENARIO" = playback ]; then
+          if [ "$SCENARIO" != progress ]; then
             PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE")
             export PLAYBACK_TEST_IDS
-            ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
+            if [ "$SCENARIO" = tickets ]; then
+              echo "KINESCOPE_SESSION_TICKET_VIDEOS=$PLAYBACK_TEST_IDS" >> "$STAND_KINESCOPE_CONFIG_FILE"
+              ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py --tickets'
+            else
+              ./stand heavy -- sh -ec './stand up && python3 tests/video-playback-stand.py'
+            fi
           else
             echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
             ./stand heavy -- sh -ec './stand up && python3 tests/learning-stand.py && python3 tests/learner-programme-stand.py && python3 tests/learning-video-stand.py && python3 tests/plain-video-privacy-stand.py'

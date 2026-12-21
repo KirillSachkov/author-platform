@@ -394,3 +394,7 @@ export function issuedPublications(bot: string, source?: string, id?: string) {
 export function openedLinks(bot: string) {
   return publications.openedLinks(bot);
 }
+
+export function materialStatistics(bot: string) {
+  return publications.materialStatistics(bot);
+}

@@ -1294,6 +1294,21 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
   });
   const web = await startWebFixture(async (req, res) => {
     const url = new URL(req.url, "http://api").pathname;
+    if (state.draft && author && url === "/api/v1/author")
+      return json(res,200,{accountId:"author",email:"author@example.test",role:"author"});
+    if (state.draft && url === "/api/v1/materials") {
+      const command = await readJson(req);
+      const draft = state.draft;
+      if (command.action === "read") return json(res,200,{draft,usages:[]});
+      if (command.action === "edit") {
+        const block = draft.blocks.find(b => b.id === command.blockId);
+        if (command.body.cover && draft.blocks.some(b => b !== block && b.body.cover))
+          return json(res,409,{error:"cover_exists"});
+        block.body = command.body;
+        block.version++;
+        return json(res,200,{draft});
+      }
+    }
     const lesson = Number(
       /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
     );
@@ -2419,6 +2434,81 @@ test("the states of a lesson differ without colour on every width and in both th
     }
 });
 
+for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{
+        author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}
+      })
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
+      window.starts = 0;
+      window.Kinescope = {IframePlayer:{async create(){
+        const handlers = {};
+        return {Events:{Play:"play", TimeUpdate:"time"},
+          async destroy(){},
+          on(event,fn){ (handlers[event] ??= []).push(fn) },
+          async play(){
+            window.starts++;
+            if (${retry} && window.starts === 1) throw Error("Provider refused");
+            handlers.play?.forEach(fn=>fn());
+            handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+          }
+        };
+      }}};`
+  }));
+  const saved = [];
+  let permits = 0;
+  const visit = Promise.withResolvers();
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() === "GET") {
+      permits++;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}},
+        annotations:{chapters:[{position:0,title:"Введение"}],
+          tracks:[{language:"ru",vtt:"WEBVTT\n\n00:00.000 --> 00:01.000\nВведение"}]}}});
+    }
+    const body = r.request().postDataJSON();
+    if (body.visit) {
+      await visit.promise;
+      return r.fulfill({json:{visitId:id(3)}});
+    }
+    saved.push(body);
+    return r.fulfill({json:{}});
+  });
+  const started = page.waitForRequest(r => r.url().endsWith(path + "/progress"));
+  await page.goto(web.url + path);
+  try {
+    await started;
+    await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
+    if (!retry) {
+      visit.resolve();
+      await page.locator("article[data-visit-ready]").waitFor();
+    }
+    assert.equal(permits,0);
+    await page.getByRole("button",{name:"Воспроизвести"}).click();
+  } finally {
+    visit.resolve();
+  }
+  await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
+  assert.equal(await page.evaluate(() => window.starts),1);
+  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
+  await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.equal(await page.getByRole("navigation",{name:"Главы видео"}).count(),1);
+  assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
+  assert.equal(permits,retry ? 2 : 1);
+  assert.equal(await page.evaluate(() => window.starts),permits);
+  assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
+});
+
 test("studio author keeps the header and visible content across reader pages", async (t) => {
   const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
@@ -2689,6 +2779,31 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
 });
 
+test("the author can move the cover to an earlier image and reload the saved draft", async t => {
+  const {page,go,state} = await openCourse(t,{preview:true,author:true});
+  state.draft = {
+    id:id(401),title:"Практика записи",
+    blocks:[1,2].map(n => ({
+      id:id(600+n),version:1,alternatives:[],
+      body:{kind:"image",text:"Иллюстрация " + n,assetId:id(900+n),...(n===2?{cover:true}:{})},
+    })),
+  };
+  page.setDefaultTimeout(4000);
+  await go("/author/materials/" + state.draft.id);
+  const selected = () => page.locator('form.blockform:has([name="cover"]:checked)')
+    .evaluateAll(forms => forms.map(form => form.dataset.block));
+  assert.deepEqual(await selected(),[id(602)]);
+  for (const n of [602,601]) {
+    await page.locator('[data-toggle="edit-' + id(n) + '"]').first().click();
+    await page.locator('form[data-block="' + id(n) + '"] [name="cover"]').setChecked(n===601);
+  }
+  await Promise.all([
+    page.waitForEvent("domcontentloaded"),
+    page.locator("[data-save-draft]").first().click(),
+  ]);
+  assert.deepEqual(await selected(),[id(601)]);
+});
+
 test("studio material cover stays above the caption", async (t) => {
   const { page, go } = await openCourse(t, { preview: true, withCover: true });
   await page.route("**/assets/" + id(901), route => route.fulfill({
@@ -2769,7 +2884,10 @@ test("studio standalone text lessons keep one centered status mark", async t => 
     assert.ok((await lesson.locator(".tyi").boundingBox()).width <= 1);
     await lesson.getByRole("img", { name: "Текст" }).waitFor({timeout:1500});
   }
-  assert.ok(await lessons.first().locator(".sti.done").isVisible());
+  const done = lessons.first().locator(".sti.done");
+  assert.ok(await done.isVisible());
+  assert.equal(await done.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+  assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
   await lessons.first().click();
   await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });

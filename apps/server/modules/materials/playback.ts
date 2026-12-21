@@ -8,7 +8,8 @@ import { z } from "zod";
 import { providerAddress } from "../../../../packages/contracts/video-result.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { publicRecording } from "./adapters/video-database.js";
-import { playbackAvailable } from "./protection.js";
+import { createTicket, readTicket } from "./adapters/video-tickets.js";
+import { sessionTickets, playbackAvailable } from "./protection.js";
 
 const lifetime = 300;
 type PublicRecording = NonNullable<Awaited<ReturnType<typeof publicRecording>>>;
@@ -40,7 +41,27 @@ export async function issuePlayback(
   material: string,
   block: string,
   generation: number,
+  viewer?: Parameters<typeof createTicket>[0],
 ) {
+  if (viewer) {
+    const t = sessionTickets()
+      ? await createTicket(viewer, material, block, generation)
+      : null;
+    if (!t)
+      return Response.json(
+        { error: "viewer_session_unverified" },
+        { status: 409 },
+      );
+    const { token, ...data } = t;
+    const url = new URL(data.embed);
+    url.searchParams.set("drmauthtoken", token);
+    return Response.json(
+      viewer.draft
+        ? { embed: url.href }
+        : { ...data, drm: { auth: { token } } },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
   const row = await publicRecording({ material, block, generation });
   if (!row?.embed || !row.external)
     return Response.json({ error: "recording_unavailable" }, { status: 409 });
@@ -72,7 +93,12 @@ export async function issuePlayback(
   );
 }
 
-export async function authorizePlayback(req: Request) {
+export async function authorizePlayback(
+  req: Request,
+  allowed?: (
+    ticket: NonNullable<Awaited<ReturnType<typeof readTicket>>>,
+  ) => Promise<boolean>,
+) {
   const credentials = process.env.KINESCOPE_CALLBACK_CREDENTIALS;
   if (req.method !== "POST") return new Response(null, { status: 405 });
   const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -94,6 +120,13 @@ export async function authorizePlayback(req: Request) {
   const key = process.env.KINESCOPE_PLAYBACK_SECRET;
   const deny = () => new Response(null, { status: 403 });
   if (!input.success || !key) return deny();
+  if (input.data.token.startsWith("v2.")) {
+    if (!allowed || !sessionTickets()) return deny();
+    const ticket = await readTicket(input.data.token, input.data.id);
+    return ticket && (await allowed(ticket))
+      ? Response.json({ authorized: true })
+      : deny();
+  }
   const parts = /^(\d{10})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(
     input.data.token,
   );

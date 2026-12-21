@@ -109,6 +109,9 @@ try:
     expect(200,route+"/bookmark",{"saved":False},buyer)
     update(user,"/start f_"+ref,update_id=ident)
     issue(ref)
+    report=author_command("funnels","list",statistics=True)
+    stats=next(row for row in report["materials"] if row["id"]==mid)
+    assert stats["people"]==1 and stats["links"]==2 and stats["opened"]==1 and stats["engaged"]==1, stats
     received=[c for c in cards(desktop,filter="received") if c["id"]==mid]
     assert len(received)==1 and not received[0]["saved"] and received[0]["received"][0]["expires"]==original
     assert mid not in json.dumps(cards(other)) and hidden not in json.dumps(cards(desktop,q="наблюдение"))
