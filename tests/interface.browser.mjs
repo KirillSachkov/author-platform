@@ -273,6 +273,31 @@ for (const nativeLock of [true, false])
     },
   );
 
+await test("controlled Telegram shows the command without opening a temporary tab", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/auth/telegram/begin")
+      return json(res, 200, {
+        attemptId: id(1),
+        browserSecret: "B".repeat(43),
+        botUrl: "https://telegram.invalid/?start=synthetic",
+        confirmationCode: "00000000",
+      });
+    if (req.url === "/api/v1/auth/telegram/status")
+      return json(res, 200, { state: "pending", telegramId: null });
+    return json(res, 401, {});
+  }, { PLATFORM_CONTROLLED_TELEGRAM: "1" });
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(web.url + "/account");
+  let popups = 0;
+  page.on("popup", () => popups++);
+  await page.getByRole("button", { name: "Войти через Telegram" }).click();
+  await page.getByText("/start synthetic").waitFor({ timeout: 3000 });
+  assert.equal(popups, 0);
+});
+
 async function expectBot(tabs) {
   const opened = await Promise.race([
     tabs.opened,

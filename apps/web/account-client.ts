@@ -673,6 +673,7 @@ async function checkTelegramStatus() {
 }
 // Reserve the tab during the click, before a slow begin request can lose user activation.
 function openTelegramTab() {
+  if (document.querySelector("[data-controlled-telegram]")) return null;
   let tab: Window | null = null;
   try {
     tab = window.open("about:blank", "_blank");
