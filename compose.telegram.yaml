@@ -1,4 +1,7 @@
 services:
+  web:
+    environment:
+      PLATFORM_CONTROLLED_TELEGRAM: "0"
   api:
     environment:
       COMMUNITY_SETTINGS: ${COMMUNITY_SETTINGS:?}

@@ -81,6 +81,7 @@ services:
       BUYER_SUPPORT_URL: ${BUYER_SUPPORT_URL:-}
       PLATFORM_VERIFICATION: local
       STAND_ROLE_KEY: ${STAND_ROLE_KEY:-}
+      PLATFORM_CONTROLLED_TELEGRAM: "1"
       PLATFORM_VERIFICATION_EVIDENCE: /feature-check-evidence
     volumes:
       - type: bind

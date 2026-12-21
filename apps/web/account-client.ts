@@ -681,8 +681,26 @@ async function checkTelegramStatus() {
     if (attempt.statusRequest === request) delete attempt.statusRequest;
   }
 }
+// Reserve the tab during the click, before a slow begin request can lose user activation.
+function openTelegramTab() {
+  if (document.querySelector("[data-controlled-telegram]")) return null;
+  let tab: Window | null = null;
+  try {
+    tab = window.open("about:blank", "_blank");
+    if (!tab) return null;
+    tab.opener = null;
+    tab.document.title = "Открываем Telegram…";
+    tab.document.body.textContent = "Открываем Telegram…";
+    return tab;
+  } catch {
+    tab?.close();
+    return null;
+  }
+}
+
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
+  let tab = body.purpose === "login" ? openTelegramTab() : null;
   lastTelegram = body;
   const labels = Array.from(
     document.querySelectorAll("[data-login-label]"),
@@ -729,15 +747,18 @@ async function beginTelegram(body: TelegramBegin) {
     element("telegram-complete").textContent =
       body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
-    if (
-      body.purpose === "login" &&
-      destination.href &&
-      matchMedia("(pointer: coarse) and (max-width: 767px)").matches
-    )
-      window.open(destination.href, "_blank", "noopener,noreferrer");
+    if (destination.href && tab && !tab.closed) {
+      try {
+        tab.location.replace(destination.href);
+        tab = null;
+      } catch {
+        // Keep polling and let the user follow the same link manually.
+      }
+    }
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
+    tab?.close();
     for (const { label, text } of labels) label.textContent = text;
     lockActions(false);
   }
@@ -958,6 +979,13 @@ if (email && code) {
     if (screen !== "entry-step") show(fallbackScreen(), false);
     beginTelegram({ purpose: "login" }).catch(connectionError);
   });
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-telegram-login]",
+  )) {
+    const label = button.querySelector<HTMLElement>("[data-login-label]");
+    if (label?.dataset.loginLabel) label.textContent = label.dataset.loginLabel;
+    button.disabled = false;
+  }
   on("edit-email", leave);
 }
 function bindProfile() {
