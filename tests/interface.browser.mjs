@@ -1198,6 +1198,7 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     entries,
     materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
+      ...(rich && i === 0 ? {route:path(1) + "#video-" + id(501)} : {}),
       ...(rich && i === 0 ? {fact:{kind:"text",excerpt:null,files:[],minutes:1,publishedAt:"2026-12-01T10:00:00.000Z",seconds:null,position:0,topic:null,image:null}} : {}),
       title,
       open: true,
@@ -2462,6 +2463,9 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
   const filtered = page.url();
+  const destination = new URL(await cards.first().evaluate(a => a.href));
+  assert.equal(destination.hash, "#video-" + id(501));
+  assert.equal(destination.searchParams.get("from"), new URL(filtered).pathname + new URL(filtered).search);
   await cards.first().click();
   await page.locator(".lpad").waitFor();
   await page.reload();
