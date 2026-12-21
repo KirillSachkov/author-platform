@@ -57,6 +57,7 @@ await test("knowledge reports an interrupted request and keeps prior bot files o
     (await fetch(web.url + "/courses/library" + query, session)).text();
   assert.match(await page(""), /Повторить/);
   offline = false;
+  assert.doesNotMatch(await page(""), /Старый шаблон/);
   assert.doesNotMatch(await page("?filter=saved"), /Старый шаблон/);
   assert.doesNotMatch(await page("?q=nonexistent"), /Старый шаблон/);
   assert.match(await page("?filter=received"), /Старый шаблон/);
@@ -83,7 +84,9 @@ await test("Home links a delivered file to its private library entry and shows i
   t.after(web.close);
   const html = await (await fetch(web.url + "/", session)).text();
   assert.match(html, /Мои материалы<\/h2>/);
-  assert.ok(html.includes('href="/courses/library#file-' + id + '"'));
+  assert.ok(
+    html.includes('href="/courses/library?filter=received#file-' + id + '"'),
+  );
   assert.match(html, /Получен в боте · video_demo/);
 });
 
@@ -130,4 +133,33 @@ await test("one knowledge card links to both permitted course placements", async
     );
     assert.ok(html.includes(course.title));
   }
+});
+
+await test("ordinary home separates funnel publications from general materials", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
+    if (req.url === "/api/v1/courses/knowledge")
+      return json(res, 200, {
+        cards: ["Раздача", "Обычная статья"].map((title, i) => {
+          const id = crypto.randomUUID();
+          return {
+            id,
+            title,
+            route: "/lessons/" + id,
+            funnel: i === 0,
+            open: true,
+            saved: false,
+            course: null,
+            recent: null,
+            received: [],
+            repeat: null,
+          };
+        }),
+      });
+    return json(res, 404, {});
+  });
+  t.after(web.close);
+  const html = await (await fetch(web.url + "/", session)).text();
+  assert.match(html, /Обычная статья/);
+  assert.doesNotMatch(html, /Раздача/);
 });

@@ -2594,9 +2594,8 @@ test("studio club shows only available steps and checks membership again on retu
   await panel.locator('a[href="/account#connect-telegram"]').waitFor();
   assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
-  await panel.getByRole("button",{name:"Свернуть шаги"}).click();
-  assert.equal((await panel.innerText()).trim(),"Показать шаги");
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
+  assert.equal(await panel.locator(".clubToggle").count(),0);
+  await page.screenshot({path:join(args.out,"club-unlinked.png")});
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
@@ -2609,14 +2608,12 @@ test("studio club shows only available steps and checks membership again on retu
   chat.url = "https://t.me/c/12345/1";
   await refresh();
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
-  const toggle = panel.getByRole("button",{name:"Развернуть шаги"});
-  await toggle.waitFor();
-  assert.match(await panel.innerText(),/^Сообщество\s+Открыть чат$/);
-  await toggle.click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
+    assert.equal(await panel.locator(".clubIcon svg:visible").count(),2);
+    assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({path:join(args.out,"club-"+width+".png")});
   }
@@ -2629,7 +2626,6 @@ test("studio club lets the author see setup without claiming a subscription",asy
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
   assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
   community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
@@ -2638,7 +2634,7 @@ test("studio club lets the author see setup without claiming a subscription",asy
   assert.equal(await panel.locator(".clubAuthor").count(),0);
 });
 
-test("studio club folds after the last welcome step and reopens on demand", async t => {
+test("studio club keeps both rows after the welcome step and reload", async t => {
   const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
@@ -2648,20 +2644,13 @@ test("studio club folds after the last welcome step and reopens on demand", asyn
   await go("/");
   page.setDefaultTimeout(3000);
   const panel=page.locator(".clubPanel");
-  const collapse=panel.getByRole("button",{name:"Свернуть шаги"});
-  const expand=panel.getByRole("button",{name:"Развернуть шаги"});
-  await collapse.click();
-  await expand.click();
   await panel.getByText("Знакомство с платформой").waitFor();
   await page.screenshot({path:join(args.out,"club-welcome.png")});
   await panel.locator("[data-welcome]").click();
-  await expand.waitFor();
-  assert.match(await panel.innerText(),/^Сообщество\s+Открыть чат$/);
-  await page.screenshot({path:join(args.out,"club-folded.png")});
-  await expand.press("Enter");
   await panel.getByText("Просмотрено").waitFor();
   await go("/");
-  await expand.waitFor();
+  await panel.getByText("Просмотрено").waitFor();
+  assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
@@ -2714,6 +2703,9 @@ test("studio standalone material stays in received and uses a full-width title",
   await go("/courses/library");
   await page.locator("#materials").waitFor({timeout:3000});
   assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
+  const hash="#file-"+"a".repeat(64);
+  await go("/courses/library"+hash);
+  await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
   await go("/lessons/"+id(401)+"?from=%2F");
   await page.locator(".object-heading").waitFor({timeout:3000});
   for(const width of [320,390,430]){

@@ -1,3 +1,16 @@
+// Bookmarks created before bot files moved to Received still use a bare fragment.
+function restoreFileLink() {
+  if (
+    location.pathname === "/courses/library" &&
+    !location.search &&
+    /^#file-[a-f0-9]{64}$/.test(location.hash)
+  )
+    location.replace("?filter=received" + location.hash);
+}
+restoreFileLink();
+window.addEventListener("hashchange", restoreFileLink);
+document.addEventListener("cabinet:visit", restoreFileLink);
+
 function notify(text: string) {
   document.dispatchEvent(new CustomEvent("cabinet-toast", { detail: text }));
 }

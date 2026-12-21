@@ -11,6 +11,10 @@ import { clock, plural, progressOf } from "./cabinet-shell.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
+export function inGeneralFeed(card: KnowledgeCard) {
+  return !card.funnel;
+}
+
 export const courseRoute = (id: string) => `/courses/${id}?published=1`;
 export function coursePanel(course: LearnerProgramme) {
   const { pct, text } = progressOf(course);

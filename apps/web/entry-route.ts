@@ -8,7 +8,9 @@ export function learningDestination(value: string | null) {
   return value &&
     (value === "/workshop" ||
       learningRoute.test(value) ||
-      /^\/courses\/library#file-[a-f0-9]{64}$/.test(value))
+      /^\/courses\/library(?:\?filter=received)?#file-[a-f0-9]{64}$/.test(
+        value,
+      ))
     ? value
     : undefined;
 }

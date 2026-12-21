@@ -1005,27 +1005,14 @@
 .clubSteps {display:grid;gap:10px}
 .clubRow {display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:9px;font-size:15px;font-weight:680;letter-spacing:-.025em;overflow-wrap:anywhere}
 .clubRow small {display:block;font-size:12px;color:var(--mfg);font-weight:500;letter-spacing:normal}
-.clubIcon,.clubStatus,.clubAction,.clubToggle {display:inline-flex;align-items:center;justify-content:center;gap:5px;border:none;font-size:13px;font-weight:650;letter-spacing:-.01em}
+.clubIcon,.clubStatus,.clubAction {display:inline-flex;align-items:center;justify-content:center;gap:5px;border:none;font-size:13px;font-weight:650;letter-spacing:-.01em}
 .clubIcon {width:36px;height:36px;border-radius:12px;background:color-mix(in srgb,#219aff 12%,var(--card));color:var(--blue)}
 .clubStatus {color:var(--blue)}
 #islands .clubAction {min-height:40px;padding:0 12px;border-radius:14px;color:white;background:#0675bf;text-decoration:none}
 .clubAction:disabled {opacity:.7}
 #islands .clubIntro :is(.clubAction,.clubIcon) {background:color-mix(in srgb,#987aff 15%,var(--card));color:var(--violet)}
-.clubToggle {background:none;color:var(--mfg);min-height:32px;margin-bottom:-6px}
-.clubToggle[aria-expanded=true] svg {transform:rotate(180deg)}
-#islands .clubPanel.folded {grid-template-columns:minmax(0,1fr) 40px;padding:8px 6px 8px 14px;gap:4px;align-items:center;border-color:transparent}
-#islands .clubPanel.folded :is(.irow,.ilink,.clubRow:not(.clubQuick)),
-#islands .folded:has(.clubAuthor) .steps:has(.ferr:empty) {display:none}
-.clubAction svg {display:none}
-#islands .clubQuick .clubAction {background:color-mix(in srgb,#219aff 10%,var(--card));color:var(--blue)}
-#islands .clubQuick .clubAction:hover {background:color-mix(in srgb,#219aff 18%,var(--card))}
-#islands .clubPanel.folded .clubToggle {margin:0;min-height:44px;grid-column:2;grid-row:1}
-@media (width < 400px) {
-  .folded .clubQuick {grid-template-columns:minmax(0,1fr) auto}
-  .folded .clubIcon {display:none}
-}
-#islands .clubPanel.folded .clubToggle:has(span:not(:empty)) {grid-column:1/-1}
-.folded .clubToggle span:empty {display:none}
+#islands .clubChat .clubAction {background:color-mix(in srgb,#219aff 10%,var(--card));color:var(--blue)}
+#islands .clubChat .clubAction:hover {background:color-mix(in srgb,#219aff 18%,var(--card))}
 @media (width < 380px) {
   .clubRow {font-size:14px;gap:6px;grid-template-columns:32px minmax(0,1fr) auto}
   .clubIcon {width:32px;height:32px}
