@@ -120,7 +120,7 @@ const decline: BotReply = {
 };
 const welcome: BotReply = {
   kind: "message",
-  text: "Для входа выбери «Войти через Telegram» на сайте.",
+  text: "Здесь можно подтвердить вход в личный кабинет. Открой сайт, выбери «Войти через Telegram» и сверь номер запроса. Подтверди вход, только если сам его начал.",
 };
 
 async function decide(
@@ -192,7 +192,9 @@ async function decide(
   ]);
   return {
     kind: "message",
-    text: approved ? "Готово. Вернись в браузер." : "Запрос отменён.",
+    text: approved
+      ? "Подтверждено. Вернись в исходную вкладку."
+      : "Запрос отменён.",
   };
 }
 const updateBot: BotReply = {

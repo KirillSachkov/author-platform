@@ -633,7 +633,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
-  assert.doesNotMatch(await browser("snapshot"), /d7e8f900/);
+  assert.match(await browser("snapshot"), /d7e8f900/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
   assert.equal(completed, false);
@@ -743,10 +743,8 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await browser("wait", "--text", "Запрос устарел");
   await click("Начать заново");
   await browser("wait", "#telegram-complete");
-  assert.doesNotMatch(
-    await browser("snapshot"),
-    /Нет связи|9876543210|Мои покупки/,
-  );
+  assert.doesNotMatch(await browser("snapshot"), /Нет связи|Мои покупки/);
+  await browser("wait", "--text", telegramId);
   assert.equal(interrupted, true);
   assert.equal(linked, false);
   await click("Подтвердить привязку");

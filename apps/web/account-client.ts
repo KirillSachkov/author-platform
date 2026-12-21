@@ -577,16 +577,20 @@ function clearTelegramAttempt() {
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
   element("telegram-command").textContent = "";
+  element("telegram-attempt").textContent = "";
+  element("telegram-id").textContent = "";
 }
 function showTelegramPending(attempt: TelegramAttempt) {
   attempt.approved = false;
+  element("telegram-id").textContent = "";
   const bot = element("telegram-bot");
   bot.hidden = !bot.hasAttribute("href");
   setHidden("telegram-controlled", !element("telegram-command").textContent);
   show("telegram-step");
 }
-function showTelegramApproval(attempt: TelegramAttempt) {
+function showTelegramApproval(attempt: TelegramAttempt, telegramId: string) {
   attempt.approved = true;
+  element("telegram-id").textContent = telegramId;
   show("telegram-approved");
 }
 async function checkTelegramStatus() {
@@ -630,7 +634,8 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        if (attempt.purpose === "link") showTelegramApproval(attempt);
+        if (attempt.purpose === "link")
+          showTelegramApproval(attempt, status.telegramId);
         else {
           attempt.approved = true;
           await withSignInLock(
@@ -703,7 +708,7 @@ async function beginTelegram(body: TelegramBegin) {
         );
       return;
     }
-    const { attemptId, browserSecret, botUrl } =
+    const { attemptId, browserSecret, botUrl, confirmationCode } =
       (await response.json()) as TelegramBeginResult;
     const destination = telegramDestination(botUrl);
     if (!destination) throw new Error("Invalid bot link");
@@ -718,6 +723,7 @@ async function beginTelegram(body: TelegramBegin) {
       cancelling: false,
       failures: 0,
     };
+    element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =
       body.purpose === "link" ? "Подключить Telegram" : "Вход через Telegram";
     element("telegram-complete").textContent =

@@ -108,7 +108,7 @@ await test("desktop entry offers the bot link without a QR code and signs in onl
     botUrl,
   );
   assert.equal(await page.locator("#telegram-step canvas").count(), 0);
-  assert.doesNotMatch(await page.locator("#telegram-step").innerText(), /00000000|номер запроса/);
+  assert.equal(await page.locator("#telegram-attempt").innerText(), "00000000");
   assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
   await page.screenshot({ path: join(args.out, "telegram-link.png") });

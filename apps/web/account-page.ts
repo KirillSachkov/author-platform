@@ -55,10 +55,14 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       ring: "spin",
       mark: marks.telegram,
       title: "Ждём Telegram",
-      text: statusText(
-        'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
-        'id="telegram-controlled" hidden',
-      ),
+      text:
+        statusText(
+          'Сверь номер запроса <b id="telegram-attempt"></b> в чате с ботом и подтверди его',
+        ) +
+        statusText(
+          'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
+          'id="telegram-controlled" hidden',
+        ),
       actions: `<a id="telegram-bot" class="btn tgbtn" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
     }),
     statusScreen({
@@ -67,6 +71,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       mark: marks.device,
       title: "Вход через Telegram",
       titleId: "telegram-title",
+      text: statusText('Telegram ID <b id="telegram-id"></b>. Это ты?'),
       actions:
         accent("telegram-complete", "Подтвердить вход", "", "tgbtn") +
         accent("", "Нет, отменить", "data-cancel-telegram", "btn-line"),
