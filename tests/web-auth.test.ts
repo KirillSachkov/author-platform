@@ -890,6 +890,7 @@ await test("reader preview shares one dashboard across course, author, member an
                         progress: {
                           ...progress,
                           visitedAt: "2026-02-01T00:00:00Z",
+                          completedAt: "2026-01-31T00:00:00Z",
                           resume: {
                             ...current,
                             title: "Новый урок",
