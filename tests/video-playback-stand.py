@@ -136,21 +136,32 @@ def verify():
     tickets = "--tickets" in sys.argv
     if tickets:
         from urllib.parse import parse_qs
+        def preview_permit():
+            result=expect(200,"materials",preview,author)[1]
+            return parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
         connection=secrets.token_urlsafe(32)
         expect(200,"delegation/connect",{"fingerprint":hashlib.sha256(connection.encode()).hexdigest()},author)
         try:
-            request=Request(web+"/api/v1/materials",data=json.dumps(preview).encode(),
-                            headers={"Content-Type":"application/json","Authorization":"Bearer "+connection})
-            try:
-                response=urlopen(request,timeout=10)
-            except HTTPError as error:
-                response=error
-            with response:
-                assert response.status==409 and json.load(response)=={"error":"viewer_session_unverified"}
+            # The browser proxy forwards only session cookies. Exercise the
+            # delegated API directly on the isolated stand, without a session.
+            script = """
+                import assert from "node:assert/strict";
+                import {readFileSync} from "node:fs";
+                const {connection, preview} = JSON.parse(readFileSync(0, "utf8"));
+                const response = await fetch("http://127.0.0.1:8080/api/v1/materials", {
+                    method:"POST",
+                    headers:{"content-type":"application/json", authorization:"Bearer "+connection},
+                    body:JSON.stringify(preview)
+                });
+                assert.equal(response.status, 409);
+                assert.deepEqual(await response.json(), {error:"viewer_session_unverified"});
+            """
+            output("docker", "exec", "-i", status["project"]+"-api-1",
+                   "node", "--input-type=module", "-e", script,
+                   data=json.dumps(dict(connection=connection, preview=preview)))
         finally:
             expect(200,"delegation/revoke",{},author)
-        result=expect(200,"materials",preview,author)[1]
-        permit=parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
+        permit=preview_permit()
         callback(original,permit,200)
         callback(replacement,permit,403)
     else:
@@ -196,8 +207,7 @@ def verify():
         sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid'",uid=uid)
         callback(original,permit,403)
         expect(403,scoped,session=buyer)
-        draft=expect(200,"materials",preview,author)[1]
-        ticket=parse_qs(urlsplit(draft["embed"]).query)["drmauthtoken"][0]
+        ticket=preview_permit()
         callback(replacement,ticket,200)
         expect(200,"auth/sign-out",{},author)
         callback(replacement,ticket,403)
