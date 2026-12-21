@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
+  isCourseView,
   readerView,
   viewCookie,
   type ReaderView,
@@ -36,7 +37,7 @@ export async function inspectPage(
     return;
   }
   if (
-    !["guest", "registered", "member"].includes(view.data) &&
+    isCourseView(view.data) &&
     !owner.courses.some((c) => c.id === view.data)
   ) {
     res.writeHead(404).end();

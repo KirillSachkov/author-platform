@@ -1,5 +1,9 @@
 import { readerPath } from "./reader-path.js";
 // Fixed layout for the closed reader preview.
+const inspecting = !!document.querySelector(
+  "[data-view-switch]:not([data-view-switch=''])",
+);
+const readerSession = inspecting ? undefined : sessionStorage;
 const root = document.documentElement;
 root.dataset.layout = "D";
 export {};
@@ -12,7 +16,7 @@ function openStory(index: number) {
   dialog.dataset.index = String(index);
   dialog.replaceChildren(template.content.cloneNode(true));
   card.classList.add("seen");
-  sessionStorage.setItem("story:" + card.dataset.story, "1");
+  readerSession?.setItem("story:" + card.dataset.story, "1");
   if (!dialog.open) dialog.showModal();
   dialog
     .querySelector<HTMLButtonElement>("[data-dismiss]")
@@ -22,7 +26,7 @@ function seenStories() {
   for (const card of document.querySelectorAll<HTMLElement>(".story"))
     card.classList.toggle(
       "seen",
-      !!sessionStorage.getItem("story:" + card.dataset.story),
+      !!readerSession?.getItem("story:" + card.dataset.story),
     );
 }
 seenStories();
@@ -86,11 +90,11 @@ document.addEventListener("click", (e) => {
   document.body.append(player);
   const video = player.querySelector("video")!;
   video.onloadedmetadata = () => {
-    video.currentTime = Number(sessionStorage.getItem("demo-video") || 0);
+    video.currentTime = Number(readerSession?.getItem("demo-video") || 0);
   };
   player.onclose = () => {
     video.pause();
-    sessionStorage.setItem(
+    readerSession?.setItem(
       "demo-video",
       String(video.ended ? 0 : video.currentTime),
     );
@@ -212,10 +216,10 @@ function mountLibrary() {
     const steps = [...route.querySelectorAll<HTMLInputElement>("input")];
     const go = route.querySelector<HTMLAnchorElement>(".kf-go")!;
     const key = "path:" + route.dataset.path + ":";
-    if (sessionStorage.getItem(key + "open") !== null)
-      route.open = sessionStorage.getItem(key + "open") === "1";
+    if (readerSession && readerSession.getItem(key + "open") !== null)
+      route.open = readerSession?.getItem(key + "open") === "1";
     route.ontoggle = () =>
-      sessionStorage.setItem(key + "open", route.open ? "1" : "0");
+      readerSession?.setItem(key + "open", route.open ? "1" : "0");
     const update = () => {
       const next = steps.find((s) => !s.checked);
       const count = steps.filter((s) => s.checked).length;
@@ -229,15 +233,15 @@ function mountLibrary() {
       go.href = (next ?? steps[0]!).closest("li")!.querySelector("a")!.href;
     };
     for (const step of steps) {
-      step.checked = sessionStorage.getItem(key + step.value) === "1";
+      step.checked = readerSession?.getItem(key + step.value) === "1";
       step.onchange = () => {
-        sessionStorage.setItem(key + step.value, step.checked ? "1" : "0");
+        readerSession?.setItem(key + step.value, step.checked ? "1" : "0");
         update();
       };
     }
     go.onclick = () => {
       if (steps.every((s) => s.checked))
-        for (const step of steps) sessionStorage.removeItem(key + step.value);
+        for (const step of steps) readerSession?.removeItem(key + step.value);
     };
     update();
   }
@@ -371,7 +375,7 @@ function mountLibrary() {
 
     for (const set of sets) {
       const key = "set:" + set.dataset.set;
-      const marked = sessionStorage.getItem(key) === "1";
+      const marked = readerSession?.getItem(key) === "1";
       const button = set.querySelector("button")!;
       button.setAttribute("aria-pressed", String(marked));
       button.setAttribute(
@@ -379,7 +383,7 @@ function mountLibrary() {
         marked ? "Убрать подборку из закладок" : "Сохранить подборку",
       );
       button.onclick = () => {
-        sessionStorage.setItem(key, marked ? "0" : "1");
+        readerSession?.setItem(key, marked ? "0" : "1");
         updateShelf();
       };
       set.hidden = saved && !marked;
@@ -391,7 +395,7 @@ function mountLibrary() {
     const art = results!.querySelector("[data-demo] .kc-art");
     if (!art) return;
     art.querySelector("progress")?.remove();
-    const position = Number(sessionStorage.getItem("demo-video"));
+    const position = Number(readerSession?.getItem("demo-video"));
     if (position > 0) {
       const progress = document.createElement("progress");
       progress.max = 8;
@@ -445,9 +449,6 @@ function mountLibrary() {
   sync();
   let timer = 0;
   let request: AbortController | undefined;
-  const inspecting = !!document.querySelector(
-    "[data-view-switch]:not([data-view-switch=''])",
-  );
   function refresh(delay = 0) {
     sync();
     window.clearTimeout(timer);
@@ -462,14 +463,12 @@ function mountLibrary() {
     }
     if (saved) url.searchParams.set("filter", "saved");
     if (inspecting) {
-      if (Number(sessionStorage.getItem("demo-video")) > 0)
-        url.searchParams.set("demoStarted", "1");
       timer = window.setTimeout(() => location.assign(url), delay);
       return;
     }
     const fragment = new URL(url);
     fragment.searchParams.set("fragment", "results");
-    if (Number(sessionStorage.getItem("demo-video")) > 0)
+    if (Number(readerSession?.getItem("demo-video")) > 0)
       fragment.searchParams.set("demoStarted", "1");
     results!.setAttribute("aria-busy", "true");
     const loadResults = async () => {
@@ -511,7 +510,7 @@ function mountLibrary() {
   if (
     !inspecting &&
     started() &&
-    Number(sessionStorage.getItem("demo-video")) > 0
+    Number(readerSession?.getItem("demo-video")) > 0
   )
     refresh();
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
@@ -632,7 +631,7 @@ if (switcher) {
       );
     document
       .querySelectorAll<HTMLButtonElement>(
-        "form:not(.kf) button,form:not(.kf) input,[data-telegram-login],[data-bookmark],[data-reminder],[data-completed],[data-share],#signed-in button:not([data-theme-choice])",
+        ".kf-route input,[data-set] button,form:not(.kf) button,form:not(.kf) input,[data-telegram-login],[data-bookmark],[data-reminder],[data-completed],[data-share],#signed-in button:not([data-theme-choice])",
       )
       .forEach((button) => {
         button.disabled = true;
