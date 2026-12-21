@@ -47,7 +47,7 @@ function study({ cabinet, programme }: HomeData) {
       : "Начать обучение";
   const route = courseRoute(c.id);
   return `<section class="isle i-study"><div class="ihead">${title}</div>
- <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow">${resume ? `<small>${h(c.title)}<span class="study-pct">Пройдено ${pct}%</span></small>` : ""}<h2>${h(resume?.title ?? c.title)}</h2><small>${h(place)}<span class="study-count">${h((place ? " · " : "") + (text ? text + " пройдено" : courseMeta(c)))}</span></small></div>
+ <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow"><h2>${h(resume?.title ?? c.title)}</h2><small>${h(place)}<span class="study-count">${h((place ? " · " : "") + (text ? text + " пройдено" : courseMeta(c)))}</span></small></div>
  <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div><div class="iline">${bar(pct)}<b>${pct}%</b></div></section>`;
 }
 function courses(items: Courses) {

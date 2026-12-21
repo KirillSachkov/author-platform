@@ -202,8 +202,9 @@ export function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
   const base = courseRoute(course.id) + "&tab=materials";
   const topicOf = (m: Lesson) => {
+    if (m.fact?.topic) return m.fact.topic;
     const module = moduleOf(course, m.id);
-    return module && "title" in module ? module.title : (m.fact?.topic ?? "");
+    return module && "title" in module ? module.title : "";
   };
   const topics = [
     ...new Set(course.materials.map(topicOf).filter((t) => t !== "")),
@@ -219,13 +220,10 @@ export function courseMaterials(view: ProgrammeView) {
   const params = new URLSearchParams(view.filters);
   if (readerPreview) {
     const type = params.get("type");
-    const duration = params.get("duration");
     const state = params.get("state");
     const key = params.get("order");
     found = found.filter((m) => {
       const fact = m.fact;
-      const seconds =
-        fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60;
       return (
         (!type ||
           !materialTypes.some(([id]) => id === type) ||
@@ -233,8 +231,6 @@ export function courseMaterials(view: ProgrammeView) {
           (type === "video" && hasRecordingLink(m.id))) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
-        (duration !== "short" || (!!seconds && seconds <= 300)) &&
-        (duration !== "long" || (!!seconds && seconds > 300)) &&
         (params.get("attachment") !== "yes" ||
           fact?.kind === "file" ||
           !!fact?.files.length)

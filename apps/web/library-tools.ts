@@ -12,11 +12,6 @@ export const stateOptions: Pair[] = [
   ["new", "Новые"],
   ["started", "Начатые видео"],
 ];
-export const durationOptions: Pair[] = [
-  ["", "Любое"],
-  ["short", "До 5 минут"],
-  ["long", "Больше 5 минут"],
-];
 export function libraryTools(
   params: URLSearchParams,
   topics: string[],
@@ -50,13 +45,11 @@ export function libraryTools(
           ["pending", "Не изученные"],
           ["done", "Изученные"],
         ]) +
-        row("duration", "Время", durationOptions) +
         row("attachment", "Вложения", [
           ["", "Все"],
           ["yes", "С файлами"],
         ])
       : row("state", "Просмотр", stateOptions) +
-        row("duration", "Время", durationOptions) +
         row("course", "Курс", [["", "Все курсы"], ...courses]) +
         row("access", "Доступ", [
           ["", "Любой"],

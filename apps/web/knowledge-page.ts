@@ -1,10 +1,5 @@
 import { hasRecordingLink } from "./linked-recording.js";
-import {
-  libraryTools,
-  materialTypes,
-  stateOptions,
-  durationOptions,
-} from "./library-tools.js";
+import { libraryTools, materialTypes, stateOptions } from "./library-tools.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { readerPreview } from "./reader-preview.js";
@@ -118,12 +113,8 @@ export interface KnowledgeData {
 export function knowledgePage(data: KnowledgeData) {
   const { cabinet, guides } = data;
   const params = new URLSearchParams(data.params);
-  for (const [key, choices] of Object.entries({
-    state: stateOptions,
-    duration: durationOptions,
-  })) {
-    if (!choices.some(([id]) => id === params.get(key))) params.delete(key);
-  }
+  if (!stateOptions.some(([id]) => id === params.get("state")))
+    params.delete("state");
   const collections = guides.filter((g) => g.kind === "collection");
   const parsed = knowledgeView.safeParse(data.view);
   const get = (key: string) => params.get(key) ?? "";
@@ -258,24 +249,17 @@ export function knowledgePage(data: KnowledgeData) {
         : "Сохранённое"
       : "Знания";
   if (readerPreview && parsed.success) {
-    const state = get("state"),
-      duration = get("duration");
+    const state = get("state");
     const items = [
       ...cards
         .filter((c) => {
+          if (!state) return true;
+          if (state === "new") return c.fresh;
           const f = c.fact;
-          const seconds =
-            f?.kind === "video" ? f.seconds : (f?.minutes ?? 0) * 60;
           return (
-            (!state ||
-              (state === "new"
-                ? c.fresh
-                : f?.kind === "video" &&
-                  f.position > 0 &&
-                  f.position < (f.seconds ?? Infinity))) &&
-            (!duration ||
-              (seconds &&
-                (duration === "short" ? seconds <= 300 : seconds > 300)))
+            f?.kind === "video" &&
+            f.position > 0 &&
+            f.position < (f.seconds ?? Infinity)
           );
         })
         .map((card) => ({
@@ -290,7 +274,7 @@ export function knowledgePage(data: KnowledgeData) {
               : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
           },
         })),
-      ...(state || duration ? [] : files).map((f) => ({
+      ...(state ? [] : files).map((f) => ({
         topic: "Без темы",
         type: "file",
         title: f.title,
