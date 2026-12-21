@@ -1,5 +1,5 @@
 import { oldBotRedirect } from "../apps/telegram/update.js";
-import { processUpdate } from "../apps/telegram/delivery.js";
+import { delivery, processUpdate } from "../apps/telegram/delivery.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -401,8 +401,8 @@ await test("offer a preview by verified Telegram ID without subscribing or promi
     others: ["actor-1102"],
     excluded: 5,
   });
-  assert.match(notices.members, /бессрочн/);
-  assert.doesNotMatch(notices.others, /бессрочн/);
+  assert.match(notices.members, /бессрочн/i);
+  assert.doesNotMatch(notices.others, /бессрочн/i);
   for (const copy of [notices.members, notices.others, notices.public]) {
     assert.match(copy, /https:\/\/t\.me\/studio_club_bot\?start=transfer/);
     assert.doesNotMatch(copy, /1101|прогресс сохран|TEST@/i);
@@ -449,11 +449,55 @@ await test("old commands and buttons lead to a neutral new chat entry without re
   ]) {
     assert.equal(oldBotRedirect(raw, "studio_club_bot"), null);
   }
-  const response = await processUpdate(command("/start transfer"));
-  assert.ok(
-    response && "reply" in response && response.reply.kind === "message",
-  );
-  assert.match(response.reply.text, /Войти через Telegram/);
+  const saved = { ...process.env };
+  const fetchBefore = globalThis.fetch;
+  try {
+    process.env.API_URL = "http://api.test";
+    process.env.TELEGRAM_ACCOUNT_URL = "https://example.test/account";
+    for (const active of [true, false, null]) {
+      const calls: unknown[] = [];
+      globalThis.fetch = (url, init) => {
+        calls.push([url, init?.body]);
+        return Promise.resolve(
+          active === null
+            ? new Response("", { status: 503 })
+            : Response.json({ active }),
+        );
+      };
+      const response = await processUpdate(command("/start transfer"));
+      assert.deepEqual(calls, [
+        [
+          new URL("http://api.test/api/v1/auth/internal/telegram/access"),
+          JSON.stringify(String(peer.id)),
+        ],
+      ]);
+      assert.ok(
+        response && "reply" in response && response.reply.kind === "message",
+      );
+      assert.ok(response.chat);
+      const body = delivery(response.chat, response.reply).body;
+      assert.equal(typeof body, "string");
+      assert.deepEqual(JSON.parse(body as string), {
+        chat_id: String(peer.id),
+        text: active
+          ? "Доступ к платформе открыт."
+          : "Войди на платформу через Telegram.",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: "Открыть платформу",
+                url: process.env.TELEGRAM_ACCOUNT_URL,
+              },
+            ],
+          ],
+        },
+      });
+    }
+  } finally {
+    globalThis.fetch = fetchBefore;
+    process.env = saved;
+  }
 });
 
 await test("the previous bot polls only private messages and callbacks, verifies the destination and acknowledges each update", async () => {

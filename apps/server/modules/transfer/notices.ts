@@ -38,16 +38,11 @@ export function previewTransferNotices(
     if (source && members.has(source)) groups.members.push(c.identity);
     else groups.others.push(c.identity);
   }
-  const message =
-    "Открой новый бот в личном чате и перейди в кабинет с того же аккаунта Telegram. " +
-    url;
+  const message = "Открой нового бота и нажми «Старт».\n" + url;
   return {
     groups,
-    members:
-      "За тобой сохранён бессрочный доступ к клубу без списаний. " + message,
-    others: "У нас новый бот. " + message,
-    public:
-      "Кабинет доступен на прежнем сайте. Снова вступать в сообщество не нужно. Если прежний бот недоступен, открой новый. " +
-      url,
+    members: "Бессрочный доступ к клубу сохранён.\n" + message,
+    others: "Мы переехали. " + message,
+    public: "У клуба новый бот. Вступать в группу заново не нужно.\n" + url,
   };
 }

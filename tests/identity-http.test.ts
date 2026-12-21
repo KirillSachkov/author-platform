@@ -73,3 +73,14 @@ await test("account recovery requires a confirmation identifier and a six-digit 
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invalid_request" });
 });
+
+await test("the club greeting cannot be queried by a browser", async () => {
+  const response = await handleIdentity(
+    new Request("http://localhost/api/v1/auth/internal/telegram/access", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify("1234"),
+    }),
+  );
+  assert.equal(response.status, 403);
+});

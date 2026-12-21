@@ -6,7 +6,7 @@ from identity_fixture import (account, api, begin, bot, cookie, decide, expect, 
 
 welcome = update(user, "/start")
 assert welcome["method"] == "sendMessage" and welcome["accountUrl"] == web + "/account"
-assert "Войти через Telegram" in welcome["text"] and "Пробный урок" not in welcome["text"]
+assert welcome["text"] == "Войди на платформу через Telegram." and welcome["platform"]
 refusal = next(updates)
 assert update(other, "/start", update_id=refusal, delivery="rejected")["outcome"] == "rejected"
 assert sql("SELECT outcome FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'n';", n=refusal) == "rejected"
