@@ -12,7 +12,12 @@ import {
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
-import { isMember, pagePolicy, readCabinet } from "./cabinet-shell.js";
+import {
+  canPreviewClub,
+  isMember,
+  pagePolicy,
+  readCabinet,
+} from "./cabinet-shell.js";
 import { courseInProgress } from "./course-cards.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
@@ -79,7 +84,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     community,
     orders,
   ] = await Promise.all([
-    readerPreview && cabinet.author && !member && !inspection()
+    canPreviewClub(cabinet)
       ? part(api("community/club", cookie).then((v) => communityView.parse(v)))
       : null,
     course

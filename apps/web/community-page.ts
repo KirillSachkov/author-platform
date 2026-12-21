@@ -6,7 +6,7 @@ import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
   cabinetOrNull,
-  isMember,
+  canPreviewClub,
   cabinetPage,
   knowledgeMenu,
   personalMenu,
@@ -194,7 +194,7 @@ export async function serveCommunity(
     res.setHeader("Cache-Control", "private, no-store");
     res.end(
       renderSteps(await response.json(), {
-        authorShortcut: !!cabinet?.author && !isMember(cabinet),
+        authorShortcut: canPreviewClub(cabinet),
         scope:
           scope === "club"
             ? "club"

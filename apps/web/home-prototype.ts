@@ -1,6 +1,12 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import type { HomeData } from "./home-data.js";
-import { isMember, progressOf, clock, longDate } from "./cabinet-shell.js";
+import {
+  canPreviewClub,
+  isMember,
+  progressOf,
+  clock,
+  longDate,
+} from "./cabinet-shell.js";
 import {
   courseRoute,
   courseInProgress,
@@ -85,7 +91,7 @@ function club(data: HomeData) {
     ? "/club/navigation"
     : null;
   return `<aside class="clubPanel" aria-label="С чего начать">
- <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: cabinet.author && !member }) : undefined)}</div>
+ <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: canPreviewClub(cabinet) }) : undefined)}</div>
  ${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}
  ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}</a>` : ""}
  <button type="button" class="clubToggle" hidden aria-expanded="true"><span>Свернуть</span>${icon("down", 16)}</button></aside>`;

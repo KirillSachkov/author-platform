@@ -70,6 +70,8 @@ export function cabinetOrNull(
 
 export const isMember = (cabinet: Cabinet | null) =>
   Boolean(cabinet?.club.lifetime || cabinet?.club.expires);
+export const canPreviewClub = (cabinet: Cabinet | null) =>
+  readerPreview && !!cabinet?.author && !isMember(cabinet) && !inspection();
 // Without a course or the club a reader has the open part only, as a guest does.
 export const isPublic = (cabinet: Cabinet | null) =>
   !cabinet ||
