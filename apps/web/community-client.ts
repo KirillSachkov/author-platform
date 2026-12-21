@@ -39,6 +39,7 @@ function watchCommunity(
     try {
       const res = await fetch(endpoint + "/steps", {
         cache: "no-store",
+        headers: panel.closest(".clubPanel") ? { "X-Club-Widget": "1" } : {},
         signal,
       });
       if (res.status === 401) {

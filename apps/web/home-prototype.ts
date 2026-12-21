@@ -11,7 +11,7 @@ import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { nextSession, shortTime, liveRoute } from "./live-page.js";
-import { clubProgress, renderSteps, onboarding } from "./onboarding.js";
+import { renderSteps, onboarding } from "./onboarding.js";
 import { hasRecordingLink, recordingSeconds } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
@@ -62,19 +62,21 @@ function courses(items: Courses) {
     .join("")}</div></section></div>`;
 }
 function club(data: HomeData) {
-  const { cabinet, community, seen } = data;
-  if (!isMember(cabinet)) return "";
-  const chat =
-    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
-  const route =
-    chat?.state === "member" && chat.url
-      ? chat.url
-      : chat
-        ? "/communities/" + chat.id
-        : "";
-  const { steps, done } = community
-    ? clubProgress(community, seen)
-    : { steps: 0, done: 0 };
+  const { cabinet, seen } = data;
+  const member = isMember(cabinet);
+  const community = member ? data.community : data.authorClub;
+  if (!member && !community) return "";
+  // An author can open the existing group before membership migration.
+  // This is a private message link, never a join invitation.
+  const chat = process.env.CLUB_AUTHOR_CHAT;
+  const shortcut =
+    cabinet.author &&
+    !member &&
+    !community?.rows.length &&
+    chat &&
+    /^-100[0-9]+$/.test(chat)
+      ? `<a class="irow" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", "Открыть в Telegram")}${icon("chevron", 16)}</a>`
+      : "";
   const info = cabinet.club.expires
     ? "Доступ до " + longDate(cabinet.club.expires, true)
     : "Бессрочный доступ";
@@ -82,9 +84,8 @@ function club(data: HomeData) {
     ? "/club/navigation"
     : null;
   return `<aside class="clubPanel"><div class="clubHead"><strong>Клуб</strong>${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}</div>
- ${chat ? `<a class="irow" href="${h(route)}"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", chat.title)}${icon("chevron", 16)}</a>` : ""}
- <a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>
- ${steps ? `<section class="isle i-start"><details><summary><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span>Знакомство с клубом ${icon("down", 18)}</summary><div class="steps">${onboarding("club", renderSteps(community, { scope: "club", seen }))}</div></details></section>` : ""}</aside>`;
+ ${shortcut}<div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true }) : undefined)}</div>
+ ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>` : ""}</aside>`;
 }
 function broadcasts(data: HomeData) {
   const lives = data.lives ?? [];

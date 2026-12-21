@@ -1164,7 +1164,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1221,11 +1221,13 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     const lesson = Number(
       /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
     );
+    if (community && url === "/api/v1/community/club")
+      return json(res, 200, community);
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
         author,
-        club: { expires: null, previous: null },
+        club: { expires: null, previous: null, ...(membership ? { lifetime: true } : {}) },
         mine: 0,
         lives: true,
         navigator: false,
@@ -1315,7 +1317,7 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     if (url === "/api/v1/courses/" + learner)
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
-  }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
+  }, { CLUB_AUTHOR_CHAT: authorChat ?? "", STAND_SERVER_PREVIEW: preview ? "1" : "0",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
       material:id(401),url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
@@ -2578,6 +2580,51 @@ test("studio standalone text lessons keep one centered status mark", async t => 
   assert.ok(await lessons.first().locator(".sti.done").isVisible());
   await lessons.first().click();
   await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
+});
+
+test("studio club shows only available steps and checks membership again on return", async t => {
+  const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
+  const community = {linked:false,introduction:null,rows:[chat]};
+  const {page,go} = await openCourse(t,{preview:true,membership:true,community});
+  await go("/");
+  page.setDefaultTimeout(3000);
+  const panel = page.locator(".clubPanel");
+  await panel.locator('a[href="/account#connect-telegram"]').waitFor();
+  assert.equal(await panel.locator("[data-invite]").count(),0);
+  assert.doesNotMatch(await panel.innerText(), /Смотреть/);
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  community.linked = true;
+  chat.state = "outside";
+  await refresh();
+  await panel.locator("[data-invite]").waitFor();
+  chat.state = "requested";
+  await refresh();
+  await panel.getByText(/Заявка отправлена/).first().waitFor();
+  chat.state = "member";
+  chat.url = "https://t.me/c/12345/1";
+  await refresh();
+  await panel.locator(`a[href="${chat.url}"]`).waitFor();
+  for(const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.screenshot({path:join(args.out,"club-"+width+".png")});
+  }
+});
+
+test("studio club lets the author see setup without claiming a subscription",async t=>{
+  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community:{linked:true,introduction:null,rows:[]}});
+  await go("/");
+  const panel=page.locator(".clubPanel");
+  assert.ok(await panel.isVisible());
+  assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
+  assert.match(await panel.innerText(),/Подключён/);
+  assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+});
+
+test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
+  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456"});
+  await go("/");
+  assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
 test("studio covers fill both course cards and resume has one title", async t => {
