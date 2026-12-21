@@ -152,6 +152,17 @@ def reserve_job():
 def dispatch(job):
     return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","dispatch",job["id"]))
 
+# Returning consent cannot revive a claimed message from before /stop.
+enter(31007,"demo_old")
+update(31007,"/subscribe")
+claimed=reserve_job()
+assert claimed["chat"]=="31007"
+update(31007,"/stop")
+update(31007,"/subscribe")
+assert dispatch(claimed)=="suppressed"
+assert tick()["text"]=="Рассылка отключена."
+assert tick()["kind"]=="idle"
+
 assert enter(31005,"demo_old")["document"] == "Первая версия"
 assert tick()["kind"]=="idle"
 update(31005,"/subscribe")
@@ -165,10 +176,14 @@ broadcast(owner,operationId=operation,recipients=["31001"],text="После ре
 reserved_broadcast = reserve_job()
 assert reserved_broadcast["chat"] == "31001"
 update(31001,"/stop")
+update(31001,"/subscribe")
 assert dispatch(reserved_broadcast) == "suppressed"
 assert command("status",operationId=operation)["deliveries"] == {"suppressed":1}
 
 assert tick()["text"] == "Рассылка отключена."
+
+update(31001,"/stop")
+assert tick()["text"]=="Рассылка отключена."
 
 # Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
 operation = str(uuid4())

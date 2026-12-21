@@ -1,5 +1,11 @@
 ALTER TABLE funnels.contact ADD COLUMN subscribed_at timestamptz,
- ADD COLUMN introduction uuid REFERENCES funnels.participation(id);
+ ADD COLUMN introduction uuid REFERENCES funnels.participation(id),
+ ADD COLUMN introduction_closed boolean NOT NULL DEFAULT false;
+-- Prior steps count as an introduction but never as evidence of consent.
+UPDATE funnels.contact c SET introduction_closed=true
+ WHERE EXISTS (SELECT FROM funnels.participation p JOIN funnels.delivery d ON d.participation_id=p.id
+ WHERE p.bot=c.bot AND p.contact_id=c.id AND p.operation_id IS NULL AND d.kind='step'
+ AND d.state IN ('sending','delivered','unknown'));
 ALTER TABLE funnels.event DROP CONSTRAINT event_action_check,
  ADD CONSTRAINT event_action_check CHECK(action IN ('entry','choose','subscribe','unsubscribe')),
  ADD COLUMN preference_revision integer;

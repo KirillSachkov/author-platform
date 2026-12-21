@@ -434,8 +434,9 @@ export async function activeMessage(
       1 &&
     !!(
       await db.query(
-        `SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${subscribed} FOR SHARE`,
-        [bot, contact],
+        `SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${subscribed}
+ AND (unsubscribed_at IS NULL OR unsubscribed_at < (SELECT created_at FROM funnels.operation WHERE id=$3)) FOR SHARE`,
+        [bot, contact, operation],
       )
     ).rowCount
   );

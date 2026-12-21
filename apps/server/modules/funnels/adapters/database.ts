@@ -248,13 +248,19 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
   return valid ? undefined : error(422, "invalid_media");
 }
 
+async function selectedPublications(ids: string[]) {
+  const titles = ids.length ? await publishedLessonSummaries(ids) : [];
+  const reason =
+    titles.length !== ids.length
+      ? "publication_required"
+      : titles.some((p) => !p.open && p.videoBlocks.length)
+        ? "protected_video"
+        : null;
+  return { titles, reason } as const;
+}
 async function readiness(draft: FunnelDraft) {
-  const ids = publications(draft.material);
-  const selected = ids.length ? await publishedLessonSummaries(ids) : [];
-  if (selected.some((p) => !p.open && p.videoBlocks.length))
-    return { valid: false, reason: "protected_video" } as const;
-  if (selected.length !== ids.length)
-    return { valid: false, reason: "publication_required" } as const;
+  const { reason } = await selectedPublications(publications(draft.material));
+  if (reason) return { valid: false, reason } as const;
   if (!validateGraph(draft))
     return { valid: false, reason: "invalid_graph" } as const;
   return { valid: true } as const;
@@ -281,12 +287,8 @@ async function enqueueMaterials(
     });
   }
   const ids = publications(material);
-  const titles = await publishedLessonSummaries(ids);
-  if (
-    titles.length !== ids.length ||
-    titles.some((p) => !p.open && p.videoBlocks.length)
-  )
-    stopped = true;
+  const { titles, reason } = await selectedPublications(ids);
+  if (reason) stopped = true;
   let notified = false;
   for (const [index, publicationId] of ids.entries()) {
     const id = randomUUID();
@@ -363,7 +365,7 @@ async function introduce(
  JOIN funnels.contact c ON c.bot=e.bot AND c.id=e.contact_id
  JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id
  WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND c.subscribed_at IS NOT NULL
- AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
+ AND NOT c.introduction_closed AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
  AND ($3::bigint IS NULL OR e.update_id=$3)
  AND (SELECT count(*) FROM funnels.delivery x WHERE x.bot=e.bot AND x.entry_update_id=e.update_id
  AND x.kind='material' AND x.state='delivered')=1+coalesce(jsonb_array_length(v.content->'material'->'following'),0)
@@ -403,7 +405,7 @@ async function activeParticipation(
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
-       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND c.introduction=p.id))`,
+       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND NOT c.introduction_closed AND c.introduction=p.id))`,
       [id],
     )
   ).rows[0];
@@ -522,7 +524,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         return introduce(db, bot, event.telegramId);
       case "unsubscribe":
         await db.query(
-          "UPDATE funnels.contact SET subscribed_at=NULL,unsubscribed_at = clock_timestamp() WHERE id = $1 AND bot = $2",
+          "UPDATE funnels.contact SET subscribed_at=NULL,introduction_closed=introduction_closed OR introduction IS NOT NULL,unsubscribed_at = clock_timestamp() WHERE id = $1 AND bot = $2",
           [event.telegramId, bot],
         );
         await db.query(
