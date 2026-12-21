@@ -1,7 +1,12 @@
 import { cardArt } from "./catalogue-cover.js";
 import type { HomeData } from "./home-data.js";
 import { isMember, progressOf, clock, sectionHead } from "./cabinet-shell.js";
-import { courseRoute, courseInProgress, cardLabel } from "./course-cards.js";
+import {
+  courseCard,
+  courseRoute,
+  courseInProgress,
+  cardLabel,
+} from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
@@ -86,6 +91,16 @@ export function homePrototype(
     sections;
   const left = [
     block("learning", study(data)),
+    block(
+      "courses",
+      data.cabinet.courses.length
+        ? sectionHead("Мои курсы", {
+            label: "Все курсы",
+            route: "/?tab=courses",
+          }) +
+            `<div class="hp-course-grid">${data.cabinet.courses.slice(0, 4).map(courseCard).join("")}</div>`
+        : "",
+    ),
     block(
       "board",
       data.news?.length

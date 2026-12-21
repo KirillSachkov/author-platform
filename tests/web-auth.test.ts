@@ -891,6 +891,12 @@ await test("reader preview shares one dashboard across course, author, member an
                         id: "00000168-0000-4000-8000-000000000002",
                         title: "Свет",
                       },
+                      ...Array.from({ length: 5 }, (_, i) => ({
+                        ...course,
+                        id: "00000168-0000-4000-8000-00000000000" + (i + 3),
+                        title: "Камера " + i,
+                        progress: undefined,
+                      })),
                     ]
                   : [course],
           });
@@ -936,6 +942,26 @@ await test("reader preview shares one dashboard across course, author, member an
       dashboard,
       /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
     );
+    const shelf = dashboard.match(
+      /data-block="courses">(.*?)<\/section>/s,
+    )?.[1];
+    if (account === "empty") assert.equal(shelf, undefined);
+    else {
+      assert.ok(shelf);
+      assert.match(dashboard, /hp-study.*data-block="courses"/s);
+      assert.match(shelf, /Мои курсы.*href="\/\?tab=courses"/s);
+      assert.equal(
+        shelf.match(/class="ccard"/g)?.length,
+        account === "member" ? 4 : 1,
+      );
+      assert.ok(
+        shelf.includes('href="/courses/' + course.id + '?published=1"'),
+      );
+      if (account === "member") {
+        assert.match(shelf, /Звук в студии.*Свет.*Камера 1/s);
+        assert.doesNotMatch(shelf, /Камера 2/);
+      }
+    }
     if (account === "member") {
       assert.match(dashboard, /data-pick/);
       assert.match(dashboard, /Знакомство с клубом/);

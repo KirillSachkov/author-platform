@@ -1,3 +1,4 @@
+import { serveRecording } from "./recording-stream.js";
 import { inspectPage } from "./reader-view.js";
 import { readCabinet } from "./cabinet-shell.js";
 import { readerPreview } from "./reader-preview.js";
@@ -355,6 +356,13 @@ const serve: RequestListener = (req, res) => {
     serveCommerce(req, res).catch(() =>
       res.writeHead(503).end("Оплата временно недоступна"),
     );
+    return;
+  }
+  if (req.url?.startsWith("/recordings/")) {
+    serveRecording(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(503).end();
+      else res.destroy();
+    });
     return;
   }
   if (/^\/(?:api\/v1\/)?(?:courses|lessons)(?:$|[/?])/.test(req.url ?? "")) {
