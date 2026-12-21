@@ -616,7 +616,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
-  assert.match(await browser("snapshot"), /d7e8f900/);
+  assert.doesNotMatch(await browser("snapshot"), /d7e8f900/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
   assert.equal(completed, false);
@@ -651,6 +651,7 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   let attempt = 0;
   let cancelled: unknown;
   let linked = false;
+  let interrupted = false;
   let linkLookupFailed = false;
   const web = await startWebFixture(async (req, res) => {
     const proof = { attemptId: ids[attempt - 1], browserSecret };
@@ -677,6 +678,10 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
         });
       case "/api/v1/auth/telegram/status":
         assert.deepEqual(await readJson(req), proof);
+        if (attempt === 3 && !interrupted) {
+          interrupted = true;
+          return json(res, 503, { error: "unavailable" });
+        }
         return json(
           res,
           200,
@@ -720,7 +725,12 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await click("Отменить");
   await browser("wait", "--text", "Запрос устарел");
   await click("Начать заново");
-  await browser("wait", "--text", telegramId);
+  await browser("wait", "#telegram-complete");
+  assert.doesNotMatch(
+    await browser("snapshot"),
+    /Нет связи|9876543210|Мои покупки/,
+  );
+  assert.equal(interrupted, true);
   assert.equal(linked, false);
   await click("Подтвердить привязку");
   await browser("wait", "--text", "Подключён");

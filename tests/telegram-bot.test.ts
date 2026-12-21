@@ -103,7 +103,7 @@ await test("the bot rejects an absent or unsafe cabinet address before processin
   );
 });
 
-await test("a private sign-in prompt names the site, action and comparison number", async (t) => {
+await test("a private sign-in prompt names the site and action without personal or request numbers", async (t) => {
   const prior = process.env.TELEGRAM_ACCOUNT_URL;
   process.env.TELEGRAM_ACCOUNT_URL = "https://study.example.test/account";
   t.after(() => {
@@ -120,7 +120,7 @@ await test("a private sign-in prompt names the site, action and comparison numbe
   const text = (JSON.parse(body) as { text: string }).text;
   assert.match(text, /study\.example\.test/);
   assert.match(text, /вход/);
-  assert.match(text, /533493d4/);
+  assert.doesNotMatch(text, /533493d4|Telegram ID/);
   const material = delivery("123", { kind: "material" });
   assert.ok(material.body instanceof FormData);
   const caption = material.body.get("caption");

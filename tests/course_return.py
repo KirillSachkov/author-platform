@@ -16,7 +16,7 @@ def approve(page, person, purpose):
     assert command.startswith("/start ")
     prompt = update(person, command)
     assert prompt["kind"] == "prompt" and prompt["purpose"] == purpose
-    assert page("get", "text", "#telegram-attempt") == prompt["attemptId"][:8]
+    assert prompt["attemptId"][:8] not in page("get", "text", "#telegram-step")
     assert decide(person, prompt)["kind"] == "message"
 
 

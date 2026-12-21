@@ -394,8 +394,6 @@ export function cases(f) {
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement.blur());
   };
-  const psub = (html) =>
-    `<p class="psub" style="text-align: center; align-self: center">${html}</p>`;
   const link = (text) => `<span class="link">${text}</span>`;
   const auth = (name, frame, act, data = {}) => ({
     name,
@@ -409,16 +407,7 @@ export function cases(f) {
     act,
   });
   const messages = [
-    auth("auth-wait", "Подтверждение", telegram("pending"), {
-      add: [
-        [
-          ".h1",
-          psub(
-            "Сверь номер запроса <b>d7e8f900</b> в чате с ботом и подтверди его",
-          ),
-        ],
-      ],
-    }),
+    auth("auth-wait", "Подтверждение", telegram("pending")),
     auth("auth-approved", "Новое устройство", telegram("approved"), {
       texts: [
         ["Новое устройство", "Подключить Telegram"],
@@ -426,7 +415,6 @@ export function cases(f) {
         ["Нет, выйти везде", "Нет, отменить"],
       ],
       drop: [".psub"],
-      add: [[".h1", psub("Telegram ID <b>1234567890</b>. Это ты?")]],
     }),
     auth("auth-expired", "Код устарел", telegram("expired"), {
       texts: [

@@ -23,6 +23,7 @@ type TelegramAttempt = {
   statusRequest?: AbortController;
   approved: boolean;
   cancelling: boolean;
+  failures: number;
 };
 
 // The page carries either the sign-in steps or the signed-in account.
@@ -581,26 +582,23 @@ function clearTelegramAttempt() {
     qr.width = 0;
   }
   element("telegram-command").textContent = "";
-  element("telegram-attempt").textContent = "";
-  element("telegram-id").textContent = "";
 }
 function showTelegramPending(attempt: TelegramAttempt) {
   attempt.approved = false;
-  element("telegram-id").textContent = "";
   const bot = element("telegram-bot");
   bot.hidden = !bot.hasAttribute("href");
   setHidden("telegram-controlled", !element("telegram-command").textContent);
   show("telegram-step");
 }
-function showTelegramApproval(attempt: TelegramAttempt, telegramId: string) {
+function showTelegramApproval(attempt: TelegramAttempt) {
   attempt.approved = true;
-  element("telegram-id").textContent = telegramId;
   show("telegram-approved");
 }
 async function checkTelegramStatus() {
   const attempt = telegramAttempt;
   if (
     !attempt ||
+    document.hidden ||
     attempt.cancelling ||
     attempt.approved ||
     attempt.statusRequest ||
@@ -628,6 +626,7 @@ async function checkTelegramStatus() {
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
     if (request.signal.aborted || attempt !== telegramAttempt) return;
+    attempt.failures = 0;
     switch (status.state) {
       case "pending":
         if (screen === "offline") show("telegram-step");
@@ -636,8 +635,7 @@ async function checkTelegramStatus() {
         }, 2000);
         break;
       case "approved":
-        if (attempt.purpose === "link")
-          showTelegramApproval(attempt, status.telegramId);
+        if (attempt.purpose === "link") showTelegramApproval(attempt);
         else {
           attempt.approved = true;
           await withSignInLock(
@@ -669,6 +667,13 @@ async function checkTelegramStatus() {
       return;
     }
     attempt.approved = false;
+    if (document.hidden) return;
+    if (++attempt.failures <= 2) {
+      telegramPoll = window.setTimeout(() => {
+        checkTelegramStatus().catch(connectionError);
+      }, 1000 * attempt.failures);
+      return;
+    }
     showConnectionError(() => {
       checkTelegramStatus().catch(connectionError);
     });
@@ -694,7 +699,7 @@ async function beginTelegram(body: TelegramBegin) {
         );
       return;
     }
-    const { attemptId, browserSecret, botUrl, confirmationCode } =
+    const { attemptId, browserSecret, botUrl } =
       (await response.json()) as TelegramBeginResult;
     const destination = telegramDestination(botUrl);
     if (!destination) throw new Error("Invalid bot link");
@@ -707,8 +712,8 @@ async function beginTelegram(body: TelegramBegin) {
       proof: { attemptId, browserSecret },
       approved: false,
       cancelling: false,
+      failures: 0,
     };
-    element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =
       body.purpose === "link" ? "Подключить Telegram" : "Вход через Telegram";
     element("telegram-complete").textContent =
