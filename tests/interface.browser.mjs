@@ -2787,8 +2787,11 @@ test("studio club shows only available steps and checks membership again on retu
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
+  community.rows.push({id:id(553),kind:"channel",title:"Канал",state:"member",url:"https://t.me/c/12346/1"});
   await refresh();
   await panel.locator("[data-invite]").waitFor();
+  assert.ok(await panel.getByRole("link",{name:"Открыть канал"}).isVisible());
+  assert.match(await panel.innerText(),/Ты в канале/);
   chat.state = "requested";
   await refresh();
   await panel.getByText(/Заявка отправлена/).first().waitFor();
@@ -2801,6 +2804,7 @@ test("studio club shows only available steps and checks membership again on retu
   assert.equal((await panel.innerText()).trim(),"Открыть чат");
   await toggle.click();
   assert.match(await panel.innerText(),/Подключён/);
+  assert.match(await panel.innerText(),/Ты в группе/);
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});

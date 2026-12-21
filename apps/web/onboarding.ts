@@ -182,7 +182,7 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
       const intro = !item.chat && item !== ordered[0];
       const symbol = item.chat ? "chat" : intro ? "play" : "tg";
       const detail =
-        item === ordered[0] || (item.chat && item.done) ? "" : item.status;
+        item === ordered[0] ? "" : item.status;
       const action =
         item.button?.("clubAction") ??
         (item.done

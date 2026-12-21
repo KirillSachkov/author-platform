@@ -189,7 +189,7 @@ export async function serveCommunity(
     const widget = scope === "club" && req.headers["x-club-widget"] === "1";
     const cabinet =
       widget && readerPreview && process.env.CLUB_AUTHOR_CHAT
-        ? await readCabinet(cookie)
+        ? await cabinetOrNull(cookie)
         : null;
     res.setHeader("Cache-Control", "private, no-store");
     res.end(
