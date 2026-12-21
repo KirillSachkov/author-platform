@@ -49,6 +49,7 @@ export async function processUpdate(raw: unknown) {
   if (
     event.action === "workshop" ||
     event.action === "entry" ||
+    event.action === "subscribe" ||
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {

@@ -55,6 +55,7 @@ def marked_offer(author, person, offer, buyer):
         return json.loads(output("docker", "exec", bot, "node", "dist/apps/telegram/controlled.js", "tick"))
     material = tick()
     assert (material["method"], material["chat"], material["document"]) == ("sendDocument", str(person), "Упражнение для ролика")
+    update(person,"/subscribe")
     message = tick()
     assert (message["method"], message["chat"]) == ("sendMessage", str(person))
     destination = urlparse(message["offerUrl"])

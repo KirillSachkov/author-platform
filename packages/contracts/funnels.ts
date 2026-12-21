@@ -1,5 +1,6 @@
 import { formatTelegram } from "./telegram-format.js";
 import {
+  sourceTag,
   channelId,
   messageCommands,
   messageList,
@@ -26,7 +27,7 @@ export function funnelMediaId(path: string | undefined) {
   return z.uuid().safeParse(path.slice(funnelMediaPath.length)).data;
 }
 export const funnelBotPath = "/api/v1/internal/funnels/";
-export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
+export { sourceTag };
 const stepId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 export const contactId = z.string().regex(/^[1-9]\d{0,15}$/);
 const title = z
@@ -165,6 +166,7 @@ export const funnelEvent = z.discriminatedUnion("action", [
     messageDate: telegramMessageDate.optional(),
   }),
   z.strictObject({ ...update, action: z.literal("workshop") }),
+  z.strictObject({ ...update, action: z.literal("subscribe") }),
   z.strictObject({ ...update, action: z.literal("unsubscribe") }),
   z.strictObject({
     ...update,
@@ -356,11 +358,28 @@ export const funnelCatalog = z.strictObject({
       stopped: z.boolean(),
     }),
   ),
-  sources: z.array(z.strictObject({ source: sourceTag, versionId: z.uuid() })),
+  sources: z.array(
+    z.strictObject({
+      source: sourceTag,
+      versionId: z.uuid(),
+      starts: z.int().optional(),
+      fresh: z.int().optional(),
+      returning: z.int().optional(),
+      opened: z.int().optional(),
+      delivered: z.int().optional(),
+      subscriptions: z.int().optional(),
+      stops: z.int().optional(),
+    }),
+  ),
 });
 export const funnelSaved = z.strictObject({
   revision: z.number().int(),
   valid: z.boolean(),
-  reason: z.enum(["publication_required", "invalid_graph"]).optional(),
+  reason: z
+    .enum(["protected_video", "publication_required", "invalid_graph"])
+    .optional(),
 });
-export const funnelPreview = funnelSaved.extend({ draft: funnelDraft });
+export const funnelPreview = funnelSaved.extend({
+  draft: funnelDraft,
+  deliveryPreview: z.array(z.string()).optional(),
+});

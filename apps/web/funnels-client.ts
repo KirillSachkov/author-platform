@@ -43,6 +43,8 @@ const attempts = new Map<string, string>();
 const errors: Record<string, string> = {
   stale_draft:
     "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
+  protected_video:
+    "Закрытое видео требует подтверждённого входа. Для выдачи выбери материал без закрытой записи.",
   publication_required: "Проверь, что все выбранные материалы опубликованы.",
   invalid_graph:
     "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
@@ -133,6 +135,9 @@ async function refresh() {
     ...catalog.publications.map((p) => option(p.title, p.id)),
   );
   publications.value = selected;
+  required("#issued-options").replaceChildren(
+    ...catalog.publications.map((p) => option(p.title, p.id)),
+  );
   draftSelect.replaceChildren(
     option("Новая цепочка", ""),
     ...catalog.drafts.map((draft) => option(draft.title, draft.slug)),
@@ -176,7 +181,7 @@ async function refresh() {
     versionSelect.value = selection;
 
   required("#sources").replaceChildren(
-    ...catalog.sources.map(({ source, versionId }) => {
+    ...catalog.sources.map(({ source, versionId, ...stats }) => {
       const row = document.createElement("li");
       row.className = "row";
       const version = catalog.versions.find(
@@ -187,6 +192,10 @@ async function refresh() {
         (version
           ? " · " + version.slug + " · редакция " + version.revision
           : "");
+      if (stats.starts !== undefined)
+        row.append(
+          ` · Уникальные старты ${stats.starts} (новые ${stats.fresh}, вернулись ${stats.returning}) · Telegram принял ${stats.delivered} · Открыто ссылок ${stats.opened} · Подписались ${stats.subscriptions} · Отказались ${stats.stops}`,
+        );
       return row;
     }),
   );
@@ -466,6 +475,12 @@ required<HTMLButtonElement>("#preview").onclick = () =>
     draftResult.textContent = view.valid
       ? "Редакция " + view.revision + " готова к публикации."
       : readinessMessage(view);
+    if (view.valid && view.deliveryPreview) {
+      const message = document.createElement("p");
+      message.style.whiteSpace = "pre-line";
+      message.textContent = view.deliveryPreview.join("\n\n");
+      draftResult.append(message);
+    }
   });
 required<HTMLButtonElement>("#publish").onclick = () =>
   run(async () => {
@@ -506,7 +521,19 @@ entry.onsubmit = (event) => {
     link.className = "link";
     link.href = view.botUrl;
     link.textContent = view.botUrl;
-    required("#entry-result").replaceChildren(link);
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn";
+    copy.textContent = "Скопировать ссылку";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        copy.textContent = "Скопировано";
+      } catch {
+        window.getSelection()?.selectAllChildren(link);
+      }
+    };
+    required("#entry-result").replaceChildren(link, copy);
     await refresh();
   });
 };
