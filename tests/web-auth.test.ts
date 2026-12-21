@@ -927,6 +927,22 @@ await test("reader preview shares one dashboard across course, author, member an
             linked: true,
             rows: [],
           });
+        case "/api/v1/courses/library":
+          return json(res, 200, {
+            courses: [],
+            materials: [],
+            purchases: null,
+            botFiles:
+              session === "session=member"
+                ? [
+                    {
+                      id: "a".repeat(64),
+                      title: "Давняя памятка",
+                      content: "Текст",
+                    },
+                  ]
+                : [],
+          });
         case "/api/v1/courses/knowledge":
         case "/api/v1/courses/knowledge?filter=recent":
           return json(res, 200, { cards: [], topics: [], programmes: [] });
@@ -988,6 +1004,7 @@ await test("reader preview shares one dashboard across course, author, member an
         shelf.includes('href="/courses/' + course.id + '?published=1"'),
       );
       if (account === "member") {
+        assert.match(dashboard, /data-received="true"[^]*Давняя памятка/);
         assert.match(shelf, /Звук в студии.*Свет.*Камера 0/s);
         assert.doesNotMatch(shelf, /Камера 1/);
       }
