@@ -2806,7 +2806,7 @@ test("studio club shows only available steps and checks membership again on retu
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
-    assert.equal(await panel.locator(".clubIcon svg:visible").count(),2);
+    assert.equal(await panel.locator(".clubIcon svg:visible").count(),3);
     assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({path:join(args.out,"club-"+width+".png")});
