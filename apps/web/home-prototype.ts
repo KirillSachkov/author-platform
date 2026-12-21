@@ -5,7 +5,6 @@ import {
   courseRoute,
   courseInProgress,
   courseMeta,
-  kindLabel,
   cardLabel,
 } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
@@ -148,12 +147,7 @@ function material(c: KnowledgeCard, i: number, latest: boolean) {
   const f = c.fact;
   const linked = recordingFor(c.id, f?.publishedAt);
   const video = linked || f?.kind === "video";
-  const time = linked?.seconds ?? f?.seconds;
-  const label = c.live
-    ? cardLabel(c)
-    : time
-      ? "Видео · " + clock(time)
-      : kindLabel(f);
+  const label = cardLabel(c);
   const img = cardArt(c, !!c.route);
   return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${c.received.some((r) => r.active)}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + longDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${f?.excerpt ? `<span>${h(f.excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
 }
