@@ -19,16 +19,18 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-await test("desktop entry shows the bot QR without disclosing the browser proof and signs in on approval", async (t) => {
+await test("desktop entry offers the bot link without a QR code and signs in only on approval", async (t) => {
   const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
   let approved = false;
   let completed = 0;
   let request;
+  const begin = Promise.withResolvers();
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
       case "/api/v1/auth/telegram/begin":
         request = await readJson(req);
+        await begin.promise;
         return json(res, 200, {
           ...proof,
           botUrl,
@@ -92,23 +94,24 @@ await test("desktop entry shows the bot QR without disclosing the browser proof 
   });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
   await page.keyboard.press("Enter");
+  try {
+    const busy = page.getByRole("button", { name: "Готовим ссылку…" });
+    await busy.waitFor({ timeout: 3000 });
+    assert.equal(await busy.isDisabled(), true);
+  } finally {
+    begin.resolve();
+  }
   await page.locator("#telegram-bot").waitFor();
   assert.deepEqual(request, { purpose: "login" });
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
     botUrl,
   );
-  const qr = page.getByRole("img", { name: "QR-код для входа через Telegram" });
-  await qr.waitFor({ timeout: 4000 });
-  const image = need("pngjs").PNG.sync.read(await qr.screenshot());
-  const decoded = need("jsqr")(
-    new Uint8ClampedArray(image.data),
-    image.width,
-    image.height,
-  );
-  assert.equal(decoded?.data, botUrl);
+  assert.equal(await page.locator("#telegram-step canvas").count(), 0);
+  assert.equal(await page.locator("#telegram-attempt").innerText(), "00000000");
+  assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
-  await page.screenshot({ path: join(args.out, "telegram-qr.png") });
+  await page.screenshot({ path: join(args.out, "telegram-link.png") });
   approved = true;
   await page.locator("#signed-in").waitFor({ timeout: 7000 });
   assert.equal(completed, 1);
