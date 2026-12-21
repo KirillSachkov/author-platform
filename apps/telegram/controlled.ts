@@ -11,8 +11,8 @@ import {
 if (process.env.TELEGRAM_CONFIG_FILE || process.env.TELEGRAM_BOT_ID)
   throw new Error("Controlled mode required");
 const command = process.argv[2];
-if (command === "reserve") {
-  console.log(JSON.stringify(await claimFunnel()));
+if (command === "reserve" || command === "previous-reserve") {
+  console.log(JSON.stringify(await claimFunnel(false, command === "reserve")));
 } else if (command === "dispatch") {
   const id = process.argv[3];
   if (!id) throw new Error("Expected a reservation ID");

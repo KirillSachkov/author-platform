@@ -633,7 +633,7 @@ await test("the original mobile tab returns to the lesson on bot approval withou
   await browser("wait", "#telegram-login");
   await click("Войти через Telegram");
   await browser("wait", "--text", "/start synthetic");
-  assert.doesNotMatch(await browser("snapshot"), /d7e8f900/);
+  assert.match(await browser("snapshot"), /d7e8f900/);
   assert.doesNotMatch(await browser("snapshot", "-i"), /Подтвердить вход/);
 
   assert.equal(completed, false);
@@ -743,10 +743,8 @@ await test("a signed-in buyer can cancel linking and then explicitly confirm a d
   await browser("wait", "--text", "Запрос устарел");
   await click("Начать заново");
   await browser("wait", "#telegram-complete");
-  assert.doesNotMatch(
-    await browser("snapshot"),
-    /Нет связи|9876543210|Мои покупки/,
-  );
+  assert.doesNotMatch(await browser("snapshot"), /Нет связи|Мои покупки/);
+  await browser("wait", "--text", telegramId);
   assert.equal(interrupted, true);
   assert.equal(linked, false);
   await click("Подтвердить привязку");
@@ -861,4 +859,72 @@ await test("two verified buyers see the merge result on mobile before a separate
       assert.equal(merges, 1);
     }
   }
+});
+
+await test("a visible delivery reports opening and copies only the released Markdown", async (t) => {
+  const id = crypto.randomUUID(),
+    token = crypto.randomUUID(),
+    path = "/lessons/" + id;
+  let opens = 0;
+  const web = await startWebFixture((req, res) => {
+    if (req.headers.cookie !== "publication_delivery=" + token)
+      return json(res, 403, {});
+    if (req.url === "/api/v1" + path + "/opened" && req.method === "POST") {
+      opens++;
+      return json(res, 200, {});
+    }
+    if (req.url !== "/api/v1" + path) return json(res, 404, {});
+    return json(res, 200, {
+      material: {
+        id,
+        title: "Рецепт",
+        blocks: [
+          {
+            id: crypto.randomUUID(),
+            version: 1,
+            alternatives: [],
+            body: {
+              kind: "text",
+              style: "markdown",
+              text: "## Тест\n\n[Файл](https://example.test/data?X-Amz-Signature=secret)",
+            },
+          },
+        ],
+      },
+    });
+  });
+  t.after(web.close);
+  const browser = await mobileBrowser(t);
+  for (const width of ["390", "1440"]) {
+    await browser("set", "viewport", width, "850");
+    await browser("open", web.url + path + "?delivery=" + token);
+    await browser("wait", "#copy");
+    await browser(
+      "eval",
+      'Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.copied=text}}});true',
+    );
+    await browser("click", "#copy");
+    await browser("wait", "--text", "Скопировано");
+    assert.equal(
+      await browser(
+        "eval",
+        'window.copied.startsWith("# Рецепт\\n\\n## Тест")&&!window.copied.includes("secret")',
+      ),
+      "true",
+    );
+    await browser(
+      "eval",
+      "navigator.clipboard.writeText=async()=>{throw Error()};true",
+    );
+    await browser("click", "#copy");
+    await browser("wait", "textarea");
+    assert.equal(
+      await browser(
+        "eval",
+        'document.querySelector("textarea").selectionEnd===window.copied.length',
+      ),
+      "true",
+    );
+  }
+  assert.equal(opens, 2);
 });

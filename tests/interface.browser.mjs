@@ -20,16 +20,18 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-await test("desktop entry shows the bot QR without disclosing the browser proof and signs in on approval", async (t) => {
+await test("desktop entry offers the bot link without a QR code and signs in only on approval", async (t) => {
   const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
   let approved = false;
   let completed = 0;
   let request;
+  const begin = Promise.withResolvers();
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
       case "/api/v1/auth/telegram/begin":
         request = await readJson(req);
+        await begin.promise;
         return json(res, 200, {
           ...proof,
           botUrl,
@@ -93,23 +95,24 @@ await test("desktop entry shows the bot QR without disclosing the browser proof 
   });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
   await page.keyboard.press("Enter");
+  try {
+    const busy = page.getByRole("button", { name: "Готовим ссылку…" });
+    await busy.waitFor({ timeout: 3000 });
+    assert.equal(await busy.isDisabled(), true);
+  } finally {
+    begin.resolve();
+  }
   await page.locator("#telegram-bot").waitFor();
   assert.deepEqual(request, { purpose: "login" });
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
     botUrl,
   );
-  const qr = page.getByRole("img", { name: "QR-код для входа через Telegram" });
-  await qr.waitFor({ timeout: 4000 });
-  const image = need("pngjs").PNG.sync.read(await qr.screenshot());
-  const decoded = need("jsqr")(
-    new Uint8ClampedArray(image.data),
-    image.width,
-    image.height,
-  );
-  assert.equal(decoded?.data, botUrl);
+  assert.equal(await page.locator("#telegram-step canvas").count(), 0);
+  assert.equal(await page.locator("#telegram-attempt").innerText(), "00000000");
+  assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
-  await page.screenshot({ path: join(args.out, "telegram-qr.png") });
+  await page.screenshot({ path: join(args.out, "telegram-link.png") });
   approved = true;
   await page.locator("#signed-in").waitFor({ timeout: 7000 });
   assert.equal(completed, 1);
@@ -1195,6 +1198,7 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     entries,
     materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
+      ...(rich && i === 0 ? {fact:{kind:"text",excerpt:null,files:[],minutes:1,publishedAt:"2026-12-01T10:00:00.000Z",seconds:null,position:0,topic:null,image:null}} : {}),
       title,
       open: true,
       completed: state.done.has(i + 1),
@@ -1317,7 +1321,7 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     return json(res, 404, { error: "not_found" });
   }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
-      material:id(401),url:"https://example.org/lesson",
+      material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
       chapters:[{start:75,title:"Настройки"}]
     }} : {}) });
@@ -1845,6 +1849,47 @@ for (const width of [390, 1440]) {
   );
 }
 
+async function checkCentered(page, selector) {
+  const offset = await page.locator(selector).first().evaluate((element) => {
+    const view = element.closest("main").getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.left - view.left - (view.right - box.right));
+  });
+  assert.ok(offset <= 2, `${selector} at ${page.viewportSize().width} left/right differ by ${offset}`);
+}
+
+test("wide workspace centers the profile and reader sections", async (t) => {
+  const { page, go } = await openCourse(t, { preview: true, reducedMotion: "reduce" });
+  for (const [url, selector] of [
+    ["/account", "#signed-in .pgrid"],
+    ["/account?tab=purchases", "#signed-in"],
+    ["/account?tab=notifications", "#signed-in .rows"],
+    ["/?tab=materials", "main > .page"],
+    ["/courses", ".ccards"],
+    ["/courses/library", ".page.kp"],
+  ]) {
+    await go(url);
+    assert.equal(await page.locator(selector).count(), 1, selector);
+    for (const width of [1440, 1800, 1920, 2560, 3840]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await checkCentered(page, selector);
+      if (url === "/account") {
+        await checkCentered(page, ".phead");
+        if (width === 1800 || width === 2560)
+          await page.screenshot({path:join(args.out, `profile-${width}.png`),animations:"disabled"});
+      }
+    }
+  }
+});
+
+test("wide workspace centers the author page beside its menu", async (t) => {
+  const { page } = await opened(await open(t, {desktop: true}), "/author/guides/" + guide);
+  for (const width of [1440, 1800, 1920, 2560, 3840]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await checkCentered(page, "#guide");
+  }
+});
+
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,
@@ -2252,6 +2297,13 @@ test("studio author keeps the header and visible content across reader pages", a
   const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
   await page.locator("[data-view-switch]").waitFor({timeout:3000});
+  for (const route of ["/orders", "/offers", "/"]) {
+    await page.evaluate(path => {
+      history.replaceState(null, "", path);
+      document.dispatchEvent(new Event("cabinet:visit"));
+    }, route);
+    assert.equal(await page.locator("[data-view-switch]").isVisible(), route === "/");
+  }
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
@@ -2363,7 +2415,11 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   await content.locator("summary").first().click();
   assert.equal(await content.locator("details.callout").evaluate(el=>el.open),false);
   await content.getByText("К заданию").click();
-  assert.ok(await page.locator("#задание").isVisible());
+  await page.waitForFunction(() => {
+    const target = document.getElementById("задание").getBoundingClientRect();
+    return decodeURIComponent(location.hash) === "#задание" &&
+      target.top >= 0 && target.bottom <= innerHeight;
+  });
   await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
   await page.locator("dialog[open]").waitFor();
   await page.keyboard.press("Escape");
@@ -2403,9 +2459,14 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.reload();
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+  const filtered = page.url();
   await cards.first().click();
   await page.locator(".lpad").waitFor();
-  await page.goBack();
+  await page.reload();
+  await page.locator(".lpad").waitFor();
+  const back = page.locator('a[data-return][href*="tab=materials"]').first();
+  assert.equal(await back.evaluate(a => a.href),filtered);
+  await back.click();
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
 });

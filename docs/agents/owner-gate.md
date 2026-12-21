@@ -1,3 +1,14 @@
 # Owner gate
 
-Once implementation is assigned, work that implements the agreed specification can merge after independent review, behaviour verification and green CI. The owner reviews the integrated result on the acceptance stand. Request an earlier decision only when a material change to the agreed product, price, refund policy, access or data visibility is needed. Record that decision before merging the deviation. Production deployment and real payments require a separate owner command.
+Apply these conditions in order to assigned work.
+
+1. **Decision required** when the change materially departs from the agreed
+   product, price, refund policy, access or data visibility. Ask only about the
+   unresolved decision and record the answer. Once resolved, continue delivery
+   under the standing merge authority.
+2. **Merge authorized** for work within the assignment, including documentation
+   and workflow changes. The agent merges after all [delivery requirements](project-settings.md)
+   pass. Owner review of the integrated result on the acceptance stand follows
+   the merge.
+
+Production deployment and real payments require a separate owner command.

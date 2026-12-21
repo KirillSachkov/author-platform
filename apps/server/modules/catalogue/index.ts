@@ -18,7 +18,7 @@ import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
 import { knowledge, authorLibrary } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
-import { publicationFromToken } from "../access/index.js";
+import { openedPublication, publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
 import {
   completed,
@@ -175,13 +175,27 @@ async function serveCatalogue(req: Request) {
   if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
     const [mid, assets, key] = parts;
     if (
+      req.method === "POST" &&
+      parts.length === 2 &&
+      assets === "opened" &&
+      mid &&
+      z.uuid().safeParse(mid).success
+    ) {
+      const token = deliveryToken(req.headers);
+      if (token) await openedPublication(token, mid);
+      return new Response(null, { status: 204 });
+    }
+    if (
       req.method !== "GET" ||
       !mid ||
       !z.uuid().safeParse(mid).success ||
       !(
         parts.length === 1 ||
         (parts.length === 3 &&
-          (assets === "assets" || assets === "playback") &&
+          (assets === "assets" ||
+            assets === "playback" ||
+            (assets === "recordings" &&
+              process.env.STAND_SERVER_PREVIEW === "1")) &&
           z.uuid().safeParse(key).success)
       )
     )
@@ -463,15 +477,17 @@ async function readLesson(
   const account = await catalogueAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
-  if (!edition.allowed) {
-    const token = headers
-      .get("cookie")
-      ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+  if (
+    !edition.allowed ||
+    (!account &&
+      !course &&
+      headers.get("cookie")?.includes("publication_delivery="))
+  ) {
+    const token = deliveryToken(headers);
     if (
       simulatedReader() ||
       course ||
       !token ||
-      !z.uuid().safeParse(token).success ||
       (await publicationFromToken(token)) !== mid
     )
       return error(account ? 403 : 401, "course_required");
@@ -488,6 +504,17 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
+  // Posters and range requests are not lesson visits.
+  if (key && resource === "recordings") {
+    if (!account || simulatedReader()) return error(403, "sign_in_required");
+    const body = material.blocks.find((block) => block.id === key)?.body;
+    if (body?.kind !== "text" || body.style !== "markdown")
+      return error(404, "not_found");
+    return Response.json(
+      { text: body.text },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
   if (key) return publicationAsset(material, key);
   const targets = material.blocks.flatMap(({ body }) =>
     body.kind === "reference" ? [body.target] : [],
@@ -632,4 +659,15 @@ export function transferProgrammes(
   ...args: Parameters<typeof transferCatalogue.transferProgrammes>
 ) {
   return transferCatalogue.transferProgrammes(...args);
+}
+import { materialCategories } from "./adapters/database.js";
+export function publicationTopics(ids: string[]) {
+  return materialCategories(ids);
+}
+
+function deliveryToken(headers: Headers) {
+  const value = headers
+    .get("cookie")
+    ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+  return z.uuid().safeParse(value).data;
 }

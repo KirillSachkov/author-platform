@@ -8,3 +8,6 @@ export const readerView = z.union([
 ]);
 export type ReaderView = z.infer<typeof readerView>;
 export const viewCookie = "author_reader_view";
+
+export const isCourseView = (view: ReaderView) =>
+  z.uuid().safeParse(view).success;

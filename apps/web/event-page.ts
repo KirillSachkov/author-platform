@@ -32,6 +32,7 @@ export const eventLabels: Record<string, string> = {
   "video.views_recorded": "Владелец записал просмотры",
   "bot.entered": "Вход в бот",
   "bot.chosen": "Выбор ветви",
+  "bot.subscribed": "Подписка на сообщения автора",
   "bot.unsubscribed": "Отписка",
   "delivery.delivered": "Telegram принял отправку",
   "delivery.suppressed": "Отправка остановлена",
