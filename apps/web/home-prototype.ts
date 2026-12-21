@@ -9,11 +9,10 @@ import { newsKind, newsRoute } from "./announcements-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
 function study({ cabinet, programme }: HomeData) {
-  const courses = [...cabinet.courses].sort(
-    (a, b) =>
-      Number(courseInProgress(b)) - Number(courseInProgress(a)) ||
-      (b.progress?.visitedAt ?? "").localeCompare(a.progress?.visitedAt ?? ""),
-  );
+  const courses = cabinet.courses;
+  const active =
+    (isMember(cabinet) ? courses.find(courseInProgress) : undefined) ??
+    courses[0];
   if (!courses.length) return "";
   return courses
     .map((c, i) => {
@@ -30,7 +29,7 @@ function study({ cabinet, programme }: HomeData) {
           ? "Продолжить обучение"
           : "Начать обучение";
       const route = courseRoute(c.id);
-      return `<article class="hp-study hp-box" ${i ? "hidden" : ""}>
+      return `<article class="hp-study hp-box" ${c === active ? "" : "hidden"}>
  <div class="hp-lead"><div class="hp-cover">${artwork("cover-" + c.cover)}</div><div><small>${title}</small><h2>${h(c.title)}</h2></div>
  ${courses.length > 1 ? `<label class="hp-pick">${icon("chevron", 17)}<select aria-label="Выбрать курс" data-pick>${courses.map((x, j) => `<option value="${j}" ${i === j ? "selected" : ""}>${h(x.title)}</option>`).join("")}</select></label>` : ""}</div>
  <div class="hp-count"><span>${text ? "Пройдено " + text : "Курс ещё не начат"}</span><b>${pct}%</b></div><div class="hp-bar"><div style="width:${pct}%"></div></div>
