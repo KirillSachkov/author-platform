@@ -929,6 +929,7 @@ await test("reader preview shares one dashboard across course, author, member an
             rows: [],
           });
         case "/api/v1/courses/library":
+          if (session === "session=reader") return json(res, 503, {});
           return json(res, 200, {
             courses: [],
             materials: [],
@@ -995,6 +996,13 @@ await test("reader preview shares one dashboard across course, author, member an
     ).text();
     assert.ok(body.includes('data-home="dashboard"'), account);
     const dashboard = body.slice(body.indexOf('data-home="dashboard"'));
+    if (account === "reader")
+      assert.match(
+        dashboard,
+        /Не удалось загрузить полученные файлы.*Повторить/s,
+      );
+    if (account === "member")
+      assert.match(dashboard, /class="iprimary"[^>]*>[^]*?Продолжить<\/a>/);
     assert.equal(dashboard.includes("Объявление клуба"), account === "member");
     assert.doesNotMatch(
       dashboard,
