@@ -48,7 +48,11 @@ import {
   attachmentSizes,
 } from "../materials/index.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { sessionActive, isAuthor, playbackSessionId } from "../identity/index.js";
+import {
+  sessionActive,
+  isAuthor,
+  playbackSessionId,
+} from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
   lockedCourses,
