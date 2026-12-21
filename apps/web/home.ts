@@ -11,7 +11,7 @@ import {
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import { isMember, pagePolicy, readCabinet } from "./cabinet-shell.js";
-import { courseInProgress } from "./course-cards.js";
+import { overviewCourse } from "./home-prototype.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
@@ -62,9 +62,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const member = isMember(cabinet);
-  const course =
-    (member ? cabinet.courses.find(courseInProgress) : undefined) ??
-    cabinet.courses[0];
+  const course = overviewCourse(cabinet);
   const [programme, news, lives, knowledge, recent, guides, community] =
     await Promise.all([
       course

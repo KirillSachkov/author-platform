@@ -13,11 +13,15 @@ import { lessonPlace } from "./learner-page.js";
 import { newsKind, newsRoute } from "./announcements-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
+export function overviewCourse(cabinet: HomeData["cabinet"]) {
+  return (
+    (isMember(cabinet) ? cabinet.courses.find(courseInProgress) : undefined) ??
+    cabinet.courses[0]
+  );
+}
 function study({ cabinet, programme }: HomeData) {
   const courses = cabinet.courses;
-  const active =
-    (isMember(cabinet) ? courses.find(courseInProgress) : undefined) ??
-    courses[0];
+  const active = overviewCourse(cabinet);
   if (!courses.length) return "";
   return courses
     .map((c, i) => {
