@@ -1242,6 +1242,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     failMark: false,
     failLibrary: false,
     lives: [],
+    membership,
+    author,
   };
   const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
   const entries = flat
@@ -1300,8 +1302,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
-        author,
-        club: { expires: null, previous: null, ...(membership ? { lifetime: true } : {}) },
+        author: state.author,
+        club: { expires: null, previous: null, ...(state.membership ? { lifetime: true } : {}) },
         mine: 0,
         lives: true,
         navigator: false,
@@ -1485,6 +1487,25 @@ test("lesson context links directly to the programme on phone and desktop", asyn
     await go(path(1));
     assert.doesNotMatch(await page.locator(".lplace").innerText(), /Модуль/);
   }
+});
+
+test("lesson context keeps the selected library topic after reload", async t => {
+  const { page, go } = await openCourse(t, {preview:true,withTopics:true});
+  page.setDefaultTimeout(4000);
+  await go("/courses/library");
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator('#kf-topic button[value="Монтаж"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
+  const source = page.url();
+  await page.locator(".kc-grid .kc").first().click();
+  await page.locator(".lesson-course").waitFor();
+  await page.reload();
+  await page.locator(".lesson-course").waitFor();
+  const back=page.locator(".object-back");
+  assert.equal(await back.evaluate(a=>a.href),source);
+  await back.click();
+  await page.waitForURL(source);
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
 });
 
 test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
@@ -2842,6 +2863,24 @@ test("studio club folds after the last welcome step and reopens on demand", asyn
   await panel.getByText("Просмотрено").waitFor();
   await go("/");
   await expand.waitFor();
+});
+
+test("studio club drops the author shortcut when the active account changes", async t => {
+  const {page,go,state}=await openCourse(t,{preview:true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
+  await go("/");
+  const link=page.locator('a[href="https://t.me/c/123456/1"]');
+  await link.waitFor({timeout:3000});
+  state.author=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await link.waitFor({state:"detached",timeout:3000});
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  state.membership=true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator('.clubPanel a[href="/club"]').waitFor({timeout:3000});
+  state.membership=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  assert.equal(await page.locator(".clubPanel").count(),0);
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{

@@ -2,6 +2,7 @@ import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import type { HomeData } from "./home-data.js";
 import {
   canPreviewClub,
+  homeRole,
   isMember,
   progressOf,
   clock,
@@ -207,5 +208,5 @@ export function homePrototype(
     sections.community +
     broadcasts(data) +
     library(data);
-  return `<div class="day-page hp" id="islands" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${sections.renewal}${body || (sections.errors ? "" : '<div class="emptycard">Здесь появятся твои курсы и материалы</div>')}${sections.errors}</div>`;
+  return `<div class="day-page hp" id="islands" data-home="dashboard" data-home-role="${homeRole(data.cabinet)}"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${sections.renewal}${body || (sections.errors ? "" : '<div class="emptycard">Здесь появятся твои курсы и материалы</div>')}${sections.errors}</div>`;
 }

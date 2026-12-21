@@ -14,6 +14,7 @@ import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import {
   canPreviewClub,
+  homeRole,
   isMember,
   pagePolicy,
   readCabinet,
@@ -42,6 +43,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
   const cabinet = await readCabinet(cookie);
+  if (readerPreview && req.headers["x-home-role"] === "1") {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.end(homeRole(cabinet));
+    return;
+  }
   if (!cabinet || !cookie) {
     res.end(accountPage());
     return;

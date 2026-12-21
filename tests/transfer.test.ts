@@ -454,6 +454,24 @@ await test("old commands and buttons lead to a neutral new chat entry without re
   try {
     process.env.API_URL = "http://api.test";
     process.env.TELEGRAM_ACCOUNT_URL = "https://example.test/account";
+    const welcome = {
+      kind: "message",
+      text: "Выбери «Войти через Telegram» и сверь номер запроса.",
+    };
+    const ordinaryCalls: string[] = [];
+    globalThis.fetch = (url) => {
+      const address = url instanceof Request ? url.url : url.toString();
+      ordinaryCalls.push(address);
+      return Promise.resolve(
+        Response.json(address.endsWith("/access") ? { active: true } : welcome),
+      );
+    };
+    const ordinary = await processUpdate(command("/start"));
+    assert.ok(ordinary && "reply" in ordinary);
+    assert.deepEqual(ordinary.reply, { ...welcome, platform: true });
+    assert.deepEqual(ordinaryCalls, [
+      "http://api.test/api/v1/auth/internal/telegram",
+    ]);
     for (const active of [true, false, null]) {
       const calls: unknown[] = [];
       globalThis.fetch = (url, init) => {
