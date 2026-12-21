@@ -16,49 +16,63 @@ await test("imported media requires current lesson access and an unchanged block
   let allowed = true;
   let visits = 0;
   let text = "Запись";
-  const web = await startWebFixture(
-    (req, res) => {
-      if (!allowed || req.headers.cookie !== "session=yes")
-        return json(res, 403, {});
-      const path = "/api/v1/lessons/" + id;
-      if (req.url === path + "/recordings/" + block)
-        return json(res, 200, { text });
-      if (req.url !== path) return json(res, 404, {});
-      visits++;
-      return json(res, 200, {
-        material: {
-          id,
-          title: "Свет",
-          blocks: [
-            {
-              id: block,
-              version: 1,
-              body: { kind: "text", style: "markdown", text },
-              alternatives: [],
-            },
-          ],
-        },
-        author: false,
-        completed: null,
-      });
-    },
-    {
-      STAND_SERVER_PREVIEW: "1",
-      STAND_RECORDING_DIR: dir,
-      STAND_RECORDING_LINKS: JSON.stringify({
-        [block]: {
-          material: id,
-          url: "https://example.org/lesson",
-          digest: createHash("sha256").update(text).digest("hex"),
-          chapters: [
-            { start: 75, title: "Настройки" },
-            { start: 0, title: "Начало" },
-          ],
-        },
-      }),
-    },
-  );
+  const environment = {
+    STAND_SERVER_PREVIEW: "1",
+    STAND_RECORDING_DIR: dir,
+    STAND_RECORDING_LINKS: JSON.stringify({
+      [block]: {
+        material: id,
+        url: "https://example.org/lesson",
+        digest: createHash("sha256").update(text).digest("hex"),
+        chapters: [
+          { start: 75, title: "Настройки" },
+          { start: 0, title: "Начало" },
+        ],
+      },
+    }),
+  };
+  const web = await startWebFixture((req, res) => {
+    if (!allowed || req.headers.cookie !== "session=yes")
+      return json(res, 403, {});
+    const path = "/api/v1/lessons/" + id;
+    if (req.url === path + "/recordings/" + block)
+      return json(res, 200, { text });
+    if (req.url !== path) return json(res, 404, {});
+    visits++;
+    return json(res, 200, {
+      material: {
+        id,
+        title: "Свет",
+        blocks: [
+          {
+            id: block,
+            version: 1,
+            body: { kind: "text", style: "markdown", text },
+            alternatives: [],
+          },
+        ],
+      },
+      author: false,
+      completed: null,
+    });
+  }, environment);
   t.after(web.close);
+  Object.assign(process.env, environment);
+  const { deliveryPage } = await import("../apps/web/delivery-page.js");
+  const delivered = deliveryPage({
+    id,
+    title: "Свет",
+    blocks: [
+      {
+        id: block,
+        version: 1,
+        body: { kind: "text", style: "markdown", text },
+        alternatives: [],
+      },
+    ],
+  });
+  assert.match(delivered, /href="https:\/\/example.org\/lesson"/);
+  assert.doesNotMatch(delivered, /<video/);
   const headers = { Cookie: "session=yes" };
   const url = web.url + "/recordings/" + block + ".mp4";
   const page = await fetch(web.url + "/lessons/" + id, { headers });

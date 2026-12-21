@@ -1,4 +1,4 @@
-import { hasRecordingLink } from "./linked-recording.js";
+import { hasRecordingLink, recordingFor } from "./linked-recording.js";
 import { readerPreview } from "./reader-preview.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { icon } from "./graphics.js";
@@ -35,12 +35,14 @@ export function matchesMaterialType(
   );
 }
 export function matchesDuration(
+  id: string,
   fact: PublicationFact | undefined,
   duration: string | null,
 ) {
   if (duration !== "short" && duration !== "long") return true;
   const seconds =
-    fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60;
+    recordingFor(id, fact?.publishedAt)?.seconds ??
+    (fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60);
   return !!seconds && (duration === "short" ? seconds <= 300 : seconds > 300);
 }
 export function libraryTools(
