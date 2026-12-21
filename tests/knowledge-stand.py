@@ -91,6 +91,7 @@ try:
     _,desktop=account(buyer_email)
     received=[c for c in cards(desktop,filter="received") if c["id"]==mid]
     assert len(received)==1 and received[0]["received"][0]["source"]==ref
+    assert received[0]["funnel"] is True
     original=received[0]["received"][0]["expires"]
     assert received[0]["route"]=="/"+route and not received[0]["saved"] and hidden not in json.dumps(received)
     expect(200,route,session=desktop)

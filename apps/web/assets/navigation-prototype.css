@@ -2295,7 +2295,7 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
     box-shadow:0 1px 5px #0001;
   }
   .app.app.nv-top .section-tabs a[aria-current]::before {display:none}
-  .app.nv-top:not(.solo):has(.main > .section-tabs):not(:has(#islands,.personal-home)) {
+  .app.nv-top:not(.solo):has(.main > .section-tabs):not(:has(#islands,.personal-home,.reading .object-heading)) {
     --head:0px;
     & > .ghead .logo {display:none}
     & > .ghead .mobile-menu {position:absolute;right:12px;top:9px}
@@ -2361,4 +2361,21 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
   height:1px;
   overflow:hidden;
   clip-path:inset(50%);
+}
+
+.app .reading .badges {align-items:center;gap:10px;font-size:14px;margin-bottom:18px;min-height:22px}
+@media (width < 960px) {
+  .app .reading .object-heading {margin:0 0 8px;gap:12px 6px}
+  .app .reading .object-back {margin-right:auto}
+  .app .reading .object-heading > h1.h1 {
+    order:1;
+    flex-basis:100%;
+    font-size:clamp(21px,5.6vw,25px);
+    line-height:1.22;
+    text-wrap:balance;
+    overflow-wrap:anywhere;
+  }
+  .app .reading .savebtn {justify-content:center;padding:0;width:44px;height:44px;border:0;background:none;color:var(--mfg)}
+  .app .reading .savebtn.on {color:var(--acct)}
+  .app .reading .savebtn [data-label] {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }

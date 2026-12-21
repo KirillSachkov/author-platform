@@ -201,6 +201,18 @@ function publications(material: FunnelDraft["material"]) {
     : [];
 }
 
+// Only released versions count. Stopping delivery must not promote a handout.
+export async function funnelPublications() {
+  const { rows } = await pool.query<Pick<FunnelDraft, "material">>(
+    "SELECT DISTINCT content->'material' AS material FROM funnels.version WHERE content->'material' ? 'publicationId'",
+  );
+  return new Set(
+    rows.flatMap(({ material }) =>
+      publications(material).map((id) => id.toLowerCase()),
+    ),
+  );
+}
+
 async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
   const valid = await validAssets(
     db,

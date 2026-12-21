@@ -1164,7 +1164,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1269,7 +1269,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
           publishedAt: null, seconds: 60, position: 0, topic: withTopics ? (i<2?"Монтаж":"Звук") : null, image: id(901),
         } : undefined,
         title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
-        open:true,recent:null,received:[],repeat:null,
+        open:true,recent:null,repeat:null,funnel:funnel && !i,
+        received:funnel && !i ? [{source:"sample",active:true,expires:null,renewable:false}] : [],
       })) : [] });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: [] });
     if (url.endsWith("/progress")) {
@@ -1286,10 +1287,11 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     }
     if (lesson)
       return json(res, 200, {
-        programme: programme(),
+        programme: funnel ? null : programme(),
+        received: funnel ? [{at:"2026-03-01",personal:false}] : [],
         material: {
           id: id(400 + lesson),
-          title: lessonTitles[lesson - 1],
+          title: funnel ? "Как записать первый выпуск подкаста дома" : lessonTitles[lesson - 1],
           blocks: rich ? [
             {kind:"text", style:"markdown", text:"> [!note]+ О занятии\n> Введение\n\n[К заданию](#задание)"},
             {kind:"text",style:"markdown",text:"Запись урока"},
@@ -2609,7 +2611,7 @@ test("studio club shows only available steps and checks membership again on retu
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
   const toggle = panel.getByRole("button",{name:"Развернуть шаги"});
   await toggle.waitFor();
-  assert.equal((await panel.innerText()).trim(),"Открыть чат");
+  assert.match(await panel.innerText(),/^Сообщество\s+Открыть чат$/);
   await toggle.click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
@@ -2654,7 +2656,7 @@ test("studio club folds after the last welcome step and reopens on demand", asyn
   await page.screenshot({path:join(args.out,"club-welcome.png")});
   await panel.locator("[data-welcome]").click();
   await expand.waitFor();
-  assert.equal((await panel.innerText()).trim(),"Открыть чат");
+  assert.match(await panel.innerText(),/^Сообщество\s+Открыть чат$/);
   await page.screenshot({path:join(args.out,"club-folded.png")});
   await expand.press("Enter");
   await panel.getByText("Просмотрено").waitFor();
@@ -2699,4 +2701,30 @@ test("studio themes filter publications without a duration cutoff", async t => {
     assert.equal(await page.locator(".kf").count(),1);
     assert.equal(await page.locator('.kf [name="duration"]').count(),0);
   }
+});
+
+test("studio standalone material stays in received and uses a full-width title",async t=>{
+  const {page,go}=await openCourse(t,{preview:true,funnel:true});
+  await go("/");
+  const card=page.locator('.libItem').filter({hasText:lessonTitles[0]});
+  assert.equal(await card.count(),1);
+  assert.ok(await card.isHidden());
+  await page.locator('[data-library="2"]').click();
+  assert.ok(await card.isVisible());
+  await go("/courses/library");
+  await page.locator("#materials").waitFor({timeout:3000});
+  assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
+  await go("/lessons/"+id(401)+"?from=%2F");
+  await page.locator(".object-heading").waitFor({timeout:3000});
+  for(const width of [320,390,430]){
+    await page.setViewportSize({width,height:844});
+    const box=await page.locator(".object-heading h1").boundingBox();
+    assert.ok(box.width>=width-40);
+    if(width>=390) assert.ok(box.height<62);
+    assert.ok((await page.locator(".main > .section-tabs").boundingBox()).width>=width-32);
+    assert.doesNotMatch(await page.locator("article").innerText(),/Получен в боте/);
+    await page.screenshot({path:join(args.out,"reader-"+width+".png")});
+  }
+  await page.locator("article [data-bookmark]").click();
+  await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
 });

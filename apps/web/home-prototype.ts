@@ -159,7 +159,9 @@ function library(data: HomeData) {
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
-  const latest = new Set(available.filter((c) => !c.live).slice(0, 6));
+  const latest = new Set(
+    available.filter((c) => !c.live && !c.funnel).slice(0, 6),
+  );
   const items = available.filter(
     (c) => latest.has(c) || c.saved || c.received.some((r) => r.active),
   );
