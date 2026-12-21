@@ -89,7 +89,11 @@ async function refreshProgramme(article: HTMLElement) {
     }
   }
 }
-async function mount(section: HTMLElement, visitId: string | null) {
+async function mount(
+  section: HTMLElement,
+  visitId: string | null,
+  play = false,
+) {
   const path = location.pathname;
   const target = section.querySelector<HTMLElement>("[data-player]");
   const message = section.querySelector<HTMLElement>("[data-player-status]");
@@ -109,7 +113,7 @@ async function mount(section: HTMLElement, visitId: string | null) {
     () => {
       failure.hidden = true;
       if (frame) frame.hidden = false;
-      mount(section, visitId).catch(() => fail("Видео не загрузилось"));
+      mount(section, visitId, play).catch(() => fail("Видео не загрузилось"));
     },
     { once: true },
   );
@@ -160,13 +164,27 @@ async function mount(section: HTMLElement, visitId: string | null) {
       ...(Object.keys(item).length ? { playlist: [item] } : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
-    facade?.querySelector("button")?.addEventListener("click", () => {
+    const listeners = new AbortController();
+    async function startPlayback() {
+      if (!facade) return;
       facade.hidden = true;
-      player.play().catch(() => {
+      try {
+        await player.play();
+      } catch {
         facade.hidden = false;
+        if (!play) return;
+        listeners.abort();
+        await player.destroy().catch(() => undefined);
+        fail("Видео не загрузилось");
+      }
+    }
+    if (!play)
+      facade?.querySelector("button")?.addEventListener("click", () => {
+        startPlayback().catch(() => fail("Видео не загрузилось"));
       });
-    });
+    let playing = false;
     player.on(player.Events.Play, () => {
+      playing = true;
       if (facade) facade.hidden = true;
     });
     if (chapters.length) {
@@ -189,6 +207,9 @@ async function mount(section: HTMLElement, visitId: string | null) {
         nav.append(button);
       }
       section.append(nav);
+      listeners.signal.addEventListener("abort", () => nav.remove(), {
+        once: true,
+      });
     }
     if (tracks.length) {
       const controls = document.createElement("div");
@@ -211,11 +232,16 @@ async function mount(section: HTMLElement, visitId: string | null) {
         controls.append(button);
       }
       section.append(controls);
+      listeners.signal.addEventListener("abort", () => controls.remove(), {
+        once: true,
+      });
     }
-    if (!visitId) return;
+    if (!visitId) {
+      if (play) await startPlayback();
+      return;
+    }
     let latest = session.seconds;
     let sent = session.seconds;
-    let playing = false;
     let pending = false;
     let saving = false;
     const status = message;
@@ -248,9 +274,6 @@ async function mount(section: HTMLElement, visitId: string | null) {
         status.textContent = "Не удалось сохранить позицию.";
       });
     }
-    player.on(player.Events.Play, () => {
-      playing = true;
-    });
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
       latest = currentTime;
@@ -277,32 +300,68 @@ async function mount(section: HTMLElement, visitId: string | null) {
       playing = false;
       readPosition(true);
     });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && playing) checkpoint();
-    });
-    window.addEventListener("pagehide", () => {
-      if (playing) checkpoint();
-    });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden && playing) checkpoint();
+      },
+      { signal: listeners.signal },
+    );
+    window.addEventListener(
+      "pagehide",
+      () => {
+        if (playing) checkpoint();
+      },
+      { signal: listeners.signal },
+    );
+    if (play) await startPlayback();
   } catch {
     fail("Видео не загрузилось");
   }
 }
-async function startLesson(article: HTMLElement) {
+async function startVisit(article: HTMLElement) {
   let visitId: string | null = null;
   if (article.hasAttribute("data-visit")) {
     try {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;
+      article.dataset.visitReady = "";
     } catch {
       if (article.isConnected)
         notify("Не удалось начать сохранение прогресса. Обнови страницу.");
     }
   }
-  if (!article.isConnected) return;
+  return visitId;
+}
+async function startLesson(article: HTMLElement) {
+  const visit = startVisit(article);
+  async function load(section: HTMLElement, play = false) {
+    const visitId = await visit;
+    if (article.isConnected) await mount(section, visitId, play);
+  }
   await Promise.all(
     Array.from(
       article.querySelectorAll<HTMLElement>("[data-recording-player]"),
-      (section) => mount(section, visitId),
+      (section) => {
+        const button = section.querySelector<HTMLButtonElement>(
+          "[data-video-cover] button",
+        );
+        if (!article.hasAttribute("data-defer-playback") || !button)
+          return load(section);
+        button.addEventListener(
+          "click",
+          () => {
+            button.disabled = true;
+            load(section, true)
+              .catch(() => notify("Не удалось загрузить видео."))
+              .finally(() => {
+                button.disabled = false;
+              });
+          },
+          { once: true },
+        );
+        return Promise.resolve();
+      },
     ),
   );
 }

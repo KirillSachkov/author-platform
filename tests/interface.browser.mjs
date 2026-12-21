@@ -2359,6 +2359,81 @@ test("the states of a lesson differ without colour on every width and in both th
     }
 });
 
+for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{
+        author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}
+      })
+    : json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
+      window.starts = 0;
+      window.Kinescope = {IframePlayer:{async create(){
+        const handlers = {};
+        return {Events:{Play:"play", TimeUpdate:"time"},
+          async destroy(){},
+          on(event,fn){ (handlers[event] ??= []).push(fn) },
+          async play(){
+            window.starts++;
+            if (${retry} && window.starts === 1) throw Error("Provider refused");
+            handlers.play?.forEach(fn=>fn());
+            handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+          }
+        };
+      }}};`
+  }));
+  const saved = [];
+  let permits = 0;
+  const visit = Promise.withResolvers();
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() === "GET") {
+      permits++;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}},
+        annotations:{chapters:[{position:0,title:"Введение"}],
+          tracks:[{language:"ru",vtt:"WEBVTT\n\n00:00.000 --> 00:01.000\nВведение"}]}}});
+    }
+    const body = r.request().postDataJSON();
+    if (body.visit) {
+      await visit.promise;
+      return r.fulfill({json:{visitId:id(3)}});
+    }
+    saved.push(body);
+    return r.fulfill({json:{}});
+  });
+  const started = page.waitForRequest(r => r.url().endsWith(path + "/progress"));
+  await page.goto(web.url + path);
+  try {
+    await started;
+    await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
+    if (!retry) {
+      visit.resolve();
+      await page.locator("article[data-visit-ready]").waitFor();
+    }
+    assert.equal(permits,0);
+    await page.getByRole("button",{name:"Воспроизвести"}).click();
+  } finally {
+    visit.resolve();
+  }
+  await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
+  assert.equal(await page.evaluate(() => window.starts),1);
+  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
+  await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.equal(await page.getByRole("navigation",{name:"Главы видео"}).count(),1);
+  assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
+  assert.equal(permits,retry ? 2 : 1);
+  assert.equal(await page.evaluate(() => window.starts),permits);
+  assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
+});
+
 test("studio author keeps the header and visible content across reader pages", async (t) => {
   const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
