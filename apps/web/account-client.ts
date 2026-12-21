@@ -969,8 +969,11 @@ if (email && code) {
   });
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-telegram-login]",
-  ))
+  )) {
+    const label = button.querySelector<HTMLElement>("[data-login-label]");
+    if (label?.dataset.loginLabel) label.textContent = label.dataset.loginLabel;
     button.disabled = false;
+  }
   on("edit-email", leave);
 }
 function bindProfile() {

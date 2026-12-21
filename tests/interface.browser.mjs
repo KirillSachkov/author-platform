@@ -95,10 +95,10 @@ await test("desktop entry opens the bot with one press and signs in only on appr
     await route.continue();
   });
   const loaded = page.goto(web.url + "/account");
-  const login = page.getByRole("button", { name: "Войти через Telegram" });
+  const login = page.getByRole("button", { name: "Загружаем вход…" });
   try {
-    await login.waitFor({ timeout: 3000 });
-    assert.equal(await login.isDisabled(), true);
+    await login.first().waitFor({ timeout: 3000 });
+    assert.equal(await login.first().isDisabled(), true);
   } finally {
     scripts.resolve();
     await loaded;
@@ -273,6 +273,18 @@ for (const nativeLock of [true, false])
     },
   );
 
+async function expectBot(tabs) {
+  const opened = await Promise.race([
+    tabs.opened,
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+  assert.equal(
+    opened,
+    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
+  );
+  return opened;
+}
+
 await test("blocked popup leaves the same login available by link", async (t) => {
   const tabs = await telegramTabs(t, (req, res) =>
     req.url === "/api/v1/auth/telegram/status"
@@ -284,10 +296,7 @@ await test("blocked popup leaves the same login available by link", async (t) =>
   });
   const page = await tabs.login();
   await page.locator("#telegram-bot").click({ timeout: 3000 });
-  assert.equal(
-    await tabs.opened,
-    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
-  );
+  await expectBot(tabs);
   assert.equal(await page.locator("#telegram-step").isVisible(), true);
 });
 
@@ -321,14 +330,7 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
   );
   const page = await tabs.login();
   await page.locator("#telegram-bot").waitFor();
-  const opened = await Promise.race([
-    tabs.opened,
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
-  assert.equal(
-    opened,
-    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
-  );
+  const opened = await expectBot(tabs);
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
     opened,
