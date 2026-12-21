@@ -2380,7 +2380,7 @@ for (const width of [390, 1320]) test("studio course materials share library con
     document.querySelectorAll("#materials .kc").length === count &&
     !document.querySelector("#materials[aria-busy]"), n);
   await waitCount(6);
-  assert.equal(await cards.locator(".kc-paper").count(),6);
+  assert.equal(await cards.locator(".kc-art > svg").count(),6);
   await page.locator('[aria-controls="kf-type"]').click();
   await page.locator('#kf-type button[value="video"]').click();
   await waitCount(1);
