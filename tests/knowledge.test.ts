@@ -131,3 +131,64 @@ await test("one knowledge card links to both permitted course placements", async
     assert.ok(html.includes(course.title));
   }
 });
+
+await test("forwarded delivery reads only its publication, with Markdown and without the current account", async (t) => {
+  const id = crypto.randomUUID(),
+    token = crypto.randomUUID();
+  let seen = "";
+  const web = await startWebFixture((req, res) => {
+    if (req.url !== "/api/v1/lessons/" + id) return json(res, 401, {});
+    seen = req.headers.cookie ?? "";
+    return json(res, 200, {
+      material: {
+        id,
+        title: "Рецепт",
+        blocks: [
+          {
+            version: 1,
+            alternatives: [],
+            id: crypto.randomUUID(),
+            body: {
+              kind: "text",
+              style: "markdown",
+              text: "## Пример\n\n```ts\nfoo()\n```",
+            },
+          },
+        ],
+      },
+      author: false,
+      completed: null,
+    });
+  });
+  t.after(web.close);
+  const redirect = await fetch(
+    web.url + "/lessons/" + id + "?delivery=" + token,
+    { redirect: "manual" },
+  );
+  const page = await fetch(web.url + redirect.headers.get("location")!, {
+    headers: {
+      cookie:
+        "session=other; " + redirect.headers.get("set-cookie")!.split(";")[0],
+    },
+  });
+  const html = await page.text();
+  assert.equal(seen, "publication_delivery=" + token);
+  assert.match(html, /Скопировать для агента/);
+  assert.match(html, /# Рецепт\n\n## Пример/);
+  assert.ok(!html.includes(token) && !html.includes("Купить"));
+});
+import { messageTarget } from "../packages/contracts/communications.js";
+await test("author can narrow a broadcast to recipients of a release outside the club", () => {
+  const target = {
+    kind: "broadcast",
+    recipients: "all",
+    source: "video_1",
+    publicationId: crypto.randomUUID(),
+    topic: "Планы",
+    excludeClub: true,
+  };
+  assert.deepEqual(messageTarget.parse(target), target);
+  assert.ok(
+    !messageTarget.safeParse({ ...target, publicationId: "draft" }).success,
+  );
+});

@@ -210,3 +210,15 @@ await test("workshop requests need a private chat, no cabinet or email", () => {
     null,
   );
 });
+await test("newsletter opt-in is an explicit private command, separate from a material request", () => {
+  const event = readUpdate({
+    update_id: 77,
+    message: { ...message, text: "/subscribe" },
+  });
+  assert.deepEqual(event, {
+    action: "subscribe",
+    telegramId: "123",
+    updateId: 77,
+  });
+  assert.ok(funnelEvent.safeParse(event).success);
+});

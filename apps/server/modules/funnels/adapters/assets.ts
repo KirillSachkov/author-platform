@@ -1,4 +1,4 @@
-import { visualType } from "./visual-files.js";
+import { visualType, silentAnimation } from "./visual-files.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -103,6 +103,7 @@ export async function validAssets(
   db: Client,
   bot: string,
   media: MessageAsset[],
+  requireAnimation = false,
 ) {
   if (!media.length) return true;
   const check = await db.query(
@@ -115,7 +116,8 @@ export async function validAssets(
   const seen = new Set<string>();
   for (const asset of media) {
     if (seen.has(asset.id)) continue;
-    if (!(await verifiedBytes(asset))) return false;
+    const bytes = await verifiedBytes(asset);
+    if (!bytes || (requireAnimation && !silentAnimation(bytes))) return false;
     seen.add(asset.id);
   }
   return true;

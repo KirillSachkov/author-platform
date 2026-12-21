@@ -380,6 +380,7 @@ def verify_delayed_entry(owner, buyer, account_id, offer, token):
 
     late_stamp = int(time()) - 2
     first_update = marked_entry(first_source, late_stamp - 1)
+    update(person,"/subscribe")
     assert tick().get("text") == "Вводный шаг"
     order = str(uuid4())
     expect(200, "commerce/orders", {"id": order, "offer": offer}, buyer)
@@ -500,10 +501,11 @@ def verify(owner, buyer, other, buyer_email, other_email, token):
         return receipt, item
 
     first_update, first_file = enter(user, first_start)
+    update(user,"/subscribe")
     welcome = tick()
     assert welcome.get("text") == "Вводный шаг" and welcome.get("chat") == str(user)
     last_update, last_file = enter(user, last_start)
-    assert tick().get("text") == "Второй вводный шаг"
+    assert tick()["kind"]=="idle"
     update(user, "/start " + last_start, update_id=last_update)
     unrelated_update, unrelated_file = enter(user + 1, first_start, "unknown")
     unknown_update = next(updates)

@@ -1,3 +1,4 @@
+import { centeredWorkspace } from "./centered-workspace.mjs";
 // The author's mode beside its boards. The boards are static, so the reference
 // keeps only what the product does (removals are the agreed functional
 // differences) and receives the same synthetic text.
@@ -222,6 +223,7 @@ export function cases(f) {
     board,
     route,
     role: "author",
+    supplement: centeredWorkspace,
     prepare: frame,
     widths,
     themes: ["light"],

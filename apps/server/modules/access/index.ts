@@ -354,3 +354,12 @@ export function importGrant(
   return transferAccess.importGrant(...args);
 }
 export type { GrantHandle, GrantWindow } from "./transfer.js";
+export function openedPublication(token: string, id: string) {
+  return publications.openedPublication(token, id);
+}
+export function issuedPublications(bot: string, source?: string, id?: string) {
+  return publications.issuedPublications(bot, source, id);
+}
+export function openedLinks(bot: string) {
+  return publications.openedLinks(bot);
+}

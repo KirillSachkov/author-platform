@@ -15,7 +15,12 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
-async function internal(path: string, body: unknown, timeout = 10000) {
+async function internal(
+  path: string,
+  body: unknown,
+  timeout = 10000,
+  materialCards = false,
+) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: {
@@ -23,6 +28,7 @@ async function internal(path: string, body: unknown, timeout = 10000) {
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -56,6 +62,7 @@ export async function processUpdate(raw: unknown) {
   if (
     event.action === "workshop" ||
     event.action === "entry" ||
+    event.action === "subscribe" ||
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {
@@ -149,10 +156,12 @@ export function delivery(chat: string, reply: BotReply) {
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel(legacy = false) {
+export async function claimFunnel(legacy = false, materialCards = true) {
   const response = await internal(
     funnelBotPath + (legacy ? "claim" : "reserve"),
     {},
+    undefined,
+    !legacy && materialCards,
   );
   return funnelDelivery.nullable().parse(await response.json());
 }
@@ -236,6 +245,8 @@ export function funnelMessage(
     ]) ?? [];
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
+  if (job.materialUrl)
+    keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },
@@ -253,7 +264,11 @@ export function funnelMessage(
     const parts = job.media.map((asset, index) => {
       const file = assets?.get(asset.id);
       if (!file) throw new Error("Missing Telegram media");
-      const name = album ? "file" + index : asset.kind;
+      const name = job.materialUrl
+        ? "animation"
+        : album
+          ? "file" + index
+          : asset.kind;
       form.set(name, file, asset.name);
       return {
         type: asset.kind,
@@ -271,11 +286,13 @@ export function funnelMessage(
     if (keyboard.length)
       form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
     return {
-      method: {
-        photo: "sendPhoto",
-        video: "sendVideo",
-        document: "sendDocument",
-      }[job.media[0]!.kind],
+      method: job.materialUrl
+        ? "sendAnimation"
+        : {
+            photo: "sendPhoto",
+            video: "sendVideo",
+            document: "sendDocument",
+          }[job.media[0]!.kind],
       body: form,
     };
   }
