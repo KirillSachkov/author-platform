@@ -19,8 +19,12 @@ export async function centeredWorkspace(page, screen) {
       column.style.maxWidth = "720px";
       column.style.marginInline = "auto";
     } else {
-      for (const panel of document.querySelectorAll("main .pg"))
+      for (const panel of document.querySelectorAll("main .pg")) {
+        const { paddingLeft, paddingRight } = getComputedStyle(panel);
+        const gutter = (parseFloat(paddingLeft) + parseFloat(paddingRight)) / 2;
         panel.style.marginInline = "auto";
+        panel.style.paddingInline = gutter + "px";
+      }
     }
   }, screen.startsWith("profile-"));
 }

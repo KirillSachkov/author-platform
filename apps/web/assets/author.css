@@ -161,6 +161,11 @@ body {
 .work .view .pg {
   margin-inline: auto;
 }
+@container pg (min-width: 1000px) {
+  .work .view .pg {
+    padding-inline: 29px;
+  }
+}
 @media (min-width: 1800px) {
   .work.work .pg:not(.narrow) {
     max-width: 1480px;

@@ -1836,9 +1836,9 @@ test("wide workspace centers the profile and reader sections", async (t) => {
 
 test("wide workspace centers the author page beside its menu", async (t) => {
   const { page } = await opened(await open(t, {desktop: true}), "/author/guides/" + guide);
-  for (const width of [1800, 1920, 2560, 3840]) {
+  for (const width of [1440, 1800, 1920, 2560, 3840]) {
     await page.setViewportSize({ width, height: 1000 });
-    await checkCentered(page, "main .pg");
+    await checkCentered(page, "#guide");
   }
 });
 
