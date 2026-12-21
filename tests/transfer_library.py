@@ -158,7 +158,7 @@ def check_existing_chat(user, session):
     return False
 
 
-def transfer_entry(user):
+def transfer_entry(user, *, active):
     """Drive only the real handlers. No interaction with the Telegram network."""
     from identity_fixture import bot
 
@@ -196,7 +196,9 @@ def transfer_entry(user):
     assert len(links) == 3
     for target in links:
         assert target["link"] == "https://t.me/controlled_club_bot?start=transfer"
-        assert target["text"] == "Доступ к платформе открыт."
+        assert target["text"] == (
+            "Доступ к платформе открыт." if active else "Войди на платформу через Telegram."
+        )
         assert target["buttons"] == [[{"text": "Открыть платформу", "url": endpoint}]]
         assert "claim" not in target["text"]
 
