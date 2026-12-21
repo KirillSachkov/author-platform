@@ -2835,6 +2835,20 @@ test("studio club lets the author see setup without claiming a subscription",asy
   await panel.locator('.clubAuthor a[href="https://t.me/c/123456/1"]').waitFor({timeout:3000});
 });
 
+test("studio club recovers after signing back in with the same role", async t => {
+  const community = {linked:true,introduction:null,rows:[]};
+  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  await go("/");
+  const panel=page.locator(".clubPanel");
+  await panel.waitFor({timeout:3000});
+  await page.route("**/community/club/steps", route => route.fulfill({status:401}), {times:1});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.waitFor({state:"hidden",timeout:3000});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.waitFor({timeout:3000});
+  assert.match(await panel.innerText(),/Подключён/);
+});
+
 test("studio club keeps a text-only introduction visible", async t => {
   const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}

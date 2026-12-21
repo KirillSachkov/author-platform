@@ -35,7 +35,7 @@ function watchCommunity(
     }
   }
   async function refresh() {
-    if (signal.aborted || busy || card?.hidden) return;
+    if (signal.aborted || busy) return;
     busy = true;
     try {
       const res = await fetch(endpoint + "/steps", {
@@ -54,6 +54,7 @@ function watchCommunity(
       const html = await res.text();
 
       if (signal.aborted) return;
+      if (card) card.hidden = false;
       if (panel.dataset.rendered !== html) {
         const first = panel.dataset.rendered === undefined;
         panel.innerHTML = html;
