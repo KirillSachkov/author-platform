@@ -15,34 +15,36 @@ await test("an imported replay is labelled as a recording instead of reading tim
       seconds: 125,
     },
   });
-  const { materialCard } = await import("../apps/web/course-cards.js");
-  const render = (revision: string) =>
-    materialCard({
-      fact: {
-        kind: "text",
-        excerpt: null,
-        files: [],
-        minutes: 1,
-        publishedAt: revision,
-        seconds: null,
-        position: 0,
-        topic: null,
-        image: null,
-      },
-      id,
-      title: "Свет",
-      route: `/lessons/${id}`,
-      saved: false,
-      course: null,
-      courses: [],
-      open: false,
-      recent: null,
-      club: false,
-      live: true,
-      fresh: false,
-      received: [],
-      repeat: null,
-    });
+  const { materialCard, cardLabel } =
+    await import("../apps/web/course-cards.js");
+  const card = (revision: string): Parameters<typeof materialCard>[0] => ({
+    fact: {
+      kind: "text",
+      excerpt: null,
+      files: [],
+      minutes: 1,
+      publishedAt: revision,
+      seconds: null,
+      position: 0,
+      topic: null,
+      image: null,
+    },
+    id,
+    title: "Свет",
+    route: `/lessons/${id}`,
+    saved: false,
+    course: null,
+    courses: [],
+    open: false,
+    recent: null,
+    club: false,
+    live: true,
+    fresh: false,
+    received: [],
+    repeat: null,
+  });
+  assert.equal(cardLabel(card(publishedAt)), "Запись эфира · 02:05");
+  const render = (revision: string) => materialCard(card(revision));
   assert.doesNotMatch(render("2026-12-02T10:00:00.000Z"), /02:05/);
   assert.match(render(publishedAt), /Запись эфира · 02:05/);
 });
