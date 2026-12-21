@@ -26,3 +26,14 @@ For each implementation ticket, check whether `inside-platform` already covers t
 
 Keep open questions distinct from accepted decisions. Implementation requires a subsequent assignment.
 Use synthetic people, purchases, lessons and media in public examples, tests and evidence. Keep private content, account records and credentials in their designated stores. The README documents the pinned harness check.
+
+## Task completion
+
+The owner grants standing merge authority for assigned work. For both direct
+and orchestrated tasks, merge the checked PR into main as soon as the
+[delivery requirements](docs/agents/project-settings.md) pass. Do not ask for
+routine merge approval. Follow the [owner gate](docs/agents/owner-gate.md)
+for changes to the agreed scope.
+
+For every task, including direct work without an orchestrator, follow the cleanup
+steps in [project settings](docs/agents/project-settings.md) before reporting completion.

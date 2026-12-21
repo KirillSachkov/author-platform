@@ -375,7 +375,7 @@ export function programmePage(view: ProgrammeView) {
         tabs.find((t) => t.key === tab)?.label ?? "Программа",
       )
     : `<header class="course-heading">
-        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("ccov-" + (course.cover ?? "first"))}</span>` : ""}
+        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("cover-" + (course.cover ?? "first"))}</span>` : ""}
           <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
         </div>${action}
       </header>`;

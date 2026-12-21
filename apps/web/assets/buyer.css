@@ -2,6 +2,17 @@
 .app.solo:has(#signed-in) :is(.side, .nav) {
   display: none;
 }
+/* Keep the account heading and all three tabs on one axis beside the menu. */
+@media (min-width: 960px) {
+  .app.nv-mix .view .page:has(> #signed-in) {
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+  #signed-in {
+    max-width: 720px;
+    margin-inline: auto;
+  }
+}
 /* The sign-in messages of the Auth board. */
 .statw {
   position: relative;

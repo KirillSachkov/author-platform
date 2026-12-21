@@ -29,7 +29,6 @@ hc=lambda t:f'<h1 class="h1" style="text-align: center">{t}</h1>'
 MARK='<span class="authmark">s.</span>'
 pw=inp('Пароль','••••••••',right=S(EYE,20))
 seg=lambda i:'<div class="seg">'+''.join(f'<span class="segb {"on" if k==i else ""}" style="display: grid; place-items: center">{t}</span>' for k,t in enumerate(['Вход','Регистрация']))+'</div>'
-QR='<svg viewBox="0 0 21 21" width="168" height="168" shape-rendering="crispEdges" aria-hidden="true">'+''.join(f'<rect x="{x}" y="{y}" width="1" height="1"></rect>' for y in range(21) for x in range(21) if ((x<7 and y<7) or (x>13 and y<7) or (x<7 and y>13)) and ((x%14 in(0,6) and not 7<=x<14) or (y%14 in (0,6)) or (2<=x%14<=4 and 2<=y%14<=4)) or (not((x<8 and y<8) or (x>12 and y<8) or (x<8 and y>12)) and (x*7+y*11+x*y)%3==0))+'</svg>'
 # --- screens
 E=dict(
  mail=MARK+h('Вход')+inp('Почта',ph='name@example.com')+b('Получить код'),
@@ -64,7 +63,7 @@ def tablet(k): return f'<div class="dev dt"><div class="scr d768 sht"><div class
 def desk(inner): return f'<div class="dev dd"><div class="scr d1280 shd"><div class="app Ld solo"><div class="main">{inner}</div></div></div></div>'
 HDR='<div class="hdr"><span class="logo" style="padding: 0">sachkov<span>.dev</span></span></div>'
 d1=desk(HDR+f'<div class="dcenter"><div class="dcard">{E["mailtg"]}</div></div>')
-d2=desk(HDR+f'<div class="dcenter"><div class="dcard two"><div class="dl0">{h("Вход")}{inp("Почта",ph="name@example.com")}{b("Получить код")}</div><div class="dq">{QR}<b>Telegram</b></div></div></div>')
+d2=desk(HDR+f'<div class="dcenter"><div class="dcard">{E["tg"]}</div></div>')
 ART='<svg viewBox="0 0 320 400" preserveAspectRatio="xMidYMid slice"><rect width="320" height="400" fill="oklch(0.9 0.085 88)"></rect><g transform="translate(64 90) scale(1.2)"><rect x="57" y="14" width="46" height="86" rx="23" fill="#fff" stroke="#1d1f1a" stroke-width="3"></rect><path d="M46 72v10a34 34 0 0 0 68 0V72M80 116v34M60 150h40" fill="none" stroke="#1d1f1a" stroke-width="3" stroke-linecap="round"></path><path d="M57 60h46M70 32h20M67 42h26M67 51h26" stroke="#1d1f1a" stroke-width="2.4" stroke-linecap="round"></path><circle cx="80" cy="79" r="6.5" fill="oklch(0.62 0.19 39)"></circle><path d="M30 46q-12 20 0 42M17 38q-18 28 0 58M130 46q12 20 0 42M143 38q18 28 0 58" fill="none" stroke="oklch(0.62 0.19 39)" stroke-width="3.2" stroke-linecap="round"></path></g></svg>'
 d3=desk(f'<div class="split"><div class="spl">{HDR}<div class="dcenter"><div class="dcard flat">{E["pin"]}</div></div></div><div class="spr">{ART}</div></div>')
 def bg(n): return '<div class="fakebg">'+'<span class="fb h"></span>'+'<span class="fb c"></span>'*n+'</div>'
@@ -79,7 +78,7 @@ body+=sec('3 · Почта и пароль')+row([('Вход','pin'),('Реги�
 body+=sec('4 · Окно поверх страницы','гость нажал «Сохранить»')+'<div class="rw">'+f'<div><div class="cap"><span class="num">1</span><b>Вход</b></div>{sheet}</div><div><div class="cap"><span class="num">2</span><b>Код</b></div>{sheet2}</div><div><div class="cap"><span class="num">3</span><b>Вернулся туда же</b></div>{sheet3}</div></div>'
 body+=sec('Что может пойти не так')+'<div class="rw wrap">'+''.join(f'<div><div class="cap"><b>{t}</b></div>{phone(k)}</div>' for t,k in [('Ошибка в почте','e1'),('Неверный код','e2'),('Код устарел','e3'),('Много попыток','e4'),('Telegram: «Это не я»','e5'),('Нет связи','e6'),('Почта уже занята','e7'),('Новое устройство','e8')])+'</div>'
 body+=sec('Планшет')+'<div class="rw">'+''.join(f'<div><div class="cap"><b>{t}</b></div>{tablet(k)}</div>' for t,k in [('Код на почту','mailtg'),('Код','code'),('Ждём Telegram','tgwait')])+'</div>'
-body+=sec('Компьютер')+'<div class="rw wrap">'+''.join(f'<div><div class="cap"><b>{t}</b></div>{x}</div>' for t,x in [('Карточка по центру',d1),('Почта и QR Telegram',d2),('Две половины',d3),('Окно поверх страницы',d4)])+'</div></div>'
+body+=sec('Компьютер')+'<div class="rw wrap">'+''.join(f'<div><div class="cap"><b>{t}</b></div>{x}</div>' for t,x in [('Карточка по центру',d1),('Вход через Telegram',d2),('Две половины',d3),('Окно поверх страницы',d4)])+'</div></div>'
 W=2760; H=int(sys.argv[1]) if len(sys.argv)>1 else 8000
 css='''.brd{width:2760px;box-sizing:border-box;padding:48px;background:oklch(0.915 0.01 115);color:var(--fg)}
 .bsec{display:flex;align-items:baseline;gap:16px;margin:72px 0 20px}.bsec:first-child{margin-top:0}
@@ -106,9 +105,6 @@ css='''.brd{width:2760px;box-sizing:border-box;padding:48px;background:oklch(0.9
 .dcenter.over{z-index:4}
 .dcard{position:relative;width:420px;background:var(--card);border:1px solid var(--bd);border-radius:28px;padding:32px;display:flex;flex-direction:column;gap:14px}
 .dcard.flat{background:none;border:0}
-.dcard.two{width:700px;flex-direction:row;gap:40px;align-items:center}
-.dl0{flex:1;display:flex;flex-direction:column;gap:14px}
-.dq{display:flex;flex-direction:column;align-items:center;gap:14px;padding-left:40px;border-left:1px solid var(--bd)}
 .split{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr}.spl{position:relative}.spr{position:relative;overflow:hidden;margin:20px 20px 20px 0;border-radius:28px}.spr svg{position:absolute;inset:0;width:100%;height:100%}
 .scrim{position:absolute;inset:0;background:rgba(20,20,14,.42);z-index:3}
 .mx{position:absolute;right:12px;top:12px;width:44px;height:44px;display:grid;place-items:center;color:var(--mfg)}

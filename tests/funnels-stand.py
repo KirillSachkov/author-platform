@@ -70,6 +70,8 @@ assert enter(31001, "demo_old", outcome="unknown")["document"] == "Первая 
 assert tick()["kind"] == "idle"
 receipt = 3500001
 assert enter(31001, "demo_old", update_id=receipt)["document"] == "Первая версия"
+assert tick()["kind"]=="idle"
+update(31001,"/subscribe")
 old_step = tick("unknown")
 assert old_step["text"] == "Первая версия" and old_step["outcome"] == "unknown"
 update(31001, "/start f_demo_old", update_id=receipt)
@@ -98,6 +100,8 @@ def branch_state(contact):
         version=new, contact=str(contact))
 
 assert enter(31002, "demo_new")["document"] == "Вторая версия"
+assert tick()["kind"]=="idle"
+update(31002,"/subscribe")
 choose(31002, tick(), 1)
 assert branch_state(31002) == "pending"
 update(31002, "/stop")
@@ -105,6 +109,8 @@ assert branch_state(31002) == "suppressed"
 assert tick()["text"] == "Рассылка отключена."
 assert tick()["kind"] == "idle"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
+assert tick()["kind"]=="idle"
+update(31003,"/subscribe")
 choose(31003, tick(), 1)
 assert branch_state(31003) == "pending"
 command("stop", versionId=new)
@@ -146,7 +152,20 @@ def reserve_job():
 def dispatch(job):
     return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","dispatch",job["id"]))
 
+# Returning consent cannot revive a claimed message from before /stop.
+enter(31007,"demo_old")
+update(31007,"/subscribe")
+claimed=reserve_job()
+assert claimed["chat"]=="31007"
+update(31007,"/stop")
+update(31007,"/subscribe")
+assert dispatch(claimed)=="suppressed"
+assert tick()["text"]=="Рассылка отключена."
+assert tick()["kind"]=="idle"
+
 assert enter(31005,"demo_old")["document"] == "Первая версия"
+assert tick()["kind"]=="idle"
+update(31005,"/subscribe")
 reserved_step = reserve_job()
 assert reserved_step["chat"] == "31005" and reserved_step["text"] == "Первая версия"
 command("stop",versionId=old)
@@ -157,10 +176,14 @@ broadcast(owner,operationId=operation,recipients=["31001"],text="После ре
 reserved_broadcast = reserve_job()
 assert reserved_broadcast["chat"] == "31001"
 update(31001,"/stop")
+update(31001,"/subscribe")
 assert dispatch(reserved_broadcast) == "suppressed"
 assert command("status",operationId=operation)["deliveries"] == {"suppressed":1}
 
 assert tick()["text"] == "Рассылка отключена."
+
+update(31001,"/stop")
+assert tick()["text"]=="Рассылка отключена."
 
 # Snapshot all subscribers once. New contacts and unsubscribes cannot expand the audience.
 operation = str(uuid4())
@@ -175,7 +198,7 @@ while True:
     assert message["text"] == mass["text"]
     recipients.append(message["chat"])
 assert len(set(recipients)) == len(recipients)
-assert set(recipients) & {"31001","31002","31003","31004","31005"} == {"31003","31005"}
+assert set(recipients) & {"31001","31002","31003","31004","31005","31007"} == {"31003","31005","31007"}
 assert enter(31006, "demo_old")["document"] == "Первая версия"
 command("confirm", **confirm_all)
 assert tick()["kind"] == "idle"

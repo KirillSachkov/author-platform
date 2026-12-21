@@ -25,6 +25,7 @@ import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
+  publicationTopics,
   publicationCourses,
   supportMaterials,
   providerAuthorization,
@@ -50,7 +51,7 @@ import { handleIdentity } from "./modules/identity/index.js";
 import { handleDelegation } from "./modules/delegation/index.js";
 const workshop = toNodeHandler(handleWorkshop);
 const funnels = toNodeHandler((request: Request) =>
-  handleFunnels(request, publicationCourses),
+  handleFunnels(publicationTopics, request, publicationCourses),
 );
 const authorize = toNodeHandler(providerAuthorization);
 const webhook = toNodeHandler(videoWebhook);
