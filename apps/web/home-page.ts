@@ -1,14 +1,14 @@
+import { cardArt, fallbackCover } from "./catalogue-cover.js";
+import { readerPreview } from "./reader-preview.js";
+import { homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
-import type { z } from "zod";
-import type { announcement } from "../../packages/contracts/announcements.js";
+import type { HomeData } from "./home-data.js";
+export type { HomeData } from "./home-data.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
-import type { communityView } from "../../packages/contracts/community.js";
-import type { ReaderGuide } from "../../packages/contracts/club-guides.js";
 import type {
   KnowledgeCard,
   LearnerProgramme,
 } from "../../packages/contracts/learning.js";
-import type { LiveItem } from "../../packages/contracts/live.js";
 import { newsBoard } from "./announcements-page.js";
 import {
   cabinetPage,
@@ -22,11 +22,13 @@ import {
 } from "./cabinet-shell.js";
 import {
   courseCard,
+  cardLabel,
   courseInProgress,
   courseMeta,
   courseRoute,
   kindLabel,
   lead,
+  previewTile,
   materialCard,
   row,
 } from "./course-cards.js";
@@ -35,22 +37,6 @@ import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
-export interface HomeData {
-  cabinet: Cabinet;
-  programme: LearnerProgramme | null;
-  news: z.infer<typeof announcement>[] | null;
-  lives: LiveItem[] | null;
-  cards: KnowledgeCard[] | null;
-  files: {
-    id?: string | undefined;
-    title: string;
-    source?: string | null | undefined;
-  }[];
-  guides: ReaderGuide[];
-  community: z.infer<typeof communityView> | null;
-  seen: boolean;
-  payment?: string;
-}
 interface Part {
   side?: boolean;
   body: string;
@@ -97,7 +83,7 @@ function heroCourse(course: CourseCard, data: HomeData) {
     { label: "Программа", route: courseRoute(course.id), icon: "first" },
     ...(data.lives?.length ? [liveTile] : []),
   ];
-  return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("chcov-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
+  return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("cover-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
 }
 function nextLessons(programme: LearnerProgramme) {
   const ordered = programme.materials;
@@ -123,10 +109,21 @@ function nextLessons(programme: LearnerProgramme) {
           .join("")}</div>`
     : "";
 }
-function personalMaterialRows(data: Pick<HomeData, "cards" | "files">) {
+function personalMaterialRows(
+  data: Pick<HomeData, "cards" | "files">,
+  tiles = false,
+) {
   const own = (data.cards ?? [])
     .filter((c) => c.saved || c.received.length)
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
+  if (tiles)
+    return [
+      ...data.files.map(
+        (f) =>
+          `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
+      ),
+      ...own.map((c) => materialCard(c)),
+    ];
   return [
     ...data.files.map((f) =>
       row({
@@ -269,17 +266,20 @@ export function personalHomePage(
 ) {
   const title = tab === "courses" ? "Мои курсы" : "Мои материалы";
   const rows = materials
-    ? personalMaterialRows({
-        cards: materials.cards,
-        files: materials.files ?? [],
-      })
+    ? personalMaterialRows(
+        {
+          cards: materials.cards,
+          files: materials.files ?? [],
+        },
+        !!readerPreview,
+      )
     : cabinet.courses.map(courseCard);
   const error =
     materials && (!materials.cards || !materials.files)
       ? failed("Не удалось загрузить материалы", "/?tab=materials")
       : "";
   const list = rows.length
-    ? `<div class="sec ${tab === "courses" ? "cshelf" : "rows"}">${rows.join("")}</div>`
+    ? `<div class="sec ${tab === "courses" ? "cshelf" : readerPreview ? "kc-grid" : "rows"}">${rows.join("")}</div>`
     : error
       ? ""
       : `<p class="empty">${tab === "courses" ? "Пока нет курсов" : "Пока нет материалов"}</p>`;
@@ -288,7 +288,8 @@ export function personalHomePage(
     cabinet,
     section: "home",
     menu: personalMenu(tab),
-    body: `<div class="page">${hero(title, cabinet)}${list}${error}</div>`,
+    scripts: readerPreview && materials ? ["/knowledge.js"] : [],
+    body: `<div class="page${readerPreview && materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
 // Home uses the reader's existing routes. No local role is required.
@@ -314,7 +315,7 @@ function clubHome(data: HomeData) {
   });
   if (data.guides.some((g) => g.kind === "navigation"))
     shortcuts.push({
-      label: "Навигация",
+      label: readerPreview ? "Маршруты" : "Навигация",
       route: "/club/navigation",
       icon: "compass",
     });
@@ -340,12 +341,12 @@ function clubHome(data: HomeData) {
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     )
     .slice(0, 6);
-  const covers = ["sound", "light", "first", "free"];
+
   const notices = news?.length
     ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
     : "";
   const latest = fresh.length
-    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card, i) => `<a href="${h(card.route!)}"><span class="art">${card.fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">` : artwork("cover-" + covers[i % covers.length])}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`
+    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art catalogue-art">${cardArt(card, !!card.route)}<span class="catalogue-kind">${h(cardLabel(card))}</span></span><b>${h(card.title)}</b></a>`).join("")}</div></section>`
     : "";
   const courses =
     !flow && !notices && !latest && cabinet.courses.length
@@ -364,8 +365,14 @@ function clubHome(data: HomeData) {
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
-    scripts: ["/home.js", "/live.js"],
+    body: readerPreview
+      ? homePrototype(data, errors, tiles(shortcuts))
+      : `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
+    scripts: [
+      "/home.js",
+      "/live.js",
+      ...(readerPreview ? ["/knowledge.js"] : []),
+    ],
   });
 }
 export function homePage(data: HomeData) {
@@ -392,11 +399,15 @@ export function homePage(data: HomeData) {
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: `<div class="page">${hero("Главная", cabinet)}${quiet}${
+    body: `<div class="page">${hero("Главная", cabinet, "navigation")}${quiet}${
       all.length
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`
         : '<div class="emptycard" style="margin-top: 16px"><div class="bt">Здесь появятся твои курсы и материалы</div><a class="btn btn-pri" href="/courses/library">Знания</a></div>'
     }</div>`,
-    scripts: ["/home.js", "/live.js"],
+    scripts: [
+      "/home.js",
+      "/live.js",
+      ...(readerPreview ? ["/knowledge.js"] : []),
+    ],
   });
 }

@@ -112,7 +112,15 @@ export async function readerGuides(
     if (!g.published || g.scope !== scope) return [];
     const sections = visibleSections(g.published.sections, targets);
     return sections.length
-      ? [{ id: g.id, kind: g.kind, title: g.published.title, sections }]
+      ? [
+          {
+            id: g.id,
+            kind: g.kind,
+            title: g.published.title,
+            cover: g.published.cover,
+            sections,
+          },
+        ]
       : [];
   });
 }

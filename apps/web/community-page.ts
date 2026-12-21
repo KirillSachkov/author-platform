@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import { movedEditor } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -56,6 +57,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   if (path === "/club/navigation") {
     res.end(
       navigatorPage(guides, cabinet, {
+        cards: readerPreview ? await knowledgeCards(cookie) : [],
         fromKnowledge: url.searchParams.get("from") === "knowledge",
       }),
     );
@@ -66,7 +68,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
   if (found)
-    res.end(collectionPage(found, at, cabinet, await knowledgeCards(cookie)));
+    res.end(collectionPage(found, cabinet, await knowledgeCards(cookie)));
   else
     res
       .writeHead(404)

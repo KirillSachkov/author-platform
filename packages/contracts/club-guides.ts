@@ -18,7 +18,22 @@ export const guideSections = z
   .refine(
     (sections) => sections.reduce((n, s) => n + s.steps.length, 0) <= 500,
   );
-const edition = z.strictObject({ title, sections: guideSections });
+export const collectionArt = z.enum([
+  "models",
+  "cost",
+  "prompts",
+  "context",
+  "skills",
+  "harness",
+  "orchestration",
+  "verification",
+  "tools",
+]);
+const edition = z.strictObject({
+  title,
+  sections: guideSections,
+  cover: collectionArt.optional(),
+});
 export const guide = z.strictObject({
   id,
   kind: z.enum(["collection", "navigation"]),
@@ -161,6 +176,7 @@ export function visibleSections(
   });
 }
 export const readerGuide = z.strictObject({
+  cover: collectionArt.optional(),
   id,
   kind: guide.shape.kind,
   title,

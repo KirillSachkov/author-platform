@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
   readerGuide,
@@ -9,12 +10,14 @@ import type {
   LearnerProgramme,
 } from "../../packages/contracts/learning.js";
 import {
+  hero,
   backBar,
   cabinetPage,
   knowledgeMenu,
   progressOf,
 } from "./cabinet-shell.js";
 import {
+  kindLabel,
   courseMenu,
   courseMeta,
   coursePanel,
@@ -102,10 +105,12 @@ export function navigatorPage(
   guides: ReaderGuide[],
   cabinet: Cabinet,
   {
+    cards = [],
     course,
     lives,
     fromKnowledge = false,
   }: {
+    cards?: KnowledgeCard[];
     course?: LearnerProgramme;
     lives?: number;
     fromKnowledge?: boolean;
@@ -114,6 +119,87 @@ export function navigatorPage(
   const sections = guides
     .filter((g) => g.kind === "navigation")
     .flatMap((guide) => guide.sections.map((section) => ({ guide, section })));
+  if (!course && readerPreview) {
+    const routes = [
+      [
+        "Записать голос без гула",
+        "Проверь комнату, выбери расстояние и сравни две записи.",
+        [
+          "Как убрать гул в комнате",
+          "Расстояние до источника",
+          "Два микрофона и один голос",
+        ],
+      ],
+      [
+        "Собрать звуковую историю",
+        "Выстрой начало, соедини реплики и проверь финал.",
+        [
+          "Первая минута истории",
+          "Склейка без щелчка",
+          "Звуковой переход",
+          "Разбор финальной сцены",
+        ],
+      ],
+      [
+        "Подготовиться к полевой записи",
+        "Собери оборудование и зафиксируй звуки на месте.",
+        [
+          "Чек-лист перед выездом",
+          "Как слушать пространство",
+          "Дневник наблюдений",
+        ],
+      ],
+    ] as const;
+    const tasks = routes
+      .map(([name, description, titles], i) => {
+        const lessons = titles.flatMap((t) =>
+          cards.filter((c) => c.title === t && c.route),
+        );
+        if (lessons.length < 2) return "";
+        const minutes = lessons.reduce(
+          (sum, c) =>
+            sum +
+            Math.max(
+              1,
+              c.fact?.minutes || Math.ceil((c.fact?.seconds || 0) / 60),
+            ),
+          0,
+        );
+        const tips = [
+          [
+            "Найди самое тихое место в комнате.",
+            "Запиши одну фразу с двух расстояний.",
+            "Сравни, как микрофоны передают голос.",
+          ],
+          [
+            "Выбери звук, с которого начнётся история.",
+            "Соедини две реплики.",
+            "Послушай переход в наушниках.",
+            "Проверь, понятна ли концовка без пояснений.",
+          ],
+          [
+            "Проверь питание и свободное место.",
+            "Отметь близкие и дальние звуки.",
+            "Запиши место и время каждого дубля.",
+          ],
+        ];
+        return `<details class="kf-route" data-path="${i}" ${i === 0 ? "open" : ""}><summary><strong>${name}</strong>${icon("down", 18)}<span>${description}</span><small><output></output> · около ${minutes} мин</small></summary><ol>${lessons.map((c) => `<li><input type="checkbox" value="${c.id}" aria-label="Пройдено – ${h(c.title)}"><a href="${h(c.route!)}"><span>${h(c.title)}<small>${tips[i]?.[titles.findIndex((t) => t === c.title)]}</small></span>${icon("chevron", 16)}</a></li>`).join("")}</ol><a class="kf-go" href="${h(lessons[0]!.route!)}">Начать маршрут</a></details>`;
+      })
+      .join("");
+    const plan = sections
+      .map(
+        ({ section, guide }) =>
+          `<section class="sec"><h2 class="h2">${h(section.title)}</h2><div class="rows">${section.steps.map((step, n) => stepRow(step, guide, cabinet, undefined, n + 1, fromKnowledge)).join("")}</div></section>`,
+      )
+      .join("");
+    return cabinetPage({
+      title: "Маршруты",
+      cabinet,
+      section: "knowledge",
+      menu: knowledgeMenu(cabinet, "navigator"),
+      body: `<div class="page kp">${hero("Маршруты", cabinet, "navigation")}<div class="kf-routes">${tasks}</div>${plan}</div>`,
+    });
+  }
   const back = course ? courseRoute(course.id) : "/courses/library";
   const title = course ? "Навигация по курсу" : "Навигация";
   return cabinetPage({
@@ -159,11 +245,49 @@ function collectionMaterial(
 }
 export function collectionPage(
   guide: ReaderGuide,
-  index: number,
   cabinet: Cabinet,
   cards: KnowledgeCard[],
 ) {
   const byId = new Map(cards.map((card) => [card.id, card]));
+  if (readerPreview) {
+    let number = 0;
+    const sections = guide.sections.filter((section) => section.steps.length);
+    const rows = sections
+      .map((section) => {
+        const start = number + 1;
+        const entries = section.steps
+          .map((step) => {
+            const card =
+              step.kind === "material" ? byId.get(step.id) : undefined;
+            const closed = card?.route === null;
+            const sub = closed
+              ? "Доступ закрыт"
+              : card?.fact
+                ? kindLabel(card.fact)
+                : kinds[step.kind];
+            const description = `<span class="nstep" aria-hidden="true">${++number}</span><span class="set-copy"><span>${h(step.title)}</span><small>${h(sub)}</small>${step.note && !closed ? `<small>${h(step.note)}</small>` : ""}</span>`;
+            const bookmark =
+              card && !closed
+                ? `<button type="button" class="set-mark" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 18)}</button>`
+                : "";
+            return `<li>${closed ? `<div>${description}${icon("lock", 17)}</div>` : `<a href="${h(stepRoute(step, guide))}">${description}</a>`}${bookmark}</li>`;
+          })
+          .join("");
+        const list = `<ol start="${start}" role="list">${entries}</ol>`;
+        return sections.length > 1
+          ? `<section class="set-group"><h2 class="h2">${h(section.title)}</h2>${list}</section>`
+          : list;
+      })
+      .join("");
+    return cabinetPage({
+      title: guide.title,
+      cabinet,
+      section: "knowledge",
+      menu: knowledgeMenu(cabinet, "collections"),
+      scripts: ["/knowledge.js"],
+      body: `<div class="page kp set-page"><div class="hero object-heading"><a data-back data-return href="/courses/library" aria-label="Ко всем материалам">${icon("arrow", 20)}</a><h1 class="h1">${h(guide.title)}</h1></div>${rows || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
+    });
+  }
   const size = collectionSize(guide);
   const lists = guide.sections
     .filter((section) => section.steps.length)
@@ -190,6 +314,7 @@ export function collectionPage(
     section: "knowledge",
     bars: backBar("Подборки", "/courses/library?view=collections"),
     menu: knowledgeMenu(cabinet, "collections"),
-    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(index)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
+
+    body: `<div class="page cpage"><span class="colcov" style="border-radius: 18px; height: 96px; margin-bottom: 14px" aria-hidden="true">${collectionCover(guide)}</span><div class="mono mutc">Подборка · ${materialsCount(size)}</div><h1 class="h1" style="margin-top: 6px">${h(guide.title)}</h1>${lists || '<p class="empty">В подборке пока нет материалов.</p>'}</div>`,
   });
 }

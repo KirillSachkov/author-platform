@@ -22,6 +22,7 @@ services:
     user: "${RELEASE_UID:?}:${RELEASE_GID:?}"
     environment:
       STAND_ROLE_KEY: ""
+      STAND_SERVER_PREVIEW: "${STAND_SERVER_PREVIEW:-0}"
       STAND_TLS: "1"
       PLATFORM_LOCAL_DELIVERY: "1"
       PLATFORM_LOCAL_TELEGRAM: "1"

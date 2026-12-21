@@ -1,3 +1,4 @@
+import { readerPreview } from "./reader-preview.js";
 import { rolePanel } from "./local-roles.js";
 import {
   cabinetView,
@@ -9,10 +10,13 @@ import { escapeHtml as h } from "./html.js";
 import { skeletons } from "./skeleton.js";
 
 export const cabinetHead =
+  (readerPreview
+    ? '<script type="module" src="/navigation-prototype.js"></script>'
+    : "") +
   '<link rel="stylesheet" href="/cabinet.css"><script src="/cabinet-theme.js"></script><script type="module" src="/cabinet.js"></script>';
 const policy = (script: string, frames: string) =>
   `default-src 'none'; script-src 'self'${script}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none';${frames} frame-ancestors 'none'`;
-export const pagePolicy = policy("", "");
+export const pagePolicy = policy("", readerPreview ? " media-src 'self';" : "");
 // Only pages that may hold a lesson load the provider's player.
 export const lessonPolicy = policy(
   " https://player.kinescope.io/latest/iframe.player.js",
@@ -106,7 +110,13 @@ function avatar(cabinet: Cabinet, cls: string, tag = "span", attributes = "") {
 export const profileAvatar = (cabinet: Cabinet) => avatar(cabinet, "pava");
 
 // The heading row of the three sections; on a phone it leads to the account.
-export function hero(title: string, cabinet: Cabinet | null) {
+export function hero(
+  title: string,
+  cabinet: Cabinet | null,
+  mode: "page" | "navigation" = "page",
+) {
+  if (readerPreview && cabinet && mode === "navigation")
+    return `<h1 class="page-context">${h(title)}</h1>`;
   const label = isMember(cabinet) ? "Кабинет · участник клуба" : "Кабинет";
   return `<div class="hero"><h1 class="h1">${h(title)}</h1>${cabinet ? avatar(cabinet, "ava", "a", `href="/account" aria-label="${label}"`) : '<a class="login" data-guest-sign-in href="/account">Войти</a>'}</div>`;
 }
@@ -224,12 +234,96 @@ export function cabinetPage(page: CabinetPage) {
   const header = solo
     ? ""
     : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
-  const side =
-    solo || !context
+  const member = cabinet?.club.lifetime
+    ? "Бессрочный доступ"
+    : cabinet?.club.expires
+      ? "В клубе до " + longDate(cabinet.club.expires, false)
+      : "";
+  const active = page.profile ? "account" : (section ?? "home");
+  const groups = [
+    ...sections,
+    {
+      key: "account",
+      route: "/account",
+      label: signedIn ? "Кабинет" : "Войти",
+      icon: "profile",
+    },
+  ];
+  const fold =
+    '<button class="fold" type="button" aria-label="Свернуть или развернуть меню" data-fold><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg></button>';
+  const items = groups.map((s) => {
+    const selected = s.key === active;
+    const alt: PanelItem[] =
+      !cabinet || publicPage
+        ? []
+        : s.key === "courses"
+          ? [
+              { label: "Все курсы", route: "/courses", icon: "grid" },
+              { label: "В процессе", route: "/courses?mine=1", icon: "book" },
+              {
+                label: "Завершённые",
+                route: "/courses?completed=1",
+                icon: "book",
+              },
+            ]
+          : s.key === "knowledge"
+            ? knowledgeMenu(cabinet)
+            : s.key === "home"
+              ? personalMenu()
+              : profileMenu("profile");
+    const content = selected
+      ? context
+      : contextMenu(alt.map((item) => ({ ...item, on: false })));
+    const primary =
+      '<a class="dest" href="' +
+      s.route +
+      '" title="' +
+      s.label +
+      '" aria-label="' +
+      s.label +
+      '"' +
+      (selected ? ' aria-current="true"' : "") +
+      ">" +
+      icon(s.icon, 20) +
+      "<span>" +
+      s.label +
+      "</span></a>";
+    const expand =
+      content && (!selected || !programme)
+        ? '<button type="button" data-expand aria-label="Подразделы" aria-expanded="' +
+          (selected ? "true" : "false") +
+          '">' +
+          icon("arrowsmall", 15) +
+          "</button>"
+        : "";
+    return {
+      primary,
+      html:
+        '<div class="navgroup' +
+        (selected ? " selected" : "") +
+        '"><div class="navline">' +
+        primary +
+        expand +
+        "</div>" +
+        (content
+          ? '<div class="navchildren"' +
+            (selected ? "" : " hidden") +
+            ">" +
+            content +
+            "</div>"
+          : "") +
+        "</div>",
+    };
+  });
+  const side = !readerPreview
+    ? solo || !context
       ? ""
-      : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`;
+      : `<nav class="side" aria-label="${programme ? "Программа урока" : "Навигация раздела"}">${context}</nav>`
+    : solo
+      ? ""
+      : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div><div class="railfoot">${member ? '<a class="term" href="/club">' + icon("crown", 16) + h(member) + "</a>" : ""}${author}<button type="button" title="Сменить тему" data-theme-flip>${icon("theme", 19)}<span>Сменить тему</span></button></div></nav>`;
   const profileTab = signedIn
-    ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Профиль</span></a>`
+    ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>${readerPreview ? "Кабинет" : "Профиль"}</span></a>`
     : "";
   const bottom = solo
     ? ""
@@ -272,18 +366,22 @@ export function knowledgeMenu(
       label: "Все материалы",
       icon: "files",
       route: "/courses/library",
-      on: on === "all",
+      on: on === "all" || (!!readerPreview && on === "collections"),
     },
-    {
-      label: "Подборки",
-      icon: "star",
-      route: "/courses/library?view=collections",
-      on: on === "collections",
-    },
+    ...(readerPreview
+      ? []
+      : [
+          {
+            label: "Подборки",
+            icon: "star",
+            route: "/courses/library?view=collections",
+            on: on === "collections",
+          },
+        ]),
     ...(cabinet.navigator
       ? [
           {
-            label: "Навигация",
+            label: readerPreview ? "Маршруты" : "Навигация",
             icon: "compass",
             route: "/club/navigation?from=knowledge",
             on: on === "navigator",
@@ -301,7 +399,7 @@ export function knowledgeMenu(
         ]
       : []),
     {
-      label: "Сохранённое",
+      label: readerPreview ? "Закладки" : "Сохранённое",
       icon: "mark",
       route: "/courses/library?filter=saved",
       on: on === "saved",

@@ -1,6 +1,6 @@
 // Derives the product's stylesheet and graphics from the editable design.
 // Usage: node tools/design/port.mjs <output directory>
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const canvas = new URL("../../design/canvas/project/", import.meta.url);
@@ -196,7 +196,7 @@ const graphics = {};
 const markup = app.slice(app.indexOf("</helmet>"), app.indexOf("</x-dc>"));
 const clean = (svg) =>
   svg.replace(/\s+/g, " ").replace(/> </g, "><").trim();
-for (const container of ["cover", "ccov", "chcov", "colcov", "anDart", "pcov"]) {
+for (const container of ["anDart", "pcov"]) {
   const pattern = new RegExp(
     `<(?:span|button) class="${container}"[^>]*>([\\s\\S]*?)</(?:span|button)>`,
   );
@@ -285,9 +285,12 @@ for (const [name, pattern] of Object.entries(learnerIcons)) {
 }
 for (const [name, inner] of Object.entries(icons))
   graphics["work-" + name] = inner;
-const covers = common.slice(common.indexOf("COVER = {"), common.indexOf("CSS ="));
-for (const [, name, svg] of covers.matchAll(/^ '(\w+)': '(<svg[^\n]*)',$/gm))
-  graphics["work-cover-" + name] = svg;
+// Reader cards, checkout and editor share the same source artwork.
+delete graphics["pcov-first"];
+for (const file of (await readdir(new URL("catalogue/", canvas))).sort()) {
+  if (/^(cover|colcov)-[a-z]+\.svg$/.test(file))
+    graphics[file.slice(0, -4)] = (await read("catalogue/" + file)).trim();
+}
 
 const out = process.argv[2];
 if (!out) throw Error("Output directory required");

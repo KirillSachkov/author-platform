@@ -15,7 +15,7 @@ import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
 import { knowledge, authorLibrary } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
-import { publicationFromToken } from "../access/index.js";
+import { openedPublication, publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
 import {
   completed,
@@ -174,6 +174,17 @@ export async function handleCourses(req: Request) {
     return handleProgress(req, parts, path.startsWith("/api/v1/lessons/"));
   if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
     const [mid, assets, key] = parts;
+    if (
+      req.method === "POST" &&
+      parts.length === 2 &&
+      assets === "opened" &&
+      mid &&
+      z.uuid().safeParse(mid).success
+    ) {
+      const token = deliveryToken(req.headers);
+      if (token) await openedPublication(token, mid);
+      return new Response(null, { status: 204 });
+    }
     if (
       req.method !== "GET" ||
       !mid ||
@@ -462,16 +473,14 @@ async function readLesson(
   const account = await resolveAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
-  if (!edition.allowed) {
-    const token = headers
-      .get("cookie")
-      ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
-    if (
-      course ||
-      !token ||
-      !z.uuid().safeParse(token).success ||
-      (await publicationFromToken(token)) !== mid
-    )
+  if (
+    !edition.allowed ||
+    (!account &&
+      !course &&
+      headers.get("cookie")?.includes("publication_delivery="))
+  ) {
+    const token = deliveryToken(headers);
+    if (course || !token || (await publicationFromToken(token)) !== mid)
       return error(account ? 403 : 401, "course_required");
   }
   if (key && resource === "playback") {
@@ -657,4 +666,15 @@ export function transferProgrammes(
   ...args: Parameters<typeof transferCatalogue.transferProgrammes>
 ) {
   return transferCatalogue.transferProgrammes(...args);
+}
+import { materialCategories } from "./adapters/database.js";
+export function publicationTopics(ids: string[]) {
+  return materialCategories(ids);
+}
+
+function deliveryToken(headers: Headers) {
+  const value = headers
+    .get("cookie")
+    ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+  return z.uuid().safeParse(value).data;
 }
