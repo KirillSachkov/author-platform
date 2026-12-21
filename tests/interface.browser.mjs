@@ -1357,6 +1357,30 @@ test("reader preview can remove a bookmark after opening personal materials dire
   assert.equal(state.saved.has(1), false);
 });
 
+async function checkLessonContext(page) {
+  const course = page.locator(".lesson-course");
+  await course.waitFor();
+  assert.match(await course.innerText(), /Подкаст и видео с нуля/);
+  assert.equal(await course.getAttribute("href"), `/courses/${learner}?published=1`);
+  assert.match(await page.locator(".lplace").innerText(), /Модуль 2\. Запись дома.*урок 1 из 2/s);
+  assert.equal(await page.locator(".lhead .tocourse").count(), 0);
+}
+
+test("lesson context links directly to the programme on phone and desktop", async (t) => {
+  const { page, go, path } = await openCourse(t, { preview: true });
+  page.setDefaultTimeout(3000);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await go(path(4));
+    await checkLessonContext(page);
+    await page.screenshot({ path: join(args.out, `context-${width}.png`) });
+    await page.locator(".lesson-course").click();
+    await page.waitForURL(u => u.pathname === `/courses/${learner}`);
+    await go(path(1));
+    assert.doesNotMatch(await page.locator(".lplace").innerText(), /Модуль/);
+  }
+});
+
 test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
   const { page, go, path } = await openCourse(t, { preview: true });
   page.setDefaultTimeout(3500);
@@ -1369,6 +1393,7 @@ test("reader preview keeps the library and scroll position when returning from a
   assert.ok(before > 0);
   await target.click();
   await page.waitForURL((u) => u.pathname === path(4));
+  await checkLessonContext(page);
   const back = page.locator(".object-back");
   assert.ok((await back.getAttribute("href")).endsWith(url));
   await back.click();

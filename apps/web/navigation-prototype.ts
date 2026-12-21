@@ -140,7 +140,6 @@ function mountPageHeading() {
   back.className = "object-back";
   heading.append(back, title);
   if (source.matches(".lhead")) {
-    // When the lesson was opened from another section, keep the course link too.
     main.querySelectorAll(".lbar .tocourse").forEach((link) => link.remove());
     const programme = main.querySelector(".lbar .lpr");
     if (programme) {
@@ -162,9 +161,11 @@ function mountLibrary() {
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
       ".lhead .tocourse, .bars .cbar .back-link",
     )) {
-      const back = link.classList.contains("tocourse")
-        ? (link.cloneNode(true) as HTMLAnchorElement)
-        : link;
+      const back =
+        link.classList.contains("tocourse") &&
+        !document.querySelector(".lesson-course")
+          ? (link.cloneNode(true) as HTMLAnchorElement)
+          : link;
       if (back !== link) link.before(back);
       back.setAttribute("data-return", "");
       back.href = origin.url;

@@ -1945,6 +1945,17 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 .app .lpad .object-heading h1 {flex-basis:0}
 .app .lpad .object-heading .lpr {font-size:0;gap:0;min-width:44px}
 .app .lpad .object-heading + .acts {margin-bottom:20px}
+.app .lesson-course {
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  max-width:100%;
+  color:var(--acct);
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+.app .lesson-course:hover {text-decoration:underline}
+.app .lesson-course + .lplace {margin-top:0;font-family:inherit;font-size:.875rem;line-height:1.4;overflow-wrap:anywhere}
 .app .lhead .tocourse[data-return] {display:inline-flex}
 .app .set-group {background:var(--sec);border-radius:22px;padding:16px;margin-block:16px}
 .app .set-group .h2 {margin:0 6px}

@@ -68,12 +68,15 @@ export function lessonPlace(
   course: LearnerProgramme,
   id: string,
   total = true,
+  nameModule = false,
 ) {
   const modules = course.entries.filter((e) => "lessons" in e);
   for (const entry of course.entries) {
     const place = lessonsOf(entry).find((p) => p.materialId === id);
     if (!place) continue;
-    if (place.optional) return "Материал курса";
+    const title = nameModule && "lessons" in entry ? entry.title.trim() : "";
+    if (place.optional)
+      return title ? title + " · материал курса" : "Материал курса";
     const inModule = "lessons" in entry;
     const counted = (
       inModule ? entry.lessons : course.entries.flatMap(lessonsOf)
@@ -81,7 +84,7 @@ export function lessonPlace(
     const n = counted.findIndex((p) => p.materialId === id) + 1;
     const tail = total ? ` из ${counted.length}` : "";
     return inModule
-      ? `Модуль ${modules.findIndex((m) => m.id === entry.id) + 1} · урок ${n}${tail}`
+      ? `Модуль ${modules.findIndex((m) => m.id === entry.id) + 1}${title ? ". " + title : ""} · урок ${n}${tail}`
       : `Урок ${n}${tail}`;
   }
   return "Материал";
@@ -576,7 +579,13 @@ export function lessonPage(view: LessonView) {
     programme
       ? chapterBlock(programme, { here: id, scope, route: address })
       : "";
-  const place = programme ? lessonPlace(programme, id) : "";
+  const place = programme
+    ? lessonPlace(programme, id, true, readerPreview)
+    : "Материал курса";
+  const courseLink =
+    readerPreview && programme
+      ? `<a class="lesson-course" href="${programmeRoute}">${h(programme.title)}</a>`
+      : "";
   const back = source
     ? `<a class="tosrc" data-back data-return href="${h(source.route)}">${icon("return", 16)}<span class="rett">${h("label" in source ? source.label : source.title)}</span></a>`
     : "";
@@ -590,7 +599,7 @@ export function lessonPage(view: LessonView) {
     sheets: programme
       ? `<button type="button" class="scrim" data-scrim="programme-sheet" data-close-sheet aria-label="Закрыть программу" hidden></button><div class="sheet" id="programme-sheet" role="dialog" aria-modal="true" aria-label="Программа курса" hidden><div class="grab"></div><div class="shd"><span class="rt"><span class="h2">Программа</span></span><button type="button" class="iconbtn" data-close-sheet aria-label="Закрыть">${icon("cross")}</button></div><div class="shch">${block("sheet")}</div></div>`
       : "",
-    body: `<div class="lwrap"><article class="lpad"${visits(view)}><div class="lhead"><a class="tocourse" data-back data-return href="${programmeRoute}">${icon("arrow", 20)}К курсу</a>${back}</div>${actions(false)}<div class="mono mutc lplace">${programme ? h(place) : "Материал курса"}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}">${h(view.title)}</h1><div class="prose">${view.content}</div>${actions(true)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}</article></div>`,
+    body: `<div class="lwrap"><article class="lpad"${visits(view)}><div class="lhead"><a class="tocourse" data-back data-return href="${programmeRoute}">${icon("arrow", 20)}К курсу</a>${back}</div>${actions(false)}${courseLink}<div class="mono mutc lplace">${h(place)}</div><h1 class="h1${view.title.length > 50 ? " long" : ""}">${h(view.title)}</h1><div class="prose">${view.content}</div>${actions(true)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}</article></div>`,
     scripts: [
       previewing ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
