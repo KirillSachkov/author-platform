@@ -23,6 +23,7 @@ export interface HomeData {
     | null;
   guides: ReaderGuide[];
   community: z.infer<typeof communityView> | null;
+  authorClub?: HomeData["community"];
   seen: boolean;
   payment?: string;
 }

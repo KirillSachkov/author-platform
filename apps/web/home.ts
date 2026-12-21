@@ -12,7 +12,12 @@ import {
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
-import { isMember, pagePolicy, readCabinet } from "./cabinet-shell.js";
+import {
+  homeRole,
+  isMember,
+  pagePolicy,
+  readCabinet,
+} from "./cabinet-shell.js";
 import { courseInProgress } from "./course-cards.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
@@ -37,6 +42,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
   const cabinet = await readCabinet(cookie);
+  if (readerPreview && req.headers["x-home-role"] === "1") {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.end(homeRole(cabinet));
+    return;
+  }
   if (!cabinet || !cookie) {
     res.end(accountPage());
     return;
@@ -68,43 +78,53 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     ? currentCourse(cabinet.courses)
     : ((member ? cabinet.courses.find(courseInProgress) : undefined) ??
       cabinet.courses[0]);
-  const [programme, news, lives, knowledge, files, guides, community, orders] =
-    await Promise.all([
-      course
-        ? part(
-            api("courses/" + course.id, cookie).then((v) =>
-              learnerProgrammeReply.parse(v),
-            ),
-          )
-        : null,
-      part(readNews(cookie)),
-      part(readLives(cookie)),
-      part(
-        api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v)),
-      ),
-      readerPreview
-        ? part(
-            api("courses/library", cookie).then(
-              (v) => libraryReply.parse(v).botFiles,
-            ),
-          )
-        : part(
-            api("courses/knowledge?filter=recent", cookie).then((v) =>
-              recentKnowledgeView
-                .parse(v)
-                .cards.flatMap((c) => ("file" in c ? [c] : [])),
-            ),
+  const [
+    authorClub,
+    programme,
+    news,
+    lives,
+    knowledge,
+    files,
+    guides,
+    community,
+    orders,
+  ] = await Promise.all([
+    readerPreview && cabinet.author && !member && !inspection()
+      ? part(api("community/club", cookie).then((v) => communityView.parse(v)))
+      : null,
+    course
+      ? part(
+          api("courses/" + course.id, cookie).then((v) =>
+            learnerProgrammeReply.parse(v),
           ),
-      member ? part(readGuides(cookie)) : null,
-      inspection()
-        ? { linked: true, rows: [], introduction: null }
-        : part(
-            api(member ? "community/club" : "community/mine", cookie).then(
-              (v) => communityView.parse(v),
-            ),
+        )
+      : null,
+    part(readNews(cookie)),
+    part(readLives(cookie)),
+    part(api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v))),
+    readerPreview
+      ? part(
+          api("courses/library", cookie).then(
+            (v) => libraryReply.parse(v).botFiles,
           ),
-      inspection() ? null : part(readOrders(cookie)),
-    ]);
+        )
+      : part(
+          api("courses/knowledge?filter=recent", cookie).then((v) =>
+            recentKnowledgeView
+              .parse(v)
+              .cards.flatMap((c) => ("file" in c ? [c] : [])),
+          ),
+        ),
+    member ? part(readGuides(cookie)) : null,
+    inspection()
+      ? { linked: true, rows: [], introduction: null }
+      : part(
+          api(member ? "community/club" : "community/mine", cookie).then((v) =>
+            communityView.parse(v),
+          ),
+        ),
+    inspection() ? null : part(readOrders(cookie)),
+  ]);
   const hidden = hiddenNews(cookie);
   res.end(
     homePage({
@@ -115,6 +135,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       cards: knowledge?.cards ?? null,
       files,
       guides: guides ?? [],
+      authorClub,
       community,
       seen: welcomeSeen(cookie, "club"),
       payment: inspection() ? "" : paymentStrip(orders),

@@ -1057,6 +1057,10 @@
   #islands .i-study .iactions {grid-column:1/-1;grid-template-columns:1.25fr 1fr;width:auto;margin-top:4px}
   #islands .i-study .iactions a {min-height:44px;padding-inline:5px;font-size:14px}
 }
+#islands .clubPanel .clubSteps {margin:0}
+#islands .clubPanel .abr {overflow-wrap:anywhere}
+#islands .clubPanel .irow:last-child {padding-bottom:0;border-bottom:0}
+#islands .clubPanel .ferr:empty {display:none}
 
 @media (width < 960px) {
   .app.nv-top > .nav:has(> .tab:nth-child(4)) {

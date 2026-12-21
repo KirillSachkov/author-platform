@@ -18,6 +18,7 @@ export function welcomeSeen(cookie: string | undefined, scope: string) {
 export interface StepOptions {
   scope?: "course" | "club" | "target";
   seen?: boolean;
+  widget?: boolean;
   // The published navigation of this course or club.
   navigation?: string | null;
 }
@@ -93,7 +94,7 @@ function chatStep(row: Row, linked: boolean): Step {
 function onboardingItems(raw: unknown, options: StepOptions) {
   const { linked, rows, introduction } = communityView.parse(raw);
   const { scope = "course", seen = false, navigation } = options;
-  if (!introduction && !rows.length) return null;
+  if (!options.widget && !introduction && !rows.length) return null;
   const welcome: Step[] = introduction
     ? [
         {
@@ -113,22 +114,23 @@ function onboardingItems(raw: unknown, options: StepOptions) {
         },
       ]
     : [];
-  const telegram: Step[] = rows.length
-    ? [
-        {
-          title: "Telegram",
-          status: linked ? "Подключён" : "",
-          step: true,
-          done: linked,
-          ...(linked
-            ? {}
-            : {
-                button: (cls: string) =>
-                  `<a class="${cls}" href="/account#connect-telegram" target="_blank" rel="noopener" aria-label="Подключить Telegram">Подключить</a>`,
-              }),
-        },
-      ]
-    : [];
+  const telegram: Step[] =
+    options.widget || rows.length
+      ? [
+          {
+            title: "Telegram",
+            status: linked ? "Подключён" : "",
+            step: true,
+            done: linked,
+            ...(linked
+              ? {}
+              : {
+                  button: (cls: string) =>
+                    `<a class="${cls}" href="/account#connect-telegram" target="_blank" rel="noopener" aria-label="Подключить Telegram">Подключить</a>`,
+                }),
+          },
+        ]
+      : [];
   const chats = rows.map((row) => chatStep(row, linked));
   const guide: Step[] = navigation
     ? [
@@ -141,6 +143,10 @@ function onboardingItems(raw: unknown, options: StepOptions) {
         },
       ]
     : [];
+  if (options.widget) {
+    const ordered = [...telegram, ...chats, ...welcome];
+    return { ordered, steps: ordered.filter((s) => s.step), scope };
+  }
   const steps = [...welcome, ...telegram, ...chats].filter((s) => s.step);
   return {
     steps,
@@ -165,26 +171,35 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
   const current = steps[index];
   const view = (item: Step, first = false) => {
     const now = item === current;
-    const mark = item.chat
-      ? icon("chat", 16)
-      : item.doc
-        ? icon("doc", 16)
-        : item.done
-          ? icon("check", 14, { style: "stroke-width: 2.6" })
-          : String(steps.indexOf(item) + 1);
-    const cls = item.chat
-      ? now
-        ? "cur"
-        : "chat"
-      : item.doc
-        ? ""
-        : item.done
-          ? "done"
-          : now
+    const mark =
+      options.widget && item.done
+        ? icon("check", 16)
+        : item.chat
+          ? icon("chat", 16)
+          : item.doc
+            ? icon("doc", 16)
+            : item.done
+              ? icon("check", 14, { style: "stroke-width: 2.6" })
+              : String(steps.indexOf(item) + 1);
+    const cls =
+      options.widget && item.done
+        ? "done"
+        : item.chat
+          ? now
             ? "cur"
-            : "";
+            : "chat"
+          : item.doc
+            ? ""
+            : item.done
+              ? "done"
+              : now
+                ? "cur"
+                : "";
     return `<div class="abr${first ? " first" : ""}"><span class="abi${cls ? " " + cls : ""}">${mark}</span><span class="abx"><span class="abn">${h(item.title)}</span><span class="abs">${h(item.status)}</span></span>${item.button?.(`btn sm ${now ? "btn-pri" : "btn-sec"}`) ?? ""}</div>`;
   };
+  if (options.widget) {
+    return `<div class="about clubSteps">${ordered.map((item) => view(item)).join("")}</div>`;
+  }
   const tag = current ? `Шаг ${index + 1} из ${steps.length}` : "";
   const closed = current ?? ordered[0];
   return `<div class="about" data-done="${steps.filter((s) => s.done).length}" data-total="${steps.length}" data-about="${current ? "open" : "closed"}"><div data-about-open${current ? "" : " hidden"}><button type="button" class="abh" data-about-toggle aria-expanded="true"><span class="abt">${titles[scope]}</span>${tag ? `<span class="mono abtag">${tag}</span>` : ""}${icon("down", 18, { cls: "chev open" })}</button>${ordered.map((item) => view(item)).join("")}</div><div data-about-closed${current ? " hidden" : ""}>${closed ? view(closed, true) : ""}<button type="button" class="abmore" data-about-toggle aria-expanded="false">${tag ? tag + " · все шаги" : `${titles[scope]} · ещё ${ordered.length - 1}`}${icon("down", 16)}</button></div></div>`;

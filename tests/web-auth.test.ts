@@ -1010,7 +1010,8 @@ await test("reader preview shares one dashboard across course, author, member an
     );
     if (account === "author") {
       assert.match(dashboard, /Разбор записи.*watchReplay.*Смотреть/s);
-      assert.doesNotMatch(dashboard, /replayNav|airPlan|clubPanel/);
+      assert.doesNotMatch(dashboard, /replayNav|airPlan|Подписка/);
+      assert.match(dashboard, /clubPanel.*clubSteps/s);
     }
     const shelf = dashboard.match(
       /data-block="courses">(.*?)<\/section>/s,
@@ -1042,9 +1043,9 @@ await test("reader preview shares one dashboard across course, author, member an
     }
     if (account === "member") {
       assert.doesNotMatch(dashboard, /data-pick|Сменить/);
-      assert.match(dashboard, /Знакомство с клубом/);
-    } else
-      assert.doesNotMatch(dashboard, /data-pick|Знакомство с клубом|navtiles/);
+      assert.match(dashboard, /clubPanel.*clubSteps.*Подписка/s);
+    } else if (account !== "author")
+      assert.doesNotMatch(dashboard, /data-pick|clubPanel|navtiles/);
     if (account === "empty") {
       assert.doesNotMatch(dashboard, /i-study|hp-stack/);
       assert.match(dashboard, /Здесь появятся твои курсы/);

@@ -185,6 +185,7 @@ export async function serveCommunity(
   );
   if (fragment && response.ok) {
     const { cookie } = req.headers;
+    const widget = scope === "club" && req.headers["x-club-widget"] === "1";
     res.end(
       renderSteps(await response.json(), {
         scope:
@@ -194,7 +195,8 @@ export async function serveCommunity(
               ? "target"
               : "course",
         seen: welcomeSeen(cookie, scope),
-        navigation: await stepsNavigation(scope, cookie ?? ""),
+        widget,
+        navigation: widget ? null : await stepsNavigation(scope, cookie ?? ""),
       }),
     );
     return;
