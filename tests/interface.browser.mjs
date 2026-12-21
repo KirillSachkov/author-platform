@@ -2789,8 +2789,11 @@ test("studio club shows only available steps and checks membership again on retu
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
+  community.rows.push({id:id(553),kind:"channel",title:"Канал",state:"member",url:"https://t.me/c/12346/1"});
   await refresh();
   await panel.locator("[data-invite]").waitFor();
+  assert.ok(await panel.getByRole("link",{name:"Открыть канал"}).isVisible());
+  assert.match(await panel.innerText(),/Ты в канале/);
   chat.state = "requested";
   await refresh();
   await panel.getByText(/Заявка отправлена/).first().waitFor();
@@ -2799,6 +2802,7 @@ test("studio club shows only available steps and checks membership again on retu
   await refresh();
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
   assert.match(await panel.innerText(),/Подключён/);
+  assert.match(await panel.innerText(),/Ты в группе/);
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
@@ -2884,7 +2888,17 @@ test("studio club drops the author shortcut when the active account changes", as
   await go("/");
   const link=page.locator('a[href="https://t.me/c/123456/1"]');
   await link.waitFor({timeout:3000});
+  const steps = async () => {
+    const response = await page.request.get(new URL("/api/v1/community/club/steps", page.url()).href, {
+      headers: {"X-Club-Widget":"1"},
+    });
+    assert.equal(response.status(),200);
+    return response.text();
+  };
+  const shortcut = 'href="https://t.me/c/123456/1"';
+  assert.ok((await steps()).includes(shortcut));
   state.author=false;
+  assert.ok(!(await steps()).includes(shortcut));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await link.waitFor({state:"detached",timeout:3000});
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
