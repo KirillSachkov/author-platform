@@ -116,7 +116,6 @@ export const funnelDraft = z
       card?.id === first &&
       card.delaySeconds === 0 &&
       card.text.length <= 900 &&
-      !card.format &&
       !card.buttons &&
       !card.branch &&
       !card.choices &&
@@ -151,6 +150,7 @@ const supported = [
     action: z.literal("entry"),
     source: sourceTag,
     versionId: z.uuid(),
+    previousVersionId: z.uuid().optional(),
   }),
   z.strictObject({ action: z.literal("stop"), versionId: z.uuid() }),
   z.strictObject({

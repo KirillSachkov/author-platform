@@ -246,12 +246,35 @@ try:
     preview = author_command("funnels","preview",slug=single)
     assert preview["valid"] and len(preview["deliveryPreview"])==1
     assert "Анонс" in preview["deliveryPreview"][0] and "?delivery=" not in str(preview)
+    assert "/subscribe" not in str(preview) and "/stop" not in str(preview)
     version = author_command("funnels","publish",slug=single,expectedRevision=1)["versionId"]
     entry = author_command("funnels","entry",source=single,versionId=version)
+    caption="<b>📄 Анонс</b>\n\n<i>Что внутри</i>\n• Обзор"
+    rich=card | {"steps":[card["steps"][0] | {"text":caption,"format":"rich"}]}
+    changed=rich | {"material":rich["material"] | {"days":7}}
+    author_command("funnels","save",slug=single,expectedRevision=1,draft=changed)
+    other=author_command("funnels","publish",slug=single,expectedRevision=2)["versionId"]
+    def conflict(before,after):
+        expect(409,"funnels",dict(action="entry",source=single,versionId=after,previousVersionId=before),author)
+    conflict(version,other)
+    author_command("funnels","save",slug=single,expectedRevision=2,draft=rich)
+    view=author_command("funnels","preview",slug=single)
+    assert view["deliveryPreview"]==["📄 Анонс\n\nЧто внутри\n• Обзор\n[Открыть материал · личная ссылка]"]
+    new=author_command("funnels","publish",slug=single,expectedRevision=3)["versionId"]
+    expect(409,"funnels",dict(action="entry",source=single,versionId=new),author)
+    conflict(other,new)
+    update(user+92746,"/start "+entry["start"])
+    conflict(version,new)
+    original_job=tick()
+    assert original_job["text"]=="Анонс" and original_job["chat"]==str(user+92746)
+    assert author_command("funnels","entry",source=single,versionId=new,previousVersionId=version.upper())==entry
+    conflict(version,new)
+    conflict(new,version)
+    assert tick()["kind"]=="idle"
     trial=user+92743
     proof,token=begin("link",author)
     start(trial,token);decide(trial,proof);expect(200,"auth/telegram/complete",proof,author)
-    author_command("funnels","test",slug=single,expectedRevision=1,operationId=str(uuid4()))
+    author_command("funnels","test",slug=single,expectedRevision=3,operationId=str(uuid4()))
     job=tick()
     assert job["method"]=="sendAnimation" and job["chat"]==str(trial)
     assert job["materialUrl"]==web+"/"+route and tick()["kind"]=="idle"
@@ -268,7 +291,7 @@ try:
         assert output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","previous-reserve")=="null"
         job=tick()
         assert job["method"]=="sendAnimation" and job["media"]==[film] and job["chat"]==str(reader)
-        assert job["text"].startswith("Анонс") and "?delivery=" not in job["text"]
+        assert job["text"]==caption and job["format"]=="rich"
         link=job["materialUrl"]
         assert link.startswith(web+"/"+route+"?delivery=") and link not in links
         links.add(link)
