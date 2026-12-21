@@ -14,11 +14,13 @@ export interface HomeData {
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;
   cards: KnowledgeCard[] | null;
-  files: {
-    id?: string | undefined;
-    title: string;
-    source?: string | null | undefined;
-  }[];
+  files:
+    | {
+        id?: string | undefined;
+        title: string;
+        source?: string | null | undefined;
+      }[]
+    | null;
   guides: ReaderGuide[];
   community: z.infer<typeof communityView> | null;
   seen: boolean;

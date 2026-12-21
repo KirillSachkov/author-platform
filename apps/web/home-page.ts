@@ -118,14 +118,14 @@ function personalMaterialRows(
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
   if (tiles)
     return [
-      ...data.files.map(
+      ...(data.files ?? []).map(
         (f) =>
           `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
       ),
       ...own.map((c) => materialCard(c)),
     ];
   return [
-    ...data.files.map((f) =>
+    ...(data.files ?? []).map((f) =>
       row({
         title: h(f.title),
         sub: "Получен в боте" + (f.source ? " · " + h(f.source) : ""),
@@ -261,7 +261,7 @@ function parts(data: HomeData): Part[] {
 export function personalHomePage(
   cabinet: Cabinet,
   tab: "courses" | "materials",
-  materials?: { cards: HomeData["cards"]; files: HomeData["files"] | null },
+  materials?: { cards: HomeData["cards"]; files: HomeData["files"] },
 ) {
   const title = tab === "courses" ? "Мои курсы" : "Мои материалы";
   const rows = materials
@@ -304,6 +304,9 @@ function dashboard(data: HomeData) {
     !community && failed("Не удалось загрузить сообщества"),
     !news && failed("Не удалось загрузить объявления"),
     !cards && failed("Не удалось загрузить материалы"),
+    readerPreview &&
+      !data.files &&
+      failed("Не удалось загрузить полученные файлы"),
     !lives && failed("Не удалось загрузить эфиры"),
   ]
     .filter(Boolean)

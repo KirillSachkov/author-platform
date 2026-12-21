@@ -51,7 +51,8 @@ function study({ cabinet, programme }: HomeData) {
   const resume = c.progress?.resume;
   const place =
     resume && programme?.id === c.id ? lessonPlace(programme, resume.id) : "";
-  const finished = !!c.progress?.completedAt;
+  const finished =
+    !!c.progress?.completedAt && c.progress.done === c.progress.total;
   const title = finished
     ? "Курс завершён"
     : started
@@ -165,8 +166,8 @@ function library(data: HomeData) {
     const received = c.received.some((r) => r.active);
     return latest.has(c) || c.saved || received ? [{ c, received }] : [];
   });
-  if (!items.length && !data.files.length) return "";
-  const files = data.files
+  if (!items.length && !data.files?.length) return "";
+  const files = (data.files ?? [])
     .map(
       (f) =>
         `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
@@ -181,7 +182,7 @@ function library(data: HomeData) {
     )
     .join(
       "",
-    )}</nav></div><div class="libGrid">${items.map(({ c, received }, i) => material(c, i, latest.has(c), received)).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>Здесь пока нет материалов</p></section>`;
+    )}</nav></div><div class="libGrid">${items.map(({ c, received }, i) => material(c, i, latest.has(c), received)).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>${data.files && data.cards ? "Здесь пока нет материалов" : "Часть материалов недоступна"}</p></section>`;
 }
 export function homePrototype(
   data: HomeData,

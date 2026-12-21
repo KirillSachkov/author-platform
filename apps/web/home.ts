@@ -112,7 +112,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       news: news?.filter((n) => !hidden.has(n.id)).slice(0, 3) ?? null,
       lives,
       cards: knowledge?.cards ?? null,
-      files: files ?? [],
+      files,
       guides: guides ?? [],
       community,
       seen: welcomeSeen(cookie, "club"),
