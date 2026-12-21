@@ -990,6 +990,13 @@ await test("reader preview shares one dashboard across course, author, member an
       );
       if (account === "member") {
         assert.match(shelf, /Свет.*Звук в студии.*Камера 0/s);
+        const mine = await fetch(web.url + "/?tab=courses", {
+          headers: { cookie: "session=member" },
+        });
+        assert.match(
+          await mine.text(),
+          /Свет.*Звук в студии.*Камера 0.*Камера 1/s,
+        );
         assert.doesNotMatch(shelf, /Камера 1/);
       }
     }
