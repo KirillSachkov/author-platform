@@ -1,6 +1,6 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
-import { homePrototype } from "./home-prototype.js";
+import { byLastVisit, homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
 import type { HomeData } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
@@ -273,7 +273,10 @@ export function personalHomePage(
         },
         !!readerPreview,
       )
-    : cabinet.courses.map(courseCard);
+    : (readerPreview
+        ? cabinet.courses.toSorted(byLastVisit)
+        : cabinet.courses
+      ).map(courseCard);
   const error =
     materials && (!materials.cards || !materials.files)
       ? failed("Не удалось загрузить материалы", "/?tab=materials")
