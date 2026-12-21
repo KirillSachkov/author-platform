@@ -1,5 +1,5 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
-import type { HomeData } from "./home-data.js";
+import { type HomeData, mainChat } from "./home-data.js";
 import { isMember, progressOf, clock, longDate } from "./cabinet-shell.js";
 import {
   courseRoute,
@@ -19,7 +19,7 @@ type Courses = HomeData["cabinet"]["courses"];
 export function currentCourse(courses: Courses) {
   return (
     courses
-      .filter(courseInProgress)
+      .filter((c) => c.progress?.resume || courseInProgress(c))
       .sort((a, b) =>
         (b.progress?.visitedAt ?? "").localeCompare(
           a.progress?.visitedAt ?? "",
@@ -65,14 +65,7 @@ function courses(items: Courses) {
 function club(data: HomeData) {
   const { cabinet, community, seen } = data;
   if (!isMember(cabinet)) return "";
-  const chat =
-    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
-  const route =
-    chat?.state === "member" && chat.url
-      ? chat.url
-      : chat
-        ? "/communities/" + chat.id
-        : "";
+  const chat = mainChat(community);
   const { steps, done } = community
     ? clubProgress(community, seen)
     : { steps: 0, done: 0 };
@@ -83,7 +76,7 @@ function club(data: HomeData) {
     ? "/club/navigation"
     : null;
   return `<aside class="clubPanel"><div class="clubHead"><strong>Клуб</strong>${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}</div>
- ${chat ? `<a class="irow" href="${h(route)}"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", chat.title)}${icon("chevron", 16)}</a>` : ""}
+ ${chat ? `<a class="irow" href="${h(chat.route)}"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", chat.title)}${icon("chevron", 16)}</a>` : ""}
  <a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>
  ${steps ? `<section class="isle i-start"><details><summary><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span>Знакомство с клубом ${icon("down", 18)}</summary><div class="steps">${onboarding("club", renderSteps(community, { scope: "club", seen }))}</div></details></section>` : ""}</aside>`;
 }
@@ -140,13 +133,18 @@ function broadcasts(data: HomeData) {
  <div class="airGrid">${next ? `<a class="airPlan" href="${liveRoute}/${next.id}"><span class="airTag">${icon("radio", 19)} Ближайший эфир</span><strong>${h(next.title)}</strong><span class="airDate">${shortTime(next.at)} МСК ${icon("chevron", 16)}</span></a>` : ""}
  ${tiles.length ? `<div class="airRecords" aria-live="polite"><div class="ishelf">${tiles.join("")}</div></div>` : ""}</div></section>`;
 }
-function material(c: KnowledgeCard, i: number, latest: boolean) {
+function material(
+  c: KnowledgeCard,
+  i: number,
+  latest: boolean,
+  received: boolean,
+) {
   const f = c.fact;
   const linked = recordingFor(c.id, f?.publishedAt);
   const video = linked || f?.kind === "video";
   const label = cardLabel(c);
   const img = cardArt(c, !!c.route);
-  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${c.received.some((r) => r.active)}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + longDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${f?.excerpt ? `<span>${h(f.excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
+  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${received}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + longDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${f?.excerpt ? `<span>${h(f.excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
 }
 function library(data: HomeData) {
   const available = (data.cards ?? [])
@@ -155,9 +153,10 @@ function library(data: HomeData) {
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
   const latest = new Set(available.filter((c) => !c.live).slice(0, 6));
-  const items = available.filter(
-    (c) => latest.has(c) || c.saved || c.received.some((r) => r.active),
-  );
+  const items = available.flatMap((c) => {
+    const received = c.received.some((r) => r.active);
+    return latest.has(c) || c.saved || received ? [{ c, received }] : [];
+  });
   if (!items.length && !data.files.length) return "";
   const files = data.files
     .map(
@@ -165,7 +164,16 @@ function library(data: HomeData) {
         `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
     )
     .join("");
-  return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${["Последние", "Сохранённые", "Полученные"].map((t, i) => `<button data-library="${i}" aria-pressed="${!i}">${t}</button>`).join("")}</nav></div><div class="libGrid">${items.map((c, i) => material(c, i, latest.has(c))).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>Здесь пока нет материалов</p></section>`;
+  return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${Object.entries(
+    { latest: "Последние", saved: "Сохранённые", received: "Полученные" },
+  )
+    .map(
+      ([key, title]) =>
+        `<button data-library="${key}" aria-pressed="${key === "latest"}">${title}</button>`,
+    )
+    .join(
+      "",
+    )}</nav></div><div class="libGrid">${items.map(({ c, received }, i) => material(c, i, latest.has(c), received)).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>Здесь пока нет материалов</p></section>`;
 }
 export function homePrototype(
   data: HomeData,

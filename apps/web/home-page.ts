@@ -2,7 +2,7 @@ import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import { homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
-import type { HomeData } from "./home-data.js";
+import { type HomeData, mainChat, communityLink } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -157,18 +157,17 @@ function personalMaterialRows(
 function communityLinks(community: HomeData["community"]) {
   if (!community?.rows.length) return "";
   const links = community.rows.map((chat) => {
-    const direct = chat.state === "member" ? chat.url : undefined;
+    const link = communityLink(chat);
     return row({
       title:
         community.rows.length === 1 ? "Сообщество sachkov.dev" : h(chat.title),
-      sub: direct
+      sub: link.external
         ? "Открыть в Telegram"
         : community.linked
           ? "Доступ к сообществу"
           : "Подключить Telegram",
-      route: direct ?? "/communities/" + chat.id,
+      ...link,
       lead: lead("tg", "ic-tg"),
-      external: Boolean(direct),
     });
   });
   return `<div class="rows home-communities">${links.join("")}</div>`;
@@ -324,15 +323,11 @@ function dashboard(data: HomeData) {
       scripts: ["/home.js", "/live.js", "/knowledge.js", "/community.js"],
     });
   const shortcuts: Tile[] = [];
-  const chat =
-    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
+  const chat = mainChat(community);
   if (member && chat)
     shortcuts.push({
       label: chat.kind === "group" ? "Чат клуба" : "Канал",
-      route:
-        chat.state === "member" && chat.url
-          ? chat.url
-          : "/communities/" + chat.id,
+      route: chat.route,
       icon: "chat",
     });
   if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
