@@ -68,7 +68,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     ? currentCourse(cabinet.courses)
     : ((member ? cabinet.courses.find(courseInProgress) : undefined) ??
       cabinet.courses[0]);
-  const [programme, news, lives, knowledge, files, guides, community] =
+  const [programme, news, lives, knowledge, files, guides, community, orders] =
     await Promise.all([
       course
         ? part(
@@ -103,6 +103,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
               (v) => communityView.parse(v),
             ),
           ),
+      inspection() ? null : part(readOrders(cookie)),
     ]);
   const hidden = hiddenNews(cookie);
   res.end(
@@ -116,7 +117,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       guides: guides ?? [],
       community,
       seen: welcomeSeen(cookie, "club"),
-      payment: inspection() ? "" : paymentStrip(await part(readOrders(cookie))),
+      payment: inspection() ? "" : paymentStrip(orders),
     }),
   );
 }

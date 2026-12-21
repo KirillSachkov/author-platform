@@ -1235,7 +1235,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1315,6 +1315,10 @@ async function openCourse(t, { longChapter = false, author = false, preview = fa
             progress: programme().progress,
             stopped: null,
           },
+          ...(secondCourse ? [{
+            id: id(799), title: "Звук", cover: "first", modules: 1, lessons: 4,
+            club: false, updated: false, stopped: null,
+          }] : []),
         ],
       });
     if (url === "/api/v1/account")
@@ -2623,4 +2627,54 @@ for(const width of [320,390,1320]) test("studio course header stays compact acro
   }
   await page.locator(".course-continue").click();
   await page.waitForURL(u=>u.pathname===path(3),{timeout:3500});
+});
+
+test("mobile studio keeps personal links, vertical cards and a sliding dock while navigating", async t => {
+  const { page, go } = await openCourse(t, {preview:true, author:true, hasTouch:true, secondCourse:true});
+  page.setDefaultTimeout(3500);
+  await go("/");
+  const dock = page.locator("body > .nav");
+  await page.locator(".imobile a").first().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/?tab=courses");
+  await page.locator('main.view[tabindex="-1"]:focus').waitFor();
+  assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
+  await page.locator(".imobile [aria-current]").waitFor();
+  assert.equal(await page.locator(".main > .section-tabs:visible").count(),0);
+  const card = page.locator(".ccards .ccard").first();
+  const first = await card.boundingBox();
+  const second = await page.locator(".ccards .ccard").nth(1).boundingBox();
+  assert.ok(first.width > 340 && second.x === first.x && second.y >= first.y + first.height);
+  await page.screenshot({path:join(args.out,"mobile-personal.png")});
+  await page.locator('.imobile [href="/?tab=materials"]').tap();
+  await page.locator('.imobile [href="/?tab=materials"][aria-current]').waitFor();
+  assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
+  const requests = [];
+  const gate = Promise.withResolvers();
+  await page.route("**/courses", async route => {
+    requests.push(route.request().url());
+    await gate.promise;
+    await route.continue();
+  });
+  const courses = dock.locator('[href="/courses"]');
+  await courses.hover();
+  const started = page.waitForRequest("**/courses");
+  await page.mouse.down();
+  await started;
+  await page.mouse.up();
+  try {
+    await page.waitForFunction(() => {
+      const dock = document.querySelector("body > .nav");
+      const indicator = getComputedStyle(dock, "::before");
+      const matrix = new DOMMatrix(indicator.transform);
+      return matrix.m41 > 0.5 && matrix.m41 < parseFloat(indicator.width) - 0.5;
+    });
+    assert.equal(new URL(page.url()).search, "?tab=materials");
+  } finally {
+    gate.resolve();
+  }
+  await page.waitForURL("**/courses");
+  assert.equal(requests.length,1);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
 });
