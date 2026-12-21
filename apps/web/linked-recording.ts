@@ -8,7 +8,7 @@ import { icon } from "./graphics.js";
 const recording = z.object({
   material: z.uuid(),
   publishedAt: z.iso.datetime().optional(),
-  digest: z.string().length(64),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
   url: z.url({ protocol: /^https$/ }),
   chapters: z.array(
     z.object({ start: z.int().nonnegative(), title: z.string() }),
