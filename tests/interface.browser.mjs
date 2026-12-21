@@ -1292,9 +1292,6 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
   });
   const web = await startWebFixture(async (req, res) => {
     const url = new URL(req.url, "http://api").pathname;
-    const lesson = Number(
-      /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
-    );
     if (state.draft && author && url === "/api/v1/author")
       return json(res,200,{accountId:"author",email:"author@example.test",role:"author"});
     if (state.draft && url === "/api/v1/materials") {
@@ -1310,6 +1307,9 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
         return json(res,200,{draft});
       }
     }
+    const lesson = Number(
+      /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
+    );
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
