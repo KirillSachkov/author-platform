@@ -1121,3 +1121,43 @@
   box-shadow: var(--lift);
   color: var(--acct);
 }
+
+@media (width < 960px) {
+  .app.nv-top > .nav:has(> .tab:nth-child(4)) {
+    isolation: isolate;
+    gap: 0;
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4))::before {
+    content: "";
+    position: absolute;
+    inset: 5px auto 5px 5px;
+    z-index: -1;
+    width: calc((100% - 10px) / 4);
+    border-radius: inherit;
+    background: var(--glass, var(--card));
+    box-shadow: var(--shine), inset 0 1px 1px #ffffff66;
+    transform: translateX(var(--offset, 0%));
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4)):has(.on:nth-child(2)) {
+    --offset: 100%;
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4)):has(.on:nth-child(3)) {
+    --offset: 200%;
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4)):has(.on:nth-child(4)) {
+    --offset: 300%;
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4)) .tab {
+    flex: 1 1 0;
+    padding-inline: 0;
+  }
+  .app.nv-top > .nav:has(> .tab:nth-child(4)) .tab.on {
+    background: none;
+    box-shadow: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app.nv-top > .nav:has(> .tab:nth-child(4))::before {
+      transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1.08);
+    }
+  }
+}
