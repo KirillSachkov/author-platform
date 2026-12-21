@@ -291,18 +291,15 @@ export async function publishLessons(
         [lesson.materialId, videos],
       );
       const open = lesson.visibility?.open ?? current?.open ?? false;
-      if (
-        videos.length &&
-        !open &&
-        (recordings.rows.length !== videos.length ||
-          recordings.rows.some((r) => !playbackAvailable(r, false)))
-      ) {
+      const unavailable =
+        recordings.rows.length !== videos.length ||
+        recordings.rows.some((r) => !playbackAvailable(r, open));
+      if (unavailable && !open) {
         await client.query("ROLLBACK");
         return "viewer_session_unverified" as const;
       }
       if (
-        recordings.rows.length !== videos.length ||
-        recordings.rows.some((r) => !playbackAvailable(r, open)) ||
+        unavailable ||
         (
           await client.query(
             "SELECT 1 FROM materials_video_uploads WHERE material=$1 AND variant LIMIT 1",

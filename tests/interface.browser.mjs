@@ -2196,18 +2196,24 @@ await test("deferred lesson starts once and records an immediate Play event", as
       }}};`
   }));
   const saved = [];
+  const visit = Promise.withResolvers();
   await page.route("**/api/v1/lessons/**", async r => {
     if (r.request().method() === "GET")
       return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example"}});
     const body = r.request().postDataJSON();
-    if (body.visit) return r.fulfill({json:{visitId:id(3)}});
+    if (body.visit) {
+      await visit.promise;
+      return r.fulfill({json:{visitId:id(3)}});
+    }
     saved.push(body);
     return r.fulfill({json:{}});
   });
-  const visit = page.waitForResponse(r => r.url().endsWith("/progress"));
   await page.goto(web.url + path);
-  await visit;
-  await page.getByRole("button",{name:"Смотреть"}).click();
+  try {
+    await page.getByRole("button",{name:"Смотреть"}).click();
+  } finally {
+    visit.resolve();
+  }
   await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
   assert.equal(await page.evaluate(() => window.starts),1);
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});

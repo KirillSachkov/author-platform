@@ -172,7 +172,9 @@ async function mount(
       });
     }
     facade?.querySelector("button")?.addEventListener("click", startPlayback);
+    let playing = false;
     player.on(player.Events.Play, () => {
+      playing = true;
       if (facade) facade.hidden = true;
     });
     if (chapters.length) {
@@ -224,7 +226,6 @@ async function mount(
     }
     let latest = session.seconds;
     let sent = session.seconds;
-    let playing = false;
     let pending = false;
     let saving = false;
     const status = message;
@@ -257,10 +258,6 @@ async function mount(
         status.textContent = "Не удалось сохранить позицию.";
       });
     }
-    player.on(player.Events.Play, () => {
-      playing = true;
-      if (facade) facade.hidden = true;
-    });
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
       latest = currentTime;
@@ -298,7 +295,7 @@ async function mount(
     fail("Видео не загрузилось");
   }
 }
-async function startLesson(article: HTMLElement) {
+async function startVisit(article: HTMLElement) {
   let visitId: string | null = null;
   if (article.hasAttribute("data-visit")) {
     try {
@@ -309,7 +306,14 @@ async function startLesson(article: HTMLElement) {
         notify("Не удалось начать сохранение прогресса. Обнови страницу.");
     }
   }
-  if (!article.isConnected) return;
+  return visitId;
+}
+async function startLesson(article: HTMLElement) {
+  const visit = startVisit(article);
+  async function load(section: HTMLElement, play = false) {
+    const visitId = await visit;
+    if (article.isConnected) await mount(section, visitId, play);
+  }
   await Promise.all(
     Array.from(
       article.querySelectorAll<HTMLElement>("[data-recording-player]"),
@@ -318,12 +322,12 @@ async function startLesson(article: HTMLElement) {
           "[data-video-cover] button",
         );
         if (!article.hasAttribute("data-defer-playback") || !button)
-          return mount(section, visitId);
+          return load(section);
         button.addEventListener(
           "click",
           () => {
             button.disabled = true;
-            mount(section, visitId, true)
+            load(section, true)
               .catch(() => notify("Не удалось загрузить видео."))
               .finally(() => {
                 button.disabled = false;
