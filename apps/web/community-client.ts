@@ -23,7 +23,40 @@ function watchCommunity(
   let busy = false;
   // The reader's own choice survives the next check of the steps.
   let opened: boolean | undefined;
+  const card = panel.closest<HTMLElement>(".clubPanel");
+  const toggle = card?.querySelector<HTMLButtonElement>(".clubToggle");
+  let complete = false;
+  function syncCard() {
+    if (!card || !toggle) return;
+    const ready = !!panel.querySelector("[data-complete]");
+    if (complete !== ready) opened = undefined;
+    complete = ready;
+    const quick = !!card.querySelector(".clubQuick");
+    const expanded = opened ?? !(ready && quick);
+    card.classList.toggle("folded", !expanded);
+    toggle.hidden = !panel.querySelector(".clubSteps");
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute(
+      "aria-label",
+      expanded ? "Свернуть шаги" : "Развернуть шаги",
+    );
+    toggle.querySelector("span")!.textContent = expanded
+      ? "Свернуть"
+      : quick
+        ? ""
+        : "Показать шаги";
+  }
+  toggle?.addEventListener(
+    "click",
+    () => {
+      opened = toggle.getAttribute("aria-expanded") !== "true";
+      syncCard();
+    },
+    { signal },
+  );
+  syncCard();
   function applyOpened() {
+    if (card) return syncCard();
     if (opened === undefined) return;
     for (const [name, shown] of [
       ["open", opened],
@@ -44,13 +77,16 @@ function watchCommunity(
       });
       if (res.status === 401) {
         panel.replaceChildren();
+        if (card) card.hidden = true;
         delete panel.dataset.rendered;
         message.textContent = "";
         return;
       }
       if (!res.ok) throw new Error();
       const html = await res.text();
+
       if (signal.aborted) return;
+      if (card) card.hidden = false;
       if (panel.dataset.rendered !== html) {
         const first = panel.dataset.rendered === undefined;
         panel.innerHTML = html;

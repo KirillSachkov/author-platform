@@ -1,6 +1,7 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import type { HomeData } from "./home-data.js";
 import {
+  canPreviewClub,
   homeRole,
   isMember,
   progressOf,
@@ -84,26 +85,17 @@ function club(data: HomeData) {
   const member = isMember(cabinet);
   const community = member ? data.community : data.authorClub;
   if (!member && !community) return "";
-  // An author can open the existing group before membership migration.
-  // This is a private message link, never a join invitation.
-  const chat = process.env.CLUB_AUTHOR_CHAT;
-  const shortcut =
-    cabinet.author &&
-    !member &&
-    !community?.rows.length &&
-    chat &&
-    /^-100[0-9]+$/.test(chat)
-      ? `<a class="irow" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", "Открыть в Telegram")}${icon("chevron", 16)}</a>`
-      : "";
   const info = cabinet.club.expires
     ? "Доступ до " + longDate(cabinet.club.expires, true)
     : "Бессрочный доступ";
   const navigation = data.guides.some((g) => g.kind === "navigation")
     ? "/club/navigation"
     : null;
-  return `<aside class="clubPanel"><div class="clubHead"><strong>Клуб</strong>${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}</div>
- ${shortcut}<div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true }) : undefined)}</div>
- ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>` : ""}</aside>`;
+  return `<aside class="clubPanel" aria-label="С чего начать">
+ <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: canPreviewClub(cabinet) }) : undefined)}</div>
+ ${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}
+ ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}</a>` : ""}
+ <button type="button" class="clubToggle" hidden aria-expanded="true"><span>Свернуть</span>${icon("down", 16)}</button></aside>`;
 }
 function broadcasts(data: HomeData) {
   const lives = data.lives ?? [];

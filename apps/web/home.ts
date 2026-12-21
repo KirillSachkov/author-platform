@@ -13,6 +13,7 @@ import {
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import {
+  canPreviewClub,
   homeRole,
   isMember,
   pagePolicy,
@@ -89,7 +90,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     community,
     orders,
   ] = await Promise.all([
-    readerPreview && cabinet.author && !member && !inspection()
+    canPreviewClub(cabinet)
       ? part(api("community/club", cookie).then((v) => communityView.parse(v)))
       : null,
     course

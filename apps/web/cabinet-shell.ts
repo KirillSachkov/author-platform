@@ -70,6 +70,8 @@ export function cabinetOrNull(
 
 export const isMember = (cabinet: Cabinet | null) =>
   Boolean(cabinet?.club.lifetime || cabinet?.club.expires);
+export const canPreviewClub = (cabinet: Cabinet | null) =>
+  readerPreview && !!cabinet?.author && !isMember(cabinet) && !inspection();
 export const homeRole = (cabinet: Cabinet | null) =>
   cabinet
     ? [

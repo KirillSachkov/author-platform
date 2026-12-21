@@ -19,6 +19,7 @@ export interface StepOptions {
   scope?: "course" | "club" | "target";
   seen?: boolean;
   widget?: boolean;
+  authorShortcut?: boolean;
   // The published navigation of this course or club.
   navigation?: string | null;
 }
@@ -29,17 +30,19 @@ interface Step {
   step?: boolean;
   done?: boolean;
   chat?: boolean;
+  channel?: boolean;
   doc?: boolean;
   button?: (cls: string) => string;
 }
 type Row = z.infer<typeof communityView>["rows"][number];
 const titles = { course: "О курсе", club: "О клубе", target: "О сообществе" };
 
-function chatStep(row: Row, linked: boolean): Step {
+function chatStep(row: Row, linked: boolean, widget = false): Step {
   const channel = row.kind === "channel";
+  const open = widget ? (channel ? "Открыть канал" : "Открыть чат") : "Открыть";
   const invite = (label: string) => (cls: string) =>
-    `<button type="button" class="${cls}" data-invite="${row.id}" aria-label="${label}: ${h(row.title)}">${label}</button>`;
-  const base = { title: row.title, step: true, chat: true };
+    `<button type="button" class="${cls}" data-invite="${row.id}" aria-label="${label}: ${h(row.title)}">${widget && row.state === "member" ? icon("tg", 16) : ""}${label}</button>`;
+  const base = { title: row.title, step: true, chat: true, channel };
   if (row.state === "member")
     return {
       ...base,
@@ -47,8 +50,8 @@ function chatStep(row: Row, linked: boolean): Step {
       status: channel ? "Ты в канале" : "Ты в группе",
       button: row.url
         ? (cls) =>
-            `<a class="${cls}" href="${h(row.url ?? "")}" aria-label="Открыть: ${h(row.title)}">Открыть</a>`
-        : invite("Открыть"),
+            `<a class="${cls}" href="${h(row.url ?? "")}" aria-label="${open}: ${h(row.title)}">${widget ? icon("tg", 16) : ""}${open}</a>`
+        : invite(open),
     };
   if (row.state === "requested")
     return {
@@ -98,7 +101,9 @@ function onboardingItems(raw: unknown, options: StepOptions) {
   const welcome: Step[] = introduction
     ? [
         {
-          title: "Приветствие автора",
+          title: options.widget
+            ? "Знакомство с платформой"
+            : "Приветствие автора",
           status:
             seen && introduction.video
               ? "Просмотрено"
@@ -131,7 +136,7 @@ function onboardingItems(raw: unknown, options: StepOptions) {
           },
         ]
       : [];
-  const chats = rows.map((row) => chatStep(row, linked));
+  const chats = rows.map((row) => chatStep(row, linked, options.widget));
   const guide: Step[] = navigation
     ? [
         {
@@ -169,37 +174,55 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
   const { steps, ordered, scope } = items;
   const index = steps.findIndex((s) => !s.done);
   const current = steps[index];
+  if (options.widget) {
+    const quick =
+      ordered.find((s) => s.chat && !s.channel && s.done) ??
+      ordered.find((s) => s.chat && s.done);
+    const rows = ordered.map((item) => {
+      const intro = !item.chat && item !== ordered[0];
+      const symbol = item.chat ? "chat" : intro ? "play" : "tg";
+      const detail = item === ordered[0] ? "" : item.status;
+      const action =
+        item.button?.("clubAction") ??
+        (item.done
+          ? `<span class="clubStatus">${icon("check", 16)}Подключён</span>`
+          : "");
+      return `<div class="clubRow${intro ? " clubIntro" : ""}${item === quick ? " clubQuick" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
+    });
+    // An author can open the existing group before membership migration.
+    // This is a private message link, never a join invitation.
+    const chat = process.env.CLUB_AUTHOR_CHAT;
+    const shortcut =
+      options.authorShortcut &&
+      !ordered.some((s) => s.chat) &&
+      chat &&
+      /^-100[0-9]+$/.test(chat)
+        ? `<div class="clubRow clubQuick clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">${icon("tg", 16)}Открыть чат</a></div>`
+        : "";
+    return `<div class="clubSteps"${!current ? " data-complete" : ""}>${rows.join("")}${shortcut}</div>`;
+  }
   const view = (item: Step, first = false) => {
     const now = item === current;
-    const mark =
-      options.widget && item.done
-        ? icon("check", 16)
-        : item.chat
-          ? icon("chat", 16)
-          : item.doc
-            ? icon("doc", 16)
-            : item.done
-              ? icon("check", 14, { style: "stroke-width: 2.6" })
-              : String(steps.indexOf(item) + 1);
-    const cls =
-      options.widget && item.done
-        ? "done"
-        : item.chat
-          ? now
+    const mark = item.chat
+      ? icon("chat", 16)
+      : item.doc
+        ? icon("doc", 16)
+        : item.done
+          ? icon("check", 14, { style: "stroke-width: 2.6" })
+          : String(steps.indexOf(item) + 1);
+    const cls = item.chat
+      ? now
+        ? "cur"
+        : "chat"
+      : item.doc
+        ? ""
+        : item.done
+          ? "done"
+          : now
             ? "cur"
-            : "chat"
-          : item.doc
-            ? ""
-            : item.done
-              ? "done"
-              : now
-                ? "cur"
-                : "";
+            : "";
     return `<div class="abr${first ? " first" : ""}"><span class="abi${cls ? " " + cls : ""}">${mark}</span><span class="abx"><span class="abn">${h(item.title)}</span><span class="abs">${h(item.status)}</span></span>${item.button?.(`btn sm ${now ? "btn-pri" : "btn-sec"}`) ?? ""}</div>`;
   };
-  if (options.widget) {
-    return `<div class="about clubSteps">${ordered.map((item) => view(item)).join("")}</div>`;
-  }
   const tag = current ? `Шаг ${index + 1} из ${steps.length}` : "";
   const closed = current ?? ordered[0];
   return `<div class="about" data-done="${steps.filter((s) => s.done).length}" data-total="${steps.length}" data-about="${current ? "open" : "closed"}"><div data-about-open${current ? "" : " hidden"}><button type="button" class="abh" data-about-toggle aria-expanded="true"><span class="abt">${titles[scope]}</span>${tag ? `<span class="mono abtag">${tag}</span>` : ""}${icon("down", 18, { cls: "chev open" })}</button>${ordered.map((item) => view(item)).join("")}</div><div data-about-closed${current ? " hidden" : ""}>${closed ? view(closed, true) : ""}<button type="button" class="abmore" data-about-toggle aria-expanded="false">${tag ? tag + " · все шаги" : `${titles[scope]} · ещё ${ordered.length - 1}`}${icon("down", 16)}</button></div></div>`;

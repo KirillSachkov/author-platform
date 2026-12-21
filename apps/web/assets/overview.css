@@ -418,35 +418,6 @@
   border-radius: 50%;
   font-size: 13px;
 }
-.hp .steps .about [data-about-closed],
-.hp .steps .about .abh {
-  display: none;
-}
-.hp .steps .about [data-about-open] {
-  display: block;
-}
-.hp .steps .about {
-  background: none;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-  margin: 12px 0;
-}
-.hp .steps .abr {
-  padding: 10px 0;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.hp .steps .abx {
-  min-width: 100px;
-}
-.hp .steps .abn {
-  font-size: 14px;
-}
-.hp .steps .abs,
-.hp .steps small {
-  font-size: 12px;
-}
 .hp .steps .btn {
   font-size: 13px;
   padding: 8px 10px;
@@ -474,14 +445,6 @@
 #islands .steps .btn {
   min-height: 38px;
 }
-@container (width < 355px) {
-  .hp .steps .abr .abx {
-    min-width: 76px;
-  }
-  .hp .steps .abr .btn {
-    padding-inline: 7px;
-  }
-}
 .hp .boardTop {
   display: grid;
   grid-template-columns: minmax(0, 1.66fr) minmax(325px, 1fr);
@@ -499,13 +462,14 @@
 .hp .clubPanel {
   background: var(--card);
   border-radius: 23px;
-  padding: 18px 20px;
-  box-shadow: var(--lift);
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, #2099ef 30%, var(--card));
+  align-self: start;
+  min-width: 0;
   display: grid;
-  gap: 21px;
+  gap: 10px;
   align-content: start;
 }
-.hp .clubHead,
 .hp .libHead,
 .hp .replayNav,
 .hp .libHead nav,
@@ -515,18 +479,13 @@
   display: flex;
   align-items: center;
 }
-.hp .clubHead,
 .hp .libHead {
   justify-content: space-between;
   gap: 12px;
 }
-.hp .clubHead strong {
-  font-size: 20px;
-  letter-spacing: -0.04em;
-}
 #islands .clubPanel .irow {
-  padding: 0 0 14px;
-  border-bottom: 1px solid var(--bd);
+  padding: 0;
+  border: 0;
 }
 #islands .clubPanel .i-start {
   background: none;
@@ -775,13 +734,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
   }
-  .hp .clubPanel {
-    order: 1;
-    padding: 0 6px;
-    background: none;
-    box-shadow: none;
-    gap: 12px;
-  }
 }
 @container (width < 565px) {
   .hp .libHead {
@@ -843,20 +795,11 @@
     min-height: 294px;
     padding: 24px;
   }
-  .hp .boardTop .clubPanel {
-    padding: 24px 20px;
-  }
 }
 #islands .itile[hidden],
 #islands .libItem[hidden],
 #islands .empty[hidden] {
   display: none;
-}
-#islands .steps [data-about-open] {
-  display: block !important;
-}
-#islands .steps [data-about-closed] {
-  display: none !important;
 }
 #islands .libText > span {
   display: -webkit-box;
@@ -921,7 +864,6 @@
   .hp .i-courses .ishelf:has(.itile:nth-child(2):last-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
 }
 .hp .airRecords .ishelf:has(.itile:only-child) {
   grid-template-columns: minmax(0, 1fr);
@@ -1033,7 +975,7 @@
 #islands .libArt > :is(img,svg) {width:100%;height:100%;object-fit:contain;transform:none}
 
 @media (width < 960px) {
-  #islands .i-study {padding:16px}
+  #islands .boardTop .i-study {padding:16px;min-height:0}
   #islands .i-study > :is(.ihead,.iline) {display:none}
   #islands .i-study .ifocus {
     display:grid;
@@ -1057,10 +999,34 @@
   #islands .i-study .iactions {grid-column:1/-1;grid-template-columns:1.25fr 1fr;width:auto;margin-top:4px}
   #islands .i-study .iactions a {min-height:44px;padding-inline:5px;font-size:14px}
 }
-#islands .clubPanel .clubSteps {margin:0}
-#islands .clubPanel .abr {overflow-wrap:anywhere}
-#islands .clubPanel .irow:last-child {padding-bottom:0;border-bottom:0}
-#islands .clubPanel .ferr:empty {display:none}
+#islands .clubPanel [hidden], #islands .clubPanel[hidden], #islands .clubPanel .ferr:empty {display:none}
+.clubPanel {--blue:#066eb5;--violet:#5c47a3}
+[data-scheme=dark] .clubPanel {--blue:#7ccaff;--violet:#c3b4ff}
+.clubSteps {display:grid;gap:10px}
+.clubRow {display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:9px;font-size:15px;font-weight:680;letter-spacing:-.025em;overflow-wrap:anywhere}
+.clubRow small {display:block;font-size:12px;color:var(--mfg);font-weight:500;letter-spacing:normal}
+.clubIcon,.clubStatus,.clubAction,.clubToggle {display:inline-flex;align-items:center;justify-content:center;gap:5px;border:none;font-size:13px;font-weight:650;letter-spacing:-.01em}
+.clubIcon {width:36px;height:36px;border-radius:12px;background:color-mix(in srgb,#219aff 12%,var(--card));color:var(--blue)}
+.clubStatus {color:var(--blue)}
+#islands .clubAction {min-height:40px;padding:0 12px;border-radius:14px;color:white;background:#0675bf;text-decoration:none}
+.clubAction:disabled {opacity:.7}
+#islands .clubIntro :is(.clubAction,.clubIcon) {background:color-mix(in srgb,#987aff 15%,var(--card));color:var(--violet)}
+.clubToggle {background:none;color:var(--mfg);min-height:32px;margin-bottom:-6px}
+.clubToggle[aria-expanded=true] svg {transform:rotate(180deg)}
+#islands .clubPanel.folded {grid-template-columns:minmax(0,1fr) 44px;background:none;border:none;padding:0;gap:8px;align-items:center}
+#islands .clubPanel.folded :is(.irow,.ilink,.clubRow:not(.clubQuick),.clubQuick>span) {display:none}
+.folded .clubQuick {display:flex}
+.clubAction svg {display:none}
+.folded .clubAction svg {display:block}
+#islands .clubPanel.folded .clubAction {width:100%;min-height:44px}
+#islands .clubPanel.folded .clubToggle {margin:0;min-height:44px;background:var(--card);border-radius:14px;grid-column:2;grid-row:1}
+#islands .clubPanel.folded .clubToggle:has(span:not(:empty)) {grid-column:1/-1}
+.folded .clubToggle span:empty {display:none}
+@media (width < 380px) {
+  .clubRow {font-size:14px;gap:6px;grid-template-columns:32px minmax(0,1fr) auto}
+  .clubIcon {width:32px;height:32px}
+  #islands .clubAction {padding-inline:8px}
+}
 
 @media (width < 960px) {
   .app.nv-top > .nav:has(> .tab:nth-child(4)) {

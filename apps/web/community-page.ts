@@ -6,6 +6,7 @@ import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
   cabinetOrNull,
+  canPreviewClub,
   cabinetPage,
   knowledgeMenu,
   personalMenu,
@@ -186,8 +187,14 @@ export async function serveCommunity(
   if (fragment && response.ok) {
     const { cookie } = req.headers;
     const widget = scope === "club" && req.headers["x-club-widget"] === "1";
+    const cabinet =
+      widget && readerPreview && process.env.CLUB_AUTHOR_CHAT
+        ? await cabinetOrNull(cookie)
+        : null;
+    res.setHeader("Cache-Control", "private, no-store");
     res.end(
       renderSteps(await response.json(), {
+        authorShortcut: canPreviewClub(cabinet),
         scope:
           scope === "club"
             ? "club"
