@@ -2495,7 +2495,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   await page.locator('.main > .section-tabs [href="/?tab=courses"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/?tab=courses");
-  await page.locator('main.view[tabindex="-1"]:focus').waitFor();
+  await page.locator('.main > .section-tabs [href="/?tab=courses"][aria-current]:focus').waitFor();
   assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
   await page.locator(".main > .section-tabs [aria-current]").waitFor();
   assert.equal(await page.locator(".main > .section-tabs:visible").count(),1);
