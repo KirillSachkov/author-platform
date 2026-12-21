@@ -439,6 +439,7 @@ export interface LessonView {
   needsTelegramLink?: boolean;
   fact?: PublicationFact | undefined;
   club?: boolean;
+  received?: { at: string; personal: boolean } | undefined;
   markable?: boolean;
   preview?: string;
   guide?: { title: string; route: string };
@@ -497,6 +498,9 @@ function materialPage(view: LessonView) {
       : "",
     view.club
       ? `<span class="badge big club">${icon("crown", 12, { cls: "dia" })}Клуб</span>`
+      : "",
+    !readerPreview && view.received
+      ? `<span class="badge big">${view.received.personal ? "Личная выдача" : "Получен в боте"} ${longDate(view.received.at)}</span>`
       : "",
   ].join("");
   const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";

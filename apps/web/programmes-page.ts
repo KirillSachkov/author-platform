@@ -673,6 +673,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         needsTelegramLink: z.boolean().optional(),
         fact: publicationFact.optional(),
         club: z.boolean().default(false),
+        received: z
+          .array(z.object({ at: z.string(), personal: z.boolean() }))
+          .default([]),
         sizes: z.record(z.string(), z.number().nullable()).default({}),
         inCourse: z.boolean().default(true),
       })
@@ -772,6 +775,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         needsTelegramLink: reply.needsTelegramLink ?? false,
         fact,
         club: reply.club,
+        received: reply.received[0],
         related,
         source,
         sourceQuery,
