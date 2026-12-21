@@ -52,7 +52,7 @@ def confirmable(version):
 
 def contact(person):
     sql(
-        """INSERT INTO funnels.contact(bot,id,seen_entry_at) VALUES('controlled',:'id',now())""",
+        """INSERT INTO funnels.contact(bot,id,seen_entry_at,subscribed_at) VALUES('controlled',:'id',now(),now())""",
         id=person,
     )
 

@@ -15,7 +15,12 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
-async function internal(path: string, body: unknown, timeout = 10000) {
+async function internal(
+  path: string,
+  body: unknown,
+  timeout = 10000,
+  materialCards = false,
+) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: {
@@ -23,6 +28,7 @@ async function internal(path: string, body: unknown, timeout = 10000) {
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -74,6 +80,7 @@ export async function processUpdate(raw: unknown) {
   if (
     event.action === "workshop" ||
     event.action === "entry" ||
+    event.action === "subscribe" ||
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {
@@ -111,23 +118,6 @@ export function cabinetAddress(value: string | undefined) {
   return url;
 }
 
-function promptText(
-  reply: Extract<BotReply, { kind: "prompt" }>,
-  cabinet?: string,
-) {
-  const site = cabinet ? cabinetAddress(cabinet).host : "сайте";
-  switch (reply.purpose) {
-    case "login":
-      return `Подтвердить вход на ${site}? Если это не ты, нажми «Отменить».`;
-    case "link":
-      return `Подключить Telegram к кабинету на ${site}?`;
-    default: {
-      const action =
-        reply.purpose === "change-current" ? "смену почты" : "замену Telegram";
-      return `Подтвердить ${action} на ${site}? Сверь номер запроса – ${confirmationCode(reply.attemptId)}.`;
-    }
-  }
-}
 export function delivery(
   chat: string,
   reply: BotReply | Awaited<ReturnType<typeof greeting>>,
@@ -143,7 +133,7 @@ export function delivery(
     );
     form.set(
       "caption",
-      "Пробный урок. Открой сайт и выбери «Войти через Telegram»." +
+      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь." +
         (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
@@ -152,7 +142,20 @@ export function delivery(
     reply.kind === "prompt"
       ? {
           chat_id: chat,
-          text: promptText(reply, cabinet),
+          text:
+            {
+              login: "Подтвердить вход в кабинет?",
+              link: "Привязать этот Telegram к кабинету?",
+              "change-current": "Подтвердить смену почты кабинета?",
+              "change-next":
+                "Подтвердить замену Telegram в кабинете этим аккаунтом?",
+            }[reply.purpose] +
+            (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
+            " Сверь номер запроса с исходной вкладкой – " +
+            confirmationCode(reply.attemptId) +
+            ". Твой Telegram ID – " +
+            chat +
+            ". Если запрос создал другой человек, отмени его.",
           reply_markup: {
             inline_keyboard: [
               [
@@ -167,7 +170,9 @@ export function delivery(
         }
       : {
           chat_id: chat,
-          text: reply.text,
+          text:
+            reply.text +
+            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : ""),
           ...("platform" in reply && cabinet
             ? {
                 reply_markup: {
@@ -186,10 +191,12 @@ export function delivery(
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel(legacy = false) {
+export async function claimFunnel(legacy = false, materialCards = true) {
   const response = await internal(
     funnelBotPath + (legacy ? "claim" : "reserve"),
     {},
+    undefined,
+    !legacy && materialCards,
   );
   return funnelDelivery.nullable().parse(await response.json());
 }
@@ -273,6 +280,8 @@ export function funnelMessage(
     ]) ?? [];
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
+  if (job.materialUrl)
+    keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },
@@ -290,7 +299,11 @@ export function funnelMessage(
     const parts = job.media.map((asset, index) => {
       const file = assets?.get(asset.id);
       if (!file) throw new Error("Missing Telegram media");
-      const name = album ? "file" + index : asset.kind;
+      const name = job.materialUrl
+        ? "animation"
+        : album
+          ? "file" + index
+          : asset.kind;
       form.set(name, file, asset.name);
       return {
         type: asset.kind,
@@ -308,11 +321,13 @@ export function funnelMessage(
     if (keyboard.length)
       form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
     return {
-      method: {
-        photo: "sendPhoto",
-        video: "sendVideo",
-        document: "sendDocument",
-      }[job.media[0]!.kind],
+      method: job.materialUrl
+        ? "sendAnimation"
+        : {
+            photo: "sendPhoto",
+            video: "sendVideo",
+            document: "sendDocument",
+          }[job.media[0]!.kind],
       body: form,
     };
   }

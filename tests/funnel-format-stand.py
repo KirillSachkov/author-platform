@@ -95,6 +95,7 @@ def next_message():
 
 def delivered(recipient, trial):
     assert next_message()["document"]
+    if not trial: update(recipient,"/subscribe")
     current = old_reservation()
     assert current is None, "A client without formatting support reserved a formatted delivery"
     assert (

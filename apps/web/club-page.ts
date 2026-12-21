@@ -311,7 +311,7 @@ export async function clubPage(cookie: string) {
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
     body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
-    scripts: ["/club.js"],
+    scripts: data ? ["/club.js", "/community.js"] : ["/club.js"],
   });
 }
 

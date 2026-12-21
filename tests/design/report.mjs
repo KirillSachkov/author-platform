@@ -66,7 +66,7 @@ for (const [set, title] of sets) {
           `${r.name}: ${r.error ?? r.percent + "% при допустимых " + limit + "%"}`,
         );
       const original = r.original
-        ? ` · дополнения #159 · <a href="../${set}/${r.name}-original.png">До дополнения (${r.original.percent}%)</a>`
+        ? ` · <a href="../${set}/${r.name}-original.png">До дополнения (${r.original.percent}%)</a>`
         : "";
       cards.push(
         `<figure id="${r.name}"><figcaption>${h(r.name)} · ${h(r.reference ?? "canvas")}${original} · ${r.error ? h(r.error) : r.percent + "%"}</figcaption><a href="../${set}/${r.name}.png"><img loading="lazy" src="../${set}/${r.name}.png"></a></figure>`,
