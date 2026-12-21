@@ -15,7 +15,12 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
-async function internal(path: string, body: unknown, timeout = 10000) {
+async function internal(
+  path: string,
+  body: unknown,
+  timeout = 10000,
+  materialCards = false,
+) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: {
@@ -23,6 +28,7 @@ async function internal(path: string, body: unknown, timeout = 10000) {
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -137,10 +143,12 @@ export function delivery(chat: string, reply: BotReply) {
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel(legacy = false) {
+export async function claimFunnel(legacy = false, materialCards = true) {
   const response = await internal(
     funnelBotPath + (legacy ? "claim" : "reserve"),
     {},
+    undefined,
+    !legacy && materialCards,
   );
   return funnelDelivery.nullable().parse(await response.json());
 }

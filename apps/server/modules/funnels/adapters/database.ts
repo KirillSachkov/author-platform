@@ -250,6 +250,7 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
     db,
     bot,
     draft.steps.flatMap((step) => step.media ?? []),
+    draft.singleMessage,
   );
   return valid ? undefined : error(422, "invalid_media");
 }
@@ -376,7 +377,6 @@ async function introduce(
  JOIN funnels.contact c ON c.bot=e.bot AND c.id=e.contact_id
  JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id
  WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND c.subscribed_at IS NOT NULL
- AND v.content->>'singleMessage' IS DISTINCT FROM 'true'
  AND NOT c.introduction_closed AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
  AND ($3::bigint IS NULL OR e.update_id=$3)
  AND (SELECT count(*) FROM funnels.delivery x WHERE x.bot=e.bot AND x.entry_update_id=e.update_id
@@ -384,7 +384,8 @@ async function introduce(
  ORDER BY d.settled_at DESC LIMIT 1
  ), started AS (
  INSERT INTO funnels.participation(id,bot,contact_id,source_tag,version_id,content)
- SELECT gen_random_uuid(),$1,$2,source_tag,id,content FROM candidate ON CONFLICT DO NOTHING RETURNING *
+ SELECT gen_random_uuid(),$1,$2,source_tag,id,content FROM candidate
+ WHERE content->>'singleMessage' IS DISTINCT FROM 'true' ON CONFLICT DO NOTHING RETURNING *
  ) SELECT started.*,candidate.update_id AS entry FROM started,candidate`,
       [bot, chat, entry],
     )
@@ -812,6 +813,7 @@ export async function claimFunnelDelivery(
   guarded: boolean,
   formatting: boolean,
   messages: boolean,
+  materialCards: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -841,10 +843,11 @@ export async function claimFunnelDelivery(
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
+             AND ($5::boolean OR NOT (body ? 'materialUrl'))
              AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting, messages],
+        [bot, guarded, formatting, messages, materialCards],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;
