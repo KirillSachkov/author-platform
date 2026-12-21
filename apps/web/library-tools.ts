@@ -1,3 +1,5 @@
+import { hasRecordingLink } from "./linked-recording.js";
+import { readerPreview } from "./reader-preview.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -18,6 +20,18 @@ export const durationOptions: Pair[] = [
   ["short", "До 5 минут"],
   ["long", "Больше 5 минут"],
 ];
+export function matchesMaterialType(
+  id: string,
+  fact: PublicationFact | undefined,
+  type: string | null,
+) {
+  return (
+    !type ||
+    !materialTypes.some(([key]) => key === type) ||
+    (fact?.kind ?? "text") === type ||
+    (readerPreview && type === "video" && hasRecordingLink(id))
+  );
+}
 export function matchesDuration(
   fact: PublicationFact | undefined,
   duration: string | null,

@@ -1,8 +1,7 @@
-import { hasRecordingLink } from "./linked-recording.js";
 import {
   libraryTools,
-  materialTypes,
   matchesDuration,
+  matchesMaterialType,
 } from "./library-tools.js";
 import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
@@ -228,10 +227,7 @@ export function courseMaterials(view: ProgrammeView) {
     found = found.filter((m) => {
       const fact = m.fact;
       return (
-        (!type ||
-          !materialTypes.some(([id]) => id === type) ||
-          (fact?.kind ?? "text") === type ||
-          (type === "video" && hasRecordingLink(m.id))) &&
+        matchesMaterialType(m.id, fact, type) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
         matchesDuration(fact, duration) &&

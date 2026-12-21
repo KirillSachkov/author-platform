@@ -1011,6 +1011,7 @@ await test("only the author can inspect another reader view without changing the
     const html = await reply.text();
     assert.match(html, /Вернуться к автору/);
     assert.ok(html.includes('data-view-switch="' + role + '"'));
+    if (role === "member") assert.match(html, /Знакомство и чат скрыты/);
     assert.doesNotMatch(html, /aria-label="Админка"/);
   }
   const guest = await fetch(

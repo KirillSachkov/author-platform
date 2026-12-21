@@ -1,3 +1,4 @@
+import { readerPath } from "./reader-path.js";
 // Fixed layout for the closed reader preview.
 const root = document.documentElement;
 root.dataset.layout = "D";
@@ -612,12 +613,7 @@ if (switcher) {
       )
         return;
       const url = new URL(link.href);
-      if (
-        url.origin === location.origin &&
-        /^\/(?:account|courses(?:\/[^/]+)*|lessons\/[^/]+|club(?:\/navigation|\/collections\/[^/]+)?)?$/.test(
-          url.pathname,
-        )
-      ) {
+      if (url.origin === location.origin && readerPath(url.pathname)) {
         url.searchParams.set("viewAs", active);
         link.href = url.href;
       } else if (
