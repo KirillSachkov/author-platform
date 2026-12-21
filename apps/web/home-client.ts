@@ -18,18 +18,18 @@ document.addEventListener("click", (event) => {
 });
 export {};
 
-function filterLibrary(library: Element, index: string) {
+function filterLibrary(library: Element, filter: string) {
   for (const button of library.querySelectorAll<HTMLElement>("[data-library]"))
     button.setAttribute(
       "aria-pressed",
-      String(index === button.dataset.library),
+      String(filter === button.dataset.library),
     );
   let count = 0;
   for (const item of library.querySelectorAll<HTMLElement>(".libItem")) {
     const visible =
-      index === "1"
+      filter === "saved"
         ? item.querySelector('.libMark[aria-pressed="true"]')
-        : index === "2"
+        : filter === "received"
           ? item.dataset.received === "true"
           : item.dataset.latest === "true";
     item.hidden = !visible;
@@ -40,8 +40,8 @@ function filterLibrary(library: Element, index: string) {
 document.addEventListener("bookmark-change", (event) => {
   if (!(event.target instanceof Element)) return;
   const library = event.target.closest(".libraryBlock");
-  if (library?.querySelector('[data-library="1"][aria-pressed="true"]'))
-    filterLibrary(library, "1");
+  if (library?.querySelector('[data-library="saved"][aria-pressed="true"]'))
+    filterLibrary(library, "saved");
 });
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
