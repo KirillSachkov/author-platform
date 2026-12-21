@@ -1,5 +1,6 @@
 import {
   guide,
+  collectionArt,
   type Guide,
   type TargetCard,
 } from "../../packages/contracts/club-guides.js";
@@ -451,7 +452,11 @@ function edit(form: HTMLFormElement) {
       action: "save",
       id,
       version: Number(form.dataset.version),
-      draft: { title: title.value, sections },
+      draft: {
+        title: title.value,
+        sections,
+        cover: collectionArt.safeParse(new FormData(form).get("cover")).data,
+      },
     });
     form.dataset.version = String(saved.version);
     if (e.submitter?.getAttribute("name") === "publish") {

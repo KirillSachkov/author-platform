@@ -38,6 +38,7 @@ function messagePage(
     bars: cabinet
       ? backBar("Подборки", "/courses/library?view=collections")
       : backBar("Знания", "/courses/library"),
+    scripts: ["/community.js"],
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account?returnTo=${encodeURIComponent(returnTo)}" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
 }
@@ -68,7 +69,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   const at = collections.findIndex((g) => g.id === wanted);
   const found = collections[at];
   if (found)
-    res.end(collectionPage(found, at, cabinet, await knowledgeCards(cookie)));
+    res.end(collectionPage(found, cabinet, await knowledgeCards(cookie)));
   else
     res
       .writeHead(404)

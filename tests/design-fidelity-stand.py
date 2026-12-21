@@ -99,6 +99,8 @@ with ExitStack() as cleanup:
     os.environ["DESIGN_ACCEPTED_WEB"], os.environ["DESIGN_ACCEPTED_CONTAINER"] = cleanup.enter_context(accepted_web(status["project"]))
     club_only = "--club-only" in sys.argv
     if not club_only:
+        os.environ["DESIGN_CATALOGUE_WEB"], os.environ["DESIGN_CATALOGUE_CONTAINER"] = cleanup.enter_context(
+            accepted_web(status["project"], catalogue=True))
         run("compare.mjs", "learner", "--set", "learner")
         run("compare.mjs", "admin", "--set", "admin")
     # A payment under review blocks every other club checkout for the same buyer.

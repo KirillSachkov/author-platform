@@ -1,3 +1,4 @@
+import { centeredWorkspace } from "./centered-workspace.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
@@ -17,8 +18,14 @@ async function checkClubCopy(page, selector, expected) {
 
 const acceptedSteps = new Map();
 function stepsFor(page, data, options) {
-  if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB)
-    return renderSteps(data, options);
+  const origin = new URL(page.url()).origin;
+  const container =
+    origin === process.env.DESIGN_CATALOGUE_WEB
+      ? process.env.DESIGN_CATALOGUE_CONTAINER
+      : origin === process.env.DESIGN_ACCEPTED_WEB
+        ? process.env.DESIGN_ACCEPTED_CONTAINER
+        : null;
+  if (!container) return renderSteps(data, options);
   const input = JSON.stringify([data, options]);
   if (!acceptedSteps.has(input)) {
     const script = `import { renderSteps } from "./dist/apps/web/onboarding.js";
@@ -26,15 +33,7 @@ function stepsFor(page, data, options) {
       process.stdout.write(renderSteps(...JSON.parse(readFileSync(0, "utf8"))));`;
     const html = execFileSync(
       "docker",
-      [
-        "exec",
-        "-i",
-        process.env.DESIGN_ACCEPTED_CONTAINER,
-        "node",
-        "--input-type=module",
-        "-e",
-        script,
-      ],
+      ["exec", "-i", container, "node", "--input-type=module", "-e", script],
       { input, encoding: "utf8" },
     );
     acceptedSteps.set(input, html);
@@ -729,6 +728,7 @@ export function cases(f) {
         state: ["empty", "bought"].includes(role) ? unlinked : { tg: "linked" },
       },
       {
+        supplement: centeredWorkspace,
         widths: everywhere,
         act: async (page) => {
           await page.evaluate(() => {

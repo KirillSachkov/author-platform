@@ -67,7 +67,7 @@ function offerTerms() {
 // Courses without a wide drawing of their own show the card cover filling it.
 function courseCover(name: Cabinet["courses"][number]["cover"] = "first") {
   return name === "first"
-    ? artwork("pcov-first")
+    ? artwork("cover-first")
     : artwork("cover-" + name)
         .replace(/ preserveAspectRatio="[^"]*"/, "")
         .replace("<svg ", '<svg preserveAspectRatio="xMidYMid slice" ');

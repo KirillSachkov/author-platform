@@ -1,10 +1,13 @@
-import { hasRecordingLink } from "./linked-recording.js";
 import {
   libraryTools,
+  matchesDuration,
+  matchesMaterialType,
   materialTypes,
   stateOptions,
   durationOptions,
 } from "./library-tools.js";
+import { fallbackCover } from "./catalogue-cover.js";
+import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { readerPreview } from "./reader-preview.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import type { ReaderGuide } from "../../packages/contracts/club-guides.js";
@@ -51,22 +54,26 @@ const address = (params: URLSearchParams, changes: Record<string, string>) => {
 };
 const route = (params: URLSearchParams, changes: Record<string, string>) =>
   h(address(params, changes));
-export const collectionCovers = ["mics", "start", "mont"] as const;
-export function collectionCover(index: number) {
-  const cover = artwork(
-    "colcov-" + collectionCovers[index % collectionCovers.length],
+export function collectionCover(guide: ReaderGuide) {
+  const designs = collectionArt.options;
+  const key =
+    guide.cover ?? designs[parseInt(guide.id.slice(-8), 16) % designs.length];
+  const svg = artwork("colcov-" + key);
+  // Fill the extra space in wide shelves with the artwork's own background.
+  const background =
+    /<rect [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1] ?? "transparent";
+  return svg.replace(
+    "<svg ",
+    `<svg data-collection-cover="${key}" style="background:${background}" `,
   );
-  return readerPreview
-    ? cover.replace("xMidYMid slice", "xMidYMid meet")
-    : cover;
 }
 export function collectionSize(guide: ReaderGuide) {
   return guide.sections.reduce((n, s) => n + s.steps.length, 0);
 }
-function collectionCard(guide: ReaderGuide, index: number, stack = false) {
+function collectionCard(guide: ReaderGuide, stack = false) {
   if (stack)
-    return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(index)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
-  return `<a class="colc" href="/club/collections/${guide.id}"><span class="colcov" aria-hidden="true">${collectionCover(index)}</span><span class="colb"><span class="colt">${h(guide.title)}</span><span class="cols">${materialsCount(collectionSize(guide))}</span></span></a>`;
+    return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
+  return `<a class="colc" href="/club/collections/${guide.id}"><span class="colcov" aria-hidden="true">${collectionCover(guide)}</span><span class="colb"><span class="colt">${h(guide.title)}</span><span class="cols">${materialsCount(collectionSize(guide))}</span></span></a>`;
 }
 export function collectionsPage(cabinet: Cabinet, guides: ReaderGuide[]) {
   const collections = guides.filter((g) => g.kind === "collection");
@@ -75,7 +82,7 @@ export function collectionsPage(cabinet: Cabinet, guides: ReaderGuide[]) {
     cabinet,
     section: "knowledge",
     menu: knowledgeMenu(cabinet, "collections"),
-    body: `<div class="page${readerPreview ? " kp" : ""}">${hero("Подборки", cabinet)}${collections.length ? `${readerPreview ? `<section class="kf-sets"><div>${collections.map((g, i) => `<div class="kc-item">${collectionCard(g, i, true)}</div>`).join("")}</div></section>` : `<div class="collection-grid">${collections.map((g, i) => collectionCard(g, i)).join("")}</div>`}` : '<p class="empty">Пока нет доступных подборок</p>'}</div>`,
+    body: `<div class="page${readerPreview ? " kp" : ""}">${hero("Подборки", cabinet)}${collections.length ? `${readerPreview ? `<section class="kf-sets"><div>${collections.map((g) => `<div class="kc-item">${collectionCard(g, true)}</div>`).join("")}</div></section>` : `<div class="collection-grid">${collections.map((g) => collectionCard(g)).join("")}</div>`}` : '<p class="empty">Пока нет доступных подборок</p>'}</div>`,
   });
 }
 const day = (value: string) =>
@@ -97,8 +104,8 @@ export function receipt(card: KnowledgeCard) {
 function fileCard(file: BotFile) {
   const extension = "TXT";
   if (readerPreview)
-    return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", artwork("cover-first"), "download")}</a>`;
-  return `<div class="fcard"${file.id ? ` id="file-${h(file.id)}"` : ""}><span class="fth">${icon("template", 22)}<span class="fext">${extension}</span></span><span class="fbody"><span class="mtitle">${h(file.title)}</span><span class="mmeta"><span>Шаблон</span></span><span class="mmeta"><span class="src">${file.source ? "Получен в боте · " + h(file.source) : "Получен в боте"}</span></span></span><a class="dl" download="${h(file.title)}.txt" aria-label="Скачать файл «${h(file.title)}»" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${icon("download")}</a></div>`;
+    return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", fallbackCover(file.title, file.id ?? file.title, "file"), "download")}</a>`;
+  return `<div class="fcard"${file.id ? ` id="file-${h(file.id)}"` : ""}><span class="catalogue-art">${fallbackCover(file.title, file.id ?? file.title, "file")}<span class="catalogue-kind">Файл · ${extension}</span></span><span class="fbody"><span class="mtitle">${h(file.title)}</span><span class="mmeta"><span>Шаблон</span></span><span class="mmeta"><span class="src">${file.source ? "Получен в боте · " + h(file.source) : "Получен в боте"}</span></span></span><a class="dl" download="${h(file.title)}.txt" aria-label="Скачать файл «${h(file.title)}»" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${icon("download")}</a></div>`;
 }
 export interface KnowledgeData {
   cabinet: Cabinet;
@@ -152,9 +159,7 @@ export function knowledgePage(data: KnowledgeData) {
       (c) =>
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
-        (!type ||
-          c.fact?.kind === type ||
-          (readerPreview && type === "video" && hasRecordingLink(c.id))) &&
+        matchesMaterialType(c.id, c.fact, type) &&
         (!course || c.courses.some((item) => item.id === course)) &&
         (!access || (access === "open" ? c.open : c.route !== null)),
     )
@@ -183,7 +188,7 @@ export function knowledgePage(data: KnowledgeData) {
     access !== "open" &&
     (!type || type === "video") &&
     "как меняется высота звука".includes(q.trim().toLowerCase())
-      ? `<a class="kc" data-demo href="/cards-prototype.mp4">${previewTile("Как меняется высота звука", "Видео · 0:08 · Демо", artwork("cover-sound"), "play")}</a>`
+      ? `<a class="kc" data-demo href="/cards-prototype.mp4">${previewTile("Как меняется высота звука", "Видео · 0:08 · Демо", fallbackCover("Высота звука", "demo", "video"), "play")}</a>`
       : "";
   const count = cards.length + files.length + Number(!!demo);
   const types = materialTypes;
@@ -252,7 +257,7 @@ export function knowledgePage(data: KnowledgeData) {
   const errors =
     '<div class="errcard" role="alert"><div class="bt">Не удалось загрузить материалы</div><a class="btn btn-pri" href="">Повторить</a></div>';
   const shelf = plain
-    ? `<div class="k-cols" id="collections"><div class="sechead"><h2 class="h2">Подборки</h2><span class="mono mutc">${collections.length}</span></div><div class="cshelf">${collections.map((g, i) => collectionCard(g, i)).join("")}</div></div>`
+    ? `<div class="k-cols" id="collections"><div class="sechead"><h2 class="h2">Подборки</h2><span class="mono mutc">${collections.length}</span></div><div class="cshelf">${collections.map((g) => collectionCard(g)).join("")}</div></div>`
     : "";
   const list = `<div class="k-feed" id="materials"><div class="count"><span class="mono">${materialsCount(count)}</span><a class="mono sortb" href="${route(params, { order: order === "course" ? "" : "course" })}">${order === "course" ? "По курсам" : "Сначала новые"}${icon("sort", 14)}</a></div><div class="feed">${demo}${files.map(fileCard).join("")}${feed}</div>${count > shown ? `<a class="btn btn-line" style="margin-top: 18px" href="${route(params, { pages: String(Math.floor(shown / pageSize) + 1) })}">Показать ещё</a>` : ""}${count ? "" : `<p class="empty">${q || topic || marked ? "Ничего не нашлось" : "Здесь пока нет материалов"}</p>`}</div>`;
   const sheet = `<button type="button" class="scrim" data-scrim="filters" data-close-sheet aria-label="Закрыть фильтры" hidden></button><div class="sheet" id="filters" role="dialog" aria-modal="true" aria-label="Фильтры материалов" hidden data-filters><div class="grab"></div><div class="shd"><span class="h2">Фильтры</span><a class="link" style="padding: 0 10px" href="${filter === "saved" ? "/courses/library?filter=saved" : "/courses/library"}">Сбросить</a></div><div class="shbody"><div class="fs"><div class="fl">Тип</div><div class="fchips">${types.map(([key, label]) => chip("type", key, type, label, "fcb")).join("")}</div></div>${courses.length ? `<div class="fs"><div class="fl">Курс</div><div class="fchips">${chip("course", "", course, "Все", "fcb")}${courses.map(([id, title]) => chip("course", id, course, title, "fcb")).join("")}</div></div>` : ""}<div class="fs"><div class="fl">Доступ</div><div class="seg">${chip("access", "", access, "Все", "segb")}${chip("access", "mine", access, "Доступные мне", "segb")}${chip("access", "open", access, "Бесплатные", "segb")}</div></div>${filter === "saved" ? "" : `<div class="fs"><div class="fl">Мои материалы</div><div class="seg">${chip("filter", "", filter, "Все", "segb")}${chip("filter", "received", filter, "Полученные", "segb")}</div></div>`}</div><div class="foot"><button type="button" class="btn btn-pri" data-choice="show" data-close-sheet>Показать ${materialsCount(count)}</button></div></div>`;
@@ -269,8 +274,6 @@ export function knowledgePage(data: KnowledgeData) {
       ...cards
         .filter((c) => {
           const f = c.fact;
-          const seconds =
-            f?.kind === "video" ? f.seconds : (f?.minutes ?? 0) * 60;
           return (
             (!state ||
               (state === "new"
@@ -278,9 +281,7 @@ export function knowledgePage(data: KnowledgeData) {
                 : f?.kind === "video" &&
                   f.position > 0 &&
                   f.position < (f.seconds ?? Infinity))) &&
-            (!duration ||
-              (seconds &&
-                (duration === "short" ? seconds <= 300 : seconds > 300)))
+            matchesDuration(f, duration)
           );
         })
         .map((card) => ({
@@ -343,7 +344,7 @@ export function knowledgePage(data: KnowledgeData) {
     const results = `<div id="materials" data-count="${materialsCount(items.length)}">${grid}${items.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
     if (get("fragment") === "results") return results;
     const sets = collections.length
-      ? `<section ${filter === "saved" ? "hidden" : ""} class="kf-sets" id="collections"><h2 class="h2">Подборки</h2><div>${collections.map((g, i) => `<div class="kc-item" data-set="${g.id}">${collectionCard(g, i, true)}<button type="button" class="kc-save" data-save-set aria-label="Сохранить подборку" aria-pressed="false">${icon("mark", 17)}</button></div>`).join("")}</div></section>`
+      ? `<section ${filter === "saved" ? "hidden" : ""} class="kf-sets" id="collections"><h2 class="h2">Подборки</h2><div>${collections.map((g) => `<div class="kc-item" data-set="${g.id}">${collectionCard(g, true)}<button type="button" class="kc-save" data-save-set aria-label="Сохранить подборку" aria-pressed="false">${icon("mark", 17)}</button></div>`).join("")}</div></section>`
       : "";
     return cabinetPage({
       title,

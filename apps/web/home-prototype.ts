@@ -1,3 +1,4 @@
+import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import type { HomeData } from "./home-data.js";
 import { isMember, progressOf, clock, longDate } from "./cabinet-shell.js";
 import {
@@ -136,7 +137,11 @@ function broadcasts(data: HomeData) {
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
     .map(([id, e], i) => {
       const time = recordingSeconds(id) ?? cards.get(id)?.fact?.seconds;
-      return `<a class="itile" href="${h(e.route)}" ${i >= 2 ? "hidden" : ""}><span class="iposter t${i % 4}">${artwork("anDart-" + ["live", "task", "col", "les"][i % 4])}<i>${icon("play", 16)}</i>${time ? `<b>${clock(time)}</b>` : ""}</span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
+      const card = cards.get(id);
+      const artwork = card?.route
+        ? cardArt({ ...card, live: true }, true)
+        : fallbackCover(e.title, id, "live");
+      return `<a class="itile" href="${h(e.route)}" ${i >= 2 ? "hidden" : ""}><span class="iposter catalogue-art">${artwork}<span class="catalogue-kind">Эфир${time ? " · " + clock(time) : ""}</span></span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
     });
   return `<section class="replay" aria-label="Эфиры"><div class="ihead"><a href="${liveRoute}">Эфиры ${icon("chevron", 16)}</a>${tiles.length > 2 ? `<div class="replayNav"><button data-shift="-1" aria-label="Предыдущая запись">${icon("prev", 18)}</button><button data-shift="1" aria-label="Следующая запись">${icon("next", 18)}</button></div>` : ""}</div>
  <div class="airGrid">${next ? `<a class="airPlan" href="${liveRoute}/${next.id}"><span class="airTag">${icon("radio", 19)} Ближайший эфир</span><strong>${h(next.title)}</strong><span class="airDate">${shortTime(next.at)} МСК ${icon("chevron", 16)}</span></a>` : ""}
@@ -146,19 +151,12 @@ function material(c: KnowledgeCard, i: number, latest: boolean) {
   const f = c.fact;
   const video = hasRecordingLink(c.id) || f?.kind === "video";
   const time = recordingSeconds(c.id);
-  const label = time ? "Видео · " + clock(time) : kindLabel(f);
-  const img = f?.image
-    ? `<img alt="" loading="lazy" src="/api/v1/lessons/${c.id}/assets/${f.image}">`
-    : artwork(
-        "anDart-" +
-          (video
-            ? "live"
-            : f?.kind === "file"
-              ? "task"
-              : i % 2
-                ? "les"
-                : "col"),
-      );
+  const label = c.live
+    ? "Запись эфира"
+    : time
+      ? "Видео · " + clock(time)
+      : kindLabel(f);
+  const img = cardArt(c, !!c.route);
   return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${c.received.some((r) => r.active)}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + longDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${f?.excerpt ? `<span>${h(f.excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
 }
 function library(data: HomeData) {
@@ -175,7 +173,7 @@ function library(data: HomeData) {
   const files = data.files
     .map(
       (f) =>
-        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${artwork("anDart-task")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
+        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
     )
     .join("");
   return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${["Последние", "Сохранённые", "Полученные"].map((t, i) => `<button data-library="${i}" aria-pressed="${!i}">${t}</button>`).join("")}</nav></div><div class="libGrid">${items.map((c, i) => material(c, i, latest.has(c))).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>Здесь пока нет материалов</p></section>`;

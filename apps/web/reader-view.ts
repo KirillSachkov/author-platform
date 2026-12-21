@@ -1,7 +1,9 @@
+import { readerPath } from "./reader-path.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
+  isCourseView,
   readerView,
   viewCookie,
   type ReaderView,
@@ -20,13 +22,7 @@ export async function inspectPage(
 ) {
   const url = new URL(req.url ?? "/", "http://localhost");
   const view = readerView.safeParse(url.searchParams.get("viewAs"));
-  if (
-    !readerPreview ||
-    req.method !== "GET" ||
-    !/^\/(?:account|courses(?:\/[^/]+)*|lessons\/[^/]+|club(?:\/navigation|\/collections\/[^/]+)?)?$/.test(
-      url.pathname,
-    )
-  ) {
+  if (!readerPreview || req.method !== "GET" || !readerPath(url.pathname)) {
     res.writeHead(404).end();
     return;
   }
@@ -41,7 +37,7 @@ export async function inspectPage(
     return;
   }
   if (
-    !["guest", "registered", "member"].includes(view.data) &&
+    isCourseView(view.data) &&
     !owner.courses.some((c) => c.id === view.data)
   ) {
     res.writeHead(404).end();
@@ -67,7 +63,7 @@ export async function inspectPage(
           (c) =>
             c &&
             !c.startsWith(viewCookie + "=") &&
-            !c.startsWith("publication_delivery=") &&
+            !c.startsWith("publication_") &&
             !c.startsWith("welcome_seen="),
         ),
       viewCookie + "=" + view.data,
@@ -86,5 +82,9 @@ export function viewSwitch(cabinet: Cabinet | null | undefined) {
     ["member", "Участник клуба"],
   ] as const;
   const label = options.find(([key]) => key === active?.view)?.[1];
-  return `<details class="reader-switch" data-view-switch="${active?.view ?? ""}"><summary>${label ? "Просмотр · " + h(label) : "Смотреть как"}</summary><div>${active ? '<a href="/" data-view-choice="">Вернуться к автору</a><small>Только просмотр</small>' : ""}${options.map(([key, title]) => `<a href="/?viewAs=${key}" data-view-choice="${key}" ${key === active?.view ? 'aria-current="true"' : ""}>${h(title)}</a>`).join("")}</div></details>`;
+  const note =
+    active?.view === "member"
+      ? "Только просмотр. Знакомство и чат скрыты в этом режиме."
+      : "Только просмотр";
+  return `<details class="reader-switch" data-view-switch="${active?.view ?? ""}"><summary>${label ? "Просмотр · " + h(label) : "Смотреть как"}</summary><div>${active ? `<a href="/" data-view-choice="">Вернуться к автору</a><small>${note}</small>` : ""}${options.map(([key, title]) => `<a href="/?viewAs=${key}" data-view-choice="${key}" ${key === active?.view ? 'aria-current="true"' : ""}>${h(title)}</a>`).join("")}</div></details>`;
 }

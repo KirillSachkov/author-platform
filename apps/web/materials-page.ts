@@ -1,3 +1,4 @@
+import { inspection } from "./reader-view.js";
 import { readerPreview } from "./reader-preview.js";
 import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
@@ -92,13 +93,17 @@ function videoBlock(id: string, title: string, fact?: PublicationFact) {
     : `<span class="mono" style="color: oklch(0.85 0.01 115)">Видео${total ? " · " + clock(total) : ""}</span>`;
   return `<section class="video-block" id="video-${id}" data-recording-player data-block="${id}" aria-label="${title}"><div class="video"><div data-player></div><div data-video-cover>${tag}<button type="button" class="vplay" aria-label="Воспроизвести">${icon("play", 24)}</button><div class="vfoot"><span class="vbar" style="margin-top: 0"><span style="width: ${percent}%"></span></span><div class="mono vtime"><span>${clock(position)}</span><span>${total ? clock(total) : ""}</span></div></div></div></div><div class="verr" data-video-error role="alert" hidden>${icon("alert", 28)}<div class="bt">Видео не загрузилось</div><button type="button" class="btn btn-acc">Повторить</button></div><p class="sr" data-player-status role="status"></p></section>`;
 }
+function readerAsset(path: string) {
+  const view = inspection()?.view;
+  return view ? path + "?viewAs=" + view : path;
+}
 function lessonImage(
   body: Extract<BlockBody, { kind: "image" }>,
   base: string,
 ) {
-  const img = `<img src="${base}/${body.assetId}" alt="${h(body.text)}">`;
+  const img = `<img src="${readerAsset(base + "/" + body.assetId)}" alt="${h(body.text)}">`;
   return body.portraitAssetId
-    ? `<picture><source media="(max-width: 640px)" srcset="${base}/${body.portraitAssetId}">${img}</picture>`
+    ? `<picture><source media="(max-width: 640px)" srcset="${readerAsset(base + "/" + body.portraitAssetId)}">${img}</picture>`
     : img;
 }
 function fileSize(bytes: number | null | undefined) {
@@ -132,6 +137,7 @@ export function lessonContent(
     files = [];
   };
   for (const { id, body } of material.blocks) {
+    if (body.kind === "image" && body.cover) continue;
     if (preview || body.kind !== "file") flush();
     const wrap = preview && !(body.kind === "text" && body.style === "step");
     if (wrap) out.push(`<section id="${id}">`);
@@ -145,7 +151,9 @@ export function lessonContent(
         );
         break;
       case "file": {
-        const asset = `${assetBase}/${material.id}/assets/${body.assetId}`;
+        const asset = readerAsset(
+          `${assetBase}/${material.id}/assets/${body.assetId}`,
+        );
         const size = fileSize(sizes[body.assetId]);
         const leading = fact?.kind === "file" && single;
         if (leading)
@@ -154,7 +162,7 @@ export function lessonContent(
           );
         else
           files.push(
-            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${size || "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
+            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${readerPreview && size ? size : "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
           );
         break;
       }

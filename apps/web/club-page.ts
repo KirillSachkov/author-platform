@@ -172,7 +172,7 @@ function ownCourses(orders: OrderView[], cabinet: Cabinet | null) {
     .map((p) => {
       const cover =
         cabinet?.courses.find((c) => c.id === p.id)?.cover ?? "first";
-      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("work-cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
+      return `<a class="row" href="/courses/${p.id}?published=1"><span class="thumb">${artwork("cover-" + cover)}</span><span class="rt"><span class="rtt">${h(p.title)}</span><span class="rts">${partTerm(p)}</span></span>${chevron}</a>`;
     });
   return rows.length
     ? head("Мои курсы") + `<div class="rows">${rows.join("")}</div>`
@@ -311,7 +311,7 @@ export async function clubPage(cookie: string) {
     menu: cabinet ? profileMenu("profile") : [],
     bars: backBar(cabinet ? "Кабинет" : "Главная", cabinet ? "/account" : "/"),
     body: `<div class="page cpage narrow clubp"><h1 class="h1">${opened ? "Подписка" : "Клуб"}</h1>${notice ? "" : signIn}${membership(data, plan, tariffs)}${renewal(sub, discount, restore, matches ? presentation : undefined)}${ownCourses(orders, cabinet)}${payments(orders)}${data?.lifetime ? "" : sales}${data ? onboarding("club") : ""}${data && (isMember(cabinet) || data.lifetime || data.expires) ? selection(data) : ""}<p class="ferr" data-club-status role="status"></p></div>`,
-    scripts: ["/club.js"],
+    scripts: data ? ["/club.js", "/community.js"] : ["/club.js"],
   });
 }
 

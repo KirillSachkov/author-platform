@@ -111,7 +111,10 @@ try:
         return json.loads(output("docker","exec","-i","-e","API_URL=http://127.0.0.1:8080",api,"node","dist/apps/telegram/controlled.js",data=json.dumps(event)))
     for contact in (chat,unregistered,stopped):
         assert message(contact,"/start f_"+source)["kind"]=="queued"
-        assert tick()["chat"]==contact and tick()["text"]=="Готово"
+        assert tick()["chat"]==contact
+        update_choice=message(contact,"/subscribe")
+        assert update_choice["kind"]=="queued"
+        assert tick()["text"]=="Готово"
     def notify_readers(version):
         command("publishLessons",lessons=[{"materialId":file_lesson,"version":version}],notifyReaders=True)
     notify_readers(1)

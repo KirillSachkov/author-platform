@@ -78,6 +78,7 @@ const failure = z.strictObject({
     "author_required",
     "not_found",
     "invalid_image",
+    "cover_exists",
     "unknown_material",
     "programme_conflict",
     "edition_conflict",

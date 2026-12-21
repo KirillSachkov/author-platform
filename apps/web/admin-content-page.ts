@@ -52,7 +52,7 @@ function courseRow(course: Programme, access: string) {
   const drafts = course.drafts.length;
   const lessons = lessonsCount(course.lessons);
   const badge = badges[publicationState(course)];
-  return `<a class="tr" style="${cols}" href="/author/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("work-cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
+  return `<a class="tr" style="${cols}" href="/author/courses/${course.id}"><span class="tcell"><span class="thumb">${artwork("cover-" + course.cover)}</span><span class="rt"><span class="rtt">${h(course.title)}</span><span class="rts only-m">${h([access, lessons].filter(Boolean).join(" · "))}</span></span></span><span class="c2 hide-m">${h(access)}</span><span class="c3 hide-m">${lessons}</span><span class="c4 hide-m">${drafts ? draftsCount(drafts) : "нет"}</span>${badge}</a>`;
 }
 function materialAccess(card: LibraryCard | undefined, club: boolean) {
   if (card?.open) return "Всем";
