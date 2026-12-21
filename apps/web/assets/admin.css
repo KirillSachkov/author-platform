@@ -351,3 +351,68 @@
 .adm #messages .btn, .adm [data-composer] .btn { max-width: 100%; white-space: normal; height: auto; min-height: 42px; }
 .adm #messages input[type="datetime-local"] { min-width: 0; max-width: 100%; }
 .adm [data-upload-status]:empty, .adm [data-buttons]:empty, .adm [data-files]:empty { display: none; }
+
+.adm .tg-tools,
+.adm .tg-stats {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+}
+.adm .tg-tools {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.adm .tg-stat {
+  margin: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.adm .tg-stat[hidden] {
+  display: none;
+}
+.adm .tg-stat .h2 {
+  margin: 6px 0;
+}
+.adm .tg-stat dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+}
+.adm .tg-stat dd {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm .tg-rate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.adm .tg-rate progress {
+  flex: 1;
+  min-width: 0;
+  height: 9px;
+  accent-color: var(--acc);
+}
+.adm .tg-stat summary {
+  cursor: pointer;
+  padding: 14px 0 4px;
+  font-weight: 500;
+}
+.adm .tg-preview {
+  white-space: pre-line;
+  font-size: 14px;
+}
+@media (max-width: 560px) {
+  .adm .tg-tools {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .adm .tg-stat dl {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

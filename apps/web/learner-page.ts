@@ -437,6 +437,7 @@ export interface LessonView {
   signIn: string;
   completed: boolean | null;
   saved: boolean | null;
+  deferPlayback?: boolean;
   needsTelegramLink?: boolean;
   fact?: PublicationFact | undefined;
   club?: boolean;
@@ -474,7 +475,8 @@ function signInCard(view: LessonView) {
 }
 // A signed-in reader's visit keeps the place to return to.
 const visits = (view: LessonView) =>
-  view.completed === null ? "" : " data-visit";
+  (view.completed === null ? "" : " data-visit") +
+  (view.deferPlayback ? " data-defer-playback" : "");
 const share = (id: string) =>
   `<button type="button" class="iconbtn" data-share="/lessons/${id}" aria-label="Поделиться">${linkIcon}</button>`;
 

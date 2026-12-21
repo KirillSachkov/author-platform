@@ -1,3 +1,4 @@
+import { broadcastReport } from "./broadcast-report.js";
 import type { Topics } from "./interests.js";
 import { sourceReport } from "./interests.js";
 import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
@@ -16,7 +17,11 @@ import type {
   FunnelDelivery,
   FunnelOutcome,
 } from "../../../../../packages/contracts/funnels.js";
-import { preparePublication, confirmPublication } from "../../access/index.js";
+import {
+  preparePublication,
+  confirmPublication,
+  materialStatistics,
+} from "../../access/index.js";
 import { publishedLessonSummaries } from "../../materials/index.js";
 import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
@@ -650,8 +655,14 @@ export function applyFunnelCommand(
            FROM funnels.version ORDER BY slug, revision DESC`,
           )
         ).rows;
-        const sources = await sourceReport(db, bot);
+        const sources = await sourceReport(db, bot, command.statistics);
         return ok({
+          ...(command.statistics
+            ? {
+                materials: await materialStatistics(bot),
+                broadcasts: await broadcastReport(db, bot),
+              }
+            : {}),
           drafts,
           versions,
           sources,

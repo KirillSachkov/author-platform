@@ -74,9 +74,9 @@ def check_reader_view(lesson, course_id):
         import { readFileSync } from "node:fs";
         import { handleCourses } from "./dist/apps/server/modules/catalogue/index.js";
         const {author, member, lesson, course} = JSON.parse(readFileSync(0, "utf8"));
-        async function read(session, view, method="GET") {
+        async function read(session, view, method="GET", suffix="") {
           const cookie = session + "; author_reader_view=" + view;
-          const path = lesson + (method === "POST" ? "/progress" : "");
+          const path = lesson + suffix + (method === "POST" ? "/progress" : "");
           const request = new Request("http://localhost/api/v1/" + path, {
             method, headers: {cookie, "content-type":"application/json"},
             ...(method === "POST" ? {body:JSON.stringify({visit:true})} : {})
@@ -90,6 +90,7 @@ def check_reader_view(lesson, course_id):
         assert.equal(await read(author,crypto.randomUUID()),404);
         assert.equal(await read(author,course),200);
         assert.equal(await read(author,course,"POST"),403);
+        assert.equal(await read(author,course,"GET","/playback/"+crypto.randomUUID()),403);
         process.exit(0);
     """
     def state():

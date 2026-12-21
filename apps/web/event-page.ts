@@ -160,7 +160,7 @@ export async function serveEvents(req: IncomingMessage, res: ServerResponse) {
       title,
       active: "settings",
       narrow: true,
-      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead(title, contact ? '<a class="link" href="/author/events">Все события</a>' : '<a class="btn sec" href="/author/events/report">Отчёт</a>')}<div class="adm-after">${body}</div>${next}`,
+      body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead(title, contact ? '<a class="link" href="/author/events">Все события</a>' : '<a class="link" href="/author/telegram-stats">Статистика Telegram</a><a class="btn sec" href="/author/events/report">Отчёт</a>')}<div class="adm-after">${body}</div>${next}`,
     }),
   );
 }

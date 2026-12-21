@@ -78,6 +78,9 @@ update(31001, "/start f_demo_old", update_id=receipt)
 assert tick()["kind"] == "idle"
 assert enter(31001, "demo_old")["document"] == "Первая версия"
 assert tick()["kind"] == "idle"
+stats = command("list", statistics=True)
+source = next(s for s in stats["sources"] if s["source"] == "demo_old")
+assert (source["starts"],source["entries"],source["received"],source["delivered"]) == (1,3,1,2), source
 choose(31002, old_step, 1)
 assert tick()["kind"] == "idle"
 choose(31001, old_step, 0)
@@ -146,6 +149,10 @@ command("confirm", 409, **(confirmation | {"id":str(uuid4())}))
 assert tick()["chat"] == "31001"
 assert tick()["kind"] == "idle"
 assert command("status", operationId=operation)["deliveries"] == {"delivered": 1}
+mailings = command("list", statistics=True)["broadcasts"]
+mail = next(m for m in mailings if m["preview"] == "Адресная рассылка")
+assert mail["title"] == "Проверка отправки" and mail["total"] == mail["delivered"] == 1
+assert "31001" not in json.dumps(mail)
 def reserve_job():
     return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","reserve"))
 

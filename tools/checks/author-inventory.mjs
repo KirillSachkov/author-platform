@@ -89,6 +89,7 @@ function browserFamily(file, action) {
     case "programmes-client.ts":
     case "live-client.ts":
       return "programme";
+    case "telegram-stats.ts":
     case "funnels-client.ts":
     case "messages-client.ts":
     case "message-composer.ts":
@@ -140,6 +141,8 @@ function pagesFor(file, command) {
       return [
         command === "club.create" ? "/author/guides" : "/author/guides/:guide",
       ];
+    case "telegram-stats.ts":
+      return ["/author/telegram-stats"];
     case "messages-client.ts":
     case "message-composer.ts":
     case "funnels-client.ts":
