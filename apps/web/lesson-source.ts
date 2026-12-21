@@ -9,6 +9,8 @@ const libraryKeys = new Set([
   "q",
   "filter",
   "topic",
+  "tools",
+  "state",
   "type",
   "course",
   "access",
