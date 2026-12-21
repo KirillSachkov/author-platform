@@ -2337,14 +2337,6 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
   gap:12px;
 }
 .prog > .mod > .les .stc {width:20px}
-.prog > .mod > .les .sti.done {
-  width:20px;
-  height:20px;
-  border-radius:50%;
-  color:var(--acct);
-  background:color-mix(in srgb,var(--acct) 11%,var(--card));
-}
-.prog > .mod > .les .sti.done svg {stroke-width:2.4!important}
 .prog > .mod > .les .tyi:has(.lesson-text) {
   position:absolute;
   width:1px;

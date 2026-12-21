@@ -1295,6 +1295,21 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
     const lesson = Number(
       /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
     );
+    if (state.draft && author && url === "/api/v1/author")
+      return json(res,200,{accountId:"author",email:"author@example.test",role:"author"});
+    if (state.draft && url === "/api/v1/materials") {
+      const command = await readJson(req);
+      const draft = state.draft;
+      if (command.action === "read") return json(res,200,{draft,usages:[]});
+      if (command.action === "edit") {
+        const block = draft.blocks.find(b => b.id === command.blockId);
+        if (command.body.cover && draft.blocks.some(b => b !== block && b.body.cover))
+          return json(res,409,{error:"cover_exists"});
+        block.body = command.body;
+        block.version++;
+        return json(res,200,{draft});
+      }
+    }
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
@@ -2711,6 +2726,31 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
 });
 
+test("the author can move the cover to an earlier image and reload the saved draft", async t => {
+  const {page,go,state} = await openCourse(t,{preview:true,author:true});
+  state.draft = {
+    id:id(401),title:"Практика записи",
+    blocks:[1,2].map(n => ({
+      id:id(600+n),version:1,alternatives:[],
+      body:{kind:"image",text:"Иллюстрация " + n,assetId:id(900+n),...(n===2?{cover:true}:{})},
+    })),
+  };
+  page.setDefaultTimeout(4000);
+  await go("/author/materials/" + state.draft.id);
+  const selected = () => page.locator('form.blockform:has([name="cover"]:checked)')
+    .evaluateAll(forms => forms.map(form => form.dataset.block));
+  assert.deepEqual(await selected(),[id(602)]);
+  for (const n of [602,601]) {
+    await page.locator('[data-toggle="edit-' + id(n) + '"]').first().click();
+    await page.locator('form[data-block="' + id(n) + '"] [name="cover"]').setChecked(n===601);
+  }
+  await Promise.all([
+    page.waitForEvent("domcontentloaded"),
+    page.locator("[data-save-draft]").first().click(),
+  ]);
+  assert.deepEqual(await selected(),[id(601)]);
+});
+
 test("studio material cover stays above the caption", async (t) => {
   const { page, go } = await openCourse(t, { preview: true, withCover: true });
   await page.route("**/assets/" + id(901), route => route.fulfill({
@@ -2791,7 +2831,10 @@ test("studio standalone text lessons keep one centered status mark", async t => 
     assert.ok((await lesson.locator(".tyi").boundingBox()).width <= 1);
     await lesson.getByRole("img", { name: "Текст" }).waitFor({timeout:1500});
   }
-  assert.ok(await lessons.first().locator(".sti.done").isVisible());
+  const done = lessons.first().locator(".sti.done");
+  assert.ok(await done.isVisible());
+  assert.equal(await done.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+  assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
   await lessons.first().click();
   await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });
