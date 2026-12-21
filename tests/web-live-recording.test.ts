@@ -22,7 +22,7 @@ await test("an imported replay is labelled as a recording instead of reading tim
       kind: "text",
       excerpt: null,
       files: [],
-      minutes: 1,
+      minutes: 10,
       publishedAt: revision,
       seconds: null,
       position: 0,

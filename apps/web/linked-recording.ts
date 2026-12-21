@@ -47,6 +47,7 @@ export function linkedRecording(
   block: string,
   title: string,
   source: string,
+  embed: boolean,
 ) {
   const link = links[block];
   if (!link || !matchesRecording(material, block, source)) return;
@@ -57,12 +58,12 @@ export function linkedRecording(
     .map(({ start, title }) => {
       const time =
         Math.floor(start / 60) + ":" + String(start % 60).padStart(2, "0");
-      if (recordingDirectory)
+      if (embed && recordingDirectory)
         return `<button type="button" data-seek="${start}"><time>${time}</time><span>${h(title)}</span></button>`;
       return `<a ${target} href="${h(url.href)}#t=${start}"><time>${time}</time>${h(title)}</a>`;
     })
     .join("");
-  if (recordingDirectory) {
+  if (embed && recordingDirectory) {
     const path = "/recordings/" + block;
     return `<section class="linked-recording" id="видеозапись"><video controls playsinline preload="none" aria-label="${h(title)}" poster="${path}.jpg" src="${path}.mp4"></video><p hidden data-video-error>Не удалось загрузить запись. <a ${target} href="${h(url.href)}">Открыть исходный урок ↗</a></p>${chapters ? `<nav aria-label="Таймкоды">${chapters}</nav>` : ""}</section>`;
   }
