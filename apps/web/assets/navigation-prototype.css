@@ -1136,7 +1136,7 @@ dialog.story-view {
     background: transparent;
   }
   /* Let the page travel behind the controls while preserving its resting position. */
-  html[data-layout="D"] .app.nv-top:not(.solo) > .main:not(:has(> .bars)) > .view {
+  html[data-layout="D"] .app.nv-top:not(.solo) > .main:not(:has(> .bars, #islands)) > .view {
     margin-top: calc(-1 * var(--head));
     padding-top: var(--head);
     scroll-padding-top: calc(var(--head) + 12px);
