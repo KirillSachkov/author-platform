@@ -68,8 +68,9 @@ export async function readLives(cookie: string) {
   if (!r.ok) throw new Error("Schedule unavailable");
   return liveFeed.parse(await r.json()).items;
 }
-const upcoming = (event: LiveItem) => !event.materials.length;
-function recordingRoute(id: string, from: string) {
+export const recordingId = (event: LiveItem) => event.materials[0];
+export const upcoming = (event: LiveItem) => !recordingId(event);
+export function recordingRoute(id: string, from = "") {
   return (
     "/lessons/" +
     id +
@@ -81,7 +82,7 @@ export function recordingRow(
   materials: Map<string, KnowledgeCard>,
   from = "",
 ) {
-  const [recording] = event.materials;
+  const recording = recordingId(event);
   if (!recording) return "";
   const card = materials.get(recording);
   const seconds = card?.fact?.seconds;
@@ -89,9 +90,7 @@ export function recordingRow(
 }
 // Newest recordings lead.
 const recordings = (items: LiveItem[]) =>
-  items
-    .filter((e) => e.materials.length)
-    .sort((a, b) => b.at.localeCompare(a.at));
+  items.filter((e) => !upcoming(e)).sort((a, b) => b.at.localeCompare(a.at));
 // The programme's own schedule tab.
 export function courseLives(
   items: LiveItem[],
@@ -162,7 +161,7 @@ export function livePage(
     lab && recorded.length
       ? `<div class="kc-grid">${recorded
           .map((e) => {
-            const id = e.materials[0]!;
+            const id = recordingId(e)!;
             const item = materials.get(id);
             return item && item.route
               ? materialCard(
