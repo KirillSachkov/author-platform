@@ -2520,6 +2520,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   await page.locator('.main > .section-tabs [href="/?tab=courses"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/?tab=courses");
+  await page.locator('main.view[tabindex="-1"]:focus').waitFor();
   assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
   await page.locator(".main > .section-tabs [aria-current]").waitFor();
   assert.equal(await page.locator(".main > .section-tabs:visible").count(),1);
@@ -2547,8 +2548,9 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   try {
     await page.waitForFunction(() => {
       const dock = document.querySelector("body > .nav");
-      const matrix = new DOMMatrix(getComputedStyle(dock,"::before").transform);
-      return matrix.m41 > 0 && matrix.m41 < dock.clientWidth / 4;
+      const indicator = getComputedStyle(dock, "::before");
+      const matrix = new DOMMatrix(indicator.transform);
+      return matrix.m41 > 0.5 && matrix.m41 < parseFloat(indicator.width) - 0.5;
     });
     assert.equal(new URL(page.url()).search, "?tab=materials");
   } finally {
