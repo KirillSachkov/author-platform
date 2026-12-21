@@ -120,7 +120,10 @@
     border: 1px solid var(--bd);
     border-radius: 28px;
     padding: 32px;
-    margin: 0 auto;
+    margin: 0;
+  }
+  .app.solo .entry-steps .authw {
+    margin-inline: auto;
     max-width: 420px;
   }
 }
