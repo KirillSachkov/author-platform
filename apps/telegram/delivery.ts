@@ -224,6 +224,8 @@ export function funnelMessage(
     ]) ?? [];
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
+  if (job.materialUrl)
+    keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },
@@ -241,7 +243,11 @@ export function funnelMessage(
     const parts = job.media.map((asset, index) => {
       const file = assets?.get(asset.id);
       if (!file) throw new Error("Missing Telegram media");
-      const name = album ? "file" + index : asset.kind;
+      const name = job.materialUrl
+        ? "animation"
+        : album
+          ? "file" + index
+          : asset.kind;
       form.set(name, file, asset.name);
       return {
         type: asset.kind,
@@ -259,11 +265,13 @@ export function funnelMessage(
     if (keyboard.length)
       form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
     return {
-      method: {
-        photo: "sendPhoto",
-        video: "sendVideo",
-        document: "sendDocument",
-      }[job.media[0]!.kind],
+      method: job.materialUrl
+        ? "sendAnimation"
+        : {
+            photo: "sendPhoto",
+            video: "sendVideo",
+            document: "sendDocument",
+          }[job.media[0]!.kind],
       body: form,
     };
   }

@@ -193,7 +193,13 @@ function withInvitation(text: string) {
     "\n\nПолучать продолжение и новости автора – /subscribe. Отказаться – /stop."
   );
 }
-async function previewDelivery(material: FunnelDraft["material"]) {
+async function previewDelivery(draft: FunnelDraft) {
+  const { material } = draft;
+  if (draft.singleMessage)
+    return [
+      withInvitation(draft.steps[0]!.text) +
+        "\n[Открыть материал · личная ссылка]",
+    ];
   if (!("publicationId" in material)) return [withInvitation(material.title)];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
@@ -275,10 +281,11 @@ async function enqueueMaterials(
     operation?: string;
     entryUpdateId?: number;
   },
-  material: FunnelDraft["material"],
+  draft: FunnelDraft,
   source?: string,
   stopped = false,
 ) {
+  const { material } = draft;
   if (!("publicationId" in material)) {
     return enqueue(db, {
       ...recipient,
@@ -314,14 +321,18 @@ async function enqueueMaterials(
       });
       continue;
     }
-    const body = {
-      text: publicationText(
-        titles.find((t) => t.id === publicationId)?.title,
-        index,
-        ids.length,
-        publicationLink(publicationId, token),
-      ),
-    };
+    const card = draft.singleMessage ? draft.steps[0] : undefined;
+    const link = publicationLink(publicationId, token);
+    const body = card
+      ? { text: card.text, media: card.media, materialUrl: link }
+      : {
+          text: publicationText(
+            titles.find((t) => t.id === publicationId)?.title,
+            index,
+            ids.length,
+            link,
+          ),
+        };
     await enqueue(db, { ...recipient, id, kind: "material", body });
   }
 }
@@ -342,7 +353,7 @@ async function receiveEntry(
       contact: event.telegramId,
       entryUpdateId: event.updateId,
     },
-    version.content.material,
+    version.content,
     event.source,
     !!version.stopped_at,
   );
@@ -365,6 +376,7 @@ async function introduce(
  JOIN funnels.contact c ON c.bot=e.bot AND c.id=e.contact_id
  JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id
  WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND c.subscribed_at IS NOT NULL
+ AND v.content->>'singleMessage' IS DISTINCT FROM 'true'
  AND NOT c.introduction_closed AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
  AND ($3::bigint IS NULL OR e.update_id=$3)
  AND (SELECT count(*) FROM funnels.delivery x WHERE x.bot=e.bot AND x.entry_update_id=e.update_id
@@ -607,7 +619,7 @@ async function commandOperation(
       operation: operationId,
       participation: participant.id,
     },
-    draft.content.material,
+    draft.content,
   );
   return ok({ operationId });
 }
@@ -662,7 +674,7 @@ export function applyFunnelCommand(
           ? ok({
               revision: draft.revision,
               draft: draft.content,
-              deliveryPreview: await previewDelivery(draft.content.material),
+              deliveryPreview: await previewDelivery(draft.content),
               ...(await readiness(draft.content)),
             })
           : error(404, "draft_not_found");
@@ -983,7 +995,7 @@ export function settleFunnelDelivery(
 async function enqueueFollowingStep(db: Db, job: Delivery) {
   if (!job.participation_id) return;
   const participant = await activeParticipation(db, job.participation_id);
-  if (!participant) return;
+  if (!participant || participant.content.singleMessage) return;
   if (job.kind === "material") {
     const count = publications(participant.content.material).length;
     if (count > 1) {

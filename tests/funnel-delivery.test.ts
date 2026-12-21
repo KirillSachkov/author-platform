@@ -235,3 +235,87 @@ await test("a private rehearsal has the same offer button without a live source 
     false,
   );
 });
+
+await test("one material card accepts one immediate silent MP4 and no other actions", () => {
+  const film = {
+    id: crypto.randomUUID(),
+    kind: "video",
+    mime: "video/mp4",
+    name: "scroll.mp4",
+    bytes: 8,
+    sha256: "a".repeat(64),
+  };
+  const step = {
+    id: "preview",
+    text: "Справочник",
+    delaySeconds: 0,
+    media: [film],
+  };
+  const material = { publicationId: crypto.randomUUID() };
+  const draft = {
+    title: "Справочник",
+    singleMessage: true,
+    material,
+    first: "preview",
+    steps: [step],
+  };
+  assert.ok(funnelDraft.safeParse(draft).success);
+  for (const patch of [
+    { material: { title: "Файл", content: "Текст" } },
+    { material: { ...material, following: [crypto.randomUUID()] } },
+    { steps: [step, { ...step, id: "second" }] },
+    { first: "other" },
+    ...[
+      { media: [] },
+      { media: [{ ...film, kind: "document" }] },
+      { delaySeconds: 1 },
+      { text: "я".repeat(1024) },
+      { offerId: crypto.randomUUID() },
+      { next: "preview" },
+      { buttons: [{ label: "Переход", url: "https://example.org" }] },
+    ].map((change) => ({ steps: [{ ...step, ...change }] })),
+  ])
+    assert.equal(funnelDraft.safeParse({ ...draft, ...patch }).success, false);
+});
+
+await test("one Bot API animation carries the caption and the recipient's link only in its button", () => {
+  const film = {
+    id: crypto.randomUUID(),
+    kind: "video",
+    mime: "video/mp4",
+    name: "scroll.mp4",
+    bytes: 8,
+    sha256: "a".repeat(64),
+  };
+  const materialUrl =
+    "https://example.test/lessons/" +
+    crypto.randomUUID() +
+    "?delivery=" +
+    crypto.randomUUID();
+  const job = funnelDelivery.parse({
+    id: crypto.randomUUID(),
+    chat: "123",
+    text: "Справочник",
+    media: [film],
+    materialUrl,
+  });
+  const files = new Map([[film.id, new Blob(["preview!"])]]);
+  const message = funnelMessage(job, files);
+  assert.equal(message.method, "sendAnimation");
+  assert.ok(message.body instanceof FormData);
+  assert.ok(message.body.get("animation") instanceof Blob);
+  assert.equal(message.body.get("caption"), "Справочник");
+  assert.equal(
+    message.body.get("reply_markup"),
+    JSON.stringify({
+      inline_keyboard: [[{ text: "Открыть материал", url: materialUrl }]],
+    }),
+  );
+  const ordinary = funnelDelivery.parse({
+    id: job.id,
+    chat: job.chat,
+    text: job.text,
+    media: [film],
+  });
+  assert.equal(funnelMessage(ordinary, files).method, "sendVideo");
+});

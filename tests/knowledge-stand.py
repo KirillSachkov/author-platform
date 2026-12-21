@@ -8,6 +8,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import build_opener, HTTPCookieProcessor, Request, urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
+from message_guards import synthetic_clip
 from identity_fixture import account, begin, bot, decide, expect, output, revision, sql, start, status, update, user, web
 
 email, author = account()
@@ -224,7 +225,31 @@ try:
     update(user,"/subscribe")
     assert tick()["kind"]=="idle"
     assert metrics()["subscriptions"]>=1
-    print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
+    # A card is the entry itself. It must not be queued again as an introduction.
+    single = "card_"+uuid4().hex[:10]
+    film = author_command("funnels","uploadMedia",name="scroll.mp4",kind="video",data=synthetic_clip())["asset"]
+    card = draft | {"singleMessage":True, "steps":[{"id":"end","text":"Анонс","media":[film],"delaySeconds":0}]}
+    author_command("funnels","save",slug=single,expectedRevision=0,draft=card)
+    preview = author_command("funnels","preview",slug=single)
+    assert preview["valid"] and len(preview["deliveryPreview"])==1
+    assert "Анонс" in preview["deliveryPreview"][0] and "?delivery=" not in str(preview)
+    version = author_command("funnels","publish",slug=single,expectedRevision=1)["versionId"]
+    entry = author_command("funnels","entry",source=single,versionId=version)
+    links=set()
+    for reader in [user, user+92745]:
+        ident=int(uuid4().hex[:12],16)
+        for _ in range(2):
+            update(reader,"/start "+entry["start"],update_id=ident)
+        job=tick()
+        assert job["method"]=="sendAnimation" and job["media"]==[film] and job["chat"]==str(reader)
+        assert job["text"].startswith("Анонс") and "?delivery=" not in job["text"]
+        link=job["materialUrl"]
+        assert link.startswith(web+"/"+route+"?delivery=") and link not in links
+        links.add(link)
+        with build_opener(HTTPCookieProcessor(CookieJar())).open(link) as page:
+            assert "Рабочий шаблон" in page.read().decode()
+        assert tick()["kind"]=="idle"
+    print(json.dumps({"singleMessage":True,"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
     output(*role,"revoke",data=email)
