@@ -105,6 +105,8 @@ ${field("Доступ на сколько дней", '<input class="inp" type="n
 <label class="adm-check"><input type="checkbox" name="renewable">Разрешить повторную выдачу после окончания срока</label>
 ${field("Название бесплатного материала", '<input class="inp" name="materialTitle" maxlength="100">')}
 ${field("Текст бесплатного материала", '<textarea class="inp big" name="materialContent" maxlength="20000"></textarea>')}
+<label class="adm-check"><input type="checkbox" name="singleMessage">Выдать материал одним сообщением</label>
+<p class="fine">Для этого режима выбери одну публикацию. В единственном шаге прикрепи MP4 без звука, добавь простой текст до 900 знаков и поставь задержку 0. Бот сам добавит кнопку «Открыть материал». Другие кнопки и переходы не нужны.</p>
 ${field("Первый шаг", '<input class="inp" name="first" required maxlength="32">')}
 <div class="adm-form" id="steps"></div>
 <button class="addb" type="button" id="add-step">${workIcon("plus", 18)}Добавить шаг</button>

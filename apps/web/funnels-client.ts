@@ -54,7 +54,7 @@ const errors: Record<string, string> = {
     "Сначала подтверди привязку своего Telegram в кабинете.",
   operation_not_found: "Операция с таким кодом не найдена.",
   invalid_media:
-    "Файл недоступен. Проверь тип и размер, затем загрузи файл заново.",
+    "Проверь тип и размер файла. Для выдачи одним сообщением нужен MP4 с одной дорожкой H.264 без звука.",
   stale_approval:
     "Сообщение или получатели изменились. Проверь отправку заново.",
   schedule_elapsed:
@@ -273,6 +273,8 @@ function resetEditor(slug = "", revision = 0, draft?: FunnelDraft) {
   if (draft) {
     input(editor, "title").value = draft.title;
     input(editor, "first").value = draft.first;
+    required<HTMLInputElement>("[name=singleMessage]", editor).checked =
+      !!draft.singleMessage;
     if ("publicationId" in draft.material) {
       input(editor, "publicationId").value = draft.material.publicationId;
       input(editor, "following").value =
@@ -314,6 +316,9 @@ function editDraft(): FunnelDraft {
           title: input(editor, "materialTitle").value,
           content: input(editor, "materialContent").value,
         },
+    ...(required<HTMLInputElement>("[name=singleMessage]", editor).checked
+      ? { singleMessage: true as const }
+      : {}),
     first: input(editor, "first").value.trim(),
     steps: Array.from(steps.children, (fieldset) => {
       const value = (field: string) =>
@@ -442,6 +447,10 @@ editor.onsubmit = (event) => {
   run(async () => {
     const slug = input(editor, "slug").value;
     const draft = editDraft();
+    if (draft.singleMessage && !funnelDraft.safeParse(draft).success)
+      throw new Error(
+        "Для выдачи одним сообщением нужны одна публикация и один шаг без задержки с MP4, простым текстом до 900 знаков и без других действий.",
+      );
     const result = funnelSaved.parse(
       await request({
         action: "save",

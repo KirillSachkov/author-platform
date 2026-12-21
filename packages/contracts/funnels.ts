@@ -80,30 +80,52 @@ const step = z
     choices: z.array(choice).min(2).max(5).optional(),
   })
   .refine(validMessage);
-export const funnelDraft = z.strictObject({
-  title,
-  material: z.union([
-    z
-      .strictObject({
-        publicationId: z.uuid(),
-        following: z.array(z.uuid()).min(1).max(9).optional(),
-        days: z.int().min(1).max(3650).optional(),
-        renewable: z.boolean().optional(),
-      })
-      .refine(
-        ({ publicationId, following = [] }) =>
-          new Set([publicationId, ...following].map((id) => id.toLowerCase()))
-            .size ===
-          1 + following.length,
-      ),
-    z.strictObject({
-      title,
-      content: z.string().trim().min(1).max(20000),
-    }),
-  ]),
-  first: stepId,
-  steps: z.array(step).min(1).max(30),
-});
+export const funnelDraft = z
+  .strictObject({
+    singleMessage: z.literal(true).optional(),
+    title,
+    material: z.union([
+      z
+        .strictObject({
+          publicationId: z.uuid(),
+          following: z.array(z.uuid()).min(1).max(9).optional(),
+          days: z.int().min(1).max(3650).optional(),
+          renewable: z.boolean().optional(),
+        })
+        .refine(
+          ({ publicationId, following = [] }) =>
+            new Set([publicationId, ...following].map((id) => id.toLowerCase()))
+              .size ===
+            1 + following.length,
+        ),
+      z.strictObject({
+        title,
+        content: z.string().trim().min(1).max(20000),
+      }),
+    ]),
+    first: stepId,
+    steps: z.array(step).min(1).max(30),
+  })
+  .refine(({ singleMessage, material, first, steps }) => {
+    if (!singleMessage) return true;
+    const [card] = steps;
+    return (
+      "publicationId" in material &&
+      !material.following &&
+      steps.length === 1 &&
+      card?.id === first &&
+      card.delaySeconds === 0 &&
+      card.text.length <= 900 &&
+      !card.format &&
+      !card.buttons &&
+      !card.branch &&
+      !card.choices &&
+      !card.next &&
+      !card.offerId &&
+      card.media?.length === 1 &&
+      card.media[0]?.kind === "video"
+    );
+  });
 export type FunnelDraft = z.infer<typeof funnelDraft>;
 const supported = [
   z.strictObject({ action: z.literal("list") }),
@@ -180,6 +202,7 @@ export type FunnelEvent = z.infer<typeof funnelEvent>;
 export const funnelDelivery = z
   .strictObject({
     ...messageExtras,
+    materialUrl: z.url({ protocol: /^https?$/ }).optional(),
     previewOffer: z.uuid().optional(),
     student: contactId.optional(),
     id: z.uuid(),
@@ -193,6 +216,15 @@ export const funnelDelivery = z
   .refine(
     (job) =>
       validMessage(job) &&
+      (!job.materialUrl ||
+        (job.media?.length === 1 &&
+          job.media[0]?.kind === "video" &&
+          !job.offer &&
+          !job.buttons &&
+          !job.choices &&
+          !job.channel &&
+          !job.student &&
+          !job.previewOffer)) &&
       !!job.channel === job.chat.startsWith("-") &&
       (!job.previewOffer || (!job.offer && job.document === undefined)),
   );

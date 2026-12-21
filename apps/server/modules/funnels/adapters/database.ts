@@ -193,7 +193,13 @@ function withInvitation(text: string) {
     "\n\nПолучать продолжение и новости автора – /subscribe. Отказаться – /stop."
   );
 }
-async function previewDelivery(material: FunnelDraft["material"]) {
+async function previewDelivery(draft: FunnelDraft) {
+  const { material } = draft;
+  if (draft.singleMessage)
+    return [
+      withInvitation(draft.steps[0]!.text) +
+        "\n[Открыть материал · личная ссылка]",
+    ];
   if (!("publicationId" in material)) return [withInvitation(material.title)];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
@@ -244,6 +250,7 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
     db,
     bot,
     draft.steps.flatMap((step) => step.media ?? []),
+    draft.singleMessage,
   );
   return valid ? undefined : error(422, "invalid_media");
 }
@@ -275,10 +282,11 @@ async function enqueueMaterials(
     operation?: string;
     entryUpdateId?: number;
   },
-  material: FunnelDraft["material"],
+  draft: FunnelDraft,
   source?: string,
   stopped = false,
 ) {
+  const { material } = draft;
   if (!("publicationId" in material)) {
     return enqueue(db, {
       ...recipient,
@@ -314,14 +322,18 @@ async function enqueueMaterials(
       });
       continue;
     }
-    const body = {
-      text: publicationText(
-        titles.find((t) => t.id === publicationId)?.title,
-        index,
-        ids.length,
-        publicationLink(publicationId, token),
-      ),
-    };
+    const card = draft.singleMessage ? draft.steps[0] : undefined;
+    const link = publicationLink(publicationId, token);
+    const body = card
+      ? { text: card.text, media: card.media, materialUrl: link }
+      : {
+          text: publicationText(
+            titles.find((t) => t.id === publicationId)?.title,
+            index,
+            ids.length,
+            link,
+          ),
+        };
     await enqueue(db, { ...recipient, id, kind: "material", body });
   }
 }
@@ -342,7 +354,7 @@ async function receiveEntry(
       contact: event.telegramId,
       entryUpdateId: event.updateId,
     },
-    version.content.material,
+    version.content,
     event.source,
     !!version.stopped_at,
   );
@@ -372,7 +384,8 @@ async function introduce(
  ORDER BY d.settled_at DESC LIMIT 1
  ), started AS (
  INSERT INTO funnels.participation(id,bot,contact_id,source_tag,version_id,content)
- SELECT gen_random_uuid(),$1,$2,source_tag,id,content FROM candidate ON CONFLICT DO NOTHING RETURNING *
+ SELECT gen_random_uuid(),$1,$2,source_tag,id,content FROM candidate
+ WHERE content->>'singleMessage' IS DISTINCT FROM 'true' ON CONFLICT DO NOTHING RETURNING *
  ) SELECT started.*,candidate.update_id AS entry FROM started,candidate`,
       [bot, chat, entry],
     )
@@ -607,7 +620,7 @@ async function commandOperation(
       operation: operationId,
       participation: participant.id,
     },
-    draft.content.material,
+    draft.content,
   );
   return ok({ operationId });
 }
@@ -662,7 +675,7 @@ export function applyFunnelCommand(
           ? ok({
               revision: draft.revision,
               draft: draft.content,
-              deliveryPreview: await previewDelivery(draft.content.material),
+              deliveryPreview: await previewDelivery(draft.content),
               ...(await readiness(draft.content)),
             })
           : error(404, "draft_not_found");
@@ -800,6 +813,7 @@ export async function claimFunnelDelivery(
   guarded: boolean,
   formatting: boolean,
   messages: boolean,
+  materialCards: boolean,
 ): Promise<FunnelDelivery | null> {
   // Recovery may append activity. Commit it before any dispatch waits on a purchase.
   await transaction(async (db) => {
@@ -829,10 +843,11 @@ export async function claimFunnelDelivery(
            WHERE bot = $1 AND state = 'pending' AND due_at <= clock_timestamp()
              AND ($2::boolean OR kind = 'service' OR (kind='material' AND operation_id IS NULL))
              AND ($3::boolean OR NOT (body ?| ARRAY['format','previewOffer']))
+             AND ($5::boolean OR NOT (body ? 'materialUrl'))
              AND ($4::boolean OR (NOT (body ?| ARRAY['media','buttons','channel']) AND (kind<>'material' OR operation_id IS NULL)))
            ORDER BY due_at, id LIMIT 1)
          RETURNING *, (SELECT p.source_tag FROM funnels.participation p WHERE p.id=funnels.delivery.participation_id) AS offer_source`,
-        [bot, guarded, formatting, messages],
+        [bot, guarded, formatting, messages, materialCards],
       )
     ).rows[0];
     return job ? deliveryPayload(job) : null;
@@ -983,7 +998,7 @@ export function settleFunnelDelivery(
 async function enqueueFollowingStep(db: Db, job: Delivery) {
   if (!job.participation_id) return;
   const participant = await activeParticipation(db, job.participation_id);
-  if (!participant) return;
+  if (!participant || participant.content.singleMessage) return;
   if (job.kind === "material") {
     const count = publications(participant.content.material).length;
     if (count > 1) {

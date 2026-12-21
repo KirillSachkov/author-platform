@@ -118,6 +118,7 @@ export async function handleFunnels(
           path === funnelBotPath + "reserve",
           request.headers.get("x-telegram-formatting") === "1",
           request.headers.get("x-telegram-messages") === "1",
+          request.headers.get("x-telegram-material-cards") === "1",
         ),
       );
     case funnelBotPath + "dispatch": {

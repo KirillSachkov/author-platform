@@ -8,6 +8,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import build_opener, HTTPCookieProcessor, Request, urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
+from message_guards import synthetic_clip
 from identity_fixture import account, begin, bot, decide, expect, output, revision, sql, start, status, update, user, web
 
 email, author = account()
@@ -224,7 +225,62 @@ try:
     update(user,"/subscribe")
     assert tick()["kind"]=="idle"
     assert metrics()["subscriptions"]>=1
-    print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
+    # A card is the entry itself. It must not be queued again as an introduction.
+    single = "card_"+uuid4().hex[:10]
+    film = author_command("funnels","uploadMedia",name="scroll.mp4",kind="video",data=synthetic_clip())["asset"]
+    card = draft | {"singleMessage":True, "steps":[{"id":"end","text":"Анонс","media":[film],"delaySeconds":0}]}
+    from base64 import b64decode, b64encode
+    # Change only the sample description, leaving the declared file type intact.
+    original=b64decode(synthetic_clip())
+    hevc=original.replace(b"avc1",b"hvc1")
+    movie=original.index(b"moov")-4
+    size=int.from_bytes(original[movie:movie+4],"big")
+    track=original.index(b"trak")-4
+    audio=original[track:track+int.from_bytes(original[track:track+4],"big")].replace(b"vide",b"soun")
+    voiced=original[:movie]+(size+len(audio)).to_bytes(4,"big")+original[movie+4:movie+size]+audio+original[movie+size:]
+    for unsupported in (hevc,voiced):
+        bad=author_command("funnels","uploadMedia",name="other.mp4",kind="video",data=b64encode(unsupported).decode())["asset"]
+        invalid=card | {"steps":[card["steps"][0] | {"media":[bad]}]}
+        expect(422,"funnels",dict(action="save",slug=single,expectedRevision=0,draft=invalid),author)
+    author_command("funnels","save",slug=single,expectedRevision=0,draft=card)
+    preview = author_command("funnels","preview",slug=single)
+    assert preview["valid"] and len(preview["deliveryPreview"])==1
+    assert "Анонс" in preview["deliveryPreview"][0] and "?delivery=" not in str(preview)
+    version = author_command("funnels","publish",slug=single,expectedRevision=1)["versionId"]
+    entry = author_command("funnels","entry",source=single,versionId=version)
+    trial=user+92743
+    proof,token=begin("link",author)
+    start(trial,token);decide(trial,proof);expect(200,"auth/telegram/complete",proof,author)
+    author_command("funnels","test",slug=single,expectedRevision=1,operationId=str(uuid4()))
+    job=tick()
+    assert job["method"]=="sendAnimation" and job["chat"]==str(trial)
+    assert job["materialUrl"]==web+"/"+route and tick()["kind"]=="idle"
+    links=set()
+    early,late=user+92744,user+92745
+    for reader in [early,late]:
+        if reader==late:
+            update(reader,"/start f_"+ref)
+            assert tick()["chat"]==str(reader)
+
+        ident=int(uuid4().hex[:12],16)
+        for _ in range(2):
+            update(reader,"/start "+entry["start"],update_id=ident)
+        assert output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","previous-reserve")=="null"
+        job=tick()
+        assert job["method"]=="sendAnimation" and job["media"]==[film] and job["chat"]==str(reader)
+        assert job["text"].startswith("Анонс") and "?delivery=" not in job["text"]
+        link=job["materialUrl"]
+        assert link.startswith(web+"/"+route+"?delivery=") and link not in links
+        links.add(link)
+        with build_opener(HTTPCookieProcessor(CookieJar())).open(link) as page:
+            assert "Рабочий шаблон" in page.read().decode()
+        assert tick()["kind"]=="idle"
+        update(reader,"/subscribe")
+        assert tick()["kind"]=="idle"
+        if reader==early:
+            update(reader,"/start "+entry["start"])
+            assert tick()["method"]=="sendAnimation" and tick()["kind"]=="idle"
+    print(json.dumps({"singleMessage":True,"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
     output(*role,"revoke",data=email)
