@@ -1,4 +1,4 @@
-import { hasRecordingLink, recordingSeconds } from "./linked-recording.js";
+import { recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
@@ -119,6 +119,12 @@ function formatBadge(card: KnowledgeCard) {
 }
 export function cardLabel(card: KnowledgeCard) {
   const fact = card.fact;
+  const linked = readerPreview && recordingFor(card.id, fact?.publishedAt);
+  if (linked && card.live)
+    return (
+      "Запись эфира" + (linked.seconds ? " · " + clock(linked.seconds) : "")
+    );
+  if (linked && fact?.kind === "text") return "Текст + видео";
   const detail =
     fact?.kind === "file"
       ? fileExtension(fact)
@@ -191,8 +197,7 @@ export function materialCard(
   };
   const cover = cardArt(card, !!href);
   if (readerPreview) {
-    const linked = hasRecordingLink(card.id);
-    const duration = recordingSeconds(card.id);
+    const linked = recordingFor(card.id, fact?.publishedAt);
     const progress =
       fact?.position && fact.seconds && kind === "video"
         ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
@@ -206,13 +211,7 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        card.live && linked
-          ? "Запись эфира" + (duration ? " · " + clock(duration) : "")
-          : card.live
-            ? cardLabel(card)
-            : kind === "text" && linked
-              ? "Текст + видео"
-              : cardLabel(card),
+        cardLabel(card),
         cover,
         kind === "video" || linked
           ? "play"

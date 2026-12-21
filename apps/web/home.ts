@@ -74,7 +74,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     news,
     lives,
     knowledge,
-    recent,
+    files,
     guides,
     community,
     orders,
@@ -89,14 +89,22 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
           ),
         )
       : null,
-    readerPreview ? [] : part(readNews(cookie)),
+    part(readNews(cookie)),
     part(readLives(cookie)),
     part(api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v))),
-    part(
-      api("courses/knowledge?filter=recent", cookie).then((v) =>
-        recentKnowledgeView.parse(v),
-      ),
-    ),
+    readerPreview
+      ? part(
+          api("courses/library", cookie).then(
+            (v) => libraryReply.parse(v).botFiles,
+          ),
+        )
+      : part(
+          api("courses/knowledge?filter=recent", cookie).then((v) =>
+            recentKnowledgeView
+              .parse(v)
+              .cards.flatMap((c) => ("file" in c ? [c] : [])),
+          ),
+        ),
     member ? part(readGuides(cookie)) : null,
     inspection()
       ? { linked: true, rows: [], introduction: null }
@@ -115,7 +123,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       news: news?.filter((n) => !hidden.has(n.id)).slice(0, 3) ?? null,
       lives,
       cards: knowledge?.cards ?? null,
-      files: (recent?.cards ?? []).flatMap((c) => ("file" in c ? [c] : [])),
+      files,
       guides: guides ?? [],
       authorClub,
       community,

@@ -6,6 +6,7 @@ import { readPostBody } from "./auth-proxy.js";
 import {
   backBar,
   cabinetOrNull,
+  isMember,
   cabinetPage,
   knowledgeMenu,
   personalMenu,
@@ -38,6 +39,7 @@ function messagePage(
     bars: cabinet
       ? backBar("Подборки", "/courses/library?view=collections")
       : backBar("Знания", "/courses/library"),
+    scripts: ["/community.js"],
     body: `<div class="page cpage narrow"><h1 class="h1">${title}</h1>${signIn ? `<div class="lockcard"><div class="bt">${text}</div><a class="btn btn-acc" href="/account?returnTo=${encodeURIComponent(returnTo)}" style="margin-top: 6px">Войти</a></div>` : `<p class="empty">${text}</p>`}</div>`,
   });
 }
@@ -185,8 +187,14 @@ export async function serveCommunity(
   if (fragment && response.ok) {
     const { cookie } = req.headers;
     const widget = scope === "club" && req.headers["x-club-widget"] === "1";
+    const cabinet =
+      widget && readerPreview && process.env.CLUB_AUTHOR_CHAT
+        ? await readCabinet(cookie)
+        : null;
+    res.setHeader("Cache-Control", "private, no-store");
     res.end(
       renderSteps(await response.json(), {
+        authorShortcut: !!cabinet?.author && !isMember(cabinet),
         scope:
           scope === "club"
             ? "club"

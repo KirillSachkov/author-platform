@@ -115,6 +115,7 @@ def open_offer(offer, source):
         str(person),
         "Упражнение из ролика",
     )
+    controlled(event={"update_id":person+1,"message":{"chat":{"id":person,"type":"private"},"from":{"id":person,"is_bot":False},"text":"/subscribe"}})
     message = controlled("tick")
     assert (message["method"], message["chat"]) == ("sendMessage", str(person))
     offer_url = message["offerUrl"]

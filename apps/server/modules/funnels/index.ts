@@ -1,3 +1,4 @@
+import type { Topics } from "./adapters/interests.js";
 import { z } from "zod";
 import { funnelBodyBytes } from "../../../../packages/contracts/communications.js";
 import {
@@ -39,6 +40,7 @@ const error = (status: number, error: string) =>
 
 import { relayDelivery } from "../../../../packages/runtime/telegram-relay.js";
 export async function handleFunnels(
+  topics: Topics,
   request: Request,
   publicationCourses: news.PublicationCourses,
 ) {
@@ -68,6 +70,7 @@ export async function handleFunnels(
         ? await confirmedTelegram(actor.accountId)
         : undefined;
     const { status, view } = await applyFunnelCommand(
+      topics,
       bot,
       command.data,
       actor.accountId,
@@ -119,6 +122,7 @@ export async function handleFunnels(
           path === funnelBotPath + "reserve",
           request.headers.get("x-telegram-formatting") === "1",
           request.headers.get("x-telegram-messages") === "1",
+          request.headers.get("x-telegram-material-cards") === "1",
         ),
       );
     case funnelBotPath + "dispatch": {
@@ -131,6 +135,7 @@ export async function handleFunnels(
       const { id, controlledOutcome } = dispatch.data;
       return Response.json(
         await dispatchFunnelDelivery(
+          topics,
           bot,
           id,
           purchased,

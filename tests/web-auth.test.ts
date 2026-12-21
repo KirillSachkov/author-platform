@@ -890,6 +890,7 @@ await test("reader preview shares one dashboard across course, author, member an
                         progress: {
                           ...progress,
                           visitedAt: "2026-02-01T00:00:00Z",
+                          completedAt: "2026-01-31T00:00:00Z",
                           resume: {
                             ...current,
                             title: "Новый урок",
@@ -927,10 +928,41 @@ await test("reader preview shares one dashboard across course, author, member an
             linked: true,
             rows: [],
           });
+        case "/api/v1/courses/library":
+          if (session === "session=reader") return json(res, 503, {});
+          return json(res, 200, {
+            courses: [],
+            materials: [],
+            purchases: null,
+            botFiles:
+              session === "session=member"
+                ? [
+                    {
+                      id: "a".repeat(64),
+                      title: "Давняя памятка",
+                      content: "Текст",
+                    },
+                  ]
+                : [],
+          });
         case "/api/v1/courses/knowledge":
         case "/api/v1/courses/knowledge?filter=recent":
           return json(res, 200, { cards: [], topics: [], programmes: [] });
         case "/api/v1/courses/announcements":
+          return json(res, 200, {
+            items:
+              session === "session=member"
+                ? [
+                    {
+                      id: courseId,
+                      title: "Объявление клуба",
+                      text: "Скоро эфир",
+                      link: null,
+                      publishedAt: "2025-01-01T10:00:00Z",
+                    },
+                  ]
+                : [],
+          });
         case "/api/v1/courses/live":
           return json(res, 200, {
             items:
@@ -964,6 +996,14 @@ await test("reader preview shares one dashboard across course, author, member an
     ).text();
     assert.ok(body.includes('data-home="dashboard"'), account);
     const dashboard = body.slice(body.indexOf('data-home="dashboard"'));
+    if (account === "reader")
+      assert.match(
+        dashboard,
+        /Не удалось загрузить полученные файлы.*Повторить/s,
+      );
+    if (account === "member")
+      assert.match(dashboard, /class="iprimary"[^>]*>[^]*?Продолжить<\/a>/);
+    assert.equal(dashboard.includes("Объявление клуба"), account === "member");
     assert.doesNotMatch(
       dashboard,
       /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
@@ -989,7 +1029,15 @@ await test("reader preview shares one dashboard across course, author, member an
         shelf.includes('href="/courses/' + course.id + '?published=1"'),
       );
       if (account === "member") {
+        assert.match(dashboard, /data-received="true"[^]*Давняя памятка/);
         assert.match(shelf, /Свет.*Звук в студии.*Камера 0/s);
+        const mine = await fetch(web.url + "/?tab=courses", {
+          headers: { cookie: "session=member" },
+        });
+        assert.match(
+          await mine.text(),
+          /Свет.*Звук в студии.*Камера 0.*Камера 1/s,
+        );
         assert.doesNotMatch(shelf, /Камера 1/);
       }
     }
@@ -1025,8 +1073,21 @@ await test("only the author can inspect another reader view without changing the
         const cookie = req.headers.cookie ?? "";
         return json(res, 200, {
           ...cabinet,
-          author: cookie === "session=author",
+          author:
+            cookie.startsWith("session=author") &&
+            !cookie.includes("author_reader_view="),
         });
+      }
+      if (req.url?.includes("/assets/")) {
+        const cookie = req.headers.cookie;
+        return json(
+          res,
+          cookie?.includes("author_reader_view=member") &&
+            !cookie.includes("hidden_news=")
+            ? 200
+            : 403,
+          {},
+        );
       }
       return json(res, 503, {});
     },
@@ -1047,7 +1108,33 @@ await test("only the author can inspect another reader view without changing the
     const html = await reply.text();
     assert.match(html, /Вернуться к автору/);
     assert.ok(html.includes('data-view-switch="' + role + '"'));
+    if (role === "member") {
+      assert.match(html, /Знакомство и чат скрыты/);
+      assert.match(html, /src="\/home\.js"/);
+      assert.doesNotMatch(html, /src="\/(community|knowledge|live)\.js"/);
+      assert.match(html, /connect-src 'none'; form-action 'none'/);
+    }
     assert.doesNotMatch(html, /aria-label="Админка"/);
+  }
+  const guest = await fetch(
+    web.url + "/courses/library?filter=received&viewAs=guest",
+    {
+      headers: { cookie: "session=author" },
+      redirect: "manual",
+    },
+  );
+  assert.equal(guest.status, 401);
+  assert.match(await guest.text(), /data-view-switch="guest"/);
+  const key = "00000168-0000-4000-8000-000000000001";
+  for (const prefix of ["/api/v1", "/api/v1/courses/" + key]) {
+    const asset = prefix + "/lessons/" + key + "/assets/" + key;
+    assert.equal(
+      (await open(asset + "?viewAs=member", "author; hidden_news=synthetic"))
+        .status,
+      200,
+    );
+    assert.equal((await open(asset + "?viewAs=guest")).status, 403);
+    assert.equal((await open(asset + "?viewAs=member", "reader")).status, 403);
   }
   assert.equal((await open("/?viewAs=author")).status, 400);
   assert.equal(

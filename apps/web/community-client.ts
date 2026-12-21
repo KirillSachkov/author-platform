@@ -25,8 +25,6 @@ function watchCommunity(
   let opened: boolean | undefined;
   const card = panel.closest<HTMLElement>(".clubPanel");
   function applyOpened() {
-    if (card && panel.querySelector("[data-has-chat]"))
-      card.querySelector(".clubAuthor")?.remove();
     if (opened === undefined) return;
     for (const [name, shown] of [
       ["open", opened],

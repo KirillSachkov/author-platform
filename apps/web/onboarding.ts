@@ -5,7 +5,7 @@ import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export function onboarding(scope: string, steps?: string) {
-  return `<section id="community" aria-label="С чего начать" data-community="${h(scope)}"${steps === undefined ? "" : " data-ready"}>${steps ?? ""}</section><p class="ferr" data-community-message role="status"></p><script type="module" src="/community.js"></script>`;
+  return `<section id="community" aria-label="С чего начать" data-community="${h(scope)}"${steps === undefined ? "" : " data-ready"}>${steps ?? ""}</section><p class="ferr" data-community-message role="status"></p>`;
 }
 
 // A welcome counts as seen in the browser where it was opened.
@@ -19,6 +19,7 @@ export interface StepOptions {
   scope?: "course" | "club" | "target";
   seen?: boolean;
   widget?: boolean;
+  authorShortcut?: boolean;
   // The published navigation of this course or club.
   navigation?: string | null;
 }
@@ -185,7 +186,17 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
           : "");
       return `<div class="clubRow${intro ? " clubIntro" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
     });
-    return `<div class="clubSteps"${ordered.some((s) => s.chat) ? " data-has-chat" : ""}>${rows.join("")}</div>`;
+    // An author can open the existing group before membership migration.
+    // This is a private message link, never a join invitation.
+    const chat = process.env.CLUB_AUTHOR_CHAT;
+    const shortcut =
+      options.authorShortcut &&
+      !ordered.some((s) => s.chat) &&
+      chat &&
+      /^-100[0-9]+$/.test(chat)
+        ? `<div class="clubRow clubChat clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">Открыть чат</a></div>`
+        : "";
+    return `<div class="clubSteps">${rows.join("")}${shortcut}</div>`;
   }
   const view = (item: Step, first = false) => {
     const now = item === current;

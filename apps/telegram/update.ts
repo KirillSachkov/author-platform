@@ -56,6 +56,8 @@ export function readUpdate(raw: unknown): TelegramEvent | FunnelEvent | null {
       return { updateId, telegramId, action: "material", ...entryTime };
     if (message.text === "/start workshop")
       return { updateId, telegramId, action: "workshop" };
+    if (message.text === "/subscribe")
+      return { updateId, telegramId, action: "subscribe" };
     if (message.text === "/stop")
       return { updateId, telegramId, action: "unsubscribe" };
     const source = /^\/start f_([a-z0-9_-]{1,29})$/.exec(message.text)?.[1];

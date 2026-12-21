@@ -1,8 +1,8 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
-import { homePrototype } from "./home-prototype.js";
+import { byLastVisit, homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
-import type { HomeData } from "./home-data.js";
+import { type HomeData, mainChat, communityLink } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
 import type { Cabinet, CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
@@ -119,14 +119,14 @@ function personalMaterialRows(
     .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
   if (tiles)
     return [
-      ...data.files.map(
+      ...(data.files ?? []).map(
         (f) =>
           `<a class="kc" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
       ),
       ...own.map((c) => materialCard(c)),
     ];
   return [
-    ...data.files.map((f) =>
+    ...(data.files ?? []).map((f) =>
       row({
         title: h(f.title),
         sub: "Получен в боте" + (f.source ? " · " + h(f.source) : ""),
@@ -158,18 +158,17 @@ function personalMaterialRows(
 function communityLinks(community: HomeData["community"]) {
   if (!community?.rows.length) return "";
   const links = community.rows.map((chat) => {
-    const direct = chat.state === "member" ? chat.url : undefined;
+    const link = communityLink(chat);
     return row({
       title:
         community.rows.length === 1 ? "Сообщество sachkov.dev" : h(chat.title),
-      sub: direct
+      sub: link.external
         ? "Открыть в Telegram"
         : community.linked
           ? "Доступ к сообществу"
           : "Подключить Telegram",
-      route: direct ?? "/communities/" + chat.id,
+      ...link,
       lead: lead("tg", "ic-tg"),
-      external: Boolean(direct),
     });
   });
   return `<div class="rows home-communities">${links.join("")}</div>`;
@@ -263,7 +262,7 @@ function parts(data: HomeData): Part[] {
 export function personalHomePage(
   cabinet: Cabinet,
   tab: "courses" | "materials",
-  materials?: { cards: HomeData["cards"]; files: HomeData["files"] | null },
+  materials?: { cards: HomeData["cards"]; files: HomeData["files"] },
 ) {
   const title = tab === "courses" ? "Мои курсы" : "Мои материалы";
   const rows = materials
@@ -274,7 +273,10 @@ export function personalHomePage(
         },
         !!readerPreview,
       )
-    : cabinet.courses.map(courseCard);
+    : (readerPreview
+        ? cabinet.courses.toSorted(byLastVisit)
+        : cabinet.courses
+      ).map(courseCard);
   const error =
     materials && (!materials.cards || !materials.files)
       ? failed("Не удалось загрузить материалы", "/?tab=materials")
@@ -297,10 +299,18 @@ export function personalHomePage(
 function dashboard(data: HomeData) {
   const member = isMember(data.cabinet);
   const { cabinet, community, programme, lives, cards, news } = data;
+  const heading = (name: string, route: string) =>
+    sectionHead(name, { label: "Все", route });
+  const notices = news?.length
+    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
+    : "";
   const errors = [
     !community && failed("Не удалось загрузить сообщества"),
-    !readerPreview && !news && failed("Не удалось загрузить объявления"),
+    !news && failed("Не удалось загрузить объявления"),
     !cards && failed("Не удалось загрузить материалы"),
+    readerPreview &&
+      !data.files &&
+      failed("Не удалось загрузить полученные файлы"),
     !lives && failed("Не удалось загрузить эфиры"),
   ]
     .filter(Boolean)
@@ -312,22 +322,19 @@ function dashboard(data: HomeData) {
       section: "home",
       menu: personalMenu("overview"),
       body: homePrototype(data, {
+        notices,
         errors,
         community: member ? "" : communityLinks(community),
         renewal: renewal(cabinet),
       }),
-      scripts: ["/home.js", "/live.js", "/knowledge.js"],
+      scripts: ["/home.js", "/live.js", "/knowledge.js", "/community.js"],
     });
   const shortcuts: Tile[] = [];
-  const chat =
-    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
+  const chat = mainChat(community);
   if (member && chat)
     shortcuts.push({
       label: chat.kind === "group" ? "Чат клуба" : "Канал",
-      route:
-        chat.state === "member" && chat.url
-          ? chat.url
-          : "/communities/" + chat.id,
+      route: chat.route,
       icon: "chat",
     });
   if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
@@ -357,8 +364,6 @@ function dashboard(data: HomeData) {
     current ? continueCard(current, programme) : "",
     next ? liveRow(next) : "",
   ].join("");
-  const heading = (name: string, route: string) =>
-    sectionHead(name, { label: "Все", route });
   const fresh = (cards ?? [])
     .filter((c) => inGeneralFeed(c) && c.route && c.club && !c.courses.length)
     .sort((a, b) =>
@@ -366,9 +371,6 @@ function dashboard(data: HomeData) {
     )
     .slice(0, 6);
 
-  const notices = news?.length
-    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
-    : "";
   const latest = fresh.length
     ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art catalogue-art">${cardArt(card, !!card.route)}<span class="catalogue-kind">${h(cardLabel(card))}</span></span><b>${h(card.title)}</b></a>`).join("")}</div></section>`
     : "";

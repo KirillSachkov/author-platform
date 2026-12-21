@@ -568,7 +568,7 @@ async function view(
       toolbar(run) +
         "<h1>Локальная имитация Telegram</h1><p>Входящее сообщение: /start</p><p>" +
         escape(target.caption) +
-        '</p><a href="/account">Перейти в кабинет</a>',
+        '</p><a href="/account">Открыть платформу</a>',
     );
     return;
   }

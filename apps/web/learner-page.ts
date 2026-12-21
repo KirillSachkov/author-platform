@@ -1,5 +1,4 @@
-import { hasRecordingLink } from "./linked-recording.js";
-import { libraryTools, materialTypes } from "./library-tools.js";
+import { libraryTools, matchesMaterialType } from "./library-tools.js";
 import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
 import {
@@ -52,9 +51,12 @@ export function finishedNote(progress: Progress) {
     ? `<p class="v4s">Курс пройден <time datetime="${progress.completedAt}">${new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" }).format(new Date(progress.completedAt))}</time></p>`
     : "";
 }
+export function finishedCurrentProgramme(progress?: Progress) {
+  return !!progress?.completedAt && progress.done === progress.total;
+}
 export function resumeAction(progress: Progress) {
   return progress.visitedAt
-    ? progress.done === progress.total && progress.completedAt
+    ? finishedCurrentProgramme(progress)
       ? "Вернуться к уроку"
       : "Продолжить"
     : "Начать курс";
@@ -227,10 +229,7 @@ export function courseMaterials(view: ProgrammeView) {
     found = found.filter((m) => {
       const fact = m.fact;
       return (
-        (!type ||
-          !materialTypes.some(([id]) => id === type) ||
-          (fact?.kind ?? "text") === type ||
-          (type === "video" && hasRecordingLink(m.id))) &&
+        matchesMaterialType(m.id, fact, type) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
         (params.get("attachment") !== "yes" ||
@@ -251,6 +250,18 @@ export function courseMaterials(view: ProgrammeView) {
   }
   const link = (value: string, label: string) =>
     `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
+  const source = new URLSearchParams(params);
+  for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
+  const destination = (lesson: Lesson) => {
+    const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
+    if (!readerPreview) return route;
+    const url = new URL(route, "http://localhost");
+    url.searchParams.set(
+      "from",
+      "/courses/" + course.id + "?" + source.toString(),
+    );
+    return url.pathname + url.search + url.hash;
+  };
   const cards = found
     .map((m) =>
       materialCard(
@@ -270,7 +281,7 @@ export function courseMaterials(view: ProgrammeView) {
           received: [],
           repeat: null,
         },
-        m.route ?? `/courses/${course.id}/lessons/${m.id}`,
+        destination(m),
         { bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
@@ -403,7 +414,10 @@ export function programmePage(view: ProgrammeView) {
       ${sectionTabs}
       ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
-    scripts: tab === "lives" ? ["/live.js"] : [],
+    scripts: [
+      ...(tab === "lives" ? ["/live.js"] : []),
+      ...(course.full && !previewing ? ["/community.js"] : []),
+    ],
   });
 }
 

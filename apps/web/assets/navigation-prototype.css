@@ -2134,7 +2134,7 @@ dialog.chapter-dialog {
 .lesson-question small {position:absolute;bottom:calc(100% + 4px);right:0;font-size:12px;color:var(--mfg)}
 .lesson-question svg {margin-bottom:10px;flex-shrink:0}
 .app .prose figure {position:relative}
-.app .prose .fig {position:relative;height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
+.app .prose .fig {position:relative;min-width:50px;min-height:50px;height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
 .app .prose .fig:has(picture) {width:fit-content;max-width:100%;margin-inline:auto}
 .app .prose .fig img {height:auto}
 .app .prose .figcap {margin:.65em 0 0;color:color-mix(in srgb,var(--fg) 82%,var(--card));line-height:1.55}
@@ -2163,6 +2163,7 @@ dialog.chapter-dialog {
 .app .prose .recording-link {background:linear-gradient(112deg,#202124 50%,#502d20);color:white;min-height:155px;border-radius:22px;padding:24px;font-size:1.35em;font-weight:750;line-height:1.22}
 .recording-link svg {flex:none}
 .recording-link small {display:block;color:#ffbc9b;font-size:14px;margin-bottom:8px;font-weight:550}
+.app .prose a[href^="#t="], .linked-recording button[data-seek] {scroll-margin-top:120px}
 .linked-recording video {display:block;width:100%;aspect-ratio:16/9;background:#111;border-radius:16px;object-fit:contain}
 .linked-recording video:fullscreen {border-radius:0;height:100%}
 .linked-recording nav {max-height:15rem;overflow:auto;margin-top:10px;font-size:.88em}
@@ -2184,7 +2185,7 @@ dialog.chapter-dialog {
 
 .app .course-crumbs,.app .course-crumbs a,.course-name {display:flex;align-items:center}
 .app .course-crumbs {gap:8px;flex-wrap:wrap;font-size:14px;margin:0 0 10px}
-.app .course-crumbs a {gap:6px;min-height:42px;color:var(--mfg);font-size:inherit}
+.app .course-crumbs a {gap:6px;min-height:44px;color:var(--mfg);font-size:inherit}
 .app .course-crumbs .course-continue {margin-left:auto;color:var(--acct);font-weight:650}
 .app .course-crumbs a:hover {color:var(--fg)}
 .app .course-crumbs .back-link svg {display:none}
@@ -2379,3 +2380,14 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
   .app .reading .savebtn.on {color:var(--acct)}
   .app .reading .savebtn [data-label] {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
+/* Telegram actions on the closed reader layout. */
+.entry-steps #entry-step .psub {display:none}
+.app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-complete,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
+.app.solo > :is(.ghead,.nav,.side),
+.app.solo .main > .section-tabs,
+.app.solo .reader-switch,
+.app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
+.app.solo .statw h1:focus,
+.app.solo .authw h1:focus {outline:none}
+#telegram-step .pring {color:#0077b5}
+#telegram-step .pring.spin::after {border-bottom-color:currentColor;border-right-color:currentColor}

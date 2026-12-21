@@ -67,11 +67,12 @@ def journey():
     for source in (first, last):
         author("funnels", "entry", source=source, versionId=version)
         assert telegram("/start f_" + source)["kind"] == "queued"
-        link = telegram()["text"].splitlines()[-1]
+        link = next(line for line in telegram()["text"].splitlines() if line.startswith(web))
         assert urlparse(link).netloc == urlparse(web).netloc
         guest = build_opener(HTTPCookieProcessor(CookieJar()))
         assert "Подготовь три примера" in guest.open(link).read().decode()
         if source == first:
+            telegram("/subscribe")
             assert telegram()["text"] == "Отправь /start workshop"
     assert telegram()["kind"] == "idle"
     offer = expect(200, "commerce/offers", dict(title="Клуб", amount=amount, parts=[
