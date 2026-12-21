@@ -404,7 +404,10 @@ export function programmePage(view: ProgrammeView) {
       ${sectionTabs}
       ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
-    scripts: tab === "lives" ? ["/live.js"] : [],
+    scripts: [
+      ...(tab === "lives" ? ["/live.js"] : []),
+      ...(course.full && !previewing ? ["/community.js"] : []),
+    ],
   });
 }
 
