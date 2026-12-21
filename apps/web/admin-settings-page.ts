@@ -101,13 +101,6 @@ ${group("Школа", [
 ])}
 ${group("Telegram", [
   {
-    icon: "chart",
-    title: "Статистика Telegram",
-    sub: "Воронки, рассылки и доставка",
-    route: "/author/telegram-stats",
-    aside: open,
-  },
-  {
     icon: "tg",
     tone: "tg",
     title: "Бот платформы",

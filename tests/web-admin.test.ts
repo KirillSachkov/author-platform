@@ -39,7 +39,9 @@ async function cabinet(refunded = false, programme: object = {}, count = 1) {
           drafts: [],
           versions: [],
           sources: [],
-          materials: [{ id: draft, people: 3, links: 5, opened: 2 }],
+          materials: [
+            { id: draft, people: 3, engaged: 1, links: 5, opened: 2 },
+          ],
           broadcasts: [
             {
               title: "Первый <выпуск>",
@@ -350,7 +352,6 @@ await test("the settings lead to every working section of the author", async (t)
   const page = await (await read(web.url + "/author/settings")).text();
   for (const route of [
     "/author/funnels",
-    "/author/telegram-stats",
     "/author/clients",
     "/author/events",
     "/author/diagnostics",
@@ -359,6 +360,8 @@ await test("the settings lead to every working section of the author", async (t)
     "/account",
   ])
     assert.ok(page.includes(`href="${route}"`), route);
+  const editor = await (await read(web.url + "/author/funnels")).text();
+  assert.match(editor, /href="\/author\/telegram-stats"/);
   assert.match(page, /id="owner-notices"/);
   assert.match(page, /Карты · Т-Банк/);
   assert.doesNotMatch(page, /href="\/author\/profiles"/);
@@ -448,6 +451,7 @@ await test("Telegram statistics identify the mailing and its delivery outcome", 
   assert.match(page, /Пример сообщения/);
   assert.match(page, /2 из 3/);
   assert.match(page, /Выдано ссылок/);
+  assert.match(page, /1 из 3/);
 });
 
 await test("missing delivery metrics do not imply zero conversions", async (t) => {

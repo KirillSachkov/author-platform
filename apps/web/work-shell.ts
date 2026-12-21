@@ -25,12 +25,6 @@ const admin = [
     route: "/author/support",
     key: "students",
   },
-  {
-    icon: "tg",
-    label: "Telegram",
-    route: "/author/telegram-stats",
-    key: "telegram",
-  },
   { icon: "money", label: "Продажи", route: "/author/payments", key: "sales" },
   {
     icon: "gear",
@@ -59,12 +53,7 @@ const adminTabs = [
     route: "/author/payments",
     keys: ["sales"],
   },
-  {
-    icon: "gear",
-    label: "Ещё",
-    route: "/author/settings",
-    keys: ["settings", "telegram"],
-  },
+  { icon: "gear", label: "Ещё", route: "/author/settings", keys: ["settings"] },
   { icon: "back", label: "Обучение", route: "/", keys: [] },
 ];
 export interface WorkPage {

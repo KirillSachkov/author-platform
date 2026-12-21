@@ -64,7 +64,7 @@ function page(report: Report) {
   const title = "Статистика Telegram";
   return adminShell({
     title,
-    active: "telegram",
+    active: "settings",
     scripts: ["/telegram-stats.js"],
     body: `
 ${adminHead(title, '<a class="link" href="/author/funnels">Цепочки и рассылки</a>')}
@@ -79,8 +79,8 @@ ${adminHead(title, '<a class="link" href="/author/funnels">Цепочки и р�
         html: `<article class="card adm-record tg-stat" data-kind="material">
 <div class="fine">Материал · Все метки</div>
 <h2 class="h2">${h(titles.get(m.id) ?? "Снятая публикация · " + m.id.slice(0, 8))}</h2>
-<dl>${metrics({ Получили: m.people, "Выдано ссылок": m.links, "Открыто ссылок": m.opened })}</dl>
-<p class="fine">Человек учитывается один раз, даже если получил материал по разным меткам. Каждая выданная ссылка учитывается отдельно.</p></article>`,
+<dl>${metrics({ "Получатели с открытием": m.engaged + " из " + m.people, "Выдано ссылок": m.links, "Открыто ссылок": m.opened })}</dl>
+<p class="fine">Считаем получателя один раз по всем меткам, если открыли хотя бы одну из его ссылок. Ссылку могли переслать.</p></article>`,
       })),
       ...mail.map((m) => ({ at: m.at, html: mailingCard(m) })),
     ]

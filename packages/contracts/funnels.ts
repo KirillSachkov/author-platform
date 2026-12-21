@@ -417,6 +417,7 @@ export const funnelStatistics = funnelCatalog.extend({
     z.strictObject({
       id: z.uuid(),
       people: z.int(),
+      engaged: z.int(),
       links: z.int(),
       opened: z.int(),
     }),
