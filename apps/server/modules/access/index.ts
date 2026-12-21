@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ReaderView } from "../../../../packages/contracts/reader-view.js";
+import {
+  isCourseView,
+  type ReaderView,
+} from "../../../../packages/contracts/reader-view.js";
 interface SimulatedReader {
   accountId: string;
   view: ReaderView;
@@ -208,11 +211,7 @@ export async function programmeRights(account?: string) {
     : ([[], null] as const);
   const direct = [...courses];
   const reader = simulatedReader();
-  if (
-    reader &&
-    reader.accountId === account &&
-    !["member", "registered", "guest"].includes(reader.view)
-  )
+  if (reader && reader.accountId === account && isCourseView(reader.view))
     direct.push(reader.view);
   const grants = new Set<string>(direct);
   const clubCourses = new Set<string>();
