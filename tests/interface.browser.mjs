@@ -1242,6 +1242,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     failMark: false,
     failLibrary: false,
     lives: [],
+    membership,
+    author,
   };
   const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
   const entries = flat
@@ -1300,8 +1302,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
-        author,
-        club: { expires: null, previous: null, ...(membership ? { lifetime: true } : {}) },
+        author: state.author,
+        club: { expires: null, previous: null, ...(state.membership ? { lifetime: true } : {}) },
         mine: 0,
         lives: true,
         navigator: false,
@@ -2787,6 +2789,24 @@ test("studio club lets the author see setup without claiming a subscription",asy
   assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+});
+
+test("studio club drops the author shortcut when the active account changes", async t => {
+  const {page,go,state}=await openCourse(t,{preview:true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
+  await go("/");
+  const link=page.locator('a[href="https://t.me/c/123456/1"]');
+  await link.waitFor({timeout:3000});
+  state.author=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await link.waitFor({state:"detached",timeout:3000});
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  state.membership=true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator('.clubPanel a[href="/club"]').waitFor({timeout:3000});
+  state.membership=false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
+  assert.equal(await page.locator(".clubPanel").count(),0);
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
