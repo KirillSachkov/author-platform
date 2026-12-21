@@ -198,7 +198,7 @@ while True:
     assert message["text"] == mass["text"]
     recipients.append(message["chat"])
 assert len(set(recipients)) == len(recipients)
-assert set(recipients) & {"31001","31002","31003","31004","31005"} == {"31003","31005"}
+assert set(recipients) & {"31001","31002","31003","31004","31005","31007"} == {"31003","31005","31007"}
 assert enter(31006, "demo_old")["document"] == "Первая версия"
 command("confirm", **confirm_all)
 assert tick()["kind"] == "idle"
