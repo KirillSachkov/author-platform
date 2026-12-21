@@ -10,7 +10,14 @@ import {
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
-import { nextSession, shortTime, liveRoute } from "./live-page.js";
+import {
+  recordingId,
+  recordingRoute,
+  upcoming,
+  nextSession,
+  shortTime,
+  liveRoute,
+} from "./live-page.js";
 import { clubProgress, renderSteps, onboarding } from "./onboarding.js";
 import { recordingFor } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
@@ -24,7 +31,10 @@ export function byLastVisit(a: Courses[number], b: Courses[number]) {
 export function currentCourse(courses: Courses) {
   return (
     courses
-      .filter((c) => c.progress?.resume || courseInProgress(c))
+      .filter(
+        (c) =>
+          (c.progress?.visitedAt && c.progress.resume) || courseInProgress(c),
+      )
       .sort(byLastVisit)[0] ??
     courses.find((c) => !c.progress?.completedAt) ??
     courses[0]
@@ -84,9 +94,7 @@ function club(data: HomeData) {
 function broadcasts(data: HomeData) {
   const lives = data.lives ?? [];
   const next = nextSession(
-    lives
-      .filter((e) => !e.materials.length)
-      .sort((a, b) => a.at.localeCompare(b.at)),
+    lives.filter(upcoming).sort((a, b) => a.at.localeCompare(b.at)),
   );
   const cards = new Map(data.cards?.map((c) => [c.id, c]));
   const records = new Map<
@@ -94,11 +102,11 @@ function broadcasts(data: HomeData) {
     { title: string; route: string; at: string }
   >();
   for (const e of lives) {
-    const id = e.materials[0];
+    const id = recordingId(e);
     if (id)
       records.set(id, {
         title: cards.get(id)?.title ?? e.title,
-        route: "/lessons/" + id,
+        route: recordingRoute(id),
         at: e.at,
       });
   }
