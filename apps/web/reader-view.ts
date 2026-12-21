@@ -62,7 +62,7 @@ export async function inspectPage(
           (c) =>
             c &&
             !c.startsWith(viewCookie + "=") &&
-            !c.startsWith("publication_delivery=") &&
+            !c.startsWith("publication_") &&
             !c.startsWith("welcome_seen="),
         ),
       viewCookie + "=" + view.data,
