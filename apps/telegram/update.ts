@@ -113,7 +113,7 @@ export function oldBotRedirect(raw: unknown, username: string) {
     return null;
   return {
     chat_id: incoming.chat,
-    text: "Кабинет переехал в новый бот. Для входа открой личный чат и следуй подсказкам.",
+    text: "Мы переехали. Открой нового бота и нажми «Старт».",
     reply_markup: {
       inline_keyboard: [
         [{ text: "Перейти в новый бот", url: transferEntry(username) }],

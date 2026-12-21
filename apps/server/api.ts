@@ -1,5 +1,5 @@
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
-import { activeClubAccounts } from "./modules/access/index.js";
+import { activeClubAccounts, clubRights } from "./modules/access/index.js";
 import { handleEvents, handleReport } from "./modules/activity/index.js";
 import { feedPath, eventRoutes } from "../../packages/contracts/event-feed.js";
 const events = toNodeHandler((request: Request) =>
@@ -74,7 +74,11 @@ import { handleLocalRole } from "./modules/stand/index.js";
 const localRole = toNodeHandler(handleLocalRole);
 import { prepareAccountMerge } from "./combine-accounts.js";
 const identity = toNodeHandler((request: Request) =>
-  handleIdentity(request, prepareAccountMerge),
+  handleIdentity(
+    request,
+    prepareAccountMerge,
+    async (account) => (await clubRights(account)).active,
+  ),
 );
 const reports = toNodeHandler(handleReports);
 const trial = toNodeHandler(handleTrial);

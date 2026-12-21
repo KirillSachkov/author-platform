@@ -162,6 +162,7 @@ async function preparePurchase(cookie, offer) {
 }
 async function seed() {
   if (situation === "telegram") {
+    process.env.TELEGRAM_ACCOUNT_URL = new URL("/account", origin).href;
     const { processUpdate, delivery } =
       await import("../../dist/apps/telegram/delivery.js");
     const result = await processUpdate({
@@ -176,7 +177,12 @@ async function seed() {
     if (result?.reply?.kind !== "message") throw Error("Missing bot reply");
     const message = delivery(result.chat, result.reply);
     if (message.method !== "sendMessage") throw Error("Expected invitation");
-    const { text: caption } = JSON.parse(message.body);
+    const { text: caption, reply_markup } = JSON.parse(message.body);
+    const rows = reply_markup?.inline_keyboard;
+    if (rows?.length !== 1 || rows[0].length !== 1 ||
+        rows[0][0].text !== "Открыть платформу" ||
+        rows[0][0].url !== process.env.TELEGRAM_ACCOUNT_URL)
+      throw Error("Expected one platform link to this scenario");
     await result.acknowledge("delivered");
     return { start: "/__scenario/message", caption, cookie: "" };
   }

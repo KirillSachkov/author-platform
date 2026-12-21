@@ -38,15 +38,40 @@ async function internal(
   if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
 }
+// A forwarded entry URL carries no entitlement. Only the private sender
+// and a live server-side check can change the greeting.
+async function greeting(chat: string) {
+  let active = false;
+  try {
+    const response = await internal(
+      "/api/v1/auth/internal/telegram/access",
+      chat,
+      3000,
+    );
+    const status: unknown = await response.json();
+    active =
+      !!status &&
+      typeof status === "object" &&
+      "active" in status &&
+      status.active === true;
+  } catch {
+    // The website remains available even if this optional check fails.
+  }
+  return {
+    kind: "message" as const,
+    platform: true as const,
+    text: active
+      ? "Доступ к платформе открыт."
+      : "Войди на платформу через Telegram.",
+  };
+}
+
 export async function processUpdate(raw: unknown) {
   const chat = transferChat(raw);
   if (chat)
     return {
       chat,
-      reply: {
-        kind: "message" as const,
-        text: "Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь. Если раньше входил только по почте, воспользуйся кодом на тот же адрес.",
-      },
+      reply: await greeting(chat),
       // No queued delivery, account creation or subscription at this stage.
       acknowledge: () => Promise.resolve(),
     };
@@ -65,10 +90,14 @@ export async function processUpdate(raw: unknown) {
   const identityPath = "/api/v1/auth/internal/telegram";
   const response = await internal(identityPath, event);
   const reply = botReply.nullable().parse(await response.json());
+
   return reply
     ? {
         chat: event.telegramId,
-        reply,
+        reply:
+          event.action === "material" && reply.kind === "message"
+            ? { ...reply, platform: true as const }
+            : reply,
         acknowledge: (outcome: "rejected" | "delivered") =>
           internal(identityPath + "/ack", {
             updateId: event.updateId,
@@ -89,7 +118,10 @@ export function cabinetAddress(value: string | undefined) {
   return url;
 }
 
-export function delivery(chat: string, reply: BotReply) {
+export function delivery(
+  chat: string,
+  reply: BotReply | Awaited<ReturnType<typeof greeting>>,
+) {
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
     const form = new FormData();
@@ -138,7 +170,23 @@ export function delivery(chat: string, reply: BotReply) {
         }
       : {
           chat_id: chat,
-          text: reply.text + (cabinet ? " Кабинет: " + cabinet : ""),
+          text:
+            reply.text +
+            (!("platform" in reply) && cabinet ? " Кабинет: " + cabinet : ""),
+          ...("platform" in reply && cabinet
+            ? {
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "Открыть платформу",
+                        url: cabinetAddress(cabinet).href,
+                      },
+                    ],
+                  ],
+                },
+              }
+            : {}),
         };
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }

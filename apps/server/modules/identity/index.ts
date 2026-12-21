@@ -27,6 +27,7 @@ import {
 } from "./adapters/telegram.js";
 import {
   telegramEvent,
+  telegramId as telegramPerson,
   telegramAcknowledgement,
   telegramProof,
   telegramBegin,
@@ -101,6 +102,7 @@ function error(status: number, error: string) {
 export async function handleIdentity(
   request: Request,
   prepare?: PrepareAccountMerge,
+  hasClub?: (account: string) => Promise<boolean>,
 ): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (
@@ -153,11 +155,25 @@ export async function handleIdentity(
   if (path === "/api/v1/auth/recovery/confirm") return confirmRecovery(body);
   if (
     path === "/api/v1/auth/internal/telegram" ||
+    path === "/api/v1/auth/internal/telegram/access" ||
     path === "/api/v1/auth/internal/telegram/ack"
   ) {
     const key = process.env.TELEGRAM_INTERNAL_SECRET;
     if (!key || request.headers.get("authorization") !== "Bearer " + key)
       return error(403, "forbidden");
+    if (path.endsWith("/access")) {
+      const sender = telegramPerson.safeParse(body);
+      if (!sender.success) return error(400, "invalid_update");
+      const active = await identityTransaction(async (db) => {
+        const account = await readLinkedAccount(
+          (sql, args) => db.query(sql, args),
+          transferBot().id,
+          sender.data,
+        );
+        return account && hasClub ? await hasClub(account) : false;
+      });
+      return Response.json({ active: active === true });
+    }
     if (path.endsWith("/ack")) {
       const ack = telegramAcknowledgement.safeParse(body);
       if (!ack.success) return error(400, "invalid_update");
@@ -264,7 +280,7 @@ function cookieResponse(response: Response) {
 }
 
 import { sessionActive as activeSession } from "./adapters/database.js";
-import { readLinkedAccount } from "./adapters/database.js";
+import { identityTransaction, readLinkedAccount } from "./adapters/database.js";
 import type { TransactionQuery } from "../../../../packages/runtime/transaction-query.js";
 export function sessionActive(account: string, session: string) {
   return activeSession(account, session);

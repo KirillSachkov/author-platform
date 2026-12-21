@@ -158,7 +158,7 @@ def check_existing_chat(user, session):
     return False
 
 
-def transfer_entry(user):
+def transfer_entry(user, *, active):
     """Drive only the real handlers. No interaction with the Telegram network."""
     from identity_fixture import bot
 
@@ -174,8 +174,8 @@ def transfer_entry(user):
         const reply=oldBotRedirect(src,'controlled_club_bot');
         const url=new URL(reply.reply_markup.inline_keyboard[0][0].url);
         const current=await processUpdate(message('/start '+url.searchParams.get("start")));
-        const text=JSON.parse(delivery(current.chat,current.reply).body).text;
-        links.push({link:url.href,text});
+        const {text,reply_markup}=JSON.parse(delivery(current.chat,current.reply).body);
+        links.push({link:url.href,text,buttons:reply_markup.inline_keyboard});
       }
       console.log(JSON.stringify(links));
     """
@@ -196,7 +196,10 @@ def transfer_entry(user):
     assert len(links) == 3
     for target in links:
         assert target["link"] == "https://t.me/controlled_club_bot?start=transfer"
-        assert endpoint in target["text"] and "Войти через Telegram" in target["text"]
+        assert target["text"] == (
+            "Доступ к платформе открыт." if active else "Войди на платформу через Telegram."
+        )
+        assert target["buttons"] == [[{"text": "Открыть платформу", "url": endpoint}]]
         assert "claim" not in target["text"]
 
 

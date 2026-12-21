@@ -309,7 +309,8 @@ again = command("preview", source)
 assert again["changes"]["add"] == again["changes"]["replace"] == again["changes"]["remove"] == 0
 command("apply", source, again["confirmation"])
 assert counts() == applied and totals() == before
-transfer_entry(user)
+transfer_entry(user, active=True)
+transfer_entry(user + 1, active=False)
 assert counts() == applied and totals() == before
 proof, token = begin("login")
 assert start(user, token)["purpose"] == "login"
@@ -428,6 +429,8 @@ assert [r["source"] for r in delta["buyers"] if r["member"]] == ["second"]
 assert memberships(first) == "2|1|1"
 command("apply", next_source, delta["confirmation"])
 assert memberships(first) == "0|0|0" and memberships(second) == "2|1|1"
+transfer_entry(user, active=False)
+transfer_entry(user + 1, active=True)
 # The second buyer declined messages with the old bot. The transfer created no consent.
 assert review_club_news() == 0, "Transferred opt-out included in club news"
 view = expect(200, lesson, session=session)[1]
