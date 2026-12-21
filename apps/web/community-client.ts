@@ -28,8 +28,6 @@ function watchCommunity(
   let complete = false;
   function syncCard() {
     if (!card || !toggle) return;
-    if (panel.querySelector("[data-has-chat]"))
-      card.querySelector(".clubAuthor")?.remove();
     const ready = !!panel.querySelector("[data-complete]");
     if (complete !== ready) opened = undefined;
     complete = ready;

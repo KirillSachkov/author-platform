@@ -1014,8 +1014,7 @@
 .clubToggle {background:none;color:var(--mfg);min-height:32px;margin-bottom:-6px}
 .clubToggle[aria-expanded=true] svg {transform:rotate(180deg)}
 #islands .clubPanel.folded {grid-template-columns:minmax(0,1fr) 44px;background:none;border:none;padding:0;gap:8px;align-items:center}
-#islands .clubPanel.folded :is(.irow,.ilink,.clubRow:not(.clubQuick),.clubQuick>span),
-#islands .folded:has(.clubAuthor) .steps:has(.ferr:empty) {display:none}
+#islands .clubPanel.folded :is(.irow,.ilink,.clubRow:not(.clubQuick),.clubQuick>span) {display:none}
 .folded .clubQuick {display:flex}
 .clubAction svg {display:none}
 .folded .clubAction svg {display:block}

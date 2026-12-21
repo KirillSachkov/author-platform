@@ -66,17 +66,6 @@ function club(data: HomeData) {
   const member = isMember(cabinet);
   const community = member ? data.community : data.authorClub;
   if (!member && !community) return "";
-  // An author can open the existing group before membership migration.
-  // This is a private message link, never a join invitation.
-  const chat = process.env.CLUB_AUTHOR_CHAT;
-  const shortcut =
-    cabinet.author &&
-    !member &&
-    !community?.rows.length &&
-    chat &&
-    /^-100[0-9]+$/.test(chat)
-      ? `<div class="clubRow clubQuick clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">${icon("tg", 16)}Открыть чат</a></div>`
-      : "";
   const info = cabinet.club.expires
     ? "Доступ до " + longDate(cabinet.club.expires, true)
     : "Бессрочный доступ";
@@ -84,8 +73,7 @@ function club(data: HomeData) {
     ? "/club/navigation"
     : null;
   return `<aside class="clubPanel" aria-label="С чего начать">
- <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true }) : undefined)}</div>
- ${shortcut}
+ <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true, authorShortcut: cabinet.author && !member }) : undefined)}</div>
  ${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}
  ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}</a>` : ""}
  <button type="button" class="clubToggle" hidden aria-expanded="true"><span>Свернуть</span>${icon("down", 16)}</button></aside>`;

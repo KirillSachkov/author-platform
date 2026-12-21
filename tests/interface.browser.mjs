@@ -2701,6 +2701,20 @@ test("studio club lets the author see setup without claiming a subscription",asy
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await panel.locator("[data-invite]").waitFor({timeout:3000});
   assert.equal(await panel.locator(".clubAuthor").count(),0);
+  community.rows.length = 0;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.locator('.clubAuthor a[href="https://t.me/c/123456/1"]').waitFor({timeout:3000});
+});
+
+test("studio club folds with a text-only introduction and keeps the text available", async t => {
+  const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
+    {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
+  ]};
+  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  await go("/");
+  const panel=page.locator(".clubPanel");
+  await panel.getByRole("button",{name:"Развернуть шаги"}).click({timeout:3000});
+  assert.match(await panel.innerText(),/Добро пожаловать/);
 });
 
 test("studio club folds after the last welcome step and reopens on demand", async t => {

@@ -19,6 +19,7 @@ export interface StepOptions {
   scope?: "course" | "club" | "target";
   seen?: boolean;
   widget?: boolean;
+  authorShortcut?: boolean;
   // The published navigation of this course or club.
   navigation?: string | null;
 }
@@ -189,7 +190,17 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
           : "");
       return `<div class="clubRow${intro ? " clubIntro" : ""}${item === quick ? " clubQuick" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
     });
-    return `<div class="clubSteps"${ordered.some((s) => s.chat) ? " data-has-chat" : ""}${!current && !ordered.some((s) => s.doc) ? " data-complete" : ""}>${rows.join("")}</div>`;
+    // An author can open the existing group before membership migration.
+    // This is a private message link, never a join invitation.
+    const chat = process.env.CLUB_AUTHOR_CHAT;
+    const shortcut =
+      options.authorShortcut &&
+      !ordered.some((s) => s.chat) &&
+      chat &&
+      /^-100[0-9]+$/.test(chat)
+        ? `<div class="clubRow clubQuick clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">${icon("tg", 16)}Открыть чат</a></div>`
+        : "";
+    return `<div class="clubSteps"${!current ? " data-complete" : ""}>${rows.join("")}${shortcut}</div>`;
   }
   const view = (item: Step, first = false) => {
     const now = item === current;
