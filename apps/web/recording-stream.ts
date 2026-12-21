@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { draft } from "../../packages/contracts/materials.js";
 import {
   recordingDirectory,
   recordingLesson,
@@ -49,23 +48,20 @@ export async function serveRecording(
     return;
   }
   const response = await fetch(
-    new URL("/api/v1/lessons/" + lesson, process.env.API_URL),
+    new URL(
+      "/api/v1/lessons/" + lesson + "/recordings/" + block,
+      process.env.API_URL,
+    ),
     {
       headers: { Cookie: req.headers.cookie },
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     },
   );
-  const material = response.ok
-    ? z.object({ material: draft }).parse(await response.json()).material
+  const source = response.ok
+    ? z.object({ text: z.string() }).parse(await response.json())
     : null;
-  const body = material?.blocks.find((b) => b.id === block)?.body;
-  if (
-    material?.id !== lesson ||
-    body?.kind !== "text" ||
-    body.style !== "markdown" ||
-    !matchesRecording(lesson, block, body.text)
-  ) {
+  if (!source || !matchesRecording(lesson, block, source.text)) {
     res.writeHead(404).end();
     return;
   }
