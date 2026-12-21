@@ -33,6 +33,7 @@ import { handleCommerce, handleSupport } from "./modules/commerce/index.js";
 import {
   handleCourses,
   courseUsages,
+  publicationTopics,
   publicationCourses,
   supportMaterials,
 } from "./modules/catalogue/index.js";
@@ -84,6 +85,7 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
               courseUsages,
             )
           : await handleFunnels(
+              publicationTopics,
               request(funnelMediaPath + cmd.assetId),
               publicationCourses,
             );
@@ -114,6 +116,7 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
       );
     case "funnel":
       return handleFunnels(
+        publicationTopics,
         request(funnelPath, call.command),
         publicationCourses,
       );

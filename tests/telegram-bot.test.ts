@@ -103,7 +103,7 @@ await test("the bot rejects an absent or unsafe cabinet address before processin
   );
 });
 
-await test("a private sign-in prompt names the site and action without personal or request numbers", async (t) => {
+await test("a private sign-in prompt names the site, action and comparison number", async (t) => {
   const prior = process.env.TELEGRAM_ACCOUNT_URL;
   process.env.TELEGRAM_ACCOUNT_URL = "https://study.example.test/account";
   t.after(() => {
@@ -120,7 +120,7 @@ await test("a private sign-in prompt names the site and action without personal 
   const text = (JSON.parse(body) as { text: string }).text;
   assert.match(text, /study\.example\.test/);
   assert.match(text, /вход/);
-  assert.doesNotMatch(text, /533493d4|Telegram ID/);
+  assert.match(text, /533493d4/);
   const material = delivery("123", { kind: "material" });
   assert.ok(material.body instanceof FormData);
   const caption = material.body.get("caption");
@@ -209,4 +209,16 @@ await test("workshop requests need a private chat, no cabinet or email", () => {
     readUpdate({ update_id: 129, message: { ...request, forward_origin: {} } }),
     null,
   );
+});
+await test("newsletter opt-in is an explicit private command, separate from a material request", () => {
+  const event = readUpdate({
+    update_id: 77,
+    message: { ...message, text: "/subscribe" },
+  });
+  assert.deepEqual(event, {
+    action: "subscribe",
+    telegramId: "123",
+    updateId: 77,
+  });
+  assert.ok(funnelEvent.safeParse(event).success);
 });

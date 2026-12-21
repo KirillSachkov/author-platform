@@ -56,11 +56,15 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       ring: "spin",
       mark: marks.telegram,
       title: "Ждём Telegram",
-      text: statusText(
-        'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
-        'id="telegram-controlled" hidden',
-      ),
-      actions: `${entry ? '<canvas id="telegram-qr" role="img" aria-label="QR-код для входа через Telegram" style="align-self:center" hidden></canvas>' : ""}<a id="telegram-bot" class="btn tgbtn" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
+      text:
+        statusText(
+          'Сверь номер запроса <b id="telegram-attempt"></b> в чате с ботом и подтверди его',
+        ) +
+        statusText(
+          'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
+          'id="telegram-controlled" hidden',
+        ),
+      actions: `<a id="telegram-bot" class="btn tgbtn" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
     }),
     statusScreen({
       id: "telegram-approved",
@@ -68,6 +72,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       mark: marks.device,
       title: "Вход через Telegram",
       titleId: "telegram-title",
+      text: statusText('Telegram ID <b id="telegram-id"></b>. Это ты?'),
       actions:
         accent("telegram-complete", "Подтвердить вход", "", "tgbtn") +
         accent("", "Нет, отменить", "data-cancel-telegram", "btn-line"),
@@ -127,7 +132,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
     ? '<p class="fine">Код придёт в тестовую почту стенда (Mailpit).</p>'
     : "";
   const telegramButton = (id: string) =>
-    `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login>${icon("tg", 18)}Войти через Telegram</button>`;
+    `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login>${icon("tg", 18)}<span data-login-label>Войти через Telegram</span></button>`;
   const choice = localTelegram
     ? ""
     : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;

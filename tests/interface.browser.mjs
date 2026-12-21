@@ -20,16 +20,18 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-await test("desktop entry shows the bot QR without disclosing the browser proof and signs in on approval", async (t) => {
+await test("desktop entry offers the bot link without a QR code and signs in only on approval", async (t) => {
   const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
   let approved = false;
   let completed = 0;
   let request;
+  const begin = Promise.withResolvers();
   const web = await startWebFixture(async (req, res) => {
     switch (req.url) {
       case "/api/v1/auth/telegram/begin":
         request = await readJson(req);
+        await begin.promise;
         return json(res, 200, {
           ...proof,
           botUrl,
@@ -93,23 +95,24 @@ await test("desktop entry shows the bot QR without disclosing the browser proof 
   });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
   await page.keyboard.press("Enter");
+  try {
+    const busy = page.getByRole("button", { name: "Готовим ссылку…" });
+    await busy.waitFor({ timeout: 3000 });
+    assert.equal(await busy.isDisabled(), true);
+  } finally {
+    begin.resolve();
+  }
   await page.locator("#telegram-bot").waitFor();
   assert.deepEqual(request, { purpose: "login" });
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
     botUrl,
   );
-  const qr = page.getByRole("img", { name: "QR-код для входа через Telegram" });
-  await qr.waitFor({ timeout: 4000 });
-  const image = need("pngjs").PNG.sync.read(await qr.screenshot());
-  const decoded = need("jsqr")(
-    new Uint8ClampedArray(image.data),
-    image.width,
-    image.height,
-  );
-  assert.equal(decoded?.data, botUrl);
+  assert.equal(await page.locator("#telegram-step canvas").count(), 0);
+  assert.equal(await page.locator("#telegram-attempt").innerText(), "00000000");
+  assert.equal((await page.locator("body").innerText()).includes(proof.browserSecret), false);
   assert.equal(completed, 0);
-  await page.screenshot({ path: join(args.out, "telegram-qr.png") });
+  await page.screenshot({ path: join(args.out, "telegram-link.png") });
   approved = true;
   await page.locator("#signed-in").waitFor({ timeout: 7000 });
   assert.equal(completed, 1);
@@ -1819,6 +1822,47 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+async function checkCentered(page, selector) {
+  const offset = await page.locator(selector).first().evaluate((element) => {
+    const view = element.closest("main").getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.left - view.left - (view.right - box.right));
+  });
+  assert.ok(offset <= 2, `${selector} at ${page.viewportSize().width} left/right differ by ${offset}`);
+}
+
+test("wide workspace centers the profile and reader sections", async (t) => {
+  const { page, go } = await openCourse(t, { preview: true, reducedMotion: "reduce" });
+  for (const [url, selector] of [
+    ["/account", "#signed-in .pgrid"],
+    ["/account?tab=purchases", "#signed-in"],
+    ["/account?tab=notifications", "#signed-in .rows"],
+    ["/?tab=materials", "main > .page"],
+    ["/courses", ".ccards"],
+    ["/courses/library", ".page.kp"],
+  ]) {
+    await go(url);
+    assert.equal(await page.locator(selector).count(), 1, selector);
+    for (const width of [1440, 1800, 1920, 2560, 3840]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await checkCentered(page, selector);
+      if (url === "/account") {
+        await checkCentered(page, ".phead");
+        if (width === 1800 || width === 2560)
+          await page.screenshot({path:join(args.out, `profile-${width}.png`),animations:"disabled"});
+      }
+    }
+  }
+});
+
+test("wide workspace centers the author page beside its menu", async (t) => {
+  const { page } = await opened(await open(t, {desktop: true}), "/author/guides/" + guide);
+  for (const width of [1440, 1800, 1920, 2560, 3840]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await checkCentered(page, "#guide");
+  }
+});
 
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
