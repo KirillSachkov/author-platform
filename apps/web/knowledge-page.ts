@@ -270,7 +270,7 @@ export function knowledgePage(data: KnowledgeData) {
                 : f?.kind === "video" &&
                   f.position > 0 &&
                   f.position < (f.seconds ?? Infinity))) &&
-            matchesDuration(f, duration)
+            matchesDuration(c.id, f, duration)
           );
         })
         .map((card) => ({
