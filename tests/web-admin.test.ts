@@ -34,6 +34,26 @@ async function cabinet(refunded = false, programme: object = {}, count = 1) {
     if (req.headers.cookie !== "session=author")
       return json(res, req.headers.cookie ? 403 : 401, { error: "closed" });
     switch (req.url) {
+      case "/api/v1/funnels":
+        return json(res, 200, {
+          drafts: [],
+          versions: [],
+          sources: [],
+          broadcasts: [
+            {
+              title: "Первый <выпуск>",
+              preview: "Пример сообщения",
+              channel: false,
+              at: "2026-01-02T10:00:00Z",
+              total: 3,
+              delivered: 2,
+              pending: 0,
+              rejected: 1,
+              unknown: 0,
+              suppressed: 0,
+            },
+          ],
+        });
       case "/api/v1/author":
         return json(res, 200, author);
       case "/api/v1/commerce/payments":
@@ -169,6 +189,7 @@ await test("the owner's pages open to the author only", async (t) => {
     "/author/payments",
     "/author/support",
     "/author/funnels",
+    "/author/telegram-stats",
     "/author/materials",
   ])
     for (const [cookie, status] of [
@@ -328,6 +349,7 @@ await test("the settings lead to every working section of the author", async (t)
   const page = await (await read(web.url + "/author/settings")).text();
   for (const route of [
     "/author/funnels",
+    "/author/telegram-stats",
     "/author/clients",
     "/author/events",
     "/author/diagnostics",
@@ -415,4 +437,13 @@ await test("the author can open the tariff editor from both club and sales", asy
     assert.ok(html.includes('href="#tariff"'), path);
     assert.ok(html.includes("data-club-tariff"), path);
   }
+});
+
+await test("Telegram statistics identify the mailing and its delivery outcome", async (t) => {
+  const web = await cabinet();
+  t.after(web.close);
+  const page = await (await read(web.url + "/author/telegram-stats")).text();
+  assert.match(page, /Первый &lt;выпуск&gt;/);
+  assert.match(page, /Пример сообщения/);
+  assert.match(page, /2 из 3/);
 });

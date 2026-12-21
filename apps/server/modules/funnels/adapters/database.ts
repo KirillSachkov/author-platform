@@ -1,3 +1,4 @@
+import { broadcastReport } from "./broadcast-report.js";
 import type { Topics } from "./interests.js";
 import { sourceReport } from "./interests.js";
 import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
@@ -650,8 +651,11 @@ export function applyFunnelCommand(
            FROM funnels.version ORDER BY slug, revision DESC`,
           )
         ).rows;
-        const sources = await sourceReport(db, bot);
+        const sources = await sourceReport(db, bot, command.statistics);
         return ok({
+          ...(command.statistics
+            ? { broadcasts: await broadcastReport(db, bot) }
+            : {}),
           drafts,
           versions,
           sources,

@@ -12,10 +12,13 @@ import {
 import { readAuthorAccess, readPostBody } from "./auth-proxy.js";
 import { workIcon } from "./graphics.js";
 
+import { serveTelegramStats } from "./telegram-stats.js";
+const stats = "/author/telegram-stats";
 const path = "/author/funnels";
 
 export function isFunnelRoute(request: IncomingMessage) {
   return (
+    request.url === stats ||
     request.url === path ||
     request.url === funnelPath ||
     !!funnelMediaId(request.url)
@@ -71,6 +74,8 @@ export async function serveFunnels(
       .end(Buffer.from(await reply.arrayBuffer()));
     return;
   }
+  if (request.method === "GET" && request.url === stats)
+    return serveTelegramStats(request, response);
   if (request.method !== "GET" || request.url !== path) {
     response.writeHead(404).end();
     return;
@@ -89,7 +94,7 @@ const page = adminShell({
   active: "settings",
   narrow: true,
   scripts: ["/funnels.js"],
-  body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Цепочки бота")}
+  body: `<a class="link adm-back" href="/author/settings">${workIcon("back", 18)}Настройки</a>${adminHead("Цепочки бота", '<a class="link" href="/author/telegram-stats">Статистика Telegram</a>')}
 <div class="adm-actions"><a class="link" href="#messages">Посты и рассылки</a><a class="link" href="/author/workshop">Открытый практикум</a></div>
 <p class="fine adm-note" id="notice" role="status" aria-live="polite"></p>
 ${card(
