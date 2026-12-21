@@ -115,6 +115,7 @@ export const knowledgeView = z.object({
       live: z.boolean().default(false),
       fresh: z.boolean().default(false),
       fact: publicationFact.optional(),
+      funnel: z.boolean().optional(),
       received: z.array(
         z.object({
           source: z.string(),

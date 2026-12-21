@@ -22,6 +22,7 @@ import {
   knowledgeMenu,
 } from "./cabinet-shell.js";
 import {
+  inGeneralFeed,
   previewTile,
   kindLabel,
   materialCard,
@@ -151,6 +152,8 @@ export function knowledgePage(data: KnowledgeData) {
   const cards = all
     .filter(
       (c) =>
+        (inGeneralFeed(c) ||
+          ["received", "saved", "mine", "recent"].includes(filter)) &&
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
         matchesMaterialType(c.id, c.fact, type) &&
@@ -166,7 +169,7 @@ export function knowledgePage(data: KnowledgeData) {
         : (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
   const files =
-    filter === "live" ||
+    !["mine", "received"].includes(filter) ||
     topic ||
     course ||
     access === "open" ||
@@ -340,7 +343,14 @@ export function relatedRows(
   topic: string | null,
 ) {
   const same = cards
-    .filter((c) => c.id !== id && c.route && c.fact?.topic === topic && topic)
+    .filter(
+      (c) =>
+        inGeneralFeed(c) &&
+        c.id !== id &&
+        c.route &&
+        c.fact?.topic === topic &&
+        topic,
+    )
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );

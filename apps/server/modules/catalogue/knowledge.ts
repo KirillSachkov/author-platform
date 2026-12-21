@@ -6,6 +6,7 @@ import {
 } from "../../../../packages/contracts/learning.js";
 import { publishedLessonSummaries } from "../materials/index.js";
 import {
+  funnelPublications,
   renewableSources,
   funnelEntryUrl,
   liveSessions,
@@ -68,12 +69,14 @@ export async function knowledge(
   account: { accountId: string; role: "author" | "buyer" },
   params: URLSearchParams,
 ) {
-  const [publications, programmes, access, savedRows] = await Promise.all([
-    publishedLessonSummaries(),
-    publishedProgrammes(),
-    lessonAccess(account),
-    bookmarks(account.accountId),
-  ]);
+  const [publications, programmes, access, savedRows, handouts] =
+    await Promise.all([
+      publishedLessonSummaries(),
+      publishedProgrammes(),
+      lessonAccess(account),
+      bookmarks(account.accountId),
+      funnelPublications(),
+    ]);
   const savedById = new Map(
     savedRows.map((row) => [row.material_id, row.saved_at]),
   );
@@ -135,6 +138,7 @@ export async function knowledge(
       title,
       open,
       received,
+      funnel: handouts.has(id),
       saved: Boolean(savedAt),
       courses,
       course: course?.title ?? null,

@@ -1235,7 +1235,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1351,7 +1351,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
       return json(res, 200, []);
     if (url === "/api/v1/courses/library") {
       if (state.failLibrary) return json(res, 503, { error: "unavailable" });
-      return json(res, 200, { courses: [], materials: [], purchases: [] });
+      return json(res, 200, { courses: [], materials: [], purchases: [],
+        botFiles: funnel ? [{id:"a".repeat(64),title:"План выпуска",content:"Запись"}] : [] });
     }
     if (url === "/api/v1/courses/knowledge")
       return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
@@ -1360,7 +1361,8 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
           publishedAt: null, seconds: 60, position: 0, topic: withTopics ? (i<2?"Монтаж":"Звук") : null, image: id(901),
         } : undefined,
         title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
-        open:true,recent:null,received:[],repeat:null,
+        open:true,recent:null,repeat:null,funnel:funnel && !i,
+        received:funnel && !i ? [{source:"sample",active:true,expires:null,renewable:false}] : [],
       })) : [] });
     if (url === "/api/v1/courses/live") return json(res, 200, { items: state.lives });
     if (url.endsWith("/progress")) {
@@ -1377,10 +1379,11 @@ async function openCourse(t, { authorChat, membership = false, community, withTo
     }
     if (lesson)
       return json(res, 200, {
-        programme: programme(),
+        programme: funnel ? null : programme(),
+        received: funnel ? [{at:"2026-03-01",personal:false}] : [],
         material: {
           id: id(400 + lesson),
-          title: lessonTitles[lesson - 1],
+          title: funnel ? "Как записать первый выпуск подкаста дома" : lessonTitles[lesson - 1],
           blocks: rich ? [
             {kind:"text", style:"markdown", text:"> [!note]+ О занятии\n> Введение\n\n[К заданию](#задание)"},
             {kind:"text",style:"markdown",text:"Запись урока"},
@@ -2899,9 +2902,8 @@ test("studio club shows only available steps and checks membership again on retu
   await panel.locator('a[href="/account#connect-telegram"]').waitFor();
   assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
-  await panel.getByRole("button",{name:"Свернуть шаги"}).click();
-  assert.equal((await panel.innerText()).trim(),"Показать шаги");
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
+  assert.equal(await panel.locator(".clubToggle").count(),0);
+  await page.screenshot({path:join(args.out,"club-unlinked.png")});
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
@@ -2917,15 +2919,13 @@ test("studio club shows only available steps and checks membership again on retu
   chat.url = "https://t.me/c/12345/1";
   await refresh();
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
-  const toggle = panel.getByRole("button",{name:"Развернуть шаги"});
-  await toggle.waitFor();
-  assert.equal((await panel.innerText()).trim(),"Открыть чат");
-  await toggle.click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.match(await panel.innerText(),/Ты в группе/);
   assert.doesNotMatch(await panel.innerText(),/Клуб/);
   for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
+    assert.equal(await panel.locator(".clubIcon svg:visible").count(),3);
+    assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({path:join(args.out,"club-"+width+".png")});
   }
@@ -2933,14 +2933,21 @@ test("studio club shows only available steps and checks membership again on retu
 
 test("studio club lets the author see setup without claiming a subscription",async t=>{
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community});
+  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
   assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+  for (const width of [390,768,1024,1440]) {
+    await page.setViewportSize({width,height:900});
+    await go("/");
+    await page.evaluate(()=>document.fonts.ready);
+    const [tg,chat]=await panel.locator(".clubRow").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().top));
+    assert.equal(tg===chat,width>=768);
+    await page.screenshot({path:join(args.out,"overview-"+width+".png"),animations:"disabled"});
+  }
   community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await panel.locator("[data-invite]").waitFor({timeout:3000});
@@ -2964,18 +2971,18 @@ test("studio club recovers after signing back in with the same role", async t =>
   assert.match(await panel.innerText(),/Подключён/);
 });
 
-test("studio club folds with a text-only introduction and keeps the text available", async t => {
+test("studio club keeps a text-only introduction visible", async t => {
   const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
   const {page,go}=await openCourse(t,{preview:true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click({timeout:3000});
+  assert.equal(await panel.locator(".clubToggle").count(),0);
   assert.match(await panel.innerText(),/Добро пожаловать/);
 });
 
-test("studio club folds after the last welcome step and reopens on demand", async t => {
+test("studio club keeps both rows after the welcome step and reload", async t => {
   const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
@@ -2985,20 +2992,13 @@ test("studio club folds after the last welcome step and reopens on demand", asyn
   await go("/");
   page.setDefaultTimeout(3000);
   const panel=page.locator(".clubPanel");
-  const collapse=panel.getByRole("button",{name:"Свернуть шаги"});
-  const expand=panel.getByRole("button",{name:"Развернуть шаги"});
-  await collapse.click();
-  await expand.click();
   await panel.getByText("Знакомство с платформой").waitFor();
   await page.screenshot({path:join(args.out,"club-welcome.png")});
   await panel.locator("[data-welcome]").click();
-  await expand.waitFor();
-  assert.equal((await panel.innerText()).trim(),"Открыть чат");
-  await page.screenshot({path:join(args.out,"club-folded.png")});
-  await expand.press("Enter");
   await panel.getByText("Просмотрено").waitFor();
   await go("/");
-  await expand.waitFor();
+  await panel.getByText("Просмотрено").waitFor();
+  assert.match(await panel.innerText(),/Telegram.*Подключён.*Сообщество.*Открыть чат/s);
 });
 
 test("studio club drops the author shortcut when the active account changes", async t => {
@@ -3035,10 +3035,10 @@ test("studio club keeps the author shortcut out of a course buyer's dashboard",a
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
-test("studio covers fill both course cards and resume has one title", async t => {
+test("studio covers and progress fit the responsive home", async t => {
   const { page, go } = await openCourse(t, {preview:true,secondCourse:true});
   await go("/");
-  for (const width of [1440, 1100, 390]) {
+  for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
     await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
     const covers = page.locator(".i-courses .iposter, .i-study .ithumb");
@@ -3049,7 +3049,21 @@ test("studio covers fill both course cards and resume has one title", async t =>
       assert.ok(Math.abs(box.width-svg.width)<1 && Math.abs(box.height-svg.height)<1, JSON.stringify({box,svg}));
       assert.ok(Math.abs(box.width*7/16-box.height)<1);
     }
-    assert.doesNotMatch(await page.locator(".i-study").innerText(),/Подкаст и видео с нуля/);
+    const hero=page.locator(".i-study");
+    assert.doesNotMatch(await hero.innerText(), /пройдено/);
+    assert.ok(await hero.getByRole("progressbar").isVisible());
+    assert.equal(await hero.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
+    assert.ok(await page.locator(".main > .section-tabs").isVisible());
+    assert.ok(await page.locator("#islands").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const cover=await hero.locator(".ithumb").boundingBox();
+    const title=await hero.locator("h2").boundingBox();
+    if(width>=768){
+      assert.ok(cover.width>240 && title.x>=cover.x+cover.width);
+      assert.match(await hero.innerText(),/Подкаст и видео с нуля/);
+    }else{
+      assert.ok(title.y>=cover.y+cover.height);
+      assert.doesNotMatch(await hero.innerText(),/Подкаст и видео с нуля/);
+    }
   }
 });
 
@@ -3066,4 +3080,34 @@ test("studio themes filter publications without a duration cutoff", async t => {
     assert.equal(await page.locator(".kf").count(),1);
     assert.equal(await page.locator('.kf [name="duration"]').count(),0);
   }
+});
+
+test("studio standalone material stays in received and uses a full-width title",async t=>{
+  const {page,go}=await openCourse(t,{preview:true,funnel:true});
+  const hash="#file-"+"a".repeat(64);
+  await go("/courses/library"+hash);
+  await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
+  await page.locator(hash).waitFor({state:"visible",timeout:3000});
+  await go("/");
+  const card=page.locator('.libItem').filter({hasText:lessonTitles[0]});
+  assert.equal(await card.count(),1);
+  assert.ok(await card.isHidden());
+  await page.locator('[data-library="received"]').click();
+  assert.ok(await card.isVisible());
+  await go("/courses/library");
+  await page.locator("#materials").waitFor({timeout:3000});
+  assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
+  await go("/lessons/"+id(401)+"?from=%2F");
+  await page.locator(".object-heading").waitFor({timeout:3000});
+  for(const width of [320,390,430]){
+    await page.setViewportSize({width,height:844});
+    const box=await page.locator(".object-heading h1").boundingBox();
+    assert.ok(box.width>=width-40);
+    if(width>=390) assert.ok(box.height<62);
+    assert.ok((await page.locator(".main > .section-tabs").boundingBox()).width>=width-32);
+    assert.doesNotMatch(await page.locator("article").innerText(),/Получен в боте/);
+    await page.screenshot({path:join(args.out,"reader-"+width+".png")});
+  }
+  await page.locator("article [data-bookmark]").click();
+  await page.locator('article [data-bookmark][aria-pressed=true]').waitFor({timeout:3000});
 });

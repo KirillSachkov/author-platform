@@ -21,6 +21,7 @@ import {
   sectionHead,
 } from "./cabinet-shell.js";
 import {
+  inGeneralFeed,
   courseCard,
   cardLabel,
   courseInProgress,
@@ -120,7 +121,7 @@ function personalMaterialRows(
     return [
       ...(data.files ?? []).map(
         (f) =>
-          `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
+          `<a class="kc" href="/courses/library${f.id ? "?filter=received#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
       ),
       ...own.map((c) => materialCard(c)),
     ];
@@ -130,7 +131,7 @@ function personalMaterialRows(
         title: h(f.title),
         sub: "Получен в боте" + (f.source ? " · " + h(f.source) : ""),
         route: f.id
-          ? "/courses/library#file-" + f.id
+          ? "/courses/library?filter=received#file-" + f.id
           : "/courses/library?filter=mine",
         lead: lead("clip"),
       }),
@@ -206,7 +207,7 @@ function parts(data: HomeData): Part[] {
         `<div class="feed">${cards.map((c) => materialCard(c)).join("")}</div>`
       : "";
   const standalone = (data.cards ?? [])
-    .filter((c) => c.route && !c.courses.length)
+    .filter((c) => inGeneralFeed(c) && c.route && !c.courses.length)
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
@@ -364,7 +365,7 @@ function dashboard(data: HomeData) {
     next ? liveRow(next) : "",
   ].join("");
   const fresh = (cards ?? [])
-    .filter((c) => c.route && c.club && !c.courses.length)
+    .filter((c) => inGeneralFeed(c) && c.route && c.club && !c.courses.length)
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     )

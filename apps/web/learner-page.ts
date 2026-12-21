@@ -480,7 +480,6 @@ const share = (id: string) =>
 
 function materialPage(view: LessonView) {
   const { fact } = view;
-  const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
   const kind = kindLabel(fact);
   const parent = view.guide?.route ?? view.source?.route ?? "";
   const atHome = parent === "/" || parent === "/?tab=materials";
@@ -494,17 +493,20 @@ function materialPage(view: LessonView) {
           ? "saved"
           : "all";
   const badges = [
-    saveButton(view),
     fact?.topic
       ? `<a class="tagl" href="/courses/library?topic=${encodeURIComponent(fact.topic)}">#${h(fact.topic)}</a>`
       : "",
     view.club
       ? `<span class="badge big club">${icon("crown", 12, { cls: "dia" })}Клуб</span>`
       : "",
-    view.received
+    !readerPreview && view.received
       ? `<span class="badge big">${view.received.personal ? "Личная выдача" : "Получен в боте"} ${longDate(view.received.at)}</span>`
       : "",
   ].join("");
+  const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
+  const heading = readerPreview
+    ? `<h1 class="h1">${h(view.title)}</h1><div class="badges"><span class="mutc">${h(kind)}</span>${badges}${saveButton(view)}</div>`
+    : `<div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${saveButton(view)}${badges}</div>`;
   return cabinetPage({
     title: view.title,
     cabinet: view.cabinet,
@@ -534,7 +536,7 @@ function materialPage(view: LessonView) {
         : view.cabinet
           ? knowledgeMenu(view.cabinet, current)
           : [],
-    body: `<article class="page narrow cpage"${visits(view)}><div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${badges}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage${readerPreview ? " reading" : ""}"${visits(view)}>${heading}<div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",

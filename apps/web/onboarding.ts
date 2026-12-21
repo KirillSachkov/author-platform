@@ -30,7 +30,6 @@ interface Step {
   step?: boolean;
   done?: boolean;
   chat?: boolean;
-  channel?: boolean;
   doc?: boolean;
   button?: (cls: string) => string;
 }
@@ -41,8 +40,8 @@ function chatStep(row: Row, linked: boolean, widget = false): Step {
   const channel = row.kind === "channel";
   const open = widget ? (channel ? "Открыть канал" : "Открыть чат") : "Открыть";
   const invite = (label: string) => (cls: string) =>
-    `<button type="button" class="${cls}" data-invite="${row.id}" aria-label="${label}: ${h(row.title)}">${widget && row.state === "member" ? icon("tg", 16) : ""}${label}</button>`;
-  const base = { title: row.title, step: true, chat: true, channel };
+    `<button type="button" class="${cls}" data-invite="${row.id}" aria-label="${label}: ${h(row.title)}">${label}</button>`;
+  const base = { title: row.title, step: true, chat: true };
   if (row.state === "member")
     return {
       ...base,
@@ -50,7 +49,7 @@ function chatStep(row: Row, linked: boolean, widget = false): Step {
       status: channel ? "Ты в канале" : "Ты в группе",
       button: row.url
         ? (cls) =>
-            `<a class="${cls}" href="${h(row.url ?? "")}" aria-label="${open}: ${h(row.title)}">${widget ? icon("tg", 16) : ""}${open}</a>`
+            `<a class="${cls}" href="${h(row.url ?? "")}" aria-label="${open}: ${h(row.title)}">${open}</a>`
         : invite(open),
     };
   if (row.state === "requested")
@@ -175,9 +174,6 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
   const index = steps.findIndex((s) => !s.done);
   const current = steps[index];
   if (options.widget) {
-    const quick =
-      ordered.find((s) => s.chat && !s.channel && s.done) ??
-      ordered.find((s) => s.chat && s.done);
     const rows = ordered.map((item) => {
       const intro = !item.chat && item !== ordered[0];
       const symbol = item.chat ? "chat" : intro ? "play" : "tg";
@@ -187,7 +183,7 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
         (item.done
           ? `<span class="clubStatus">${icon("check", 16)}Подключён</span>`
           : "");
-      return `<div class="clubRow${intro ? " clubIntro" : ""}${item === quick ? " clubQuick" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
+      return `<div class="clubRow${intro ? " clubIntro" : ""}${item.chat && item.done ? " clubChat" : ""}"><span class="clubIcon">${icon(symbol, 18)}</span><span>${h(item.title)}${detail ? `<small>${h(detail)}</small>` : ""}</span>${action}</div>`;
     });
     // An author can open the existing group before membership migration.
     // This is a private message link, never a join invitation.
@@ -197,9 +193,9 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
       !ordered.some((s) => s.chat) &&
       chat &&
       /^-100[0-9]+$/.test(chat)
-        ? `<div class="clubRow clubQuick clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">${icon("tg", 16)}Открыть чат</a></div>`
+        ? `<div class="clubRow clubChat clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">Открыть чат</a></div>`
         : "";
-    return `<div class="clubSteps"${!current ? " data-complete" : ""}>${rows.join("")}${shortcut}</div>`;
+    return `<div class="clubSteps">${rows.join("")}${shortcut}</div>`;
   }
   const view = (item: Step, first = false) => {
     const now = item === current;

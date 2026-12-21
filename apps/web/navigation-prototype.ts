@@ -158,6 +158,8 @@ function mountPageHeading() {
   } else {
     heading.append(...source.children);
   }
+  const save = title.closest(".reading")?.querySelector(".savebtn");
+  if (save) heading.append(save);
   const menu = document.querySelector(".ghead .mobile-menu");
   if (menu) heading.append(menu.cloneNode(true));
   if (!source.childElementCount) source.remove();

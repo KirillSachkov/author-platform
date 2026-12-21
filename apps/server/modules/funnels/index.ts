@@ -27,6 +27,10 @@ import {
   settleFunnelDelivery,
 } from "./adapters/database.js";
 
+import { funnelPublications as readHandouts } from "./adapters/database.js";
+export function funnelPublications() {
+  return readHandouts();
+}
 import { knownSource as findSource } from "./adapters/database.js";
 export function knownSource(tag: string) {
   return findSource(tag);
