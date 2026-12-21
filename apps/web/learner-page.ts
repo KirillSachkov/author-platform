@@ -250,12 +250,16 @@ export function courseMaterials(view: ProgrammeView) {
     `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
   const source = new URLSearchParams(params);
   for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
-  const from = readerPreview
-    ? "?" +
-      new URLSearchParams({
-        from: "/courses/" + course.id + "?" + source.toString(),
-      }).toString()
-    : "";
+  const destination = (lesson: Lesson) => {
+    const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
+    if (!readerPreview) return route;
+    const url = new URL(route, "http://localhost");
+    url.searchParams.set(
+      "from",
+      "/courses/" + course.id + "?" + source.toString(),
+    );
+    return url.pathname + url.search + url.hash;
+  };
   const cards = found
     .map((m) =>
       materialCard(
@@ -275,7 +279,7 @@ export function courseMaterials(view: ProgrammeView) {
           received: [],
           repeat: null,
         },
-        (m.route ?? `/courses/${course.id}/lessons/${m.id}`) + from,
+        destination(m),
         { bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
