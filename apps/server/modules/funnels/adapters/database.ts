@@ -728,9 +728,9 @@ export function applyFunnelCommand(
         ).rows[0];
         const replacing = command.previousVersionId !== undefined;
         if (
-          replacing
-            ? existing?.version_id !== command.previousVersionId
-            : existing && existing.version_id !== command.versionId
+          !replacing &&
+          existing &&
+          existing.version_id !== command.versionId.toLowerCase()
         )
           return error(409, "source_conflict");
         const version = (
@@ -753,6 +753,12 @@ export function applyFunnelCommand(
                AND prior.revision < replacement.revision
                AND prior.stopped_at IS NULL AND replacement.stopped_at IS NULL
                AND prior.content->>'singleMessage' = 'true'
+               -- The delivery journal reads the entry version at settlement.
+               AND NOT EXISTS (
+                 SELECT FROM funnels.event e JOIN funnels.delivery d
+                   ON d.bot=e.bot AND d.entry_update_id=e.update_id
+                 WHERE e.source_tag=s.tag AND d.state IN ('pending','sending')
+               )
                AND (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
                  = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}')`,
             [command.source, command.previousVersionId, command.versionId],

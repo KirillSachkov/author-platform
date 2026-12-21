@@ -263,7 +263,11 @@ try:
     new=author_command("funnels","publish",slug=single,expectedRevision=3)["versionId"]
     expect(409,"funnels",dict(action="entry",source=single,versionId=new),author)
     conflict(other,new)
-    assert author_command("funnels","entry",source=single,versionId=new,previousVersionId=version)==entry
+    update(user+92746,"/start "+entry["start"])
+    conflict(version,new)
+    original_job=tick()
+    assert original_job["text"]=="Анонс" and original_job["chat"]==str(user+92746)
+    assert author_command("funnels","entry",source=single,versionId=new,previousVersionId=version.upper())==entry
     conflict(version,new)
     conflict(new,version)
     assert tick()["kind"]=="idle"
