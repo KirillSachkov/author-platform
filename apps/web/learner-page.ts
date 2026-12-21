@@ -8,6 +8,7 @@ import {
   clock,
   knowledgeMenu,
   mobileMenuButton,
+  longDate,
   personalMenu,
   plural,
   progressBar,
@@ -496,6 +497,10 @@ function materialPage(view: LessonView) {
       ? `<span class="badge big club">${icon("crown", 12, { cls: "dia" })}Клуб</span>`
       : "",
   ].join("");
+  const date = fact?.publishedAt ? longDate(fact.publishedAt) : "";
+  const heading = readerPreview
+    ? `<h1 class="h1">${h(view.title)}</h1><div class="badges"><span class="mutc">${h(kind)}</span>${badges}${saveButton(view)}</div>`
+    : `<div class="mono mutc">${[kind, date].filter(Boolean).join(" · ")}</div><h1 class="h1" style="margin-top: 6px">${h(view.title)}</h1><div class="badges" style="margin-top: 10px">${saveButton(view)}${badges}</div>`;
   return cabinetPage({
     title: view.title,
     cabinet: view.cabinet,
@@ -525,7 +530,7 @@ function materialPage(view: LessonView) {
         : view.cabinet
           ? knowledgeMenu(view.cabinet, current)
           : [],
-    body: `<article class="page narrow cpage reading"${visits(view)}><h1 class="h1">${h(view.title)}</h1><div class="badges"><span class="mutc">${h(kind)}</span>${badges}${saveButton(view)}</div><div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
+    body: `<article class="page narrow cpage${readerPreview ? " reading" : ""}"${visits(view)}>${heading}<div class="prose">${view.content}</div>${doneButton(view)}${signInCard(view)}${view.related ?? ""}</article>`,
     scripts: [
       view.preview ? "/video-client.js" : "/learning.js",
       "/knowledge.js",
