@@ -56,9 +56,12 @@ export function finishedNote(progress: Progress) {
     ? `<p class="v4s">Курс пройден <time datetime="${progress.completedAt}">${new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" }).format(new Date(progress.completedAt))}</time></p>`
     : "";
 }
+export function finishedCurrentProgramme(progress?: Progress) {
+  return !!progress?.completedAt && progress.done === progress.total;
+}
 export function resumeAction(progress: Progress) {
   return progress.visitedAt
-    ? progress.done === progress.total && progress.completedAt
+    ? finishedCurrentProgramme(progress)
       ? "Вернуться к уроку"
       : "Продолжить"
     : "Начать курс";
