@@ -19,7 +19,7 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-await test("desktop entry offers the bot link without a QR code and signs in only on approval", async (t) => {
+await test("desktop entry opens the bot with one press and signs in only on approval", async (t) => {
   const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
   let approved = false;
@@ -85,23 +85,46 @@ await test("desktop entry offers the bot link without a QR code and signs in onl
     await context.close();
     await browser.close();
   });
+  await context.route("https://t.me/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "Synthetic private chat" }),
+  );
   const page = await context.newPage();
-  await page.goto(web.url + "/account");
+  const scripts = Promise.withResolvers();
+  await page.route("**/account.js", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const loaded = page.goto(web.url + "/account");
+  const login = page.getByRole("button", { name: "Войти через Telegram" });
+  try {
+    await login.waitFor({ timeout: 3000 });
+    assert.equal(await login.isDisabled(), true);
+  } finally {
+    scripts.resolve();
+    await loaded;
+  }
   assert.equal(await page.locator("#email").isVisible(), false);
   await page.screenshot({
     path: join(args.out, "telegram-choice.png"),
     animations: "disabled",
   });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
+  const popup = context.waitForEvent("page", { timeout: 5000 });
   await page.keyboard.press("Enter");
   try {
     const busy = page.getByRole("button", { name: "Готовим ссылку…" });
     await busy.waitFor({ timeout: 3000 });
     assert.equal(await busy.isDisabled(), true);
+    // Browsers require the new tab while the user gesture is still active.
+    await popup;
   } finally {
     begin.resolve();
   }
   await page.locator("#telegram-bot").waitFor();
+  const chat = await popup;
+  await chat.waitForURL(botUrl, { timeout: 5000 });
+  assert.equal(await chat.evaluate(() => window.opener === null), true);
+  assert.equal(context.pages().length, 2);
   assert.deepEqual(request, { purpose: "login" });
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
@@ -249,6 +272,24 @@ for (const nativeLock of [true, false])
       assert.deepEqual(views.sort(), ["signed-in", "telegram-conflict"]);
     },
   );
+
+await test("blocked popup leaves the same login available by link", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) =>
+    req.url === "/api/v1/auth/telegram/status"
+      ? json(res, 200, { state: "pending", telegramId: null })
+      : json(res, 404, {}),
+  );
+  await tabs.context.addInitScript(() => {
+    window.open = () => null;
+  });
+  const page = await tabs.login();
+  await page.locator("#telegram-bot").click({ timeout: 3000 });
+  assert.equal(
+    await tabs.opened,
+    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
+  );
+  assert.equal(await page.locator("#telegram-step").isVisible(), true);
+});
 
 await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
   let cancel = 0;
