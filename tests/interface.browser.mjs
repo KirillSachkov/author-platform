@@ -1801,6 +1801,47 @@ for (const width of [390, 1440]) {
   );
 }
 
+async function checkCentered(page, selector) {
+  const offset = await page.locator(selector).first().evaluate((element) => {
+    const view = element.closest("main").getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.left - view.left - (view.right - box.right));
+  });
+  assert.ok(offset <= 2, `${selector} at ${page.viewportSize().width} left/right differ by ${offset}`);
+}
+
+test("wide workspace centers the profile and reader sections", async (t) => {
+  const { page, go } = await openCourse(t, { preview: true, reducedMotion: "reduce" });
+  for (const [url, selector] of [
+    ["/account", "#signed-in .pgrid"],
+    ["/account?tab=purchases", "#signed-in"],
+    ["/account?tab=notifications", "#signed-in .rows"],
+    ["/?tab=materials", "main > .page"],
+    ["/courses", ".ccards"],
+    ["/courses/library", ".page.kp"],
+  ]) {
+    await go(url);
+    assert.equal(await page.locator(selector).count(), 1, selector);
+    for (const width of [1440, 1800, 1920, 2560, 3840]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await checkCentered(page, selector);
+      if (url === "/account") {
+        await checkCentered(page, ".phead");
+        if (width === 1800 || width === 2560)
+          await page.screenshot({path:join(args.out, `profile-${width}.png`),animations:"disabled"});
+      }
+    }
+  }
+});
+
+test("wide workspace centers the author page beside its menu", async (t) => {
+  const { page } = await opened(await open(t, {desktop: true}), "/author/guides/" + guide);
+  for (const width of [1800, 1920, 2560, 3840]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await checkCentered(page, "main .pg");
+  }
+});
+
 test("phone destinations stay reachable through the bottom bar, section tabs and profile", async (t) => {
   const { page, context, path, go } = await openCourse(t, {
     hasTouch: true,

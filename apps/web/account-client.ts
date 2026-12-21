@@ -674,15 +674,18 @@ async function checkTelegramStatus() {
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
   lastTelegram = body;
-  const labels = document.querySelectorAll("[data-login-label]");
-  for (const label of labels) label.textContent = "Готовим ссылку…";
+  const labels = Array.from(
+    document.querySelectorAll("[data-login-label]"),
+    (label) => ({ label, text: label.textContent }),
+  );
+  for (const { label } of labels) label.textContent = "Готовим ссылку…";
   lockActions(true);
   announce();
   try {
     const response = await postAuth(
       "telegram/begin",
       body,
-      AbortSignal.timeout(10000),
+      body.purpose === "login" ? AbortSignal.timeout(10000) : undefined,
     );
     if (response.status !== 200) {
       if (response.status === 429) show("limited");
@@ -724,7 +727,7 @@ async function beginTelegram(body: TelegramBegin) {
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
-    for (const label of labels) label.textContent = "Войти через Telegram";
+    for (const { label, text } of labels) label.textContent = text;
     lockActions(false);
   }
   await checkTelegramStatus();
