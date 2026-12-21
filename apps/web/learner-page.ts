@@ -1,8 +1,4 @@
-import {
-  libraryTools,
-  matchesDuration,
-  matchesMaterialType,
-} from "./library-tools.js";
+import { libraryTools, matchesMaterialType } from "./library-tools.js";
 import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
 import {
@@ -208,8 +204,9 @@ export function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
   const base = courseRoute(course.id) + "&tab=materials";
   const topicOf = (m: Lesson) => {
+    if (m.fact?.topic) return m.fact.topic;
     const module = moduleOf(course, m.id);
-    return module && "title" in module ? module.title : (m.fact?.topic ?? "");
+    return module && "title" in module ? module.title : "";
   };
   const topics = [
     ...new Set(course.materials.map(topicOf).filter((t) => t !== "")),
@@ -225,7 +222,6 @@ export function courseMaterials(view: ProgrammeView) {
   const params = new URLSearchParams(view.filters);
   if (readerPreview) {
     const type = params.get("type");
-    const duration = params.get("duration");
     const state = params.get("state");
     const key = params.get("order");
     found = found.filter((m) => {
@@ -234,7 +230,6 @@ export function courseMaterials(view: ProgrammeView) {
         matchesMaterialType(m.id, fact, type) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
-        matchesDuration(m.id, fact, duration) &&
         (params.get("attachment") !== "yes" ||
           fact?.kind === "file" ||
           !!fact?.files.length)

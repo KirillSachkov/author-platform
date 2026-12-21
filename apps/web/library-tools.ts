@@ -1,4 +1,4 @@
-import { hasRecordingLink, recordingFor } from "./linked-recording.js";
+import { hasRecordingLink } from "./linked-recording.js";
 import { readerPreview } from "./reader-preview.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { icon } from "./graphics.js";
@@ -15,11 +15,6 @@ export const stateOptions: Pair[] = [
   ["new", "Новые"],
   ["started", "Начатые видео"],
 ];
-export const durationOptions: Pair[] = [
-  ["", "Любое"],
-  ["short", "До 5 минут"],
-  ["long", "Больше 5 минут"],
-];
 export function matchesMaterialType(
   id: string,
   fact: PublicationFact | undefined,
@@ -33,17 +28,6 @@ export function matchesMaterialType(
       type === "video" &&
       hasRecordingLink(id, fact?.publishedAt))
   );
-}
-export function matchesDuration(
-  id: string,
-  fact: PublicationFact | undefined,
-  duration: string | null,
-) {
-  if (duration !== "short" && duration !== "long") return true;
-  const seconds =
-    recordingFor(id, fact?.publishedAt)?.seconds ??
-    (fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60);
-  return !!seconds && (duration === "short" ? seconds <= 300 : seconds > 300);
 }
 export function libraryTools(
   params: URLSearchParams,
@@ -78,13 +62,11 @@ export function libraryTools(
           ["pending", "Не изученные"],
           ["done", "Изученные"],
         ]) +
-        row("duration", "Время", durationOptions) +
         row("attachment", "Вложения", [
           ["", "Все"],
           ["yes", "С файлами"],
         ])
       : row("state", "Просмотр", stateOptions) +
-        row("duration", "Время", durationOptions) +
         row("course", "Курс", [["", "Все курсы"], ...courses]) +
         row("access", "Доступ", [
           ["", "Любой"],

@@ -1235,7 +1235,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1350,10 +1350,10 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
       return json(res, 200, { courses: [], materials: [], purchases: [] });
     }
     if (url === "/api/v1/courses/knowledge")
-      return json(res, 200, { topics: [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
-        fact: withCover && i === 0 ? {
+      return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
+        fact: withTopics || (withCover && i === 0) ? {
           kind: "video", excerpt: "Описание записи", files: [], minutes: 1,
-          publishedAt: null, seconds: 60, position: 0, topic: null, image: id(901),
+          publishedAt: null, seconds: 60, position: 0, topic: withTopics ? (i<2?"Монтаж":"Звук") : null, image: id(901),
         } : undefined,
         title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
         open:true,recent:null,received:[],repeat:null,
@@ -2837,4 +2837,37 @@ test("studio standalone text lessons keep one centered status mark", async t => 
   assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
   await lessons.first().click();
   await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
+});
+
+test("studio covers fill both course cards and resume has one title", async t => {
+  const { page, go } = await openCourse(t, {preview:true,secondCourse:true});
+  await go("/");
+  for (const width of [1440, 1100, 390]) {
+    await page.setViewportSize({width,height:900});
+    await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
+    const covers = page.locator(".i-courses .iposter, .i-study .ithumb");
+    assert.equal(await covers.count(),3);
+    for(const cover of await covers.all()){
+      const box = await cover.boundingBox();
+      const svg = await cover.locator("svg").boundingBox();
+      assert.ok(Math.abs(box.width-svg.width)<1 && Math.abs(box.height-svg.height)<1, JSON.stringify({box,svg}));
+      assert.ok(Math.abs(box.width*7/16-box.height)<1);
+    }
+    assert.doesNotMatch(await page.locator(".i-study").innerText(),/Подкаст и видео с нуля/);
+  }
+});
+
+test("studio themes filter publications without a duration cutoff", async t => {
+  const {page,go,programme}=await openCourse(t,{preview:true,withTopics:true,viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(4000);
+  await go("/courses/library?duration=long");
+  assert.equal(await page.locator(".kc-grid .kc").count(),6);
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator('#kf-topic button[value="Монтаж"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
+  for(const path of ["/courses/library",programme+"&tab=materials"]){
+    await go(path);
+    assert.equal(await page.locator(".kf").count(),1);
+    assert.equal(await page.locator('.kf [name="duration"]').count(),0);
+  }
 });
