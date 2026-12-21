@@ -15,7 +15,12 @@ import {
 } from "../../packages/contracts/telegram.js";
 import { readUpdate, transferChat } from "./update.js";
 
-async function internal(path: string, body: unknown, timeout = 10000) {
+async function internal(
+  path: string,
+  body: unknown,
+  timeout = 10000,
+  materialCards = false,
+) {
   const response = await fetch(new URL(path, process.env.API_URL), {
     method: "POST",
     headers: {
@@ -23,6 +28,7 @@ async function internal(path: string, body: unknown, timeout = 10000) {
       "X-Telegram-Contact-Change": "1",
       "X-Telegram-Formatting": "1",
       "X-Telegram-Messages": "1",
+      ...(materialCards ? { "X-Telegram-Material-Cards": "1" } : {}),
       Authorization: "Bearer " + process.env.TELEGRAM_INTERNAL_SECRET,
     },
     body: JSON.stringify(body),
@@ -32,11 +38,6 @@ async function internal(path: string, body: unknown, timeout = 10000) {
   if (!response.ok) throw new Error("Telegram application API unavailable");
   return response;
 }
-function withCabinet(text: string) {
-  const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
-  return cabinet ? text + " " + cabinetAddress(cabinet).href : text;
-}
-
 export async function processUpdate(raw: unknown) {
   const chat = transferChat(raw);
   if (chat)
@@ -44,9 +45,7 @@ export async function processUpdate(raw: unknown) {
       chat,
       reply: {
         kind: "message" as const,
-        text: withCabinet(
-          "Открой сайт и выбери «Войти через Telegram». Если раньше входил только по почте, воспользуйся кодом на тот же адрес.",
-        ),
+        text: "Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь. Если раньше входил только по почте, воспользуйся кодом на тот же адрес.",
       },
       // No queued delivery, account creation or subscription at this stage.
       acknowledge: () => Promise.resolve(),
@@ -56,6 +55,7 @@ export async function processUpdate(raw: unknown) {
   if (
     event.action === "workshop" ||
     event.action === "entry" ||
+    event.action === "subscribe" ||
     event.action === "unsubscribe" ||
     event.action === "choose"
   ) {
@@ -65,8 +65,6 @@ export async function processUpdate(raw: unknown) {
   const identityPath = "/api/v1/auth/internal/telegram";
   const response = await internal(identityPath, event);
   const reply = botReply.nullable().parse(await response.json());
-  if (event.action === "material" && reply?.kind === "message")
-    reply.text = withCabinet(reply.text);
   return reply
     ? {
         chat: event.telegramId,
@@ -91,23 +89,6 @@ export function cabinetAddress(value: string | undefined) {
   return url;
 }
 
-function promptText(
-  reply: Extract<BotReply, { kind: "prompt" }>,
-  cabinet?: string,
-) {
-  const site = cabinet ? cabinetAddress(cabinet).host : "сайте";
-  switch (reply.purpose) {
-    case "login":
-      return `Подтвердить вход на ${site}? Если это не ты, нажми «Отменить».`;
-    case "link":
-      return `Подключить Telegram к кабинету на ${site}?`;
-    default: {
-      const action =
-        reply.purpose === "change-current" ? "смену почты" : "замену Telegram";
-      return `Подтвердить ${action} на ${site}? Сверь номер запроса – ${confirmationCode(reply.attemptId)}.`;
-    }
-  }
-}
 export function delivery(chat: string, reply: BotReply) {
   const cabinet = process.env.TELEGRAM_ACCOUNT_URL;
   if (reply.kind === "material") {
@@ -120,7 +101,7 @@ export function delivery(chat: string, reply: BotReply) {
     );
     form.set(
       "caption",
-      "Пробный урок. Открой сайт и выбери «Войти через Telegram»." +
+      "Пробный урок. Открой сайт и выбери «Войти через Telegram». Сверь номер запроса и подтверди вход здесь." +
         (cabinet ? " Кабинет: " + cabinet : ""),
     );
     return { method: "sendDocument", body: form };
@@ -129,7 +110,20 @@ export function delivery(chat: string, reply: BotReply) {
     reply.kind === "prompt"
       ? {
           chat_id: chat,
-          text: promptText(reply, cabinet),
+          text:
+            {
+              login: "Подтвердить вход в кабинет?",
+              link: "Привязать этот Telegram к кабинету?",
+              "change-current": "Подтвердить смену почты кабинета?",
+              "change-next":
+                "Подтвердить замену Telegram в кабинете этим аккаунтом?",
+            }[reply.purpose] +
+            (cabinet ? " Сайт " + cabinetAddress(cabinet).host + "." : "") +
+            " Сверь номер запроса с исходной вкладкой – " +
+            confirmationCode(reply.attemptId) +
+            ". Твой Telegram ID – " +
+            chat +
+            ". Если запрос создал другой человек, отмени его.",
           reply_markup: {
             inline_keyboard: [
               [
@@ -144,15 +138,17 @@ export function delivery(chat: string, reply: BotReply) {
         }
       : {
           chat_id: chat,
-          text: reply.text,
+          text: reply.text + (cabinet ? " Кабинет: " + cabinet : ""),
         };
   return { method: "sendMessage", body: JSON.stringify(payload) };
 }
 
-export async function claimFunnel(legacy = false) {
+export async function claimFunnel(legacy = false, materialCards = true) {
   const response = await internal(
     funnelBotPath + (legacy ? "claim" : "reserve"),
     {},
+    undefined,
+    !legacy && materialCards,
   );
   return funnelDelivery.nullable().parse(await response.json());
 }
@@ -236,6 +232,8 @@ export function funnelMessage(
     ]) ?? [];
   for (const button of job.buttons ?? [])
     keyboard.push([{ text: button.label, url: button.url }]);
+  if (job.materialUrl)
+    keyboard.push([{ text: "Открыть материал", url: job.materialUrl }]);
   if (job.student)
     keyboard.push([
       { text: "Telegram ученика", url: "tg://user?id=" + job.student },
@@ -253,7 +251,11 @@ export function funnelMessage(
     const parts = job.media.map((asset, index) => {
       const file = assets?.get(asset.id);
       if (!file) throw new Error("Missing Telegram media");
-      const name = album ? "file" + index : asset.kind;
+      const name = job.materialUrl
+        ? "animation"
+        : album
+          ? "file" + index
+          : asset.kind;
       form.set(name, file, asset.name);
       return {
         type: asset.kind,
@@ -271,11 +273,13 @@ export function funnelMessage(
     if (keyboard.length)
       form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
     return {
-      method: {
-        photo: "sendPhoto",
-        video: "sendVideo",
-        document: "sendDocument",
-      }[job.media[0]!.kind],
+      method: job.materialUrl
+        ? "sendAnimation"
+        : {
+            photo: "sendPhoto",
+            video: "sendVideo",
+            document: "sendDocument",
+          }[job.media[0]!.kind],
       body: form,
     };
   }

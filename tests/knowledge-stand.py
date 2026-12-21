@@ -8,6 +8,7 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import build_opener, HTTPCookieProcessor, Request, urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
+from message_guards import synthetic_clip
 from identity_fixture import account, begin, bot, decide, expect, output, revision, sql, start, status, update, user, web
 
 email, author = account()
@@ -79,10 +80,17 @@ try:
             expect(200,"delegation/revoke",{},author)
     assert author_command("funnels","preview",slug=ref)["draft"]["material"]==draft["material"]
     ident=int(uuid4().hex[:12],16)
-    link=issue(ref,ident).splitlines()[-1]
+    link=next(line for line in issue(ref,ident).splitlines() if line.startswith(web))
     assert urlparse(link).netloc==urlparse(web).netloc and urlparse(link).path=="/"+route
     guest=build_opener(HTTPCookieProcessor(CookieJar()))
-    assert "Рабочий шаблон" in guest.open(link).read().decode()
+    html=guest.open(link).read().decode()
+    assert "Рабочий шаблон" in html and "Скопировать для агента" in html and "К курсу" not in html
+    assert tick()["kind"]=="idle"
+    def metrics():
+        return next(s for s in author_command("funnels","list")["sources"] if s["source"]==ref)
+    assert metrics()["opened"]==0 and metrics()["subscriptions"]==0
+    guest.open(Request(web+"/api/v1/"+route+"/opened",data=b"{}",headers={"Content-Type":"application/json","Origin":web})).close()
+    assert metrics()["opened"]==1 and metrics()["starts"]==1
     assert guest.open(web+attachment).read()==b"abc"
     expect(401,route)
     file(attachment,other,403)
@@ -150,6 +158,7 @@ try:
     version = author_command("funnels","publish",slug=check,expectedRevision=1)["versionId"]
     author_command("funnels","entry",source=check,versionId=version)
     issue(check)
+    update(user,"/subscribe")
     for expected in ["entered","lessonOpened","access","Есть доступ"]:
         assert tick()["text"] == expected
     mini = "mini_"+uuid4().hex[:10]
@@ -164,11 +173,12 @@ try:
         job = tick()
         if job.get("chat") == str(contact):
             delivered.append(job["text"])
+            if len(delivered)==2: update(contact,"/subscribe")
             if len(delivered) == 3:
                 break
     assert len(delivered) == 3 and delivered[2] == "Продолжение", delivered
     for message,material,content in zip(delivered,[mid,hidden],["Рабочий шаблон","Закрытая страница"]):
-        link = message.splitlines()[-1]
+        link = next(line for line in message.splitlines() if line.startswith(web))
         assert urlparse(link).path == "/lessons/"+material
         assert content in build_opener(HTTPCookieProcessor(CookieJar())).open(link).read().decode()
     sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE source=:'source' AND received_at IS NOT NULL",source=mini)
@@ -179,7 +189,121 @@ try:
         notice=tick()
         assert notice["chat"]==str(contact) and notice["text"]=="Выдача этого материала завершена.",notice
         assert tick()["kind"]=="idle"
-    print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
+    from concurrent.futures import ThreadPoolExecutor
+    concurrent=contact+1
+    another=ref+"_alt"
+    author_command("funnels","entry",source=another,versionId=published["versionId"])
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(lambda source:update(concurrent,"/start f_"+source),[ref,another]))
+    assert all(tick()["chat"]==str(concurrent) for _ in range(2))
+    assert tick()["kind"]=="idle"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(lambda _:update(concurrent,"/subscribe"),range(2)))
+    assert tick()["chat"]==str(concurrent) and tick()["kind"]=="idle"
+    author_command("courses/club/guides","categorize",ids=[mid],category="Наблюдения")
+    def review():
+        identity=str(uuid4())
+        target=dict(kind="broadcast",source=ref,publicationId=mid,topic="Наблюдения",excludeClub=True,recipients="all")
+        message=dict(title="Продолжение",body=dict(text="Следующий выпуск"),target=target,sendAt=None)
+        saved=author_command("funnels","compose",id=identity,expectedRevision=0,draft=message)
+        version=dict(id=identity,expectedRevision=saved["revision"])
+        plan=author_command("funnels","review",**version)["approval"]
+        assert plan["eligible"]==[str(user)] and plan["audience"]==1
+        operation=str(uuid4())
+        author_command("funnels","confirm",**version,operationId=operation,approval=plan,confirmed=True)
+        return operation
+    review()
+    assert tick()["chat"]==str(user) and tick()["kind"]=="idle"
+    operation=review()
+    sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES (:'p',:'u','club','00000000-0000-4000-8000-000000000040',NULL)",p=str(uuid4()),u=uid)
+    assert tick()["kind"]=="idle"
+    assert author_command("funnels","status",operationId=operation)["deliveries"]=={"suppressed":1}
+    update(user,"/stop")
+    assert tick()["text"]=="Рассылка отключена."
+    issue(ref)
+    assert tick()["kind"]=="idle"
+    update(user,"/subscribe")
+    assert tick()["kind"]=="idle"
+    assert metrics()["subscriptions"]>=1
+    # A card is the entry itself. It must not be queued again as an introduction.
+    single = "card_"+uuid4().hex[:10]
+    film = author_command("funnels","uploadMedia",name="scroll.mp4",kind="video",data=synthetic_clip())["asset"]
+    card = draft | {"singleMessage":True, "steps":[{"id":"end","text":"Анонс","media":[film],"delaySeconds":0}]}
+    from base64 import b64decode, b64encode
+    # Change only the sample description, leaving the declared file type intact.
+    original=b64decode(synthetic_clip())
+    hevc=original.replace(b"avc1",b"hvc1")
+    movie=original.index(b"moov")-4
+    size=int.from_bytes(original[movie:movie+4],"big")
+    track=original.index(b"trak")-4
+    audio=original[track:track+int.from_bytes(original[track:track+4],"big")].replace(b"vide",b"soun")
+    voiced=original[:movie]+(size+len(audio)).to_bytes(4,"big")+original[movie+4:movie+size]+audio+original[movie+size:]
+    for unsupported in (hevc,voiced):
+        bad=author_command("funnels","uploadMedia",name="other.mp4",kind="video",data=b64encode(unsupported).decode())["asset"]
+        invalid=card | {"steps":[card["steps"][0] | {"media":[bad]}]}
+        expect(422,"funnels",dict(action="save",slug=single,expectedRevision=0,draft=invalid),author)
+    author_command("funnels","save",slug=single,expectedRevision=0,draft=card)
+    preview = author_command("funnels","preview",slug=single)
+    assert preview["valid"] and len(preview["deliveryPreview"])==1
+    assert "Анонс" in preview["deliveryPreview"][0] and "?delivery=" not in str(preview)
+    assert "/subscribe" not in str(preview) and "/stop" not in str(preview)
+    version = author_command("funnels","publish",slug=single,expectedRevision=1)["versionId"]
+    entry = author_command("funnels","entry",source=single,versionId=version)
+    caption="<b>📄 Анонс</b>\n\n<i>Что внутри</i>\n• Обзор"
+    rich=card | {"steps":[card["steps"][0] | {"text":caption,"format":"rich"}]}
+    changed=rich | {"material":rich["material"] | {"days":7}}
+    author_command("funnels","save",slug=single,expectedRevision=1,draft=changed)
+    other=author_command("funnels","publish",slug=single,expectedRevision=2)["versionId"]
+    def conflict(before,after):
+        expect(409,"funnels",dict(action="entry",source=single,versionId=after,previousVersionId=before),author)
+    conflict(version,other)
+    author_command("funnels","save",slug=single,expectedRevision=2,draft=rich)
+    view=author_command("funnels","preview",slug=single)
+    assert view["deliveryPreview"]==["📄 Анонс\n\nЧто внутри\n• Обзор\n[Открыть материал · личная ссылка]"]
+    new=author_command("funnels","publish",slug=single,expectedRevision=3)["versionId"]
+    expect(409,"funnels",dict(action="entry",source=single,versionId=new),author)
+    conflict(other,new)
+    update(user+92746,"/start "+entry["start"])
+    conflict(version,new)
+    original_job=tick()
+    assert original_job["text"]=="Анонс" and original_job["chat"]==str(user+92746)
+    assert author_command("funnels","entry",source=single,versionId=new,previousVersionId=version.upper())==entry
+    conflict(version,new)
+    conflict(new,version)
+    assert tick()["kind"]=="idle"
+    trial=user+92743
+    proof,token=begin("link",author)
+    start(trial,token);decide(trial,proof);expect(200,"auth/telegram/complete",proof,author)
+    author_command("funnels","test",slug=single,expectedRevision=3,operationId=str(uuid4()))
+    job=tick()
+    assert job["method"]=="sendAnimation" and job["chat"]==str(trial)
+    assert job["materialUrl"]==web+"/"+route and tick()["kind"]=="idle"
+    links=set()
+    early,late=user+92744,user+92745
+    for reader in [early,late]:
+        if reader==late:
+            update(reader,"/start f_"+ref)
+            assert tick()["chat"]==str(reader)
+
+        ident=int(uuid4().hex[:12],16)
+        for _ in range(2):
+            update(reader,"/start "+entry["start"],update_id=ident)
+        assert output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","previous-reserve")=="null"
+        job=tick()
+        assert job["method"]=="sendAnimation" and job["media"]==[film] and job["chat"]==str(reader)
+        assert job["text"]==caption and job["format"]=="rich"
+        link=job["materialUrl"]
+        assert link.startswith(web+"/"+route+"?delivery=") and link not in links
+        links.add(link)
+        with build_opener(HTTPCookieProcessor(CookieJar())).open(link) as page:
+            assert "Рабочий шаблон" in page.read().decode()
+        assert tick()["kind"]=="idle"
+        update(reader,"/subscribe")
+        assert tick()["kind"]=="idle"
+        if reader==early:
+            update(reader,"/start "+entry["start"])
+            assert tick()["method"]=="sendAnimation" and tick()["kind"]=="idle"
+    print(json.dumps({"singleMessage":True,"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
     output(*role,"revoke",data=email)

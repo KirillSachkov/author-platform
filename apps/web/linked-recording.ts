@@ -10,23 +10,26 @@ export const recordingDirectory =
 const recording = z.object({
   material: z.uuid(),
   seconds: z.int().positive().optional(),
-  digest: z.string().length(64),
+  publishedAt: z.iso.datetime().optional(),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
   url: z.url({ protocol: /^https$/ }),
-  chapters: z.array(
-    z.object({ start: z.int().nonnegative(), title: z.string() }),
-  ),
+  chapters: z
+    .array(z.object({ start: z.int().nonnegative(), title: z.string() }))
+    .transform((chapters) => chapters.sort((a, b) => a.start - b.start)),
 });
 const links = z
   .record(z.uuid(), recording)
   .parse(JSON.parse(process.env.STAND_RECORDING_LINKS || "{}"));
 
-const linkedMaterials = new Set(
-  Object.values(links).map((link) => link.material),
-);
-export const hasRecordingLink = (id: string) => linkedMaterials.has(id);
-
-export const recordingSeconds = (id: string) =>
-  Object.values(links).find((l) => l.material === id)?.seconds;
+// A card has no block text. Only advertise recordings indexed for this publication.
+export const recordingFor = (id: string, publishedAt?: string | null) =>
+  publishedAt
+    ? Object.values(links).find(
+        (link) => link.material === id && link.publishedAt === publishedAt,
+      )
+    : undefined;
+export const hasRecordingLink = (id: string, publishedAt?: string | null) =>
+  !!recordingFor(id, publishedAt);
 export const recordingLesson = (block: string) => links[block]?.material;
 export function matchesRecording(
   material: string,

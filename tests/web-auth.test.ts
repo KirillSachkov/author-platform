@@ -1025,8 +1025,21 @@ await test("only the author can inspect another reader view without changing the
         const cookie = req.headers.cookie ?? "";
         return json(res, 200, {
           ...cabinet,
-          author: cookie === "session=author",
+          author:
+            cookie.startsWith("session=author") &&
+            !cookie.includes("author_reader_view="),
         });
+      }
+      if (req.url?.includes("/assets/")) {
+        const cookie = req.headers.cookie;
+        return json(
+          res,
+          cookie?.includes("author_reader_view=member") &&
+            !cookie.includes("hidden_news=")
+            ? 200
+            : 403,
+          {},
+        );
       }
       return json(res, 503, {});
     },
@@ -1047,7 +1060,28 @@ await test("only the author can inspect another reader view without changing the
     const html = await reply.text();
     assert.match(html, /Вернуться к автору/);
     assert.ok(html.includes('data-view-switch="' + role + '"'));
+    if (role === "member") assert.match(html, /Знакомство и чат скрыты/);
     assert.doesNotMatch(html, /aria-label="Админка"/);
+  }
+  const guest = await fetch(
+    web.url + "/courses/library?filter=received&viewAs=guest",
+    {
+      headers: { cookie: "session=author" },
+      redirect: "manual",
+    },
+  );
+  assert.equal(guest.status, 401);
+  assert.match(await guest.text(), /data-view-switch="guest"/);
+  const key = "00000168-0000-4000-8000-000000000001";
+  for (const prefix of ["/api/v1", "/api/v1/courses/" + key]) {
+    const asset = prefix + "/lessons/" + key + "/assets/" + key;
+    assert.equal(
+      (await open(asset + "?viewAs=member", "author; hidden_news=synthetic"))
+        .status,
+      200,
+    );
+    assert.equal((await open(asset + "?viewAs=guest")).status, 403);
+    assert.equal((await open(asset + "?viewAs=member", "reader")).status, 403);
   }
   assert.equal((await open("/?viewAs=author")).status, 400);
   assert.equal(

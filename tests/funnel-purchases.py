@@ -125,6 +125,8 @@ def check(owner, buyer, later_buyer):
         return attempt(buyer, order, AMOUNT, connection)
 
     def enter(person, steps, tick="tick"):
+        # Isolate each payment race from the introduction claimed by the previous case.
+        sql("UPDATE funnels.contact SET introduction=NULL WHERE bot='controlled' AND id=:'chat'",chat=str(person))
         source = "reminder_" + uuid4().hex[:10]
         draft = {"title": "Проверка отправки", "material": {"title": "Памятка", "content": MATERIAL},
                  "first": steps[0]["id"], "steps": steps}
@@ -137,6 +139,7 @@ def check(owner, buyer, later_buyer):
         assert update(person, "/start f_" + source)["kind"] == "queued"
         material = telegram(tick)
         assert (material["chat"], material["document"]) == (str(person), MATERIAL), material
+        update(person,"/subscribe")
         return published["versionId"]
 
     def reserve(person, text, target=None):
@@ -162,9 +165,9 @@ def check(owner, buyer, later_buyer):
     assert notify(payment, "AUTHORIZED") == (200, "OK")
     enter(user, [step("reminder", "Покупка ещё не подтверждена", offer=target)])
     assert telegram("legacy-tick") == {"kind": "idle"}
+    assert telegram("tick")["text"] == "Покупка ещё не подтверждена"
     enter(user, [step("plain", "Обычный шаг старого бота")], tick="legacy-tick")
     assert telegram("legacy-tick") == {"kind":"idle"}
-    assert telegram("tick")["text"] == "Покупка ещё не подтверждена"
     assert telegram("tick")["text"] == "Обычный шаг старого бота"
 
     enter(user, [
