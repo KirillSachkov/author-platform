@@ -9,7 +9,7 @@ import {
 } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { lessonPlace } from "./learner-page.js";
+import { finishedCurrentProgramme, lessonPlace } from "./learner-page.js";
 import {
   recordingId,
   recordingRoute,
@@ -51,8 +51,7 @@ function study({ cabinet, programme }: HomeData) {
   const resume = c.progress?.resume;
   const place =
     resume && programme?.id === c.id ? lessonPlace(programme, resume.id) : "";
-  const finished =
-    !!c.progress?.completedAt && c.progress.done === c.progress.total;
+  const finished = finishedCurrentProgramme(c.progress);
   const title = finished
     ? "Курс завершён"
     : started
@@ -135,6 +134,7 @@ function broadcasts(data: HomeData) {
     return data.cabinet.lives
       ? `<a class="ilink" href="${liveRoute}">Все эфиры ${icon("chevron", 16)}</a>`
       : "";
+  const visible = 2;
   const tiles = [...records]
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
     .map(([id, e], i) => {
@@ -145,11 +145,11 @@ function broadcasts(data: HomeData) {
       const artwork = card?.route
         ? cardArt({ ...card, live: true }, true)
         : fallbackCover(e.title, id, "live");
-      return `<a class="itile" href="${h(e.route)}" ${i >= 2 ? "hidden" : ""}><span class="iposter catalogue-art">${artwork}<span class="catalogue-kind">Эфир${time ? " · " + clock(time) : ""}</span></span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
+      return `<a class="itile" href="${h(e.route)}" ${i >= visible ? "hidden" : ""}><span class="iposter catalogue-art">${artwork}<span class="catalogue-kind">Эфир${time ? " · " + clock(time) : ""}</span></span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
     });
-  return `<section class="replay" aria-label="Эфиры"><div class="ihead"><a href="${liveRoute}">Эфиры ${icon("chevron", 16)}</a>${tiles.length > 2 ? `<div class="replayNav"><button data-shift="-1" aria-label="Предыдущая запись">${icon("prev", 18)}</button><button data-shift="1" aria-label="Следующая запись">${icon("next", 18)}</button></div>` : ""}</div>
+  return `<section class="replay" aria-label="Эфиры"><div class="ihead"><a href="${liveRoute}">Эфиры ${icon("chevron", 16)}</a>${tiles.length > visible ? `<div class="replayNav"><button data-shift="-1" aria-label="Предыдущая запись">${icon("prev", 18)}</button><button data-shift="1" aria-label="Следующая запись">${icon("next", 18)}</button></div>` : ""}</div>
  <div class="airGrid">${next ? `<a class="airPlan" href="${liveRoute}/${next.id}"><span class="airTag">${icon("radio", 19)} Ближайший эфир</span><strong>${h(next.title)}</strong><span class="airDate">${shortTime(next.at)} МСК ${icon("chevron", 16)}</span></a>` : ""}
- ${tiles.length ? `<div class="airRecords" aria-live="polite"><div class="ishelf">${tiles.join("")}</div></div>` : ""}</div></section>`;
+ ${tiles.length ? `<div class="airRecords" aria-live="polite"><div class="ishelf" data-visible="${visible}">${tiles.join("")}</div></div>` : ""}</div></section>`;
 }
 function material(
   c: KnowledgeCard,
