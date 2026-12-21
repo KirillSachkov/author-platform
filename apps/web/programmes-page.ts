@@ -292,6 +292,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
         url.pathname.endsWith("/progress") ||
+        url.pathname.endsWith("/opened") ||
         url.pathname.endsWith("/bookmark"))
     ) {
       body = await readPostBody(req, res, 160000);

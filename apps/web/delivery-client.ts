@@ -28,3 +28,14 @@ if (typeof navigator.share === "function") {
   };
 }
 export {};
+function opened() {
+  if (document.visibilityState !== "visible") return;
+  document.removeEventListener("visibilitychange", opened);
+  void fetch("/api/v1" + location.pathname + "/opened", {
+    method: "POST",
+    body: "{}",
+    keepalive: true,
+  }).catch(() => undefined);
+}
+document.addEventListener("visibilitychange", opened);
+opened();

@@ -15,7 +15,7 @@ import { handleClubGuides } from "./club-guides.js";
 import { handleClub } from "./club.js";
 import { knowledge, authorLibrary } from "./knowledge.js";
 import { bookmarks, setBookmark } from "../learning/index.js";
-import { publicationFromToken } from "../access/index.js";
+import { openedPublication, publicationFromToken } from "../access/index.js";
 import { continuation, library } from "./library.js";
 import {
   completed,
@@ -168,6 +168,20 @@ export async function handleCourses(req: Request) {
     return handleProgress(req, parts, path.startsWith("/api/v1/lessons/"));
   if (path === "/api/v1/lessons" || path.startsWith("/api/v1/lessons/")) {
     const [mid, assets, key] = parts;
+    if (
+      req.method === "POST" &&
+      parts.length === 2 &&
+      assets === "opened" &&
+      mid &&
+      z.uuid().safeParse(mid).success
+    ) {
+      const token = req.headers
+        .get("cookie")
+        ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+      if (token && z.uuid().safeParse(token).success)
+        await openedPublication(token, mid);
+      return new Response(null, { status: 204 });
+    }
     if (
       req.method !== "GET" ||
       !mid ||
@@ -628,4 +642,8 @@ export function transferProgrammes(
   ...args: Parameters<typeof transferCatalogue.transferProgrammes>
 ) {
   return transferCatalogue.transferProgrammes(...args);
+}
+import { materialCategories } from "./adapters/database.js";
+export function publicationTopics(ids: string[]) {
+  return materialCategories(ids);
 }

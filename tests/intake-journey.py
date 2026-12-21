@@ -72,6 +72,7 @@ def journey():
         guest = build_opener(HTTPCookieProcessor(CookieJar()))
         assert "Подготовь три примера" in guest.open(link).read().decode()
         if source == first:
+            telegram("/subscribe")
             assert telegram()["text"] == "Отправь /start workshop"
     assert telegram()["kind"] == "idle"
     offer = expect(200, "commerce/offers", dict(title="Клуб", amount=amount, parts=[

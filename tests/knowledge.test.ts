@@ -177,3 +177,18 @@ await test("forwarded delivery reads only its publication, with Markdown and wit
   assert.match(html, /# Рецепт\n\n## Пример/);
   assert.ok(!html.includes(token) && !html.includes("Купить"));
 });
+import { messageTarget } from "../packages/contracts/communications.js";
+await test("author can narrow a broadcast to recipients of a release outside the club", () => {
+  const target = {
+    kind: "broadcast",
+    recipients: "all",
+    source: "video_1",
+    publicationId: crypto.randomUUID(),
+    topic: "Планы",
+    excludeClub: true,
+  };
+  assert.deepEqual(messageTarget.parse(target), target);
+  assert.ok(
+    !messageTarget.safeParse({ ...target, publicationId: "draft" }).success,
+  );
+});

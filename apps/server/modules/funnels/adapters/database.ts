@@ -1,3 +1,5 @@
+import type { Topics } from "./interests.js";
+import { sourceReport } from "./interests.js";
 import { confirmedTelegramAccount, isAuthor } from "../../identity/index.js";
 import { activeMessage, messageCommand } from "./messages.js";
 import { validAssets, readMedia } from "./assets.js";
@@ -286,46 +288,58 @@ async function receiveEntry(
   event: Extract<FunnelEvent, { action: "entry" }>,
   version: Version,
 ) {
-  const contact = (
-    await db.query<{ unsubscribed_at: Date | null }>(
-      `UPDATE funnels.contact SET seen_entry_at = COALESCE(seen_entry_at, clock_timestamp())
-     WHERE bot = $1 AND id = $2 RETURNING unsubscribed_at`,
-      [bot, event.telegramId],
-    )
-  ).rows[0];
-  let participation: string | undefined;
-  if (!version.stopped_at && contact && !contact.unsubscribed_at) {
-    await db.query(
-      `INSERT INTO funnels.participation (id, bot, contact_id, source_tag, version_id, content)
-       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (bot, contact_id, version_id) DO NOTHING`,
-      [
-        randomUUID(),
-        bot,
-        event.telegramId,
-        event.source,
-        version.id,
-        JSON.stringify(version.content),
-      ],
-    );
-    participation = (
-      await db.query<{ id: string }>(
-        "SELECT id FROM funnels.participation WHERE bot = $1 AND contact_id = $2 AND version_id = $3",
-        [bot, event.telegramId, version.id],
-      )
-    ).rows[0]?.id;
-  }
+  await db.query(
+    "UPDATE funnels.contact SET seen_entry_at=coalesce(seen_entry_at,clock_timestamp()) WHERE bot=$1 AND id=$2",
+    [bot, event.telegramId],
+  );
   await enqueueMaterials(
     db,
     {
       bot,
       contact: event.telegramId,
       entryUpdateId: event.updateId,
-      ...(participation ? { participation } : {}),
     },
     version.content.material,
     event.source,
     !!version.stopped_at,
   );
+}
+
+// Called under the same queue lock as settlement and /stop. A completed
+// introduction stays claimed, including after a later subscription.
+async function introduce(
+  db: Db,
+  bot: string,
+  chat: string,
+  entry?: string | null,
+) {
+  const row = (
+    await db.query<Participation & { entry: string }>(
+      `
+ WITH candidate AS (
+ SELECT e.source_tag,e.update_id,v.content,v.id FROM funnels.event e
+ JOIN funnels.source s ON s.tag=e.source_tag JOIN funnels.version v ON v.id=s.version_id
+ JOIN funnels.contact c ON c.bot=e.bot AND c.id=e.contact_id
+ JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id
+ WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND c.subscribed_at IS NOT NULL
+ AND c.introduction IS NULL AND v.stopped_at IS NULL AND d.kind='material' AND d.state='delivered'
+ AND ($3::bigint IS NULL OR e.update_id=$3)
+ AND (SELECT count(*) FROM funnels.delivery x WHERE x.bot=e.bot AND x.entry_update_id=e.update_id
+ AND x.kind='material' AND x.state='delivered')=1+coalesce(jsonb_array_length(v.content->'material'->'following'),0)
+ ORDER BY d.settled_at DESC LIMIT 1
+ ), started AS (
+ INSERT INTO funnels.participation(id,bot,contact_id,source_tag,version_id,content)
+ SELECT gen_random_uuid(),$1,$2,source_tag,id,content FROM candidate ON CONFLICT DO NOTHING RETURNING *
+ ) SELECT started.*,candidate.update_id AS entry FROM started,candidate`,
+      [bot, chat, entry],
+    )
+  ).rows[0];
+  if (!row) return;
+  await db.query(
+    "UPDATE funnels.contact SET introduction=$3 WHERE bot=$1 AND id=$2",
+    [bot, chat, row.id],
+  );
+  await enqueueStep(db, row, row.content.first, row.entry);
 }
 
 async function activeParticipation(
@@ -348,7 +362,7 @@ async function activeParticipation(
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
-       AND (p.operation_id IS NOT NULL OR c.unsubscribed_at IS NULL)`,
+       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND c.unsubscribed_at IS NULL AND c.introduction=p.id))`,
       [id],
     )
   ).rows[0];
@@ -409,17 +423,31 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
           ).rows[0]
         : undefined;
     await registerContact(db, bot, event.telegramId);
+    const preference =
+      event.action === "subscribe" || event.action === "unsubscribe";
+    const last = preference
+      ? (
+          await db.query<{ source_tag: string }>(
+            `SELECT e.source_tag FROM funnels.event e JOIN funnels.delivery d ON d.bot=e.bot AND d.entry_update_id=e.update_id WHERE e.bot=$1 AND e.contact_id=$2 AND e.action='entry' AND d.kind='material' AND d.state='delivered' ORDER BY d.settled_at DESC LIMIT 1`,
+            [bot, event.telegramId],
+          )
+        ).rows[0]
+      : undefined;
+    if (event.action === "subscribe" && !last) return;
     const recorded = await db.query(
-      `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag, occurred_at)
-       VALUES ($1,$2,$3,$4,$5,COALESCE(to_timestamp($6::double precision),clock_timestamp()))
+      `INSERT INTO funnels.event(bot, update_id, contact_id, action, source_tag, occurred_at,preference_revision)
+       VALUES ($1,$2,$3,$4,$5,COALESCE(to_timestamp($6::double precision),clock_timestamp()),$7)
        ON CONFLICT DO NOTHING`,
       [
         bot,
         event.updateId,
         event.telegramId,
         event.action === "workshop" ? "entry" : event.action,
-        version && event.action === "entry" ? event.source : null,
+        version && event.action === "entry"
+          ? event.source
+          : (last?.source_tag ?? null),
         event.action === "entry" ? (event.messageDate ?? null) : null,
+        preference ? 1 : null,
       ],
     );
     if (!recorded.rowCount) return;
@@ -445,9 +473,15 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
             body: { text: "Ссылка на материал недоступна." },
           });
         return;
+      case "subscribe":
+        await db.query(
+          "UPDATE funnels.contact SET subscribed_at=clock_timestamp(),unsubscribed_at=NULL WHERE bot=$1 AND id=$2",
+          [bot, event.telegramId],
+        );
+        return introduce(db, bot, event.telegramId);
       case "unsubscribe":
         await db.query(
-          "UPDATE funnels.contact SET unsubscribed_at = clock_timestamp() WHERE id = $1 AND bot = $2",
+          "UPDATE funnels.contact SET subscribed_at=NULL,unsubscribed_at = clock_timestamp() WHERE id = $1 AND bot = $2",
           [event.telegramId, bot],
         );
         await db.query(
@@ -536,6 +570,7 @@ async function commandOperation(
 }
 
 export function applyFunnelCommand(
+  topics: Topics,
   bot: string,
   command: Command,
   actor: string,
@@ -561,11 +596,7 @@ export function applyFunnelCommand(
            FROM funnels.version ORDER BY slug, revision DESC`,
           )
         ).rows;
-        const sources = (
-          await db.query<{ source: string; versionId: string }>(
-            'SELECT tag AS source, version_id AS "versionId" FROM funnels.source ORDER BY tag',
-          )
-        ).rows;
+        const sources = await sourceReport(db, bot);
         return ok({
           drafts,
           versions,
@@ -698,6 +729,7 @@ export function applyFunnelCommand(
       }
     }
     return messageCommand(
+      topics,
       db,
       bot,
       actor,
@@ -712,6 +744,13 @@ const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
   chat: job.channel_id ?? job.contact_id,
   ...job.body,
+  ...(job.kind === "material" && !job.operation_id && job.entry_update_id
+    ? {
+        text:
+          "Получать продолжение и новости автора – /subscribe. Отказаться – /stop.\n\n" +
+          job.body.text,
+      }
+    : {}),
   ...(job.offer_id && job.offer_source
     ? { offer: { id: job.offer_id, source: job.offer_source } }
     : {}),
@@ -762,6 +801,7 @@ export async function claimFunnelDelivery(
 }
 
 export async function dispatchFunnelDelivery(
+  topics: Topics,
   bot: string,
   id: string,
   purchased: Purchased,
@@ -807,6 +847,7 @@ export async function dispatchFunnelDelivery(
       !suppress &&
       (reserved.kind === "broadcast"
         ? ((await activeMessage(
+            topics,
             db,
             bot,
             reserved.operation_id,
@@ -890,8 +931,11 @@ export function settleFunnelDelivery(
         [id, outcome, bot],
       )
     ).rows[0];
-    if (job?.state === "delivered" && job.kind === "material")
+    if (job?.state === "delivered" && job.kind === "material") {
       await confirmPublication(db, job.id);
+      if (!job.participation_id && job.entry_update_id)
+        await introduce(db, bot, job.contact_id, job.entry_update_id);
+    }
     if (job && (job.state === "delivered" || job.state === "suppressed"))
       await enqueueFollowingStep(db, job);
   });

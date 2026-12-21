@@ -176,7 +176,7 @@ async function refresh() {
     versionSelect.value = selection;
 
   required("#sources").replaceChildren(
-    ...catalog.sources.map(({ source, versionId }) => {
+    ...catalog.sources.map(({ source, versionId, ...stats }) => {
       const row = document.createElement("li");
       row.className = "row";
       const version = catalog.versions.find(
@@ -187,6 +187,10 @@ async function refresh() {
         (version
           ? " · " + version.slug + " · редакция " + version.revision
           : "");
+      if (stats.starts !== undefined)
+        row.append(
+          ` · Уникальные старты ${stats.starts} (новые ${stats.fresh}, вернулись ${stats.returning}) · Telegram принял ${stats.delivered} · Открыто ссылок ${stats.opened} · Подписались ${stats.subscriptions} · Отказались ${stats.stops}`,
+        );
       return row;
     }),
   );

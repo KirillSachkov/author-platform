@@ -165,6 +165,7 @@ export const funnelEvent = z.discriminatedUnion("action", [
     messageDate: telegramMessageDate.optional(),
   }),
   z.strictObject({ ...update, action: z.literal("workshop") }),
+  z.strictObject({ ...update, action: z.literal("subscribe") }),
   z.strictObject({ ...update, action: z.literal("unsubscribe") }),
   z.strictObject({
     ...update,
@@ -356,7 +357,19 @@ export const funnelCatalog = z.strictObject({
       stopped: z.boolean(),
     }),
   ),
-  sources: z.array(z.strictObject({ source: sourceTag, versionId: z.uuid() })),
+  sources: z.array(
+    z.strictObject({
+      source: sourceTag,
+      versionId: z.uuid(),
+      starts: z.int().optional(),
+      fresh: z.int().optional(),
+      returning: z.int().optional(),
+      opened: z.int().optional(),
+      delivered: z.int().optional(),
+      subscriptions: z.int().optional(),
+      stops: z.int().optional(),
+    }),
+  ),
 });
 export const funnelSaved = z.strictObject({
   revision: z.number().int(),

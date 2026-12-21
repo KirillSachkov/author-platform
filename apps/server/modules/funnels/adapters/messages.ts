@@ -1,3 +1,5 @@
+import type { Topics } from "./interests.js";
+import { matching } from "./interests.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { communitySettings } from "../../../../../packages/contracts/community.js";
@@ -80,6 +82,7 @@ async function invalidate(db: PoolClient, current: Edition) {
 }
 
 async function snapshot(
+  topics: Topics,
   db: PoolClient,
   bot: string,
   item: Edition,
@@ -96,11 +99,12 @@ async function snapshot(
       : (
           await db.query<{ id: string }>(
             `SELECT id FROM funnels.contact
-  WHERE bot=$1 AND seen_entry_at IS NOT NULL AND unsubscribed_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2))
+  WHERE bot=$1 AND seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL AND unsubscribed_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2))
   ORDER BY id`,
             [bot, target.recipients === "all" ? null : target.recipients],
           )
         ).rows.map((r) => r.id);
+  audience = await matching(topics, db, bot, target, audience);
   if (target.kind === "broadcast" && target.offerId && audience.length) {
     const query: TransactionQuery = (s, p) => db.query(s, p);
     const chats = new Set(audience);
@@ -125,9 +129,7 @@ async function snapshot(
     destination,
     audience: audience.length,
     audienceDigest: messageDigest(audience),
-    ...(target.kind === "broadcast" && target.recipients !== "all"
-      ? { eligible: audience }
-      : {}),
+    ...(target.kind === "broadcast" ? { eligible: audience } : {}),
     sendAt,
   });
   return { audience, approval };
@@ -212,6 +214,7 @@ async function enqueue(
 }
 
 async function confirm(
+  topics: Topics,
   db: PoolClient,
   bot: string,
   actor: string,
@@ -228,7 +231,7 @@ async function confirm(
     )
   ).rows[0];
   if (!original) return error(409, "stale_approval");
-  const next = await snapshot(db, bot, item, approval.token);
+  const next = await snapshot(topics, db, bot, item, approval.token);
   if (
     !next ||
     next.approval.digest !== approval.digest ||
@@ -255,6 +258,7 @@ async function confirm(
 }
 
 export async function messageCommand(
+  topics: Topics,
   db: PoolClient,
   bot: string,
   actor: string,
@@ -349,10 +353,10 @@ export async function messageCommand(
   }
   if (current.operation) return error(409, "already_confirmed");
   if (command.action === "confirm")
-    return confirm(db, bot, actor, current, command);
+    return confirm(topics, db, bot, actor, current, command);
   if (current.draft.sendAt && Date.parse(current.draft.sendAt) <= Date.now())
     return error(409, "schedule_elapsed");
-  const plan = await snapshot(db, bot, current, randomUUID());
+  const plan = await snapshot(topics, db, bot, current, randomUUID());
   if (!plan)
     return error(
       409,
@@ -381,6 +385,7 @@ export async function messageCommand(
 // Recheck the version and destination at the dispatch boundary, including
 // reservations which predate a cancellation, a relink or a configuration change.
 export async function activeMessage(
+  topics: Topics,
   db: PoolClient,
   bot: string,
   operation: string | null,
@@ -393,9 +398,10 @@ export async function activeMessage(
       actor: string;
       trial: boolean;
       target: string;
+      draft: MessageDraft;
       cancelled: boolean;
     }>(
-      `SELECT d.actor,d.approval IS NULL AS trial,d.target,m.cancelled_at IS NOT NULL AS cancelled
+      `SELECT m.draft,d.actor,d.approval IS NULL AS trial,d.target,m.cancelled_at IS NOT NULL AS cancelled
  FROM funnels.message_dispatch d JOIN funnels.message m ON d.id=m.id AND d.revision=m.revision
  WHERE d.operation_id=$1 AND m.bot=$2 FOR SHARE OF m`,
       [operation, bot],
@@ -423,9 +429,11 @@ export async function activeMessage(
     );
   return (
     row.target === "broadcast" &&
+    (await matching(topics, db, bot, row.draft.target, [contact])).length ===
+      1 &&
     !!(
       await db.query(
-        "SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND seen_entry_at IS NOT NULL AND unsubscribed_at IS NULL FOR SHARE",
+        "SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL AND unsubscribed_at IS NULL FOR SHARE",
         [bot, contact],
       )
     ).rowCount

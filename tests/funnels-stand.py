@@ -70,6 +70,8 @@ assert enter(31001, "demo_old", outcome="unknown")["document"] == "Первая 
 assert tick()["kind"] == "idle"
 receipt = 3500001
 assert enter(31001, "demo_old", update_id=receipt)["document"] == "Первая версия"
+assert tick()["kind"]=="idle"
+update(31001,"/subscribe")
 old_step = tick("unknown")
 assert old_step["text"] == "Первая версия" and old_step["outcome"] == "unknown"
 update(31001, "/start f_demo_old", update_id=receipt)
@@ -98,6 +100,8 @@ def branch_state(contact):
         version=new, contact=str(contact))
 
 assert enter(31002, "demo_new")["document"] == "Вторая версия"
+assert tick()["kind"]=="idle"
+update(31002,"/subscribe")
 choose(31002, tick(), 1)
 assert branch_state(31002) == "pending"
 update(31002, "/stop")
@@ -105,6 +109,8 @@ assert branch_state(31002) == "suppressed"
 assert tick()["text"] == "Рассылка отключена."
 assert tick()["kind"] == "idle"
 assert enter(31003, "demo_new")["document"] == "Вторая версия"
+assert tick()["kind"]=="idle"
+update(31003,"/subscribe")
 choose(31003, tick(), 1)
 assert branch_state(31003) == "pending"
 command("stop", versionId=new)
@@ -147,6 +153,8 @@ def dispatch(job):
     return json.loads(output("docker","exec",bot,"node","dist/apps/telegram/controlled.js","dispatch",job["id"]))
 
 assert enter(31005,"demo_old")["document"] == "Первая версия"
+assert tick()["kind"]=="idle"
+update(31005,"/subscribe")
 reserved_step = reserve_job()
 assert reserved_step["chat"] == "31005" and reserved_step["text"] == "Первая версия"
 command("stop",versionId=old)

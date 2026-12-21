@@ -82,7 +82,14 @@ try:
     link=issue(ref,ident).splitlines()[-1]
     assert urlparse(link).netloc==urlparse(web).netloc and urlparse(link).path=="/"+route
     guest=build_opener(HTTPCookieProcessor(CookieJar()))
-    assert "Рабочий шаблон" in guest.open(link).read().decode()
+    html=guest.open(link).read().decode()
+    assert "Рабочий шаблон" in html and "Скопировать для агента" in html and "К курсу" not in html
+    assert tick()["kind"]=="idle"
+    def metrics():
+        return next(s for s in author_command("funnels","list")["sources"] if s["source"]==ref)
+    assert metrics()["opened"]==0 and metrics()["subscriptions"]==0
+    guest.open(Request(web+"/api/v1/"+route+"/opened",data=b"{}",headers={"Content-Type":"application/json"})).close()
+    assert metrics()["opened"]==1 and metrics()["starts"]==1
     assert guest.open(web+attachment).read()==b"abc"
     expect(401,route)
     file(attachment,other,403)
@@ -150,6 +157,7 @@ try:
     version = author_command("funnels","publish",slug=check,expectedRevision=1)["versionId"]
     author_command("funnels","entry",source=check,versionId=version)
     issue(check)
+    update(user,"/subscribe")
     for expected in ["entered","lessonOpened","access","Есть доступ"]:
         assert tick()["text"] == expected
     mini = "mini_"+uuid4().hex[:10]
@@ -164,6 +172,7 @@ try:
         job = tick()
         if job.get("chat") == str(contact):
             delivered.append(job["text"])
+            if len(delivered)==2: update(contact,"/subscribe")
             if len(delivered) == 3:
                 break
     assert len(delivered) == 3 and delivered[2] == "Продолжение", delivered
@@ -179,6 +188,17 @@ try:
         notice=tick()
         assert notice["chat"]==str(contact) and notice["text"]=="Выдача этого материала завершена.",notice
         assert tick()["kind"]=="idle"
+    from concurrent.futures import ThreadPoolExecutor
+    concurrent=contact+1
+    another=ref+"_alt"
+    author_command("funnels","entry",source=another,versionId=published["versionId"])
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(lambda source:update(concurrent,"/start f_"+source),[ref,another]))
+    assert all(tick()["chat"]==str(concurrent) for _ in range(2))
+    assert tick()["kind"]=="idle"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(lambda _:update(concurrent,"/subscribe"),range(2)))
+    assert tick()["chat"]==str(concurrent) and tick()["kind"]=="idle"
     print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
