@@ -386,11 +386,28 @@ await test("a guest can sign in at the root on a phone", async (t) => {
   });
   t.after(() => web.close());
   const browser = await mobileBrowser(t);
+  const centered = async (selector: string) => {
+    await browser(
+      "wait",
+      "--fn",
+      "document.querySelector('.view').getAnimations().length === 0",
+    );
+    const delta = await browser(
+      "eval",
+      `(() => {
+        const rect = document.querySelector('${selector}').getBoundingClientRect();
+        return Math.abs((rect.top + rect.bottom - innerHeight) / 2);
+      })()`,
+    );
+    assert.ok(Number(delta) <= 2, `${selector} off center by ${delta}px`);
+  };
   await browser("open", web.url);
   await browser("wait", "#telegram-login");
+  await centered("#entry-step .authw");
   assert.match(await browser("snapshot", "-i"), /Войти через Telegram/);
   await browser("click", "#email-login");
   await browser("wait", "#email");
+  await centered("#email-form");
   assert.equal(await browser("get", "url"), `${web.url}/`);
   const snapshot = await browser("snapshot", "-i");
   assert.match(snapshot, /Почта/);
