@@ -230,7 +230,7 @@ export function courseMaterials(view: ProgrammeView) {
         matchesMaterialType(m.id, fact, type) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
-        matchesDuration(fact, duration) &&
+        matchesDuration(m.id, fact, duration) &&
         (params.get("attachment") !== "yes" ||
           fact?.kind === "file" ||
           !!fact?.files.length)

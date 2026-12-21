@@ -32,6 +32,40 @@ def page(path, session=member):
     with urlopen(Request(web+path, headers={"Cookie":session})) as response:
         return response.geturl(), response.read().decode()
 
+def check_recording(course_id, mid, block):
+    _, session = account()
+    uid = expect(200, "account", session=session)[1]["accountId"]
+    path = f"lessons/{mid}/recordings/{block}"
+    expect(404, path, session=session)
+    script = """
+        import assert from "node:assert/strict";
+        import { readFileSync } from "node:fs";
+        import { handleCourses } from "./dist/apps/server/modules/catalogue/index.js";
+        const {session, path, expected} = JSON.parse(readFileSync(0, "utf8"));
+        const response = await handleCourses(new Request("http://localhost/api/v1/" + path, {
+          headers: {cookie: session}
+        }));
+        assert.equal(response.status, expected);
+        if (expected === 200) assert.deepEqual(await response.json(), {text:"Запись"});
+        process.exit(0);
+    """
+    def check(expected):
+        output("docker", "exec", "-i", "-e", "STAND_SERVER_PREVIEW=1", container,
+               "node", "--input-type=module", "-e", script,
+               data=json.dumps(dict(session=session, path=path, expected=expected)))
+    def visits():
+        return sql("SELECT count(*) FROM activity.event WHERE kind='lesson.opened' AND objects->>'account'=:'uid'", uid=uid)
+    check(403)
+    sql("INSERT INTO access_course_grants(account_id,course_id) VALUES(:'uid',:'cid')", uid=uid, cid=course_id)
+    expect(200, f"lessons/{mid}", session=session)
+    assert visits() == "1"
+    check(200)
+    check(200)
+    sql("UPDATE access_course_grants SET expires_at=now() WHERE account_id=:'uid' AND course_id=:'cid'", uid=uid, cid=course_id)
+    check(403)
+    assert visits() == "1"
+
+
 def check_reader_view(lesson, course_id):
     # Run the actual catalogue handler against the stand DB in an isolated
     # process. Never enable preview mode on the shared API.
@@ -85,7 +119,13 @@ try:
     configure_club(author)
     cid = course("create", title="Цвет и ритм")["id"]
     mid = course("addLesson", courseId=cid, version=1, title="Палитра", text="Тест", publish=True)["materialId"]
+    block = expect(200, "materials", dict(action="append", materialId=mid,
+        body=dict(kind="text", style="markdown", text="Запись")), author)[1]["draft"]["blocks"][-1]["id"]
+    edition = expect(200, "materials", dict(action="read", materialId=mid), author)[1]["publication"]
+    course("publishLessons", lessons=[dict(materialId=mid,version=edition["version"],
+        visibility=dict(open=False,expectedGeneration=edition["generation"]))])
     course("publishProgramme", courseId=cid, version=2)
+    check_recording(cid, mid, block)
     part = dict(kind="course", id=cid, title="Цвет и ритм", days=None)
     offer = publish_test_offer(dict(title="Цвет и ритм", parts=[part], amount=15000), author)["id"]
     sale = "commerce/course-sales"

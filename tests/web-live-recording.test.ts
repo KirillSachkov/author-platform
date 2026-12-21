@@ -22,7 +22,7 @@ await test("an imported replay is labelled as a recording instead of reading tim
       kind: "text",
       excerpt: null,
       files: [],
-      minutes: 1,
+      minutes: 10,
       publishedAt: revision,
       seconds: null,
       position: 0,
@@ -44,6 +44,9 @@ await test("an imported replay is labelled as a recording instead of reading tim
     repeat: null,
   });
   assert.equal(cardLabel(card(publishedAt)), "Запись эфира · 02:05");
+  const { matchesDuration } = await import("../apps/web/library-tools.js");
+  assert.equal(matchesDuration(id, card(publishedAt).fact, "short"), true);
+  assert.equal(matchesDuration(id, card(publishedAt).fact, "long"), false);
   const render = (revision: string) => materialCard(card(revision));
   assert.doesNotMatch(render("2026-12-02T10:00:00.000Z"), /02:05/);
   assert.match(render(publishedAt), /Запись эфира · 02:05/);
