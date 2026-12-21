@@ -1173,6 +1173,7 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     saved: new Set(),
     failMark: false,
     failLibrary: false,
+    lives: [],
   };
   const place = (n) => ({ id: id(300 + n), materialId: id(400 + n) });
   const entries = flat
@@ -1274,7 +1275,7 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
         title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
         open:true,recent:null,received:[],repeat:null,
       })) : [] });
-    if (url === "/api/v1/courses/live") return json(res, 200, { items: [] });
+    if (url === "/api/v1/courses/live") return json(res, 200, { items: state.lives });
     if (url.endsWith("/progress")) {
       const body = await readJson(req);
       if (!("completed" in body)) return json(res, 200, { visitId: id(1) });
@@ -1351,6 +1352,36 @@ async function openCourse(t, { withTopics = false, additionalCourses = [], withC
     programme: `/courses/${learner}?published=1`,
   };
 }
+test("studio overview filters by touch and pages recordings from the keyboard", async t => {
+  const { page, state, go } = await openCourse(t, {preview:true, hasTouch:true});
+  state.saved.add(1);
+  state.lives = [1,2,3].map(n => ({
+    id:id(600+n), courseId:null, title:"Запись "+n, at:"2026-01-0"+n+"T10:00:00Z",
+    link:"https://example.test/live", version:1, announced:true, started:true,
+    materials:[id(400+n)], remind:false,
+  }));
+  await go("/");
+  page.setDefaultTimeout(4000);
+  const library = page.locator(".libraryBlock");
+  await library.locator('[data-library="saved"]').tap();
+  const saved = library.locator(".libItem:visible");
+  assert.equal(await saved.count(),1);
+  await saved.locator(".libMark").tap();
+  await library.locator(".empty").waitFor();
+  assert.equal(await saved.count(),0);
+  assert.equal(state.saved.size,0);
+  await library.locator('[data-library="latest"]').tap();
+  assert.equal(await saved.count(),6);
+  const visible = page.locator(".airRecords .itile:visible");
+  const routes = () => visible.evaluateAll(links => links.map(a => a.pathname));
+  const lesson = n => "/lessons/" + id(400+n);
+  assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
+  await page.locator('[data-shift="1"]').press("Enter");
+  assert.deepEqual(await routes(),[lesson(2),lesson(1)]);
+  await page.locator('[data-shift="-1"]').press("Space");
+  assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
+});
+
 test("reader preview can remove a bookmark after opening personal materials directly", async (t) => {
   const { page, state, go } = await openCourse(t, { preview: true });
   state.saved.add(1);
