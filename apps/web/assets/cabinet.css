@@ -395,12 +395,3 @@ summary::-webkit-details-marker {
 .app .ccard .cover {
   aspect-ratio: 16/7;
 }
-.app .btn.tgbtn {background:#0077b5;color:#fff}
-.app.solo > :is(.ghead,.nav,.side),
-.app.solo .main > .section-tabs,
-.app.solo .reader-switch,
-.app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
-.app.solo .statw h1:focus,
-.app.solo .authw h1:focus {outline:none}
-#telegram-step .pring {color:#0077b5}
-#telegram-step .pring.spin::after {border-bottom-color:currentColor;border-right-color:currentColor}
