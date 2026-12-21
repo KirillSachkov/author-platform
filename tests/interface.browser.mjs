@@ -1489,6 +1489,25 @@ test("lesson context links directly to the programme on phone and desktop", asyn
   }
 });
 
+test("lesson context keeps the selected library topic after reload", async t => {
+  const { page, go } = await openCourse(t, {preview:true,withTopics:true});
+  page.setDefaultTimeout(4000);
+  await go("/courses/library");
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator('#kf-topic button[value="Монтаж"]').click();
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
+  const source = page.url();
+  await page.locator(".kc-grid .kc").first().click();
+  await page.locator(".lesson-course").waitFor();
+  await page.reload();
+  await page.locator(".lesson-course").waitFor();
+  const back=page.locator(".object-back");
+  assert.equal(await back.evaluate(a=>a.href),source);
+  await back.click();
+  await page.waitForURL(source);
+  await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
+});
+
 test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
   const { page, go, path } = await openCourse(t, { preview: true });
   page.setDefaultTimeout(3500);
