@@ -1,3 +1,4 @@
+import { readerPath } from "./reader-path.js";
 // Fixed layout for the closed reader preview.
 const root = document.documentElement;
 root.dataset.layout = "D";
@@ -127,13 +128,11 @@ document.addEventListener(
     const link = event.target.closest<HTMLAnchorElement>(
       ".kp a[href*='/lessons/']",
     );
-    if (link)
+    if (link && !link.closest(".course-library"))
       originPage = {
         url: location.href,
         lesson: link.pathname,
-        label: link.closest(".course-library")
-          ? "Материалы курса"
-          : document.querySelector(".kp h1")?.textContent || "Знания",
+        label: document.querySelector(".kp h1")?.textContent || "Знания",
       };
   },
   true,
@@ -153,7 +152,9 @@ function mountPageHeading() {
   const source =
     main.querySelector(".course-path,.lhead") ??
     main.querySelector(":scope > .bars > .cbar");
-  const back = source?.querySelector<HTMLAnchorElement>("a[data-back]");
+  const back =
+    source?.querySelector<HTMLAnchorElement>("a.tosrc[data-back]") ??
+    source?.querySelector<HTMLAnchorElement>("a[data-back]");
   if (!source || !back) return;
   const heading = document.createElement("div");
   heading.className = "object-heading";
@@ -444,6 +445,9 @@ function mountLibrary() {
   sync();
   let timer = 0;
   let request: AbortController | undefined;
+  const inspecting = !!document.querySelector(
+    "[data-view-switch]:not([data-view-switch=''])",
+  );
   function refresh(delay = 0) {
     sync();
     window.clearTimeout(timer);
@@ -457,9 +461,9 @@ function mountLibrary() {
       else url.searchParams.delete(c.name);
     }
     if (saved) url.searchParams.set("filter", "saved");
-    if (
-      document.querySelector("[data-view-switch]:not([data-view-switch=''])")
-    ) {
+    if (inspecting) {
+      if (Number(sessionStorage.getItem("demo-video")) > 0)
+        url.searchParams.set("demoStarted", "1");
       timer = window.setTimeout(() => location.assign(url), delay);
       return;
     }
@@ -504,7 +508,12 @@ function mountLibrary() {
     if (started()) refresh();
     else showPosition();
   });
-  if (started() && Number(sessionStorage.getItem("demo-video")) > 0) refresh();
+  if (
+    !inspecting &&
+    started() &&
+    Number(sessionStorage.getItem("demo-video")) > 0
+  )
+    refresh();
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
       'a[href="/courses/library?filter=saved"] .fm-label',
@@ -567,6 +576,11 @@ const switcher =
 if (switcher) {
   const active = switcher.dataset.viewSwitch;
   const updateChoices = () => {
+    switcher.hidden = !readerPath(location.pathname);
+    if (switcher.hidden) {
+      switcher.open = false;
+      return;
+    }
     for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
       "[data-view-choice]",
     )) {
@@ -600,18 +614,10 @@ if (switcher) {
       )
         return;
       const url = new URL(link.href);
-      if (
-        url.origin === location.origin &&
-        /^\/(?:account|courses(?:\/[^/]+)*|lessons\/[^/]+|club(?:\/navigation|\/collections\/[^/]+)?)?$/.test(
-          url.pathname,
-        )
-      ) {
+      if (url.origin === location.origin && readerPath(url.pathname)) {
         url.searchParams.set("viewAs", active);
         link.href = url.href;
-      } else if (
-        url.origin !== location.origin ||
-        !url.pathname.startsWith("/api/v1/lessons/")
-      ) {
+      } else {
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
       }

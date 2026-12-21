@@ -1,4 +1,4 @@
-import { hasRecordingLink, recordingSeconds } from "./linked-recording.js";
+import { recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
@@ -187,8 +187,8 @@ export function materialCard(
   };
   const cover = cardArt(card, !!href);
   if (readerPreview) {
-    const linked = hasRecordingLink(card.id);
-    const duration = recordingSeconds(card.id);
+    const linked = recordingFor(card.id, fact?.publishedAt);
+    const duration = linked?.seconds;
     const progress =
       fact?.position && fact.seconds && kind === "video"
         ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
