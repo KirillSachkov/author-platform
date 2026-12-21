@@ -179,18 +179,7 @@ export function knowledgePage(data: KnowledgeData) {
     (type && type !== "file")
       ? []
       : data.files;
-  const demo =
-    readerPreview &&
-    parsed.success &&
-    !filter &&
-    (!topic || topic === "Звук") &&
-    !course &&
-    access !== "open" &&
-    (!type || type === "video") &&
-    "как меняется высота звука".includes(q.trim().toLowerCase())
-      ? `<a class="kc" data-demo href="/cards-prototype.mp4">${previewTile("Как меняется высота звука", "Видео · 0:08 · Демо", fallbackCover("Высота звука", "demo", "video"), "play")}</a>`
-      : "";
-  const count = cards.length + files.length + Number(!!demo);
+  const count = cards.length + files.length;
   const types = materialTypes;
   const active: [string, string][] = [];
   const typeName = types.find(([key]) => key && key === type);
@@ -259,7 +248,7 @@ export function knowledgePage(data: KnowledgeData) {
   const shelf = plain
     ? `<div class="k-cols" id="collections"><div class="sechead"><h2 class="h2">Подборки</h2><span class="mono mutc">${collections.length}</span></div><div class="cshelf">${collections.map((g) => collectionCard(g)).join("")}</div></div>`
     : "";
-  const list = `<div class="k-feed" id="materials"><div class="count"><span class="mono">${materialsCount(count)}</span><a class="mono sortb" href="${route(params, { order: order === "course" ? "" : "course" })}">${order === "course" ? "По курсам" : "Сначала новые"}${icon("sort", 14)}</a></div><div class="feed">${demo}${files.map(fileCard).join("")}${feed}</div>${count > shown ? `<a class="btn btn-line" style="margin-top: 18px" href="${route(params, { pages: String(Math.floor(shown / pageSize) + 1) })}">Показать ещё</a>` : ""}${count ? "" : `<p class="empty">${q || topic || marked ? "Ничего не нашлось" : "Здесь пока нет материалов"}</p>`}</div>`;
+  const list = `<div class="k-feed" id="materials"><div class="count"><span class="mono">${materialsCount(count)}</span><a class="mono sortb" href="${route(params, { order: order === "course" ? "" : "course" })}">${order === "course" ? "По курсам" : "Сначала новые"}${icon("sort", 14)}</a></div><div class="feed">${files.map(fileCard).join("")}${feed}</div>${count > shown ? `<a class="btn btn-line" style="margin-top: 18px" href="${route(params, { pages: String(Math.floor(shown / pageSize) + 1) })}">Показать ещё</a>` : ""}${count ? "" : `<p class="empty">${q || topic || marked ? "Ничего не нашлось" : "Здесь пока нет материалов"}</p>`}</div>`;
   const sheet = `<button type="button" class="scrim" data-scrim="filters" data-close-sheet aria-label="Закрыть фильтры" hidden></button><div class="sheet" id="filters" role="dialog" aria-modal="true" aria-label="Фильтры материалов" hidden data-filters><div class="grab"></div><div class="shd"><span class="h2">Фильтры</span><a class="link" style="padding: 0 10px" href="${filter === "saved" ? "/courses/library?filter=saved" : "/courses/library"}">Сбросить</a></div><div class="shbody"><div class="fs"><div class="fl">Тип</div><div class="fchips">${types.map(([key, label]) => chip("type", key, type, label, "fcb")).join("")}</div></div>${courses.length ? `<div class="fs"><div class="fl">Курс</div><div class="fchips">${chip("course", "", course, "Все", "fcb")}${courses.map(([id, title]) => chip("course", id, course, title, "fcb")).join("")}</div></div>` : ""}<div class="fs"><div class="fl">Доступ</div><div class="seg">${chip("access", "", access, "Все", "segb")}${chip("access", "mine", access, "Доступные мне", "segb")}${chip("access", "open", access, "Бесплатные", "segb")}</div></div>${filter === "saved" ? "" : `<div class="fs"><div class="fl">Мои материалы</div><div class="seg">${chip("filter", "", filter, "Все", "segb")}${chip("filter", "received", filter, "Полученные", "segb")}</div></div>`}</div><div class="foot"><button type="button" class="btn btn-pri" data-choice="show" data-close-sheet>Показать ${materialsCount(count)}</button></div></div>`;
   const title =
     filter === "saved"
@@ -304,18 +293,6 @@ export function knowledgePage(data: KnowledgeData) {
         html: () => fileCard(f),
       })),
     ];
-    if (
-      demo &&
-      (!state || (state === "started" && get("demoStarted") === "1")) &&
-      duration !== "long"
-    )
-      items.unshift({
-        topic: "Звук",
-        type: "video",
-        title: "Как меняется высота звука",
-        course: "",
-        html: () => demo,
-      });
     if (
       order === "topic" ||
       order === "type" ||

@@ -1235,7 +1235,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1292,6 +1292,21 @@ async function openCourse(t, { secondCourse = false, longChapter = false, author
   });
   const web = await startWebFixture(async (req, res) => {
     const url = new URL(req.url, "http://api").pathname;
+    if (state.draft && author && url === "/api/v1/author")
+      return json(res,200,{accountId:"author",email:"author@example.test",role:"author"});
+    if (state.draft && url === "/api/v1/materials") {
+      const command = await readJson(req);
+      const draft = state.draft;
+      if (command.action === "read") return json(res,200,{draft,usages:[]});
+      if (command.action === "edit") {
+        const block = draft.blocks.find(b => b.id === command.blockId);
+        if (command.body.cover && draft.blocks.some(b => b !== block && b.body.cover))
+          return json(res,409,{error:"cover_exists"});
+        block.body = command.body;
+        block.version++;
+        return json(res,200,{draft});
+      }
+    }
     const lesson = Number(
       /lessons\/[0-9a-f-]*(\d{2})(?:\/|$)/.exec(url)?.[1] ?? 0,
     );
@@ -1315,6 +1330,7 @@ async function openCourse(t, { secondCourse = false, longChapter = false, author
             progress: programme().progress,
             stopped: null,
           },
+          ...additionalCourses,
           ...(secondCourse ? [{
             id: id(799), title: "Звук", cover: "first", modules: 1, lessons: 4,
             club: false, updated: false, stopped: null,
@@ -1335,6 +1351,10 @@ async function openCourse(t, { secondCourse = false, longChapter = false, author
     }
     if (url === "/api/v1/courses/knowledge")
       return json(res, 200, { topics: [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
+        fact: withCover && i === 0 ? {
+          kind: "video", excerpt: "Описание записи", files: [], minutes: 1,
+          publishedAt: null, seconds: 60, position: 0, topic: null, image: id(901),
+        } : undefined,
         title,id:id(401+i),route:path(i+1),saved:state.saved.has(i+1),course:null,
         open:true,recent:null,received:[],repeat:null,
       })) : [] });
@@ -2483,7 +2503,14 @@ for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in p
   await dialog.waitFor();
   assert.ok(await dialog.evaluate(el => el.matches(":modal") && el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth));
   assert.deepEqual(await button.boundingBox(), before);
-  await dialog.getByRole("button", {name:"Закрыть"}).click();
+  const closeButton = dialog.getByRole("button", {name:"Закрыть"});
+  assert.ok(await closeButton.evaluate(button => {
+    const style = getComputedStyle(button);
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    return button.getBoundingClientRect().top - ring >=
+      button.closest(".chapter-top").getBoundingClientRect().top;
+  }), "close button focus ring fits inside the scrolling header");
+  await closeButton.click();
   assert.ok(await button.evaluate(el => el === document.activeElement));
   assert.deepEqual(await button.boundingBox(), before);
   if (width < 500) await button.tap();
@@ -2540,6 +2567,10 @@ for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,fals
 for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
   const { page, go, path } = await openCourse(t, {preview:true, rich:true, viewport:{width,height:800}});
   page.setDefaultTimeout(3000);
+  await page.route("**/assets/" + id(900), route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="skyblue"/></svg>',
+  }));
   await go(path(1));
   const content = page.locator(".prose");
   await content.locator("h2").first().waitFor();
@@ -2616,16 +2647,32 @@ for(const width of [320,390,1320]) test("studio course header stays compact acro
     await go(programme+"&tab="+tab);
     await page.evaluate(()=>document.fonts.ready);
     assert.equal(await header.locator(".ccov,.course-resume-title").count(),0);
-    assert.equal(await header.locator(".course-mark").innerText(),"ПВ");
+    const action = page.locator(".course-continue:visible");
+    if (width < 960) {
+      const title = await header.locator("h1").boundingBox();
+      const art = await header.locator(".course-thumb").boundingBox({timeout:800});
+      assert.ok(art && title.y >= art.y + art.height && title.width >= width - 68);
+      const progress = await header.locator(".course-progress").boundingBox();
+      const button = await action.boundingBox();
+      assert.equal(button.height, 36);
+      assert.ok(await action.evaluate(link => {
+        const { x, y, width, bottom } = link.getBoundingClientRect();
+        return [y - 3.5, bottom + 3.5].every(point =>
+          link.contains(document.elementFromPoint(x + width / 2, point)));
+      }), "the compact button keeps a 44px touch target");
+      assert.ok(button.y >= progress.y + progress.height && button.width >= title.width - 1);
+    } else {
+      assert.equal(await header.locator(".course-mark").innerText(),"ПВ");
+      assert.ok(await page.locator(".course-crumbs .course-continue").isVisible());
+    }
     assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
-    assert.equal(await page.locator(".course-continue").getAttribute("href"),path(3));
-    assert.ok((await page.locator(".course-continue").boundingBox()).height >= 44);
+    assert.equal(await action.getAttribute("href"),path(3));
     const box=await header.boundingBox();
     assert.ok(box.x>=0 && box.x+box.width<=width);
     height??=box.height;
     assert.equal(box.height,height);
   }
-  await page.locator(".course-continue").click();
+  await page.locator(".course-continue:visible").click();
   await page.waitForURL(u=>u.pathname===path(3),{timeout:3500});
 });
 
@@ -2634,20 +2681,20 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   page.setDefaultTimeout(3500);
   await go("/");
   const dock = page.locator("body > .nav");
-  await page.locator(".imobile a").first().focus();
+  await page.locator('.main > .section-tabs [href="/?tab=courses"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/?tab=courses");
-  await page.locator('main.view[tabindex="-1"]:focus').waitFor();
+  await page.locator('.main > .section-tabs [href="/?tab=courses"][aria-current]:focus').waitFor();
   assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
-  await page.locator(".imobile [aria-current]").waitFor();
-  assert.equal(await page.locator(".main > .section-tabs:visible").count(),0);
+  await page.locator(".main > .section-tabs [aria-current]").waitFor();
+  assert.equal(await page.locator(".main > .section-tabs:visible").count(),1);
   const card = page.locator(".ccards .ccard").first();
   const first = await card.boundingBox();
   const second = await page.locator(".ccards .ccard").nth(1).boundingBox();
   assert.ok(first.width > 340 && second.x === first.x && second.y >= first.y + first.height);
   await page.screenshot({path:join(args.out,"mobile-personal.png")});
-  await page.locator('.imobile [href="/?tab=materials"]').tap();
-  await page.locator('.imobile [href="/?tab=materials"][aria-current]').waitFor();
+  await page.locator('.main > .section-tabs [href="/?tab=materials"]').tap();
+  await page.locator('.main > .section-tabs [href="/?tab=materials"][aria-current]').waitFor();
   assert.notEqual(await dock.evaluate(el=>getComputedStyle(el,"::before").transitionDuration),"0s");
   const requests = [];
   const gate = Promise.withResolvers();
@@ -2677,4 +2724,117 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   assert.equal(requests.length,1);
   await page.emulateMedia({reducedMotion:"reduce"});
   assert.ok(await dock.evaluate(el=>parseFloat(getComputedStyle(el,"::before").transitionDuration) < .001));
+});
+
+test("the author can move the cover to an earlier image and reload the saved draft", async t => {
+  const {page,go,state} = await openCourse(t,{preview:true,author:true});
+  state.draft = {
+    id:id(401),title:"Практика записи",
+    blocks:[1,2].map(n => ({
+      id:id(600+n),version:1,alternatives:[],
+      body:{kind:"image",text:"Иллюстрация " + n,assetId:id(900+n),...(n===2?{cover:true}:{})},
+    })),
+  };
+  page.setDefaultTimeout(4000);
+  await go("/author/materials/" + state.draft.id);
+  const selected = () => page.locator('form.blockform:has([name="cover"]:checked)')
+    .evaluateAll(forms => forms.map(form => form.dataset.block));
+  assert.deepEqual(await selected(),[id(602)]);
+  for (const n of [602,601]) {
+    await page.locator('[data-toggle="edit-' + id(n) + '"]').first().click();
+    await page.locator('form[data-block="' + id(n) + '"] [name="cover"]').setChecked(n===601);
+  }
+  await Promise.all([
+    page.waitForEvent("domcontentloaded"),
+    page.locator("[data-save-draft]").first().click(),
+  ]);
+  assert.deepEqual(await selected(),[id(601)]);
+});
+
+test("studio material cover stays above the caption", async (t) => {
+  const { page, go } = await openCourse(t, { preview: true, withCover: true });
+  await page.route("**/assets/" + id(901), route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
+  }));
+  await go("/");
+  const card = page.locator(".libOpen:has(.libArt img)").first();
+  await card.locator("img").waitFor({ timeout: 3000 });
+  await card.locator("img").evaluate(img => img.decode());
+  for (const width of [440, 390, 320, 768, 1320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const cover = await card.locator("img").boundingBox();
+    const caption = await card.locator(".libText").boundingBox();
+    assert.ok(cover.y + cover.height <= caption.y + 0.5, "overlap at " + width);
+    assert.ok(Math.abs(cover.height - cover.width * 9 / 16) < 1);
+  }
+});
+
+test("studio library excludes demo recordings from the catalogue and search", async t => {
+  const { page, go } = await openCourse(t, { preview: true });
+  for (const suffix of ["", "?q=звук"]) {
+    await go("/courses/library" + suffix);
+    assert.equal(await page.locator(".kp").count(), 1);
+    assert.equal(await page.getByText("Как меняется высота звука").count(), 0);
+  }
+});
+
+test("mobile studio shows recent courses and keeps author tools in the menu", async t => {
+  const additionalCourses = [2, 4, 3].map(day => ({
+    id: id(800 + day), title: "Курс " + day, cover: "first", modules: 1, lessons: 4,
+    club: false, updated: false, stopped: null,
+    progress: { done: 1, total: 4, completedAt: null, newLessons: [], missing: null,
+      resume: null, visitedAt: "2026-12-0" + day + "T10:00:00.000Z" },
+  }));
+  const { page, go, programme } = await openCourse(t, {
+    preview: true, author: true, hasTouch: true, additionalCourses,
+  });
+  page.setDefaultTimeout(3000);
+  await go("/");
+  const title = await page.locator(".i-study h2").boundingBox();
+  const thumb = await page.locator(".i-study .ithumb").boundingBox();
+  assert.ok(title.y >= thumb.y + thumb.height && title.width >= 315);
+  assert.deepEqual(await page.locator(".i-courses .itile strong").allTextContents(),
+    ["Курс 4", "Курс 3", "Курс 2"]);
+  assert.ok(await page.locator(".ghead .logo").isVisible());
+  assert.ok(!await page.locator("[data-view-switch]").isVisible());
+  await page.getByRole("button", { name: "Меню", exact: true }).tap();
+  assert.ok(await page.getByText("Смотреть как", { exact: true }).isVisible());
+  await page.getByRole("button", { name: "Сменить тему" }).tap();
+  assert.equal(await page.locator("html").getAttribute("data-scheme"), "dark");
+  await page.keyboard.press("Escape");
+  await page.locator(".i-courses .ilink").tap();
+  await page.waitForURL("**/?tab=courses");
+  assert.equal(await page.locator(".ccards .ccard").count(), 4);
+  await page.setViewportSize({width:320, height:710});
+  for (const route of ["/courses", "/courses/library", programme]) {
+    await go(route);
+    assert.ok(!await page.locator(".ghead .logo").isVisible());
+    assert.ok(await page.getByRole("button", {name:"Меню", exact:true}).isVisible());
+    assert.ok(await page.locator(".section-tabs a[aria-current]").evaluate(a => a.offsetHeight >= 44));
+    assert.ok(await page.locator(".section-tabs").evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+});
+
+test("studio standalone text lessons keep one centered status mark", async t => {
+  const { page, go, programme, path } = await openCourse(t, {
+    preview: true, viewport: { width: 390, height: 1100 },
+  });
+  await go(programme);
+  const lessons = page.locator(".prog > .mod > .les");
+  assert.equal(await lessons.count(), 2);
+  for (const lesson of await lessons.all()) {
+    const row = await lesson.boundingBox();
+    const mark = await lesson.locator(".sti").boundingBox();
+    assert.ok(Math.abs(mark.y + mark.height / 2 - row.y - row.height / 2) < 1);
+    assert.ok(mark.x - row.x >= 12);
+    assert.ok((await lesson.locator(".tyi").boundingBox()).width <= 1);
+    await lesson.getByRole("img", { name: "Текст" }).waitFor({timeout:1500});
+  }
+  const done = lessons.first().locator(".sti.done");
+  assert.ok(await done.isVisible());
+  assert.equal(await done.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+  assert.ok(await done.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).strokeWidth) <= 2));
+  await lessons.first().click();
+  await page.waitForURL(u => u.pathname === path(1), { timeout: 3500 });
 });

@@ -11,6 +11,7 @@ import {
   cabinetPage,
   clock,
   knowledgeMenu,
+  mobileMenuButton,
   longDate,
   personalMenu,
   plural,
@@ -96,7 +97,7 @@ function typeMark(lesson: Lesson) {
   if (fact?.files.length) return icon("files", 15, { label: "Есть файлы" });
   return lesson.video || fact?.kind === "video"
     ? icon("play", 13, { label: "Видео" })
-    : icon("text", 15, { label: "Текст" });
+    : icon("text", 15, { label: "Текст", cls: "lesson-text" });
 }
 function moduleOf(course: LearnerProgramme, id: string | undefined) {
   return course.entries.find(
@@ -321,15 +322,20 @@ function compactCourseHeading(
   ]
     .filter(Boolean)
     .join(" · ");
+  const resumeLink = p?.resume
+    ? `<a class="course-continue" href="${withPreview(p.resume.route, Boolean(preview))}">${resumeAction(p)}${icon("next", 16)}</a>`
+    : "";
   return `<nav class="course-crumbs" aria-label="Путь к курсу">
     ${backLink("Курсы", "/courses")}${icon("chevron", 14)}<span aria-current="page">${h(section)}</span>
     ${guide ? `<a href="/courses/${course.id}/navigation">${icon("compass", 18)}Навигация</a>` : ""}
-    ${p?.resume ? `<a class="course-continue" href="${withPreview(p.resume.route, Boolean(preview))}">${resumeAction(p)}${icon("next", 16)}</a>` : ""}
+    ${resumeLink}
+    ${mobileMenuButton}
   </nav>
   <header class="course-heading course-summary">
-    <div class="course-name"><span aria-hidden="true" class="course-mark">${h(mark.toUpperCase() || "•")}</span>
+    <div class="course-name"><span class="course-thumb" aria-hidden="true">${artwork("cover-" + (course.cover ?? "first"))}</span><span aria-hidden="true" class="course-mark">${h(mark.toUpperCase() || "•")}</span>
     <div><h1 class="h1">${h(course.title)}</h1><p>${meta}</p></div></div>
     ${p?.total ? `<div class="course-progress"><div class="prow"><span>Изучено ${text}</span><span>${pct}%</span></div>${progressBar(pct)}</div>${finishedNote(p)}` : ""}
+    ${resumeLink}
   </header>`;
 }
 export function programmePage(view: ProgrammeView) {

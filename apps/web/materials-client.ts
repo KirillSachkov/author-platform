@@ -217,6 +217,12 @@ draftButton?.addEventListener("click", () => {
   );
   if (changed.some((form) => !form.reportValidity())) return;
   draftButton.disabled = true;
+  // Release the old cover before assigning one earlier on the page.
+  const assigning = (form: HTMLFormElement) => {
+    const cover = form.querySelector<HTMLInputElement>('input[name="cover"]');
+    return Number(cover?.checked && !cover.defaultChecked);
+  };
+  changed.sort((a, b) => assigning(a) - assigning(b));
   // The name carries the edition's version, so it goes before the blocks.
   changed
     .reduce(

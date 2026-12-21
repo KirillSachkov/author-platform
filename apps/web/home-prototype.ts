@@ -23,6 +23,11 @@ import { recordingFor } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
 type Courses = HomeData["cabinet"]["courses"];
+export function byLastVisit(a: Courses[number], b: Courses[number]) {
+  return (b.progress?.visitedAt ?? "").localeCompare(
+    a.progress?.visitedAt ?? "",
+  );
+}
 export function currentCourse(courses: Courses) {
   return (
     courses
@@ -30,11 +35,7 @@ export function currentCourse(courses: Courses) {
         (c) =>
           (c.progress?.visitedAt && c.progress.resume) || courseInProgress(c),
       )
-      .sort((a, b) =>
-        (b.progress?.visitedAt ?? "").localeCompare(
-          a.progress?.visitedAt ?? "",
-        ),
-      )[0] ??
+      .sort(byLastVisit)[0] ??
     courses.find((c) => !c.progress?.completedAt) ??
     courses[0]
   );
@@ -43,16 +44,6 @@ const copy = (name: string, meta: string) =>
   `<span class="icopy"><strong>${h(name)}</strong><small>${h(meta)}</small></span>`;
 const bar = (pct: number) =>
   `<span class="imeter"><i style="width:${pct}%"></i></span>`;
-export function personalLinks(active?: "courses" | "materials") {
-  const link = (
-    tab: "courses" | "materials",
-    symbol: "grid" | "mark",
-    title: string,
-  ) =>
-    `<a href="/?tab=${tab}"${active === tab ? ' aria-current="page"' : ""}>${icon(symbol, 18)}${title}</a>`;
-  return `<nav class="imobile" aria-label="Личные разделы">${link("courses", "grid", "Мои курсы")}${link("materials", "mark", "Мои материалы")}</nav>`;
-}
-const links = personalLinks();
 function study({ cabinet, programme }: HomeData) {
   const c = currentCourse(cabinet.courses);
   if (!c) return "";
@@ -68,12 +59,13 @@ function study({ cabinet, programme }: HomeData) {
       : "Начать обучение";
   const route = courseRoute(c.id);
   return `<section class="isle i-study"><div class="ihead">${title}</div>
- <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow">${resume ? `<small>${h(c.title)}</small>` : ""}<h2>${h(resume?.title ?? c.title)}</h2><small>${h([place, text ? text + " пройдено" : courseMeta(c)].filter(Boolean).join(" · "))}</small></div>
- <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div><div class="iline">${bar(pct)}<b>${pct}%</b></div>${links}</section>`;
+ <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow">${resume ? `<small>${h(c.title)}<span class="study-pct">Пройдено ${pct}%</span></small>` : ""}<h2>${h(resume?.title ?? c.title)}</h2><small>${h(place)}<span class="study-count">${h((place ? " · " : "") + (text ? text + " пройдено" : courseMeta(c)))}</span></small></div>
+ <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div><div class="iline">${bar(pct)}<b>${pct}%</b></div></section>`;
 }
 function courses(items: Courses) {
   if (!items.length) return "";
   return `<div class="boardMid"><section class="isle i-courses" data-block="courses"><div class="ihead">Мои курсы<a class="ilink" href="/?tab=courses">Все ${icon("chevron", 16)}</a></div><div class="ishelf">${items
+    .toSorted(byLastVisit)
     .slice(0, 3)
     .map((c) => {
       const { pct, text } = progressOf(c);
@@ -210,5 +202,5 @@ export function homePrototype(
     sections.community +
     broadcasts(data) +
     library(data);
-  return `<div class="day-page hp" id="islands" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${sections.renewal}${data.cabinet.courses.length ? "" : links}${body || (sections.errors ? "" : '<div class="emptycard">Здесь появятся твои курсы и материалы</div>')}${sections.errors}</div>`;
+  return `<div class="day-page hp" id="islands" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${sections.renewal}${body || (sections.errors ? "" : '<div class="emptycard">Здесь появятся твои курсы и материалы</div>')}${sections.errors}</div>`;
 }
