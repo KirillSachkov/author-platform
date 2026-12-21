@@ -992,6 +992,14 @@ await test("only the author can inspect another reader view without changing the
           author: cookie === "session=author",
         });
       }
+      if (req.url?.includes("/assets/")) {
+        const cookie = req.headers.cookie;
+        return json(
+          res,
+          cookie?.includes("author_reader_view=member") ? 200 : 403,
+          {},
+        );
+      }
       return json(res, 503, {});
     },
     { STAND_SERVER_PREVIEW: "1" },
@@ -1023,6 +1031,13 @@ await test("only the author can inspect another reader view without changing the
   );
   assert.equal(guest.status, 401);
   assert.match(await guest.text(), /data-view-switch="guest"/);
+  const key = "00000168-0000-4000-8000-000000000001";
+  for (const prefix of ["/api/v1", "/api/v1/courses/" + key]) {
+    const asset = prefix + "/lessons/" + key + "/assets/" + key;
+    assert.equal((await open(asset + "?viewAs=member")).status, 200);
+    assert.equal((await open(asset + "?viewAs=guest")).status, 403);
+    assert.equal((await open(asset + "?viewAs=member", "reader")).status, 403);
+  }
   assert.equal((await open("/?viewAs=author")).status, 400);
   assert.equal(
     (await open("/?viewAs=00000168-0000-4000-8000-000000000001")).status,

@@ -616,10 +616,7 @@ if (switcher) {
       if (url.origin === location.origin && readerPath(url.pathname)) {
         url.searchParams.set("viewAs", active);
         link.href = url.href;
-      } else if (
-        url.origin !== location.origin ||
-        !url.pathname.startsWith("/api/v1/lessons/")
-      ) {
+      } else {
         link.removeAttribute("href");
         link.setAttribute("aria-disabled", "true");
       }
