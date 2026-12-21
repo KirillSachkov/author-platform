@@ -119,8 +119,9 @@ export function lessonContent(
   assetBase: string,
   fact?: PublicationFact,
   sizes: Record<string, number | null> = {},
-  preview = false,
+  mode: "reader" | "delivery" | "preview" = "reader",
 ) {
+  const preview = mode === "preview";
   const renderMarkdown = lessonMarkdownRenderer(
     material.blocks.flatMap(({ body }) =>
       body.kind === "text" && body.style === "markdown" ? [body.text] : [],
@@ -182,7 +183,13 @@ export function lessonContent(
         } else if (body.style === "markdown")
           out.push(
             (readerPreview && !preview && !inspection()
-              ? linkedRecording(material.id, id, material.title, body.text)
+              ? linkedRecording(
+                  material.id,
+                  id,
+                  material.title,
+                  body.text,
+                  mode === "reader",
+                )
               : undefined) ?? renderMarkdown(body.text),
           );
         else if (body.style === "formatted")
@@ -397,7 +404,7 @@ export async function serveMaterials(
     }
     const cabinet = await cabinetOrNull(req.headers.cookie);
     res.setHeader("Content-Security-Policy", lessonPolicy);
-    const content = lessonContent(row, materialPath, undefined, {}, true);
+    const content = lessonContent(row, materialPath, undefined, {}, "preview");
     res.end(
       lessonPage({
         title: row.title,
