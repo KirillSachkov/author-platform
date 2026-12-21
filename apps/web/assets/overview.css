@@ -459,7 +459,7 @@
 :is(.hp, .personal-home) .imobile {
   display: none;
 }
-@media (max-width: 959px) {
+@media (width < 960px) {
   :is(.hp, .personal-home) .imobile {
     display: flex;
     justify-content: center;
