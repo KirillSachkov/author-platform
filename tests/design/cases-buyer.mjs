@@ -1,3 +1,4 @@
+import { centeredWorkspace } from "./centered-workspace.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
@@ -727,6 +728,7 @@ export function cases(f) {
         state: ["empty", "bought"].includes(role) ? unlinked : { tg: "linked" },
       },
       {
+        supplement: centeredWorkspace,
         widths: everywhere,
         act: async (page) => {
           await page.evaluate(() => {
