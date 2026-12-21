@@ -1,6 +1,6 @@
 import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
-import { homePrototype, personalLinks } from "./home-prototype.js";
+import { homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
 import type { HomeData } from "./home-data.js";
 export type { HomeData } from "./home-data.js";
@@ -289,7 +289,7 @@ export function personalHomePage(
     section: "home",
     menu: personalMenu(tab),
     scripts: readerPreview && materials ? ["/knowledge.js"] : [],
-    body: `<div class="page${readerPreview ? " personal-home" : ""}${readerPreview && materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${readerPreview ? personalLinks(tab) : ""}${list}${error}</div>`,
+    body: `<div class="page${readerPreview ? " personal-home" : ""}${readerPreview && materials ? " kp" : ""}">${hero(title, cabinet, "navigation")}${list}${error}</div>`,
   });
 }
 // Home uses the reader's existing routes. No local role is required.

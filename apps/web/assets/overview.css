@@ -326,9 +326,6 @@
 #islands .ithumb svg {
   flex: none;
 }
-.app.nv-top .main:has(#islands, .personal-home) > .section-tabs {
-  display: none !important;
-}
 .app #islands {
   max-width: 1050px;
   margin-inline: auto;
@@ -456,37 +453,7 @@
   font-size: 13px;
   padding: 8px 10px;
 }
-:is(.hp, .personal-home) .imobile {
-  display: none;
-}
 @media (max-width: 959px) {
-  :is(.hp, .personal-home) .imobile {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-  }
-  :is(.hp, .personal-home) .imobile a {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    justify-content: center;
-    min-height: 44px;
-    flex: 1;
-    background: var(--sec);
-    color: var(--fg);
-    font-size: 14px;
-    font-weight: 700;
-    border-radius: 14px;
-  }
-  #islands .imobile {
-    border-top: 1px solid var(--bd);
-    margin: 14px 0 -7px;
-    padding-top: 6px;
-  }
-  #islands .imobile a {
-    background: none;
-    color: var(--acct);
-  }
   #islands .i-study {
     padding: 16px;
   }
@@ -498,13 +465,6 @@
   }
 }
 @media (max-width: 408px) {
-  :is(.hp, .personal-home) .imobile a {
-    font-size: 13px;
-    gap: 4px;
-  }
-  :is(.hp, .personal-home) .imobile a svg {
-    width: 15px;
-  }
   #islands .ihead {
     font-size: 16px;
   }
@@ -766,7 +726,9 @@
   width: 100%;
   display: grid;
   place-items: center;
-  height: 137px;
+  aspect-ratio: 16 / 9;
+  flex: none;
+  overflow: hidden;
 }
 .hp .libArt svg {
   height: 120px;
@@ -865,11 +827,9 @@
     scroll-snap-align: start;
   }
 }
-.hp .boardTop .imobile,
 .hp .boardTop .i-start {
   order: 0;
 }
-#islands .boardTop .imobile,
 #islands .clubPanel .i-start {
   order: 0;
 }
@@ -877,12 +837,8 @@
   gap: 12px;
 }
 #islands .boardTop .ihead,
-.hp .boardTop .iline,
-.hp .boardTop .imobile {
+.hp .boardTop .iline {
   margin-block: 0;
-}
-.hp .boardTop .imobile {
-  padding-top: 10px;
 }
 @container (width >= 740px) {
   #islands .boardTop .i-study {
@@ -891,12 +847,6 @@
   }
   .hp .boardTop .clubPanel {
     padding: 24px 20px;
-  }
-}
-@container (width < 440px) {
-  #islands .boardTop .imobile {
-    padding-top: 6px;
-    margin-bottom: -9px;
   }
 }
 #islands .itile[hidden],
@@ -909,11 +859,6 @@
 }
 #islands .steps [data-about-closed] {
   display: none !important;
-}
-#islands .libArt img {
-  width: 100%;
-  height: 137px;
-  object-fit: cover;
 }
 #islands .libText > span {
   display: -webkit-box;
@@ -1109,19 +1054,39 @@
   }
 }
 
-.personal-home .imobile {
-  margin-bottom: 20px;
-}
-.personal-home .imobile a {
-  background: transparent;
-  color: var(--mfg);
-}
-.personal-home .imobile a[aria-current] {
-  background: var(--card);
-  box-shadow: var(--lift);
-  color: var(--acct);
-}
 .hp .airRecords .itile .iposter.catalogue-art {aspect-ratio:16/9}
 #islands .airRecords .itile .iposter.catalogue-art > :is(img,svg) {width:100%;height:100%;object-fit:contain;inset:0;transform:none}
 .hp .i-courses .itile .iposter {aspect-ratio:16/7}
 #islands .libArt > :is(img,svg) {width:100%;height:100%;object-fit:contain;transform:none}
+
+.study-pct {display:none}
+@media (width < 960px) {
+  #islands .study-pct {display:block;font-size:12px;font-weight:500;margin-top:2px}
+  #islands .igrow:has(.study-pct) .study-count {display:none}
+  #islands .i-study {padding:16px}
+  #islands .i-study > :is(.ihead,.iline) {display:none}
+  #islands .i-study .ifocus {
+    display:grid;
+    grid-template-columns:90px minmax(0,1fr);
+    gap:10px 12px;
+    align-items:center;
+  }
+  #islands .i-study .ithumb {width:90px;aspect-ratio:16/7;border-radius:9px}
+  #islands .i-study .ithumb svg {height:auto;width:90px}
+  #islands .i-study .igrow {display:contents}
+  #islands .i-study small {font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+  #islands .i-study small:first-child {grid-area:1/2;font-weight:650}
+  #islands .i-study h2 {
+    grid-column:1/-1;
+    font-size:17px;
+    line-height:1.3;
+    font-weight:680;
+    letter-spacing:-.025em;
+    margin:2px 0 -4px;
+    overflow-wrap:anywhere;
+  }
+  #islands .i-study .igrow:not(:has(small:first-child)) small {grid-area:1/2}
+  #islands .i-study .igrow:has(small:first-child) small:last-child {grid-column:1/-1}
+  #islands .i-study .iactions {grid-column:1/-1;grid-template-columns:1.25fr 1fr;width:auto;margin-top:4px}
+  #islands .i-study .iactions a {min-height:44px;padding-inline:5px;font-size:14px}
+}

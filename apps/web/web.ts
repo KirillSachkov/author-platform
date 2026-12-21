@@ -155,14 +155,6 @@ const style = (...names: string[]) => ({
   bytes: Buffer.concat(names.map(asset)),
 });
 const assets = new Map([
-  ...(readerPreview
-    ? [
-        [
-          "/cards-prototype.mp4",
-          { type: "video/mp4", bytes: asset("cards-prototype.mp4") },
-        ] as const,
-      ]
-    : []),
   ...["manrope.ttf", "jetbrains-mono.ttf"].map(
     (name) =>
       ["/fonts/" + name, { type: "font/ttf", bytes: asset(name) }] as const,

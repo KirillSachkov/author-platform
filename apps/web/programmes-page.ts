@@ -494,6 +494,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const menu = [
       {
         label: "Все курсы",
+        ...(readerPreview ? { tabLabel: "Все" } : {}),
         icon: "grid",
         route: "/courses",
         on: !mine && !complete,

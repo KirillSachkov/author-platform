@@ -123,6 +123,7 @@ export function hero(
 }
 export interface PanelItem {
   label: string;
+  tabLabel?: string;
   route: string;
   on?: boolean;
   icon?: string;
@@ -176,6 +177,8 @@ export function backLink(label: string, route: string) {
 export function backBar(label: string, route: string, aside = "") {
   return `<div class="cbar">${backLink(label, route)}${aside}</div>`;
 }
+export const mobileMenuButton =
+  '<button type="button" class="mobile-menu" popovertarget="reader-actions" aria-label="Меню"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>';
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
@@ -227,14 +230,18 @@ export function cabinetPage(page: CabinetPage) {
       .join("");
   const sectionTabs =
     !solo && !programme && menuVisible && menu.length
-      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.label)}</a>`).join("")}</nav>`
+      ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}</a>`).join("")}</nav>`
       : "";
   const body =
     typeof page.body === "function" ? page.body(sectionTabs) : page.body;
   const topTabs = typeof page.body === "string" ? sectionTabs : "";
+  const mobileActions =
+    readerPreview && !solo
+      ? `<div id="reader-actions" popover>${author}<button type="button" data-theme-flip>${icon("theme")}Сменить тему</button></div>`
+      : "";
   const header = solo
     ? ""
-    : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div></header>`;
+    : `<header class="ghead"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div>${mobileActions ? mobileMenuButton : ""}</header>`;
   const member = cabinet?.club.lifetime
     ? "Бессрочный доступ"
     : cabinet?.club.expires
@@ -332,7 +339,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (inspection() ? [] : (page.scripts ?? []))
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light"${readerPreview ? ' data-layout="D" data-cards="A" data-tools="B"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${inspection() ? `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">` : ""}${cabinetHead}</head><body class="${cls}">${viewSwitch(cabinet)}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light"${readerPreview ? ' data-layout="D" data-cards="A" data-tools="B"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${inspection() ? `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">` : ""}${cabinetHead}</head><body class="${cls}">${viewSwitch(cabinet)}${mobileActions}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(
@@ -365,6 +372,7 @@ export function knowledgeMenu(
   return [
     {
       label: "Все материалы",
+      ...(readerPreview ? { tabLabel: "Все" } : {}),
       icon: "files",
       route: "/courses/library",
       on: on === "all" || (!!readerPreview && on === "collections"),

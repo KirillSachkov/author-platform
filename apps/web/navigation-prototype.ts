@@ -73,33 +73,6 @@ document.addEventListener("touchend", (e) => {
 // Compare the same results without changing the learner's library.
 root.dataset.cards = "A";
 root.dataset.tools = "B";
-document.addEventListener("click", (e) => {
-  if (!(e.target instanceof Element)) return;
-
-  if (!e.target.closest("[data-demo]") || e.metaKey || e.ctrlKey) return;
-  e.preventDefault();
-  const player = document.createElement("dialog");
-  player.className = "kc-video";
-  player.innerHTML =
-    '<form method="dialog"><button class="pillb">Закрыть</button></form><h2 class="h2">Как меняется высота звука</h2><video controls autoplay playsinline src="/cards-prototype.mp4"></video>';
-  document.body.append(player);
-  const video = player.querySelector("video")!;
-  video.onloadedmetadata = () => {
-    video.currentTime = Number(sessionStorage.getItem("demo-video") || 0);
-  };
-  player.onclose = () => {
-    video.pause();
-    sessionStorage.setItem(
-      "demo-video",
-      String(video.ended ? 0 : video.currentTime),
-    );
-    document
-      .querySelector("form.kf")
-      ?.dispatchEvent(new Event("demo-position"));
-    player.remove();
-  };
-  player.showModal();
-});
 document.addEventListener(
   "error",
   (event) => {
@@ -179,6 +152,8 @@ function mountPageHeading() {
   } else {
     heading.append(...source.children);
   }
+  const menu = document.querySelector(".ghead .mobile-menu");
+  if (menu) heading.append(menu.cloneNode(true));
   if (!source.childElementCount) source.remove();
 }
 function mountLibrary() {
@@ -386,20 +361,6 @@ function mountLibrary() {
     shelf.hidden = !sets.some((s) => !s.hidden);
     if (caption) (shelf.hidden ? extra : shelf).after(caption);
   }
-  function showPosition() {
-    const art = results!.querySelector("[data-demo] .kc-art");
-    if (!art) return;
-    art.querySelector("progress")?.remove();
-    const position = Number(sessionStorage.getItem("demo-video"));
-    if (position > 0) {
-      const progress = document.createElement("progress");
-      progress.max = 8;
-      progress.value = position;
-      progress.setAttribute("aria-label", "Просмотрено");
-      art.append(progress);
-    }
-  }
-  showPosition();
   updateShelf();
   function sync() {
     keepViewport();
@@ -465,8 +426,6 @@ function mountLibrary() {
     }
     const fragment = new URL(url);
     fragment.searchParams.set("fragment", "results");
-    if (Number(sessionStorage.getItem("demo-video")) > 0)
-      fragment.searchParams.set("demoStarted", "1");
     results!.setAttribute("aria-busy", "true");
     const loadResults = async () => {
       if (!form!.isConnected) return;
@@ -479,7 +438,6 @@ function mountLibrary() {
         if (controller.signal.aborted || !form!.isConnected) return;
         keepViewport();
         results!.replaceChildren(...next.childNodes);
-        showPosition();
         results!.dataset.count = next.dataset.count ?? "";
         output.textContent = results!.dataset.count;
         url.searchParams.set("tools", root.dataset.tools ?? "A");
@@ -498,13 +456,6 @@ function mountLibrary() {
       });
     }, delay);
   }
-  const started = () =>
-    controls.some((c) => c.name === "state" && c.value === "started");
-  form.addEventListener("demo-position", () => {
-    if (started()) refresh();
-    else showPosition();
-  });
-  if (started() && Number(sessionStorage.getItem("demo-video")) > 0) refresh();
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
       'a[href="/courses/library?filter=saved"] .fm-label',
@@ -564,6 +515,20 @@ document.addEventListener(
 
 const switcher =
   document.querySelector<HTMLDetailsElement>("[data-view-switch]");
+const actions = document.getElementById("reader-actions");
+if (actions) {
+  const mobile = matchMedia("(width < 960px)");
+  const placeSwitcher = () => {
+    actions.hidePopover();
+    if (!switcher) return;
+    switcher.open = false;
+    if (mobile.matches) actions.append(switcher);
+    else actions.before(switcher);
+  };
+  placeSwitcher();
+  mobile.addEventListener("change", placeSwitcher);
+  document.addEventListener("cabinet:visit", () => actions.hidePopover());
+}
 if (switcher) {
   const active = switcher.dataset.viewSwitch;
   const updateChoices = () => {
