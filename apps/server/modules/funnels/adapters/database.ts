@@ -8,6 +8,7 @@ import { liveAtDispatch, dueReminders } from "./live.js";
 import { newsAtDispatch, type PublicationCourses } from "./announcements.js";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
+import { formatTelegram } from "../../../../../packages/contracts/funnels.js";
 import type {
   FunnelCommand,
   FunnelDraft,
@@ -187,30 +188,22 @@ async function registerContact(db: Db, bot: string, id: string) {
   );
 }
 
-function withInvitation(text: string) {
-  return (
-    text +
-    "\n\nПолучать продолжение и новости автора – /subscribe. Отказаться – /stop."
-  );
-}
 async function previewDelivery(draft: FunnelDraft) {
   const { material } = draft;
-  if (draft.singleMessage)
-    return [
-      withInvitation(draft.steps[0]!.text) +
-        "\n[Открыть материал · личная ссылка]",
-    ];
-  if (!("publicationId" in material)) return [withInvitation(material.title)];
+  if (draft.singleMessage) {
+    const card = draft.steps[0]!;
+    const text = card.format ? formatTelegram(card.text)!.text : card.text;
+    return [text + "\n[Открыть материал · личная ссылка]"];
+  }
+  if (!("publicationId" in material)) return [material.title];
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
   return ids.map((id, i) =>
-    withInvitation(
-      publicationText(
-        titles.find((t) => t.id === id)?.title,
-        i,
-        ids.length,
-        "[личная ссылка]",
-      ),
+    publicationText(
+      titles.find((t) => t.id === id)?.title,
+      i,
+      ids.length,
+      "[личная ссылка]",
     ),
   );
 }
@@ -325,7 +318,12 @@ async function enqueueMaterials(
     const card = draft.singleMessage ? draft.steps[0] : undefined;
     const link = publicationLink(publicationId, token);
     const body = card
-      ? { text: card.text, media: card.media, materialUrl: link }
+      ? {
+          text: card.text,
+          format: card.format,
+          media: card.media,
+          materialUrl: link,
+        }
       : {
           text: publicationText(
             titles.find((t) => t.id === publicationId)?.title,
@@ -728,25 +726,43 @@ export function applyFunnelCommand(
             [command.source],
           )
         ).rows[0];
-        if (existing && existing.version_id !== command.versionId)
+        const replacing = command.previousVersionId !== undefined;
+        if (
+          replacing
+            ? existing?.version_id !== command.previousVersionId
+            : existing && existing.version_id !== command.versionId
+        )
           return error(409, "source_conflict");
-        {
-          const version = (
-            await db.query<Version>(
-              "SELECT * FROM funnels.version WHERE id = $1",
-              [command.versionId],
-            )
-          ).rows[0];
-          if (!version) return error(404, "version_not_found");
-          if (version.stopped_at) return error(409, "version_stopped");
-          const check = await readiness(version.content);
-          if (!check.valid) return error(409, check.reason);
-          if (!existing)
-            await db.query(
-              "INSERT INTO funnels.source (tag, version_id) VALUES ($1,$2)",
-              [command.source, command.versionId],
-            );
-        }
+        const version = (
+          await db.query<Version>(
+            "SELECT * FROM funnels.version WHERE id = $1",
+            [command.versionId],
+          )
+        ).rows[0];
+        if (!version) return error(404, "version_not_found");
+        if (version.stopped_at) return error(409, "version_stopped");
+        const check = await readiness(version.content);
+        if (!check.valid) return error(409, check.reason);
+        if (replacing) {
+          // The entry can only advance to a new caption for the very same card.
+          const changed = await db.query(
+            `UPDATE funnels.source s SET version_id = replacement.id
+             FROM funnels.version prior, funnels.version replacement
+             WHERE s.tag = $1 AND s.version_id = $2 AND prior.id = s.version_id
+               AND replacement.id = $3 AND prior.slug = replacement.slug
+               AND prior.revision < replacement.revision
+               AND prior.stopped_at IS NULL AND replacement.stopped_at IS NULL
+               AND prior.content->>'singleMessage' = 'true'
+               AND (prior.content #- '{steps,0,text}' #- '{steps,0,format}')
+                 = (replacement.content #- '{steps,0,text}' #- '{steps,0,format}')`,
+            [command.source, command.previousVersionId, command.versionId],
+          );
+          if (!changed.rowCount) return error(409, "source_conflict");
+        } else if (!existing)
+          await db.query(
+            "INSERT INTO funnels.source (tag, version_id) VALUES ($1,$2)",
+            [command.source, command.versionId],
+          );
         return ok({ source: command.source, start: "f_" + command.source });
       }
       case "stop": {
@@ -802,7 +818,6 @@ const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
   chat: job.channel_id ?? job.contact_id,
   ...job.body,
-  ...(job.kind === "material" ? { text: withInvitation(job.body.text) } : {}),
   ...(job.offer_id && job.offer_source
     ? { offer: { id: job.offer_id, source: job.offer_source } }
     : {}),

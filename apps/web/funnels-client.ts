@@ -449,7 +449,7 @@ editor.onsubmit = (event) => {
     const draft = editDraft();
     if (draft.singleMessage && !funnelDraft.safeParse(draft).success)
       throw new Error(
-        "Для выдачи одним сообщением нужны одна публикация и один шаг без задержки с MP4, простым текстом до 900 знаков и без других действий.",
+        "Для выдачи одним сообщением нужны одна публикация и один шаг без задержки с MP4, подписью до 900 знаков и без других действий.",
       );
     const result = funnelSaved.parse(
       await request({

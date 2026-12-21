@@ -260,6 +260,12 @@ await test("one material card accepts one immediate silent MP4 and no other acti
     steps: [step],
   };
   assert.ok(funnelDraft.safeParse(draft).success);
+  const rich = {
+    ...step,
+    format: "rich",
+    text: "<b>📄 Гайд</b>\n\n<i>Внутри</i>",
+  };
+  assert.ok(funnelDraft.safeParse({ ...draft, steps: [rich] }).success);
   for (const patch of [
     { material: { title: "Файл", content: "Текст" } },
     { material: { ...material, following: [crypto.randomUUID()] } },
@@ -295,7 +301,8 @@ await test("one Bot API animation carries the caption and the recipient's link o
   const job = funnelDelivery.parse({
     id: crypto.randomUUID(),
     chat: "123",
-    text: "Справочник",
+    format: "rich",
+    text: "<b>📄 Гайд</b>\n\n<i>Внутри</i>",
     media: [film],
     materialUrl,
   });
@@ -304,7 +311,11 @@ await test("one Bot API animation carries the caption and the recipient's link o
   assert.equal(message.method, "sendAnimation");
   assert.ok(message.body instanceof FormData);
   assert.ok(message.body.get("animation") instanceof Blob);
-  assert.equal(message.body.get("caption"), "Справочник");
+  assert.equal(message.body.get("caption"), "📄 Гайд\n\nВнутри");
+  assert.deepEqual(JSON.parse(String(message.body.get("caption_entities"))), [
+    { type: "bold", offset: 0, length: 7 },
+    { type: "italic", offset: 9, length: 6 },
+  ]);
   assert.equal(
     message.body.get("reply_markup"),
     JSON.stringify({
