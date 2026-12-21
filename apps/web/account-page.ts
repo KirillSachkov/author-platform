@@ -1,3 +1,4 @@
+import { inspection } from "./reader-view.js";
 import { readerPreview } from "./reader-preview.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -131,7 +132,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
     ? '<p class="fine">Код придёт в тестовую почту стенда (Mailpit).</p>'
     : "";
   const telegramButton = (id: string) =>
-    `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login>${icon("tg", 18)}<span data-login-label>Войти через Telegram</span></button>`;
+    `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login disabled>${icon("tg", 18)}<span data-login-label="Войти через Telegram">Загружаем вход…</span></button>`;
   const choice = localTelegram
     ? ""
     : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
@@ -177,7 +178,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="page cpage" data-steps>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="page cpage" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -439,6 +440,28 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy", pagePolicy);
+  if (inspection()) {
+    const cabinet = await cabinetOrNull(cookie);
+    if (!cabinet || cabinet.unavailable) res.end(entryPage());
+    else
+      res.end(
+        profilePage(
+          {
+            account: {
+              accountId: "preview",
+              email: cabinet.email,
+              role: "buyer",
+            },
+            cabinet,
+            orders: [],
+            telegram: null,
+            choices: Object.fromEntries(preferences.map((p) => [p.key, false])),
+          },
+          url.searchParams.get("tab"),
+        ),
+      );
+    return;
+  }
   const destination = wantedPlace(url);
   const reply = await readAccount(cookie, "account").catch(() => null);
   if (reply?.status === 401) {

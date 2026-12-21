@@ -2,6 +2,7 @@
 // usage: node tests/interface.browser.mjs [--out DIR] (after npm run build)
 // The playwright package is taken from DESIGN_TOOLS and stays outside the product.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ const { chromium } = need("playwright");
 await mkdir(args.out, { recursive: true });
 
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-await test("desktop entry offers the bot link without a QR code and signs in only on approval", async (t) => {
+await test("desktop entry opens the bot with one press and signs in only on approval", async (t) => {
   const proof = { attemptId: id(146), browserSecret: "B".repeat(43) };
   const botUrl = "https://t.me/synthetic_example_bot?start=" + "a".repeat(32);
   let approved = false;
@@ -85,23 +86,46 @@ await test("desktop entry offers the bot link without a QR code and signs in onl
     await context.close();
     await browser.close();
   });
+  await context.route("https://t.me/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "Synthetic private chat" }),
+  );
   const page = await context.newPage();
-  await page.goto(web.url + "/account");
+  const scripts = Promise.withResolvers();
+  await page.route("**/account.js", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const loaded = page.goto(web.url + "/account");
+  const login = page.getByRole("button", { name: "Загружаем вход…" });
+  try {
+    await login.first().waitFor({ timeout: 3000 });
+    assert.equal(await login.first().isDisabled(), true);
+  } finally {
+    scripts.resolve();
+    await loaded;
+  }
   assert.equal(await page.locator("#email").isVisible(), false);
   await page.screenshot({
     path: join(args.out, "telegram-choice.png"),
     animations: "disabled",
   });
   await page.getByRole("button", { name: "Войти через Telegram" }).focus();
+  const popup = context.waitForEvent("page", { timeout: 5000 });
   await page.keyboard.press("Enter");
   try {
     const busy = page.getByRole("button", { name: "Готовим ссылку…" });
     await busy.waitFor({ timeout: 3000 });
     assert.equal(await busy.isDisabled(), true);
+    // Browsers require the new tab while the user gesture is still active.
+    await popup;
   } finally {
     begin.resolve();
   }
   await page.locator("#telegram-bot").waitFor();
+  const chat = await popup;
+  await chat.waitForURL(botUrl, { timeout: 5000 });
+  assert.equal(await chat.evaluate(() => window.opener === null), true);
+  assert.equal(context.pages().length, 2);
   assert.deepEqual(request, { purpose: "login" });
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
@@ -250,6 +274,58 @@ for (const nativeLock of [true, false])
     },
   );
 
+await test("controlled Telegram shows the command without opening a temporary tab", async (t) => {
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/auth/telegram/begin")
+      return json(res, 200, {
+        attemptId: id(1),
+        browserSecret: "B".repeat(43),
+        botUrl: "https://telegram.invalid/?start=synthetic",
+        confirmationCode: "00000000",
+      });
+    if (req.url === "/api/v1/auth/telegram/status")
+      return json(res, 200, { state: "pending", telegramId: null });
+    return json(res, 401, {});
+  }, { PLATFORM_CONTROLLED_TELEGRAM: "1" });
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(web.url + "/account");
+  let popups = 0;
+  page.on("popup", () => popups++);
+  await page.getByRole("button", { name: "Войти через Telegram" }).click();
+  await page.getByText("/start synthetic").waitFor({ timeout: 3000 });
+  assert.equal(popups, 0);
+});
+
+async function expectBot(tabs) {
+  const opened = await Promise.race([
+    tabs.opened,
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+  assert.equal(
+    opened,
+    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
+  );
+  return opened;
+}
+
+await test("blocked popup leaves the same login available by link", async (t) => {
+  const tabs = await telegramTabs(t, (req, res) =>
+    req.url === "/api/v1/auth/telegram/status"
+      ? json(res, 200, { state: "pending", telegramId: null })
+      : json(res, 404, {}),
+  );
+  await tabs.context.addInitScript(() => {
+    window.open = () => null;
+  });
+  const page = await tabs.login();
+  await page.locator("#telegram-bot").click({ timeout: 3000 });
+  await expectBot(tabs);
+  assert.equal(await page.locator("#telegram-step").isVisible(), true);
+});
+
 await test("mobile sign-in opens the bot and a lost cancellation retries only cancellation", async (t) => {
   let cancel = 0;
   let completed = 0;
@@ -280,14 +356,7 @@ await test("mobile sign-in opens the bot and a lost cancellation retries only ca
   );
   const page = await tabs.login();
   await page.locator("#telegram-bot").waitFor();
-  const opened = await Promise.race([
-    tabs.opened,
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
-  assert.equal(
-    opened,
-    "https://t.me/synthetic_example_bot?start=" + "1".repeat(32),
-  );
+  const opened = await expectBot(tabs);
   assert.equal(
     await page.locator("#telegram-bot").getAttribute("href"),
     opened,
@@ -1166,7 +1235,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { preview = false, flat = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1181,7 +1250,7 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
         {
           id: id(31),
           title: "Замысел: о чём говорить и для кого",
-          lessons: [2, 3].map(place),
+          lessons: (longChapter ? [2, ...Array.from({ length: 10 }, (_, i) => i + 7), 3] : [2, 3]).map(place),
         },
         {
           id: id(32),
@@ -1195,8 +1264,10 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     id: learner,
     title: "Подкаст и видео с нуля: от идеи выпуска до постоянной аудитории",
     entries,
-    materials: lessonTitles.map((title, i) => ({
+    materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
+      ...(rich && i === 0 ? {route:path(1) + "#video-" + id(501)} : {}),
+      ...(rich && i === 0 ? {fact:{kind:"text",excerpt:null,files:[],minutes:1,publishedAt:"2026-12-01T10:00:00.000Z",seconds:null,position:0,topic:null,image:null}} : {}),
       title,
       open: true,
       completed: state.done.has(i + 1),
@@ -1226,7 +1297,7 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     if (url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         email: "learner@example.test",
-        author: false,
+        author,
         club: { expires: null, previous: null },
         mine: 0,
         lives: true,
@@ -1281,7 +1352,14 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
         material: {
           id: id(400 + lesson),
           title: lessonTitles[lesson - 1],
-          blocks: Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
+          blocks: rich ? [
+            {kind:"text", style:"markdown", text:"> [!note]+ О занятии\n> Введение\n\n[К заданию](#задание)"},
+            {kind:"text",style:"markdown",text:"Запись урока"},
+            {kind:"text", style:"step", text:"Как записать звук?"},
+            {kind:"text", style:"markdown", text:"## Ответ\n\n- [Справка](https://example.org/)\n\n~~~js\nlet n = 1\n~~~"},
+            {kind:"image", text:"Схема", assetId:id(900)},
+            {kind:"text", style:"markdown", text:"## Задание\n\nПопробуй сам."},
+          ].map((body,i)=>({body,id:id(500+i),version:1,alternatives:[]})) : Array.from({ length: lesson === shortLesson ? 1 : 12 }, (_, i) => ({
             id: id(500 + i),
             version: 1,
             body: {
@@ -1301,7 +1379,12 @@ async function openCourse(t, { preview = false, flat = false, shortLesson, ...op
     if (url === "/api/v1/courses/" + learner)
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
-  }, { STAND_SERVER_PREVIEW: preview ? "1" : "0" });
+  }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
+    STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
+      material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
+      digest:createHash("sha256").update("Запись урока").digest("hex"),
+      chapters:[{start:75,title:"Настройки"}]
+    }} : {}) });
   const browser = await chromium.launch(
     process.env.CHROME ? { executablePath: process.env.CHROME } : {},
   );
@@ -2307,4 +2390,195 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.equal(permits,retry ? 2 : 1);
   assert.equal(await page.evaluate(() => window.starts),permits);
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
+});
+
+test("studio author keeps the header and visible content across reader pages", async (t) => {
+  const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
+  await go("/");
+  await page.locator("[data-view-switch]").waitFor({timeout:3000});
+  for (const route of ["/orders", "/offers", "/"]) {
+    await page.evaluate(path => {
+      history.replaceState(null, "", path);
+      document.dispatchEvent(new Event("cabinet:visit"));
+    }, route);
+    assert.equal(await page.locator("[data-view-switch]").isVisible(), route === "/");
+  }
+  await page.evaluate(() => {
+    window.header = document.querySelector(".ghead");
+    function sample() {
+      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9 || document.querySelector("[data-skeleton]:not([hidden])")) window.flash = true;
+      requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  for (const to of [programme, programme + "&tab=materials", programme, "/courses/library", "/courses", "/", "/?tab=materials", "/"]) {
+    await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
+    await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
+    assert.ok(await page.evaluate(() => window.header === document.querySelector(".ghead") && !window.flash));
+    assert.equal(await page.locator("[data-view-choice]").first().evaluate(a => a.pathname), new URL(page.url()).pathname);
+  }
+});
+
+for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
+  const { page, go, programme, path } = await openCourse(t, {
+    preview:true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+  });
+  page.setDefaultTimeout(3000);
+  await go(programme);
+  if(width>1000) {
+    const cards=page.locator(".chapter-card");
+    assert.equal((await cards.first().boundingBox()).y,(await cards.last().boundingBox()).y);
+  }
+  const button = page.locator(".chapter-card .mhead").first();
+  const dialog = page.getByRole("dialog", { name:/Замысел/ });
+  await button.focus();
+  const before = await button.boundingBox();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  assert.ok(await dialog.evaluate(el => el.matches(":modal") && el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await button.boundingBox(), before);
+  await dialog.getByRole("button", {name:"Закрыть"}).click();
+  assert.ok(await button.evaluate(el => el === document.activeElement));
+  assert.deepEqual(await button.boundingBox(), before);
+  if (width < 500) await button.tap();
+  else await button.click();
+  await dialog.waitFor();
+  await page.mouse.click(3, 3);
+  await dialog.waitFor({state:"hidden"});
+  await button.click();
+  await dialog.getByRole("link").last().click();
+  await page.waitForURL(u => u.pathname === path(3));
+  await page.goBack();
+  await button.waitFor();
+  assert.equal(await page.locator("dialog:modal").count(), 0);
+});
+
+for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
+  test("studio chapter size and scrolling at " + width, async t => {
+    const { page, go, programme } = await openCourse(t, {
+      preview:true, longChapter:true, viewport:{ width,height },
+      hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
+    });
+    page.setDefaultTimeout(2500);
+    await go(programme);
+    assert.equal(await page.locator(".chapter-picker").count(),0);
+    const buttons = page.locator(".chapter-card .mhead");
+    const dialog = page.getByRole("dialog");
+    await buttons.first().click();
+    const box = await dialog.boundingBox();
+    assert.ok(Math.abs(box.height - (phone ? height * .92 : 640)) < 1);
+    if (phone) {
+      assert.equal(box.width,width);
+      assert.ok(Math.abs(box.y+box.height-height)<1);
+    }
+    const list=dialog.locator(".chapter-lessons");
+    const head=dialog.locator(".chapter-top");
+    const top=await head.boundingBox();
+    assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollTop>0));
+    await list.evaluate(el=>{el.scrollTop=0;});
+    assert.deepEqual(await head.boundingBox(),top);
+    await dialog.getByRole("button",{name:"Закрыть"}).click();
+    await buttons.last().click();
+    assert.deepEqual(await dialog.boundingBox(),box);
+    if(phone){
+      const grip=await dialog.locator(".chapter-grip").boundingBox();
+      await page.mouse.move(width/2,grip.y+8);
+      await page.mouse.down();
+      await page.mouse.move(width/2,grip.y+135,{steps:5});
+      await page.mouse.up();
+      await dialog.waitFor({state:"hidden"});
+    }
+  });
+}
+
+for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {preview:true, rich:true, viewport:{width,height:800}});
+  page.setDefaultTimeout(3000);
+  await go(path(1));
+  const content = page.locator(".prose");
+  await content.locator("h2").first().waitFor();
+  assert.ok(await content.locator("li a").isVisible());
+  assert.equal(await content.locator(".linked-recording nav a").getAttribute("href"),"https://example.org/lesson#t=75");
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),true);
+  await content.locator("summary").first().click();
+  assert.equal(await content.locator("details.callout").evaluate(el=>el.open),false);
+  await content.getByText("К заданию").click();
+  await page.waitForFunction(() => {
+    const target = document.getElementById("задание").getBoundingClientRect();
+    return decodeURIComponent(location.hash) === "#задание" &&
+      target.top >= 0 && target.bottom <= innerHeight;
+  });
+  await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
+  await page.locator("dialog[open]").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  assert.ok(await content.getByText("Копировать").isVisible());
+  assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+});
+
+for (const width of [390, 1320]) test("studio course materials share library controls at " + width, async t => {
+  const { page, go, programme } = await openCourse(t, {preview:true, author:true, rich:true, viewport:{width,height:840}});
+  page.setDefaultTimeout(3500);
+  await go(programme + "&tab=materials");
+  const cards = page.locator("#materials .kc");
+  const waitCount = n => page.waitForFunction(count =>
+    document.querySelectorAll("#materials .kc").length === count &&
+    !document.querySelector("#materials[aria-busy]"), n);
+  await waitCount(6);
+  assert.equal(await cards.locator(".kc-art > svg").count(),6);
+  await page.locator('[aria-controls="kf-type"]').click();
+  await page.locator('#kf-type button[value="video"]').click();
+  await waitCount(1);
+  assert.ok(await cards.getByText("Текст + видео").isVisible());
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  await page.locator('[aria-controls="kf-topic"]').click();
+  await page.locator("#kf-topic button").nth(1).click();
+  await waitCount(2);
+  assert.ok(await page.locator(".kf").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator("[data-more]").click();
+  await page.getByRole("button",{name:"Изученные",exact:true}).click();
+  await waitCount(0);
+  await page.locator("[data-clear]").click();
+  await waitCount(6);
+  const title = await cards.first().locator(".kc-title").innerText();
+  await page.locator(".kf input[type=search]").fill(title);
+  await waitCount(1);
+  await page.reload();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+  const filtered = page.url();
+  const destination = new URL(await cards.first().evaluate(a => a.href));
+  assert.equal(destination.hash, "#video-" + id(501));
+  assert.equal(destination.searchParams.get("from"), new URL(filtered).pathname + new URL(filtered).search);
+  await cards.first().click();
+  await page.locator(".lpad").waitFor();
+  await page.reload();
+  await page.locator(".lpad").waitFor();
+  const back = page.locator('a[data-return][href*="tab=materials"]').first();
+  assert.equal(await back.evaluate(a => a.href),filtered);
+  await back.click();
+  await waitCount(1);
+  assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+});
+
+for(const width of [320,390,1320]) test("studio course header stays compact across tabs at "+width, async t=>{
+  const {page,go,programme,path}=await openCourse(t,{preview:true,author:true,viewport:{width,height:820}});
+  const header=page.locator(".course-heading");
+  let height;
+  for(const tab of ["programme","materials","lives"]){
+    await go(programme+"&tab="+tab);
+    await page.evaluate(()=>document.fonts.ready);
+    assert.equal(await header.locator(".ccov,.course-resume-title").count(),0);
+    assert.equal(await header.locator(".course-mark").innerText(),"ПВ");
+    assert.ok(await header.getByText("Изучено 1 из 6").isVisible());
+    assert.equal(await page.locator(".course-continue").getAttribute("href"),path(3));
+    assert.ok((await page.locator(".course-continue").boundingBox()).height >= 44);
+    const box=await header.boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=width);
+    height??=box.height;
+    assert.equal(box.height,height);
+  }
+  await page.locator(".course-continue").click();
+  await page.waitForURL(u=>u.pathname===path(3),{timeout:3500});
 });

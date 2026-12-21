@@ -4,8 +4,8 @@ import { buyerSupportLink } from "./buyer-support.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
-export function onboarding(scope: string) {
-  return `<section id="community" aria-label="С чего начать" data-community="${h(scope)}"></section><p class="ferr" data-community-message role="status"></p><script type="module" src="/community.js"></script>`;
+export function onboarding(scope: string, steps?: string) {
+  return `<section id="community" aria-label="С чего начать" data-community="${h(scope)}"${steps === undefined ? "" : " data-ready"}>${steps ?? ""}</section><p class="ferr" data-community-message role="status"></p>`;
 }
 
 // A welcome counts as seen in the browser where it was opened.

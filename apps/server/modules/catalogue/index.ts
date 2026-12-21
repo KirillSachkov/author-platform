@@ -1,3 +1,6 @@
+import { catalogueAccount } from "./reader-view.js";
+import { simulatedReader } from "../access/index.js";
+import { catalogueRequest } from "./reader-view.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
 import { handleLive, authorLive } from "./live.js";
 import {
@@ -44,13 +47,8 @@ import {
   publicationAsset,
   attachmentSizes,
 } from "../materials/index.js";
-import { authorizeAuthor, accountForAuthorRoute } from "../delegation/index.js";
-import {
-  resolveAccount,
-  sessionActive,
-  isAuthor,
-  playbackSessionId,
-} from "../identity/index.js";
+import { authorizeAuthor } from "../delegation/index.js";
+import { sessionActive, isAuthor, playbackSessionId } from "../identity/index.js";
 import { lessonAccess } from "../access/index.js";
 import {
   lockedCourses,
@@ -68,7 +66,10 @@ export function courseUsages(materialId: string) {
 }
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
-export async function handleCourses(req: Request) {
+export function handleCourses(req: Request) {
+  return catalogueRequest(req, serveCatalogue);
+}
+async function serveCatalogue(req: Request) {
   const path = new URL(req.url).pathname;
   if (path === "/api/v1/courses/club/guides") return handleClubGuides(req);
   if (path === "/api/v1/courses/club") return handleClub(req);
@@ -79,7 +80,7 @@ export async function handleCourses(req: Request) {
   if (parts[0] === "live" && path.startsWith("/api/v1/courses/"))
     return handleLive(req, parts.slice(1));
   if (path === "/api/v1/courses/news-preference") {
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     if (!account) return error(401, "sign_in_required");
     if (req.method === "GET")
       return Response.json({ enabled: await optionalNews(account.accountId) });
@@ -103,7 +104,7 @@ export async function handleCourses(req: Request) {
     if (id !== null && !z.uuid().safeParse(id).success)
       return error(404, "not_found");
     const items = await announcementsFor(
-      await accountForAuthorRoute(req.headers),
+      await catalogueAccount(req.headers, true),
       id,
       new URL(req.url).searchParams.get("q")?.trim() ?? "",
     );
@@ -112,7 +113,7 @@ export async function handleCourses(req: Request) {
       : Response.json({ items });
   }
   if (req.method === "GET" && path === "/api/v1/courses/cabinet") {
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     return account
       ? Response.json(await cabinet(account), {
           headers: { "Cache-Control": "private, no-store" },
@@ -120,13 +121,13 @@ export async function handleCourses(req: Request) {
       : error(401, "sign_in_required");
   }
   if (req.method === "GET" && path === "/api/v1/courses/continuation") {
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     return account
       ? Response.json(await continuation(account))
       : error(401, "sign_in_required");
   }
   if (req.method === "GET" && path === "/api/v1/courses/knowledge") {
-    const account = await accountForAuthorRoute(req.headers);
+    const account = await catalogueAccount(req.headers, true);
     const params = new URL(req.url).searchParams;
     if (params.get("author") === "1") {
       if (!account) return error(401, "sign_in_required");
@@ -149,7 +150,7 @@ export async function handleCourses(req: Request) {
   ) {
     const id = z.uuid().safeParse(parts[0]);
     if (!id.success) return error(404, "not_found");
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     if (!account) return error(401, "sign_in_required");
     const input = z
       .strictObject({ saved: z.boolean() })
@@ -165,7 +166,7 @@ export async function handleCourses(req: Request) {
     return Response.json({ saved: input.data.saved });
   }
   if (req.method === "GET" && path === "/api/v1/courses/library") {
-    const account = await resolveAccount(req.headers);
+    const account = await catalogueAccount(req.headers);
     return account
       ? Response.json(await library(account))
       : error(401, "sign_in_required");
@@ -275,7 +276,7 @@ export async function handleCourses(req: Request) {
     return row ? Response.json(row) : error(409, "programme_conflict");
   }
   if (req.method !== "GET") return error(405, "method");
-  const account = await accountForAuthorRoute(req.headers);
+  const account = await catalogueAccount(req.headers, true);
   const author = account?.role === "author";
   if (!parts.length) {
     const list = await courses(
@@ -309,6 +310,7 @@ export async function handleCourses(req: Request) {
     });
     if (
       account &&
+      !simulatedReader() &&
       !(await recordVisit("programme.opened", {
         account: account.accountId,
         course: id,
@@ -373,7 +375,7 @@ async function handleProgress(
     !z.uuid().safeParse(mid).success
   )
     return error(404, "not_found");
-  const account = await resolveAccount(req.headers);
+  const account = await catalogueAccount(req.headers);
   if (!account) return error(401, "sign_in_required");
   const edition = await editionAccess(mid, course ?? null, account);
   if (!edition) return error(404, "not_found");
@@ -470,7 +472,7 @@ async function readLesson(
   headers: Headers,
   course: string | null,
 ) {
-  const account = await resolveAccount(headers);
+  const account = await catalogueAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
   if (
@@ -480,10 +482,17 @@ async function readLesson(
       headers.get("cookie")?.includes("publication_delivery="))
   ) {
     const token = deliveryToken(headers);
-    if (course || !token || (await publicationFromToken(token)) !== mid)
+    if (
+      simulatedReader() ||
+      course ||
+      !token ||
+      (await publicationFromToken(token)) !== mid
+    )
       return error(account ? 403 : 401, "course_required");
   }
   if (key && resource === "playback") {
+    if (!edition.info.open && simulatedReader())
+      return error(403, "viewer_session_unverified");
     const session =
       !edition.info.open && account && edition.allowed
         ? await playbackSessionId(headers)
@@ -543,6 +552,7 @@ async function readLesson(
   }
   if (
     account &&
+    !simulatedReader() &&
     !(await recordVisit(
       "lesson.opened",
       {

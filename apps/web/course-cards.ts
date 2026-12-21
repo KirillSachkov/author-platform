@@ -1,3 +1,4 @@
+import { hasRecordingLink } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
@@ -199,7 +200,11 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        cardLabel(card),
+        kind === "text" &&
+          hasRecordingLink(card.id, fact?.publishedAt) &&
+          !card.live
+          ? "Текст + видео"
+          : cardLabel(card),
         cover,
         kind === "video" ? "play" : kind === "file" ? "template" : "doc",
         (status ? `<span class="kc-status">${status}</span>` : "") + progress,

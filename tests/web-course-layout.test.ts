@@ -486,6 +486,10 @@ await test("a lesson keeps the page it was opened from through its steps", async
     ["/", "К главной"],
     ["/courses", "К курсам"],
     [library, "К знаниям"],
+    [
+      `/courses/${course}?published=1&tab=materials&q=${encodeURIComponent("Длинный запрос ".repeat(7))}`,
+      "К материалам курса",
+    ],
     ["/courses/library?filter=mine", "К моим материалам"],
     ["/courses/library?filter=saved", "К сохранённому"],
     ["/club/collections/" + id(7), "К подборке"],

@@ -173,6 +173,11 @@ function communityLinks(community: HomeData["community"]) {
   });
   return `<div class="rows home-communities">${links.join("")}</div>`;
 }
+function renewal(cabinet: Cabinet) {
+  return !isMember(cabinet) && cabinet.club.previous && !cabinet.author
+    ? `<div class="lapse">${icon("crown", 20)}<b>Клуб закончился</b><a class="btn sm btn-acc" href="/club">Продлить</a></div>`
+    : "";
+}
 function parts(data: HomeData): Part[] {
   const { cabinet, programme, lives } = data;
 
@@ -206,12 +211,7 @@ function parts(data: HomeData): Part[] {
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
-  if (cabinet.club.previous && !cabinet.author)
-    out.push(
-      part(
-        `<div class="lapse">${icon("crown", 20)}<b>Клуб закончился</b><a class="btn sm btn-acc" href="/club">Продлить</a></div>`,
-      ),
-    );
+  out.push(part(renewal(cabinet)));
   const [first, ...rest] = cabinet.courses;
   if (first) out.push(part(heroCourse(first, data)));
   out.push(community);
@@ -293,12 +293,13 @@ export function personalHomePage(
   });
 }
 // Home uses the reader's existing routes. No local role is required.
-function clubHome(data: HomeData) {
+function dashboard(data: HomeData) {
+  const member = isMember(data.cabinet);
   const { cabinet, community, programme, lives, cards, news } = data;
   const shortcuts: Tile[] = [];
   const chat =
     community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
-  if (chat)
+  if (member && chat)
     shortcuts.push({
       label: chat.kind === "group" ? "Чат клуба" : "Канал",
       route:
@@ -308,24 +309,70 @@ function clubHome(data: HomeData) {
       icon: "chat",
     });
   if (cabinet.lives || lives?.length) shortcuts.push(liveTile);
-  shortcuts.push({
-    label: "Закладки",
-    route: "/courses/library?filter=saved",
-    icon: "mark",
-  });
-  if (data.guides.some((g) => g.kind === "navigation"))
+  if (!readerPreview || cards?.some((c) => c.saved && c.route))
+    shortcuts.push({
+      label: "Закладки",
+      route: "/courses/library?filter=saved",
+      icon: "mark",
+    });
+  if (member && data.guides.some((g) => g.kind === "navigation"))
     shortcuts.push({
       label: readerPreview ? "Маршруты" : "Навигация",
       route: "/club/navigation",
       icon: "compass",
     });
-  const { steps, done } = community
-    ? clubProgress(community, data.seen)
-    : { steps: 0, done: 0 };
+  const { steps, done } =
+    member && community
+      ? clubProgress(community, data.seen)
+      : { steps: 0, done: 0 };
   const start =
     done < steps
       ? `<a class="start-club" href="/club#community"><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span><span class="rt"><span class="rtitle">Знакомство с клубом</span></span>${icon("chevron", 18)}</a>`
       : "";
+  const errors = [
+    !community && failed("Не удалось загрузить сообщества"),
+    !news && failed("Не удалось загрузить объявления"),
+    !cards && failed("Не удалось загрузить материалы"),
+    !lives && failed("Не удалось загрузить эфиры"),
+  ]
+    .filter(Boolean)
+    .join("");
+  if (readerPreview) {
+    const received = personalMaterialRows({
+      files: data.files,
+      cards: cards?.filter((c) => c.route && !c.saved) ?? null,
+    }).slice(0, 3);
+    return cabinetPage({
+      title: "Главная",
+      cabinet,
+      section: "home",
+      menu: personalMenu("overview"),
+      body: homePrototype(data, {
+        errors,
+        shortcuts: shortcuts.length ? tiles(shortcuts) : "",
+        start,
+        community: member ? "" : communityLinks(community),
+        lessons:
+          cabinet.courses.length === 1 &&
+          programme &&
+          programme.full &&
+          programme.id === cabinet.courses[0]?.id
+            ? nextLessons(programme)
+            : "",
+        received: received.length
+          ? sectionHead("Мои материалы", {
+              label: "Все",
+              route: "/?tab=materials",
+            }) +
+            '<div class="rows">' +
+            received.join("") +
+            "</div>"
+          : "",
+        renewal: renewal(cabinet),
+      }),
+      scripts: ["/home.js", "/live.js", "/knowledge.js"],
+    });
+  }
   const current = cabinet.courses.find(courseInProgress);
   const next = nextSession(lives ?? []);
   const flow = [
@@ -352,32 +399,18 @@ function clubHome(data: HomeData) {
     !flow && !notices && !latest && cabinet.courses.length
       ? `<section>${sectionHead("Мои курсы")}<div class="cshelf">${cabinet.courses.map(courseCard).join("")}</div></section>`
       : "";
-  const errors = [
-    !community && failed("Не удалось загрузить сообщества"),
-    !news && failed("Не удалось загрузить объявления"),
-    !cards && failed("Не удалось загрузить материалы"),
-    !lives && failed("Не удалось загрузить эфиры"),
-  ]
-    .filter(Boolean)
-    .join("");
   return cabinetPage({
     title: "Главная",
     cabinet,
     section: "home",
     menu: personalMenu("overview"),
-    body: readerPreview
-      ? homePrototype(data, errors, tiles(shortcuts))
-      : `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
-    scripts: [
-      "/home.js",
-      "/live.js",
-      ...(readerPreview ? ["/knowledge.js"] : []),
-    ],
+    body: `<div class="day-page"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${tiles(shortcuts)}${flow ? `<div class="day-flow">${flow}</div>` : ""}${notices}${latest}${courses}${errors}</div>`,
+    scripts: ["/home.js", "/live.js"],
   });
 }
 export function homePage(data: HomeData) {
   const { cabinet } = data;
-  if (isMember(cabinet)) return clubHome(data);
+  if (readerPreview || isMember(cabinet)) return dashboard(data);
   const all = parts(data);
   const column = (side: boolean) =>
     all
@@ -404,10 +437,6 @@ export function homePage(data: HomeData) {
         ? `<div class="hgrid ${two ? "two" : "one"}"><div class="hm">${column(false)}</div>${two ? `<div class="hs">${column(true)}</div>` : ""}</div>`
         : '<div class="emptycard" style="margin-top: 16px"><div class="bt">Здесь появятся твои курсы и материалы</div><a class="btn btn-pri" href="/courses/library">Знания</a></div>'
     }</div>`,
-    scripts: [
-      "/home.js",
-      "/live.js",
-      ...(readerPreview ? ["/knowledge.js"] : []),
-    ],
+    scripts: ["/home.js", "/live.js"],
   });
 }

@@ -1,3 +1,5 @@
+import { renderSteps, welcomeSeen } from "./onboarding.js";
+import { inspection } from "./reader-view.js";
 import { readerPreview } from "./reader-preview.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
@@ -54,7 +56,7 @@ import {
   type Section,
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
-import { programmePage, lessonPage } from "./learner-page.js";
+import { programmePage, lessonPage, courseMaterials } from "./learner-page.js";
 import {
   courseCard,
   lessonsCount,
@@ -345,7 +347,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const cookie = req.headers.cookie ?? "";
   const isAuthor = async () =>
-    (await readAuthorAccess(req.headers.cookie)) === 200;
+    !inspection() && (await readAuthorAccess(req.headers.cookie)) === 200;
   const moved = movedEditor(url);
   if (moved && (await isAuthor())) {
     res.writeHead(303, { Location: moved }).end();
@@ -353,6 +355,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
   if (
+    !inspection() &&
     !cabinet &&
     url.pathname === "/courses/library" &&
     url.searchParams.get("filter") === "received"
@@ -379,11 +382,17 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     section?: Section,
   ) => res.writeHead(status).end(noticePage(cabinet, title, body, section));
   const enter = () =>
-    res
-      .writeHead(303, {
-        Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
-      })
-      .end();
+    inspection()
+      ? notice(401, "Войди, чтобы открыть страницу")
+      : res
+          .writeHead(303, {
+            Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
+          })
+          .end();
+  if (inspection()?.view === "guest" && url.pathname === "/courses/library") {
+    enter();
+    return;
+  }
   async function liveCourse(courseId: string) {
     const response = await request("/api/v1/courses/" + courseId).catch(
       () => null,
@@ -603,7 +612,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     if (url.searchParams.get("view") === "collections") {
       if (readerPreview) {
-        res.writeHead(302, { Location: "/courses/library#collections" }).end();
+        res
+          .writeHead(302, {
+            Location:
+              "/courses/library" +
+              (inspection() ? "?viewAs=" + inspection()?.view : "") +
+              "#collections",
+          })
+          .end();
         return;
       }
       const guides = await readGuides(cookie).catch(() => null);
@@ -706,7 +722,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const courseContext =
       standalone && originCourse ? await liveCourse(originCourse) : undefined;
     const community =
-      reply.programme && cabinet
+      reply.programme && cabinet && !inspection()
         ? await request("/api/v1/community/" + reply.programme.id)
             .then(async (r) =>
               r.ok ? communityView.parse(await r.json()) : null,
@@ -805,15 +821,45 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       );
     return;
   }
-  const lives = cabinet ? await readLives(cookie).catch(() => []) : [];
   const tab = url.searchParams.get("tab");
+  const search = {
+    query: url.searchParams.get("q")?.trim() ?? "",
+    topic: url.searchParams.get("topic") ?? "",
+    filters: url.searchParams,
+  };
+  if (
+    readerPreview &&
+    tab === "materials" &&
+    url.searchParams.get("fragment") === "results"
+  ) {
+    res.end(courseMaterials({ course: result, cabinet, ...search }));
+    return;
+  }
+  const [lives, steps] = await Promise.all([
+    cabinet ? readLives(cookie).catch(() => []) : [],
+    readerPreview && cabinet && result.full && !inspection()
+      ? request("/api/v1/community/" + result.id)
+          .then(async (response) =>
+            response.ok
+              ? renderSteps(await response.json(), {
+                  scope: "course",
+                  seen: welcomeSeen(cookie, result.id),
+                  navigation: guides.some((g) => g.kind === "navigation")
+                    ? "/courses/" + result.id + "/navigation"
+                    : null,
+                })
+              : undefined,
+          )
+          .catch(() => undefined)
+      : undefined,
+  ]);
   res.end(
     programmePage({
+      steps,
       course: result,
       cabinet,
       tab: tab === "materials" || tab === "lives" ? tab : "programme",
-      query: url.searchParams.get("q")?.trim() ?? "",
-      topic: url.searchParams.get("topic") ?? "",
+      ...search,
       guide: guides.some((g) => g.kind === "navigation"),
       lives: courseLives(
         lives,

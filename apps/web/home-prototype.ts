@@ -1,7 +1,6 @@
 import { cardArt } from "./catalogue-cover.js";
-// Local comparison: overview, course-first dashboard or club-first feed?
 import type { HomeData } from "./home-data.js";
-import { progressOf, clock, sectionHead } from "./cabinet-shell.js";
+import { isMember, progressOf, clock, sectionHead } from "./cabinet-shell.js";
 import { courseRoute, courseInProgress, cardLabel } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -9,12 +8,15 @@ import { lessonPlace } from "./learner-page.js";
 import { newsKind, newsRoute } from "./announcements-page.js";
 import { liveRow, nextSession } from "./live-page.js";
 
-function study({ cabinet, programme }: HomeData) {
-  const courses = [...cabinet.courses].sort(
-    (a, b) =>
-      Number(courseInProgress(b)) - Number(courseInProgress(a)) ||
-      (b.progress?.visitedAt ?? "").localeCompare(a.progress?.visitedAt ?? ""),
+export function overviewCourse(cabinet: HomeData["cabinet"]) {
+  return (
+    (isMember(cabinet) ? cabinet.courses.find(courseInProgress) : undefined) ??
+    cabinet.courses[0]
   );
+}
+function study({ cabinet, programme }: HomeData) {
+  const courses = cabinet.courses;
+  const active = overviewCourse(cabinet);
   if (!courses.length) return "";
   return courses
     .map((c, i) => {
@@ -31,7 +33,7 @@ function study({ cabinet, programme }: HomeData) {
           ? "Продолжить обучение"
           : "Начать обучение";
       const route = courseRoute(c.id);
-      return `<article class="hp-study hp-box" ${i ? "hidden" : ""}>
+      return `<article class="hp-study hp-box" ${c === active ? "" : "hidden"}>
  <div class="hp-lead"><div class="hp-cover">${artwork("cover-" + c.cover)}</div><div><small>${title}</small><h2>${h(c.title)}</h2></div>
  ${courses.length > 1 ? `<label class="hp-pick">${icon("chevron", 17)}<select aria-label="Выбрать курс" data-pick>${courses.map((x, j) => `<option value="${j}" ${i === j ? "selected" : ""}>${h(x.title)}</option>`).join("")}</select></label>` : ""}</div>
  <div class="hp-count"><span>${text ? "Пройдено " + text : "Курс ещё не начат"}</span><b>${pct}%</b></div><div class="hp-bar"><div style="width:${pct}%"></div></div>
@@ -42,14 +44,31 @@ function study({ cabinet, programme }: HomeData) {
 }
 export function homePrototype(
   data: HomeData,
-  errors: string,
-  shortcuts: string,
+  sections: {
+    errors: string;
+    shortcuts: string;
+    start: string;
+    community: string;
+    lessons: string;
+    received: string;
+    renewal: string;
+  },
 ) {
   const heading = (name: string, route: string) =>
     sectionHead(name, { label: "Все", route });
   const cards = (data.cards ?? []).filter((c) => c.route);
+  const member = isMember(data.cabinet);
   const fresh = cards
-    .filter((c) => c.club && !c.courses.length)
+    .filter(
+      (c) =>
+        !c.courses.length &&
+        (member
+          ? c.club
+          : !data.cabinet.courses.length &&
+            !c.club &&
+            !c.saved &&
+            !c.received.length),
+    )
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
@@ -63,25 +82,59 @@ export function homePrototype(
       ? `<section class="hp-${name}" data-block="${name}">${body}</section>`
       : "";
   const next = nextSession(data.lives ?? []);
-  const steps = [
-    "Открыть приветствие автора",
-    "Подключить Telegram",
-    "Вступить в канал",
-    "Вступить в чат клуба",
-    "Изучить навигацию",
-  ];
-  return `<div class="day-page hp" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}
- <nav aria-label="Разделы клуба">${shortcuts}</nav>
- <div class="hp-layout"><div class="hp-wide"></div><div class="hp-left hp-stack">
- ${block("learning", study(data))}
- ${block("board", data.news?.length ? heading("Объявления", "/courses/announcements") + stories(data.news) : "")}
- ${block("fresh", fresh.length ? heading("Свежее в клубе", "/courses/library") + list(fresh.slice(0, 5)) : "")}
- </div><div class="hp-right hp-stack">
- ${block("intro", `<details class="hp-box" open><summary><span class="hp-ring"></span><span>С чего начать<small>Пробный онбординг</small></span>${icon("chevron", 16)}</summary>${steps.map((s, i) => `<label><input type="checkbox" ${i === 0 ? "checked" : ""}>${s}</label>`).join("")}</details>`)}
- ${block("event", next ? heading("Ближайший эфир", "/courses/live") + '<div class="hp-box">' + liveRow(next) + "</div>" : "")}
- ${block("saved", saved.length ? heading("Сохранённое", "/courses/library?filter=saved") + list(saved.slice(0, 3)) : "")}
- </div></div>${errors}
- </div>`;
+  const { errors, shortcuts, start, community, lessons, received, renewal } =
+    sections;
+  const left = [
+    block("learning", study(data)),
+    block(
+      "board",
+      data.news?.length
+        ? heading("Объявления", "/courses/announcements") + stories(data.news)
+        : "",
+    ),
+    block(
+      "fresh",
+      fresh.length
+        ? heading(member ? "Свежее в клубе" : "Материалы", "/courses/library") +
+            list(fresh.slice(0, 5))
+        : "",
+    ),
+  ].join("");
+  const right = [
+    block("intro", start ? `<div class="day-flow">${start}</div>` : ""),
+    block("next", lessons),
+    block(
+      "event",
+      next
+        ? heading("Ближайший эфир", "/courses/live") +
+            '<div class="hp-box">' +
+            liveRow(next) +
+            "</div>"
+        : "",
+    ),
+    block("community", community),
+    block(
+      "saved",
+      saved.length
+        ? heading("Сохранённое", "/courses/library?filter=saved") +
+            list(saved.slice(0, 3))
+        : "",
+    ),
+    block("received", received),
+  ].join("");
+  const stack = (side: string, content: string) =>
+    content ? `<div class="hp-${side} hp-stack">${content}</div>` : "";
+  const layout =
+    left || right
+      ? `<div class="hp-layout">${stack("left", left)}${stack("right", right)}</div>`
+      : "";
+  const empty =
+    layout || errors || shortcuts || data.payment || renewal
+      ? ""
+      : '<div class="emptycard"><div class="bt">Здесь появятся твои курсы и материалы</div><a class="btn btn-pri" href="/courses/library">Знания</a></div>';
+  return `<div class="day-page hp" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${renewal}
+  ${shortcuts ? `<nav aria-label="Быстрые ссылки">${shortcuts}</nav>` : ""}
+  ${layout}${empty}${errors}</div>`;
 }
 function stories(news: NonNullable<HomeData["news"]>) {
   return `<div class="stories">${news

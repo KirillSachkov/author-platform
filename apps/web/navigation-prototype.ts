@@ -1,4 +1,9 @@
+import { readerPath } from "./reader-path.js";
 // Fixed layout for the closed reader preview.
+const inspecting = !!document.querySelector(
+  "[data-view-switch]:not([data-view-switch=''])",
+);
+const readerSession = inspecting ? undefined : sessionStorage;
 const root = document.documentElement;
 root.dataset.layout = "D";
 export {};
@@ -23,7 +28,7 @@ function openStory(index: number) {
   dialog.dataset.index = String(index);
   dialog.replaceChildren(template.content.cloneNode(true));
   card.classList.add("seen");
-  sessionStorage.setItem("story:" + card.dataset.story, "1");
+  readerSession?.setItem("story:" + card.dataset.story, "1");
   if (!dialog.open) dialog.showModal();
   dialog
     .querySelector<HTMLButtonElement>("[data-dismiss]")
@@ -33,7 +38,7 @@ function seenStories() {
   for (const card of document.querySelectorAll<HTMLElement>(".story"))
     card.classList.toggle(
       "seen",
-      !!sessionStorage.getItem("story:" + card.dataset.story),
+      !!readerSession?.getItem("story:" + card.dataset.story),
     );
 }
 seenStories();
@@ -85,19 +90,6 @@ document.addEventListener("touchend", (e) => {
 // Compare the same results without changing the learner's library.
 root.dataset.cards = "A";
 root.dataset.tools = "B";
-function refreshIntro() {
-  const intro = document.querySelector<HTMLElement>(".hp-intro");
-  if (!intro) return;
-  const inputs = [...intro.querySelectorAll("input")];
-  const done = inputs.filter((x) => x.checked).length;
-  const ring = intro.querySelector<HTMLElement>(".hp-ring")!;
-  ring.textContent = done + "/" + inputs.length;
-  ring.style.setProperty("--done", (100 * done) / inputs.length + "%");
-  intro.hidden = done === inputs.length;
-}
-refreshIntro();
-document.addEventListener("cabinet:visit", refreshIntro);
-document.addEventListener("change", refreshIntro);
 document.addEventListener("click", (e) => {
   if (!(e.target instanceof Element)) return;
 
@@ -110,11 +102,11 @@ document.addEventListener("click", (e) => {
   document.body.append(player);
   const video = player.querySelector("video")!;
   video.onloadedmetadata = () => {
-    video.currentTime = Number(sessionStorage.getItem("demo-video") || 0);
+    video.currentTime = Number(readerSession?.getItem("demo-video") || 0);
   };
   player.onclose = () => {
     video.pause();
-    sessionStorage.setItem(
+    readerSession?.setItem(
       "demo-video",
       String(video.ended ? 0 : video.currentTime),
     );
@@ -152,7 +144,7 @@ document.addEventListener(
     const link = event.target.closest<HTMLAnchorElement>(
       ".kp a[href*='/lessons/']",
     );
-    if (link)
+    if (link && !link.closest(".course-library"))
       originPage = {
         url: location.href,
         lesson: link.pathname,
@@ -167,12 +159,18 @@ function mountPageHeading() {
   const title = main?.querySelector<HTMLElement>(
     ".view :is(.page,.lpad) h1.h1",
   );
-  if (!main || !title || title.closest(".object-heading,.authw,.pform,.pstat"))
+  if (
+    !main ||
+    !title ||
+    title.closest(".course-summary,.object-heading,.authw,.pform,.pstat")
+  )
     return;
   const source =
     main.querySelector(".course-path,.lhead") ??
     main.querySelector(":scope > .bars > .cbar");
-  const back = source?.querySelector<HTMLAnchorElement>("a[data-back]");
+  const back =
+    source?.querySelector<HTMLAnchorElement>("a.tosrc[data-back]") ??
+    source?.querySelector<HTMLAnchorElement>("a[data-back]");
   if (!source || !back) return;
   const heading = document.createElement("div");
   heading.className = "object-heading";
@@ -230,10 +228,10 @@ function mountLibrary() {
     const steps = [...route.querySelectorAll<HTMLInputElement>("input")];
     const go = route.querySelector<HTMLAnchorElement>(".kf-go")!;
     const key = "path:" + route.dataset.path + ":";
-    if (sessionStorage.getItem(key + "open") !== null)
-      route.open = sessionStorage.getItem(key + "open") === "1";
+    if (readerSession && readerSession.getItem(key + "open") !== null)
+      route.open = readerSession?.getItem(key + "open") === "1";
     route.ontoggle = () =>
-      sessionStorage.setItem(key + "open", route.open ? "1" : "0");
+      readerSession?.setItem(key + "open", route.open ? "1" : "0");
     const update = () => {
       const next = steps.find((s) => !s.checked);
       const count = steps.filter((s) => s.checked).length;
@@ -247,15 +245,15 @@ function mountLibrary() {
       go.href = (next ?? steps[0]!).closest("li")!.querySelector("a")!.href;
     };
     for (const step of steps) {
-      step.checked = sessionStorage.getItem(key + step.value) === "1";
+      step.checked = readerSession?.getItem(key + step.value) === "1";
       step.onchange = () => {
-        sessionStorage.setItem(key + step.value, step.checked ? "1" : "0");
+        readerSession?.setItem(key + step.value, step.checked ? "1" : "0");
         update();
       };
     }
     go.onclick = () => {
       if (steps.every((s) => s.checked))
-        for (const step of steps) sessionStorage.removeItem(key + step.value);
+        for (const step of steps) readerSession?.removeItem(key + step.value);
     };
     update();
   }
@@ -389,7 +387,7 @@ function mountLibrary() {
 
     for (const set of sets) {
       const key = "set:" + set.dataset.set;
-      const marked = sessionStorage.getItem(key) === "1";
+      const marked = readerSession?.getItem(key) === "1";
       const button = set.querySelector("button")!;
       button.setAttribute("aria-pressed", String(marked));
       button.setAttribute(
@@ -397,7 +395,7 @@ function mountLibrary() {
         marked ? "Убрать подборку из закладок" : "Сохранить подборку",
       );
       button.onclick = () => {
-        sessionStorage.setItem(key, marked ? "0" : "1");
+        readerSession?.setItem(key, marked ? "0" : "1");
         updateShelf();
       };
       set.hidden = saved && !marked;
@@ -409,7 +407,7 @@ function mountLibrary() {
     const art = results!.querySelector("[data-demo] .kc-art");
     if (!art) return;
     art.querySelector("progress")?.remove();
-    const position = Number(sessionStorage.getItem("demo-video"));
+    const position = Number(readerSession?.getItem("demo-video"));
     if (position > 0) {
       const progress = document.createElement("progress");
       progress.max = 8;
@@ -476,9 +474,13 @@ function mountLibrary() {
       else url.searchParams.delete(c.name);
     }
     if (saved) url.searchParams.set("filter", "saved");
+    if (inspecting) {
+      timer = window.setTimeout(() => location.assign(url), delay);
+      return;
+    }
     const fragment = new URL(url);
     fragment.searchParams.set("fragment", "results");
-    if (Number(sessionStorage.getItem("demo-video")) > 0)
+    if (Number(readerSession?.getItem("demo-video")) > 0)
       fragment.searchParams.set("demoStarted", "1");
     results!.setAttribute("aria-busy", "true");
     const loadResults = async () => {
@@ -517,7 +519,12 @@ function mountLibrary() {
     if (started()) refresh();
     else showPosition();
   });
-  if (started() && Number(sessionStorage.getItem("demo-video")) > 0) refresh();
+  if (
+    !inspecting &&
+    started() &&
+    Number(readerSession?.getItem("demo-video")) > 0
+  )
+    refresh();
   form.closest(".kp")!.addEventListener("bookmark-change", (e) => {
     const label = document.querySelector(
       'a[href="/courses/library?filter=saved"] .fm-label',
@@ -574,3 +581,200 @@ document.addEventListener(
   },
   true,
 );
+
+const switcher =
+  document.querySelector<HTMLDetailsElement>("[data-view-switch]");
+if (switcher) {
+  const active = switcher.dataset.viewSwitch;
+  const updateChoices = () => {
+    switcher.hidden = !readerPath(location.pathname);
+    if (switcher.hidden) {
+      switcher.open = false;
+      return;
+    }
+    for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
+      "[data-view-choice]",
+    )) {
+      const url = new URL(location.href);
+      const choice = link.dataset.viewChoice;
+      if (choice) url.searchParams.set("viewAs", choice);
+      else url.searchParams.delete("viewAs");
+      link.href = url.href;
+    }
+  };
+  updateChoices();
+  switcher.addEventListener("toggle", updateChoices);
+  document.addEventListener("cabinet:visit", updateChoices);
+  document.addEventListener("click", (event) => {
+    if (event.target instanceof Node && !switcher.contains(event.target))
+      switcher.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && switcher.open) {
+      switcher.open = false;
+      switcher.querySelector("summary")?.focus();
+    }
+  });
+  if (active) {
+    const decorate = (link: HTMLAnchorElement) => {
+      if (link.closest("[data-view-switch]")) return;
+      if (
+        link.closest(".prose") &&
+        (link.getAttribute("href")?.startsWith("#") ||
+          (link.origin !== location.origin && /^https?:$/.test(link.protocol)))
+      )
+        return;
+      const url = new URL(link.href);
+      if (url.origin === location.origin && readerPath(url.pathname)) {
+        url.searchParams.set("viewAs", active);
+        link.href = url.href;
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+      }
+    };
+    document.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(decorate);
+    document
+      .querySelectorAll("template")
+      .forEach((t) =>
+        t.content
+          .querySelectorAll<HTMLAnchorElement>("a[href]")
+          .forEach(decorate),
+      );
+    document
+      .querySelectorAll<HTMLButtonElement>(
+        ".kf-route input,[data-set] button,form:not(.kf) button,form:not(.kf) input,[data-telegram-login],[data-bookmark],[data-reminder],[data-completed],[data-share],#signed-in button:not([data-theme-choice])",
+      )
+      .forEach((button) => {
+        button.disabled = true;
+        button.title = "Только просмотр";
+      });
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const opener = target.closest<HTMLElement>("[data-open-chapter]");
+  if (opener) {
+    const dialog = document.getElementById(opener.dataset.openChapter ?? "");
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    opener.focus({ preventScroll: true });
+    dialog.showModal();
+    const lessons = dialog.querySelector(".chapter-lessons");
+    if (lessons) lessons.scrollTop = 0;
+    dialog.querySelector(".les.cur")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const dialog = target.closest<HTMLDialogElement>(".chapter-dialog");
+  if (dialog && (target === dialog || target.closest("[data-close-chapter]")))
+    dialog.close();
+});
+document.addEventListener("cabinet:before-visit", () => {
+  document.querySelector<HTMLDialogElement>(".chapter-dialog[open]")?.close();
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (
+    !event.isPrimary ||
+    event.button !== 0 ||
+    !(event.target instanceof Element)
+  )
+    return;
+  const grip = event.target.closest<HTMLElement>(".chapter-grip");
+  const dialog = grip?.closest<HTMLDialogElement>("dialog");
+  if (!grip || !dialog) return;
+  const start = event.clientY;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  grip.setPointerCapture(event.pointerId);
+  grip.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerId === event.pointerId)
+        dialog.style.translate = `0 ${Math.max(0, e.clientY - start)}px`;
+    },
+    options,
+  );
+  const reset = () => {
+    listeners.abort();
+    dialog.style.removeProperty("translate");
+  };
+  grip.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.pointerId !== event.pointerId) return;
+      if (e.clientY - start > Math.min(96, dialog.clientHeight * 0.2))
+        dialog.close();
+      reset();
+    },
+    options,
+  );
+  grip.addEventListener("lostpointercapture", reset, options);
+  dialog.addEventListener("close", reset, options);
+});
+
+function mountReadingTools() {
+  const prose = document.querySelector(".prose");
+  if (!prose) return;
+  for (const image of prose.querySelectorAll<HTMLImageElement>(
+    "figure .fig img",
+  )) {
+    const figure = image.closest("figure")!;
+    if (figure.querySelector(".zoom-figure")) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "zoom-figure";
+    button.textContent = "⤢";
+    button.setAttribute("aria-label", "Увеличить схему или изображение");
+    figure.append(button);
+    button.onclick = () => {
+      const dialog = document.createElement("dialog");
+      dialog.className = "reading-zoom";
+      dialog.setAttribute("aria-label", image.alt || "Иллюстрация");
+      const full = image.cloneNode() as HTMLImageElement;
+      full.src = image.currentSrc || image.src;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Закрыть";
+      close.onclick = () => dialog.close();
+      dialog.onclick = (e) => {
+        if (e.target === dialog) dialog.close();
+      };
+      dialog.onclose = () => dialog.remove();
+      dialog.append(close, full);
+      figure.append(dialog);
+      dialog.showModal();
+    };
+  }
+  for (const pre of prose.querySelectorAll("pre")) {
+    if (pre.parentElement?.classList.contains("reading-code")) continue;
+    const wrap = document.createElement("div");
+    wrap.className = "reading-code";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Копировать";
+    copy.setAttribute("aria-live", "polite");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent || "");
+        copy.textContent = "Скопировано";
+      } catch {
+        copy.textContent = "Не удалось скопировать";
+      }
+      window.setTimeout(() => {
+        copy.textContent = "Копировать";
+      }, 2000);
+    };
+    pre.replaceWith(wrap);
+    wrap.append(copy, pre);
+  }
+  for (const link of prose.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    if (link.origin !== location.origin) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+  }
+}
+mountReadingTools();
+document.addEventListener("cabinet:visit", mountReadingTools);
