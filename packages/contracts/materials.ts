@@ -31,6 +31,7 @@ export const blockBody = z.discriminatedUnion("kind", [
     text,
     assetId: id,
     portraitAssetId: id.optional(),
+    cover: z.literal(true).optional(),
   }),
   z.strictObject({ kind: z.literal("reference"), text, target: id }),
 ]);

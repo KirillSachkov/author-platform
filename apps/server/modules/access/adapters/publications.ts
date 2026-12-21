@@ -105,3 +105,30 @@ export async function activePublicationContacts(
     )
   ).rows;
 }
+export async function openedPublication(token: string, material: string) {
+  await pool.query(
+    `UPDATE access_publication_deliveries d SET opened_at=clock_timestamp()
+ FROM access_publication_deliveries g WHERE d.grant_id=g.id AND d.token=$1 AND g.material_id=$2
+ AND (g.expires_at IS NULL OR g.expires_at>now()) AND d.opened_at IS NULL`,
+    [token, material],
+  );
+}
+export async function issuedPublications(
+  bot: string,
+  source?: string,
+  material?: string,
+) {
+  return (
+    await pool.query<{ recipient: string; material_id: string }>(
+      `SELECT DISTINCT recipient,material_id FROM access_publication_deliveries WHERE bot=$1 AND grant_id IS NOT NULL AND ($2::text IS NULL OR source=$2) AND ($3::uuid IS NULL OR material_id=$3)`,
+      [bot, source, material],
+    )
+  ).rows;
+}
+export async function openedLinks(bot: string) {
+  const rows = await pool.query<{ source: string; count: number }>(
+    "SELECT source,count(*)::int AS count FROM access_publication_deliveries WHERE bot=$1 AND opened_at IS NOT NULL GROUP BY source",
+    [bot],
+  );
+  return new Map(rows.rows.map((r) => [r.source, r.count]));
+}

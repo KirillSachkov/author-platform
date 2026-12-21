@@ -109,6 +109,7 @@ async function save(form: HTMLFormElement, reload = true) {
         kind === "image" && form.dataset.portrait
           ? { kind, text, assetId, portraitAssetId: form.dataset.portrait }
           : { kind, text, assetId };
+      if (body.kind === "image" && data.has("cover")) body.cover = true;
       break;
     }
     default: {
@@ -206,7 +207,9 @@ draftButton?.addEventListener("click", () => {
       e instanceof HTMLTextAreaElement
         ? e.value !== e.defaultValue
         : e instanceof HTMLInputElement
-          ? e.value !== e.defaultValue
+          ? e.type === "checkbox"
+            ? e.checked !== e.defaultChecked
+            : e.value !== e.defaultValue
           : e instanceof HTMLSelectElement &&
             form.dataset.block !== "" &&
             [...e.options].some((o) => o.selected !== o.defaultSelected),

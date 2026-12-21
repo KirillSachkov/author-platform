@@ -212,6 +212,17 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
   if (body.kind === "reference" && !(await getDraft(body.target)))
     return missing();
   const { row, status } = await changeDraft(materialId, (draft) => {
+    if (
+      body.kind === "image" &&
+      body.cover &&
+      draft.blocks.some(
+        (block) =>
+          block.body.kind === "image" &&
+          block.body.cover &&
+          (command.action === "append" || block.id !== command.blockId),
+      )
+    )
+      return 400;
     if (command.action === "append") {
       draft.blocks.push({
         id: randomUUID(),
@@ -233,6 +244,7 @@ async function run(command: MaterialCommand, courseUsages: CourseUsages) {
     current.alternatives = [];
     return 200;
   });
+  if (status === 400) return error(400, "cover_exists");
   if (status === 404) return missing();
   return Response.json(
     { draft: row, ...(status === 409 ? { error: "block_conflict" } : {}) },
