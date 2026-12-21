@@ -453,7 +453,7 @@
   font-size: 13px;
   padding: 8px 10px;
 }
-@media (max-width: 959px) {
+@media (width < 960px) {
   #islands .i-study {
     padding: 16px;
   }
