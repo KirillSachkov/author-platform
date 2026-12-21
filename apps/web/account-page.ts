@@ -63,7 +63,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
           'Тестовый режим. Передай синтетическому боту команду <code id="telegram-command"></code>',
           'id="telegram-controlled" hidden',
         ),
-      actions: `<a id="telegram-bot" class="btn tgbtn" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
+      actions: `<a id="telegram-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${link("telegram-cancel", leave, "data-cancel-telegram")}`,
     }),
     statusScreen({
       id: "telegram-approved",
@@ -73,7 +73,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
       titleId: "telegram-title",
       text: statusText('Telegram ID <b id="telegram-id"></b>. Это ты?'),
       actions:
-        accent("telegram-complete", "Подтвердить вход", "", "tgbtn") +
+        accent("telegram-complete", "Подтвердить вход") +
         accent("", "Нет, отменить", "data-cancel-telegram", "btn-line"),
     }),
     statusScreen({
@@ -106,7 +106,7 @@ function telegramScreens(entry: boolean, localTelegram = false) {
               "",
               marks.telegramSmall + "Войти через Telegram",
               "data-telegram-login",
-              "tgbtn",
+              "btn-line",
             ) + link("", leave, "data-leave")
           : accent("", "Вернуться", "data-leave", "btn-line"),
     }),
@@ -134,7 +134,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
     `<button class="btn tgbtn" id="${id}" type="button" data-telegram-login>${icon("tg", 18)}<span data-login-label>Войти через Telegram</span></button>`;
   const choice = localTelegram
     ? ""
-    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
+    : `<section id="entry-step" data-view="email"${unavailable ? " hidden" : ""}><div class="authw"><h1 class="h1" tabindex="-1">Вход</h1><p class="psub" style="text-align:center;align-self:center">Подтверди вход в личном чате с ботом. Почта не нужна.</p>${telegramButton("telegram-login")}<div class="or">или</div>${link("email-login", "Получить код по почте")}<noscript><p class="fine">Для входа включи JavaScript в браузере.</p></noscript></div></section>`;
   const alternate = localTelegram
     ? '<p class="fine">Вход через Telegram будет доступен после подключения бота стенда.</p>'
     : '<div class="or">или</div>' + telegramButton("telegram-alternate");
@@ -177,7 +177,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="entry-steps" data-steps>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="${readerPreview ? "entry-steps" : "page cpage"}" data-steps>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -258,7 +258,7 @@ function profilePage(profile: Profile, tab: string | null) {
       : linked
         ? '<button type="button" class="btn sm btn-sec" id="unlink-telegram" aria-label="Отвязать Telegram">Отвязать</button>'
         : telegram === null
-          ? '<button type="button" class="btn sm tgbtn" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
+          ? '<button type="button" class="btn sm btn-pri" id="telegram-link" aria-label="Подключить Telegram">Подключить</button>'
           : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
   }</div>`;
   const switches = preferences
@@ -328,7 +328,7 @@ function profilePage(profile: Profile, tab: string | null) {
         'id="contact-controlled" hidden',
       ) +
       '<span class="ferr" id="contact-wait-error" role="alert" style="text-align: center" hidden></span>',
-    actions: `<a id="contact-bot" class="btn tgbtn" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${accent("contact-approved", "Я подтвердил в Telegram", "", "btn-line")}${link("contact-wait-status", "Проверить состояние запроса", "hidden")}${link("", "Отменить", "data-leave")}`,
+    actions: `<a id="contact-bot" class="btn btn-acc" target="_blank" rel="noopener noreferrer" hidden>Открыть Telegram</a>${accent("contact-approved", "Я подтвердил в Telegram", "", "btn-line")}${link("contact-wait-status", "Проверить состояние запроса", "hidden")}${link("", "Отменить", "data-leave")}`,
   });
   const review = `<section id="contact-review" data-view="contact" hidden>
     <div class="authw">
@@ -411,10 +411,13 @@ async function readPreference(cookie: string, route: string) {
   return preference.parse(await reply.json()).enabled;
 }
 function entryBack(returnTo: string | undefined): EntryBack | null {
+  if (readerPreview && !returnTo) return null;
   if (returnTo?.startsWith("/orders")) return { label: "Главная", route: "/" };
   if (returnTo?.startsWith("/offers"))
     return { label: "Предложение", route: returnTo };
-  return returnTo ? { label: "Вернуться", route: returnTo } : null;
+  return returnTo
+    ? { label: "Вернуться", route: returnTo }
+    : { label: "Курсы", route: "/courses" };
 }
 const wantedPlace = (url: URL) => {
   const wanted = url.searchParams.get("returnTo");
