@@ -17,7 +17,11 @@ import type {
   FunnelDelivery,
   FunnelOutcome,
 } from "../../../../../packages/contracts/funnels.js";
-import { preparePublication, confirmPublication } from "../../access/index.js";
+import {
+  preparePublication,
+  confirmPublication,
+  materialStatistics,
+} from "../../access/index.js";
 import { publishedLessonSummaries } from "../../materials/index.js";
 import { matchesBranch } from "./branches.js";
 import { validateGraph } from "../graph.js";
@@ -654,7 +658,10 @@ export function applyFunnelCommand(
         const sources = await sourceReport(db, bot, command.statistics);
         return ok({
           ...(command.statistics
-            ? { broadcasts: await broadcastReport(db, bot) }
+            ? {
+                materials: await materialStatistics(bot),
+                broadcasts: await broadcastReport(db, bot),
+              }
             : {}),
           drafts,
           versions,

@@ -132,3 +132,20 @@ export async function openedLinks(bot: string) {
   );
   return new Map(rows.rows.map((r) => [r.source, r.count]));
 }
+
+export async function materialStatistics(bot: string) {
+  return (
+    await pool.query<{
+      id: string;
+      people: number;
+      links: number;
+      opened: number;
+    }>(
+      `SELECT material_id AS id,count(distinct recipient)::int AS people,
+  count(*)::int AS links,count(opened_at)::int AS opened
+  FROM access_publication_deliveries WHERE bot=$1 AND grant_id IS NOT NULL
+  GROUP BY material_id ORDER BY count(distinct recipient) DESC,material_id`,
+      [bot],
+    )
+  ).rows;
+}

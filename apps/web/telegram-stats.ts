@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { z } from "zod";
-import { funnelCatalog, funnelPath } from "../../packages/contracts/funnels.js";
+import {
+  funnelStatistics,
+  funnelPath,
+} from "../../packages/contracts/funnels.js";
 import {
   adminDate,
   adminHead,
@@ -10,7 +13,7 @@ import {
 } from "./admin-shell.js";
 import { escapeHtml as h } from "./html.js";
 
-type Report = z.infer<typeof funnelCatalog>;
+type Report = z.infer<typeof funnelStatistics>;
 const date = (at: string) =>
   adminDate(at, {
     day: "numeric",
@@ -35,15 +38,15 @@ function progress(done: number, total: number) {
 function sourceCard(s: Report["sources"][number]) {
   return `<article class="card adm-record tg-stat" data-kind="source">
 <div class="fine">Воронка · ${h(s.source)}</div>
-<h2 class="h2">${h(s.title ?? s.source)}</h2>
+<h2 class="h2">${h(s.title)}</h2>
 <p class="fine">${s.lastEntry ? "Последний запуск · " + date(s.lastEntry) : "Запусков пока нет"}</p>
 <dl>${metrics({ "Запустили бот": s.starts, "Получили материал": s.received, "Открыто ссылок": s.opened })}</dl>
-<div class="tg-rate">${progress(s.received ?? 0, s.starts ?? 0)}</div>
+<div class="tg-rate">${progress(s.received, s.starts)}</div>
 <details><summary>Подробнее о воронке</summary>
 <dl>${metrics({ "Всего запусков": s.entries, "Новые по этой метке": s.fresh, "Пришли с других меток": s.returning, "Отправлено материалов": s.delivered, Подписались: s.subscriptions, Отписались: s.stops })}</dl>
 <p class="fine">Считаем человека один раз на метку, даже если он запускал бот несколько раз. Процент показывает, для какой доли людей Telegram принял хотя бы один материал. Открытия считаются по выданным ссылкам на публикации.</p></details></article>`;
 }
-function mailingCard(m: NonNullable<Report["broadcasts"]>[number]) {
+function mailingCard(m: Report["broadcasts"][number]) {
   return `<article class="card adm-record tg-stat" data-kind="mail">
 <div class="fine">${m.channel ? "Пост в канал" : "Рассылка"} · ${date(m.at)}</div>
 <h2 class="h2">${h(m.title)}</h2>
@@ -55,7 +58,9 @@ function mailingCard(m: NonNullable<Report["broadcasts"]>[number]) {
 }
 function page(report: Report) {
   const sources = report.sources;
-  const mail = report.broadcasts ?? [];
+  const mail = report.broadcasts;
+  const titles = new Map(report.publications.map((p) => [p.id, p.title]));
+  const count = sources.length + mail.length + report.materials.length;
   const title = "Статистика Telegram";
   return adminShell({
     title,
@@ -65,10 +70,18 @@ function page(report: Report) {
 ${adminHead(title, '<a class="link" href="/author/funnels">Цепочки и рассылки</a>')}
 <p class="fine">За всё время · Москва. Доставка означает, что Telegram принял сообщение. Прочтение не отслеживается.</p>
 <div class="tg-tools"><input type="search" class="inp" aria-label="Поиск по названию, метке или тексту" placeholder="Название, метка или текст" id="tg-search">
-<select class="inp" id="tg-kind" aria-label="Тип отправки"><option value="">Все (${sources.length + mail.length})</option><option value="source">Воронки (${sources.length})</option><option value="mail">Рассылки и посты (${mail.length})</option></select></div>
-<p role="status" id="tg-empty" ${sources.length + mail.length ? "hidden" : ""}>${sources.length + mail.length ? "Ничего не найдено. Измени запрос или фильтр." : "Здесь появятся воронки со ссылками и подтверждённые рассылки."}</p>
+<select class="inp" id="tg-kind" aria-label="Тип отправки"><option value="">Все (${count})</option><option value="source">Воронки (${sources.length})</option><option value="mail">Рассылки и посты (${mail.length})</option><option value="material">Материалы (${report.materials.length})</option></select></div>
+<p role="status" id="tg-empty" ${count ? "hidden" : ""}>${count ? "Ничего не найдено. Измени запрос или фильтр." : "Здесь появятся воронки со ссылками и подтверждённые рассылки."}</p>
 <section class="tg-stats">${[
       ...sources.map((s) => ({ at: s.lastEntry ?? "", html: sourceCard(s) })),
+      ...report.materials.map((m) => ({
+        at: "",
+        html: `<article class="card adm-record tg-stat" data-kind="material">
+<div class="fine">Материал · Все метки</div>
+<h2 class="h2">${h(titles.get(m.id) ?? "Снятая публикация · " + m.id.slice(0, 8))}</h2>
+<dl>${metrics({ Получили: m.people, "Выдано ссылок": m.links, "Открыто ссылок": m.opened })}</dl>
+<p class="fine">Человек учитывается один раз, даже если получил материал по разным меткам. Каждая выданная ссылка учитывается отдельно.</p></article>`,
+      })),
       ...mail.map((m) => ({ at: m.at, html: mailingCard(m) })),
     ]
       .sort((a, b) => b.at.localeCompare(a.at))
@@ -92,8 +105,8 @@ export async function serveTelegramStats(
       signal: AbortSignal.timeout(10000),
     });
     if (!reply.ok) return sendClosed(res, reply.status);
-    const report = funnelCatalog.parse(await reply.json());
-    if (!report.broadcasts) return sendClosed(res, 503);
+    const report = funnelStatistics.parse(await reply.json());
+
     sendAdmin(res, 200, page(report));
   } catch {
     sendClosed(res, 503);
