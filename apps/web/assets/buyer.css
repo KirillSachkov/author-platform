@@ -2,6 +2,36 @@
 .app.solo:has(#signed-in) :is(.side, .nav) {
   display: none;
 }
+.entry-steps {
+  min-height: calc(100dvh / var(--scale));
+  display: grid;
+  align-items: center;
+  padding: 24px 20px;
+}
+.bars:has([data-bar]:not([hidden])) + .view .entry-steps {
+  padding-block: 64px;
+}
+.entry-steps > section {
+  min-width: 0;
+}
+.app.solo .entry-steps .authw {
+  padding: 0;
+  gap: 14px;
+}
+.entry-steps :is(.h1, #recipient) {
+  text-align: center;
+}
+.entry-steps .authw .h1 {
+  margin-bottom: 6px;
+}
+.entry-steps #recipient {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 700px) {
+  .entry-steps .authw {
+    max-width: 380px;
+  }
+}
 /* The sign-in messages of the Auth board. */
 .statw {
   position: relative;
@@ -71,6 +101,7 @@
     display: grid;
     place-items: center;
   }
+  .app.solo .entry-steps .authw,
   .apad.center.cardw {
     min-height: 0;
     width: 420px;
@@ -78,7 +109,8 @@
     border: 1px solid var(--bd);
     border-radius: 28px;
     padding: 32px;
-    margin: 0;
+    margin: 0 auto;
+    max-width: 420px;
   }
 }
 select.inp {
