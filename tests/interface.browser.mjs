@@ -2694,6 +2694,10 @@ test("studio themes filter publications without a duration cutoff", async t => {
 
 test("studio standalone material stays in received and uses a full-width title",async t=>{
   const {page,go}=await openCourse(t,{preview:true,funnel:true});
+  const hash="#file-"+"a".repeat(64);
+  await go("/courses/library"+hash);
+  await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
+  await page.locator("#materials").waitFor({timeout:3000});
   await go("/");
   const card=page.locator('.libItem').filter({hasText:lessonTitles[0]});
   assert.equal(await card.count(),1);
@@ -2703,9 +2707,6 @@ test("studio standalone material stays in received and uses a full-width title",
   await go("/courses/library");
   await page.locator("#materials").waitFor({timeout:3000});
   assert.ok(!(await page.locator(".view").innerText()).includes(lessonTitles[0]));
-  const hash="#file-"+"a".repeat(64);
-  await go("/courses/library"+hash);
-  await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
   await go("/lessons/"+id(401)+"?from=%2F");
   await page.locator(".object-heading").waitFor({timeout:3000});
   for(const width of [320,390,430]){
