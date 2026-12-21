@@ -1336,7 +1336,8 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
       return json(res, 200, []);
     if (url === "/api/v1/courses/library") {
       if (state.failLibrary) return json(res, 503, { error: "unavailable" });
-      return json(res, 200, { courses: [], materials: [], purchases: [] });
+      return json(res, 200, { courses: [], materials: [], purchases: [],
+        botFiles: funnel ? [{id:"a".repeat(64),title:"План выпуска",content:"Запись"}] : [] });
     }
     if (url === "/api/v1/courses/knowledge")
       return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
@@ -2940,12 +2941,12 @@ test("studio standalone material stays in received and uses a full-width title",
   const hash="#file-"+"a".repeat(64);
   await go("/courses/library"+hash);
   await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});
-  await page.locator("#materials").waitFor({timeout:3000});
+  await page.locator(hash).waitFor({state:"visible",timeout:3000});
   await go("/");
   const card=page.locator('.libItem').filter({hasText:lessonTitles[0]});
   assert.equal(await card.count(),1);
   assert.ok(await card.isHidden());
-  await page.locator('[data-library="2"]').click();
+  await page.locator('[data-library="received"]').click();
   assert.ok(await card.isVisible());
   await go("/courses/library");
   await page.locator("#materials").waitFor({timeout:3000});
