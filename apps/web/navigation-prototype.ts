@@ -139,13 +139,11 @@ document.addEventListener(
     const link = event.target.closest<HTMLAnchorElement>(
       ".kp a[href*='/lessons/']",
     );
-    if (link)
+    if (link && !link.closest(".course-library"))
       originPage = {
         url: location.href,
         lesson: link.pathname,
-        label: link.closest(".course-library")
-          ? "Материалы курса"
-          : document.querySelector(".kp h1")?.textContent || "Знания",
+        label: document.querySelector(".kp h1")?.textContent || "Знания",
       };
   },
   true,
@@ -165,7 +163,9 @@ function mountPageHeading() {
   const source =
     main.querySelector(".course-path,.lhead") ??
     main.querySelector(":scope > .bars > .cbar");
-  const back = source?.querySelector<HTMLAnchorElement>("a[data-back]");
+  const back =
+    source?.querySelector<HTMLAnchorElement>("a.tosrc[data-back]") ??
+    source?.querySelector<HTMLAnchorElement>("a[data-back]");
   if (!source || !back) return;
   const heading = document.createElement("div");
   heading.className = "object-heading";

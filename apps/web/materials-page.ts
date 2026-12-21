@@ -155,7 +155,7 @@ export function lessonContent(
           );
         else
           files.push(
-            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${size || "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
+            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${readerPreview && size ? size : "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
           );
         break;
       }
