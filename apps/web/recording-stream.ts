@@ -74,7 +74,12 @@ export async function serveRecording(
     return;
   }
   try {
-    const { size } = await file.stat();
+    const stat = await file.stat();
+    if (!stat.isFile() || !stat.size) {
+      res.writeHead(404).end();
+      return;
+    }
+    const { size } = stat;
     const range = req.headers.range;
     const bounds = rangeFor(range, size);
     if (!bounds) {

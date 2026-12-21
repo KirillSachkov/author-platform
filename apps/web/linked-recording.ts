@@ -54,18 +54,22 @@ export function linkedRecording(
   const url = new URL(link.url);
   url.hash = "";
   const target = 'target="_blank" rel="noopener noreferrer"';
+  const local = embed && recordingDirectory;
   const chapters = link.chapters
     .map(({ start, title }) => {
       const time =
         Math.floor(start / 60) + ":" + String(start % 60).padStart(2, "0");
-      if (embed && recordingDirectory)
+      if (local)
         return `<button type="button" data-seek="${start}"><time>${time}</time><span>${h(title)}</span></button>`;
       return `<a ${target} href="${h(url.href)}#t=${start}"><time>${time}</time>${h(title)}</a>`;
     })
     .join("");
-  if (embed && recordingDirectory) {
+  const timeline = chapters
+    ? `<nav aria-label="Таймкоды">${chapters}</nav>`
+    : "";
+  if (local) {
     const path = "/recordings/" + block;
-    return `<section class="linked-recording" id="видеозапись"><video controls playsinline preload="none" aria-label="${h(title)}" poster="${path}.jpg" src="${path}.mp4"></video><p hidden data-video-error>Не удалось загрузить запись. <a ${target} href="${h(url.href)}">Открыть исходный урок ↗</a></p>${chapters ? `<nav aria-label="Таймкоды">${chapters}</nav>` : ""}</section>`;
+    return `<section class="linked-recording" id="видеозапись"><video controls playsinline preload="none" aria-label="${h(title)}" poster="${path}.jpg" src="${path}.mp4"></video><p hidden data-video-error>Не удалось загрузить запись. <a ${target} href="${h(url.href)}">Открыть исходный урок ↗</a></p>${timeline}</section>`;
   }
-  return `<section class="linked-recording" id="видеозапись"><a class="recording-link" ${target} href="${h(url.href)}">${icon("play", 28)}<span><small>Смотреть на ${h(url.hostname)} ↗</small>${h(title)}</span></a>${chapters ? `<nav aria-label="Таймкоды">${chapters}</nav>` : ""}</section>`;
+  return `<section class="linked-recording" id="видеозапись"><a class="recording-link" ${target} href="${h(url.href)}">${icon("play", 28)}<span><small>Смотреть на ${h(url.hostname)} ↗</small>${h(title)}</span></a>${timeline}</section>`;
 }
