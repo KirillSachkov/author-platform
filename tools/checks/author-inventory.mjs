@@ -141,10 +141,10 @@ function pagesFor(file, command) {
       return [
         command === "club.create" ? "/author/guides" : "/author/guides/:guide",
       ];
-    case "messages-client.ts":
-    case "message-composer.ts":
     case "telegram-stats.ts":
       return ["/author/telegram-stats"];
+    case "messages-client.ts":
+    case "message-composer.ts":
     case "funnels-client.ts":
       return ["/author/funnels"];
     case "support-page.ts":
