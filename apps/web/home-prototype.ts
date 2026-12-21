@@ -17,7 +17,7 @@ import { recordingFor } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
 type Courses = HomeData["cabinet"]["courses"];
-function byLastVisit(a: Courses[number], b: Courses[number]) {
+export function byLastVisit(a: Courses[number], b: Courses[number]) {
   return (b.progress?.visitedAt ?? "").localeCompare(
     a.progress?.visitedAt ?? "",
   );
