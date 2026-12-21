@@ -95,6 +95,7 @@ def next_message():
 
 def delivered(recipient, trial):
     assert next_message()["document"]
+    if not trial: update(recipient,"/subscribe")
     current = old_reservation()
     assert current is None, "A client without formatting support reserved a formatted delivery"
     assert (
@@ -308,7 +309,7 @@ def welcome():
     receipt = next(updates)
     answer = update(user, "/start", update_id=receipt)
     assert answer["method"] == "sendMessage" and answer["kind"] == "message"
-    assert "Войти через Telegram" in answer["text"] and "Пробный урок" not in answer["text"]
+    assert answer["platform"] and answer["text"] == "Войди на платформу через Telegram." and "Пробный урок" not in answer["text"]
     assert update(user, "/start", update_id=receipt)["kind"] == "ignored"
     assert (
         sql("SELECT count(*) FROM funnels.contact WHERE bot='controlled' AND id=:'u'", u=user)

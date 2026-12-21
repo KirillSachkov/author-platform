@@ -221,6 +221,7 @@ export function programmeEditor(
     );
   return `${editorBar({ label: "Курсы", route: "/author/materials" }, state, `${authorModes(base, false)}<button type="button" class="btn sm acc" data-open-dialog="publication">Опубликовать</button>`)}<div class="pg" id="editor" data-course="${courseRow.id}" data-version="${courseRow.version}"><div class="two"><div><div class="ed"><span class="edl">обложка</span><span class="cover" style="position: relative">${artwork("cover-" + courseRow.cover)}</span><div style="display: flex; gap: 8px; margin-top: 8px"><button type="button" class="btn sm sec" data-toggle="covers" aria-expanded="false" aria-controls="covers">${workIcon("image", 16)}Заменить</button></div><div class="cvbs" id="covers" hidden>${covers}</div></div><form class="ed" style="margin-top: 18px" id="rename-programme"><span class="edl">название</span>${titleField(courseRow.title)}${saveTitle}</form><div class="sh"><h2 class="h2">Программа</h2></div><div data-list="root">${programme}</div><div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">${opener("add-module-dialog", "plus", "Модуль")}${opener("add-item", "clip", "Материал вне модуля", 'data-destination="root"')}</div></div><div class="aside edside">${settings}</div></div>${dialogs}</div>`;
 }
+import { deliveryPage } from "./delivery-page.js";
 export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/courses", "http://localhost");
   const delivery = url.searchParams.get("delivery");
@@ -231,11 +232,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   ) {
     res
       .writeHead(303, {
-        Location: url.pathname,
+        Location: url.pathname + "?received=1",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "Set-Cookie":
-          "publication_delivery=" +
+          "publication_" +
+          url.pathname.split("/")[2] +
+          "=" +
           delivery +
           "; Path=/; HttpOnly; SameSite=Lax" +
           (process.env.STAND_TLS === "1" ? "; Secure" : ""),
@@ -248,6 +251,33 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     Cookie: req.headers.cookie ?? "",
     "Content-Type": "application/json",
   });
+  const mid = /^\/(?:api\/v1\/)?lessons\/([0-9a-f-]{36})(?:\/|$)/.exec(
+    url.pathname,
+  )?.[1];
+  const received =
+    mid &&
+    url.pathname === "/lessons/" + mid &&
+    url.searchParams.has("received");
+  const token =
+    mid &&
+    req.headers.cookie
+      ?.split(/;\s*/)
+      .find((c) => c.startsWith("publication_" + mid + "="))
+      ?.split("=")[1];
+  if (received) headers.delete("cookie");
+  if (
+    token &&
+    z.uuid().safeParse(token).success &&
+    (received || url.pathname.startsWith("/api/v1/lessons/"))
+  )
+    headers.set(
+      "cookie",
+      (received || url.pathname.endsWith("/opened")
+        ? ""
+        : (req.headers.cookie ?? "") + "; ") +
+        "publication_delivery=" +
+        token,
+    );
   const request = (path: string, body?: string) =>
     fetch(new URL(path, process.env.API_URL), {
       headers,
@@ -266,6 +296,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         url.pathname === api + "/news-preference" ||
         url.pathname.startsWith(api + "/live/") ||
         url.pathname.endsWith("/progress") ||
+        url.pathname.endsWith("/opened") ||
         url.pathname.endsWith("/bookmark"))
     ) {
       body = await readPostBody(req, res, 160000);
@@ -292,6 +323,28 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(405).end();
     return;
   }
+  if (received) {
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", lessonPolicy);
+    const response = token
+      ? await request("/api/v1" + url.pathname).catch(() => null)
+      : null;
+    if (!response?.ok) {
+      res.writeHead(response?.status ?? 410).end(deliveryPage());
+      return;
+    }
+    const { material, sizes } = z
+      .object({
+        material: draft,
+        sizes: z.record(z.string(), z.number().nullable()).optional(),
+      })
+      .parse(await response.json());
+    material.blocks = material.blocks.filter(
+      (b) => b.body.kind !== "reference",
+    );
+    res.end(deliveryPage(material, sizes));
+    return;
+  }
   const cookie = req.headers.cookie ?? "";
   const isAuthor = async () =>
     !inspection() && (await readAuthorAccess(req.headers.cookie)) === 200;
@@ -301,6 +354,21 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
+  if (
+    !inspection() &&
+    !cabinet &&
+    url.pathname === "/courses/library" &&
+    url.searchParams.get("filter") === "received"
+  ) {
+    res
+      .writeHead(303, {
+        Location:
+          "/account?returnTo=" +
+          encodeURIComponent("/courses/library?filter=received"),
+      })
+      .end();
+    return;
+  }
   const signIn =
     "/account?returnTo=" +
     encodeURIComponent(
@@ -321,6 +389,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
           })
           .end();
+  if (inspection()?.view === "guest" && url.pathname === "/courses/library") {
+    enter();
+    return;
+  }
   async function liveCourse(courseId: string) {
     const response = await request("/api/v1/courses/" + courseId).catch(
       () => null,

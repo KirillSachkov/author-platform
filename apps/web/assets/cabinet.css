@@ -395,7 +395,6 @@ summary::-webkit-details-marker {
 .app .ccard .cover {
   aspect-ratio: 16/7;
 }
-
 .app .btn.tgbtn {background:#0077b5;color:#fff}
 .app.solo > :is(.ghead,.nav,.side),
 .app.solo .main > .section-tabs,

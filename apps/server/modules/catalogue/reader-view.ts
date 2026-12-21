@@ -1,5 +1,7 @@
+import { publishedProgrammes } from "./adapters/database.js";
 import { randomUUID } from "node:crypto";
 import {
+  isCourseView,
   readerView,
   viewCookie,
 } from "../../../../packages/contracts/reader-view.js";
@@ -27,6 +29,11 @@ export async function catalogueRequest(
     (await resolveAccount(req.headers))?.role !== "author"
   )
     return new Response(null, { status: 403 });
+  if (
+    isCourseView(view.data) &&
+    !(await publishedProgrammes([view.data])).length
+  )
+    return new Response(null, { status: 404 });
   return withSimulatedReader({ accountId: randomUUID(), view: view.data }, () =>
     handle(req),
   );

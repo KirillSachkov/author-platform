@@ -6,13 +6,14 @@ import {
   courseInProgress,
   courseMeta,
   kindLabel,
+  cardLabel,
 } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
 import { nextSession, shortTime, liveRoute } from "./live-page.js";
 import { renderSteps, onboarding } from "./onboarding.js";
-import { hasRecordingLink, recordingSeconds } from "./linked-recording.js";
+import { recordingFor } from "./linked-recording.js";
 import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
 type Courses = HomeData["cabinet"]["courses"];
@@ -130,7 +131,9 @@ function broadcasts(data: HomeData) {
   const tiles = [...records]
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
     .map(([id, e], i) => {
-      const time = recordingSeconds(id) ?? cards.get(id)?.fact?.seconds;
+      const time =
+        recordingFor(id, cards.get(id)?.fact?.publishedAt)?.seconds ??
+        cards.get(id)?.fact?.seconds;
       const card = cards.get(id);
       const artwork = card?.route
         ? cardArt({ ...card, live: true }, true)
@@ -143,10 +146,11 @@ function broadcasts(data: HomeData) {
 }
 function material(c: KnowledgeCard, i: number, latest: boolean) {
   const f = c.fact;
-  const video = hasRecordingLink(c.id) || f?.kind === "video";
-  const time = recordingSeconds(c.id) ?? f?.seconds;
+  const linked = recordingFor(c.id, f?.publishedAt);
+  const video = linked || f?.kind === "video";
+  const time = linked?.seconds ?? f?.seconds;
   const label = c.live
-    ? "Запись эфира" + (time ? " · " + clock(time) : "")
+    ? cardLabel(c)
     : time
       ? "Видео · " + clock(time)
       : kindLabel(f);

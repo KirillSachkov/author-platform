@@ -105,6 +105,8 @@ ${field("Доступ на сколько дней", '<input class="inp" type="n
 <label class="adm-check"><input type="checkbox" name="renewable">Разрешить повторную выдачу после окончания срока</label>
 ${field("Название бесплатного материала", '<input class="inp" name="materialTitle" maxlength="100">')}
 ${field("Текст бесплатного материала", '<textarea class="inp big" name="materialContent" maxlength="20000"></textarea>')}
+<label class="adm-check"><input type="checkbox" name="singleMessage">Выдать материал одним сообщением</label>
+<p class="fine">Для этого режима выбери одну публикацию. В единственном шаге прикрепи MP4 без звука, добавь подпись до 900 знаков с учётом разметки и поставь задержку 0. Бот сам добавит кнопку «Открыть материал». Другие кнопки и переходы не нужны.</p>
 ${field("Первый шаг", '<input class="inp" name="first" required maxlength="32">')}
 <div class="adm-form" id="steps"></div>
 <button class="addb" type="button" id="add-step">${workIcon("plus", 18)}Добавить шаг</button>
@@ -125,6 +127,7 @@ ${field("История сообщения", '<select class="inp" id="message-hi
 <form class="adm-form" id="broadcast">
 ${field("Название для себя", '<input class="inp" name="postTitle" required maxlength="100">')}
 ${field("Назначение", '<select class="inp" name="target"><option value="selected">Выбранные подписчики бота</option><option value="all">Все подписчики бота</option><option value="channel">Публикация в канале</option></select>')}
+<fieldset id="interests"><legend>Кому из подписчиков</legend><label>Метка выпуска<input class="inp" name="releaseTag"></label><label>Идентификатор полученного материала<input class="inp" name="issued" list="issued-options"><datalist id="issued-options"></datalist></label><label>Тема материала<input class="inp" name="topic"></label><label><input type="checkbox" name="excludeClub"> Только с подтверждённым аккаунтом без действующего клуба</label></fieldset>
 <label class="field" data-recipients><span class="flab">Telegram ID получателей</span><textarea class="inp" name="recipients" required></textarea><small class="fine">До 100 контактов через запятую. Отписавшихся и повторы исключим.</small></label>
 <label class="field" data-exclude><span class="flab">Исключить купивших предложение</span><input class="inp" name="offerId" maxlength="36"><small class="fine">Для напоминания о покупке укажи код предложения.</small></label>
 ${messageField}

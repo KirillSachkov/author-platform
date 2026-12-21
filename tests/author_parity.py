@@ -194,9 +194,11 @@ async def exercise(writer, editor, publisher, owner, srv):
         editor, "funnel", "entry", source=source, versionId=published["versionId"]
     )
     assert entry["botUrl"].endswith("?start=f_" + source)
-    assert {"source": source, "versionId": published["versionId"]} in (
-        await same("funnel", "funnels", "list")
-    )["sources"]
+    sources = (await same("funnel", "funnels", "list"))["sources"]
+    assert [row for row in sources if row["source"] == source] == [
+        dict(source=source, versionId=published["versionId"], starts=0, fresh=0, returning=0,
+             delivered=0, opened=0, subscriptions=0, stops=0)
+    ]
     assert entry == cabinet(
         "funnels", dict(action="entry", source=source, versionId=published["versionId"])
     )

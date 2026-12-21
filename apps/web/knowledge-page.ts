@@ -1,5 +1,9 @@
-import { hasRecordingLink } from "./linked-recording.js";
-import { libraryTools, materialTypes, stateOptions } from "./library-tools.js";
+import {
+  libraryTools,
+  matchesMaterialType,
+  materialTypes,
+  stateOptions,
+} from "./library-tools.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { readerPreview } from "./reader-preview.js";
@@ -149,9 +153,7 @@ export function knowledgePage(data: KnowledgeData) {
       (c) =>
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
-        (!type ||
-          c.fact?.kind === type ||
-          (readerPreview && type === "video" && hasRecordingLink(c.id))) &&
+        matchesMaterialType(c.id, c.fact, type) &&
         (!course || c.courses.some((item) => item.id === course)) &&
         (!access || (access === "open" ? c.open : c.route !== null)),
     )
