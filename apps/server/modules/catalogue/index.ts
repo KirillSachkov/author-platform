@@ -175,11 +175,8 @@ export async function handleCourses(req: Request) {
       mid &&
       z.uuid().safeParse(mid).success
     ) {
-      const token = req.headers
-        .get("cookie")
-        ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
-      if (token && z.uuid().safeParse(token).success)
-        await openedPublication(token, mid);
+      const token = deliveryToken(req.headers);
+      if (token) await openedPublication(token, mid);
       return new Response(null, { status: 204 });
     }
     if (
@@ -476,15 +473,8 @@ async function readLesson(
       !course &&
       headers.get("cookie")?.includes("publication_delivery="))
   ) {
-    const token = headers
-      .get("cookie")
-      ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
-    if (
-      course ||
-      !token ||
-      !z.uuid().safeParse(token).success ||
-      (await publicationFromToken(token)) !== mid
-    )
+    const token = deliveryToken(headers);
+    if (course || !token || (await publicationFromToken(token)) !== mid)
       return error(account ? 403 : 401, "course_required");
   }
   if (key && resource === "playback") {
@@ -646,4 +636,11 @@ export function transferProgrammes(
 import { materialCategories } from "./adapters/database.js";
 export function publicationTopics(ids: string[]) {
   return materialCategories(ids);
+}
+
+function deliveryToken(headers: Headers) {
+  const value = headers
+    .get("cookie")
+    ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];
+  return z.uuid().safeParse(value).data;
 }

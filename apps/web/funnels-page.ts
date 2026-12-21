@@ -125,7 +125,7 @@ ${field("История сообщения", '<select class="inp" id="message-hi
 <form class="adm-form" id="broadcast">
 ${field("Название для себя", '<input class="inp" name="postTitle" required maxlength="100">')}
 ${field("Назначение", '<select class="inp" name="target"><option value="selected">Выбранные подписчики бота</option><option value="all">Все подписчики бота</option><option value="channel">Публикация в канале</option></select>')}
-<fieldset id="interests"><legend>Кому из подписчиков</legend><label>Метка выпуска<input class="inp" name="releaseTag"></label><label>Идентификатор полученного материала<input class="inp" name="issued"></label><label>Тема материала<input class="inp" name="topic"></label><label><input type="checkbox" name="excludeClub"> Только с подтверждённым аккаунтом без действующего клуба</label></fieldset>
+<fieldset id="interests"><legend>Кому из подписчиков</legend><label>Метка выпуска<input class="inp" name="releaseTag"></label><label>Идентификатор полученного материала<input class="inp" name="issued" list="issued-options"><datalist id="issued-options"></datalist></label><label>Тема материала<input class="inp" name="topic"></label><label><input type="checkbox" name="excludeClub"> Только с подтверждённым аккаунтом без действующего клуба</label></fieldset>
 <label class="field" data-recipients><span class="flab">Telegram ID получателей</span><textarea class="inp" name="recipients" required></textarea><small class="fine">До 100 контактов через запятую. Отписавшихся и повторы исключим.</small></label>
 <label class="field" data-exclude><span class="flab">Исключить купивших предложение</span><input class="inp" name="offerId" maxlength="36"><small class="fine">Для напоминания о покупке укажи код предложения.</small></label>
 ${messageField}

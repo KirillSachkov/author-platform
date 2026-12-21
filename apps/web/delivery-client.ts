@@ -33,6 +33,7 @@ function opened() {
   document.removeEventListener("visibilitychange", opened);
   void fetch("/api/v1" + location.pathname + "/opened", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: "{}",
     keepalive: true,
   }).catch(() => undefined);

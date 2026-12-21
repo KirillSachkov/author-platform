@@ -7,3 +7,13 @@ ALTER TABLE funnels.event DROP CONSTRAINT event_action_check,
 DROP TRIGGER funnel_action ON funnels.event;
 CREATE TRIGGER funnel_action AFTER INSERT OR UPDATE OF delivery_id ON funnels.event
  FOR EACH ROW WHEN (NEW.action <> 'subscribe') EXECUTE FUNCTION funnels.record_action();
+CREATE FUNCTION funnels.record_subscription() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE contact uuid;
+BEGIN
+ contact := activity.contact_ref(NEW.bot,NEW.contact_id);
+ PERFORM activity.append('bot.subscribed',contact::text || '/' || NEW.update_id,
+   jsonb_build_object('contact',contact,'update',NEW.update_id::text,'source',NEW.source_tag),NEW.occurred_at);
+ RETURN NEW;
+END $$;
+CREATE TRIGGER funnel_subscription AFTER INSERT ON funnels.event
+ FOR EACH ROW WHEN (NEW.action='subscribe') EXECUTE FUNCTION funnels.record_subscription();

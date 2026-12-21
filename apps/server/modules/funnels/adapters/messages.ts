@@ -19,6 +19,7 @@ import { purchasingAccounts } from "../../commerce/index.js";
 import type { TransactionQuery } from "../../../../../packages/runtime/transaction-query.js";
 import { uploadMedia, validAssets } from "./assets.js";
 
+const subscribed = "seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL";
 type Edition = {
   id: string;
   revision: number;
@@ -99,7 +100,7 @@ async function snapshot(
       : (
           await db.query<{ id: string }>(
             `SELECT id FROM funnels.contact
-  WHERE bot=$1 AND seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL AND unsubscribed_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2))
+  WHERE bot=$1 AND ${subscribed} AND ($2::text[] IS NULL OR id=ANY($2))
   ORDER BY id`,
             [bot, target.recipients === "all" ? null : target.recipients],
           )
@@ -433,7 +434,7 @@ export async function activeMessage(
       1 &&
     !!(
       await db.query(
-        "SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND seen_entry_at IS NOT NULL AND subscribed_at IS NOT NULL AND unsubscribed_at IS NULL FOR SHARE",
+        `SELECT FROM funnels.contact WHERE bot=$1 AND id=$2 AND ${subscribed} FOR SHARE`,
         [bot, contact],
       )
     ).rowCount

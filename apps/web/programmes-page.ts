@@ -270,7 +270,9 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   )
     headers.set(
       "cookie",
-      (received ? "" : (req.headers.cookie ?? "") + "; ") +
+      (received || url.pathname.endsWith("/opened")
+        ? ""
+        : (req.headers.cookie ?? "") + "; ") +
         "publication_delivery=" +
         token,
     );

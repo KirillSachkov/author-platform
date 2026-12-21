@@ -187,6 +187,42 @@ async function registerContact(db: Db, bot: string, id: string) {
   );
 }
 
+function withInvitation(text: string) {
+  return (
+    text +
+    "\n\nПолучать продолжение и новости автора – /subscribe. Отказаться – /stop."
+  );
+}
+async function previewDelivery(material: FunnelDraft["material"]) {
+  if (!("publicationId" in material)) return [withInvitation(material.title)];
+  const ids = publications(material);
+  const titles = await publishedLessonSummaries(ids);
+  return ids.map((id, i) =>
+    withInvitation(
+      publicationText(
+        titles.find((t) => t.id === id)?.title,
+        i,
+        ids.length,
+        "[личная ссылка]",
+      ),
+    ),
+  );
+}
+function publicationText(
+  title: string | undefined,
+  index: number,
+  total: number,
+  link: string,
+) {
+  return (
+    (total > 1
+      ? "Урок " + String(index + 1) + " из " + String(total) + "\n"
+      : "") +
+    (title ? title.slice(0, 200) + "\n" : "") +
+    "Открыть материал\n" +
+    link
+  );
+}
 function publicationLink(materialId: string, token?: string) {
   const url = new URL(
     "/lessons/" + materialId,
@@ -195,7 +231,7 @@ function publicationLink(materialId: string, token?: string) {
       "http://localhost",
   );
   if (token) url.searchParams.set("delivery", token);
-  return { text: "Открыть материал на платформе\n" + url.href };
+  return url.href;
 }
 function publications(material: FunnelDraft["material"]) {
   return "publicationId" in material
@@ -214,7 +250,10 @@ async function checkStepAssets(db: Db, bot: string, draft: FunnelDraft) {
 
 async function readiness(draft: FunnelDraft) {
   const ids = publications(draft.material);
-  if (ids.length && (await publishedLessonSummaries(ids)).length !== ids.length)
+  const selected = ids.length ? await publishedLessonSummaries(ids) : [];
+  if (selected.some((p) => !p.open && p.videoBlocks.length))
+    return { valid: false, reason: "protected_video" } as const;
+  if (selected.length !== ids.length)
     return { valid: false, reason: "publication_required" } as const;
   if (!validateGraph(draft))
     return { valid: false, reason: "invalid_graph" } as const;
@@ -243,6 +282,11 @@ async function enqueueMaterials(
   }
   const ids = publications(material);
   const titles = await publishedLessonSummaries(ids);
+  if (
+    titles.length !== ids.length ||
+    titles.some((p) => !p.open && p.videoBlocks.length)
+  )
+    stopped = true;
   let notified = false;
   for (const [index, publicationId] of ids.entries()) {
     const id = randomUUID();
@@ -268,17 +312,14 @@ async function enqueueMaterials(
       });
       continue;
     }
-    const body = publicationLink(publicationId, token);
-    const title = titles.find((t) => t.id === publicationId)?.title;
-    if (title) body.text = title.slice(0, 200) + "\n" + body.text;
-    if (ids.length > 1)
-      body.text =
-        "Урок " +
-        String(index + 1) +
-        " из " +
-        String(ids.length) +
-        "\n" +
-        body.text;
+    const body = {
+      text: publicationText(
+        titles.find((t) => t.id === publicationId)?.title,
+        index,
+        ids.length,
+        publicationLink(publicationId, token),
+      ),
+    };
     await enqueue(db, { ...recipient, id, kind: "material", body });
   }
 }
@@ -362,7 +403,7 @@ async function activeParticipation(
      JOIN funnels.contact c ON c.bot = p.bot AND c.id = p.contact_id
      LEFT JOIN funnels.version v ON v.id = p.version_id
      WHERE p.id = $1 AND v.stopped_at IS NULL
-       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND c.unsubscribed_at IS NULL AND c.introduction=p.id))`,
+       AND (p.operation_id IS NOT NULL OR (c.subscribed_at IS NOT NULL AND c.introduction=p.id))`,
       [id],
     )
   ).rows[0];
@@ -475,7 +516,7 @@ export function receiveFunnelEvent(bot: string, event: FunnelEvent) {
         return;
       case "subscribe":
         await db.query(
-          "UPDATE funnels.contact SET subscribed_at=clock_timestamp(),unsubscribed_at=NULL WHERE bot=$1 AND id=$2",
+          "UPDATE funnels.contact SET subscribed_at=clock_timestamp() WHERE bot=$1 AND id=$2",
           [bot, event.telegramId],
         );
         return introduce(db, bot, event.telegramId);
@@ -619,6 +660,7 @@ export function applyFunnelCommand(
           ? ok({
               revision: draft.revision,
               draft: draft.content,
+              deliveryPreview: await previewDelivery(draft.content.material),
               ...(await readiness(draft.content)),
             })
           : error(404, "draft_not_found");
@@ -673,7 +715,7 @@ export function applyFunnelCommand(
         ).rows[0];
         if (existing && existing.version_id !== command.versionId)
           return error(409, "source_conflict");
-        if (!existing) {
+        {
           const version = (
             await db.query<Version>(
               "SELECT * FROM funnels.version WHERE id = $1",
@@ -682,12 +724,13 @@ export function applyFunnelCommand(
           ).rows[0];
           if (!version) return error(404, "version_not_found");
           if (version.stopped_at) return error(409, "version_stopped");
-          if (!(await readiness(version.content)).valid)
-            return error(409, "publication_required");
-          await db.query(
-            "INSERT INTO funnels.source (tag, version_id) VALUES ($1,$2)",
-            [command.source, command.versionId],
-          );
+          const check = await readiness(version.content);
+          if (!check.valid) return error(409, check.reason);
+          if (!existing)
+            await db.query(
+              "INSERT INTO funnels.source (tag, version_id) VALUES ($1,$2)",
+              [command.source, command.versionId],
+            );
         }
         return ok({ source: command.source, start: "f_" + command.source });
       }
@@ -744,13 +787,7 @@ const deliveryPayload = (job: ReservedDelivery): FunnelDelivery => ({
   id: job.id,
   chat: job.channel_id ?? job.contact_id,
   ...job.body,
-  ...(job.kind === "material" && !job.operation_id && job.entry_update_id
-    ? {
-        text:
-          "Получать продолжение и новости автора – /subscribe. Отказаться – /stop.\n\n" +
-          job.body.text,
-      }
-    : {}),
+  ...(job.kind === "material" ? { text: withInvitation(job.body.text) } : {}),
   ...(job.offer_id && job.offer_source
     ? { offer: { id: job.offer_id, source: job.offer_source } }
     : {}),

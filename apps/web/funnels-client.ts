@@ -43,6 +43,8 @@ const attempts = new Map<string, string>();
 const errors: Record<string, string> = {
   stale_draft:
     "Черновик изменился. Открой сохранённую редакцию и повтори правку.",
+  protected_video:
+    "Закрытое видео требует подтверждённого входа. Для выдачи выбери материал без закрытой записи.",
   publication_required: "Проверь, что все выбранные материалы опубликованы.",
   invalid_graph:
     "Проверь первый шаг, переходы и ветви. Все шаги должны быть достижимы, без циклов.",
@@ -133,6 +135,9 @@ async function refresh() {
     ...catalog.publications.map((p) => option(p.title, p.id)),
   );
   publications.value = selected;
+  required("#issued-options").replaceChildren(
+    ...catalog.publications.map((p) => option(p.title, p.id)),
+  );
   draftSelect.replaceChildren(
     option("Новая цепочка", ""),
     ...catalog.drafts.map((draft) => option(draft.title, draft.slug)),
@@ -470,6 +475,12 @@ required<HTMLButtonElement>("#preview").onclick = () =>
     draftResult.textContent = view.valid
       ? "Редакция " + view.revision + " готова к публикации."
       : readinessMessage(view);
+    if (view.valid && view.deliveryPreview) {
+      const message = document.createElement("p");
+      message.style.whiteSpace = "pre-line";
+      message.textContent = view.deliveryPreview.join("\n\n");
+      draftResult.append(message);
+    }
   });
 required<HTMLButtonElement>("#publish").onclick = () =>
   run(async () => {

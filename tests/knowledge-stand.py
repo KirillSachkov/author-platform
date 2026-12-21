@@ -79,7 +79,7 @@ try:
             expect(200,"delegation/revoke",{},author)
     assert author_command("funnels","preview",slug=ref)["draft"]["material"]==draft["material"]
     ident=int(uuid4().hex[:12],16)
-    link=issue(ref,ident).splitlines()[-1]
+    link=next(line for line in issue(ref,ident).splitlines() if line.startswith(web))
     assert urlparse(link).netloc==urlparse(web).netloc and urlparse(link).path=="/"+route
     guest=build_opener(HTTPCookieProcessor(CookieJar()))
     html=guest.open(link).read().decode()
@@ -88,7 +88,7 @@ try:
     def metrics():
         return next(s for s in author_command("funnels","list")["sources"] if s["source"]==ref)
     assert metrics()["opened"]==0 and metrics()["subscriptions"]==0
-    guest.open(Request(web+"/api/v1/"+route+"/opened",data=b"{}",headers={"Content-Type":"application/json"})).close()
+    guest.open(Request(web+"/api/v1/"+route+"/opened",data=b"{}",headers={"Content-Type":"application/json","Origin":web})).close()
     assert metrics()["opened"]==1 and metrics()["starts"]==1
     assert guest.open(web+attachment).read()==b"abc"
     expect(401,route)
@@ -177,7 +177,7 @@ try:
                 break
     assert len(delivered) == 3 and delivered[2] == "Продолжение", delivered
     for message,material,content in zip(delivered,[mid,hidden],["Рабочий шаблон","Закрытая страница"]):
-        link = message.splitlines()[-1]
+        link = next(line for line in message.splitlines() if line.startswith(web))
         assert urlparse(link).path == "/lessons/"+material
         assert content in build_opener(HTTPCookieProcessor(CookieJar())).open(link).read().decode()
     sql("UPDATE access_publication_deliveries SET expires_at=now()-interval '1 second' WHERE source=:'source' AND received_at IS NOT NULL",source=mini)
@@ -199,6 +199,31 @@ try:
     with ThreadPoolExecutor(max_workers=2) as executor:
         list(executor.map(lambda _:update(concurrent,"/subscribe"),range(2)))
     assert tick()["chat"]==str(concurrent) and tick()["kind"]=="idle"
+    author_command("courses/club/guides","categorize",ids=[mid],category="Наблюдения")
+    def review():
+        identity=str(uuid4())
+        target=dict(kind="broadcast",source=ref,publicationId=mid,topic="Наблюдения",excludeClub=True,recipients="all")
+        message=dict(title="Продолжение",body=dict(text="Следующий выпуск"),target=target,sendAt=None)
+        saved=author_command("funnels","compose",id=identity,expectedRevision=0,draft=message)
+        version=dict(id=identity,expectedRevision=saved["revision"])
+        plan=author_command("funnels","review",**version)["approval"]
+        assert plan["eligible"]==[str(user)] and plan["audience"]==1
+        operation=str(uuid4())
+        author_command("funnels","confirm",**version,operationId=operation,approval=plan,confirmed=True)
+        return operation
+    review()
+    assert tick()["chat"]==str(user) and tick()["kind"]=="idle"
+    operation=review()
+    sql("INSERT INTO access_purchase_rights(purchase_id,account_id,kind,target_id,expires_at) VALUES (:'p',:'u','club','00000000-0000-4000-8000-000000000040',NULL)",p=str(uuid4()),u=uid)
+    assert tick()["kind"]=="idle"
+    assert author_command("funnels","status",operationId=operation)["deliveries"]=={"suppressed":1}
+    update(user,"/stop")
+    assert tick()["text"]=="Рассылка отключена."
+    issue(ref)
+    assert tick()["kind"]=="idle"
+    update(user,"/subscribe")
+    assert tick()["kind"]=="idle"
+    assert metrics()["subscriptions"]>=1
     print(json.dumps({"miniCourse":True,"revision":revision,"provider":"controlled","crossDevice":True,"deduplicated":True,
                       "expiry":True,"independentAttachmentAccess":True,"availableLessonSearch":True,"mcp":True}))
 finally:
