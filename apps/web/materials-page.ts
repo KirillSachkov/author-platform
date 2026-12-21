@@ -181,7 +181,7 @@ export function lessonContent(
           stepOpen = true;
         } else if (body.style === "markdown")
           out.push(
-            (readerPreview && !preview
+            (readerPreview && !preview && !inspection()
               ? linkedRecording(material.id, id, material.title, body.text)
               : undefined) ?? renderMarkdown(body.text),
           );

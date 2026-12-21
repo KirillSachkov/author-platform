@@ -13,9 +13,9 @@ const recording = z.object({
   publishedAt: z.iso.datetime().optional(),
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   url: z.url({ protocol: /^https$/ }),
-  chapters: z.array(
-    z.object({ start: z.int().nonnegative(), title: z.string() }),
-  ),
+  chapters: z
+    .array(z.object({ start: z.int().nonnegative(), title: z.string() }))
+    .transform((chapters) => chapters.sort((a, b) => a.start - b.start)),
 });
 const links = z
   .record(z.uuid(), recording)
