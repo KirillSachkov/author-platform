@@ -39,7 +39,7 @@ function reviewMessage(
     target.kind === "channel"
       ? "Канал " + approval.destination
       : (target.recipients === "all"
-          ? "Все подписчики бота"
+          ? "Подписчики · " + approval.eligible?.join(", ")
           : "Получат по Telegram ID · " + approval.eligible?.join(", ")) +
         "\nДоступных адресатов · " +
         approval.audience +
@@ -71,6 +71,10 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
   const title = get<HTMLInputElement>("[name=postTitle]");
   const audience = get<HTMLSelectElement>("[name=target]");
   const recipients = get<HTMLTextAreaElement>("[name=recipients]");
+  const tag = get<HTMLInputElement>("[name=releaseTag]"),
+    issued = get<HTMLInputElement>("[name=issued]"),
+    topic = get<HTMLInputElement>("[name=topic]"),
+    exclude = get<HTMLInputElement>("[name=excludeClub]");
   const offer = get<HTMLInputElement>("[name=offerId]");
   const clock = get<HTMLInputElement>("[name=sendAt]");
   const editor = messageComposer(form, request);
@@ -115,6 +119,7 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
       });
   }
   function fields() {
+    get<HTMLElement>("#interests").hidden = audience.value === "channel";
     recipients.disabled = audience.value !== "selected";
     get<HTMLElement>("[data-recipients]").hidden = recipients.disabled;
     offer.disabled = audience.value === "channel";
@@ -128,6 +133,12 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
         ? { kind: "channel" }
         : {
             kind: "broadcast",
+            ...(tag.value.trim() ? { source: tag.value.trim() } : {}),
+            ...(issued.value.trim()
+              ? { publicationId: issued.value.trim() }
+              : {}),
+            ...(topic.value.trim() ? { topic: topic.value.trim() } : {}),
+            ...(exclude.checked ? { excludeClub: true } : {}),
             recipients:
               audience.value === "all"
                 ? "all"
@@ -194,6 +205,11 @@ export function messagesClient(request: Request, operation: HTMLInputElement) {
         : target?.recipients === "all"
           ? "all"
           : "selected";
+    const filters = target?.kind === "broadcast" ? target : undefined;
+    tag.value = filters?.source ?? "";
+    issued.value = filters?.publicationId ?? "";
+    topic.value = filters?.topic ?? "";
+    exclude.checked = filters?.excludeClub ?? false;
     if (target?.kind === "broadcast") {
       recipients.value =
         target.recipients === "all" ? "" : target.recipients.join(", ");

@@ -2123,7 +2123,7 @@ dialog.chapter-dialog {
 .lesson-question small {position:absolute;bottom:calc(100% + 4px);right:0;font-size:12px;color:var(--mfg)}
 .lesson-question svg {margin-bottom:10px;flex-shrink:0}
 .app .prose figure {position:relative}
-.app .prose .fig {position:relative;height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
+.app .prose .fig {position:relative;min-width:50px;min-height:50px;height:auto;aspect-ratio:auto;background:transparent;border-radius:16px}
 .app .prose .fig:has(picture) {width:fit-content;max-width:100%;margin-inline:auto}
 .app .prose .fig img {height:auto}
 .app .prose .figcap {margin:.65em 0 0;color:color-mix(in srgb,var(--fg) 82%,var(--card));line-height:1.55}
@@ -2173,7 +2173,7 @@ dialog.chapter-dialog {
 
 .app .course-crumbs,.app .course-crumbs a,.course-name {display:flex;align-items:center}
 .app .course-crumbs {gap:8px;flex-wrap:wrap;font-size:14px;margin:0 0 10px}
-.app .course-crumbs a {gap:6px;min-height:42px;color:var(--mfg);font-size:inherit}
+.app .course-crumbs a {gap:6px;min-height:44px;color:var(--mfg);font-size:inherit}
 .app .course-crumbs .course-continue {margin-left:auto;color:var(--acct);font-weight:650}
 .app .course-crumbs a:hover {color:var(--fg)}
 .app .course-crumbs .back-link svg {display:none}

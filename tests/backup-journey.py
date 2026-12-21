@@ -118,7 +118,7 @@ if phase == "seed":
     order = purchase(author, buyer, course, 36000)["order"]
     wait(lambda: purchase_messages() == 1 and sql("SELECT mail_state FROM commerce_purchases") == "sent")
     period = start_monthly_renewal(author)
-    sql("INSERT INTO funnels.contact(bot,id,seen_entry_at) VALUES('controlled','43001',now())")
+    sql("INSERT INTO funnels.contact(bot,id,seen_entry_at,subscribed_at) VALUES('controlled','43001',now(),now())")
     operation = str(uuid4())
     from approved_message import broadcast
     broadcast(author, operationId=operation, recipients=["43001"], text="Практикум")

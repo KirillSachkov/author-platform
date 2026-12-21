@@ -96,13 +96,15 @@ function boxes(data: Buffer, include: (type: string, body: Buffer) => void) {
   return true;
 }
 
-function sampleDescriptions(data: Buffer) {
+function sampleDescriptions(data: Buffer, animation: boolean) {
   if (data.length < 8) return false;
   const count = data.readUInt32BE(4);
   let entries = 0;
-  let picture = false;
-  const valid = boxes(data.subarray(8), (_type, sample) => {
+  let picture = false,
+    avc = true;
+  const valid = boxes(data.subarray(8), (type, sample) => {
     entries++;
+    if (animation && type !== "avc1" && type !== "avc3") avc = false;
     // A VisualSampleEntry starts with the base sample entry, dimensions,
     // resolution, frame count, compressor name and depth before codec boxes.
     if (
@@ -112,10 +114,10 @@ function sampleDescriptions(data: Buffer) {
     )
       picture = true;
   });
-  return valid && entries === count && picture;
+  return valid && entries === count && picture && avc;
 }
 
-function videoInfo(info: Buffer) {
+function videoInfo(info: Buffer, animation: boolean) {
   let header = false,
     table = false;
   const valid = boxes(info, (type, data) => {
@@ -123,18 +125,20 @@ function videoInfo(info: Buffer) {
     if (type !== "stbl") return;
     let descriptions = false;
     const complete = boxes(data, (key, child) => {
-      if (key === "stsd") descriptions = sampleDescriptions(child);
+      if (key === "stsd") descriptions = sampleDescriptions(child, animation);
     });
     table = complete && descriptions;
   });
   return valid && header && table;
 }
 
-function videoTrack(movie: Buffer) {
+function videoTrack(movie: Buffer, animation: boolean) {
+  let tracks = 0;
   let video = false;
   return (
     boxes(movie, (type, track) => {
       if (type !== "trak") return;
+      tracks++;
       let validTrack = false;
       const complete = boxes(track, (key, media) => {
         if (key !== "mdia") return;
@@ -143,20 +147,23 @@ function videoTrack(movie: Buffer) {
         const valid = boxes(media, (name, data) => {
           if (name === "hdlr" && data.toString("latin1", 8, 12) === "vide")
             image = true;
-          if (name === "minf") samples = videoInfo(data);
+          if (name === "minf") samples = videoInfo(data, animation);
         });
         if (valid && image && samples) validTrack = true;
       });
       if (complete && validTrack) video = true;
-    }) && video
+    }) &&
+    video &&
+    (!animation || tracks === 1)
   );
 }
 
-function mp4(bytes: Buffer) {
+function mp4(bytes: Buffer, animation = false) {
   if (bytes.toString("latin1", 4, 8) !== "ftyp") return false;
   let brand = false,
     video = false,
-    content = false;
+    content = false,
+    movies = 0;
   const valid = boxes(bytes, (type, data) => {
     if (type === "ftyp" && data.length >= 8) {
       for (let offset = 0; offset + 4 <= data.length; offset += 4) {
@@ -171,10 +178,18 @@ function mp4(bytes: Buffer) {
         }
       }
     }
-    if (type === "moov" && videoTrack(data)) video = true;
+    if (type === "moov") {
+      movies++;
+      if (videoTrack(data, animation)) video = true;
+    }
     if (type === "mdat" && data.length) content = true;
   });
-  return valid && brand && video && content;
+  return valid && brand && video && content && (!animation || movies === 1);
+}
+
+// Telegram animations use one AVC track, with no audio or alternate tracks.
+export function silentAnimation(data: Buffer) {
+  return mp4(data, true);
 }
 
 export function visualType(data: Buffer) {

@@ -13,14 +13,18 @@ await test("imported media requires current lesson access and an unchanged block
   t.after(() => rm(dir, { recursive: true }));
   await writeFile(join(dir, block + ".mp4"), "0123456789");
   await writeFile(join(dir, block + ".jpg"), "poster");
+  let allowed = true;
+  let visits = 0;
   let text = "Запись";
   const web = await startWebFixture(
     (req, res) => {
-      if (
-        req.url !== "/api/v1/lessons/" + id ||
-        req.headers.cookie !== "session=yes"
-      )
+      if (!allowed || req.headers.cookie !== "session=yes")
         return json(res, 403, {});
+      const path = "/api/v1/lessons/" + id;
+      if (req.url === path + "/recordings/" + block)
+        return json(res, 200, { text });
+      if (req.url !== path) return json(res, 404, {});
+      visits++;
       return json(res, 200, {
         material: {
           id,
@@ -46,7 +50,10 @@ await test("imported media requires current lesson access and an unchanged block
           material: id,
           url: "https://example.org/lesson",
           digest: createHash("sha256").update(text).digest("hex"),
-          chapters: [{ start: 75, title: "Настройки" }],
+          chapters: [
+            { start: 75, title: "Настройки" },
+            { start: 0, title: "Начало" },
+          ],
         },
       }),
     },
@@ -55,10 +62,9 @@ await test("imported media requires current lesson access and an unchanged block
   const headers = { Cookie: "session=yes" };
   const url = web.url + "/recordings/" + block + ".mp4";
   const page = await fetch(web.url + "/lessons/" + id, { headers });
-  assert.match(
-    await page.text(),
-    /<video [^>]*controls[^>]*src="\/recordings\//,
-  );
+  const html = await page.text();
+  assert.match(html, /data-seek="0".*data-seek="75"/);
+  assert.match(html, /<video [^>]*controls[^>]*src="\/recordings\//);
   assert.equal((await fetch(url)).status, 404);
   const part = await fetch(url, {
     headers: { ...headers, Range: "bytes=2-5" },
@@ -72,6 +78,11 @@ await test("imported media requires current lesson access and an unchanged block
   );
   const poster = url.replace(".mp4", ".jpg");
   assert.equal(await (await fetch(poster, { headers })).text(), "poster");
+  assert.equal(visits, 1);
+  allowed = false;
+  assert.equal((await fetch(url, { headers })).status, 404);
+  assert.equal((await fetch(poster, { headers })).status, 404);
+  allowed = true;
   text = "Новый блок";
   assert.equal((await fetch(url, { headers })).status, 404);
   assert.equal((await fetch(poster, { headers })).status, 404);

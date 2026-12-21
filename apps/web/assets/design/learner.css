@@ -531,15 +531,7 @@ h2 {margin:0}
 .app.app .authw {padding-top:80px}
 }
 .authmark {width:52px;height:52px;border-radius:16px;background:var(--pri);color:var(--accd);display:grid;place-items:center;font-weight:800;font-size:20px}
-.app .btn.tgbtn {background:#0077b5;color:#fff}
-.app.solo > :is(.ghead,.nav,.side),
-.app.solo .main > .section-tabs,
-.app.solo .reader-switch,
-.app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
-.app.solo .statw h1:focus,
-.app.solo .authw h1:focus {outline:none}
-#telegram-step .pring {color:#0077b5}
-#telegram-step .pring.spin::after {border-bottom-color:currentColor;border-right-color:currentColor}
+.tgbtn {background:oklch(0.55 0.12 240);color:#fff}
 .or {display:flex;align-items:center;gap:10px;color:var(--mfg);font-size:13px;margin:4px 0}
 .or::before,
 .or::after {content:'';flex:1;height:1px;background:var(--bd)}
@@ -1584,7 +1576,7 @@ h2 {margin:0}
 }
 .sava,
 .pava {background:var(--pri);color:var(--card)}
-
+.tgbtn {background:var(--pri);color:var(--card)}
 .livec {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .livec .rt {flex:1 1 170px}
 .livec .la {margin:0;display:flex;gap:8px;flex:0 1 auto}
