@@ -506,7 +506,19 @@ entry.onsubmit = (event) => {
     link.className = "link";
     link.href = view.botUrl;
     link.textContent = view.botUrl;
-    required("#entry-result").replaceChildren(link);
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn";
+    copy.textContent = "Скопировать ссылку";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        copy.textContent = "Скопировано";
+      } catch {
+        window.getSelection()?.selectAllChildren(link);
+      }
+    };
+    required("#entry-result").replaceChildren(link, copy);
     await refresh();
   });
 };

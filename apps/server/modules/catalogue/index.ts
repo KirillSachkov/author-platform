@@ -456,7 +456,12 @@ async function readLesson(
   const account = await resolveAccount(headers);
   const edition = await editionAccess(mid, course, account);
   if (!edition) return error(404, "not_found");
-  if (!edition.allowed) {
+  if (
+    !edition.allowed ||
+    (!account &&
+      !course &&
+      headers.get("cookie")?.includes("publication_delivery="))
+  ) {
     const token = headers
       .get("cookie")
       ?.match(/(?:^|;\s*)publication_delivery=([0-9a-f-]{36})(?:;|$)/)?.[1];

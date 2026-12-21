@@ -108,6 +108,7 @@ const scripts = new Map(
     "/video-time.js": "./video-time.js",
     "/video-transfer.js": "./video-transfer.js",
     "/materials.js": "./materials-client.js",
+    "/delivery.js": "./delivery-client.js",
     "/knowledge.js": "./knowledge-client.js",
     "/learning.js": "./learning-client.js",
     "/entry-route.js": "./entry-route.js",

@@ -240,6 +240,7 @@ async function enqueueMaterials(
     });
   }
   const ids = publications(material);
+  const titles = await publishedLessonSummaries(ids);
   let notified = false;
   for (const [index, publicationId] of ids.entries()) {
     const id = randomUUID();
@@ -266,6 +267,8 @@ async function enqueueMaterials(
       continue;
     }
     const body = publicationLink(publicationId, token);
+    const title = titles.find((t) => t.id === publicationId)?.title;
+    if (title) body.text = title.slice(0, 200) + "\n" + body.text;
     if (ids.length > 1)
       body.text =
         "Урок " +
@@ -648,6 +651,8 @@ export function applyFunnelCommand(
           ).rows[0];
           if (!version) return error(404, "version_not_found");
           if (version.stopped_at) return error(409, "version_stopped");
+          if (!(await readiness(version.content)).valid)
+            return error(409, "publication_required");
           await db.query(
             "INSERT INTO funnels.source (tag, version_id) VALUES ($1,$2)",
             [command.source, command.versionId],
