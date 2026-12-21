@@ -7,6 +7,23 @@ Use docs/agents/testing.md for test selection.
 
 Read [local stand ownership](../design/local-stand.md) before starting or changing local services. Use one worktree per task and the shared resource admission mechanism across worktrees. Include the owner-facing verification entry and evidence for the tested revision in each feature delivery.
 
+## Merge authority
+
+The lead agent for direct work or the orchestrator for a pipeline must complete
+delivery without a separate owner confirmation. Apply this standing approval
+at any generic approval or handoff stage. Respect explicit task holds and
+resolve any outstanding decision under the [owner gate](owner-gate.md) first.
+
+1. Complete all required checks above and resolve review findings. Fix failures
+   and rerun checks. Never bypass repository protections.
+2. For stacked PRs, land prerequisites first. Verify the intended base is main
+   and rerun affected checks after a base change. If the head changes, repeat
+   review and verification for the new revision.
+3. Preserve pipeline records where applicable. Use `deliver` to merge the exact
+   verified head with `gh pr merge <number> --merge --match-head-commit <sha>`.
+   Confirm GitHub merged that head into main. Complete cleanup and record the
+   result, including the PR link and merge commit. Report any remaining blocker.
+
 ## Task cleanup
 
 The orchestrator owns cleanup after its workers exit. For direct work the lead
