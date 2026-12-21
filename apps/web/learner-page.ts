@@ -1,4 +1,11 @@
 import {
+  libraryTools,
+  matchesDuration,
+  matchesMaterialType,
+} from "./library-tools.js";
+import { readerPreview } from "./reader-preview.js";
+import { illustration } from "./course-layouts.js";
+import {
   backBar,
   backLink,
   cabinetPage,
@@ -18,6 +25,7 @@ import {
   courseRoute,
   kindLabel,
   materialCard,
+  materialsCount,
 } from "./course-cards.js";
 import {
   chapterBlock,
@@ -92,7 +100,11 @@ function moduleOf(course: LearnerProgramme, id: string | undefined) {
     (e) => "lessons" in e && e.lessons.some((p) => p.materialId === id),
   );
 }
-function programmeRows(course: LearnerProgramme, preview: boolean) {
+function programmeRows(
+  course: LearnerProgramme,
+  preview: boolean,
+  grid: boolean,
+) {
   const facts = new Map(course.materials.map((m) => [m.id, m]));
   const resume = course.progress?.resume?.id;
   const opened =
@@ -135,35 +147,60 @@ function programmeRows(course: LearnerProgramme, preview: boolean) {
     const open = entry.id === opened?.id;
     const here = open && resume && moduleOf(course, resume) === entry;
     const list = `programme-${entry.id}`;
+    if (grid) {
+      const count = done
+        ? done + " из " + all
+        : all
+          ? plural(all, ["урок", "урока", "уроков"])
+          : "В планах";
+      const rows = entry.lessons.map(lesson).join("");
+      const panel = `<dialog class="chapter-dialog" id="${list}" aria-labelledby="${list}-title">
+        <div class="chapter-inner">
+          <div class="chapter-grip" aria-hidden="true"></div>
+          <div class="chapter-top">
+            ${illustration(number, !all)}
+            <div><span class="chapter-index">Глава ${number} · ${plural(all, ["урок", "урока", "уроков"])}</span>
+            <h2 id="${list}-title">${h(entry.title)}</h2></div>
+            <button type="button" aria-label="Закрыть" data-close-chapter autofocus><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M5 5l10 10M5 15 15 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+          </div>
+          <div class="chapter-lessons">${rows}</div>
+        </div>
+      </dialog>`;
+      return `<div class="mod chapter-card">
+      <button type="button" class="mhead" aria-haspopup="dialog" data-open-chapter="${list}" ${all ? "" : "disabled"}>
+      ${illustration(number, !all)}
+      <span class="chapter-copy"><span class="chapter-index">Глава ${number}${here ? "<b>Сейчас</b>" : ""}</span><strong>${h(entry.title)}</strong>
+      <span class="chapter-count">${count}${done ? `<progress value="${done}" max="${all}"></progress>` : ""}${all ? icon("chevron", 16, { cls: "chev" }) : ""}</span></span></button>
+      ${panel}</div>`;
+    }
     return `<div class="mod"><button type="button" class="mhead" aria-expanded="${open}" aria-controls="${list}">${moduleNumber(number, Boolean(here))}<span class="mt"><span class="mtt">${h(entry.title)}</span><span class="mono mutc">${moduleCount(done, all, " уроков")}</span></span>${icon("down", 20, { cls: "chev" + (open ? " open" : "") })}</button><div class="mlist" id="${list}"${open ? "" : " hidden"}>${entry.lessons.map(lesson).join("")}</div></div>`;
   }
   return (
     groups
-      .map((group) =>
-        group
-          .map((entry) => ("lessons" in entry ? module(entry) : lesson(entry)))
-          .join("")
-          .replace(
-            /^(?!<div class="mod">)([\s\S]+)$/,
-            '<div class="mod">$1</div>',
-          ),
-      )
+      .map((group) => {
+        const first = group[0];
+        if (first && "lessons" in first) return module(first);
+        const rows = group.flatMap(lessonsOf).map(lesson).join("");
+        return rows ? `<div class="mod">${rows}</div>` : "";
+      })
       .join("") ||
     '<p class="empty">В программе пока нет опубликованных уроков.</p>'
   );
 }
 
 export interface ProgrammeView {
+  steps?: string | undefined;
   course: LearnerProgramme;
   cabinet: Cabinet | null;
   preview?: string;
   tab?: "programme" | "materials" | "lives";
   query?: string;
   topic?: string;
+  filters?: URLSearchParams;
   lives?: { count: number; body: string };
   guide?: boolean;
 }
-function courseMaterials(view: ProgrammeView) {
+export function courseMaterials(view: ProgrammeView) {
   const { course, query = "", topic = "" } = view;
   const base = courseRoute(course.id) + "&tab=materials";
   const topicOf = (m: Lesson) => {
@@ -173,7 +210,7 @@ function courseMaterials(view: ProgrammeView) {
   const topics = [
     ...new Set(course.materials.map(topicOf).filter((t) => t !== "")),
   ];
-  const found = course.materials.filter(
+  let found = course.materials.filter(
     (m) =>
       (!topic || topicOf(m) === topic) &&
       (!query ||
@@ -181,8 +218,49 @@ function courseMaterials(view: ProgrammeView) {
           t.toLocaleLowerCase("ru").includes(query.toLocaleLowerCase("ru")),
         )),
   );
+  const params = new URLSearchParams(view.filters);
+  if (readerPreview) {
+    const type = params.get("type");
+    const duration = params.get("duration");
+    const state = params.get("state");
+    const key = params.get("order");
+    found = found.filter((m) => {
+      const fact = m.fact;
+      return (
+        matchesMaterialType(m.id, fact, type) &&
+        (state !== "done" || m.completed) &&
+        (state !== "pending" || !m.completed) &&
+        matchesDuration(fact, duration) &&
+        (params.get("attachment") !== "yes" ||
+          fact?.kind === "file" ||
+          !!fact?.files.length)
+      );
+    });
+    const sortValue =
+      key === "topic"
+        ? topicOf
+        : key === "type"
+          ? (m: Lesson) => m.fact?.kind ?? "text"
+          : key === "title"
+            ? (m: Lesson) => m.title
+            : null;
+    if (sortValue)
+      found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
+  }
   const link = (value: string, label: string) =>
     `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
+  const source = new URLSearchParams(params);
+  for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
+  const destination = (lesson: Lesson) => {
+    const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
+    if (!readerPreview) return route;
+    const url = new URL(route, "http://localhost");
+    url.searchParams.set(
+      "from",
+      "/courses/" + course.id + "?" + source.toString(),
+    );
+    return url.pathname + url.search + url.hash;
+  };
   const cards = found
     .map((m) =>
       materialCard(
@@ -202,7 +280,7 @@ function courseMaterials(view: ProgrammeView) {
           received: [],
           repeat: null,
         },
-        m.route ?? `/courses/${course.id}/lessons/${m.id}`,
+        destination(m),
         { bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
@@ -210,7 +288,46 @@ function courseMaterials(view: ProgrammeView) {
       ),
     )
     .join("");
+  if (readerPreview) {
+    const results = `<div id="materials" data-count="${materialsCount(found.length)}"><div class="kc-grid">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
+    if (params.get("fragment") === "results") return results;
+    return `<div class="kp course-library"><div class="kf-applied" hidden></div><div class="kf-layout">${libraryTools(params, topics, null)}${results}</div></div>`;
+  }
   return `<form class="searchw" role="search" action="/courses/${course.id}" style="margin-top: 14px"><input type="hidden" name="published" value="1"><input type="hidden" name="tab" value="materials">${topic ? `<input type="hidden" name="topic" value="${h(topic)}">` : ""}${icon("search")}<input class="search" type="search" name="q" value="${h(query)}" placeholder="Найти в курсе" aria-label="Поиск по материалам курса"></form>${topics.length > 1 ? `<div class="ctrl">${link("", "Все темы")}${topics.map((t) => link(t, t)).join("")}</div>` : ""}<div class="count"><span class="mono">${plural(found.length, ["материал", "материала", "материалов"])}</span><span class="mono mutc">По программе</span></div><div class="feed">${cards}</div>${found.length ? "" : '<p class="empty">Ничего не нашлось</p>'}`;
+}
+function compactCourseHeading(
+  { course, preview, guide }: ProgrammeView,
+  section: string,
+) {
+  const words = course.title.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const first = words[0] ?? "";
+  const mark =
+    first.length === 2 || words.length === 1
+      ? Array.from(first).slice(0, 2).join("")
+      : words
+          .filter((w) => w.length > 1)
+          .slice(0, 2)
+          .map((w) => Array.from(w)[0])
+          .join("");
+  const p = course.progress;
+  const { pct, text } = progressOf(course);
+  const chapters = course.entries.filter((e) => "lessons" in e).length;
+  const meta = [
+    chapters ? plural(chapters, ["глава", "главы", "глав"]) : "",
+    materialsCount(course.materials.length),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<nav class="course-crumbs" aria-label="Путь к курсу">
+    ${backLink("Курсы", "/courses")}${icon("chevron", 14)}<span aria-current="page">${h(section)}</span>
+    ${guide ? `<a href="/courses/${course.id}/navigation">${icon("compass", 18)}Навигация</a>` : ""}
+    ${p?.resume ? `<a class="course-continue" href="${withPreview(p.resume.route, Boolean(preview))}">${resumeAction(p)}${icon("next", 16)}</a>` : ""}
+  </nav>
+  <header class="course-heading course-summary">
+    <div class="course-name"><span aria-hidden="true" class="course-mark">${h(mark.toUpperCase() || "•")}</span>
+    <div><h1 class="h1">${h(course.title)}</h1><p>${meta}</p></div></div>
+    ${p?.total ? `<div class="course-progress"><div class="prow"><span>Изучено ${text}</span><span>${pct}%</span></div>${progressBar(pct)}</div>${finishedNote(p)}` : ""}
+  </header>`;
 }
 export function programmePage(view: ProgrammeView) {
   const { course, cabinet, preview = "", tab = "programme" } = view;
@@ -218,6 +335,13 @@ export function programmePage(view: ProgrammeView) {
   const resume = p?.resume;
   const previewing = Boolean(preview);
   const { pct, text } = progressOf(course);
+  const grid =
+    readerPreview &&
+    !!cabinet &&
+    course.full &&
+    !previewing &&
+    tab === "programme" &&
+    course.entries.some((entry) => "lessons" in entry);
   const newLessons = (p?.newLessons ?? []).flatMap(
     (id) => course.materials.find((m) => m.id === id) ?? [],
   );
@@ -254,12 +378,22 @@ export function programmePage(view: ProgrammeView) {
           <p class="course-resume-title">${h(resume.title)}${resumeFact?.position ? " · с " + clock(resumeFact.position) : ""}</p>
         </div>${finishedNote(p)}`
       : "";
+  const heading = readerPreview
+    ? compactCourseHeading(
+        view,
+        tabs.find((t) => t.key === tab)?.label ?? "Программа",
+      )
+    : `<header class="course-heading">
+        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("cover-" + (course.cover ?? "first"))}</span>` : ""}
+          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
+        </div>${action}
+      </header>`;
   const content =
     tab === "materials"
       ? courseMaterials(view)
       : tab === "lives" && lives
         ? lives.body
-        : `<div class="prog">${programmeRows(course, previewing)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
+        : `<div class="prog">${programmeRows(course, previewing, grid)}</div>${newLessons.length ? `<div class="sechead"><h2 class="h2">Новые уроки</h2></div><div class="rows">${newLessons.map((m) => `<a class="row" href="${h(m.route ?? "/lessons/" + m.id)}"><span class="rt"><span class="rtitle">${h(m.title)}</span><span class="rsub">${h(lessonPlace(course, m.id))}</span></span>${icon("chevron", 18, { cls: "mutc" })}</a>`).join("")}</div>` : ""}`;
   return cabinetPage({
     title: course.title,
     cabinet,
@@ -269,16 +403,15 @@ export function programmePage(view: ProgrammeView) {
     ...(course.full ? { panelCourse: coursePanel(course) } : {}),
     body: (
       sectionTabs,
-    ) => `<div class="page cpage course-page"><div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div><div class="course-body">
-      <header class="course-heading">
-        <div class="course-identity">${course.full ? `<span class="ccov">${artwork("cover-" + (course.cover ?? "first"))}</span>` : ""}
-          <div><h1 class="h1">${h(course.title)}</h1><p class="mono mutc">${meta}</p></div>
-        </div>${action}
-      </header>
+    ) => `<div class="page cpage course-page">${readerPreview ? "" : `<div class="course-path">${backLink("Курсы", "/courses")}${view.guide ? `<a class="cbnav" href="${navigation}">${icon("compass")}Навигация</a>` : ""}</div>`}<div class="course-body"${grid ? " data-programme" : ""}>
+      ${heading}
       ${sectionTabs}
-      ${course.full && !previewing ? onboarding(course.id) : ""}
+      ${course.full && !previewing ? onboarding(course.id, view.steps) : ""}
       <div class="cm">${tabs.length > 1 ? `<nav class="ctabs" aria-label="Разделы курса">${tabs.map((t) => `<a class="ctab${t.key === tab ? " on" : ""}" href="${t.route}"${t.key === tab ? ' aria-current="page"' : ""}>${t.label}<span class="mono mutc">${t.count}</span></a>`).join("")}</nav>` : ""}${content}</div></div></div>`,
-    scripts: tab === "lives" ? ["/live.js"] : [],
+    scripts: [
+      ...(tab === "lives" ? ["/live.js"] : []),
+      ...(course.full && !previewing ? ["/community.js"] : []),
+    ],
   });
 }
 

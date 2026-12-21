@@ -33,3 +33,21 @@ for (const preview of [true, false]) {
     },
   );
 }
+
+await test("recording configuration rejects malformed SHA-256 digests", async (t) => {
+  const block = "00000000-0000-4000-8000-000000000046";
+  const previous = process.env.STAND_RECORDING_LINKS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.STAND_RECORDING_LINKS;
+    else process.env.STAND_RECORDING_LINKS = previous;
+  });
+  process.env.STAND_RECORDING_LINKS = JSON.stringify({
+    [block]: {
+      material: block,
+      digest: "x".repeat(64),
+      url: "https://example.org/lesson",
+      chapters: [],
+    },
+  });
+  await assert.rejects(import("../apps/web/linked-recording.js"), /digest/);
+});

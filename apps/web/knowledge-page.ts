@@ -1,3 +1,11 @@
+import {
+  libraryTools,
+  matchesDuration,
+  matchesMaterialType,
+  materialTypes,
+  stateOptions,
+  durationOptions,
+} from "./library-tools.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { collectionArt } from "../../packages/contracts/club-guides.js";
 import { readerPreview } from "./reader-preview.js";
@@ -108,78 +116,6 @@ export interface KnowledgeData {
   guides: ReaderGuide[];
   lives: LiveItem[];
 }
-type Pair = [string, string];
-const stateOptions: Pair[] = [
-  ["", "Все"],
-  ["new", "Новые"],
-  ["started", "Начатые видео"],
-];
-const durationOptions: Pair[] = [
-  ["", "Любое"],
-  ["short", "До 5 минут"],
-  ["long", "Больше 5 минут"],
-];
-function libraryTools(
-  params: URLSearchParams,
-  topics: string[],
-  courses: [string, string][],
-  types: [string, string][],
-) {
-  const value = (key: string) => params.get(key) ?? "";
-  const field = (key: string, opts: Pair[]) =>
-    `<input type="hidden" name="${key}" value="${h(opts.find(([id]) => id === value(key))?.[0] ?? "")}">`;
-  const select = (key: string, label: string, opts: Pair[]) => {
-    const id = "kf-" + key;
-    const selected = opts.find(([id]) => id === value(key)) ?? opts[0]!;
-    return `<div class="kf-picker">${field(key, opts)}
- <button type="button" class="kf-trigger" popovertarget="${id}" aria-haspopup="menu" aria-controls="${id}" aria-expanded="false"><span class="visually-hidden">${label} </span><span data-caption>${h(selected[1])}</span>${icon("down", 15)}</button>
- <div popover="auto" class="kf-menu" role="menu" aria-label="${label}" id="${id}">${opts.map(([id, text]) => `<button type="button" role="menuitemradio" tabindex="-1" aria-checked="${selected[0] === id}" value="${h(id)}">${key === "type" ? icon(({ video: "play", text: "doc", file: "clip" } as Record<string, string>)[id] ?? "grid", 17) : ""}<span>${h(text)}</span>${icon("check", 16)}</button>`).join("")}</div></div>`;
-  };
-  const group = (key: string, label: string, opts: Pair[]) =>
-    `<div class="kf-group" role="group" aria-label="${label}">${opts.map(([id, text]) => `<button type="button" data-key="${key}" value="${h(id)}" aria-pressed="${value(key) === id}">${h(text)}</button>`).join("")}</div>`;
-  const themes: Pair[] = [["", "Все темы"], ...topics.map((t): Pair => [t, t])];
-  const formats: Pair[] = types.map(([k, t]) => [
-    k,
-    !k ? "Все форматы" : k === "file" ? "Файлы" : t,
-  ]);
-  const scope = value("filter");
-  const row = (key: string, label: string, opts: Pair[]) =>
-    `<div class="kf-row">${field(key, opts)}<span>${label}</span>${group(key, label, opts)}</div>`;
-  const extra =
-    row("state", "Просмотр", stateOptions) +
-    row("duration", "Время", durationOptions) +
-    row("course", "Курс", [["", "Все курсы"], ...courses]) +
-    row("access", "Доступ", [
-      ["", "Любой"],
-      ["mine", "Доступные мне"],
-      ["open", "Бесплатные"],
-    ]) +
-    (scope === "saved"
-      ? ""
-      : row("filter", "Источник", [
-          ["", "Все"],
-          ["received", "Полученные"],
-          ["mine", "Мои материалы"],
-          ["live", "Записи эфиров"],
-        ]));
-  return `<form class="kf" role="search"><div class="kf-line"><label class="kf-search">${icon("search", 19)}<input name="q" type="search" aria-label="Поиск материалов" placeholder="Поиск" value="${h(value("q"))}"></label>
- <div class="kf-compact">${select("type", "Формат", formats)}${select("topic", "Тема", themes)}</div>
- <div class="kf-formats">${group("type", "Формат", formats)}</div>
- <button type="button" data-more aria-controls="kf-extra" aria-expanded="false">${icon("filter", 17)}Фильтры<span data-total hidden></span></button></div>
- <div class="kf-themes">${group("topic", "Тема", themes)}</div>
- <div class="kf-extra" id="kf-extra" hidden>${extra}</div>
- <div class="kf-bottom"><output aria-live="polite"></output><button type="button" data-clear>Сбросить</button>${select(
-   "order",
-   "Сортировка",
-   [
-     ["", "Сначала новые"],
-     ["topic", "По темам"],
-     ["type", "По формату"],
-     ["title", "По названию"],
-     ["course", "По курсам"],
-   ],
- )}</div></form>`;
-}
 export function knowledgePage(data: KnowledgeData) {
   const { cabinet, guides } = data;
   const params = new URLSearchParams(data.params);
@@ -223,7 +159,7 @@ export function knowledgePage(data: KnowledgeData) {
       (c) =>
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
-        (!type || c.fact?.kind === type) &&
+        matchesMaterialType(c.id, c.fact, type) &&
         (!course || c.courses.some((item) => item.id === course)) &&
         (!access || (access === "open" ? c.open : c.route !== null)),
     )
@@ -255,12 +191,7 @@ export function knowledgePage(data: KnowledgeData) {
       ? `<a class="kc" data-demo href="/cards-prototype.mp4">${previewTile("Как меняется высота звука", "Видео · 0:08 · Демо", fallbackCover("Высота звука", "demo", "video"), "play")}</a>`
       : "";
   const count = cards.length + files.length + Number(!!demo);
-  const types: [string, string][] = [
-    ["", "Все"],
-    ["video", "Видео"],
-    ["text", "Тексты"],
-    ["file", "Шаблоны и файлы"],
-  ];
+  const types = materialTypes;
   const active: [string, string][] = [];
   const typeName = types.find(([key]) => key && key === type);
   if (typeName) active.push(["Тип: " + typeName[1], "type"]);
@@ -343,8 +274,6 @@ export function knowledgePage(data: KnowledgeData) {
       ...cards
         .filter((c) => {
           const f = c.fact;
-          const seconds =
-            f?.kind === "video" ? f.seconds : (f?.minutes ?? 0) * 60;
           return (
             (!state ||
               (state === "new"
@@ -352,9 +281,7 @@ export function knowledgePage(data: KnowledgeData) {
                 : f?.kind === "video" &&
                   f.position > 0 &&
                   f.position < (f.seconds ?? Infinity))) &&
-            (!duration ||
-              (seconds &&
-                (duration === "short" ? seconds <= 300 : seconds > 300)))
+            matchesDuration(f, duration)
           );
         })
         .map((card) => ({

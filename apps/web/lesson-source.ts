@@ -34,7 +34,7 @@ export function lessonSource(
   value: string | null,
   courseId: string | null,
 ): LessonSource | null {
-  if (!value || value.length > 512 || !/^\/(?![/\\])/.test(value)) return null;
+  if (!value || value.length > 4096 || !/^\/(?![/\\])/.test(value)) return null;
   let url: URL;
   try {
     url = new URL(value, "https://site.local");
@@ -67,7 +67,21 @@ export function lessonSource(
     const tab = url.searchParams.get("tab");
     if (
       tab !== "materials" ||
-      keys.some((key) => !["published", "tab", "q", "topic"].includes(key))
+      keys.some(
+        (key) =>
+          ![
+            "published",
+            "tab",
+            "q",
+            "topic",
+            "type",
+            "state",
+            "duration",
+            "attachment",
+            "order",
+            "tools",
+          ].includes(key),
+      )
     )
       return null;
     return { route, label: "К материалам курса" };

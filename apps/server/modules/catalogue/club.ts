@@ -1,9 +1,10 @@
+import { catalogueAccount } from "./reader-view.js";
 import {
   clubRights,
   clubSelections,
   changeSelection,
 } from "../access/index.js";
-import { accountForAuthorRoute } from "../delegation/index.js";
+
 import { publishedMaterialTitles } from "../materials/index.js";
 import { courses, materialCategories } from "./adapters/database.js";
 import { readJson } from "../../../../packages/runtime/read-json.js";
@@ -13,7 +14,7 @@ import {
 } from "../../../../packages/contracts/club.js";
 
 export async function handleClub(req: Request) {
-  const account = await accountForAuthorRoute(req.headers);
+  const account = await catalogueAccount(req.headers, true);
   if (!account)
     return Response.json({ error: "sign_in_required" }, { status: 401 });
   const author = account.role === "author";

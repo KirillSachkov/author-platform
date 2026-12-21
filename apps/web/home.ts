@@ -1,3 +1,4 @@
+import { inspection } from "./reader-view.js";
 import { welcomeSeen } from "./onboarding.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { communityView } from "../../packages/contracts/community.js";
@@ -10,7 +11,7 @@ import {
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
 import { isMember, pagePolicy, readCabinet } from "./cabinet-shell.js";
-import { courseInProgress } from "./course-cards.js";
+import { overviewCourse } from "./home-prototype.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
@@ -61,9 +62,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const member = isMember(cabinet);
-  const course =
-    (member ? cabinet.courses.find(courseInProgress) : undefined) ??
-    cabinet.courses[0];
+  const course = overviewCourse(cabinet);
   const [programme, news, lives, knowledge, recent, guides, community] =
     await Promise.all([
       course
@@ -84,11 +83,13 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
         ),
       ),
       member ? part(readGuides(cookie)) : null,
-      part(
-        api(member ? "community/club" : "community/mine", cookie).then((v) =>
-          communityView.parse(v),
-        ),
-      ),
+      inspection()
+        ? { linked: true, rows: [], introduction: null }
+        : part(
+            api(member ? "community/club" : "community/mine", cookie).then(
+              (v) => communityView.parse(v),
+            ),
+          ),
     ]);
   const hidden = hiddenNews(cookie);
   res.end(
@@ -102,7 +103,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
       guides: guides ?? [],
       community,
       seen: welcomeSeen(cookie, "club"),
-      payment: paymentStrip(await part(readOrders(cookie))),
+      payment: inspection() ? "" : paymentStrip(await part(readOrders(cookie))),
     }),
   );
 }
