@@ -10,7 +10,7 @@ Read [local stand ownership](../design/local-stand.md) before starting or changi
 ## Task cleanup
 
 The orchestrator owns cleanup after its workers exit. For direct work the lead
-agent owns it. Preserve required results before cleanup. Run from the primary
+agent owns it. Preserve required results before cleanup. Coordinate from the primary
 checkout after the checked revision lands in main. If the current session still
 uses the task tree, hand off the exact task, path, branch and SHA to the coordinator
 or resume from the primary checkout after exit. Keep cleanup pending until verified.
@@ -20,7 +20,10 @@ or resume from the primary checkout after exit. Keep cleanup pending until verif
    Keep active or shared resources, unfinished changes and anything of uncertain
    ownership. For cancelled tasks require explicit disposition of unmerged work.
 2. Follow the local stand and host cleanup procedures. Stop only task-owned
-   services and processes. Inspect ignored files and clear only known disposable
+   services and processes. Run worktree-scoped stand commands such as
+   `./stand finish` inside the verified task tree and check the result before
+   removing it. Run branch and worktree removal from the primary checkout.
+   Inspect ignored files and clear only known disposable
    outputs. Keep owner-requested previews, private data and session history safe.
 3. Remove the clean, idle linked worktree through its managing tool. Remove the
    matching local task branch. Verify GitHub auto-deletion and prune stale tracking
