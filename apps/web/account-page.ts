@@ -178,7 +178,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="page cpage" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="${readerPreview ? "entry-steps" : "page cpage"}" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -411,7 +411,8 @@ async function readPreference(cookie: string, route: string) {
   const reply = await readAccount(cookie, "courses/" + route);
   return preference.parse(await reply.json()).enabled;
 }
-function entryBack(returnTo: string | undefined): EntryBack {
+function entryBack(returnTo: string | undefined): EntryBack | null {
+  if (readerPreview && !returnTo) return null;
   if (returnTo?.startsWith("/orders")) return { label: "Главная", route: "/" };
   if (returnTo?.startsWith("/offers"))
     return { label: "Предложение", route: returnTo };

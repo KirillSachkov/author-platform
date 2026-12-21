@@ -23,6 +23,7 @@ type TelegramAttempt = {
   statusRequest?: AbortController;
   approved: boolean;
   cancelling: boolean;
+  failures: number;
 };
 
 // The page carries either the sign-in steps or the signed-in account.
@@ -596,6 +597,7 @@ async function checkTelegramStatus() {
   const attempt = telegramAttempt;
   if (
     !attempt ||
+    document.hidden ||
     attempt.cancelling ||
     attempt.approved ||
     attempt.statusRequest ||
@@ -623,6 +625,7 @@ async function checkTelegramStatus() {
     if (response.status !== 200) throw new Error("Telegram status unavailable");
     const status = (await response.json()) as TelegramStatus;
     if (request.signal.aborted || attempt !== telegramAttempt) return;
+    attempt.failures = 0;
     switch (status.state) {
       case "pending":
         if (screen === "offline") show("telegram-step");
@@ -664,6 +667,13 @@ async function checkTelegramStatus() {
       return;
     }
     attempt.approved = false;
+    if (document.hidden) return;
+    if (++attempt.failures <= 2) {
+      telegramPoll = window.setTimeout(() => {
+        checkTelegramStatus().catch(connectionError);
+      }, 1000 * attempt.failures);
+      return;
+    }
     showConnectionError(() => {
       checkTelegramStatus().catch(connectionError);
     });
@@ -729,6 +739,7 @@ async function beginTelegram(body: TelegramBegin) {
       proof: { attemptId, browserSecret },
       approved: false,
       cancelling: false,
+      failures: 0,
     };
     element("telegram-attempt").textContent = confirmationCode;
     element("telegram-title").textContent =

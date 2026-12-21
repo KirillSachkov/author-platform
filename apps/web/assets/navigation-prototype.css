@@ -2217,3 +2217,15 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
 .app .kc.kc .kc-art{container-type:inline-size}
 .app .kc.kc .kc-art .kc-kind svg{display:none}
 .app .kc.kc .kc-art .kc-status{top:auto;bottom:8px;left:auto;right:8px}
+
+/* Telegram actions on the closed reader layout. */
+.entry-steps #entry-step .psub {display:none}
+.app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-complete,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
+.app.solo > :is(.ghead,.nav,.side),
+.app.solo .main > .section-tabs,
+.app.solo .reader-switch,
+.app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
+.app.solo .statw h1:focus,
+.app.solo .authw h1:focus {outline:none}
+#telegram-step .pring {color:#0077b5}
+#telegram-step .pring.spin::after {border-bottom-color:currentColor;border-right-color:currentColor}
