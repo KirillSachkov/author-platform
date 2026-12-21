@@ -181,8 +181,7 @@ export function renderSteps(raw: unknown, options: StepOptions = {}) {
     const rows = ordered.map((item) => {
       const intro = !item.chat && item !== ordered[0];
       const symbol = item.chat ? "chat" : intro ? "play" : "tg";
-      const detail =
-        item === ordered[0] ? "" : item.status;
+      const detail = item === ordered[0] ? "" : item.status;
       const action =
         item.button?.("clubAction") ??
         (item.done
