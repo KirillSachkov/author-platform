@@ -192,7 +192,10 @@ async function serveCatalogue(req: Request) {
       !(
         parts.length === 1 ||
         (parts.length === 3 &&
-          (assets === "assets" || assets === "playback") &&
+          (assets === "assets" ||
+            assets === "playback" ||
+            (assets === "recordings" &&
+              process.env.STAND_SERVER_PREVIEW === "1")) &&
           z.uuid().safeParse(key).success)
       )
     )
@@ -501,6 +504,17 @@ async function readLesson(
   }
   const material = await publishedMaterial(mid, edition.info.generation);
   if (!material) return error(409, "edition_changed");
+  // Posters and range requests are not lesson visits.
+  if (key && resource === "recordings") {
+    if (!account || simulatedReader()) return error(403, "sign_in_required");
+    const body = material.blocks.find((block) => block.id === key)?.body;
+    if (body?.kind !== "text" || body.style !== "markdown")
+      return error(404, "not_found");
+    return Response.json(
+      { text: body.text },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
   if (key) return publicationAsset(material, key);
   const targets = material.blocks.flatMap(({ body }) =>
     body.kind === "reference" ? [body.target] : [],
