@@ -169,12 +169,18 @@ function library(data: HomeData) {
 }
 export function homePrototype(
   data: HomeData,
-  sections: { errors: string; community: string; renewal: string },
+  sections: {
+    notices: string;
+    errors: string;
+    community: string;
+    renewal: string;
+  },
 ) {
   const top = study(data) + club(data);
   const body =
     (top ? `<div class="boardTop">${top}</div>` : "") +
     courses(data.cabinet.courses) +
+    sections.notices +
     sections.community +
     broadcasts(data) +
     library(data);
