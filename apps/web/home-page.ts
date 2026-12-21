@@ -296,9 +296,14 @@ export function personalHomePage(
 function dashboard(data: HomeData) {
   const member = isMember(data.cabinet);
   const { cabinet, community, programme, lives, cards, news } = data;
+  const heading = (name: string, route: string) =>
+    sectionHead(name, { label: "Все", route });
+  const notices = news?.length
+    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
+    : "";
   const errors = [
     !community && failed("Не удалось загрузить сообщества"),
-    !readerPreview && !news && failed("Не удалось загрузить объявления"),
+    !news && failed("Не удалось загрузить объявления"),
     !cards && failed("Не удалось загрузить материалы"),
     !lives && failed("Не удалось загрузить эфиры"),
   ]
@@ -311,6 +316,7 @@ function dashboard(data: HomeData) {
       section: "home",
       menu: personalMenu("overview"),
       body: homePrototype(data, {
+        notices,
         errors,
         community: member ? "" : communityLinks(community),
         renewal: renewal(cabinet),
@@ -356,8 +362,6 @@ function dashboard(data: HomeData) {
     current ? continueCard(current, programme) : "",
     next ? liveRow(next) : "",
   ].join("");
-  const heading = (name: string, route: string) =>
-    sectionHead(name, { label: "Все", route });
   const fresh = (cards ?? [])
     .filter((c) => c.route && c.club && !c.courses.length)
     .sort((a, b) =>
@@ -365,9 +369,6 @@ function dashboard(data: HomeData) {
     )
     .slice(0, 6);
 
-  const notices = news?.length
-    ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
-    : "";
   const latest = fresh.length
     ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art catalogue-art">${cardArt(card, !!card.route)}<span class="catalogue-kind">${h(cardLabel(card))}</span></span><b>${h(card.title)}</b></a>`).join("")}</div></section>`
     : "";
