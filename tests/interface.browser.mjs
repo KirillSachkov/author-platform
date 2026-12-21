@@ -2384,10 +2384,8 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
     await started;
     await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
     if (!retry) {
-      const completed = page.waitForResponse(r => r.url().endsWith(path + "/progress"));
       visit.resolve();
-      await (await completed).finished();
-      await page.waitForLoadState("networkidle");
+      await page.locator("article[data-visit-ready]").waitFor();
     }
     assert.equal(permits,0);
     await page.getByRole("button",{name:"Воспроизвести"}).click();

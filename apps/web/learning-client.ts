@@ -325,6 +325,7 @@ async function startVisit(article: HTMLElement) {
     try {
       const response = await save({ visit: true });
       visitId = visitReply.parse(await response.json()).visitId;
+      article.dataset.visitReady = "";
     } catch {
       if (article.isConnected)
         notify("Не удалось начать сохранение прогресса. Обнови страницу.");
