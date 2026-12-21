@@ -2884,7 +2884,17 @@ test("studio club drops the author shortcut when the active account changes", as
   await go("/");
   const link=page.locator('a[href="https://t.me/c/123456/1"]');
   await link.waitFor({timeout:3000});
+  const steps = async () => {
+    const response = await page.request.get(new URL("/api/v1/community/club/steps", page.url()).href, {
+      headers: {"X-Club-Widget":"1"},
+    });
+    assert.equal(response.status(),200);
+    return response.text();
+  };
+  const shortcut = 'href="https://t.me/c/123456/1"';
+  assert.ok((await steps()).includes(shortcut));
   state.author=false;
+  assert.ok(!(await steps()).includes(shortcut));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await link.waitFor({state:"detached",timeout:3000});
   await page.locator('[data-home-role="reader-basic"]').waitFor({timeout:3000});
