@@ -207,6 +207,9 @@ async function mount(
         nav.append(button);
       }
       section.append(nav);
+      listeners.signal.addEventListener("abort", () => nav.remove(), {
+        once: true,
+      });
     }
     if (tracks.length) {
       const controls = document.createElement("div");
@@ -229,6 +232,9 @@ async function mount(
         controls.append(button);
       }
       section.append(controls);
+      listeners.signal.addEventListener("abort", () => controls.remove(), {
+        once: true,
+      });
     }
     if (!visitId) {
       if (play) await startPlayback();

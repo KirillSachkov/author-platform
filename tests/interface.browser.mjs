@@ -2203,7 +2203,9 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   await page.route("**/api/v1/lessons/**", async r => {
     if (r.request().method() === "GET") {
       permits++;
-      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}}}});
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}},
+        annotations:{chapters:[{position:0,title:"Введение"}],
+          tracks:[{language:"ru",vtt:"WEBVTT\n\n00:00.000 --> 00:01.000\nВведение"}]}}});
     }
     const body = r.request().postDataJSON();
     if (body.visit) {
@@ -2223,6 +2225,8 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
   assert.equal(await page.evaluate(() => window.starts),1);
   if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.equal(await page.getByRole("navigation",{name:"Главы видео"}).count(),1);
+  assert.equal(await page.getByRole("button",{name:"Субтитры: ru"}).count(),1);
   assert.equal(permits,retry ? 2 : 1);
   assert.equal(await page.evaluate(() => window.starts),permits);
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
