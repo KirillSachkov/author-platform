@@ -75,7 +75,7 @@ function club(data: HomeData) {
     !community?.rows.length &&
     chat &&
     /^-100[0-9]+$/.test(chat)
-      ? `<a class="irow" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", "Открыть в Telegram")}${icon("chevron", 16)}</a>`
+      ? `<div class="clubRow clubQuick clubAuthor"><span class="clubIcon">${icon("chat", 18)}</span><span>Сообщество</span><a class="clubAction" href="https://t.me/c/${chat.slice(4)}/1" target="_blank" rel="noopener noreferrer">${icon("tg",16)}Открыть чат</a></div>`
       : "";
   const info = cabinet.club.expires
     ? "Доступ до " + longDate(cabinet.club.expires, true)
@@ -83,9 +83,12 @@ function club(data: HomeData) {
   const navigation = data.guides.some((g) => g.kind === "navigation")
     ? "/club/navigation"
     : null;
-  return `<aside class="clubPanel"><div class="clubHead"><strong>Клуб</strong>${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}</div>
- ${shortcut}<div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true }) : undefined)}</div>
- ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>` : ""}</aside>`;
+  return `<aside class="clubPanel" aria-label="С чего начать">
+ <div class="steps">${onboarding("club", community ? renderSteps(community, { scope: "club", seen, widget: true }) : undefined)}</div>
+ ${shortcut}
+ ${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}
+ ${member ? `<a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}</a>` : ""}
+ <button type="button" class="clubToggle" hidden aria-expanded="true"><span>Свернуть</span>${icon("down", 16)}</button></aside>`;
 }
 function broadcasts(data: HomeData) {
   const lives = data.lives ?? [];

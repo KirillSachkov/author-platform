@@ -2592,6 +2592,9 @@ test("studio club shows only available steps and checks membership again on retu
   await panel.locator('a[href="/account#connect-telegram"]').waitFor();
   assert.equal(await panel.locator("[data-invite]").count(),0);
   assert.doesNotMatch(await panel.innerText(), /Смотреть/);
+  await panel.getByRole("button",{name:"Свернуть шаги"}).click();
+  assert.equal((await panel.innerText()).trim(),"Показать шаги");
+  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   community.linked = true;
   chat.state = "outside";
@@ -2604,7 +2607,13 @@ test("studio club shows only available steps and checks membership again on retu
   chat.url = "https://t.me/c/12345/1";
   await refresh();
   await panel.locator(`a[href="${chat.url}"]`).waitFor();
-  for(const width of [1440,390]) {
+  const toggle = panel.getByRole("button",{name:"Развернуть шаги"});
+  await toggle.waitFor();
+  assert.equal((await panel.innerText()).trim(),"Открыть чат");
+  await toggle.click();
+  assert.match(await panel.innerText(),/Подключён/);
+  assert.doesNotMatch(await panel.innerText(),/Клуб/);
+  for(const width of [1440,390,320]) {
     await page.setViewportSize({width,height:900});
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({path:join(args.out,"club-"+width+".png")});
@@ -2612,13 +2621,45 @@ test("studio club shows only available steps and checks membership again on retu
 });
 
 test("studio club lets the author see setup without claiming a subscription",async t=>{
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community:{linked:true,introduction:null,rows:[]}});
+  const community = {linked:true,introduction:null,rows:[]};
+  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
   assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
+  await panel.getByRole("button",{name:"Развернуть шаги"}).click();
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+  community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await panel.locator("[data-invite]").waitFor({timeout:3000});
+  assert.equal(await panel.locator(".clubAuthor").count(),0);
+});
+
+test("studio club folds after the last welcome step and reopens on demand", async t => {
+  const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
+    {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
+  ]};
+  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  await page.context().route("https://intro.example.test/**", route => route.fulfill({body:"welcome"}));
+  await page.setViewportSize({width:390,height:900});
+  await go("/");
+  page.setDefaultTimeout(3000);
+  const panel=page.locator(".clubPanel");
+  const collapse=panel.getByRole("button",{name:"Свернуть шаги"});
+  const expand=panel.getByRole("button",{name:"Развернуть шаги"});
+  await collapse.click();
+  await expand.click();
+  await panel.getByText("Знакомство с платформой").waitFor();
+  await page.screenshot({path:join(args.out,"club-welcome.png")});
+  await panel.locator("[data-welcome]").click();
+  await expand.waitFor();
+  assert.equal((await panel.innerText()).trim(),"Открыть чат");
+  await page.screenshot({path:join(args.out,"club-folded.png")});
+  await expand.press("Enter");
+  await panel.getByText("Просмотрено").waitFor();
+  await go("/");
+  await expand.waitFor();
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
