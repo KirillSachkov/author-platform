@@ -29,7 +29,9 @@ export function matchesMaterialType(
     !type ||
     !materialTypes.some(([key]) => key === type) ||
     (fact?.kind ?? "text") === type ||
-    (readerPreview && type === "video" && hasRecordingLink(id))
+    (readerPreview &&
+      type === "video" &&
+      hasRecordingLink(id, fact?.publishedAt))
   );
 }
 export function matchesDuration(

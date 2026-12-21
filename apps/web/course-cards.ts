@@ -200,7 +200,9 @@ export function materialCard(
       "kc",
       previewTile(
         `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        kind === "text" && hasRecordingLink(card.id) && !card.live
+        kind === "text" &&
+          hasRecordingLink(card.id, fact?.publishedAt) &&
+          !card.live
           ? "Текст + видео"
           : cardLabel(card),
         cover,

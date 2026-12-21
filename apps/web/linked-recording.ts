@@ -7,6 +7,7 @@ import { icon } from "./graphics.js";
 // Only the operator can configure destinations. Never accept embeds from Markdown.
 const recording = z.object({
   material: z.uuid(),
+  publishedAt: z.iso.datetime().optional(),
   digest: z.string().length(64),
   url: z.url({ protocol: /^https$/ }),
   chapters: z.array(
@@ -17,10 +18,12 @@ const links = z
   .record(z.uuid(), recording)
   .parse(JSON.parse(process.env.STAND_RECORDING_LINKS || "{}"));
 
-const linkedMaterials = new Set(
-  Object.values(links).map((link) => link.material),
-);
-export const hasRecordingLink = (id: string) => linkedMaterials.has(id);
+// A card has no block text. Only advertise recordings indexed for this publication.
+export const hasRecordingLink = (id: string, publishedAt?: string | null) =>
+  !!publishedAt &&
+  Object.values(links).some(
+    (link) => link.material === id && link.publishedAt === publishedAt,
+  );
 
 export function linkedRecording(
   material: string,

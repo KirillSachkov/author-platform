@@ -1198,6 +1198,7 @@ async function openCourse(t, { longChapter = false, author = false, preview = fa
     entries,
     materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
+      ...(rich && i === 0 ? {fact:{kind:"text",excerpt:null,files:[],minutes:1,publishedAt:"2026-12-01T10:00:00.000Z",seconds:null,position:0,topic:null,image:null}} : {}),
       title,
       open: true,
       completed: state.done.has(i + 1),
@@ -1311,7 +1312,7 @@ async function openCourse(t, { longChapter = false, author = false, preview = fa
     return json(res, 404, { error: "not_found" });
   }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
-      material:id(401),url:"https://example.org/lesson",
+      material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
       chapters:[{start:75,title:"Настройки"}]
     }} : {}) });
@@ -2262,6 +2263,13 @@ test("studio author keeps the header and visible content across reader pages", a
   const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
   await page.locator("[data-view-switch]").waitFor({timeout:3000});
+  for (const route of ["/orders", "/offers", "/"]) {
+    await page.evaluate(path => {
+      history.replaceState(null, "", path);
+      document.dispatchEvent(new Event("cabinet:visit"));
+    }, route);
+    assert.equal(await page.locator("[data-view-switch]").isVisible(), route === "/");
+  }
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
