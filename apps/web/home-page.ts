@@ -315,7 +315,7 @@ function dashboard(data: HomeData) {
         community: member ? "" : communityLinks(community),
         renewal: renewal(cabinet),
       }),
-      scripts: ["/home.js", "/live.js", "/knowledge.js"],
+      scripts: ["/home.js", "/live.js", "/knowledge.js", "/community.js"],
     });
   const shortcuts: Tile[] = [];
   const chat =
