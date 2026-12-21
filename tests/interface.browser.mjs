@@ -2468,6 +2468,8 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
+  assert.equal(await page.locator(".lhead .tocourse").count(), 0);
+  await page.locator(".lesson-course").waitFor();
   const back = page.locator('a[data-return][href*="tab=materials"]').first();
   assert.equal(await back.evaluate(a => a.href),filtered);
   await back.click();

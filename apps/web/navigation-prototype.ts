@@ -146,6 +146,8 @@ function mountPageHeading() {
   heading.append(back, title);
   if (source.matches(".lhead")) {
     main.querySelectorAll(".lbar .tocourse").forEach((link) => link.remove());
+    if (main.querySelector(".lesson-course"))
+      source.querySelector(".tocourse")?.remove();
     const programme = main.querySelector(".lbar .lpr");
     if (programme) {
       programme.setAttribute("aria-label", "Программа курса");
