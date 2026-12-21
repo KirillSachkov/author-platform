@@ -1,169 +1,205 @@
-import { cardArt } from "./catalogue-cover.js";
-import type { HomeData } from "./home-data.js";
-import { isMember, progressOf, clock, sectionHead } from "./cabinet-shell.js";
+import { cardArt, fallbackCover } from "./catalogue-cover.js";
+import { type HomeData, mainChat } from "./home-data.js";
+import { isMember, progressOf, clock, longDate } from "./cabinet-shell.js";
 import {
-  courseCard,
   courseRoute,
   courseInProgress,
+  courseMeta,
   cardLabel,
 } from "./course-cards.js";
 import { icon, artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
-import { lessonPlace } from "./learner-page.js";
-import { newsKind, newsRoute } from "./announcements-page.js";
-import { liveRow, nextSession } from "./live-page.js";
+import { finishedCurrentProgramme, lessonPlace } from "./learner-page.js";
+import {
+  recordingId,
+  recordingRoute,
+  upcoming,
+  nextSession,
+  shortTime,
+  liveRoute,
+} from "./live-page.js";
+import { clubProgress, renderSteps, onboarding } from "./onboarding.js";
+import { recordingFor } from "./linked-recording.js";
+import type { KnowledgeCard } from "../../packages/contracts/learning.js";
 
-export function overviewCourse(cabinet: HomeData["cabinet"]) {
+type Courses = HomeData["cabinet"]["courses"];
+export function currentCourse(courses: Courses) {
   return (
-    (isMember(cabinet) ? cabinet.courses.find(courseInProgress) : undefined) ??
-    cabinet.courses[0]
+    courses
+      .filter(
+        (c) =>
+          (c.progress?.visitedAt && c.progress.resume) || courseInProgress(c),
+      )
+      .sort((a, b) =>
+        (b.progress?.visitedAt ?? "").localeCompare(
+          a.progress?.visitedAt ?? "",
+        ),
+      )[0] ??
+    courses.find((c) => !c.progress?.completedAt) ??
+    courses[0]
   );
 }
+const copy = (name: string, meta: string) =>
+  `<span class="icopy"><strong>${h(name)}</strong><small>${h(meta)}</small></span>`;
+const bar = (pct: number) =>
+  `<span class="imeter"><i style="width:${pct}%"></i></span>`;
+const links = `<nav class="imobile"><a href="/?tab=courses">${icon("grid", 18)}Мои курсы</a><a href="/?tab=materials">${icon("mark", 18)}Мои материалы</a></nav>`;
 function study({ cabinet, programme }: HomeData) {
-  const courses = cabinet.courses;
-  const active = overviewCourse(cabinet);
-  if (!courses.length) return "";
-  return courses
-    .map((c, i) => {
-      const { pct, text, started } = progressOf(c);
-      const resume = c.progress?.resume;
-      const place =
-        resume && programme?.id === c.id
-          ? lessonPlace(programme, resume.id)
-          : "";
-      const finished = Boolean(c.progress?.completedAt);
-      const title = finished
-        ? "Курс завершён"
-        : started
-          ? "Продолжить обучение"
-          : "Начать обучение";
-      const route = courseRoute(c.id);
-      return `<article class="hp-study hp-box" ${c === active ? "" : "hidden"}>
- <div class="hp-lead"><div class="hp-cover">${artwork("cover-" + c.cover)}</div><div><small>${title}</small><h2>${h(c.title)}</h2></div>
- ${courses.length > 1 ? `<label class="hp-pick">${icon("chevron", 17)}<select aria-label="Выбрать курс" data-pick>${courses.map((x, j) => `<option value="${j}" ${i === j ? "selected" : ""}>${h(x.title)}</option>`).join("")}</select></label>` : ""}</div>
- <div class="hp-count"><span>${text ? "Пройдено " + text : "Курс ещё не начат"}</span><b>${pct}%</b></div><div class="hp-bar"><div style="width:${pct}%"></div></div>
- ${resume && !finished ? `<div class="hp-lesson"><small>${h(place || "Следующий урок")}</small><strong>${h(resume.title)}</strong></div>` : ""}
- <div class="hp-actions"><a class="hp-go" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a href="${route}">Программа ${icon("chevron", 14)}</a>` : ""}</div></article>`;
+  const c = currentCourse(cabinet.courses);
+  if (!c) return "";
+  const { pct, text, started } = progressOf(c);
+  const resume = c.progress?.resume;
+  const place =
+    resume && programme?.id === c.id ? lessonPlace(programme, resume.id) : "";
+  const finished = finishedCurrentProgramme(c.progress);
+  const title = finished
+    ? "Курс завершён"
+    : started
+      ? "Продолжить обучение"
+      : "Начать обучение";
+  const route = courseRoute(c.id);
+  return `<section class="isle i-study"><div class="ihead">${title}</div>
+ <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow">${resume ? `<small>${h(c.title)}</small>` : ""}<h2>${h(resume?.title ?? c.title)}</h2><small>${h([place, text ? text + " пройдено" : courseMeta(c)].filter(Boolean).join(" · "))}</small></div>
+ <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div><div class="iline">${bar(pct)}<b>${pct}%</b></div>${links}</section>`;
+}
+function courses(items: Courses) {
+  if (!items.length) return "";
+  return `<div class="boardMid"><section class="isle i-courses" data-block="courses"><div class="ihead">Мои курсы<a class="ilink" href="/?tab=courses">Все ${icon("chevron", 16)}</a></div><div class="ishelf">${items
+    .slice(0, 3)
+    .map((c) => {
+      const { pct, text } = progressOf(c);
+      return `<a class="itile" href="${courseRoute(c.id)}"><span class="iposter">${artwork("cover-" + c.cover)}</span>${copy(c.title, courseMeta(c))}<span class="iline">${bar(pct)}${text || "Не начат"}</span></a>`;
     })
+    .join("")}</div></section></div>`;
+}
+function club(data: HomeData) {
+  const { cabinet, community, seen } = data;
+  if (!isMember(cabinet)) return "";
+  const chat = mainChat(community);
+  const { steps, done } = community
+    ? clubProgress(community, seen)
+    : { steps: 0, done: 0 };
+  const info = cabinet.club.expires
+    ? "Доступ до " + longDate(cabinet.club.expires, true)
+    : "Бессрочный доступ";
+  const navigation = data.guides.some((g) => g.kind === "navigation")
+    ? "/club/navigation"
+    : null;
+  return `<aside class="clubPanel"><div class="clubHead"><strong>Клуб</strong>${navigation ? '<a class="ilink" href="/club/navigation">Маршруты</a>' : ""}</div>
+ ${chat ? `<a class="irow" href="${h(chat.route)}"><span class="istamp t1">${icon("tg", 19)}</span>${copy("Сообщество", chat.title)}${icon("chevron", 16)}</a>` : ""}
+ <a class="irow" href="/club"><span class="istamp t2">${icon("crown", 19)}</span>${copy("Подписка", info)}${icon("chevron", 16)}</a>
+ ${steps ? `<section class="isle i-start"><details><summary><span class="meter" style="--pct:${(100 * done) / steps}%"><b>${done}/${steps}</b></span>Знакомство с клубом ${icon("down", 18)}</summary><div class="steps">${onboarding("club", renderSteps(community, { scope: "club", seen }))}</div></details></section>` : ""}</aside>`;
+}
+function broadcasts(data: HomeData) {
+  const lives = data.lives ?? [];
+  const next = nextSession(
+    lives.filter(upcoming).sort((a, b) => a.at.localeCompare(b.at)),
+  );
+  const cards = new Map(data.cards?.map((c) => [c.id, c]));
+  const records = new Map<
+    string,
+    { title: string; route: string; at: string }
+  >();
+  for (const e of lives) {
+    const id = recordingId(e);
+    if (id)
+      records.set(id, {
+        title: cards.get(id)?.title ?? e.title,
+        route: recordingRoute(id),
+        at: e.at,
+      });
+  }
+  for (const c of cards.values())
+    if (
+      c.route &&
+      c.live &&
+      !records.has(c.id) &&
+      !lives.some((e) => e.materials.includes(c.id))
+    )
+      records.set(c.id, {
+        title: c.title,
+        route: c.route,
+        at: c.fact?.publishedAt ?? "",
+      });
+  if (!next && !records.size)
+    return data.cabinet.lives
+      ? `<a class="ilink" href="${liveRoute}">Все эфиры ${icon("chevron", 16)}</a>`
+      : "";
+  const visible = 2;
+  const tiles = [...records]
+    .sort((a, b) => b[1].at.localeCompare(a[1].at))
+    .map(([id, e], i) => {
+      const time =
+        recordingFor(id, cards.get(id)?.fact?.publishedAt)?.seconds ??
+        cards.get(id)?.fact?.seconds;
+      const card = cards.get(id);
+      const artwork = card?.route
+        ? cardArt({ ...card, live: true }, true)
+        : fallbackCover(e.title, id, "live");
+      return `<a class="itile" href="${h(e.route)}" ${i >= visible ? "hidden" : ""}><span class="iposter catalogue-art">${artwork}<span class="catalogue-kind">Эфир${time ? " · " + clock(time) : ""}</span></span>${copy(e.title, e.at ? longDate(e.at) : "Запись")}${!next && records.size === 1 ? `<span class="watchReplay">${icon("play", 15)}Смотреть</span>` : ""}</a>`;
+    });
+  return `<section class="replay" aria-label="Эфиры"><div class="ihead"><a href="${liveRoute}">Эфиры ${icon("chevron", 16)}</a>${tiles.length > visible ? `<div class="replayNav"><button data-shift="-1" aria-label="Предыдущая запись">${icon("prev", 18)}</button><button data-shift="1" aria-label="Следующая запись">${icon("next", 18)}</button></div>` : ""}</div>
+ <div class="airGrid">${next ? `<a class="airPlan" href="${liveRoute}/${next.id}"><span class="airTag">${icon("radio", 19)} Ближайший эфир</span><strong>${h(next.title)}</strong><span class="airDate">${shortTime(next.at)} МСК ${icon("chevron", 16)}</span></a>` : ""}
+ ${tiles.length ? `<div class="airRecords" aria-live="polite"><div class="ishelf" data-visible="${visible}">${tiles.join("")}</div></div>` : ""}</div></section>`;
+}
+function material(
+  c: KnowledgeCard,
+  i: number,
+  latest: boolean,
+  received: boolean,
+) {
+  const f = c.fact;
+  const linked = recordingFor(c.id, f?.publishedAt);
+  const video = linked || f?.kind === "video";
+  const label = cardLabel(c);
+  const img = cardArt(c, !!c.route);
+  return `<article class="libItem" data-latest="${latest}" ${latest ? "" : "hidden"} data-received="${received}"><a class="libOpen" href="${h(c.route!)}"><span class="libArt t${(i + 1) % 4}">${img}</span><span class="libText"><small>${icon(video ? "video" : "book", 16)}${h(label)}${f?.publishedAt ? " · " + longDate(f.publishedAt) : ""}</small><strong>${h(c.title)}</strong>${f?.excerpt ? `<span>${h(f.excerpt)}</span>` : ""}</span></a><button class="libMark" data-bookmark="${c.id}" aria-label="${c.saved ? "Убрать из сохранённого" : "Сохранить"}" aria-pressed="${c.saved}">${icon("mark", 18)}</button></article>`;
+}
+function library(data: HomeData) {
+  const available = (data.cards ?? [])
+    .filter((c) => c.route)
+    .sort((a, b) =>
+      (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
+    );
+  const latest = new Set(available.filter((c) => !c.live).slice(0, 6));
+  const items = available.flatMap((c) => {
+    const received = c.received.some((r) => r.active);
+    return latest.has(c) || c.saved || received ? [{ c, received }] : [];
+  });
+  if (!items.length && !data.files?.length) return "";
+  const files = (data.files ?? [])
+    .map(
+      (f) =>
+        `<article class="libItem" data-received="true" hidden><a class="libOpen" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}"><span class="libArt t2">${fallbackCover(f.title, f.id ?? f.title, "file")}</span><span class="libText"><small>Файл</small><strong>${h(f.title)}</strong></span></a></article>`,
+    )
     .join("");
+  return `<section class="libraryBlock"><div class="libHead"><h2>Материалы</h2><nav aria-label="Выбор материалов">${Object.entries(
+    { latest: "Последние", saved: "Сохранённые", received: "Полученные" },
+  )
+    .map(
+      ([key, title]) =>
+        `<button data-library="${key}" aria-pressed="${key === "latest"}">${title}</button>`,
+    )
+    .join(
+      "",
+    )}</nav></div><div class="libGrid">${items.map(({ c, received }, i) => material(c, i, latest.has(c), received)).join("")}${files}</div><p class="empty" ${latest.size ? "hidden" : ""}>${data.files && data.cards ? "Здесь пока нет материалов" : "Часть материалов недоступна"}</p></section>`;
 }
 export function homePrototype(
   data: HomeData,
   sections: {
+    notices: string;
     errors: string;
-    shortcuts: string;
-    start: string;
     community: string;
-    lessons: string;
-    received: string;
     renewal: string;
   },
 ) {
-  const heading = (name: string, route: string) =>
-    sectionHead(name, { label: "Все", route });
-  const cards = (data.cards ?? []).filter((c) => c.route);
-  const member = isMember(data.cabinet);
-  const fresh = cards
-    .filter(
-      (c) =>
-        !c.courses.length &&
-        (member
-          ? c.club
-          : !data.cabinet.courses.length &&
-            !c.club &&
-            !c.saved &&
-            !c.received.length),
-    )
-    .sort((a, b) =>
-      (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
-    );
-  const saved = cards
-    .filter((c) => c.saved)
-    .sort((a, b) => (b.recent ?? "").localeCompare(a.recent ?? ""));
-  const list = (items: typeof cards) =>
-    `<div class="hp-box hp-list">${items.map((c) => `<a href="${h(c.route!)}"><span class="hp-thumb">${cardArt(c, !!c.route)}</span><span><b>${h(c.title)}</b><small>${h(cardLabel(c))}</small></span>${icon("chevron", 16)}</a>`).join("")}</div>`;
-  const block = (name: string, body: string) =>
-    body
-      ? `<section class="hp-${name}" data-block="${name}">${body}</section>`
-      : "";
-  const next = nextSession(data.lives ?? []);
-  const { errors, shortcuts, start, community, lessons, received, renewal } =
-    sections;
-  const left = [
-    block("learning", study(data)),
-    block(
-      "courses",
-      data.cabinet.courses.length
-        ? sectionHead("Мои курсы", {
-            label: "Все курсы",
-            route: "/?tab=courses",
-          }) +
-            `<div class="hp-course-grid">${data.cabinet.courses.slice(0, 4).map(courseCard).join("")}</div>`
-        : "",
-    ),
-    block(
-      "board",
-      data.news?.length
-        ? heading("Объявления", "/courses/announcements") + stories(data.news)
-        : "",
-    ),
-    block(
-      "fresh",
-      fresh.length
-        ? heading(member ? "Свежее в клубе" : "Материалы", "/courses/library") +
-            list(fresh.slice(0, 5))
-        : "",
-    ),
-  ].join("");
-  const right = [
-    block("intro", start ? `<div class="day-flow">${start}</div>` : ""),
-    block("next", lessons),
-    block(
-      "event",
-      next
-        ? heading("Ближайший эфир", "/courses/live") +
-            '<div class="hp-box">' +
-            liveRow(next) +
-            "</div>"
-        : "",
-    ),
-    block("community", community),
-    block(
-      "saved",
-      saved.length
-        ? heading("Сохранённое", "/courses/library?filter=saved") +
-            list(saved.slice(0, 3))
-        : "",
-    ),
-    block("received", received),
-  ].join("");
-  const stack = (side: string, content: string) =>
-    content ? `<div class="hp-${side} hp-stack">${content}</div>` : "";
-  const layout =
-    left || right
-      ? `<div class="hp-layout">${stack("left", left)}${stack("right", right)}</div>`
-      : "";
-  const empty =
-    layout || errors || shortcuts || data.payment || renewal
-      ? ""
-      : '<div class="emptycard"><div class="bt">Здесь появятся твои курсы и материалы</div><a class="btn btn-pri" href="/courses/library">Знания</a></div>';
-  return `<div class="day-page hp" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${renewal}
-  ${shortcuts ? `<nav aria-label="Быстрые ссылки">${shortcuts}</nav>` : ""}
-  ${layout}${empty}${errors}</div>`;
-}
-function stories(news: NonNullable<HomeData["news"]>) {
-  return `<div class="stories">${news
-    .map((item, i) => {
-      const { cls, art, kicker } = newsKind(item);
-      const image = artwork("anDart-" + art);
-      const url = item.link || newsRoute + "/" + item.id;
-      return `<button class="story ${cls}" data-story="${item.id}" aria-haspopup="dialog" aria-label="${h(item.title)}">${image}<b>${h(item.title)}</b></button>
- <template><article class="${cls}"><div class="story-meter">${news.map((_, j) => `<i class="${j <= i ? "filled" : ""}"></i>`).join("")}</div>
- <div class="story-top">${kicker} · ${i + 1} из ${news.length}<button data-dismiss aria-label="Закрыть">${icon("cross", 20)}</button></div>
- <div class="story-copy">${image}<h2 id="story-title">${h(item.title)}</h2><p>${h(item.text)}</p></div>
- <footer>${i ? `<button data-step="-1" aria-label="Предыдущая история">‹</button>` : ""}<a href="${h(url)}">${url.startsWith("/courses/live/") ? "К эфиру" : item.link ? "Перейти" : "Открыть объявление"} ${icon("chevron", 16)}</a>${i + 1 < news.length ? `<button data-step="1" aria-label="Следующая история">›</button>` : ""}</footer></article></template>`;
-    })
-    .join(
-      "",
-    )}</div><dialog class="story-view" aria-labelledby="story-title"></dialog>`;
+  const top = study(data) + club(data);
+  const body =
+    (top ? `<div class="boardTop">${top}</div>` : "") +
+    courses(data.cabinet.courses) +
+    sections.notices +
+    sections.community +
+    broadcasts(data) +
+    library(data);
+  return `<div class="day-page hp" id="islands" data-home="dashboard"><h1 class="visually-hidden">Главная</h1>${data.payment ?? ""}${sections.renewal}${data.cabinet.courses.length ? "" : links}${body || (sections.errors ? "" : '<div class="emptycard">Здесь появятся твои курсы и материалы</div>')}${sections.errors}</div>`;
 }

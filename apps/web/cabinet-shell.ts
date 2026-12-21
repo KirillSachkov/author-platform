@@ -329,7 +329,9 @@ export function cabinetPage(page: CabinetPage) {
   const bottom = solo
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}${profileTab}</nav>`;
-  const scripts = (inspection() ? [] : (page.scripts ?? []))
+  // Overview filtering and replay paging are local even during inspection.
+  const scripts = (page.scripts ?? [])
+    .filter((src) => !inspection() || src === "/home.js")
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
   return `<!doctype html><html lang="ru" data-scheme="light"${readerPreview ? ' data-layout="D" data-cards="A" data-tools="B"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${inspection() ? `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">` : ""}${cabinetHead}</head><body class="${cls}">${viewSwitch(cabinet)}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}<div class="skel" data-skeleton hidden aria-busy="true" aria-label="Загрузка"><i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i></div></div>${skeletons}${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;

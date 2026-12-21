@@ -7,18 +7,6 @@ const readerSession = inspecting ? undefined : sessionStorage;
 const root = document.documentElement;
 root.dataset.layout = "D";
 export {};
-document.addEventListener("change", (e) => {
-  const target = e.target;
-  if (target instanceof HTMLSelectElement && target.matches("[data-pick]")) {
-    const selected = Number(target.value);
-    document.querySelectorAll<HTMLElement>(".hp-study").forEach((card, i) => {
-      card.hidden = i !== selected;
-      const pick = card.querySelector<HTMLSelectElement>("select")!;
-      pick.value = String(i);
-      if (!card.hidden) pick.focus({ preventScroll: true });
-    });
-  }
-});
 function openStory(index: number) {
   const cards = document.querySelectorAll<HTMLElement>(".story");
   const card = cards[index];

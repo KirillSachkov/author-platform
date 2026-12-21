@@ -14,13 +14,28 @@ export interface HomeData {
   news: z.infer<typeof announcement>[] | null;
   lives: LiveItem[] | null;
   cards: KnowledgeCard[] | null;
-  files: {
-    id?: string | undefined;
-    title: string;
-    source?: string | null | undefined;
-  }[];
+  files:
+    | {
+        id?: string | undefined;
+        title: string;
+        source?: string | null | undefined;
+      }[]
+    | null;
   guides: ReaderGuide[];
   community: z.infer<typeof communityView> | null;
   seen: boolean;
   payment?: string;
+}
+
+export function communityLink(
+  chat: NonNullable<HomeData["community"]>["rows"][number],
+) {
+  const direct = chat.state === "member" && chat.url;
+  return { route: direct || "/communities/" + chat.id, external: !!direct };
+}
+
+export function mainChat(community: HomeData["community"]) {
+  const chat =
+    community?.rows.find((c) => c.kind === "group") ?? community?.rows[0];
+  return chat && { title: chat.title, kind: chat.kind, ...communityLink(chat) };
 }
