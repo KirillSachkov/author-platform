@@ -8,11 +8,14 @@ document.addEventListener("click", (event) => {
   const id = button.dataset.hideNews;
   const card = button.closest(".anDc");
   if (!id || !card) return;
-  const hidden =
-    /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
-  const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
-  if (!new URL(location.href).searchParams.has("viewAs"))
+  if (
+    !document.querySelector("[data-view-switch]:not([data-view-switch=''])")
+  ) {
+    const hidden =
+      /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
+    const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
     document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  }
   card.classList.add("out");
   window.setTimeout(() => card.remove(), 220);
 });
@@ -52,11 +55,13 @@ document.addEventListener("click", (event) => {
   if (button.dataset.library)
     filterLibrary(button.closest(".libraryBlock")!, button.dataset.library);
   if (button.dataset.shift) {
-    const shelf = button.closest(".replay")!.querySelector(".ishelf")!;
+    const shelf = button
+      .closest(".replay")!
+      .querySelector<HTMLElement>(".ishelf")!;
     if (button.dataset.shift === "1") shelf.append(shelf.firstElementChild!);
     else shelf.prepend(shelf.lastElementChild!);
     shelf
       .querySelectorAll<HTMLElement>(".itile")
-      .forEach((tile, i) => (tile.hidden = i >= 2));
+      .forEach((tile, i) => (tile.hidden = i >= Number(shelf.dataset.visible)));
   }
 });
