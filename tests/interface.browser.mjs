@@ -2167,3 +2167,49 @@ test("the states of a lesson differ without colour on every width and in both th
       await page.context().close();
     }
 });
+
+await test("deferred lesson starts once and records an immediate Play event", async t => {
+  const web = await startWebFixture((req,res) => json(res,404,{}));
+  t.after(web.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const path = "/lessons/" + id(64);
+  await page.route(web.url + path, r => r.fulfill({ contentType:"text/html", body:
+    `<meta charset="utf-8"><article class="lpad" data-visit data-defer-playback>
+      <section data-recording-player data-block="${id(1)}"><div data-player></div>
+      <span data-player-status></span><div data-video-cover><button>Смотреть</button></div></section>
+    </article><script type="module" src="/learning.js"></script>` }));
+  await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
+    contentType:"application/javascript",body:`
+      window.starts = 0;
+      window.Kinescope = {IframePlayer:{async create(){
+        const handlers = {};
+        return {Events:{Play:"play", TimeUpdate:"time"},
+          on(event,fn){ (handlers[event] ??= []).push(fn) },
+          async play(){
+            window.starts++;
+            handlers.play?.forEach(fn=>fn());
+            handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
+          }
+        };
+      }}};`
+  }));
+  const saved = [];
+  await page.route("**/api/v1/lessons/**", async r => {
+    if (r.request().method() === "GET")
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example"}});
+    const body = r.request().postDataJSON();
+    if (body.visit) return r.fulfill({json:{visitId:id(3)}});
+    saved.push(body);
+    return r.fulfill({json:{}});
+  });
+  const visit = page.waitForResponse(r => r.url().endsWith("/progress"));
+  await page.goto(web.url + path);
+  await visit;
+  await page.getByRole("button",{name:"Смотреть"}).click();
+  await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
+  assert.equal(await page.evaluate(() => window.starts),1);
+  await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
+});

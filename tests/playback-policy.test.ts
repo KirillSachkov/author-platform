@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
-import { playbackAvailable } from "../apps/server/modules/materials/protection.js";
+import {
+  playbackAvailable,
+  sessionTickets,
+} from "../apps/server/modules/materials/protection.js";
 
 await test("attested DRM enables public playback only", () => {
   const project = randomUUID();
@@ -30,6 +33,17 @@ await test("attested DRM enables public playback only", () => {
   const recording = { project, external, encrypted: true };
   assert.equal(playbackAvailable(recording, true), true);
   assert.equal(playbackAvailable(recording, false), false);
+  try {
+    for (const value of [" ", external + ",invalid", external + ","]) {
+      process.env.KINESCOPE_SESSION_TICKET_VIDEOS = value;
+      assert.equal(sessionTickets(), false);
+      assert.equal(playbackAvailable(recording, false), false);
+    }
+    process.env.KINESCOPE_SESSION_TICKET_VIDEOS = external;
+    assert.equal(playbackAvailable(recording, false), true);
+  } finally {
+    delete process.env.KINESCOPE_SESSION_TICKET_VIDEOS;
+  }
 });
 
 await test("upgrading rejects previously signed closed permits without querying viewer data", async () => {

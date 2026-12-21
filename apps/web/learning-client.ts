@@ -164,18 +164,14 @@ async function mount(
       ...(Object.keys(item).length ? { playlist: [item] } : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
-    facade?.querySelector("button")?.addEventListener("click", () => {
-      facade.hidden = true;
-      player.play().catch(() => {
-        facade.hidden = false;
-      });
-    });
-    if (play && facade) {
+    function startPlayback() {
+      if (!facade) return;
       facade.hidden = true;
       player.play().catch(() => {
         facade.hidden = false;
       });
     }
+    facade?.querySelector("button")?.addEventListener("click", startPlayback);
     player.on(player.Events.Play, () => {
       if (facade) facade.hidden = true;
     });
@@ -222,7 +218,10 @@ async function mount(
       }
       section.append(controls);
     }
-    if (!visitId) return;
+    if (!visitId) {
+      if (play) startPlayback();
+      return;
+    }
     let latest = session.seconds;
     let sent = session.seconds;
     let playing = false;
@@ -258,14 +257,9 @@ async function mount(
         status.textContent = "Не удалось сохранить позицию.";
       });
     }
-    if (play && facade) {
-      facade.hidden = true;
-      player.play().catch(() => {
-        facade.hidden = false;
-      });
-    }
     player.on(player.Events.Play, () => {
       playing = true;
+      if (facade) facade.hidden = true;
     });
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
@@ -299,6 +293,7 @@ async function mount(
     window.addEventListener("pagehide", () => {
       if (playing) checkpoint();
     });
+    if (play) startPlayback();
   } catch {
     fail("Видео не загрузилось");
   }

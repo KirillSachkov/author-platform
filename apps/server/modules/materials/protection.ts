@@ -17,17 +17,22 @@ type Recording = {
 };
 // Experimental provider profile. A bearer ticket proves the source session,
 // not physical possession of that browser at the time of licence delivery.
+const ticketList = z.array(z.uuid());
+function ticketVideos() {
+  const values = process.env.KINESCOPE_SESSION_TICKET_VIDEOS;
+  if (!values) return [];
+  const result = ticketList.safeParse(values.split(","));
+  return result.success ? result.data : [];
+}
 export function sessionTickets() {
-  return !!process.env.KINESCOPE_SESSION_TICKET_VIDEOS;
+  return ticketVideos().length > 0;
 }
 export function playbackAvailable(recording: Recording, open: boolean) {
   if (
     (!open &&
       (!recording.encrypted ||
         !recording.external ||
-        !process.env.KINESCOPE_SESSION_TICKET_VIDEOS?.split(",").includes(
-          recording.external,
-        ))) ||
+        !ticketVideos().includes(recording.external))) ||
     recording.project !== process.env.KINESCOPE_PROJECT_ID
   )
     return false;
