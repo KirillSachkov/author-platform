@@ -2329,17 +2329,20 @@ test("the states of a lesson differ without colour on every width and in both th
 });
 
 for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
-  const web = await startWebFixture((req,res) => json(res,404,{}));
+  const path = "/lessons/" + id(64);
+  const web = await startWebFixture((req,res) => req.url === "/api/v1" + path
+    ? json(res,200,{
+        author:false,completed:false,deferPlayback:true,
+        material:{id:id(64),title:"Запись",blocks:[
+          {id:id(1),version:1,body:{kind:"video",text:"Урок"},alternatives:[]}
+        ]}
+      })
+    : json(res,404,{}));
   t.after(web.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  const path = "/lessons/" + id(64);
-  await page.route(web.url + path, r => r.fulfill({ contentType:"text/html", body:
-    `<meta charset="utf-8"><article class="lpad" data-visit data-defer-playback>
-      <section data-recording-player data-block="${id(1)}"><div data-player></div>
-      <div data-video-error hidden><button>Повторить</button></div><span data-player-status></span><div data-video-cover><button>Смотреть</button></div></section>
-    </article><script type="module" src="/learning.js"></script>` }));
+  page.setDefaultTimeout(4000);
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
       window.starts = 0;
@@ -2375,9 +2378,19 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
     saved.push(body);
     return r.fulfill({json:{}});
   });
+  const started = page.waitForRequest(r => r.url().endsWith(path + "/progress"));
   await page.goto(web.url + path);
   try {
-    await page.getByRole("button",{name:"Смотреть"}).click();
+    await started;
+    await page.locator("article[data-defer-playback] [data-video-cover]").waitFor();
+    if (!retry) {
+      const completed = page.waitForResponse(r => r.url().endsWith(path + "/progress"));
+      visit.resolve();
+      await (await completed).finished();
+      await page.waitForLoadState("networkidle");
+    }
+    assert.equal(permits,0);
+    await page.getByRole("button",{name:"Воспроизвести"}).click();
   } finally {
     visit.resolve();
   }
