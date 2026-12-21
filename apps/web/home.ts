@@ -77,7 +77,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
             ),
           )
         : null,
-      readerPreview ? [] : part(readNews(cookie)),
+      part(readNews(cookie)),
       part(readLives(cookie)),
       part(
         api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v)),
