@@ -92,6 +92,10 @@ await test("imported media requires current lesson access and an unchanged block
   );
   const poster = url.replace(".mp4", ".jpg");
   assert.equal(await (await fetch(poster, { headers })).text(), "poster");
+  await writeFile(join(dir, block + ".jpg"), "");
+  assert.equal((await fetch(poster, { headers, method: "HEAD" })).status, 404);
+  assert.equal((await fetch(poster, { headers })).status, 404);
+  await writeFile(join(dir, block + ".jpg"), "poster");
   assert.equal(visits, 1);
   allowed = false;
   assert.equal((await fetch(url, { headers })).status, 404);
