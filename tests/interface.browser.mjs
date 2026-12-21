@@ -2470,6 +2470,8 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.locator(".lpad").waitFor();
   await page.reload();
   await page.locator(".lpad").waitFor();
+  assert.equal(await page.locator(".lhead .tocourse").count(), 0);
+  await page.locator(".lesson-course").waitFor();
   const back = page.locator('a[data-return][href*="tab=materials"]').first();
   assert.equal(await back.evaluate(a => a.href),filtered);
   await back.click();
@@ -2522,7 +2524,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
   await page.locator('.main > .section-tabs [href="/?tab=courses"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/?tab=courses");
-  await page.locator('main.view[tabindex="-1"]:focus').waitFor();
+  await page.locator('.main > .section-tabs [href="/?tab=courses"][aria-current]:focus').waitFor();
   assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).outlineStyle),"none");
   await page.locator(".main > .section-tabs [aria-current]").waitFor();
   assert.equal(await page.locator(".main > .section-tabs:visible").count(),1);
