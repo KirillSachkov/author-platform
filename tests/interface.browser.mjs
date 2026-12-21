@@ -2168,7 +2168,7 @@ test("the states of a lesson differ without colour on every width and in both th
     }
 });
 
-await test("deferred lesson starts once and records an immediate Play event", async t => {
+for (const retry of [false, true]) await test("deferred lesson starts once per attempt and saves immediate Play, retry=" + retry, async t => {
   const web = await startWebFixture((req,res) => json(res,404,{}));
   t.after(web.close);
   const browser = await chromium.launch();
@@ -2178,7 +2178,7 @@ await test("deferred lesson starts once and records an immediate Play event", as
   await page.route(web.url + path, r => r.fulfill({ contentType:"text/html", body:
     `<meta charset="utf-8"><article class="lpad" data-visit data-defer-playback>
       <section data-recording-player data-block="${id(1)}"><div data-player></div>
-      <span data-player-status></span><div data-video-cover><button>Смотреть</button></div></section>
+      <div data-video-error hidden><button>Повторить</button></div><span data-player-status></span><div data-video-cover><button>Смотреть</button></div></section>
     </article><script type="module" src="/learning.js"></script>` }));
   await page.route("https://player.kinescope.io/latest/iframe.player.js", r => r.fulfill({
     contentType:"application/javascript",body:`
@@ -2186,9 +2186,11 @@ await test("deferred lesson starts once and records an immediate Play event", as
       window.Kinescope = {IframePlayer:{async create(){
         const handlers = {};
         return {Events:{Play:"play", TimeUpdate:"time"},
+          async destroy(){},
           on(event,fn){ (handlers[event] ??= []).push(fn) },
           async play(){
             window.starts++;
+            if (${retry} && window.starts === 1) throw Error("Provider refused");
             handlers.play?.forEach(fn=>fn());
             handlers.time?.forEach(fn=>fn({data:{currentTime:7}}));
           }
@@ -2196,10 +2198,13 @@ await test("deferred lesson starts once and records an immediate Play event", as
       }}};`
   }));
   const saved = [];
+  let permits = 0;
   const visit = Promise.withResolvers();
   await page.route("**/api/v1/lessons/**", async r => {
-    if (r.request().method() === "GET")
-      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example"}});
+    if (r.request().method() === "GET") {
+      permits++;
+      return r.fulfill({json:{recording:id(2),embed:"https://kinescope.io/embed/example",drm:{auth:{token:"attempt-"+permits}}}});
+    }
     const body = r.request().postDataJSON();
     if (body.visit) {
       await visit.promise;
@@ -2216,6 +2221,9 @@ await test("deferred lesson starts once and records an immediate Play event", as
   }
   await page.waitForFunction(() => window.starts > 0, null, {timeout:4000});
   assert.equal(await page.evaluate(() => window.starts),1);
+  if (retry) await page.getByRole("button",{name:"Повторить"}).click({timeout:3000});
   await page.waitForSelector('[data-saved="7.0"]',{state:"attached",timeout:4000});
+  assert.equal(permits,retry ? 2 : 1);
+  assert.equal(await page.evaluate(() => window.starts),permits);
   assert.deepEqual(saved,[{block:id(1),recording:id(2),visitId:id(3),seconds:7}]);
 });

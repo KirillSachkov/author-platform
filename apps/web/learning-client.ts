@@ -164,14 +164,24 @@ async function mount(
       ...(Object.keys(item).length ? { playlist: [item] } : {}),
     });
     if (session.seconds > 0) await player.seekTo(session.seconds);
-    function startPlayback() {
+    const listeners = new AbortController();
+    async function startPlayback() {
       if (!facade) return;
       facade.hidden = true;
-      player.play().catch(() => {
+      try {
+        await player.play();
+      } catch {
         facade.hidden = false;
-      });
+        if (!play) return;
+        listeners.abort();
+        await player.destroy().catch(() => undefined);
+        fail("Видео не загрузилось");
+      }
     }
-    facade?.querySelector("button")?.addEventListener("click", startPlayback);
+    if (!play)
+      facade?.querySelector("button")?.addEventListener("click", () => {
+        startPlayback().catch(() => fail("Видео не загрузилось"));
+      });
     let playing = false;
     player.on(player.Events.Play, () => {
       playing = true;
@@ -221,7 +231,7 @@ async function mount(
       section.append(controls);
     }
     if (!visitId) {
-      if (play) startPlayback();
+      if (play) await startPlayback();
       return;
     }
     let latest = session.seconds;
@@ -284,13 +294,21 @@ async function mount(
       playing = false;
       readPosition(true);
     });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && playing) checkpoint();
-    });
-    window.addEventListener("pagehide", () => {
-      if (playing) checkpoint();
-    });
-    if (play) startPlayback();
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden && playing) checkpoint();
+      },
+      { signal: listeners.signal },
+    );
+    window.addEventListener(
+      "pagehide",
+      () => {
+        if (playing) checkpoint();
+      },
+      { signal: listeners.signal },
+    );
+    if (play) await startPlayback();
   } catch {
     fail("Видео не загрузилось");
   }

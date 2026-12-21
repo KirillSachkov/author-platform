@@ -136,6 +136,19 @@ def verify():
     tickets = "--tickets" in sys.argv
     if tickets:
         from urllib.parse import parse_qs
+        connection=secrets.token_urlsafe(32)
+        expect(200,"delegation/connect",{"fingerprint":hashlib.sha256(connection.encode()).hexdigest()},author)
+        try:
+            request=Request(web+"/api/v1/materials",data=json.dumps(preview).encode(),
+                            headers={"Content-Type":"application/json","Authorization":"Bearer "+connection})
+            try:
+                response=urlopen(request,timeout=10)
+            except HTTPError as error:
+                response=error
+            with response:
+                assert response.status==409 and json.load(response)=={"error":"viewer_session_unverified"}
+        finally:
+            expect(200,"delegation/revoke",{},author)
         result=expect(200,"materials",preview,author)[1]
         permit=parse_qs(urlsplit(result["embed"]).query)["drmauthtoken"][0]
         callback(original,permit,200)
