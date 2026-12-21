@@ -2152,7 +2152,7 @@ dialog.chapter-dialog {
 
 .app .course-crumbs,.app .course-crumbs a,.course-name {display:flex;align-items:center}
 .app .course-crumbs {gap:8px;flex-wrap:wrap;font-size:14px;margin:0 0 10px}
-.app .course-crumbs a {gap:6px;min-height:42px;color:var(--mfg);font-size:inherit}
+.app .course-crumbs a {gap:6px;min-height:44px;color:var(--mfg);font-size:inherit}
 .app .course-crumbs .course-continue {margin-left:auto;color:var(--acct);font-weight:650}
 .app .course-crumbs a:hover {color:var(--fg)}
 .app .course-crumbs .back-link svg {display:none}

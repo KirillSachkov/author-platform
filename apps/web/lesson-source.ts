@@ -67,7 +67,21 @@ export function lessonSource(
     const tab = url.searchParams.get("tab");
     if (
       tab !== "materials" ||
-      keys.some((key) => !["published", "tab", "q", "topic"].includes(key))
+      keys.some(
+        (key) =>
+          ![
+            "published",
+            "tab",
+            "q",
+            "topic",
+            "type",
+            "state",
+            "duration",
+            "attachment",
+            "order",
+            "tools",
+          ].includes(key),
+      )
     )
       return null;
     return { route, label: "К материалам курса" };

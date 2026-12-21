@@ -32,6 +32,43 @@ def page(path, session=member):
     with urlopen(Request(web+path, headers={"Cookie":session})) as response:
         return response.geturl(), response.read().decode()
 
+def check_reader_view(lesson, course_id):
+    # Run the actual catalogue handler against the stand DB in an isolated
+    # process. Never enable preview mode on the shared API.
+    script = """
+        import assert from "node:assert/strict";
+        import { readFileSync } from "node:fs";
+        import { handleCourses } from "./dist/apps/server/modules/catalogue/index.js";
+        const {author, member, lesson, course} = JSON.parse(readFileSync(0, "utf8"));
+        async function read(session, view, method="GET") {
+          const cookie = session + "; author_reader_view=" + view;
+          const path = lesson + (method === "POST" ? "/progress" : "");
+          const request = new Request("http://localhost/api/v1/" + path, {
+            method, headers: {cookie, "content-type":"application/json"},
+            ...(method === "POST" ? {body:JSON.stringify({visit:true})} : {})
+          });
+          return (await handleCourses(request)).status;
+        }
+        assert.equal(await read(author,course),403);
+        process.env.STAND_SERVER_PREVIEW = "1";
+        assert.equal(await read(member,course),403);
+        assert.equal(await read(author,"registered"),403);
+        assert.equal(await read(author,course),200);
+        assert.equal(await read(author,course,"POST"),403);
+        process.exit(0);
+    """
+    def state():
+        return sql("""SELECT
+            (SELECT count(*) FROM access_course_grants WHERE course_id=:'cid'),
+            (SELECT count(*) FROM learning_course_visits WHERE course=:'cid'),
+            (SELECT count(*) FROM learning_lessons WHERE material=:'mid')""",
+            cid=course_id, mid=lesson.split("/")[-1])
+    before = state()
+    output("docker", "exec", "-i", "-e", "STAND_SERVER_PREVIEW=0", container,
+           "node", "--input-type=module", "-e", script,
+           data=json.dumps(dict(author=author, member=member, lesson=lesson, course=course_id)))
+    assert state() == before
+
 def confirm(url, order):
     aid, reference = url.split("/")[-2:]
     body = json.dumps(dict(id=aid, reference=reference, amount=15000, currency="RUB", state="paid")).encode()
@@ -95,6 +132,7 @@ try:
     expect(200, "commerce/orders", dict(id=membership, offer=club), member)
     confirm(expect(200, "commerce/attempts", dict(order=membership, connection="test", **accepted_purchase(membership,member)), member)[1]["url"], membership)
     lesson = f"courses/{cid}/lessons/{mid}"
+    check_reader_view(lesson, cid)
     for included in (False, True):
         if included:
             expect(200,"courses/club",dict(kind="course",id=cid,action="include"),author)

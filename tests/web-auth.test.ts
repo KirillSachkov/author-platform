@@ -987,6 +987,15 @@ await test("only the author can inspect another reader view without changing the
     assert.ok(html.includes('data-view-switch="' + role + '"'));
     assert.doesNotMatch(html, /aria-label="Админка"/);
   }
+  const guest = await fetch(
+    web.url + "/courses/library?filter=received&viewAs=guest",
+    {
+      headers: { cookie: "session=author" },
+      redirect: "manual",
+    },
+  );
+  assert.equal(guest.status, 401);
+  assert.match(await guest.text(), /data-view-switch="guest"/);
   assert.equal((await open("/?viewAs=author")).status, 400);
   assert.equal(
     (await open("/?viewAs=00000168-0000-4000-8000-000000000001")).status,

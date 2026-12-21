@@ -1,5 +1,9 @@
 import { hasRecordingLink } from "./linked-recording.js";
-import { libraryTools, materialTypes } from "./library-tools.js";
+import {
+  libraryTools,
+  materialTypes,
+  matchesDuration,
+} from "./library-tools.js";
 import { readerPreview } from "./reader-preview.js";
 import { illustration } from "./course-layouts.js";
 import {
@@ -223,8 +227,6 @@ export function courseMaterials(view: ProgrammeView) {
     const key = params.get("order");
     found = found.filter((m) => {
       const fact = m.fact;
-      const seconds =
-        fact?.kind === "video" ? fact.seconds : (fact?.minutes ?? 0) * 60;
       return (
         (!type ||
           !materialTypes.some(([id]) => id === type) ||
@@ -232,8 +234,7 @@ export function courseMaterials(view: ProgrammeView) {
           (type === "video" && hasRecordingLink(m.id))) &&
         (state !== "done" || m.completed) &&
         (state !== "pending" || !m.completed) &&
-        (duration !== "short" || (!!seconds && seconds <= 300)) &&
-        (duration !== "long" || (!!seconds && seconds > 300)) &&
+        matchesDuration(fact, duration) &&
         (params.get("attachment") !== "yes" ||
           fact?.kind === "file" ||
           !!fact?.files.length)
@@ -252,6 +253,14 @@ export function courseMaterials(view: ProgrammeView) {
   }
   const link = (value: string, label: string) =>
     `<a class="pillb${topic === value ? " on" : ""}" href="${h(base + (value ? "&topic=" + encodeURIComponent(value) : "") + (query ? "&q=" + encodeURIComponent(query) : ""))}"${topic === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
+  const source = new URLSearchParams(params);
+  for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
+  const from = readerPreview
+    ? "?" +
+      new URLSearchParams({
+        from: "/courses/" + course.id + "?" + source.toString(),
+      }).toString()
+    : "";
   const cards = found
     .map((m) =>
       materialCard(
@@ -271,7 +280,7 @@ export function courseMaterials(view: ProgrammeView) {
           received: [],
           repeat: null,
         },
-        m.route ?? `/courses/${course.id}/lessons/${m.id}`,
+        (m.route ?? `/courses/${course.id}/lessons/${m.id}`) + from,
         { bookmark: false },
       ).replace(
         `Курс «${h(course.title)}»`,
