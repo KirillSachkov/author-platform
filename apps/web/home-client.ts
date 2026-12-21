@@ -11,7 +11,8 @@ document.addEventListener("click", (event) => {
   const hidden =
     /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
   const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
-  document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  if (!new URL(location.href).searchParams.has("viewAs"))
+    document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
   card.classList.add("out");
   window.setTimeout(() => card.remove(), 220);
 });

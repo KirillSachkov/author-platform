@@ -947,6 +947,20 @@ await test("reader preview shares one dashboard across course, author, member an
         case "/api/v1/courses/knowledge?filter=recent":
           return json(res, 200, { cards: [], topics: [], programmes: [] });
         case "/api/v1/courses/announcements":
+          return json(res, 200, {
+            items:
+              session === "session=member"
+                ? [
+                    {
+                      id: courseId,
+                      title: "Объявление клуба",
+                      text: "Скоро эфир",
+                      link: null,
+                      publishedAt: "2025-01-01T10:00:00Z",
+                    },
+                  ]
+                : [],
+          });
         case "/api/v1/courses/live":
           return json(res, 200, {
             items:
@@ -980,6 +994,7 @@ await test("reader preview shares one dashboard across course, author, member an
     ).text();
     assert.ok(body.includes('data-home="dashboard"'), account);
     const dashboard = body.slice(body.indexOf('data-home="dashboard"'));
+    assert.equal(dashboard.includes("Объявление клуба"), account === "member");
     assert.doesNotMatch(
       dashboard,
       /Пробный онбординг|data-block="(saved|fresh|event|board)"|Закладки/,
