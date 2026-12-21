@@ -96,7 +96,7 @@ export async function processUpdate(raw: unknown) {
         chat: event.telegramId,
         reply:
           event.action === "material" && reply.kind === "message"
-            ? await greeting(event.telegramId)
+            ? { ...reply, platform: true as const }
             : reply,
         acknowledge: (outcome: "rejected" | "delivered") =>
           internal(identityPath + "/ack", {
