@@ -50,12 +50,21 @@ export function currentCourse(courses: Courses) {
 }
 const copy = (name: string, meta: string) =>
   `<span class="icopy"><strong>${h(name)}</strong><small>${h(meta)}</small></span>`;
-const bar = (pct: number) =>
-  `<span class="imeter"><i style="width:${pct}%"></i></span>`;
+function bar(course: Courses[number], segmented = false) {
+  const { pct } = progressOf(course);
+  const total = course.progress?.total ?? course.lessons;
+  const done = course.progress?.done ?? 0;
+  const fill = total ? (100 * done) / total : 0;
+  const steps =
+    segmented && total > 1 && total <= 12
+      ? ` style="--step:${100 / total}%"`
+      : "";
+  return `<span class="iline"><span class="imeter" role="progressbar" aria-label="Прогресс курса" aria-valuenow="${done}" aria-valuemax="${total || 1}"${steps}><i style="width:${fill}%"></i></span><b>${pct}%</b></span>`;
+}
 function study({ cabinet, programme }: HomeData) {
   const c = currentCourse(cabinet.courses);
   if (!c) return "";
-  const { pct, text, started } = progressOf(c);
+  const { started } = progressOf(c);
   const resume = c.progress?.resume;
   const place =
     resume && programme?.id === c.id ? lessonPlace(programme, resume.id) : "";
@@ -66,9 +75,11 @@ function study({ cabinet, programme }: HomeData) {
       ? "Продолжить обучение"
       : "Начать обучение";
   const route = courseRoute(c.id);
-  return `<section class="isle i-study"><div class="ihead">${title}</div>
- <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div><div class="igrow"><h2>${h(resume?.title ?? c.title)}</h2><small>${h(place)}<span class="study-count">${h((place ? " · " : "") + (text ? text + " пройдено" : courseMeta(c)))}</span></small></div>
- <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div><div class="iline">${bar(pct)}<b>${pct}%</b></div></section>`;
+  return `<section class="isle i-study" aria-label="${title}">
+ <div class="ifocus"><div class="ithumb">${artwork("cover-" + c.cover)}</div>
+ <div class="igrow"><small>${resume && resume.title !== c.title ? `<strong>${h(c.title)}</strong>` : ""}<span>${h(finished ? title : place || courseMeta(c))}</span></small>
+ <h2>${h(resume?.title ?? c.title)}</h2>${bar(c, true)}
+ <div class="iactions"><a class="iprimary" href="${h(resume?.route ?? route)}">${icon("play", 15)}${finished ? "Повторить" : started ? "Продолжить" : "Начать"}${c.stopped ? " с " + clock(c.stopped.position) : ""}</a>${resume ? `<a class="isecond" href="${route}">Программа</a>` : ""}</div></div></div></section>`;
 }
 function courses(items: Courses) {
   if (!items.length) return "";
@@ -76,8 +87,7 @@ function courses(items: Courses) {
     .toSorted(byLastVisit)
     .slice(0, 3)
     .map((c) => {
-      const { pct, text } = progressOf(c);
-      return `<a class="itile" href="${courseRoute(c.id)}"><span class="iposter">${artwork("cover-" + c.cover)}</span>${copy(c.title, courseMeta(c))}<span class="iline">${bar(pct)}${text || "Не начат"}</span></a>`;
+      return `<a class="itile" href="${courseRoute(c.id)}"><span class="iposter">${artwork("cover-" + c.cover)}</span>${copy(c.title, courseMeta(c))}${bar(c)}</a>`;
     })
     .join("")}</div></section></div>`;
 }
@@ -168,7 +178,9 @@ function library(data: HomeData) {
     .sort((a, b) =>
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     );
-  const latest = new Set(available.filter((c) => !c.live && inGeneralFeed(c)).slice(0, 6));
+  const latest = new Set(
+    available.filter((c) => !c.live && inGeneralFeed(c)).slice(0, 6),
+  );
   const items = available.flatMap((c) => {
     const received = c.received.some((r) => r.active);
     return latest.has(c) || c.saved || received ? [{ c, received }] : [];

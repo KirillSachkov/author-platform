@@ -2810,13 +2810,21 @@ test("studio club shows only available steps and checks membership again on retu
 
 test("studio club lets the author see setup without claiming a subscription",async t=>{
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community});
+  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
   assert.ok(await panel.locator('a[href="https://t.me/c/123456/1"]').isVisible());
   assert.match(await panel.innerText(),/Подключён/);
   assert.doesNotMatch(await panel.innerText(),/Подписка|Бессрочный|Вступить/);
+  for (const width of [390,768,1024,1440]) {
+    await page.setViewportSize({width,height:900});
+    await go("/");
+    await page.evaluate(()=>document.fonts.ready);
+    const [tg,chat]=await panel.locator(".clubRow").evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().top));
+    assert.equal(tg===chat,width>=768);
+    await page.screenshot({path:join(args.out,"overview-"+width+".png"),animations:"disabled"});
+  }
   community.rows.push({id:id(552),kind:"group",title:"Группа курса",state:"outside"});
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await panel.locator("[data-invite]").waitFor({timeout:3000});
@@ -2826,14 +2834,14 @@ test("studio club lets the author see setup without claiming a subscription",asy
   await panel.locator('.clubAuthor a[href="https://t.me/c/123456/1"]').waitFor({timeout:3000});
 });
 
-test("studio club folds with a text-only introduction and keeps the text available", async t => {
+test("studio club keeps a text-only introduction visible", async t => {
   const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
   const {page,go}=await openCourse(t,{preview:true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
-  await panel.getByRole("button",{name:"Развернуть шаги"}).click({timeout:3000});
+  assert.equal(await panel.locator(".clubToggle").count(),0);
   assert.match(await panel.innerText(),/Добро пожаловать/);
 });
 
@@ -2880,10 +2888,10 @@ test("studio club keeps the author shortcut out of a course buyer's dashboard",a
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
-test("studio covers fill both course cards and resume has one title", async t => {
+test("studio covers and progress fit the responsive home", async t => {
   const { page, go } = await openCourse(t, {preview:true,secondCourse:true});
   await go("/");
-  for (const width of [1440, 1100, 390]) {
+  for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
     await page.screenshot({path:join(args.out,"home-courses-"+width+".png"),animations:"disabled"});
     const covers = page.locator(".i-courses .iposter, .i-study .ithumb");
@@ -2894,7 +2902,21 @@ test("studio covers fill both course cards and resume has one title", async t =>
       assert.ok(Math.abs(box.width-svg.width)<1 && Math.abs(box.height-svg.height)<1, JSON.stringify({box,svg}));
       assert.ok(Math.abs(box.width*7/16-box.height)<1);
     }
-    assert.doesNotMatch(await page.locator(".i-study").innerText(),/Подкаст и видео с нуля/);
+    const hero=page.locator(".i-study");
+    assert.doesNotMatch(await hero.innerText(), /пройдено/);
+    assert.ok(await hero.getByRole("progressbar").isVisible());
+    assert.equal(await hero.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
+    assert.ok(await page.locator(".main > .section-tabs").isVisible());
+    assert.ok(await page.locator("#islands").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const cover=await hero.locator(".ithumb").boundingBox();
+    const title=await hero.locator("h2").boundingBox();
+    if(width>=768){
+      assert.ok(cover.width>240 && title.x>=cover.x+cover.width);
+      assert.match(await hero.innerText(),/Подкаст и видео с нуля/);
+    }else{
+      assert.ok(title.y>=cover.y+cover.height);
+      assert.doesNotMatch(await hero.innerText(),/Подкаст и видео с нуля/);
+    }
   }
 });
 
