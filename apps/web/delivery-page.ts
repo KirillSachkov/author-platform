@@ -56,7 +56,7 @@ export function deliveryPage(
       ? `
  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:20px 0"><button class="btn btn-pri" id="copy">Скопировать для агента</button><button class="btn" id="share" hidden>Поделиться</button><a class="link" href="/courses/library?filter=received">Мои материалы</a></div>
  <output aria-live="polite"></output><textarea hidden readonly rows="10" style="width:100%;background:#fff;color:#171717;padding:12px;font-size:16px" aria-label="Текст для агента">${h(markdown(material))}</textarea>
- <div class="prose">${lessonContent(material, "/api/v1/lessons", undefined, sizes)}</div>
+ <div class="prose">${lessonContent(material, "/api/v1/lessons", undefined, sizes, "delivery")}</div>
  <script type="module" src="/delivery.js"></script><script type="module" src="/learning.js"></script>`
       : "<p>Запроси материал снова в Telegram по ссылке под роликом.</p>"
   }</article></main></body></html>`;
