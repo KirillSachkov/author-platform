@@ -1,6 +1,7 @@
-import { hasRecordingLink } from "./linked-recording.js";
 import {
   libraryTools,
+  matchesDuration,
+  matchesMaterialType,
   materialTypes,
   stateOptions,
   durationOptions,
@@ -158,9 +159,7 @@ export function knowledgePage(data: KnowledgeData) {
       (c) =>
         (filter !== "live" || c.live) &&
         (!topic || c.fact?.topic === topic) &&
-        (!type ||
-          c.fact?.kind === type ||
-          (readerPreview && type === "video" && hasRecordingLink(c.id))) &&
+        matchesMaterialType(c.id, c.fact, type) &&
         (!course || c.courses.some((item) => item.id === course)) &&
         (!access || (access === "open" ? c.open : c.route !== null)),
     )
@@ -264,8 +263,6 @@ export function knowledgePage(data: KnowledgeData) {
       ...cards
         .filter((c) => {
           const f = c.fact;
-          const seconds =
-            f?.kind === "video" ? f.seconds : (f?.minutes ?? 0) * 60;
           return (
             (!state ||
               (state === "new"
@@ -273,9 +270,7 @@ export function knowledgePage(data: KnowledgeData) {
                 : f?.kind === "video" &&
                   f.position > 0 &&
                   f.position < (f.seconds ?? Infinity))) &&
-            (!duration ||
-              (seconds &&
-                (duration === "short" ? seconds <= 300 : seconds > 300)))
+            matchesDuration(f, duration)
           );
         })
         .map((card) => ({

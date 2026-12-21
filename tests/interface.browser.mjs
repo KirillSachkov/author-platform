@@ -1198,6 +1198,7 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
     entries,
     materials: (longChapter ? [...lessonTitles, ...Array.from({length:10}, (_,i)=> "Упражнение " + (i+1) + " по работе со звуком")] : lessonTitles).map((title, i) => ({
       id: id(401 + i),
+      ...(rich && i === 0 ? {fact:{kind:"text",excerpt:null,files:[],minutes:1,publishedAt:"2026-12-01T10:00:00.000Z",seconds:null,position:0,topic:null,image:null}} : {}),
       title,
       open: true,
       completed: state.done.has(i + 1),
@@ -1320,7 +1321,7 @@ async function openCourse(t, { additionalCourses = [], withCover = false, second
     return json(res, 404, { error: "not_found" });
   }, { STAND_SERVER_PREVIEW: preview ? "1" : "0",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
-      material:id(401),url:"https://example.org/lesson",
+      material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
       chapters:[{start:75,title:"Настройки"}]
     }} : {}) });
@@ -2271,6 +2272,13 @@ test("studio author keeps the header and visible content across reader pages", a
   const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
   await page.locator("[data-view-switch]").waitFor({timeout:3000});
+  for (const route of ["/orders", "/offers", "/"]) {
+    await page.evaluate(path => {
+      history.replaceState(null, "", path);
+      document.dispatchEvent(new Event("cabinet:visit"));
+    }, route);
+    assert.equal(await page.locator("[data-view-switch]").isVisible(), route === "/");
+  }
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
@@ -2382,7 +2390,11 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
   await content.locator("summary").first().click();
   assert.equal(await content.locator("details.callout").evaluate(el=>el.open),false);
   await content.getByText("К заданию").click();
-  assert.ok(await page.locator("#задание").isVisible());
+  await page.waitForFunction(() => {
+    const target = document.getElementById("задание").getBoundingClientRect();
+    return decodeURIComponent(location.hash) === "#задание" &&
+      target.top >= 0 && target.bottom <= innerHeight;
+  });
   await content.getByRole("button",{name:"Увеличить схему",exact:false}).click();
   await page.locator("dialog[open]").waitFor();
   await page.keyboard.press("Escape");
@@ -2422,9 +2434,14 @@ for (const width of [390, 1320]) test("studio course materials share library con
   await page.reload();
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
+  const filtered = page.url();
   await cards.first().click();
   await page.locator(".lpad").waitFor();
-  await page.goBack();
+  await page.reload();
+  await page.locator(".lpad").waitFor();
+  const back = page.locator('a[data-return][href*="tab=materials"]').first();
+  assert.equal(await back.evaluate(a => a.href),filtered);
+  await back.click();
   await waitCount(1);
   assert.equal(await page.locator(".kf input[type=search]").inputValue(),title);
 });

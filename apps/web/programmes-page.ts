@@ -355,6 +355,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
   if (
+    !inspection() &&
     !cabinet &&
     url.pathname === "/courses/library" &&
     url.searchParams.get("filter") === "received"
@@ -388,6 +389,10 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
             Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
           })
           .end();
+  if (inspection()?.view === "guest" && url.pathname === "/courses/library") {
+    enter();
+    return;
+  }
   async function liveCourse(courseId: string) {
     const response = await request("/api/v1/courses/" + courseId).catch(
       () => null,

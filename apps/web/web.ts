@@ -125,6 +125,7 @@ const scripts = new Map(
     "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
     "/cabinet-navigation.js": "./cabinet-navigation.js",
+    "/reader-path.js": "./reader-path.js",
     "/navigation-prototype.js": "./navigation-prototype.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
