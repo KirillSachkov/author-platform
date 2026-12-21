@@ -13,7 +13,7 @@ def welcome_replay():
         chat=user,
     )
     replay = update(user, "/start", update_id=number)
-    assert replay["method"] == "sendMessage" and "Войти через Telegram" in replay["text"]
+    assert replay["method"] == "sendMessage" and replay["platform"] and replay["text"] == "Войди на платформу через Telegram."
     assert (
         sql(
             """SELECT reply->>'kind' FROM identity.telegram_receipt WHERE bot='controlled' AND update_id=:'id'""",
