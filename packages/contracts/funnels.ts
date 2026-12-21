@@ -127,7 +127,10 @@ export const funnelDraft = z
   });
 export type FunnelDraft = z.infer<typeof funnelDraft>;
 const supported = [
-  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({
+    action: z.literal("list"),
+    statistics: z.boolean().optional(),
+  }),
   z.strictObject({
     action: z.literal("save"),
     slug: sourceTag,
@@ -260,7 +263,7 @@ function responseShape(
 ): z.ZodType<Record<string, unknown>> {
   switch (command.action) {
     case "list":
-      return funnelCatalog;
+      return command.statistics ? funnelStatistics : funnelCatalog;
     case "preview":
       return command.revision === undefined
         ? funnelPreview
@@ -394,6 +397,10 @@ export const funnelCatalog = z.strictObject({
     z.strictObject({
       source: sourceTag,
       versionId: z.uuid(),
+      title: z.string().optional(),
+      entries: z.int().optional(),
+      received: z.int().optional(),
+      lastEntry: z.iso.datetime().nullable().optional(),
       starts: z.int().optional(),
       fresh: z.int().optional(),
       returning: z.int().optional(),
@@ -401,6 +408,32 @@ export const funnelCatalog = z.strictObject({
       delivered: z.int().optional(),
       subscriptions: z.int().optional(),
       stops: z.int().optional(),
+    }),
+  ),
+});
+export const funnelStatistics = funnelCatalog.extend({
+  sources: z.array(funnelCatalog.shape.sources.element.required()),
+  materials: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      people: z.int(),
+      engaged: z.int(),
+      links: z.int(),
+      opened: z.int(),
+    }),
+  ),
+  broadcasts: z.array(
+    z.strictObject({
+      title: z.string(),
+      preview: z.string(),
+      channel: z.boolean(),
+      at: z.iso.datetime(),
+      total: z.int(),
+      delivered: z.int(),
+      pending: z.int(),
+      suppressed: z.int(),
+      rejected: z.int(),
+      unknown: z.int(),
     }),
   ),
 });

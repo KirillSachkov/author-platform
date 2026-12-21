@@ -80,6 +80,7 @@ const scripts = new Map(
       ? { [mobilePrototypeScript]: "./mobile-prototype-client.js" }
       : {}),
     "/local-roles.js": "./local-roles-client.js",
+    "/telegram-stats.js": "./telegram-stats-client.js",
     "/views.js": "./views-client.js",
     "/support.js": "./support-client.js",
     "/community.js": "./community-client.js",
