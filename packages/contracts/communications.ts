@@ -138,10 +138,15 @@ export const recipients = z.union([
   z.literal("all"),
   z.array(telegramId).min(1).max(100),
 ]);
+export const sourceTag = z.string().regex(/^[a-z0-9_-]{1,29}$/);
 export const messageTarget = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("broadcast"),
     recipients,
+    source: sourceTag.optional(),
+    publicationId: z.uuid().optional(),
+    topic: z.string().trim().min(1).max(200).optional(),
+    excludeClub: z.boolean().optional(),
     offerId: z.uuid().optional(),
   }),
   z.strictObject({ kind: z.literal("channel") }),
@@ -170,7 +175,7 @@ export const messageApproval = z.strictObject({
   destination: z.union([channelId, z.literal("broadcast")]),
   audience: z.int().positive(),
   audienceDigest: sha,
-  eligible: z.array(telegramId).min(1).max(100).optional(),
+  eligible: z.array(telegramId).min(1).optional(),
   sendAt: z.iso.datetime().nullable(),
 });
 export type MessageApproval = z.infer<typeof messageApproval>;

@@ -1,3 +1,4 @@
+import { cardArt, fallbackCover } from "./catalogue-cover.js";
 import { readerPreview } from "./reader-preview.js";
 import { homePrototype } from "./home-prototype.js";
 import { clubProgress } from "./onboarding.js";
@@ -21,6 +22,7 @@ import {
 } from "./cabinet-shell.js";
 import {
   courseCard,
+  cardLabel,
   courseInProgress,
   courseMeta,
   courseRoute,
@@ -81,7 +83,7 @@ function heroCourse(course: CourseCard, data: HomeData) {
     { label: "Программа", route: courseRoute(course.id), icon: "first" },
     ...(data.lives?.length ? [liveTile] : []),
   ];
-  return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("chcov-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
+  return `<div class="chero"><a class="chcov" aria-label="${h(course.title)}" href="${courseRoute(course.id)}">${artwork("cover-" + course.cover)}</a><div class="chb"><h2 class="cht">${h(course.title)}</h2>${started ? `<span class="chp"><span class="bar"><span style="width: ${pct}%"></span></span><span class="mono">${text}</span></span>` : `<span class="mono mutc">${courseMeta(course)}</span>`}<a class="v4 chgo" href="${h(go)}">${icon("play", 18)}${started ? "Продолжить" : "Начать"}</a>${started && resume ? `<span class="chl">${h(resume.title)}${course.stopped ? " · " + clock(course.stopped.position) : ""}</span>` : ""}<div class="ltiles">${tiles(items)}</div></div></div>`;
 }
 function nextLessons(programme: LearnerProgramme) {
   const ordered = programme.materials;
@@ -118,7 +120,7 @@ function personalMaterialRows(
     return [
       ...data.files.map(
         (f) =>
-          `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", artwork("cover-first"), "template")}</a>`,
+          `<a class="kc" href="/courses/library${f.id ? "#file-" + h(f.id) : "?filter=mine"}">${previewTile(h(f.title), "Файл", fallbackCover(f.title, f.id ?? f.title, "file"), "template")}</a>`,
       ),
       ...own.map((c) => materialCard(c)),
     ];
@@ -362,12 +364,12 @@ function dashboard(data: HomeData) {
       (b.fact?.publishedAt ?? "").localeCompare(a.fact?.publishedAt ?? ""),
     )
     .slice(0, 6);
-  const covers = ["sound", "light", "first", "free"];
+
   const notices = news?.length
     ? `<section>${heading("Объявления", "/courses/announcements")}${newsBoard(news.slice(0, 2), lives ?? [])}</section>`
     : "";
   const latest = fresh.length
-    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card, i) => `<a href="${h(card.route!)}"><span class="art">${card.fact?.image ? `<img alt="" loading="lazy" src="/api/v1/lessons/${card.id}/assets/${card.fact.image}">` : artwork("cover-" + covers[i % covers.length])}${card.fact?.kind === "video" && card.fact.seconds ? `<span class="stamp">${icon("play", 12)}${clock(card.fact.seconds)}</span>` : ""}</span><b>${h(card.title)}</b><span class="rsub">${h(card.fact?.kind === "video" ? "Видео" : kindLabel(card.fact))}</span></a>`).join("")}</div></section>`
+    ? `<section>${heading("Свежее в клубе", "/courses/library")}<div class="latest">${fresh.map((card) => `<a href="${h(card.route!)}"><span class="art catalogue-art">${cardArt(card, !!card.route)}<span class="catalogue-kind">${h(cardLabel(card))}</span></span><b>${h(card.title)}</b></a>`).join("")}</div></section>`
     : "";
   const courses =
     !flow && !notices && !latest && cabinet.courses.length

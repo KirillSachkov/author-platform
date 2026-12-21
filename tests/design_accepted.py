@@ -9,8 +9,9 @@ from urllib.request import urlopen
 
 
 @contextmanager
-def accepted_web(project):
-    sha = json.loads(Path("tests/design/accepted-layouts.json").read_text())["revision"]
+def accepted_web(project, *, catalogue=False):
+    layouts = json.loads(Path("tests/design/accepted-layouts.json").read_text())
+    sha = (layouts["catalogue"] if catalogue else layouts)["revision"]
     image = project + "-design-" + sha[:12]
     with tempfile.TemporaryDirectory() as source:
         # git archive reads the pinned commit, including its Dockerfile and lockfile.

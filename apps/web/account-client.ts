@@ -575,11 +575,6 @@ function clearTelegramAttempt() {
   telegramAttempt?.statusRequest?.abort();
   telegramAttempt = undefined;
   element("telegram-bot").removeAttribute("href");
-  const qr = find<HTMLCanvasElement>("telegram-qr");
-  if (qr) {
-    qr.hidden = true;
-    qr.width = 0;
-  }
   element("telegram-command").textContent = "";
   element("telegram-attempt").textContent = "";
   element("telegram-id").textContent = "";
@@ -679,10 +674,19 @@ async function checkTelegramStatus() {
 async function beginTelegram(body: TelegramBegin) {
   if (submitting || telegramAttempt) return;
   lastTelegram = body;
+  const labels = Array.from(
+    document.querySelectorAll("[data-login-label]"),
+    (label) => ({ label, text: label.textContent }),
+  );
+  for (const { label } of labels) label.textContent = "Готовим ссылку…";
   lockActions(true);
   announce();
   try {
-    const response = await postAuth("telegram/begin", body);
+    const response = await postAuth(
+      "telegram/begin",
+      body,
+      body.purpose === "login" ? AbortSignal.timeout(10000) : undefined,
+    );
     if (response.status !== 200) {
       if (response.status === 429) show("limited");
       else if (response.status === 409 && body.purpose === "login")
@@ -714,25 +718,16 @@ async function beginTelegram(body: TelegramBegin) {
     element("telegram-complete").textContent =
       body.purpose === "link" ? "Подтвердить привязку" : "Подтвердить вход";
     showTelegramPending(telegramAttempt);
-    if (body.purpose === "login" && destination.href) {
-      const link = destination.href;
-      if (matchMedia("(pointer: coarse) and (max-width: 767px)").matches)
-        window.open(link, "_blank", "noopener,noreferrer");
-      else {
-        const current = telegramAttempt;
-        import("./telegram-qr.js")
-          .then(({ drawTelegramCode }) => {
-            if (telegramAttempt === current)
-              drawTelegramCode(element<HTMLCanvasElement>("telegram-qr"), link);
-          })
-          .catch(() => {
-            // The direct link remains usable when the QR module is unavailable.
-          });
-      }
-    }
+    if (
+      body.purpose === "login" &&
+      destination.href &&
+      matchMedia("(pointer: coarse) and (max-width: 767px)").matches
+    )
+      window.open(destination.href, "_blank", "noopener,noreferrer");
   } catch {
     announce("Не удалось подготовить ссылку на бота. Попробуй ещё раз.", true);
   } finally {
+    for (const { label, text } of labels) label.textContent = text;
     lockActions(false);
   }
   await checkTelegramStatus();

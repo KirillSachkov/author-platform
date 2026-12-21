@@ -1,3 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+// The subscription fixture includes the first course in its purchase history.
+// Preserve the original terms board and use the pinned cover in its supplement.
+const layouts = JSON.parse(
+  readFileSync(new URL("./accepted-layouts.json", import.meta.url)),
+);
+const thumbnail = execFileSync(
+  "git",
+  [
+    "show",
+    layouts.catalogue.revision +
+      ":design/canvas/project/catalogue/cover-first.svg",
+  ],
+  { encoding: "utf8" },
+);
+
 // Proposed content for #159 on the pinned sale board. This file is independent
 // of the web bundle, the API response and the rendered application. The original
 // comparison is saved alongside the proposed one at every viewport.
@@ -5,12 +23,15 @@ export async function clubLayout(page, screen, data) {
   if (new URL(page.url()).origin !== process.env.DESIGN_ACCEPTED_WEB)
     throw Error("A supplemental layout belongs only on the reference");
   await page.evaluate(
-    ({ screen, date, charge }) => {
+    ({ screen, date, charge, thumbnail }) => {
       const details = (label) =>
         `<details style="text-align:left;min-width:0;overflow-wrap:anywhere">
           <summary style="list-style:revert;padding-block:10px;color:var(--fg);font-size:15px;font-weight:600">${label}</summary>
        </details>`;
       if (screen === "club-subscription") {
+        const course = document.querySelector('a[href^="/courses/"] .thumb');
+        if (!course) throw Error("Missing purchased course");
+        course.innerHTML = thumbnail;
         document
           .querySelector("#renewal-state")
           .closest(".rows")
@@ -71,6 +92,6 @@ export async function clubLayout(page, screen, data) {
     </section>`,
       );
     },
-    { screen, ...data },
+    { screen, thumbnail, ...data },
   );
 }
