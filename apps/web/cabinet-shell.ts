@@ -180,12 +180,14 @@ function contextMenu(items: PanelItem[]) {
 }
 
 const groupsOf = (signedIn: unknown) => [
-  ...sections,
+  ...sections.map((s) => ({ ...s, attributes: "" })),
   {
     key: "account",
     route: "/account",
     label: signedIn ? "Кабинет" : "Войти",
     icon: "profile",
+    // The browser adds the page to return to after the sign-in.
+    attributes: signedIn ? "" : " data-guest-sign-in",
   },
 ];
 
@@ -211,7 +213,6 @@ export interface CabinetPage {
     // The whole programme for the sidebar that a course has of its own.
     tree?: string;
   };
-  panelProgramme?: string;
   screen?: "page" | "lesson" | "solo" | "immersive";
   profile?: boolean;
   scripts?: string[];
@@ -223,8 +224,6 @@ export function backLink(label: string, route: string) {
 export function backBar(label: string, route: string, aside = "") {
   return `<div class="cbar">${backLink(label, route)}${aside}</div>`;
 }
-export const mobileMenuButton =
-  '<button type="button" class="mobile-menu" popovertarget="reader-actions" aria-label="Меню"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>';
 export function cabinetPage(page: CabinetPage) {
   const { cabinet, section, screen = "page" } = page;
   const menu = page.menu ?? [];
@@ -235,7 +234,6 @@ export function cabinetPage(page: CabinetPage) {
     page.panelCourse && !publicPage
       ? `<a class="pch" href="${h(page.panelCourse.route)}"><b>${h(page.panelCourse.title)}</b><span class="chp">${progressBar(page.panelCourse.pct)}<span class="mono">${h(page.panelCourse.text)}</span></span></a>`
       : "";
-  const programme = publicPage ? "" : (page.panelProgramme ?? "");
   const menuVisible =
     !publicPage || Boolean(signedIn && (page.profile || section === "home"));
   const menuHtml = menuVisible ? contextMenu(menu) : "";
@@ -245,8 +243,7 @@ export function cabinetPage(page: CabinetPage) {
     course?.tree && !page.profile && !publicPage
       ? `<a class="nc-course" href="${h(course.route)}"><span class="nc-thumb">${cover(course.cover ?? "first")}</span><b>${h(course.title)}</b><span class="chp" data-live="side-course">${progressBar(course.pct)}<span class="mono">${h(course.text)}</span></span></a>${menuHtml}${course.tree}`
       : "";
-  const context =
-    panel + menuHtml + (programme ? `<div class="pgm">${programme}</div>` : "");
+  const context = panel + menuHtml;
   const cls = [
     "app",
     "nv-mix",
@@ -258,7 +255,6 @@ export function cabinetPage(page: CabinetPage) {
     screen === "lesson" ? "im" : "",
     // A page without its own navigation gives the whole width to its content.
     context && !solo ? "ctx" : "",
-    programme && !courseSide ? "pgmd" : "",
     courseSide ? "in-course" : "",
     solo ? "" : "nf",
   ]
@@ -283,19 +279,16 @@ export function cabinetPage(page: CabinetPage) {
       })
       .join("");
   const sectionTabs =
-    !solo && !programme && menuVisible && menu.length
+    !solo && menuVisible && menu.length
       ? `<nav class="section-tabs" aria-label="Навигация раздела">${menu.map((item) => `<a href="${h(item.route)}"${item.on ? ' aria-current="page"' : ""}>${h(item.tabLabel ?? item.label)}</a>`).join("")}</nav>`
       : "";
   const body =
     typeof page.body === "function" ? page.body(sectionTabs) : page.body;
   const topTabs = typeof page.body === "string" ? sectionTabs : "";
   const role = !signedIn ? "guest" : cabinet.author ? "author" : "buyer";
-  const mobileActions = !solo
-    ? `<div id="reader-actions" popover>${author}<button type="button" data-theme-flip>${icon("theme")}Сменить тему</button>${rolePanel(role, "menu")}</div>`
-    : "";
   const header = solo
     ? ""
-    : `<header class="ghead"><div class="gbrand"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a>${rolePanel(role, "header")}</div><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}<button type="button" class="gthm" data-theme-flip aria-label="Сменить тему">${icon("theme")}</button>${profile}</div>${mobileActions ? mobileMenuButton : ""}</header>`;
+    : `<header class="ghead"><div class="gbrand"><a class="logo" href="/" aria-label="На главную">sachkov<span>.dev</span></a>${rolePanel(role, "header")}</div><nav class="gnav" aria-label="Основная навигация">${globalLinks(false)}</nav><div class="gside">${author}${profile}</div></header>`;
   const member = cabinet?.club.lifetime
     ? "Бессрочный доступ"
     : cabinet?.club.expires
@@ -337,19 +330,19 @@ export function cabinetPage(page: CabinetPage) {
       s.label +
       '"' +
       (selected ? ' aria-current="true"' : "") +
+      s.attributes +
       ">" +
       icon(s.icon, 20) +
       "<span>" +
       s.label +
       "</span></a>";
-    const expand =
-      content && (!selected || !programme)
-        ? '<button type="button" data-expand aria-label="Подразделы" aria-expanded="' +
-          (selected ? "true" : "false") +
-          '">' +
-          icon("arrowsmall", 15) +
-          "</button>"
-        : "";
+    const expand = content
+      ? '<button type="button" data-expand aria-label="Подразделы" aria-expanded="' +
+        (selected ? "true" : "false") +
+        '">' +
+        icon("arrowsmall", 15) +
+        "</button>"
+      : "";
     return {
       primary,
       html:
@@ -369,11 +362,12 @@ export function cabinetPage(page: CabinetPage) {
         "</div>",
     };
   });
+  const foot = rolePanel(role, "sidebar") + author;
   const side = solo
     ? ""
     : courseSide
-      ? `<nav class="side" aria-label="Навигация курса"><div class="nc-jump">${groups.map((g) => `<a href="${g.route}"${g.key === active ? ' aria-current="true"' : ""}>${icon(g.icon, 20)}<span>${g.label}</span></a>`).join("")}</div>${courseSide}<div class="nc-foot">${rolePanel(role, "sidebar")}<button type="button" title="Сменить тему" aria-label="Сменить тему" data-theme-flip>${icon("theme", 19)}</button></div></nav>`
-      : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div>${resumeCard(cabinet)}<div class="railfoot">${rolePanel(role, "sidebar")}${member ? '<a class="term" href="/club">' + icon("crown", 16) + h(member) + "</a>" : ""}${author}<button type="button" title="Сменить тему" data-theme-flip>${icon("theme", 19)}<span>Сменить тему</span></button></div></nav>`;
+      ? `<nav class="side" aria-label="Навигация курса"><div class="nc-jump">${groups.map((g) => `<a href="${g.route}"${g.key === active ? ' aria-current="true"' : ""}${g.attributes}>${icon(g.icon, 20)}<span>${g.label}</span></a>`).join("")}</div>${courseSide}${foot ? `<div class="nc-foot">${foot}</div>` : ""}</nav>`
+      : `<nav class="side" aria-label="Разделы и подразделы"><div class="brandline"><a href="/" class="wordmark">sachkov<span>.dev</span></a>${fold}</div><div class="splitrail">${items.map((i) => i.primary).join("")}</div><div class="navtree">${items.map((i) => i.html).join("")}</div>${resumeCard(cabinet)}<div class="railfoot">${rolePanel(role, "sidebar")}${member ? '<a class="term" href="/club">' + icon("crown", 16) + h(member) + "</a>" : ""}${author}</div></nav>`;
   const profileTab = signedIn
     ? `<a class="tab${page.profile ? " on" : ""}" href="/account"${page.profile ? ' aria-current="page"' : ""}><span class="tpill">${icon("profile", 22)}</span><span>Кабинет</span></a>`
     : "";
@@ -383,7 +377,7 @@ export function cabinetPage(page: CabinetPage) {
   const scripts = (page.scripts ?? [])
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${rolePanel(role, "corner")}${mobileActions}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${rolePanel(role, "corner")}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${body}${page.profile && !solo ? rolePanel(role, "menu") : ""}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

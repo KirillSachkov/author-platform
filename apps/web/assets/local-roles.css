@@ -56,7 +56,7 @@
   .app .local-roles.in-menu {
     display: flex;
     width: auto;
-    margin: 6px;
+    margin: 24px 16px;
   }
   .app .local-roles.in-menu > button {
     min-height: 40px;

@@ -35,10 +35,6 @@
 .lpad :is(.ab.sv.on, .ab.st.on) {
   color: var(--acct);
 }
-.lpad .acts > .mobile-menu {
-  margin-left: auto;
-}
-
 /* The way back alone needs no panel. */
 .app .lpad .acts:not(.end):not(:has(.ab + .ab, .go)) {
   padding: 0;
@@ -67,73 +63,130 @@ html[data-cards] .app .view .lpad .mhd h1.h1 {
 html[data-cards] .app .view .lpad .mhd h1.h1.long {
   font-size: clamp(24px, 2.8vw, 33px);
 }
-.mabout {
+.mline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 0;
-  margin: 0;
-  color: var(--mfg);
+  gap: 8px 18px;
+  max-width: 100%;
   font-size: 15px;
   line-height: 1.5;
 }
+/* The dot of a wrapped line hides behind the edge. */
+.mabout {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  overflow: hidden;
+  color: var(--mfg);
+}
 .mabout > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  margin-left: -9px;
+  padding-right: 18px;
 }
-.mabout > span + span::before {
+.mabout > span::before {
   content: "·";
-  margin: 0 2px 0 9px;
+  display: inline-block;
+  width: 9px;
+  margin-right: 0;
+  text-align: center;
+  transform: translateX(-4.5px);
 }
-.mabout svg {
-  color: var(--acct);
+.mabout > span:last-child {
+  padding-right: 0;
 }
 .mabout a:hover {
   color: var(--acct);
 }
 /* The courses of a material that was opened on its own. */
-.mcourses {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  color: var(--mfg);
-  font-size: 14px;
-}
-.mcourses a {
+.mc,
+.mc-many nav a {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
-  min-height: 40px;
-  padding: 4px 12px 4px 5px;
-  border-radius: 13px;
-  background: var(--card);
-  box-shadow: var(--lift);
+  max-width: 100%;
+  min-height: 44px;
   color: var(--fg);
-  font-weight: 650;
-  line-height: 1.25;
+  line-height: 1.3;
 }
-.mcourses a:hover {
+.mc {
+  margin-block: -8px;
+  cursor: pointer;
+  list-style: none;
+}
+.mc::-webkit-details-marker {
+  display: none;
+}
+.mc b {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc > svg,
+.mc-many nav svg.i {
+  flex: none;
+  color: var(--mfg);
+}
+.mc:hover,
+.mc-many nav a:hover {
   color: var(--acct);
 }
-.mcourses a > span {
+.mc-art {
   flex: none;
-  width: 44px;
-  height: 30px;
+  width: 38px;
+  height: 26px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: 8px;
 }
-.mcourses a > span svg {
+.mc-art svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-.mcourses a > svg {
+.mc-pile {
+  display: flex;
   flex: none;
-  color: var(--mfg);
+}
+.mc-pile .mc-art {
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.mc-pile .mc-art + .mc-art {
+  margin-left: -20px;
+}
+.mc-many {
+  position: relative;
+  max-width: 100%;
+}
+.mc-many[open] > .mc > svg {
+  transform: rotate(180deg);
+}
+.mc-many nav {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 10px);
+  left: -8px;
+  display: grid;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, 100vw - 32px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 12px 38px #0002, 0 2px 6px #0001;
+}
+.mc-many nav a {
+  padding: 4px 10px 4px 8px;
+  border-radius: 12px;
+}
+.mc-many nav a > b {
+  flex: 1;
+  font-weight: 600;
+}
+.mc-many nav a:hover {
+  background: var(--sec);
 }
 
 /* The text */
@@ -234,73 +287,71 @@ html[data-scheme="dark"] .app .lpad .prose .callout {
 .app .lpad .vplay svg {
   margin-left: 3px;
 }
-.app .lpad .linked-recording nav,
-.app .lpad .timecodes {
+/* One list under the video. It scrolls inside, a soft edge tells there is more. */
+.app .lpad .prose .linked-recording nav,
+.app .lpad .prose .timecodes {
+  position: relative;
   box-sizing: border-box;
-  max-height: none;
-  margin: 14px 0 0;
-  padding: 10px;
+  max-height: 306px;
+  margin: 12px 0 0;
+  padding: 8px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   border: 0;
   border-radius: 20px;
-  background: var(--card);
+  background:
+    linear-gradient(var(--card) 40%, transparent) top / 100% 48px no-repeat local,
+    linear-gradient(transparent, var(--card) 60%) bottom / 100% 48px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--fg) 9%, transparent), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--fg) 9%, transparent)) bottom / 100% 14px no-repeat scroll,
+    var(--card);
   box-shadow: var(--lift);
   font-size: 15px;
-  columns: 2 300px;
-  column-gap: 8px;
+  scrollbar-color: var(--bd) transparent;
+  scrollbar-width: thin;
 }
 .app .lpad .prose .linked-recording nav > :is(a, button),
-.app .lpad .timecodes button {
+.app .lpad .prose .timecodes button {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 46px minmax(0, 1fr);
   align-items: baseline;
-  gap: 12px;
+  gap: 14px;
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
-  padding: 10px;
+  padding: 11px 14px 11px 8px;
   border: 0;
   border-radius: 12px;
   background: none;
+  box-shadow: none;
   color: var(--fg);
   font: inherit;
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.45;
   text-align: left;
-  break-inside: avoid;
+  text-decoration: none;
   cursor: pointer;
 }
-.app .lpad .linked-recording nav time,
-.app .lpad .timecodes time {
-  justify-self: start;
+.app .lpad .prose :is(.linked-recording nav, .timecodes) time {
   min-width: 0;
   color: var(--mfg);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .app .lpad .prose .linked-recording nav > :is(a, button):hover,
-.app .lpad .timecodes button:hover {
-  background: var(--bg);
+.app .lpad .prose .timecodes button:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .app .lpad .prose .linked-recording nav > [aria-current],
-.app .lpad .timecodes [aria-current] {
-  background: var(--sec);
+.app .lpad .prose .timecodes [aria-current] {
+  background: color-mix(in srgb, var(--acct) 10%, transparent);
   box-shadow: none;
+  font-weight: 650;
 }
-.app .lpad .linked-recording nav > :is(:hover, [aria-current]) time,
-.app .lpad .timecodes > :is(:hover, [aria-current]) time {
+.app .lpad .prose :is(.linked-recording nav, .timecodes) > :is(:hover, [aria-current]) time {
   color: var(--acct);
-}
-
-.app.app .lpad .prose nav > .codes-all {
-  display: none;
-}
-@media (width < 700px) {
-  .app.app .lpad .prose nav > .codes-all {
-    display: block;
-    color: var(--acct);
-    font-weight: 650;
-    text-align: center;
-  }
 }
 
 /* A session ahead stands where its recording will be. */
@@ -413,10 +464,10 @@ html[data-scheme="dark"] .app .lpad .acts.end {
   .app.app.app.app .lpad {
     padding: 14px clamp(16px, 3vw, 32px) 48px;
   }
-  .app:has(.lpad .acts > .mobile-menu, .lbar > .mobile-menu) > .ghead.ghead {
+  .app:has(.lpad .acts, .lbar) > .ghead.ghead {
     display: none;
   }
-  .app.nv-top:not(.solo):has(.lpad .acts > .mobile-menu, .lbar > .mobile-menu) {
+  .app.nv-top:not(.solo):has(.lpad .acts, .lbar) {
     --head: 0px;
   }
   /* The bar over a lesson: where the reader is, and the programme behind it. */
@@ -465,9 +516,6 @@ html[data-scheme="dark"] .app .lpad .acts.end {
   }
   .app .lpad .acts.end .ab {
     flex: 1;
-  }
-  .app.app .lpad .prose nav.folded > :nth-child(n + 7):not(.codes-all) {
-    display: none;
   }
   .await {
     aspect-ratio: 5 / 4;

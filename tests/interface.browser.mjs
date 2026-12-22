@@ -1968,11 +1968,13 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   assert.deepEqual(await page.locator(".nh-side .nh-row b").allTextContents(),
     ["Курс 3", "Курс 2", "Подкаст и видео с нуля"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
-  await page.getByRole("button", { name: "Меню", exact: true }).tap();
   assert.equal(await page.getByText("Смотреть как", { exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Сменить тему" }).tap();
+  // The theme has one place, the account.
+  assert.equal(await page.locator("[data-theme-flip]").count(), 0);
+  await go("/account");
+  await page.getByRole("button", { name: "Тёмная", exact: true }).tap();
   assert.equal(await page.locator("html").getAttribute("data-scheme"), "dark");
-  await page.keyboard.press("Escape");
+  await go("/");
   await page.locator('.nh-side .ilink[href="/?tab=courses"]').tap();
   await page.waitForURL("**/?tab=courses");
   assert.equal(await page.locator(".ccards .ccard").count(), 4);
@@ -1980,10 +1982,30 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   for (const route of ["/courses", "/courses/library", programme]) {
     await go(route);
     assert.ok(!await page.locator(".ghead .logo").isVisible());
-    assert.ok(await page.getByRole("button", {name:"Меню", exact:true}).isVisible());
     assert.ok(await page.locator(".section-tabs a[aria-current]").evaluate(a => a.offsetHeight >= 44));
     assert.ok(await page.locator(".section-tabs").evaluate(el => el.scrollWidth <= el.clientWidth));
   }
+});
+
+for (const width of [390, 1000, 1360]) test("studio time codes scroll in one column at " + width, async t => {
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich: true, viewport: {width, height: 800}});
+  await go(path(1));
+  const list = page.locator(".linked-recording nav");
+  await list.waitFor();
+  // The page draws a long list itself: the fixture has one time code.
+  await list.evaluate(nav => {
+    const first = nav.firstElementChild;
+    for (let i = 0; i < 14; i++) nav.append(first.cloneNode(true));
+  });
+  const state = await list.evaluate(nav => ({
+    left: new Set([...nav.children].map(row => row.getBoundingClientRect().left)).size,
+    scrolls: nav.scrollHeight > nav.clientHeight,
+    height: nav.clientHeight,
+  }));
+  assert.deepEqual([state.left, state.scrolls], [1, true]);
+  assert.ok(state.height < 320);
+  assert.deepEqual(await overflow(page), []);
+  if (width >= 960) assert.equal((await page.locator(".side").boundingBox()).width, 264);
 });
 
 test("studio standalone text lessons keep one centered status mark", async t => {

@@ -1,4 +1,4 @@
-import { clock, foldCodes } from "./video-time.js";
+import { followCodes, moment } from "./video-time.js";
 import { sdk } from "./kinescope-player.js";
 import {
   playbackReply,
@@ -187,15 +187,17 @@ async function mount(
       playing = true;
       if (facade) facade.hidden = true;
     });
+    let follow: ((seconds: number) => void) | undefined;
     if (chapters.length) {
       const nav = document.createElement("nav");
       nav.className = "timecodes";
       nav.setAttribute("aria-label", "Таймкоды");
+      const codes: { at: number; row: HTMLElement }[] = [];
       for (const chapter of chapters) {
         const button = document.createElement("button");
         button.type = "button";
         const time = document.createElement("time");
-        time.textContent = clock(chapter.position);
+        time.textContent = moment(chapter.position);
         const title = document.createElement("span");
         title.textContent = chapter.title;
         button.append(time, title);
@@ -208,8 +210,9 @@ async function mount(
           }
         };
         nav.append(button);
+        codes.push({ at: chapter.position, row: button });
       }
-      foldCodes(nav);
+      follow = followCodes(nav, codes);
       section.append(nav);
       listeners.signal.addEventListener("abort", () => nav.remove(), {
         once: true,
@@ -281,6 +284,7 @@ async function mount(
     player.on(player.Events.TimeUpdate, ({ data: { currentTime } }) => {
       if (!playing || !Number.isFinite(currentTime) || currentTime < 0) return;
       latest = currentTime;
+      follow?.(currentTime);
       if (Math.abs(latest - sent) >= 4) checkpoint();
     });
     let sample = 0;

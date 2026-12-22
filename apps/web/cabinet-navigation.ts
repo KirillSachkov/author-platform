@@ -10,7 +10,6 @@ const readerPaths = [
   new RegExp("^/communities/" + id + "$"),
 ];
 const modules = new Set([
-  "/live.js",
   "/home.js",
   "/community.js",
   "/knowledge.js",
@@ -131,7 +130,6 @@ function readerState() {
     readerEntry?: string;
     readerIndex?: number;
     readerTop?: number;
-    programmeModules?: Record<string, boolean>;
   };
 }
 
@@ -150,35 +148,6 @@ function syncRegion(page: Document, selector: string, before: Element) {
   updateLinks(current, fresh);
 }
 
-function setModule(head: Element, id: string, open: boolean) {
-  head.setAttribute("aria-expanded", String(open));
-  head.querySelector(".chev")?.classList.toggle("open", open);
-  const list = document.getElementById(id);
-  if (list) list.hidden = !open;
-}
-function restoreModules() {
-  const saved = readerState().programmeModules;
-  if (!saved) return;
-  for (const head of document.querySelectorAll(".mhead[aria-controls]")) {
-    const id = head.getAttribute("aria-controls")!;
-    if (typeof saved[id] === "boolean") setModule(head, id, saved[id]);
-  }
-}
-document.addEventListener("click", (event) => {
-  const head =
-    event.target instanceof Element &&
-    event.target.closest(".mhead[aria-controls]");
-  if (!head) return;
-  const id = head.getAttribute("aria-controls")!;
-  const open = head.getAttribute("aria-expanded") !== "true";
-  setModule(head, id, open);
-  const state = readerState();
-  history.replaceState(
-    { ...state, programmeModules: { ...state.programmeModules, [id]: open } },
-    "",
-  );
-});
-restoreModules();
 // The sidebar of a course opens at the lesson being read.
 function showLesson() {
   const tree = document.querySelector(".nc-tree");
@@ -415,7 +384,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       document
         .querySelector("[data-toasts]")
         ?.replaceChildren(...page.querySelector("[data-toasts]")!.childNodes);
-      restoreModules();
       workspace.scrollTop = traverse
         ? (positions.get(entry) ?? targetState?.readerTop ?? 0)
         : courseTop;

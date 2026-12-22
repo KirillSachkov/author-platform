@@ -1,3 +1,4 @@
+import { moment } from "./video-time.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { escapeHtml as h } from "./html.js";
@@ -51,7 +52,6 @@ export const recordingIn = <
     ({ id, body }) =>
       body.kind === "text" && matchesRecording(material.id, id, body.text),
   );
-export const recordingSeconds = (block: string) => links[block]?.seconds;
 export function linkedRecording(
   material: string,
   block: string,
@@ -67,11 +67,10 @@ export function linkedRecording(
   const local = embed && recordingDirectory;
   const chapters = link.chapters
     .map(({ start, title }) => {
-      const time =
-        Math.floor(start / 60) + ":" + String(start % 60).padStart(2, "0");
+      const time = moment(start);
       if (local)
         return `<button type="button" data-seek="${start}"><time>${time}</time><span>${h(title)}</span></button>`;
-      return `<a ${target} href="${h(url.href)}#t=${start}"><time>${time}</time>${h(title)}</a>`;
+      return `<a ${target} href="${h(url.href)}#t=${start}"><time>${time}</time><span>${h(title)}</span></a>`;
     })
     .join("");
   const timeline = chapters

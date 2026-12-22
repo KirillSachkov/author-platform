@@ -1,4 +1,4 @@
-import { recordingIn, recordingSeconds } from "./linked-recording.js";
+import { recordingIn } from "./linked-recording.js";
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
@@ -488,7 +488,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         body:
           detail && item
             ? `<article class="page narrow cpage"><div class="newsart ${cls}" aria-hidden="true">${artwork("anDart-" + art)}</div><div class="mono mutc">${kicker} · ${longDate(item.publishedAt)}</div><h1 class="h1" style="margin-top: 6px">${h(item.title)}</h1><p class="body" style="white-space: pre-line">${h(item.text)}</p>${item.link ? `<a class="btn btn-acc" href="${h(item.link)}" rel="noreferrer">Открыть</a>` : ""}</article>`
-            : `<div class="page cpage"><h1 class="h1">Объявления</h1><form class="srow" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="Найти в объявлениях" aria-label="Поиск по объявлениям"></div></form>${items.length ? `<div class="anw"><div class="anD news">${items.map((n) => newsCard(n, false).replace(/<button[\s\S]*?<\/button>/, "")).join("")}</div></div>` : '<p class="empty">Объявлений пока нет</p>'}</div>`,
+            : `<div class="page cpage"><h1 class="h1">Объявления</h1><form class="srow" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="Найти в объявлениях" aria-label="Поиск по объявлениям"></div></form>${items.length ? `<div class="anw"><div class="anD news">${items.map(newsCard).join("")}</div></div>` : '<p class="empty">Объявлений пока нет</p>'}</div>`,
       }),
     );
     return;
@@ -779,7 +779,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         club: reply.club,
         received: reply.received[0],
         live: card?.live ?? false,
-        recording: recording && { seconds: recordingSeconds(recording.id) },
         source,
         sourceQuery,
         courses: card?.courses ?? [],

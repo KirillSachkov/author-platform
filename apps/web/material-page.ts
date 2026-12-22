@@ -12,17 +12,12 @@ import {
   type CabinetPage,
   knowledgeMenu,
   longDate,
-  mobileMenuButton,
+  shortDate,
   personalMenu,
 } from "./cabinet-shell.js";
 import { chapterBlock, lessonsOf, moduleOf } from "./chapter-block.js";
 import { cover } from "./course-art.js";
-import {
-  courseMenu,
-  coursePanel,
-  courseRoute,
-  kindLabel,
-} from "./course-cards.js";
+import { courseMenu, coursePanel, courseRoute } from "./course-cards.js";
 import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { lessonPlace } from "./learner-page.js";
@@ -35,13 +30,6 @@ export interface CourseContext {
   count: number | null;
   guide: boolean;
 }
-const duration = (seconds: number) => {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  const rest = minutes % 60;
-  return minutes < 60
-    ? `${minutes} мин`
-    : `${Math.floor(minutes / 60)} ч${rest ? ` ${rest} мин` : ""}`;
-};
 const linkIcon =
   '<svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1.2 1.2"></path><path d="M14 10.5a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1.2-1.2"></path></svg>';
 const reading =
@@ -72,8 +60,6 @@ export interface LessonView {
   // The courses of a material opened by its own address.
   courses?: { id: string; title: string }[];
   live?: boolean;
-  // The length of the recording a material carries.
-  recording?: { seconds: number | undefined } | undefined;
   discuss?: string;
 }
 function telegramCard(view: LessonView) {
@@ -94,6 +80,11 @@ const visits = (view: LessonView) =>
   (view.completed === null ? "" : " data-visit") +
   (view.deferPlayback ? " data-defer-playback" : "");
 
+interface Belongs {
+  title: string;
+  route: string;
+  cover: string;
+}
 interface Paper {
   title: string;
   back: { label: string; route: string };
@@ -101,48 +92,42 @@ interface Paper {
   tools?: string;
   forward?: string;
   about: string[];
-  courses?: { title: string; route: string; cover: string }[];
+  courses?: Belongs[];
   content: string;
   end?: string;
   attributes?: string;
 }
+// One course is a link, several fold into a list: the line stays one line.
+function belongs(courses: Belongs[]) {
+  const art = (c: Belongs) => `<span class="mc-art">${cover(c.cover)}</span>`;
+  const [first] = courses;
+  if (!first) return "";
+  if (courses.length === 1)
+    return `<a class="mc" href="${h(first.route)}" title="Открыть в курсе">${art(first)}<b>${h(first.title)}</b>${icon("chevron", 15)}</a>`;
+  return `<details class="mc-many"><summary class="mc"><span class="mc-pile">${courses.slice(0, 3).map(art).join("")}</span><b>В ${courses.length} курсах</b>${icon("down", 15)}</summary><nav aria-label="Курсы с этим материалом">${courses.map((c) => `<a href="${h(c.route)}">${art(c)}<b>${h(c.title)}</b>${icon("chevron", 15)}</a>`).join("")}</nav></details>`;
+}
 // The way back, the actions, the title and one quiet line about the material.
 function paper(p: Paper) {
-  const about = p.about.filter(Boolean);
-  const courses = (p.courses ?? []).map(
-    (c) =>
-      `<a href="${h(c.route)}"><span>${cover(c.cover)}</span>${h(c.title)}${icon("chevron", 15)}</a>`,
-  );
-  return `<div class="lwrap"><article class="lpad"${p.attributes ?? ""}><nav class="acts" aria-label="Действия с материалом"><div class="acl"><a class="ab ico bk" data-back data-return href="${h(p.back.route)}" title="${h(p.back.label)}">${icon("arrow", 18)}<span class="abl">Назад</span></a>${p.tools ?? ""}</div>${p.forward ?? mobileMenuButton}</nav><header class="mhd"><h1 class="h1${p.title.length > 50 ? " long" : ""}">${h(p.title)}</h1>${about.length ? `<p class="mabout">${about.map((a) => `<span>${a}</span>`).join("")}</p>` : ""}${courses.length ? `<nav class="mcourses" aria-label="Курсы с этим материалом"><span>${courses.length > 1 ? "В курсах" : "В курсе"}</span>${courses.join("")}</nav>` : ""}</header>${p.content}${p.end ?? ""}</article></div>`;
+  const about = p.about
+    .filter(Boolean)
+    .map((a) => `<span>${a}</span>`)
+    .join("");
+  const line =
+    (about ? `<p class="mabout">${about}</p>` : "") + belongs(p.courses ?? []);
+  return `<div class="lwrap"><article class="lpad"${p.attributes ?? ""}><nav class="acts" aria-label="Действия с материалом"><div class="acl"><a class="ab ico bk" data-back data-return href="${h(p.back.route)}" title="${h(p.back.label)}">${icon("arrow", 18)}<span class="abl">Назад</span></a>${p.tools ?? ""}</div>${p.forward ?? ""}</nav><header class="mhd"><h1 class="h1${p.title.length > 50 ? " long" : ""}">${h(p.title)}</h1>${line ? `<div class="mline">${line}</div>` : ""}</header>${p.content}${p.end ?? ""}</article></div>`;
 }
 const coverOf = (cabinet: Cabinet | null, id: string) =>
   cabinet?.courses.find((c) => c.id === id)?.cover ?? "first";
 
-// What it is and how long it takes, the same words for a lesson and a recording.
-function aboutMaterial(view: LessonView, standalone: boolean) {
-  const { fact } = view;
-  const watched = Boolean(view.recording) || fact?.kind === "video";
-  const seconds = view.recording?.seconds ?? fact?.seconds;
+// The player and the text speak for themselves: the line keeps the date and the topic.
+function aboutMaterial({ fact, live, club }: LessonView) {
   return [
-    watched
-      ? icon(view.live ? "radio" : "video", 16) +
-        (view.live ? "Запись эфира" : "Видео")
-      : fact?.kind === "file"
-        ? icon("clip", 16) + h(kindLabel(fact))
-        : fact
-          ? icon("book", 16) + "Текст"
-          : "",
-    watched && seconds ? duration(seconds) : "",
-    !watched && fact?.kind === "text" && fact.minutes
-      ? `${fact.minutes} мин`
-      : "",
-    standalone && fact?.publishedAt
-      ? longDate(fact.publishedAt, "ifDifferent")
-      : "",
-    standalone && fact?.topic
+    live ? "Запись эфира" : "",
+    fact?.publishedAt ? shortDate(fact.publishedAt) : "",
+    fact?.topic
       ? `<a href="/courses/library?topic=${encodeURIComponent(fact.topic)}">${h(fact.topic)}</a>`
       : "",
-    standalone && view.club ? "Для участников клуба" : "",
+    club ? "Для участников клуба" : "",
   ];
 }
 function tools(view: LessonView) {
@@ -219,7 +204,7 @@ function materialPage(view: LessonView) {
         title: view.title,
         back,
         tools: tools(view),
-        about: aboutMaterial(view, true),
+        about: aboutMaterial(view),
         // Inside a course the sidebar already names it.
         courses:
           view.preview || courseContext
@@ -294,7 +279,7 @@ export function lessonPage(view: LessonView) {
     section: "courses",
     screen: "lesson",
     // A phone has no sidebar, so the bar names the place and opens the programme.
-    bars: `${reading}${programme ? `<div class="lbar"><button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button>${mobileMenuButton}</div>` : ""}${preview}`,
+    bars: `${reading}${programme ? `<div class="lbar"><button type="button" class="lpr" data-open-sheet="programme-sheet" aria-haspopup="dialog">${icon("list", 18)}<span>${h(place)}</span>${icon("down", 18)}</button></div>` : ""}${preview}`,
     ...context,
     body: () =>
       paper({
@@ -302,7 +287,7 @@ export function lessonPage(view: LessonView) {
         back: source ?? { label: "К программе", route: programmeRoute },
         tools: tools(view),
         forward,
-        about: aboutMaterial(view, false),
+        about: [],
         content: prose(view),
         end: `${ending(view, next ? kicker : "Последний урок", next?.title ?? programme?.title ?? view.title, forward)}${signInCard(view)}${view.discuss ?? ""}${skipped?.route && skipped !== next && p?.resume?.id === skipped.id ? `<a class="link" href="${h(skipped.route)}">К пропущенному уроку · ${h(skipped.title)}${icon("arrowsmall", 16)}</a>` : ""}`,
         attributes: visits(view),

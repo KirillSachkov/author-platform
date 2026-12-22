@@ -29,7 +29,7 @@
 }
 
 .nh-head h2,
-.app #islands.nh :is(.i-courses .ihead, .libHead h2, .replay .ihead) {
+.app #islands.nh .libHead h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;

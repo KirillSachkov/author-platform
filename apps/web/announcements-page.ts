@@ -4,9 +4,7 @@ import {
   announcementFeed,
   type announcement,
 } from "../../packages/contracts/announcements.js";
-import type { LiveItem } from "../../packages/contracts/live.js";
-import { longDate } from "./cabinet-shell.js";
-import { artwork, icon } from "./graphics.js";
+import { artwork } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 
 export const newsRoute = "/courses/announcements";
@@ -34,18 +32,9 @@ export const openedNews = (cookie: string) =>
   );
 export const openedNewsCookie = (cookie: string, id: string) =>
   `seen_news=${[...openedNews(cookie).add(id)].slice(-30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`;
-export function hiddenNews(cookie: string) {
-  const value = /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(cookie)?.[1] ?? "";
-  return new Set(value.split(".").filter(Boolean));
-}
-export function newsCard(
-  item: Announcement,
-  pinned: boolean,
-  lives: LiveItem[] = [],
-) {
+export function newsCard(item: Announcement) {
   const { cls, art, kicker } = newsKind(item);
-  const event = lives.find((e) => item.link === "/courses/live/" + e.id);
-  return `<div class="anDc ${cls}" data-news="${item.id}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}${event ? " · " + longDate(event.at) : ""}</span><span class="anDt">${h(item.title)}</span>${pinned ? `<span class="anpin" aria-label="Закреплено" role="img">${icon("pin", 16)}</span>` : `<button type="button" class="anx" data-hide-news="${item.id}" aria-label="Скрыть объявление">${icon("cross", 16)}</button>`}</div>`;
+  return `<div class="anDc ${cls}"><a class="anhit" aria-label="${h(item.title)}" href="${newsRoute}/${item.id}"></a><span class="anDart" aria-hidden="true">${artwork("anDart-" + art)}</span><span class="mono ank">${kicker}</span><span class="anDt">${h(item.title)}</span></div>`;
 }
 export function newsList(data: unknown) {
   return announcementFeed.parse(data).items;

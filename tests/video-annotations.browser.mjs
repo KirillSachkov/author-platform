@@ -197,10 +197,10 @@ try {
     await provider(reader);
     await reader.goto(values.app + "/lessons/" + lesson);
     await reader
-      .getByRole("button", { name: "00:02 · Второй пример после правки" })
+      .getByRole("button", { name: /0:02\s*Второй пример после правки/ })
       .click();
     await reader
-      .getByRole("button", { name: "00:01 · Отдельное наблюдение" })
+      .getByRole("button", { name: /0:01\s*Отдельное наблюдение/ })
       .waitFor();
     const frameElement = await reader
       .locator("[data-recording-player]")

@@ -69,7 +69,7 @@ body:is(.app, .work) {
   ) {
   border-radius: 999px;
 }
-:is(.app, .work) :is(.savebtn, .bellb, .gthm, .sthm, .ib, .ibtn, .anx) {
+:is(.app, .work) :is(.sthm, .ib, .ibtn) {
   border-radius: 999px;
 }
 :is(.app, .work)
@@ -79,7 +79,6 @@ body:is(.app, .work) {
     .ccard,
     .mcard,
     .fcard,
-    .course-heading,
     .contm,
     .chero,
     .shared-material,
@@ -92,7 +91,7 @@ body:is(.app, .work) {
   box-shadow: var(--lift);
   border-radius: var(--round);
 }
-:is(.app, .work) :is(.row, .abr, .lrow, .ntopic) {
+:is(.app, .work) :is(.row, .abr, .ntopic) {
   border-color: var(--line);
 }
 :is(.app, .work) :is(.pl, .lead, .ic, .cmi, .ccov) {
@@ -226,7 +225,7 @@ body:is(.app, .work) {
   .app.nv-top .ghead .gside {
     gap: 5px;
   }
-  .app.nv-top .ghead .gside :is(.gadm, .gcab, .gthm) {
+  .app.nv-top .ghead .gside :is(.gadm, .gcab) {
     padding: 0;
     min-width: 40px;
     min-height: 40px;
@@ -258,36 +257,17 @@ body:is(.app, .work) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.app, .work)
-    :is(
-      .btn,
-      .navt,
-      .gitem,
-      .si,
-      .tab,
-      .bellb,
-      .savebtn,
-      .gthm,
-      .segb
-    ) {
+  :is(.app, .work) :is(.btn, .navt, .gitem, .si, .tab, .segb) {
     transition:
       background-color 0.14s,
       color 0.14s,
       transform 0.12s;
   }
-  :is(.app, .work)
-    :is(
-      .btn,
-      .navt,
-      .bellb,
-      .savebtn,
-      .gthm,
-      .tab
-    ):active {
+  :is(.app, .work) :is(.btn, .navt, .tab):active {
     transform: scale(0.975);
   }
   @media (hover: hover) {
-    :is(.app, .work) :is(.navt, .btn, .bellb, .savebtn):not(:disabled):hover {
+    :is(.app, .work) :is(.navt, .btn):not(:disabled):hover {
       transform: translateY(-1px);
     }
   }
@@ -358,7 +338,7 @@ body:is(.app, .work) {
   gap: 14px;
   align-items: start;
 }
-.app .day-flow > :is(.contm, .start-club, .lrow) {
+.app .day-flow > :is(.contm, .start-club) {
   padding: 14px 16px;
   background: var(--card);
   box-shadow: var(--lift);
@@ -514,7 +494,7 @@ body:is(.app, .work) {
     gap: 10px;
     grid-template-columns: 100%;
   }
-  .app .day-flow > :is(.contm, .lrow),
+  .app .day-flow > .contm,
   .app .day-flow > .start-club {
     min-height: 68px;
     padding: 11px 14px;

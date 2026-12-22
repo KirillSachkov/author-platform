@@ -6,7 +6,7 @@ import { longDate, plural, progressOf } from "./cabinet-shell.js";
 import { chaptersOf } from "./chapter-block.js";
 import { lessonsCount } from "./course-cards.js";
 import { nearest } from "./event-tile.js";
-import { inDays, piece } from "./live-parts.js";
+import { piece, whenSession } from "./live-parts.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { cover } from "./course-art.js";
@@ -48,6 +48,7 @@ function scene({ course }: CourseScene) {
     chapters,
     resume: facts.get(resume?.id ?? "") ?? course.materials[0],
     action: over ? "Повторить" : started ? "Продолжить" : "Начать",
+    started,
     pct,
     total,
     done,
@@ -78,7 +79,7 @@ export function coursePage(view: CourseScene) {
     ? `<a class="iprimary" href="${view.route(s.resume)}">${icon("play", 15)}${s.action}</a>`
     : "";
   const progress = course.progress?.total
-    ? `<div class="ncc-bar"><p><span>Изучено ${s.done} из ${s.total}</span><b>${s.pct}%</b></p>${byChapter(s)}${view.finished || (s.resume ? `<p class="nc-next"><span>${s.done ? "Дальше" : "Первый урок"}: <a href="${view.route(s.resume)}">${h(s.resume.title)}</a></span></p>` : "")}</div>`
+    ? `<div class="ncc-bar"><p><span>Изучено ${s.done} из ${s.total}</span><b>${s.pct}%</b></p>${byChapter(s)}${view.finished || (s.resume ? `<p class="nc-next"><span>${s.started ? "Дальше" : "Первый урок"}: <a href="${view.route(s.resume)}">${h(s.resume.title)}</a></span></p>` : "")}</div>`
     : "";
-  return `<div class="nc"><header class="ncc-head"><span class="ncc-mark">${cover(course.cover ?? "first")}</span><div class="ncc-name"><h1 class="h1">${h(course.title)}</h1><p>${s.meta}</p></div>${go}${progress}</header>${event ? `<a class="ncc-live" href="/courses/live/${event.id}?from=course">${icon("radio", 18)}<span><b>${h(event.title)}</b><small>Эфир ${inDays(event.at)} · ${longDate(event.at)}, ${piece(event.at, { hour: "2-digit", minute: "2-digit" })} МСК</small></span>${icon("chevron", 18)}</a>` : ""}${view.steps}${view.fresh}<div class="cm" id="chapters"><div class="prog">${view.cards}</div></div></div>`;
+  return `<div class="nc"><header class="ncc-head"><span class="ncc-mark">${cover(course.cover ?? "first")}</span><div class="ncc-name"><h1 class="h1">${h(course.title)}</h1><p>${s.meta}</p></div>${go}${progress}</header>${event ? `<a class="ncc-live" href="/courses/live/${event.id}?from=course">${icon("radio", 18)}<span><b>${h(event.title)}</b><small>Эфир ${whenSession(event)} · ${longDate(event.at)}, ${piece(event.at, { hour: "2-digit", minute: "2-digit" })} МСК</small></span>${icon("chevron", 18)}</a>` : ""}${view.steps}${view.fresh}<div class="cm" id="chapters"><div class="prog">${view.cards}</div></div></div>`;
 }

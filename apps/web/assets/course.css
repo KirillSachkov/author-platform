@@ -42,20 +42,6 @@ html[data-cards] .app .view .page h1.nc-tab {
 html[data-cards] .app .view .page h1.nc-tab {
   margin-bottom: 18px;
 }
-.nc-h2 {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.nc-cover {
-  display: block;
-  overflow: hidden;
-}
-.nc-cover svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
 .app .page .nc .iprimary {
   display: inline-flex;
   align-items: center;
@@ -66,15 +52,6 @@ html[data-cards] .app .view .page h1.nc-tab {
   color: #fff;
   font-size: 15.5px;
   font-weight: 700;
-}
-.nc-go {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.app .page :is(.nc, .nh) .nc-go a {
-  min-height: 46px;
-  padding: 10px 22px;
 }
 .nc small b {
   margin-right: 8px;
@@ -208,33 +185,12 @@ html[data-cards] .app .view .page h1.nc-tab {
 .ncc-art .s {
   stroke: var(--art-soft);
 }
-.ncc-ink {
-  --art-ink: #f4f4f2;
-  --art-paper: #3a3d44;
-  --art-soft: #f4f4f266;
-  background: #25272d;
-}
-.ncc-coral {
-  background: #ffddd2;
-}
-.ncc-lavender {
-  background: #e9e2ff;
-}
-.ncc-good {
-  background: #dbefe6;
-}
-.ncc-blue {
-  background: #dceaff;
-}
 .ncc-art.planned {
   background: var(--sec);
 }
 .planned svg {
   filter: grayscale(1);
   opacity: 0.45;
-}
-[data-scheme="dark"] .ncc-ink {
-  background: #34373f;
 }
 [data-scheme="dark"] .ncc-art.planned {
   --art-ink: #f4f4f2;

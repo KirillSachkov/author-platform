@@ -49,7 +49,7 @@
   .app .ghead .gside {
     gap: 4px;
   }
-  .app .ghead :is(.gthm, .gadm, .gcab) {
+  .app .ghead :is(.gadm, .gcab) {
     border-radius: 12px;
   }
   .app.app.app.nv-top > .side {

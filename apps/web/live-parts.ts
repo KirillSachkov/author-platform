@@ -27,6 +27,10 @@ const dayKey = (at: string | number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow" }).format(
     new Date(at),
   );
+export const whenSession = (event: LiveItem) =>
+  event.started || Date.parse(event.at) < Date.now()
+    ? "уже начался"
+    : inDays(event.at);
 export function inDays(at: string) {
   const days = Math.round(
     (Date.parse(dayKey(at)) - Date.parse(dayKey(Date.now()))) / 86_400_000,

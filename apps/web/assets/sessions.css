@@ -83,18 +83,6 @@
 .ne-title:hover {
   color: var(--acct);
 }
-.ne-when {
-  margin-top: auto;
-  color: var(--mfg);
-  font-size: 13.5px;
-}
-.ne-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 6px;
-}
 .app .kp .ne-grid + .sechead,
 .app .course-body .ne-grid + .sechead {
   margin-top: 32px;

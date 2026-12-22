@@ -42,15 +42,12 @@ export function lessonPlace(
   course: LearnerProgramme,
   id: string,
   total = true,
-  nameModule = false,
 ) {
   const modules = course.entries.filter((e) => "lessons" in e);
   for (const entry of course.entries) {
     const place = lessonsOf(entry).find((p) => p.materialId === id);
     if (!place) continue;
-    const title = nameModule && "lessons" in entry ? entry.title.trim() : "";
-    if (place.optional)
-      return title ? title + " · материал курса" : "Материал курса";
+    if (place.optional) return "Материал курса";
     const inModule = "lessons" in entry;
     const counted = (
       inModule ? entry.lessons : course.entries.flatMap(lessonsOf)
@@ -58,7 +55,7 @@ export function lessonPlace(
     const n = counted.findIndex((p) => p.materialId === id) + 1;
     const tail = total ? ` из ${counted.length}` : "";
     return inModule
-      ? `Глава ${modules.findIndex((m) => m.id === entry.id) + 1}${title ? ". " + title : ""} · урок ${n}${tail}`
+      ? `Глава ${modules.findIndex((m) => m.id === entry.id) + 1} · урок ${n}${tail}`
       : `Урок ${n}${tail}`;
   }
   return "Материал";

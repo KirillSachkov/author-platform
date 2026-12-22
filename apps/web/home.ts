@@ -8,7 +8,7 @@ import {
   libraryReply,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
-import { hiddenNews, openedNews, readNews } from "./announcements-page.js";
+import { openedNews, readNews } from "./announcements-page.js";
 import {
   canPreviewClub,
   homeRole,
@@ -108,12 +108,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     ),
     part(readOrders(cookie)),
   ]);
-  const hidden = hiddenNews(cookie);
   res.end(
     homePage({
       cabinet,
       programme,
-      news: news?.filter((n) => !hidden.has(n.id)).slice(0, 6) ?? null,
+      news: news?.slice(0, 6) ?? null,
       lives,
       cards: knowledge?.cards ?? null,
       files,

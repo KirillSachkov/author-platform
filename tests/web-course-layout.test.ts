@@ -35,6 +35,9 @@ async function pages(
     guest?: boolean;
     botDelivery?: boolean;
     recorded?: boolean;
+    at?: string;
+    parts?: number[];
+    news?: boolean;
     clubLive?: boolean;
     sections?: ReaderGuide["sections"];
     cards?: KnowledgeCard[];
@@ -133,6 +136,18 @@ async function pages(
         topics: [],
         programmes: [],
       });
+    if (options.news && path.startsWith("/api/v1/courses/announcements"))
+      return json(res, 200, {
+        items: [
+          {
+            id: id(8),
+            title: "Новая встреча",
+            text: "Приходите с вопросами",
+            link: null,
+            publishedAt: "2026-01-01T10:00:00Z",
+          },
+        ],
+      });
     if (
       path === "/api/v1/courses/live" ||
       path === "/api/v1/courses/live/" + id(7)
@@ -143,12 +158,14 @@ async function pages(
             id: id(7),
             courseId: options.clubLive ? null : course,
             title: "Разбор записи",
-            at: "2030-01-01T10:00:00Z",
+            at: options.at ?? "2030-01-01T10:00:00Z",
             link: "https://meet.example.test/session",
             version: 1,
             announced: true,
             started: false,
-            materials: options.recorded ? [id(201)] : [],
+            materials:
+              options.parts?.map((n) => id(200 + n)) ??
+              (options.recorded ? [id(201)] : []),
             remind: false,
           },
         ],
@@ -190,11 +207,13 @@ async function pages(
     return json(res, 404, { error: "not_found" });
   });
   t.after(web.close);
-  return async (path: string) => {
+  return async (path: string, seen: string[] = []) => {
+    const cookies = [...(options.guest ? [] : ["learner=1"]), ...seen];
     const reply = await fetch(web.url + path, {
-      headers: options.guest ? {} : { cookie: "learner=1" },
+      headers: cookies.length ? { cookie: cookies.join("; ") } : {},
     });
     assert.equal(reply.status, 200, path);
+    seen.push(...reply.headers.getSetCookie().map((c) => c.split(";")[0]!));
     return reply.text();
   };
 }
@@ -295,11 +314,62 @@ await test("a session ahead keeps the course tab and a finished one opens its re
         page.includes("После эфира здесь появится запись."),
         !recorded,
       );
-      assert.doesNotMatch(page, /Напомнить|Задать вопрос/);
+      assert.doesNotMatch(page, /Напомнить|Вопрос</);
     }
   }
   const club = await pages(t, { clubLive: true });
   assert.ok(!(await club(detail)).includes('href="' + escaped + '"'));
+});
+
+await test("a session stays on the pages while it goes and leaves them later", async (t) => {
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * 3_600_000).toISOString();
+  for (const [hours, shown] of [
+    [1, true],
+    [24, false],
+  ] as const) {
+    const open = await pages(t, { at: ago(hours) });
+    for (const path of ["/", `/courses/${course}`]) {
+      const page = await open(path);
+      assert.equal(page.includes("уже начался"), shown, path);
+      assert.equal(page.includes("/courses/live/" + id(7)), shown, path);
+    }
+  }
+});
+
+await test("a finished session with several materials is one recording on Home", async (t) => {
+  const open = await pages(t, {
+    parts: [1, 2],
+    cards: [1, 2].map((n) => ({
+      id: id(200 + n),
+      title: titles[n - 1]!,
+      route: `/lessons/${id(200 + n)}`,
+      courses: [],
+      course: null,
+      received: [],
+      open: false,
+      club: true,
+      live: true,
+      fresh: false,
+      saved: false,
+      recent: null,
+      repeat: null,
+    })),
+  });
+  const page = await open("/");
+  const tiles = page.match(/<article class="ne">[^]*?<\/article>/g) ?? [];
+  assert.equal(tiles.length, 1);
+  assert.ok(tiles[0].includes(titles[0]!));
+  // The picture repeats the title, so the keyboard meets the session once.
+  assert.match(tiles[0], /class="ne-art"[^>]*tabindex="-1" aria-hidden="true"/);
+});
+
+await test("an opened announcement loses its mark on Home", async (t) => {
+  const open = await pages(t, { news: true });
+  const cookies: string[] = [];
+  assert.match(await open("/", cookies), /class="ns-one"/);
+  await open("/courses/announcements/" + id(8), cookies);
+  assert.match(await open("/", cookies), /class="ns-one seen"/);
 });
 
 await test("collection cards keep guide order, notes and only the permitted previews", async (t) => {
@@ -533,7 +603,11 @@ await test("a programme without chapters shows its lessons at once", async (t) =
 await test("a guest of an open lesson has neither marks nor bookmarks", async (t) => {
   const open = await pages(t, { guest: true });
   const html = await open(route(2));
-  assert.match(part(html, '<nav class="side"', "</nav>"), /Войти/);
+  // The sign-in brings the guest back to this lesson.
+  assert.match(
+    part(html, '<nav class="side"', "</nav>"),
+    /<a[^>]*href="\/account"[^>]*data-guest-sign-in[^>]*>.*?Войти/,
+  );
   const [top = "", end = ""] = panels(html);
   assert.match(top, /data-share/);
   for (const panel of [top, end])
@@ -617,6 +691,16 @@ await test("a shared library lesson groups both course links inside its card", a
       ),
     );
   }
+  // The material opened on its own folds the same courses into one line.
+  const material = await open("/lessons/" + id(201));
+  const list = part(material, '<details class="mc-many">', "</details>");
+  assert.ok(list.includes("В 2 курсах"));
+  assert.deepEqual(
+    [...list.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href),
+    courses.map((c) => `/courses/${c.id}/lessons/${id(201)}`),
+  );
+  const own = await open(route(1));
+  assert.doesNotMatch(own, /class="mc[ "-]/);
 });
 
 await test("course lesson keeps its illustration but does not repeat the card cover", async (t) => {

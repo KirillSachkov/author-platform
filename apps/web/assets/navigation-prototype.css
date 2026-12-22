@@ -1440,7 +1440,6 @@ dialog.chapter-dialog {
 .app .course-library .kf #kf-topic button {white-space:normal;text-align:start;line-height:1.4}
 .app .course-library .kf #kf-topic button span {min-width:0}
 
-.mobile-menu {display:none}
 @media (width < 960px) {
   .app.nv-top:not(.solo) {--head:52px}
   .app.nv-top:not(.solo) > .ghead {
@@ -1449,44 +1448,8 @@ dialog.chapter-dialog {
     justify-content:space-between;
   }
   .app.nv-top .ghead .gside {display:none}
-  .app .mobile-menu {
-    isolation:isolate;
-    position:relative;
-    display:grid;
-    place-items:center;
-    width:44px;
-    height:44px;
-    flex:none;
-    border-radius:50%;
-    background:var(--card);
-    color:var(--fg);
-    box-shadow:var(--lift);
-  }
-  #reader-actions {
-    position:fixed;
-    inset:56px 12px auto auto;
-    margin:0;
-    width:min(300px, calc(100vw - 24px));
-    max-height:75dvh;
-    padding:6px;
-    background:var(--card);
-    color:var(--fg);
-    border:1px solid var(--sec);
-    border-radius:20px;
-    box-shadow:var(--lift);
-  }
-  #reader-actions > :is(a,button) {
-    display:flex;
-    gap:10px;
-    align-items:center;
-    min-height:46px;
-    padding:0 14px;
-    color:inherit;
-    font:600 14px Manrope,sans-serif;
-  }
-  .app.nv-top:not(.solo):has(.course-crumbs,.object-heading > .mobile-menu) {--head:0px}
-  .app:has(.course-crumbs,.object-heading > .mobile-menu) > .ghead.ghead {display:none}
-  .app .lpad .object-heading:has(.mobile-menu) {gap:8px;margin-top:3px}
+  .app.nv-top:not(.solo):has(.object-heading) {--head:0px}
+  .app:has(.object-heading) > .ghead.ghead {display:none}
   .app .lpad .object-heading > h1.h1 {order:1;flex-basis:100%}
   .app .lpad .object-heading > .object-back {margin-right:auto}
   .app.app.nv-top .main .section-tabs {
@@ -1515,29 +1478,9 @@ dialog.chapter-dialog {
   .app.app.nv-top .section-tabs a[aria-current]::before {display:none}
   .app.nv-top:not(.solo):has(.main > .section-tabs, .course-body > .section-tabs):not(:has(#islands,.personal-home,.reading .object-heading)) {
     --head:0px;
-    & > .ghead .logo {display:none}
-    & > .ghead .mobile-menu {position:absolute;right:12px;top:9px}
-    & .main > .section-tabs {margin-right:64px}
-    & .course-body > .section-tabs {margin-right:48px}
+    & > .ghead {display:none}
   }
 }
-@media (width < 960px) {
-  .app .mobile-menu {background:none;box-shadow:none}
-  /* One menu button: beside the section tabs when they are there. */
-  .app:has(.main > .section-tabs) .object-heading > .mobile-menu {display:none}
-  .app.app:has(.main > .section-tabs):has(.object-heading > .mobile-menu) > .ghead.ghead {display:flex}
-  .app .mobile-menu svg {width:18px;height:18px}
-  .app .mobile-menu::before {
-    content:"";
-    position:absolute;
-    inset:7px;
-    z-index:-1;
-    border-radius:50%;
-    background:var(--sec);
-    border:1px solid var(--bd);
-  }
-}
-
 .app .cpage .prog > .mod > .les {
   align-items:center;
   width:100%;

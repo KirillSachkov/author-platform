@@ -8,21 +8,19 @@ import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { recordingFor } from "./linked-recording.js";
 import {
-  inDays,
   liveRoute,
-  nextSession,
   piece,
   recordingId,
   recordingRoute,
   upcoming,
+  whenSession,
 } from "./live-parts.js";
 
 // The coming session wears the same cover as a material, only with its date.
 export function posterTile(event: LiveItem, source = "") {
   const route = `${liveRoute}/${event.id}${source}`;
-  const past = event.started || Date.parse(event.at) < Date.now();
   const time = `${piece(event.at, { hour: "2-digit", minute: "2-digit" })} МСК`;
-  return `<article class="ne soon"><a class="ne-art" href="${route}" tabindex="-1" aria-hidden="true"><span class="ne-date"><b>${longDate(event.at)}</b><span>${piece(event.at, { weekday: "long" })}, ${time}</span></span>${artwork("anDart-live")}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Эфир · ${past ? "уже начался" : inDays(event.at)}</span><a class="ne-title" href="${route}">${h(event.title)}</a></div></article>`;
+  return `<article class="ne soon"><a class="ne-art" href="${route}" tabindex="-1" aria-hidden="true"><span class="ne-date"><b>${longDate(event.at)}</b><span>${piece(event.at, { weekday: "long" })}, ${time}</span></span>${artwork("anDart-live")}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Эфир · ${whenSession(event)}</span><a class="ne-title" href="${route}">${h(event.title)}</a></div></article>`;
 }
 export interface Recorded {
   id: string;
@@ -37,11 +35,13 @@ export function recordingTile(r: Recorded, from = "") {
   const art = r.card?.route
     ? cardArt({ ...r.card, live: true }, true)
     : fallbackCover(r.title, r.id, "live");
-  return `<article class="ne"><a class="ne-art" href="${h(recordingRoute(r.id, from))}">${art}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Запись${seconds ? " · " + clock(seconds) : ""}${r.at ? " · " + shortDate(r.at) : ""}</span><a class="ne-title" href="${h(recordingRoute(r.id, from))}">${h(r.title)}</a></div></article>`;
+  return `<article class="ne"><a class="ne-art" href="${h(recordingRoute(r.id, from))}" tabindex="-1" aria-hidden="true">${art}</a><div class="ne-body"><span class="ne-kind">${icon("radio", 15)}Запись${seconds ? " · " + clock(seconds) : ""}${r.at ? " · " + shortDate(r.at) : ""}</span><a class="ne-title" href="${h(recordingRoute(r.id, from))}">${h(r.title)}</a></div></article>`;
 }
 export const byStart = (items: LiveItem[]) =>
   items.filter(upcoming).sort((a, b) => a.at.localeCompare(b.at));
-export const nearest = (items: LiveItem[]) => nextSession(byStart(items));
+// A session leads the page until it ends: its length is unknown, so it gets four hours.
+export const nearest = (items: LiveItem[], now = Date.now()) =>
+  byStart(items).find((e) => Date.parse(e.at) > now - 4 * 3_600_000);
 // Recordings of the schedule, then those published without a session.
 export function recordedOf(
   items: LiveItem[],

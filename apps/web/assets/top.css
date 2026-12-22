@@ -42,7 +42,7 @@
 .gside {
   margin-left: auto;
 }
-.ghead :is(.gitem, .gcab, .gadm, .gthm) {
+.ghead :is(.gitem, .gcab, .gadm) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -54,10 +54,6 @@
   font-weight: 600;
   color: var(--mfg);
   white-space: nowrap;
-}
-.ghead .gthm {
-  justify-content: center;
-  padding: 0;
 }
 .ghead :is(.gitem, .gcab).on {
   background: var(--sec);
@@ -73,7 +69,7 @@
   transform-origin: 100% 100%;
 }
 @media (hover: hover) {
-  .ghead :is(.gitem, .gcab, .gadm, .gthm):hover {
+  .ghead :is(.gitem, .gcab, .gadm):hover {
     color: var(--fg);
     background: var(--sec);
   }
@@ -271,9 +267,6 @@
   .app.app.app.nv-top .side:is(:hover, :focus-within) {
     scrollbar-color: var(--bd) transparent;
   }
-  .app.app.app.nv-top.pgmd .side {
-    overflow: hidden;
-  }
   .app.app.app.nv-top :is(.fmenu, .pch) {
     margin-top: 0;
     padding-top: 0;
@@ -319,12 +312,6 @@
   }
   .app.app.app.nv-top:not(.ctx):not(.solo):has(.page.narrow) .cbar {
     max-width: 820px;
-  }
-  .app.app.app.nv-top .pgm {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    flex: 1;
   }
 }
 .app.nv-top .hero :is(.ava, .login) {
@@ -510,7 +497,6 @@
 .app.nv-top .cpb .les.here .sti.done { color: var(--acct); }
 .app.nv-top .fmi.on svg { color: var(--accd); }
 @media (min-width: 960px) {
-  .app.nv-top.pgmd { --rail: clamp(272px, 22vw, 312px); }
   .app.nv-top .side .cpb .ltt {
     display: -webkit-box;
     -webkit-box-orient: vertical;

@@ -7,7 +7,8 @@
 
 @media (width >= 960px) {
   .app.app.app.nf.nv-top:not(.solo) {
-    --rail: 252px;
+    /* One width at every size and inside a course, so the page never jumps. */
+    --rail: 276px;
     --head: 64px;
   }
 
@@ -127,7 +128,7 @@
     padding-top: 10px;
   }
 
-  .nf .railfoot > :is(a, button) {
+  .nf :is(.railfoot, .nc-foot) > a {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -142,7 +143,7 @@
     font-weight: 600;
   }
 
-  .nf .railfoot > :is(a, button):hover {
+  .nf :is(.railfoot, .nc-foot) > a:hover {
     color: var(--fg);
     background: color-mix(in srgb, var(--sec) 55%, transparent);
   }
@@ -214,10 +215,6 @@
 }
 
 @media (960px <= width < 1200px) {
-  .app.app.app.nf.nv-top:not(.solo) {
-    --rail: 216px;
-  }
-
   .app.app.nf .object-heading .lpr {
     display: inline-flex;
   }
@@ -292,9 +289,6 @@
 
 /* The sidebar of a course: back, the course, its sections, its programme. */
 @media (width >= 960px) {
-  .app.app.app.nf.in-course.nv-top:not(.solo) {
-    --rail: 300px;
-  }
   .app.app.app.app.app.nf.in-course > .side {
     overflow: hidden;
     padding-bottom: 8px;
@@ -445,7 +439,7 @@
   height: 19px;
 }
 /* One mark everywhere: a filled check, a ring where the reader is, an empty circle. */
-.app :is(.nc-les, .nc-dot) .sti {
+.app :is(.nc-les) .sti {
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -455,33 +449,22 @@
   border-radius: 50%;
   background: var(--card);
 }
-.app :is(.nc-les, .nc-dot) .sti::before,
-.app :is(.nc-les, .nc-dot) .sti::after {
+.app :is(.nc-les) .sti::before,
+.app :is(.nc-les) .sti::after {
   display: none;
 }
-.app :is(.nc-les, .nc-dot) .sti.done {
+.app :is(.nc-les) .sti.done {
   border-color: var(--accb);
   background: var(--accb);
   color: #fff;
 }
-.app :is(.nc-les, .nc-dot) .sti.done svg {
+.app :is(.nc-les) .sti.done svg {
   width: 11px;
   height: 11px;
   stroke-width: 3;
 }
-.app :is(.nc-les, .nc-dot) .sti.cur {
+.app :is(.nc-les) .sti.cur {
   border: 5px solid var(--accb);
-}
-.app .nc-dot .sti {
-  width: 24px;
-  height: 24px;
-}
-.app .nc-dot .sti.done svg {
-  width: 14px;
-  height: 14px;
-}
-.app .nc-dot .sti.cur {
-  border-width: 7px;
 }
 .nc-les:hover {
   color: var(--fg);
@@ -525,36 +508,16 @@
   color: var(--acct);
 }
 .nc-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  gap: 2px;
   flex: none;
   margin: 0 -10px;
   padding: 8px 10px 0;
   border-top: 1px solid var(--line);
 }
 .app.nf .side .nc-foot .local-roles {
-  flex: 1;
   margin: 0;
 }
-.nc-foot > button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--mfg);
-}
-.nc-foot > button:hover {
-  background: var(--sec);
-  color: var(--fg);
-}
-
 /* The two sidebars take turns, so the change is seen as a step in or out. */
 @media (prefers-reduced-motion: no-preference) {
   .in-course .side > :is(.nc-course, .fmenu, .nc-tree) {
@@ -572,11 +535,6 @@
 @media (width >= 960px) {
   .app.app.app.nf.in-course .course-body > .section-tabs {
     display: none;
-  }
-}
-@media (960px <= width < 1200px) {
-  .app.app.app.nf.in-course.nv-top:not(.solo) {
-    --rail: 264px;
   }
 }
 @media (700px <= width < 1200px) {

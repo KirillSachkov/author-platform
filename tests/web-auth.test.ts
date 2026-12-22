@@ -966,7 +966,7 @@ await test("home shares one dashboard across course, author, member and empty ac
     );
     if (account === "author") {
       assert.match(dashboard, /class="ne-title"[^>]*>Разбор записи</);
-      assert.doesNotMatch(dashboard, /replayNav|airPlan|Подписка/);
+      assert.doesNotMatch(dashboard, /Подписка/);
       assert.match(dashboard, /clubPanel.*clubSteps/s);
     }
     // The course being studied leads the page, the column lists the others.

@@ -144,12 +144,15 @@ export function courseTree(
   // The page of the course shows its chapters itself, so the list stays folded.
   const folded = !here;
   const parts = chapters.map((c) => {
-    const lessons = c.lessons.flatMap((p) => facts.get(p.materialId) ?? []);
+    const lessons = c.lessons.flatMap((p) => {
+      const m = facts.get(p.materialId);
+      return m ? { ...m, optional: Boolean(p.optional) } : [];
+    });
     const done = lessons.filter((m) => m.completed).length;
     const rows = lessons
       .map(
         (m) =>
-          `<a class="nc-les${m.id === here ? " here" : ""}" href="${h(route(m))}"${m.id === here ? ' aria-current="page"' : ""}><span data-live="side-mark-${m.id}">${lessonMark({ completed: m.completed, current: m.id === at, optional: false })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span>${h(m.title)}</span></a>`,
+          `<a class="nc-les${m.id === here ? " here" : ""}" href="${h(route(m))}"${m.id === here ? ' aria-current="page"' : ""}><span data-live="side-mark-${m.id}">${lessonMark({ completed: m.completed, current: m.id === at, optional: m.optional })}${m.completed ? '<span class="sr">Изучено: </span>' : ""}</span><span>${h(m.title)}</span></a>`,
       )
       .join("");
     const title = c.title || "Уроки вне глав";

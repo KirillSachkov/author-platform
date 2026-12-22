@@ -1,4 +1,4 @@
-import { foldCodes } from "./video-time.js";
+import { followCodes } from "./video-time.js";
 function openStory(index: number) {
   const cards = document.querySelectorAll<HTMLElement>(".story");
   const card = cards[index];
@@ -126,8 +126,6 @@ function mountPageHeading() {
   back.className = "object-back";
   heading.append(back, title);
   heading.append(...source.children);
-  const menu = document.querySelector(".ghead .mobile-menu");
-  if (menu) heading.append(menu.cloneNode(true));
   if (!source.childElementCount) source.remove();
 }
 function mountLibrary() {
@@ -474,9 +472,23 @@ document.addEventListener(
   true,
 );
 
-const actions = document.getElementById("reader-actions");
-if (actions)
-  document.addEventListener("cabinet:visit", () => actions.hidePopover());
+// The list of courses of a material closes like any menu.
+function closeCourses(except?: Element | null) {
+  for (const list of document.querySelectorAll<HTMLDetailsElement>(
+    ".mc-many[open]",
+  ))
+    if (list !== except) list.open = false;
+}
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Element)
+    closeCourses(event.target.closest(".mc-many"));
+});
+document.addEventListener("keydown", (event) => {
+  const list = document.querySelector<HTMLElement>(".mc-many[open]");
+  if (event.key !== "Escape" || !list) return;
+  closeCourses();
+  list.querySelector("summary")?.focus();
+});
 
 document.addEventListener("click", (event) => {
   const target = event.target;
@@ -567,19 +579,14 @@ function mountRecordings(prose: Element) {
           chapter.click();
         };
     }
-    let active: HTMLButtonElement | undefined;
-    function highlight(seconds: number) {
-      const current = [...chapters]
-        .reverse()
-        .find((item) => Number(item.dataset.seek) <= seconds);
-      if (current === active) return;
-      active?.removeAttribute("aria-current");
-      current?.setAttribute("aria-current", "time");
-      active = current;
-    }
     const codes = section.querySelector("nav");
-    if (codes) foldCodes(codes);
-    video.ontimeupdate = () => highlight(video.currentTime);
+    if (codes) {
+      const follow = followCodes(
+        codes,
+        chapters.map((row) => ({ at: Number(row.dataset.seek), row })),
+      );
+      video.ontimeupdate = () => follow(video.currentTime);
+    }
     for (const button of chapters) {
       button.onclick = () => {
         video.currentTime = Number(button.dataset.seek);

@@ -37,7 +37,7 @@ body {
   outline-offset: 2px;
 }
 /* A link centres its caption the way a button does. */
-a:is(.login, .segb, .fcb, .pillb, .bellb, .savebtn, .anb, .ctab, .tab) {
+a:is(.login, .segb, .fcb, .pillb, .anb, .ctab, .tab) {
   text-align: center;
 }
 a:is(.login, .segb, .fcb) {
@@ -114,7 +114,6 @@ summary::-webkit-details-marker {
   }
   .fmenu,
   .pch,
-  .pgm,
   .sthm {
     display: none;
   }

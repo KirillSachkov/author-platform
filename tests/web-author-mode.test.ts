@@ -339,10 +339,10 @@ await test("editors open to the author only, and a reader's page manages nothing
         /Редактировать|Невыпущенный курс|create-course|edit=1/,
         path,
       );
-      // Only the author has the way to the cabinet: in the header, the side panel and the phone menu.
+      // Only the author has the way to the cabinet: in the header and the side panel.
       assert.equal(
         page.match(/href="\/author/g)?.length ?? 0,
-        cookie === "author=1" ? 3 : 0,
+        cookie === "author=1" ? 2 : 0,
         path,
       );
     }
