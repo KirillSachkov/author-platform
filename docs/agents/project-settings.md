@@ -31,7 +31,8 @@ One required result named `Harness` sums up the jobs.
 | --- | --- |
 | Pull request with Markdown only | Links, choice of route |
 | Pull request with code | Types, lint, format, boundaries, unit tests, browser test, screens before and after, all scenarios of access, content, course migration, bot, money and video on PostgreSQL |
-| main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, club transfer, previous bot compatibility and owner acceptance reports |
+| main, or a pull request touching storage, delivery, dependencies, CI or the stand | The same plus stand control, backup and restore, release, production deployment rehearsal, club transfer, previous bot compatibility and owner acceptance reports |
+| Push to main, after every job above | Publication of the checked image. [Installing it](../design/deploy.md) needs a separate owner command |
 
 `tools/checks/scope.py` makes the choice by changed paths. Extend it when a new path
 belongs to the last row. Reports are uploaded on failure and on the last row. After a
