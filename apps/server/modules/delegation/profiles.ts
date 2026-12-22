@@ -14,7 +14,7 @@ import {
 } from "./adapters/database.js";
 
 export function configuredService() {
-  if (process.env.SCENARIO_CHILD || process.env.TRIAL_ROLE) return;
+  if (process.env.SCENARIO_CHILD) return;
   return installation.safeParse({
     environment: process.env.AUTHOR_AGENT_ENVIRONMENT,
     installation: process.env.AUTHOR_AGENT_INSTALLATION,
@@ -24,7 +24,6 @@ export function localConnectionAllowed() {
   return (
     process.env.AUTHOR_AGENT_ENVIRONMENT !== "live" &&
     !process.env.SCENARIO_CHILD &&
-    !process.env.TRIAL_ROLE &&
     installationId.safeParse(process.env.STAND_PROJECT).success
   );
 }
