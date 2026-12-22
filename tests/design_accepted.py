@@ -12,7 +12,8 @@ from urllib.request import urlopen
 def accepted_web(project, *, catalogue=False):
     layouts = json.loads(Path("tests/design/accepted-layouts.json").read_text())
     sha = (layouts["catalogue"] if catalogue else layouts)["revision"]
-    image = project + "-design-" + sha[:12]
+    # Both references may pin the same commit; each keeps its own image.
+    image = project + "-design-" + ("catalogue-" if catalogue else "") + sha[:12]
     with tempfile.TemporaryDirectory() as source:
         # git archive reads the pinned commit, including its Dockerfile and lockfile.
         with tempfile.TemporaryFile() as archive:

@@ -3,9 +3,7 @@ import { z } from "zod";
 import { escapeHtml as h } from "./html.js";
 import { icon } from "./graphics.js";
 
-import { readerPreview } from "./reader-preview.js";
-export const recordingDirectory =
-  readerPreview && process.env.STAND_RECORDING_DIR;
+export const recordingDirectory = process.env.STAND_RECORDING_DIR;
 // Only the operator can configure destinations. Never accept embeds from Markdown.
 const recording = z.object({
   material: z.uuid(),

@@ -1,6 +1,5 @@
 import { recordingFor } from "./linked-recording.js";
 import { cardArt } from "./catalogue-cover.js";
-import { readerPreview } from "./reader-preview.js";
 import type { CourseCard } from "../../packages/contracts/cabinet.js";
 import type {
   KnowledgeCard,
@@ -119,7 +118,7 @@ function formatBadge(card: KnowledgeCard) {
 }
 export function cardLabel(card: KnowledgeCard) {
   const fact = card.fact;
-  const linked = readerPreview && recordingFor(card.id, fact?.publishedAt);
+  const linked = recordingFor(card.id, fact?.publishedAt);
   if (linked && card.live)
     return (
       "Запись эфира" + (linked.seconds ? " · " + clock(linked.seconds) : "")
@@ -136,26 +135,6 @@ export function cardLabel(card: KnowledgeCard) {
           ? `${fact.minutes} мин`
           : "";
   return [formatBadge(card), detail].filter(Boolean).join(" · ");
-}
-export function materialSource(card: KnowledgeCard, showCourse = true) {
-  const received = card.received[0];
-  if (card.live)
-    return {
-      text: card.club ? "Клуб · запись эфира" : "Запись эфира",
-      club: card.club,
-    };
-  if (card.club) return { text: "Клуб", club: true };
-  if (received)
-    return {
-      text:
-        received.source === "Личная выдача"
-          ? received.source
-          : "Получен в боте",
-      club: false,
-    };
-  if (showCourse && card.courses[0])
-    return { text: `Курс «${card.courses[0].title}»`, club: false };
-  return null;
 }
 export function previewTile(
   title: string,
@@ -175,11 +154,6 @@ export function materialCard(
   const kind = fact?.kind ?? "text";
   const showCourseLinks =
     !!href && href === card.route && card.courses.length > 1;
-  const source = materialSource(card, !showCourseLinks);
-  const title = `<span class="mtitle">${h(card.title)}${card.fresh ? asterisk("новое") : ""}</span>`;
-  const src = source
-    ? `<span class="src${source.club ? " club" : ""}">${source.club ? icon("crown", 12) : ""}${h(source.text)}</span>`
-    : "";
   const lock = href ? "" : icon("lock", 15, { label: "Закрыт" });
   const open = (cls: string, body: string) => {
     if (!href) return `<div class="${cls}">${body}</div>`;
@@ -191,55 +165,34 @@ export function materialCard(
           `<li><a href="/courses/${course.id}/lessons/${card.id}">${h(course.title)}</a></li>`,
       )
       .join("");
-    if (readerPreview)
-      return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
-    return `<article class="shared-material">${primary}<div class="material-courses"><span>Открыть урок в курсе</span><ul>${links}</ul></div></article>`;
+    return `<article>${primary}<details class="kc-courses"><summary>Выбрать курс</summary><ul>${links}</ul></details></article>`;
   };
   const cover = cardArt(card, !!href);
-  if (readerPreview) {
-    const linked = recordingFor(card.id, fact?.publishedAt);
-    const progress =
-      fact?.position && fact.seconds && kind === "video"
-        ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
-        : "";
-    const status =
-      lock ||
-      (fact?.files.length && kind !== "file"
-        ? icon("clip", 15, { label: "Есть вложения" })
-        : "");
-    const tile = open(
-      "kc",
-      previewTile(
-        `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
-        cardLabel(card),
-        cover,
-        kind === "video" || linked
-          ? "play"
-          : kind === "file"
-            ? "template"
-            : "doc",
-        (status ? `<span class="kc-status">${status}</span>` : "") + progress,
-      ),
-    );
-    return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
-  }
-  const art = `<span class="catalogue-art">${cover}<span class="catalogue-kind">${formatBadge(card)}</span></span>`;
-  if (kind === "file") {
-    return open(
-      "fcard",
-      `${art}<span class="fbody">${title}<span class="mmeta"><span>${h(kindLabel(fact))}</span>${fact?.topic ? `<span class="dot"></span><span>${h(fact.topic)}</span>` : ""}</span><span class="mmeta">${source ? `<span class="src">${h(source.text)}</span>` : ""}${lock}</span></span><span class="dl">${icon("download")}</span>`,
-    );
-  }
-  if (kind === "video")
-    return open(
-      "mcard",
-      `${art}<span class="mbody">${title}<span class="mmeta">${src}${fact?.seconds ? clock(fact.seconds) : ""}${lock}</span></span>`,
-    );
-  const files = fact?.files ?? [];
-  return open(
-    "mcard",
-    `${art}<span class="mbody">${title}${fact?.excerpt ? `<span class="texc">${h(fact.excerpt)}</span>` : ""}${files.length ? `<span class="mono mutc">${files.length === 1 ? "Файл: " : "Файлы: "}${h(files.join(", "))}</span>` : ""}<span class="mmeta">${src}${src && fact?.minutes ? '<span class="dot"></span>' : ""}${fact?.minutes ? `<span>${fact.minutes} мин чтения</span>` : ""}${lock}</span></span>`,
+  const linked = recordingFor(card.id, fact?.publishedAt);
+  const progress =
+    fact?.position && fact.seconds && kind === "video"
+      ? `<progress aria-label="Просмотрено" value="${fact.position}" max="${fact.seconds}"></progress>`
+      : "";
+  const status =
+    lock ||
+    (fact?.files.length && kind !== "file"
+      ? icon("clip", 15, { label: "Есть вложения" })
+      : "");
+  const tile = open(
+    "kc",
+    previewTile(
+      `${card.fresh ? '<i class="kc-new" aria-label="Новое" role="img"></i>' : ""}${h(card.title)}`,
+      cardLabel(card),
+      cover,
+      kind === "video" || linked
+        ? "play"
+        : kind === "file"
+          ? "template"
+          : "doc",
+      (status ? `<span class="kc-status">${status}</span>` : "") + progress,
+    ),
   );
+  return `<div class="kc-item">${tile}${href && bookmark ? `<button type="button" class="kc-save" data-bookmark="${card.id}" aria-pressed="${card.saved}" aria-label="${card.saved ? "Убрать из закладок" : "В закладки"}">${icon("mark", 17)}</button>` : ""}</div>`;
 }
 export function courseInProgress(course: CourseCard) {
   return progressOf(course).started && !course.progress?.completedAt;

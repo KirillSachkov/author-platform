@@ -1,5 +1,4 @@
 import { hasRecordingLink } from "./linked-recording.js";
-import { readerPreview } from "./reader-preview.js";
 import type { PublicationFact } from "../../packages/contracts/learning.js";
 import { icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
@@ -24,9 +23,7 @@ export function matchesMaterialType(
     !type ||
     !materialTypes.some(([key]) => key === type) ||
     (fact?.kind ?? "text") === type ||
-    (readerPreview &&
-      type === "video" &&
-      hasRecordingLink(id, fact?.publishedAt))
+    (type === "video" && hasRecordingLink(id, fact?.publishedAt))
   );
 }
 export function libraryTools(

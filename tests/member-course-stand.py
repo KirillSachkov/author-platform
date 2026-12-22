@@ -36,7 +36,7 @@ def check_recording(course_id, mid, block):
     _, session = account()
     uid = expect(200, "account", session=session)[1]["accountId"]
     path = f"lessons/{mid}/recordings/{block}"
-    expect(404, path, session=session)
+    expect(403, path, session=session)
     script = """
         import assert from "node:assert/strict";
         import { readFileSync } from "node:fs";
@@ -50,7 +50,7 @@ def check_recording(course_id, mid, block):
         process.exit(0);
     """
     def check(expected):
-        output("docker", "exec", "-i", "-e", "STAND_SERVER_PREVIEW=1", container,
+        output("docker", "exec", "-i", container,
                "node", "--input-type=module", "-e", script,
                data=json.dumps(dict(session=session, path=path, expected=expected)))
     def visits():
@@ -67,8 +67,7 @@ def check_recording(course_id, mid, block):
 
 
 def check_reader_view(lesson, course_id):
-    # Run the actual catalogue handler against the stand DB in an isolated
-    # process. Never enable preview mode on the shared API.
+    # Run the actual catalogue handler against the stand DB in an isolated process.
     script = """
         import assert from "node:assert/strict";
         import { readFileSync } from "node:fs";
@@ -83,8 +82,6 @@ def check_reader_view(lesson, course_id):
           });
           return (await handleCourses(request)).status;
         }
-        assert.equal(await read(author,course),403);
-        process.env.STAND_SERVER_PREVIEW = "1";
         assert.equal(await read(member,course),403);
         assert.equal(await read(author,"registered"),403);
         assert.equal(await read(author,crypto.randomUUID()),404);
@@ -100,7 +97,7 @@ def check_reader_view(lesson, course_id):
             (SELECT count(*) FROM learning_lessons WHERE material=:'mid')""",
             cid=course_id, mid=lesson.split("/")[-1])
     before = state()
-    output("docker", "exec", "-i", "-e", "STAND_SERVER_PREVIEW=0", container,
+    output("docker", "exec", "-i", container,
            "node", "--input-type=module", "-e", script,
            data=json.dumps(dict(author=author, member=member, lesson=lesson, course=course_id)))
     assert state() == before

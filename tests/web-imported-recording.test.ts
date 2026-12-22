@@ -17,7 +17,6 @@ await test("imported media requires current lesson access and an unchanged block
   let visits = 0;
   let text = "Запись";
   const environment = {
-    STAND_SERVER_PREVIEW: "1",
     STAND_RECORDING_DIR: dir,
     STAND_RECORDING_LINKS: JSON.stringify({
       [block]: {

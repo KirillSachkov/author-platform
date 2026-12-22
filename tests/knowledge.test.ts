@@ -67,27 +67,25 @@ await test("Home links a delivered file to its private library entry and shows i
   const id = "a".repeat(64);
   const web = await startWebFixture((req, res) => {
     if (req.url === "/api/v1/courses/cabinet") return json(res, 200, cabinet);
-    if (req.url?.startsWith("/api/v1/courses/knowledge?"))
+    if (req.url?.startsWith("/api/v1/courses/knowledge"))
+      return json(res, 200, { cards: [], topics: [], programmes: [] });
+    if (req.url === "/api/v1/courses/library")
       return json(res, 200, {
-        cards: [
-          {
-            file: true,
-            id,
-            title: "Памятка",
-            source: "video_demo",
-            recent: "2026-01-03T00:00:00Z",
-          },
+        botFiles: [
+          { id, title: "Памятка", content: "Текст", source: "video_demo" },
         ],
+        courses: [],
+        materials: [],
+        purchases: null,
       });
     return json(res, 404, {});
   });
   t.after(web.close);
-  const html = await (await fetch(web.url + "/", session)).text();
-  assert.match(html, /Мои материалы<\/h2>/);
+  const html = await (await fetch(web.url + "/?tab=materials", session)).text();
+  assert.match(html, /<span class="kc-title">Памятка<\/span>/);
   assert.ok(
     html.includes('href="/courses/library?filter=received#file-' + id + '"'),
   );
-  assert.match(html, /Получен в боте · video_demo/);
 });
 
 await test("one knowledge card links to both permitted course placements", async (t) => {
@@ -126,7 +124,7 @@ await test("one knowledge card links to both permitted course placements", async
   const html = await (
     await fetch(web.url + "/courses/library", session)
   ).text();
-  assert.equal(html.split('<span class="mtitle">Свет и тень').length, 2);
+  assert.equal(html.split('<span class="kc-title">Свет и тень').length, 2);
   for (const course of courses) {
     assert.ok(
       html.includes('href="/courses/' + course.id + "/lessons/" + id + '"'),

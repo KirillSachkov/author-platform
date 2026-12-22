@@ -238,9 +238,6 @@
 .app.nv-top .nsec {
   scroll-margin-top: 4rem;
 }
-.app.app.nv-top .skel {
-  top: var(--head);
-}
 .fmh {
   padding: 16px 14px 4px;
   font-size: 0.75rem;

@@ -1,5 +1,4 @@
 import { currentCourse } from "./home-prototype.js";
-import { readerPreview } from "./reader-preview.js";
 import { inspection } from "./reader-view.js";
 import { welcomeSeen } from "./onboarding.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -8,7 +7,6 @@ import {
   knowledgeView,
   learnerProgrammeReply,
   libraryReply,
-  recentKnowledgeView,
 } from "../../packages/contracts/learning.js";
 import { accountPage } from "./account-page.js";
 import { hiddenNews, readNews } from "./announcements-page.js";
@@ -19,7 +17,6 @@ import {
   pagePolicy,
   readCabinet,
 } from "./cabinet-shell.js";
-import { courseInProgress } from "./course-cards.js";
 import { readGuides } from "./guides-page.js";
 import { homePage, personalHomePage } from "./home-page.js";
 import { paymentStrip, readOrders } from "./orders.js";
@@ -43,7 +40,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", pagePolicy);
   const cabinet = await readCabinet(cookie);
-  if (readerPreview && req.headers["x-home-role"] === "1") {
+  if (req.headers["x-home-role"] === "1") {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.end(homeRole(cabinet));
     return;
@@ -75,10 +72,7 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   const member = isMember(cabinet);
-  const course = readerPreview
-    ? currentCourse(cabinet.courses)
-    : ((member ? cabinet.courses.find(courseInProgress) : undefined) ??
-      cabinet.courses[0]);
+  const course = currentCourse(cabinet.courses);
   const [
     authorClub,
     programme,
@@ -103,19 +97,11 @@ export async function serveHome(req: IncomingMessage, res: ServerResponse) {
     part(readNews(cookie)),
     part(readLives(cookie)),
     part(api("courses/knowledge", cookie).then((v) => knowledgeView.parse(v))),
-    readerPreview
-      ? part(
-          api("courses/library", cookie).then(
-            (v) => libraryReply.parse(v).botFiles,
-          ),
-        )
-      : part(
-          api("courses/knowledge?filter=recent", cookie).then((v) =>
-            recentKnowledgeView
-              .parse(v)
-              .cards.flatMap((c) => ("file" in c ? [c] : [])),
-          ),
-        ),
+    part(
+      api("courses/library", cookie).then(
+        (v) => libraryReply.parse(v).botFiles,
+      ),
+    ),
     member ? part(readGuides(cookie)) : null,
     inspection()
       ? { linked: true, rows: [], introduction: null }

@@ -1,5 +1,4 @@
 import { inspection } from "./reader-view.js";
-import { readerPreview } from "./reader-preview.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
@@ -178,7 +177,7 @@ function entryPage(back: EntryBack | null = null, unavailable = false) {
       (back
         ? `<div data-bar="email"${unavailable ? " hidden" : ""}>${backBar(back.label, back.route)}</div>`
         : "") + sideBar("code", "Вход"),
-    body: `<div class="${readerPreview ? "entry-steps" : "page cpage"}" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
+    body: `<div class="entry-steps" data-steps${process.env.PLATFORM_CONTROLLED_TELEGRAM === "1" ? " data-controlled-telegram" : ""}>${choice}${email}${code}</div>${states}${telegramScreens(true, localTelegram)}`,
     scripts: ["/account.js"],
   });
 }
@@ -299,9 +298,7 @@ function profilePage(profile: Profile, tab: string | null) {
         ? "Уведомления"
         : "Кабинет";
   const identity = h(account.email ?? "Вход через Telegram");
-  const heading = readerPreview
-    ? `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`
-    : `<div class="phead">${profileAvatar(cabinet)}<span class="rt"><h1 class="h1 sm" tabindex="-1">${title}</h1><span class="rsub">${identity}</span></span></div>`;
+  const heading = `<h1 class="page-context" tabindex="-1">${title}</h1>${active === "profile" ? `<div class="phead">${profileAvatar(cabinet)}<strong>${identity}</strong></div>` : ""}`;
   let content = notifications;
   if (active === "purchases") {
     content =
@@ -374,7 +371,7 @@ function profilePage(profile: Profile, tab: string | null) {
     cabinet,
     section: "home",
     profile: true,
-    bars: `<div data-bar="profile">${readerPreview ? "" : active === "profile" ? backBar("Главная", "/") : backBar("Кабинет", "/account")}</div>${sideBar("contact", "Кабинет")}`,
+    bars: `<div data-bar="profile"></div>${sideBar("contact", "Кабинет")}`,
     body: `<div class="page cpage" data-steps>${body}${contact}${review}</div>${waiting}${merged}${conflict}${telegramScreens(false)}`,
     sheets: `<button type="button" class="scrim" data-scrim="notifications" data-close-sheet aria-label="Закрыть уведомления" hidden></button><div class="sheet" id="notifications" role="dialog" aria-modal="true" aria-label="Уведомления в Telegram" hidden><div class="grab"></div><div class="shd"><span class="h2">Уведомления в Telegram</span></div><div class="shbody"><div class="rows">${switches}</div></div><div class="foot"><button type="button" class="btn btn-pri" data-close-sheet>Готово</button></div></div>`,
     scripts: ["/account.js"],
@@ -412,7 +409,7 @@ async function readPreference(cookie: string, route: string) {
   return preference.parse(await reply.json()).enabled;
 }
 function entryBack(returnTo: string | undefined): EntryBack | null {
-  if (readerPreview && !returnTo) return null;
+  if (!returnTo) return null;
   if (returnTo?.startsWith("/orders")) return { label: "Главная", route: "/" };
   if (returnTo?.startsWith("/offers"))
     return { label: "Предложение", route: returnTo };

@@ -4,7 +4,6 @@ import { test } from "node:test";
 await test("an imported replay is labelled as a recording instead of reading time", async () => {
   const id = "00000000-0000-4000-8000-000000000022";
   const publishedAt = "2026-12-01T10:00:00.000Z";
-  process.env.STAND_SERVER_PREVIEW = "1";
   process.env.STAND_RECORDING_LINKS = JSON.stringify({
     [id]: {
       material: id,

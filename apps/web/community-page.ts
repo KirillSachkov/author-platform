@@ -1,4 +1,3 @@
-import { readerPreview } from "./reader-preview.js";
 import { movedEditor } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -59,7 +58,7 @@ async function serveGuides(url: URL, cookie: string, res: ServerResponse) {
   if (path === "/club/navigation") {
     res.end(
       navigatorPage(guides, cabinet, {
-        cards: readerPreview ? await knowledgeCards(cookie) : [],
+        cards: await knowledgeCards(cookie),
         fromKnowledge: url.searchParams.get("from") === "knowledge",
       }),
     );
@@ -188,7 +187,7 @@ export async function serveCommunity(
     const { cookie } = req.headers;
     const widget = scope === "club" && req.headers["x-club-widget"] === "1";
     const cabinet =
-      widget && readerPreview && process.env.CLUB_AUTHOR_CHAT
+      widget && process.env.CLUB_AUTHOR_CHAT
         ? await cabinetOrNull(cookie)
         : null;
     res.setHeader("Cache-Control", "private, no-store");

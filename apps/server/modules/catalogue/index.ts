@@ -199,8 +199,7 @@ async function serveCatalogue(req: Request) {
         (parts.length === 3 &&
           (assets === "assets" ||
             assets === "playback" ||
-            (assets === "recordings" &&
-              process.env.STAND_SERVER_PREVIEW === "1")) &&
+            assets === "recordings") &&
           z.uuid().safeParse(key).success)
       )
     )

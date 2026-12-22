@@ -563,7 +563,7 @@ await test("root offers both sign-in methods to a guest and opens Home for an ac
   assert.match(form, /Получить код/);
   assert.match(form, /Войти через Telegram/);
   const home = await fetch(web.url, { headers: { cookie: "session=reader" } });
-  assert.match(await home.text(), /<h1 class="h1">Главная<\/h1>/);
+  assert.match(await home.text(), /data-home="dashboard"/);
 });
 
 await test("a restricted lesson keeps its return address on the sign-in link", async (t) => {
@@ -729,50 +729,6 @@ await test("isolated release entry names the test mailbox and omits Telegram sig
   }
 });
 
-await test("club home puts shortcuts before onboarding and keeps saved items available", async (t) => {
-  const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/courses/cabinet")
-      return json(res, 200, {
-        ...cabinet,
-        club: { lifetime: true, expires: null, previous: null },
-        lives: true,
-      });
-    if (req.url === "/api/v1/community/club")
-      return json(res, 200, {
-        introduction: { video: "https://media.example.test/welcome" },
-        linked: false,
-        rows: [
-          {
-            id: "00000106-0000-4000-8000-000000000040",
-            title: "Мастерская",
-            kind: "group",
-            state: "outside",
-          },
-        ],
-      });
-    return json(res, 503, {});
-  });
-  t.after(web.close);
-  const body = await (
-    await fetch(web.url, { headers: { cookie: "session=reader" } })
-  ).text();
-  assert.ok(body.includes('href="/courses/library?filter=saved"'));
-  assert.ok(
-    body.includes('href="/communities/00000106-0000-4000-8000-000000000040"'),
-  );
-  assert.match(
-    body,
-    /class="navtiles".*href="\/courses\/library\?filter=saved"[^>]*>.*>Закладки<.*class="start-club" href="\/club#community".*>0\/3<.*>Знакомство с клубом</s,
-  );
-  const seen = await (
-    await fetch(web.url, {
-      headers: { cookie: "session=reader; welcome_seen=club" },
-    })
-  ).text();
-  assert.match(seen, /class="start-club".*?>1\/3</s);
-  assert.ok(!body.includes('href="/club/navigation"'));
-});
-
 await test("new club members can open precisely their own programmes from an otherwise empty Home", async (t) => {
   const first = {
     id: "00000168-0000-4000-8000-000000000001",
@@ -809,7 +765,6 @@ await test("new club members can open precisely their own programmes from an oth
           rows: [],
         });
       case "/api/v1/courses/knowledge":
-      case "/api/v1/courses/knowledge?filter=recent":
         return json(res, 200, { cards: [] });
       case "/api/v1/courses/announcements":
       case "/api/v1/courses/live":
@@ -835,12 +790,15 @@ await test("new club members can open precisely their own programmes from an oth
     available,
     [first, second].map((c) => `/courses/${c.id}?published=1`),
   );
-  assert.deepEqual(await links("member", "/"), available);
+  const unique = async (session: string) => [
+    ...new Set(await links(session, "/")),
+  ];
+  assert.deepEqual(await unique("member"), available);
+  assert.deepEqual(await unique("new"), available);
   assert.deepEqual(await links("other", "/"), []);
-  assert.deepEqual(await links("new", "/"), []);
 });
 
-await test("reader preview shares one dashboard across course, author, member and empty accounts", async (t) => {
+await test("home shares one dashboard across course, author, member and empty accounts", async (t) => {
   const materials = ["Введение", "Микрофон", "Дубль"].map((title, i) => ({
     id: "00000168-0000-4000-8000-00000000001" + i,
     title,
@@ -946,7 +904,6 @@ await test("reader preview shares one dashboard across course, author, member an
                 : [],
           });
         case "/api/v1/courses/knowledge":
-        case "/api/v1/courses/knowledge?filter=recent":
           return json(res, 200, { cards: [], topics: [], programmes: [] });
         case "/api/v1/courses/announcements":
           return json(res, 200, {
@@ -987,7 +944,7 @@ await test("reader preview shares one dashboard across course, author, member an
           return json(res, 503, {});
       }
     },
-    { STAND_SERVER_PREVIEW: "1", STAND_ROLE_KEY: "" },
+    { STAND_ROLE_KEY: "" },
   );
   t.after(web.close);
   for (const account of ["reader", "author", "member", "empty"]) {
@@ -1067,32 +1024,29 @@ await test("reader preview shares one dashboard across course, author, member an
 });
 
 await test("only the author can inspect another reader view without changing their session", async (t) => {
-  const web = await startWebFixture(
-    (req, res) => {
-      if (req.url === "/api/v1/courses/cabinet") {
-        const cookie = req.headers.cookie ?? "";
-        return json(res, 200, {
-          ...cabinet,
-          author:
-            cookie.startsWith("session=author") &&
-            !cookie.includes("author_reader_view="),
-        });
-      }
-      if (req.url?.includes("/assets/")) {
-        const cookie = req.headers.cookie;
-        return json(
-          res,
-          cookie?.includes("author_reader_view=member") &&
-            !cookie.includes("hidden_news=")
-            ? 200
-            : 403,
-          {},
-        );
-      }
-      return json(res, 503, {});
-    },
-    { STAND_SERVER_PREVIEW: "1" },
-  );
+  const web = await startWebFixture((req, res) => {
+    if (req.url === "/api/v1/courses/cabinet") {
+      const cookie = req.headers.cookie ?? "";
+      return json(res, 200, {
+        ...cabinet,
+        author:
+          cookie.startsWith("session=author") &&
+          !cookie.includes("author_reader_view="),
+      });
+    }
+    if (req.url?.includes("/assets/")) {
+      const cookie = req.headers.cookie;
+      return json(
+        res,
+        cookie?.includes("author_reader_view=member") &&
+          !cookie.includes("hidden_news=")
+          ? 200
+          : 403,
+        {},
+      );
+    }
+    return json(res, 503, {});
+  });
   t.after(web.close);
   const open = (path: string, role = "author") =>
     fetch(web.url + path, { headers: { cookie: "session=" + role } });

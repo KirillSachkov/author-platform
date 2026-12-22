@@ -111,7 +111,9 @@ with ExitStack() as cleanup:
     if club_only:
         run("compare.mjs", "club-only", "--set", "buyer", "--only", "^(pay-(form|ok|check)-club|club-subscription)$")
         pairs = json.loads((folder / "club-only" / "summary.json").read_text())
-        assert len(pairs) == 70 and sum("original" in row for row in pairs) == 50
+        # Club terms were a supplement over the old baseline; now every pair must be drawn by the pinned build.
+        pinned = json.loads(Path("tests/design/accepted-layouts.json").read_text())["revision"]
+        assert len(pairs) == 70 and all(row.get("reference") == pinned for row in pairs)
         limit = json.loads(Path("tests/design/differences.json").read_text())["noise"]
         assert all(not row.get("error") and row["percent"] <= limit for row in pairs)
         sys.exit(0)

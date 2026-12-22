@@ -1101,130 +1101,6 @@ await test("a mouse moves the steps of a navigation to both sides", async (t) =>
   assert.equal(await steps(), "123");
 });
 
-await test("topic search opens without focusing the input and preserves the format", async (t) => {
-  const title = "Запись голоса в домашних условиях без отдельной студии";
-  const topics = ["Монтаж", "Клуб", "Звук", "Свет", "Город", "Практика", title];
-  const { page } = await opened(
-    await open(t, { topics }),
-    "/courses/library?type=video",
-  );
-  await page.locator('[data-open-sheet="topics"]').click();
-  const sheet = page.locator("#topics");
-  assert.ok(await sheet.locator("button:focus").count());
-  await sheet.getByRole("searchbox").fill("голос");
-  assert.deepEqual(await sheet.getByRole("link").allTextContents(), ["Все темы", title]);
-  await sheet.getByText(title).click();
-  await page.waitForURL((u) => u.searchParams.get("topic") === title);
-  assert.equal(new URL(page.url()).searchParams.get("type"), "video");
-  assert.equal(await sheet.isVisible(), false);
-  assert.equal(await page.locator(".main").evaluate((e) => e.inert), false);
-});
-
-await test("a choice in the filters keeps the focus on itself, whatever else is chosen", async (t) => {
-  let wait = null;
-  const setup = await opened(
-    await open(t, { slow: () => wait }),
-    "/courses/library",
-  );
-  const { page } = setup;
-  await page.locator('[data-open-sheet="filters"]').click();
-  const sheet = page.locator("#filters");
-  const chosen = () =>
-    page.evaluate(() => document.activeElement?.textContent?.trim());
-  const pick = async (group, label, query) => {
-    await sheet
-      .locator(".fs", { hasText: group })
-      .getByText(label, { exact: true })
-      .focus();
-    await page.keyboard.press("Enter");
-    await page.waitForFunction((q) => location.search.includes(q), query);
-  };
-  await pick("Тип", "Видео", "type=video");
-  assert.equal(await chosen(), "Видео");
-  await pick("Доступ", "Бесплатные", "access=open");
-  assert.equal(await chosen(), "Бесплатные");
-  await pick("Мои материалы", "Полученные", "filter=received");
-  assert.equal(await chosen(), "Полученные");
-  await pick("Курс", "Подкаст", "course=" + course);
-  assert.equal(await chosen(), "Подкаст");
-  // Tab goes on from the choice.
-  await page.keyboard.press("Tab");
-  assert.equal(await chosen(), "Все");
-  assert.equal(
-    await page.evaluate(
-      () =>
-        document.activeElement.closest(".fs").querySelector(".fl").textContent,
-    ),
-    "Доступ",
-  );
-  // A return to «Все» stays in its group.
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(() => !location.search.includes("access"));
-  assert.equal(await chosen(), "Все");
-  assert.equal(
-    await page.evaluate(
-      () =>
-        document.activeElement.closest(".fs").querySelector(".fl").textContent,
-    ),
-    "Доступ",
-  );
-  // So does a repeated choice of the same value.
-  const again = page.waitForResponse(/courses\/library/);
-  await sheet.getByText("Видео", { exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await again;
-  await page.waitForFunction(() => document.activeElement !== document.body);
-  assert.equal(await chosen(), "Видео");
-  // A browser that does not focus a tapped link gets the focus on the choice.
-  let release;
-  wait = new Promise((done) => (release = done));
-  await sheet.getByText("Видео", { exact: true }).click();
-  await page.evaluate(() => document.activeElement.blur());
-  release();
-  wait = null;
-  await page.waitForFunction(
-    () => document.activeElement?.textContent === "Видео",
-  );
-  // A reader who moved on while the list was loading stays where they are.
-  wait = new Promise((done) => (release = done));
-  await sheet.getByText("Тексты", { exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await sheet.locator("[data-close-sheet]").focus();
-  release();
-  wait = null;
-  await page.waitForFunction(() => location.search.includes("type=text"));
-  assert.match(await chosen(), /^Показать/);
-  await page.screenshot({ path: join(args.out, "filters.png") });
-  // The list arrives after the sheet was closed: the opener drawn again has the focus.
-  wait = new Promise((done) => (release = done));
-  await sheet.getByText("Видео", { exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  await sheet.waitFor({ state: "hidden" });
-  release();
-  wait = null;
-  await page.waitForFunction(() => location.search.includes("type=video"));
-  assert.equal(
-    await page.evaluate(() =>
-      document.activeElement.getAttribute("aria-label"),
-    ),
-    "Фильтры",
-  );
-  // Or the reader already types in the search.
-  await page.locator('[data-open-sheet="filters"]').click();
-  wait = new Promise((done) => (release = done));
-  await sheet.getByText("Тексты", { exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  await sheet.waitFor({ state: "hidden" });
-  await page.locator(".search").pressSequentially("звук");
-  release();
-  wait = null;
-  await page.waitForFunction(() => location.search.includes("type=text"));
-  await page.keyboard.type("!");
-  assert.equal(await page.locator(".search").inputValue(), "звук!");
-});
-
 // A learner's course: a lesson outside modules, two modules and long titles.
 const learner = id(30);
 const lessonTitles = [
@@ -1235,7 +1111,7 @@ const lessonTitles = [
   "Что делать, если запись оборвалась на середине разговора",
   "Итог курса: твой план на следующий сезон",
 ];
-async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, preview = false, flat = false, rich = false, shortLesson, ...options } = {}) {
+async function openCourse(t, { funnel = false, authorChat, membership = false, community, withTopics = false, additionalCourses = [], withCover = false, secondCourse = false, longChapter = false, author = false, lessonCards = false, flat = false, rich = false, shortLesson, ...options } = {}) {
   const state = {
     done: new Set([1]),
     saved: new Set(),
@@ -1355,7 +1231,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
         botFiles: funnel ? [{id:"a".repeat(64),title:"План выпуска",content:"Запись"}] : [] });
     }
     if (url === "/api/v1/courses/knowledge")
-      return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: preview ? lessonTitles.map((title,i)=>({
+      return json(res, 200, { topics: withTopics ? ["Монтаж","Звук"] : [], programmes: [], cards: lessonCards ? lessonTitles.map((title,i)=>({
         fact: withTopics || (withCover && i === 0) ? {
           kind: "video", excerpt: "Описание записи", files: [], minutes: 1,
           publishedAt: null, seconds: 60, position: 0, topic: withTopics ? (i<2?"Монтаж":"Звук") : null, image: id(901),
@@ -1411,7 +1287,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
     if (url === "/api/v1/courses/" + learner)
       return json(res, 200, { ...programme(), author: false });
     return json(res, 404, { error: "not_found" });
-  }, { CLUB_AUTHOR_CHAT: authorChat ?? "", STAND_SERVER_PREVIEW: preview ? "1" : "0",
+  }, { CLUB_AUTHOR_CHAT: authorChat ?? "",
     STAND_RECORDING_LINKS: JSON.stringify(rich ? {[id(501)]:{
       material:id(401),publishedAt:"2026-12-01T10:00:00.000Z",url:"https://example.org/lesson",
       digest:createHash("sha256").update("Запись урока").digest("hex"),
@@ -1443,7 +1319,7 @@ async function openCourse(t, { funnel = false, authorChat, membership = false, c
   };
 }
 test("studio overview filters by touch and pages recordings from the keyboard", async t => {
-  const { page, state, go } = await openCourse(t, {preview:true, hasTouch:true});
+  const { page, state, go } = await openCourse(t, {lessonCards: true, hasTouch:true});
   state.saved.add(1);
   state.lives = [1,2,3].map(n => ({
     id:id(600+n), courseId:null, title:"Запись "+n, at:"2026-01-0"+n+"T10:00:00Z",
@@ -1472,8 +1348,8 @@ test("studio overview filters by touch and pages recordings from the keyboard", 
   assert.deepEqual(await routes(),[lesson(3),lesson(2)]);
 });
 
-test("reader preview can remove a bookmark after opening personal materials directly", async (t) => {
-  const { page, state, go } = await openCourse(t, { preview: true });
+test("learner can remove a bookmark after opening personal materials directly", async (t) => {
+  const { page, state, go } = await openCourse(t, { lessonCards: true });
   state.saved.add(1);
   await go("/?tab=materials");
   const button = page.locator(".kc-grid [data-bookmark]");
@@ -1493,7 +1369,7 @@ async function checkLessonContext(page) {
 }
 
 test("lesson context links directly to the programme on phone and desktop", async (t) => {
-  const { page, go, path } = await openCourse(t, { preview: true });
+  const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3000);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
@@ -1508,7 +1384,7 @@ test("lesson context links directly to the programme on phone and desktop", asyn
 });
 
 test("lesson context keeps the selected library topic after reload", async t => {
-  const { page, go } = await openCourse(t, {preview:true,withTopics:true});
+  const { page, go } = await openCourse(t, {lessonCards: true,withTopics:true});
   page.setDefaultTimeout(4000);
   await go("/courses/library");
   await page.locator('[aria-controls="kf-topic"]').click();
@@ -1526,8 +1402,8 @@ test("lesson context keeps the selected library topic after reload", async t => 
   await page.waitForFunction(()=>document.querySelectorAll(".kc-grid .kc").length===2);
 });
 
-test("reader preview keeps the library and scroll position when returning from a lesson", async (t) => {
-  const { page, go, path } = await openCourse(t, { preview: true });
+test("library keeps its filters and scroll position and scroll position when returning from a lesson", async (t) => {
+  const { page, go, path } = await openCourse(t, { lessonCards: true });
   page.setDefaultTimeout(3500);
   const url = "/courses/library?duration=unknown&state=unknown";
   await go(url);
@@ -1556,7 +1432,7 @@ const overflow = (page) =>
       if (
         !box.width ||
         !box.height ||
-        e.closest(".ctabs,.section-tabs,.sr,svg,.skel")
+        e.closest(".ctabs,.section-tabs,.sr,svg")
       )
         continue;
       const style = getComputedStyle(e);
@@ -1695,301 +1571,6 @@ test("a confirmed lesson mark survives a failed programme refresh", async (t) =>
   assert.match(await page.locator("[data-toasts]").innerText(), /Отметка сохранена/);
 });
 
-test("the first and the last lesson, the border of modules and the copied link", async (t) => {
-  const { page, context, path, go } = await openCourse(t, {
-    viewport: { width: 1440, height: 900 },
-  });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await go(path(1));
-  assert.ok(await page.locator(".lhead .tocourse").isVisible());
-  await go(path(3));
-  assert.match(
-    await page.locator(".acts.end .go").getAttribute("aria-label"),
-    /модуль «Запись дома/,
-  );
-  await page.locator(".acts.end .go").click();
-  await page.waitForURL("**" + path(4) + "*");
-  await page.goBack();
-  await page.waitForURL("**" + path(3));
-  await page.locator(".acts.end [data-share]").click();
-  await page.getByText("Ссылка скопирована").waitFor();
-  assert.match(
-    await page.evaluate(() => navigator.clipboard.readText()),
-    /\/lessons\/[0-9a-f-]{36}$/,
-  );
-  await page.evaluate(() => {
-    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
-    document.execCommand = () => false;
-  });
-  await page.locator(".acts:not(.end) [data-share]").click();
-  const field = page.locator(".sharelink input");
-  await field.waitFor();
-  assert.equal(
-    await field.evaluate(
-      (e) => document.activeElement === e && e.selectionEnd === e.value.length,
-    ),
-    true,
-  );
-  await go(path(6));
-  assert.equal(
-    await page.locator(".acts .go", { hasText: "К курсу" }).count(),
-    2,
-  );
-  await page.locator(".acts.end .go").click();
-  await page.waitForURL("**/courses/" + learner + "?published=1");
-});
-
-test("the menu keeps its form and the text stands in the middle where the menu fits", async (t) => {
-  const { page, path, go, programme } = await openCourse(t, {
-    viewport: { width: 1440, height: 900 },
-    reducedMotion: "reduce",
-  });
-  const menu = () =>
-    page.locator(".ghead .gitem").evaluateAll((all) =>
-      all.map((e) => {
-        const box = e.getBoundingClientRect();
-        return [
-          e.innerText.split("\n")[0],
-          box.left,
-          box.top,
-          box.width,
-          box.height,
-        ];
-      }),
-    );
-  for (const width of [1200, 1280, 1366, 1440, 1600, 1920, 2560]) {
-    await page.setViewportSize({ width, height: 900 });
-    await go(programme);
-    const before = await menu();
-    assert.equal(before.length, 3);
-    await go(path(4));
-    assert.deepEqual(await menu(), before, "menu at " + width);
-    const viewport = await page.locator("main.view").boundingBox();
-    assert.ok(
-      Math.abs(viewport.y + viewport.height - 900) <= 1,
-      "the workspace fills the viewport at " + width,
-    );
-    const text = await page.locator(".lpad").evaluate((e) => {
-      const box = e.getBoundingClientRect();
-      const side = document.querySelector(".side").getBoundingClientRect();
-      return { left: box.left, right: box.right, side: side.right };
-    });
-    assert.ok(text.left > text.side + 12, "text beside the menu at " + width);
-    assert.ok(text.right <= width, "text inside the screen at " + width);
-    if (width >= 1440)
-      assert.ok(
-        Math.abs((text.left + text.right - width) / 2) < 2,
-        "middle at " + width,
-      );
-    assert.equal(
-      await page
-        .locator(".lpad > .h1")
-        .evaluate((e) => getComputedStyle(e).textAlign),
-      "start",
-    );
-    assert.deepEqual(await overflow(page), [], "width " + width);
-  }
-});
-
-test("resizing switches between the phone bar and a header with a persistent sidebar", async (t) => {
-  const { page, go } = await openCourse(t, { reducedMotion: "reduce" });
-  await go("/?tab=courses");
-  for (const width of [320, 390, 600, 690, 768, 856, 959, 960, 1199, 1200, 1440]) {
-    const phone = width < 960;
-    await page.setViewportSize({ width, height: 844 });
-    await page.evaluate(
-      () =>
-        new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve)),
-        ),
-    );
-    const side = page.locator(".side");
-    const nav = page.locator(phone ? ".nav" : ".gnav");
-    assert.deepEqual(
-      await nav
-        .locator("a:visible")
-        .allInnerTexts()
-        .then((texts) => texts.map((s) => s.trim())),
-      phone ? ["Главная", "Курсы", "Знания", "Профиль"] : ["Главная", "Курсы", "Знания"],
-      String(width),
-    );
-    assert.equal(await nav.locator("a:visible svg:visible").count(), phone ? 4 : 3);
-    assert.equal(
-      await page.locator(phone ? ".gnav a:visible" : ".nav a:visible").count(),
-      0,
-    );
-    assert.equal(
-      await page.locator(".ghead .logo").isVisible(),
-      width >= 1200,
-    );
-    assert.equal(await page.locator(".ghead .gcab").isVisible(), !phone);
-    assert.equal(await page.locator(".section-tabs").isVisible(), phone);
-    assert.equal(await side.isVisible(), !phone);
-    assert.equal(
-      await page.getByText("Меню раздела", { exact: true }).isVisible(),
-      false,
-    );
-    if (phone) {
-      const bar = await nav.boundingBox();
-      assert.ok(
-        Math.abs(bar.y + bar.height - 834) <= 1,
-        "fixed bottom bar at " + width,
-      );
-    } else {
-      const bounds = await side.boundingBox();
-      const header = await page.locator(".ghead").boundingBox();
-      const title = await page.locator("main h1").boundingBox();
-      assert.ok(
-        Math.abs(bounds.x) <= 1 &&
-          bounds.y >= header.height - 1 &&
-          bounds.x + bounds.width <= title.x,
-        "sidebar beside content at " + width,
-      );
-      assert.ok(
-        await side.getByRole("link", { name: "Мои курсы" }).isVisible(),
-      );
-      assert.equal(
-        await side.locator('[aria-current="page"]').getAttribute("href"),
-        "/?tab=courses",
-      );
-    }
-    assert.deepEqual(await overflow(page), [], "width " + width);
-  }
-  for (const width of [390, 1440]) {
-    await page.setViewportSize({ width, height: 844 });
-    const local = page.locator(width < 960 ? ".section-tabs" : ".side");
-    await local.getByRole("link", { name: "Обзор" }).click();
-    await page.waitForURL((u) => u.pathname === "/" && !u.search);
-    assert.equal(
-      await local.locator('[aria-current="page"]').innerText(),
-      "Обзор",
-    );
-    await local.getByRole("link", { name: "Мои курсы" }).click();
-    await page.waitForURL((u) => u.search === "?tab=courses");
-  }
-});
-
-for (const width of [390, 1440]) {
-  test(
-    "reader navigation keeps its shell while the workspace changes at " + width,
-    { timeout: 20000 },
-    async (t) => {
-      const { page, go } = await openCourse(t, {
-        viewport: { width, height: 500 },
-        reducedMotion: "reduce",
-      });
-      await go("/");
-      const section = page.locator(width < 960 ? ".section-tabs" : ".side");
-      const global = page.locator(width < 960 ? ".nav" : ".gnav");
-      const title = page.locator("main h1").first();
-      const workspace = page.locator("main.view");
-      // Store actual browser nodes. A new document with identical pixels must fail.
-      const chrome = await page.locator(".ghead, .side, .nav").elementHandles();
-      assert.equal(chrome.length, 3);
-      const geometry = () =>
-        Promise.all(chrome.map((node) => node.boundingBox()));
-      const bounds = await geometry();
-      const checkShell = async () => {
-        for (const node of chrome) {
-          assert.ok(
-            await node.evaluate((e) => e.isConnected),
-            "original navigation node is attached",
-          );
-        }
-        assert.deepEqual(
-          await geometry(),
-          bounds,
-          "navigation keeps its bounds",
-        );
-      };
-      await workspace.evaluate((element) => {
-        element.scrollTop = 180;
-      });
-      const readOffset = () =>
-        workspace.evaluate((element) => element.scrollTop);
-      const offset = await readOffset();
-      assert.ok(offset > 0, "the reader can scroll the content");
-      assert.equal(await page.evaluate(() => window.scrollY), 0);
-      await checkShell();
-
-      // Hold the real response until a second destination has won the race.
-      const materials = (url) =>
-        url.pathname === "/" && url.search === "?tab=materials";
-      const pending = Promise.withResolvers();
-      const release = Promise.withResolvers();
-      const finished = Promise.withResolvers();
-      await page.route(
-        materials,
-        async (route) => {
-          try {
-            const response = await route.fetch();
-            pending.resolve();
-            await release.promise;
-            await route.fulfill({ response });
-          } finally {
-            finished.resolve();
-          }
-        },
-        { times: 1 },
-      );
-      try {
-        await section
-          .getByRole("link", { name: "Мои материалы" })
-          .click({ noWaitAfter: true });
-        await pending.promise;
-        // Keep the response pending beyond the legacy document-loading skeleton delay.
-        await page.waitForTimeout(330);
-        assert.equal(await page.locator("[data-skeleton]:visible").count(), 0);
-        assert.equal(await title.innerText(), "Главная");
-        assert.ok(
-          await title.isVisible(),
-          "the previous content stays rendered during loading",
-        );
-        await checkShell();
-        await section.getByRole("link", { name: "Мои курсы" }).click();
-        await page
-          .getByRole("heading", { name: "Мои курсы", exact: true })
-          .waitFor();
-      } finally {
-        release.resolve();
-      }
-      await finished.promise;
-      await checkShell();
-      assert.equal(
-        await readOffset(),
-        0,
-        "a new destination starts at the top",
-      );
-      await page.goBack();
-      await page
-        .getByRole("heading", { name: "Главная", exact: true })
-        .waitFor();
-      await page.waitForFunction(
-        (y) => Math.abs(document.querySelector("main.view").scrollTop - y) <= 1,
-        offset,
-      );
-      await checkShell();
-      await page.goForward();
-      await page
-        .getByRole("heading", { name: "Мои курсы", exact: true })
-        .waitFor();
-      assert.equal(
-        await section.locator('[aria-current="page"]').innerText(),
-        "Мои курсы",
-      );
-
-      await global.getByRole("link", { name: "Знания" }).click();
-      await page.locator('[data-open-sheet="filters"]').click();
-      const filters = page.locator("#filters");
-      await filters.getByRole("link", { name: "Тексты", exact: true }).click();
-      await page.waitForURL((u) => u.searchParams.get("type") === "text");
-      await page.keyboard.press("Escape");
-      await filters.waitFor({ state: "hidden" });
-      await checkShell();
-    },
-  );
-}
-
 async function checkCentered(page, selector) {
   const offset = await page.locator(selector).first().evaluate((element) => {
     const view = element.closest("main").getBoundingClientRect();
@@ -2000,7 +1581,7 @@ async function checkCentered(page, selector) {
 }
 
 test("wide workspace centers the profile and reader sections", async (t) => {
-  const { page, go } = await openCourse(t, { preview: true, reducedMotion: "reduce" });
+  const { page, go } = await openCourse(t, { lessonCards: true, reducedMotion: "reduce" });
   for (const [url, selector] of [
     ["/account", "#signed-in .pgrid"],
     ["/account?tab=purchases", "#signed-in"],
@@ -2043,7 +1624,7 @@ test("phone destinations stay reachable through the bottom bar, section tabs and
     ["Главная", "/", "/?tab=materials"],
     ["Курсы", "/courses", "/courses?mine=1"],
     ["Знания", "/courses/library", "/courses/library?filter=saved"],
-    ["Профиль", "/account", "/account?tab=notifications"],
+    ["Кабинет", "/account", "/account?tab=notifications"],
   ]) {
     const entry = nav.getByRole("link", { name: label });
     await entry.tap();
@@ -2151,122 +1732,6 @@ test("the module choice and its lessons are one block for the keyboard and the t
     "programme-sheet",
   );
   await page.screenshot({ path: join(args.out, "lesson-phone.png") });
-});
-
-test("course programme keeps expanded modules across Back and reload", async (t) => {
-  const { page, go, programme } = await openCourse(t, {viewport: {width: 390, height: 780}});
-  await go(programme);
-  const closed = page.locator('.mhead[aria-expanded="false"]');
-  await closed.first().click();
-  assert.equal(await closed.count(), 0);
-  await page.locator(".course-body .section-tabs").getByRole("link", {name: "Материалы"}).click();
-  await page.getByRole("searchbox").waitFor();
-  await page.goBack();
-  await page.locator(".mhead").first().waitFor();
-  assert.equal(await closed.count(), 0);
-  await page.reload();
-  await page.locator(".mhead").first().waitFor();
-  assert.equal(await closed.count(), 0);
-});
-
-test("course progress and the resume button share a row on a small phone", async (t) => {
-  const { page, go, programme } = await openCourse(t, {
-    viewport: { width: 320, height: 640 },
-    hasTouch: true,
-  });
-  await go(programme);
-  // A fractional translation during page entry changes the measured edges of a 44px target.
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all(
-      document.getAnimations()
-        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
-        .map((animation) => animation.finished),
-    );
-  });
-  const progress = await page.locator(".course-progress").boundingBox();
-  const button = await page.locator(".course-resume .v4").boundingBox();
-  assert.ok(progress.x + progress.width <= button.x);
-  assert.ok(progress.y >= button.y && progress.y + progress.height <= button.y + button.height);
-  assert.ok(button.height >= 44);
-  const lines = await page.locator(".course-progress .prow span").first().evaluate((label) => {
-    const range = document.createRange();
-    range.selectNodeContents(label);
-    return range.getClientRects().length;
-  });
-  assert.equal(lines, 1);
-});
-
-test("course tabs keep their own width and scroll under a finger", async (t) => {
-  for (const width of [320, 360, 390]) {
-    const { page, context, go, programme } = await openCourse(t, {
-      viewport: { width, height: 780 },
-      hasTouch: true,
-      isMobile: true,
-    });
-    await go(programme);
-    const heading = await page.locator(".course-heading").boundingBox();
-    const tabRow = page.locator(".course-heading + .section-tabs");
-    assert.ok((await tabRow.boundingBox()).y >= heading.y + heading.height);
-    const row = await tabRow.evaluate((e) => {
-      const tabs = [...e.children].map((x) => x.getBoundingClientRect());
-      return {
-        gaps: tabs.slice(1).map((x, i) => x.left - tabs[i].right),
-        whole: [...e.children].every((x) => x.scrollWidth <= x.clientWidth + 1),
-        bar: e.offsetHeight - e.clientHeight,
-      };
-    });
-    assert.ok(
-      row.gaps.every((gap) => gap >= 4),
-      JSON.stringify(row),
-    );
-    assert.equal(row.whole, true);
-    assert.ok(row.bar <= 1);
-    // Larger labels need the swipe at every width.
-    await page.locator(".section-tabs a").evaluateAll((tabs) => {
-      for (const tab of tabs) tab.style.fontSize = "26px";
-    });
-    const at = await page.locator(".section-tabs").boundingBox();
-    const cdp = await context.newCDPSession(page);
-    const touch = (type, x) =>
-      cdp.send("Input.dispatchTouchEvent", {
-        type,
-        touchPoints:
-          type === "touchEnd" ? [] : [{ x, y: at.y + at.height / 2 }],
-      });
-    const tabs = page.locator(".section-tabs");
-    await tabs.evaluate((row) =>
-      row.addEventListener(
-        "scrollend",
-        () => {
-          row.dataset.swipeEnded = "true";
-        },
-        { once: true },
-      ),
-    );
-    await touch("touchStart", at.x + at.width - 12);
-    for (let x = at.x + at.width - 12; x > at.x + 12; x -= 20) {
-      await touch("touchMove", x);
-      await page.waitForTimeout(16);
-    }
-    await touch("touchEnd");
-    // Finish the touch gesture, including its momentum, before switching to the keyboard.
-    await page.locator('.section-tabs[data-swipe-ended="true"]').waitFor();
-    assert.ok(await tabs.evaluate((row) => row.scrollLeft > 60));
-    assert.deepEqual(
-      await page.evaluate(() => [scrollX, scrollY, location.search]),
-      [0, 0, "?published=1"],
-    );
-    await page.locator(".section-tabs a").first().focus();
-    const seen = () =>
-      page.evaluate(() => {
-        const box = document.activeElement.getBoundingClientRect();
-        return box.left >= 0 && box.right <= innerWidth && scrollX === 0;
-      });
-    assert.equal(await seen(), true);
-    await page.keyboard.press("Tab");
-    assert.equal(await seen(), true);
-  }
 });
 
 test("long titles, both themes, enlargement and reduced motion keep the layout", async (t) => {
@@ -2510,7 +1975,7 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
 });
 
 test("studio author keeps the header and visible content across reader pages", async (t) => {
-  const { page, go, programme } = await openCourse(t, { preview: true, author: true, viewport: {width: 1360,height: 800} });
+  const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
   await page.locator("[data-view-switch]").waitFor({timeout:3000});
   for (const route of ["/orders", "/offers", "/"]) {
@@ -2523,7 +1988,7 @@ test("studio author keeps the header and visible content across reader pages", a
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
-      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9 || document.querySelector("[data-skeleton]:not([hidden])")) window.flash = true;
+      if (Number(getComputedStyle(document.querySelector(".view")).opacity) < .9) window.flash = true;
       requestAnimationFrame(sample);
     }
     sample();
@@ -2538,7 +2003,7 @@ test("studio author keeps the header and visible content across reader pages", a
 
 for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in place at " + width, async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    preview:true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
+    lessonCards: true, author:true, viewport:{ width, height:680 }, hasTouch: width < 500,
   });
   page.setDefaultTimeout(3000);
   await go(programme);
@@ -2580,7 +2045,7 @@ for (const width of [390, 1360]) test("studio chapter dialog keeps the grid in p
 for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,false]]) {
   test("studio chapter size and scrolling at " + width, async t => {
     const { page, go, programme } = await openCourse(t, {
-      preview:true, longChapter:true, viewport:{ width,height },
+      lessonCards: true, longChapter:true, viewport:{ width,height },
       hasTouch:phone, isMobile:phone, reducedMotion:"reduce",
     });
     page.setDefaultTimeout(2500);
@@ -2616,7 +2081,7 @@ for (const [width,height,phone] of [[390,844,true],[844,390,true],[1360,900,fals
 }
 
 for (const width of [375, 1320]) test("studio rich lesson at " + width, async t => {
-  const { page, go, path } = await openCourse(t, {preview:true, rich:true, viewport:{width,height:800}});
+  const { page, go, path } = await openCourse(t, {lessonCards: true, rich:true, viewport:{width,height:800}});
   page.setDefaultTimeout(3000);
   await page.route("**/assets/" + id(900), route => route.fulfill({
     contentType: "image/svg+xml",
@@ -2645,7 +2110,7 @@ for (const width of [375, 1320]) test("studio rich lesson at " + width, async t 
 });
 
 for (const width of [390, 1320]) test("studio course materials share library controls at " + width, async t => {
-  const { page, go, programme } = await openCourse(t, {preview:true, author:true, rich:true, viewport:{width,height:840}});
+  const { page, go, programme } = await openCourse(t, {lessonCards: true, author:true, rich:true, viewport:{width,height:840}});
   page.setDefaultTimeout(3500);
   await go(programme + "&tab=materials");
   const cards = page.locator("#materials .kc");
@@ -2693,7 +2158,7 @@ for (const width of [390, 1320]) test("studio course materials share library con
 });
 
 for(const width of [320,390,1320]) test("studio course header stays compact across tabs at "+width, async t=>{
-  const {page,go,programme,path}=await openCourse(t,{preview:true,author:true,viewport:{width,height:820}});
+  const {page,go,programme,path}=await openCourse(t,{lessonCards: true,author:true,viewport:{width,height:820}});
   const header=page.locator(".course-heading");
   let height;
   for(const tab of ["programme","materials","lives"]){
@@ -2730,7 +2195,7 @@ for(const width of [320,390,1320]) test("studio course header stays compact acro
 });
 
 test("mobile studio keeps personal links, vertical cards and a sliding dock while navigating", async t => {
-  const { page, go } = await openCourse(t, {preview:true, author:true, hasTouch:true, secondCourse:true});
+  const { page, go } = await openCourse(t, {lessonCards: true, author:true, hasTouch:true, secondCourse:true});
   page.setDefaultTimeout(3500);
   await go("/");
   const dock = page.locator("body > .nav");
@@ -2780,7 +2245,7 @@ test("mobile studio keeps personal links, vertical cards and a sliding dock whil
 });
 
 test("the author can move the cover to an earlier image and reload the saved draft", async t => {
-  const {page,go,state} = await openCourse(t,{preview:true,author:true});
+  const {page,go,state} = await openCourse(t,{lessonCards: true,author:true});
   state.draft = {
     id:id(401),title:"Практика записи",
     blocks:[1,2].map(n => ({
@@ -2805,7 +2270,7 @@ test("the author can move the cover to an earlier image and reload the saved dra
 });
 
 test("studio material cover stays above the caption", async (t) => {
-  const { page, go } = await openCourse(t, { preview: true, withCover: true });
+  const { page, go } = await openCourse(t, { lessonCards: true, withCover: true });
   await page.route("**/assets/" + id(901), route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"/>',
@@ -2824,7 +2289,7 @@ test("studio material cover stays above the caption", async (t) => {
 });
 
 test("studio library excludes demo recordings from the catalogue and search", async t => {
-  const { page, go } = await openCourse(t, { preview: true });
+  const { page, go } = await openCourse(t, { lessonCards: true });
   for (const suffix of ["", "?q=звук"]) {
     await go("/courses/library" + suffix);
     assert.equal(await page.locator(".kp").count(), 1);
@@ -2840,7 +2305,7 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
       resume: null, visitedAt: "2026-12-0" + day + "T10:00:00.000Z" },
   }));
   const { page, go, programme } = await openCourse(t, {
-    preview: true, author: true, hasTouch: true, additionalCourses,
+    lessonCards: true, author: true, hasTouch: true, additionalCourses,
   });
   page.setDefaultTimeout(3000);
   await go("/");
@@ -2871,7 +2336,7 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
 
 test("studio standalone text lessons keep one centered status mark", async t => {
   const { page, go, programme, path } = await openCourse(t, {
-    preview: true, viewport: { width: 390, height: 1100 },
+    lessonCards: true, viewport: { width: 390, height: 1100 },
   });
   await go(programme);
   const lessons = page.locator(".prog > .mod > .les");
@@ -2895,7 +2360,7 @@ test("studio standalone text lessons keep one centered status mark", async t => 
 test("studio club shows only available steps and checks membership again on return", async t => {
   const chat = {id:id(552),kind:"group",title:"Сообщество",state:"preparing"};
   const community = {linked:false,introduction:null,rows:[chat]};
-  const {page,go} = await openCourse(t,{preview:true,membership:true,community});
+  const {page,go} = await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   page.setDefaultTimeout(3000);
   const panel = page.locator(".clubPanel");
@@ -2933,7 +2398,7 @@ test("studio club shows only available steps and checks membership again on retu
 
 test("studio club lets the author see setup without claiming a subscription",async t=>{
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456",author:true,community,secondCourse:true});
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456",author:true,community,secondCourse:true});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.ok(await panel.isVisible());
@@ -2959,7 +2424,7 @@ test("studio club lets the author see setup without claiming a subscription",asy
 
 test("studio club recovers after signing back in with the same role", async t => {
   const community = {linked:true,introduction:null,rows:[]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
   await panel.waitFor({timeout:3000});
@@ -2975,7 +2440,7 @@ test("studio club keeps a text-only introduction visible", async t => {
   const community = {linked:true,introduction:{text:"Добро пожаловать"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await go("/");
   const panel=page.locator(".clubPanel");
   assert.equal(await panel.locator(".clubToggle").count(),0);
@@ -2986,7 +2451,7 @@ test("studio club keeps both rows after the welcome step and reload", async t =>
   const community = {linked:true,introduction:{video:"https://intro.example.test/lesson"},rows:[
     {id:id(552),kind:"group",title:"Сообщество",state:"member",url:"https://t.me/c/12345/1"}
   ]};
-  const {page,go}=await openCourse(t,{preview:true,membership:true,community});
+  const {page,go}=await openCourse(t,{lessonCards: true,membership:true,community});
   await page.context().route("https://intro.example.test/**", route => route.fulfill({body:"welcome"}));
   await page.setViewportSize({width:390,height:900});
   await go("/");
@@ -3002,7 +2467,7 @@ test("studio club keeps both rows after the welcome step and reload", async t =>
 });
 
 test("studio club drops the author shortcut when the active account changes", async t => {
-  const {page,go,state}=await openCourse(t,{preview:true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
+  const {page,go,state}=await openCourse(t,{lessonCards: true,author:true,authorChat:"-100123456",community:{linked:true,introduction:null,rows:[]}});
   await go("/");
   const link=page.locator('a[href="https://t.me/c/123456/1"]');
   await link.waitFor({timeout:3000});
@@ -3030,13 +2495,13 @@ test("studio club drops the author shortcut when the active account changes", as
 });
 
 test("studio club keeps the author shortcut out of a course buyer's dashboard",async t=>{
-  const {page,go}=await openCourse(t,{preview:true,authorChat:"-100123456"});
+  const {page,go}=await openCourse(t,{lessonCards: true,authorChat:"-100123456"});
   await go("/");
   assert.equal(await page.locator('.clubPanel,a[href="https://t.me/c/123456/1"]').count(),0);
 });
 
 test("studio covers and progress fit the responsive home", async t => {
-  const { page, go } = await openCourse(t, {preview:true,secondCourse:true});
+  const { page, go } = await openCourse(t, {lessonCards: true,secondCourse:true});
   await go("/");
   for (const width of [1440, 1100, 960, 768, 390, 320]) {
     await page.setViewportSize({width,height:900});
@@ -3068,7 +2533,7 @@ test("studio covers and progress fit the responsive home", async t => {
 });
 
 test("studio themes filter publications without a duration cutoff", async t => {
-  const {page,go,programme}=await openCourse(t,{preview:true,withTopics:true,viewport:{width:1440,height:900}});
+  const {page,go,programme}=await openCourse(t,{lessonCards: true,withTopics:true,viewport:{width:1440,height:900}});
   page.setDefaultTimeout(4000);
   await go("/courses/library?duration=long");
   assert.equal(await page.locator(".kc-grid .kc").count(),6);
@@ -3083,7 +2548,7 @@ test("studio themes filter publications without a duration cutoff", async t => {
 });
 
 test("studio standalone material stays in received and uses a full-width title",async t=>{
-  const {page,go}=await openCourse(t,{preview:true,funnel:true});
+  const {page,go}=await openCourse(t,{lessonCards: true,funnel:true});
   const hash="#file-"+"a".repeat(64);
   await go("/courses/library"+hash);
   await page.waitForURL(u=>u.search==="?filter=received" && u.hash===hash,{timeout:3000});

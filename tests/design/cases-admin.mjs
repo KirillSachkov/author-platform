@@ -1,4 +1,3 @@
-import { centeredWorkspace } from "./centered-workspace.mjs";
 // The owner's cabinet beside its static boards. The board keeps its own markup and styles;
 // its synthetic text is replaced by the same records the platform holds.
 import { execFileSync } from "node:child_process";
@@ -115,7 +114,6 @@ export function cases(f) {
   };
   const base = {
     role: "author",
-    supplement: centeredWorkspace,
     prepare: workScreen,
     themes: ["light"],
     widths: [360, 390, 768, 1280, 1440, 1920],

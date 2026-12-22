@@ -1,6 +1,5 @@
 import { renderSteps, welcomeSeen } from "./onboarding.js";
 import { inspection } from "./reader-view.js";
-import { readerPreview } from "./reader-preview.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
   authorCourse,
@@ -37,11 +36,7 @@ import {
   newsRoute,
 } from "./announcements-page.js";
 import { communityView } from "../../packages/contracts/community.js";
-import {
-  collectionsPage,
-  knowledgePage,
-  relatedRows,
-} from "./knowledge-page.js";
+import { knowledgePage, relatedRows } from "./knowledge-page.js";
 import {
   backBar,
   cabinetOrNull,
@@ -57,12 +52,7 @@ import {
 } from "./cabinet-shell.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import { programmePage, lessonPage, courseMaterials } from "./learner-page.js";
-import {
-  courseCard,
-  lessonsCount,
-  ownCourses,
-  courseInProgress,
-} from "./course-cards.js";
+import { courseCard, lessonsCount, courseInProgress } from "./course-cards.js";
 import { icon, artwork, workIcon } from "./graphics.js";
 import { navigatorPage, readGuides } from "./guides-page.js";
 import {
@@ -554,11 +544,8 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     }
     const mine = url.searchParams.get("mine") === "1";
     const all = cabinet?.courses ?? [];
-    const complete =
-      readerPreview && !mine && url.searchParams.get("completed") === "1";
-    const started = readerPreview
-      ? all.filter(courseInProgress)
-      : ownCourses(all);
+    const complete = !mine && url.searchParams.get("completed") === "1";
+    const started = all.filter(courseInProgress);
     const finished = all.filter((c) => c.progress?.completedAt);
     const cards = mine ? started : complete ? finished : all;
     const segment = (label: string, route: string, on: boolean) =>
@@ -566,30 +553,26 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const menu = [
       {
         label: "Все курсы",
-        ...(readerPreview ? { tabLabel: "Все" } : {}),
+        tabLabel: "Все",
         icon: "grid",
         route: "/courses",
         on: !mine && !complete,
         count: all.length,
       },
       {
-        label: readerPreview ? "В процессе" : "Мои курсы",
+        label: "В процессе",
         icon: "book",
         route: "/courses?mine=1",
         on: mine,
         count: started.length,
       },
-      ...(readerPreview
-        ? [
-            {
-              label: "Завершённые",
-              icon: "book",
-              route: "/courses?completed=1",
-              on: complete,
-              count: finished.length,
-            },
-          ]
-        : []),
+      {
+        label: "Завершённые",
+        icon: "book",
+        route: "/courses?completed=1",
+        on: complete,
+        count: finished.length,
+      },
     ];
     res.end(
       cabinetPage({
@@ -600,7 +583,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
         body: `<div class="page">${hero("Курсы", cabinet, "navigation")}${cabinet ? `<div class="seg catalog-segments" style="margin-top: 8px; max-width: 420px">${menu.map((m) => segment(m.label, m.route, m.on)).join("")}</div>` : ""}${
           cards.length
             ? `<div class="ccards">${cards.map(courseCard).join("")}</div>`
-            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? (readerPreview ? "Пока нет начатых курсов" : "Пока нет своих курсов") : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
+            : `<div class="emptycard" style="margin-top: 16px"><div class="bt">${complete ? "Пока нет завершённых курсов" : mine ? "Пока нет начатых курсов" : "Опубликованных курсов пока нет"}</div>${mine || complete ? '<a class="btn btn-pri" href="/courses">Все курсы</a>' : ""}</div>`
         }</div>`,
       }),
     );
@@ -612,20 +595,14 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
       return;
     }
     if (url.searchParams.get("view") === "collections") {
-      if (readerPreview) {
-        res
-          .writeHead(302, {
-            Location:
-              "/courses/library" +
-              (inspection() ? "?viewAs=" + inspection()?.view : "") +
-              "#collections",
-          })
-          .end();
-        return;
-      }
-      const guides = await readGuides(cookie).catch(() => null);
-      if (guides) res.end(collectionsPage(cabinet, guides));
-      else notice(503, "Не удалось загрузить подборки", retry, "knowledge");
+      res
+        .writeHead(302, {
+          Location:
+            "/courses/library" +
+            (inspection() ? "?viewAs=" + inspection()?.view : "") +
+            "#collections",
+        })
+        .end();
       return;
     }
     const result = libraryReply.parse(data);
@@ -828,17 +805,13 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     topic: url.searchParams.get("topic") ?? "",
     filters: url.searchParams,
   };
-  if (
-    readerPreview &&
-    tab === "materials" &&
-    url.searchParams.get("fragment") === "results"
-  ) {
+  if (tab === "materials" && url.searchParams.get("fragment") === "results") {
     res.end(courseMaterials({ course: result, cabinet, ...search }));
     return;
   }
   const [lives, steps] = await Promise.all([
     cabinet ? readLives(cookie).catch(() => []) : [],
-    readerPreview && cabinet && result.full && !inspection()
+    cabinet && result.full && !inspection()
       ? request("/api/v1/community/" + result.id)
           .then(async (response) =>
             response.ok
