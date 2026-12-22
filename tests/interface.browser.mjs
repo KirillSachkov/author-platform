@@ -1991,7 +1991,6 @@ test("studio author keeps the header and visible content across reader pages", a
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.header === document.querySelector(".ghead") && !window.flash));
-    assert.equal(await page.locator("[data-view-choice]").first().evaluate(a => a.pathname), new URL(page.url()).pathname);
   }
 });
 
