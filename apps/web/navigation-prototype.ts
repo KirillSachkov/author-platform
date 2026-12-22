@@ -1,6 +1,3 @@
-// Fixed cabinet layout.
-const root = document.documentElement;
-root.dataset.layout = "D";
 export {};
 function openStory(index: number) {
   const cards = document.querySelectorAll<HTMLElement>(".story");
@@ -70,9 +67,6 @@ document.addEventListener("touchend", (e) => {
     openStory(Number(dialog.dataset.index) + (dx < 0 ? 1 : -1));
 });
 
-// Compare the same results without changing the learner's library.
-root.dataset.cards = "A";
-root.dataset.tools = "B";
 document.addEventListener(
   "error",
   (event) => {
@@ -439,7 +433,6 @@ function mountLibrary() {
         results!.replaceChildren(...next.childNodes);
         results!.dataset.count = next.dataset.count ?? "";
         output.textContent = results!.dataset.count;
-        url.searchParams.set("tools", root.dataset.tools ?? "A");
         history.replaceState(history.state, "", url);
         document.dispatchEvent(new Event("cabinet:filter"));
       } catch {
