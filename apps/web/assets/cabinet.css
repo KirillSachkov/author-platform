@@ -59,12 +59,8 @@ a:is(.login, .segb, .fcb) {
 .main {
   min-height: calc(100dvh / var(--scale));
 }
-.bbar,
-.skel {
+.bbar {
   left: var(--left);
-}
-.skel {
-  bottom: 0;
 }
 .toast {
   pointer-events: none;
@@ -127,19 +123,6 @@ summary::-webkit-details-marker {
   .app.nv-mix:not(.solo) {
     --left: 328px;
   }
-}
-.app.app .skel.shaped {
-  padding: 0;
-}
-.skel .page {
-  width: 100%;
-  box-sizing: border-box;
-}
-.skcard {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
 }
 /* A lone list does not stretch over a wide screen. */
 .hgrid.one > .hm > .sec:only-child > .rows {
@@ -338,30 +321,6 @@ summary::-webkit-details-marker {
   flex: none;
 }
 
-.app.app .feed.collection-materials {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  margin: 20px 0 0;
-  padding: 0;
-  list-style: none;
-  align-items: stretch;
-}
-.collection-materials > li {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 8px;
-}
-.collection-materials > li > :is(.mcard, .fcard) {
-  flex: 1;
-}
-.collection-note {
-  padding-inline: 4px;
-  color: var(--mfg);
-  font-size: 0.875rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 
 .catalogue-art {
   display: block;

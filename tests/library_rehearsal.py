@@ -3,7 +3,7 @@ import json
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 
 class Feed(HTMLParser):
@@ -21,15 +21,18 @@ class Feed(HTMLParser):
             self.depth += 1
             if values.get("id") == "materials":
                 self.materials = self.depth
-            if self.materials and "feed" in values.get("class", "").split():
+            if self.materials and "kc-grid" in values.get("class", "").split():
                 self.feed_depth = self.depth
                 self.found = True
+        # An empty result is the explicit notice inside the results, not a missing list.
+        if tag == "p" and self.materials and "empty" in values.get("class", "").split():
+            self.found = True
         if not self.feed_depth:
             return
         classes = set(values.get("class", "").split())
-        if classes.intersection({"mcard", "fcard"}):
+        if "kc" in classes:
             self.cards.append(("", values.get("href") if tag == "a" else None))
-        if tag == "span" and (self.title_depth or "mtitle" in classes):
+        if tag == "span" and (self.title_depth or "kc-title" in classes):
             self.title_depth += 1
 
     def handle_data(self, data):
@@ -115,33 +118,39 @@ def record_library(page, base, library, directory, active):
         player.close()
         player.video.delete()
     page.goto(base + "/courses/library")
-    search = page.get_by_role("searchbox", name="Поиск по знаниям")
+    search = page.get_by_role("searchbox", name="Поиск материалов")
     search.fill("СВЕТ")
-    search.press("Enter")
-    page.wait_for_url("**/courses/library?q=*")
-    cards = page.locator("#materials .feed :is(.mcard, .fcard)")
+    page.wait_for_url(lambda url: parse_qs(urlparse(url).query).get("q") == ["СВЕТ"])
+    cards = page.locator("#materials .kc")
     expect(cards).to_have_count(library["searchResults"])
     check_cards(page.content(), expected_cards(library, active))
-    page.get_by_role("button", name="Все темы", exact=True).click()
-    topics = page.get_by_role("dialog", name="Темы", exact=True)
-    topics.get_by_role("link", name="Оптика", exact=True).click()
-    expect(topics).to_be_hidden()
-    expect(page.get_by_role("button", name="Оптика", exact=True)).to_be_visible()
-    expect(page.locator('[data-choice="topic:Оптика"]')).to_have_attribute("aria-current", "true")
-    filters = page.get_by_role("button", name="Фильтры", exact=True)
-    filters.click()
-    sheet = page.get_by_role("dialog", name="Фильтры материалов")
-    for choice in ("type:text", "course:" + library["courseId"], "access:mine"):
-        sheet.locator(f'[data-choice="{choice}"]').click()
-        sheet.locator(f'[data-choice="{choice}"][aria-current="true"]').wait_for()
-    page.locator('[data-choice="show"]').click()
-    expect(cards).to_have_count(1)
+
+    def settled(count, **query):
+        # The address changes only after the results of the last choice have replaced the list.
+        values = parse_qs(urlparse(filtered(library, **query)).query)
+        page.wait_for_url(lambda url: parse_qs(urlparse(url).query) == values)
+        expect(page.locator("#materials[aria-busy]")).to_have_count(0)
+        expect(cards).to_have_count(count)
+
+    def pick(menu, option):
+        page.locator(f'[aria-controls="kf-{menu}"]').click()
+        page.locator(f"#kf-{menu}").get_by_role("menuitemradio", name=option, exact=True).click()
+
+    pick("type", "Тексты")
+    pick("topic", "Оптика")
+    more = page.locator(".kf button[data-more]")
+    expect(more).to_have_accessible_name("Фильтры")
+    more.click()
+    expect(more).to_have_attribute("aria-expanded", "true")
+    page.locator(f'.kf-extra button[data-key="course"][value="{library["courseId"]}"]').click()
+    access = page.get_by_role("group", name="Доступ")
+    access.get_by_role("button", name="Доступные мне", exact=True).click()
+    expect(access.get_by_role("button", name="Доступные мне", exact=True)).to_have_attribute("aria-pressed", "true")
+    settled(1)
     check_cards(page.content(), expected_cards(library, False))
     page.screenshot(path=directory / "library.png")
-    filters.click()
-    page.get_by_role("link", name="Бесплатные", exact=True).click()
-    page.locator('[data-choice="access:open"][aria-current="true"]').wait_for()
-    page.locator('[data-choice="show"]').click()
-    page.get_by_text("Ничего не нашлось").wait_for()
-    expect(cards).to_have_count(0)
+    access.get_by_role("button", name="Бесплатные", exact=True).click()
+    settled(0, access="open")
+    expect(page.locator("#materials").get_by_text("Ничего не нашлось")).to_be_visible()
+    check_cards(page.content(), [])
     library["browser"] = "Скачаны оба файла, декодирован WebM, проверены поиск и фильтры"

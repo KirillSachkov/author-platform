@@ -1,4 +1,3 @@
-import { readerPreview } from "./reader-preview.js";
 import { liveFeed, type LiveItem } from "../../packages/contracts/live.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import {
@@ -124,7 +123,7 @@ function card(event: LiveItem, detail: boolean, source: string) {
     detail && !event.materials.length
       ? `<a class="bellb" href="${h(event.link)}" rel="noreferrer">${icon("radio", 17)}Перейти на встречу</a>`
       : "";
-  return `<div class="livec">${dateTile(event)}<span class="rt">${detail ? (readerPreview ? "" : `<span class="rtitle">${h(event.title)}</span>`) : `<a class="rtitle" href="${route}">${h(event.title)}</a>`}<span class="rsub"><time datetime="${h(event.at)}">${shortTime(event.at)}</time>${event.started && !event.materials.length ? " · эфир начался" : ""}</span></span><span class="la">${join}<a class="bellb" href="${chat}">${icon("chat", 17)}Вопрос</a>${reminder(event)}</span></div>`;
+  return `<div class="livec">${dateTile(event)}<span class="rt">${detail ? "" : `<a class="rtitle" href="${route}">${h(event.title)}</a>`}<span class="rsub"><time datetime="${h(event.at)}">${shortTime(event.at)}</time>${event.started && !event.materials.length ? " · эфир начался" : ""}</span></span><span class="la">${join}<a class="bellb" href="${chat}">${icon("chat", 17)}Вопрос</a>${reminder(event)}</span></div>`;
 }
 export function livePage(
   items: LiveItem[],
@@ -144,7 +143,7 @@ export function livePage(
       ? "?from=knowledge"
       : "";
   const [event] = items;
-  const lab = !!readerPreview && !detail && !context;
+  const lab = !detail && !context;
   const now = Date.now();
   const soon = items.filter(
     (e) => upcoming(e) && (!lab || Date.parse(e.at) >= now),

@@ -1,8 +1,6 @@
-import { centeredWorkspace } from "./centered-workspace.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { appScreen } from "./cases.mjs";
-import { clubLayout } from "./club-terms-layout.mjs";
 
 // The fragment is drawn by the product as it was built.
 const { renderSteps } = createRequire(import.meta.url)(
@@ -207,11 +205,6 @@ export function cases(f) {
       currency: "RUB",
       minimumFractionDigits: 0,
     }).format(n);
-  const termsLayout = (page, screen) =>
-    clubLayout(page, screen, {
-      date: `${clubUntil} ${clubYear}`,
-      charge: priceOf(6000),
-    });
   const { offers, orders } = f;
   // The prototype's placeholders take the real prices, terms and titles.
   const payText = [
@@ -357,8 +350,6 @@ export function cases(f) {
     if (state === "approved" || state === "pending")
       await page.click("#telegram-link");
     else {
-      if (new URL(page.url()).origin === process.env.DESIGN_ACCEPTED_WEB)
-        await page.fill("#email", "guest@example.test");
       await page.click("#telegram-login");
     }
     await page.waitForSelector(
@@ -452,7 +443,6 @@ export function cases(f) {
   const next = `Следующее списание ${priceOf(6000)} · 11 декабря 2031 (UTC)`;
   const club = {
     name: "club-subscription",
-    supplement: termsLayout,
     role: "member",
     route: "/club",
     board: "SalesSubscription",
@@ -651,7 +641,6 @@ export function cases(f) {
       "Клуб",
       {
         text: clubTerms,
-        supplement: termsLayout,
         act: (page) =>
           checkClubCopy(
             page,
@@ -712,7 +701,6 @@ export function cases(f) {
           ["Эфир", "iLive"],
         ]),
         text: okNotes(),
-        supplement: termsLayout,
       },
     ),
   ];
@@ -728,7 +716,6 @@ export function cases(f) {
         state: ["empty", "bought"].includes(role) ? unlinked : { tg: "linked" },
       },
       {
-        supplement: centeredWorkspace,
         widths: everywhere,
         act: async (page) => {
           await page.evaluate(() => {

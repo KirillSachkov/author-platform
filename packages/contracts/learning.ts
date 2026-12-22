@@ -143,17 +143,3 @@ export const libraryView = z.object({
   ),
 });
 export type LibraryCard = z.infer<typeof libraryView>["cards"][number];
-export const recentKnowledgeView = z.object({
-  cards: z.array(
-    z.union([
-      knowledgeView.shape.cards.element,
-      z.object({
-        file: z.literal(true),
-        id: z.hash("sha256"),
-        title: z.string(),
-        source: z.string().nullable(),
-        recent: z.iso.datetime(),
-      }),
-    ]),
-  ),
-});

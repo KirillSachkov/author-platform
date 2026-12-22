@@ -259,8 +259,8 @@ await test("draft preview and published reader share step contents and stable gl
     const response = await fetch(web.url + path);
     assert.equal(response.status, 200);
     const html = await response.text();
-    const first = html.split('<details class="lesson-step"')[1]!;
-    assert.match(first, /<summary>Начать<\/summary>/);
+    const first = html.split('<div class="lesson-question"')[1]!;
+    assert.match(first, /<small>Вы<\/small>Начать<\/span>/);
     assert.match(first, /id="term-light-1">term-light</);
     assert.match(first, /id="term-light">Определение</);
     assert.match(first, /id="свет-1">Свет</);
@@ -270,7 +270,6 @@ await test("draft preview and published reader share step contents and stable gl
     );
     assert.equal(html.match(/id="term-light"/g)?.length, 1);
     assert.equal(first.includes("data-draft-player="), preview);
-    assert.match(first, /<\/details>$/);
   }
 });
 
@@ -340,10 +339,10 @@ await test("editors open to the author only, and a reader's page manages nothing
         /Редактировать|Невыпущенный курс|create-course|edit=1/,
         path,
       );
-      // Only the author has the way to the cabinet, and only in the menu.
+      // Only the author has the way to the cabinet: in the header, the side panel and the phone menu.
       assert.equal(
         page.match(/href="\/author/g)?.length ?? 0,
-        cookie === "author=1" ? 1 : 0,
+        cookie === "author=1" ? 3 : 0,
         path,
       );
     }

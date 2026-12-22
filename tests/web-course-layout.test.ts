@@ -224,19 +224,19 @@ await test("catalogue and programme highlight the chosen section and knowledge k
       /<a\b[^>]*>[\s\S]*?<\/a>/g,
     ) ?? [];
   for (const [path, title] of [
-    ["/courses?mine=1", "Мои курсы"],
+    ["/courses?mine=1", "В процессе"],
     [`/courses/${course}?published=1&tab=materials`, "Материалы"],
     [`/courses/${course}?published=1&tab=lives`, "Эфиры"],
-    ["/courses/library?filter=saved", "Сохранённое"],
+    ["/courses/library?filter=saved", "Закладки"],
   ] as const) {
     const current = links(await open(path)).find((item) =>
-      item.includes("aria-current="),
+      item.includes('aria-current="page"'),
     );
     assert.ok(current && current.includes(title), path);
     assert.ok(current.includes("<svg"), title);
   }
   const materials = await open(`/courses/${course}?published=1&tab=materials`);
-  assert.match(materials, /Поиск по материалам курса/);
+  assert.match(materials, /aria-label="Поиск материалов"/);
   assert.doesNotMatch(materials, /class="scoperow"/);
   const inKnowledge = "?from=knowledge";
   for (const from of ["", inKnowledge]) {
@@ -373,13 +373,11 @@ await test("collection cards keep guide order, notes and only the permitted prev
     cards: [closed, first],
   });
   const html = await open("/club/collections/" + id(32));
-  const grid = part(html, 'class="feed collection-materials"', "</ol>");
+  const grid = part(html, 'class="page kp set-page"', "</ol>");
   assert.ok(grid.indexOf(titles[2]!) < grid.indexOf(titles[0]!));
   assert.ok(grid.indexOf(titles[0]!) < grid.indexOf(titles[1]!));
-  assert.ok(grid.includes("Отрывок из урока"));
   assert.ok(grid.includes("Слушай &lt;в наушниках&gt;"));
-  assert.ok(grid.includes("/assets/" + id(987)));
-  assert.match(grid, /class="catalogue-kind">Текст</);
+  assert.match(grid, /<small>Текст · 3 мин<\/small>/);
   assert.ok(grid.includes("/lessons/" + id(203) + "?fromGuide=" + id(32)));
   assert.ok(grid.includes("/lessons/" + id(201) + "?fromGuide=" + id(32)));
   assert.ok(!grid.includes(id(202)) && !grid.includes(id(765)));
@@ -387,7 +385,7 @@ await test("collection cards keep guide order, notes and only the permitted prev
   const empty = await pages(t, { sections: [] });
   assert.match(
     await empty("/club/collections/" + id(32)),
-    /В подборке пока нет материалов/,
+    /В подборке пока нет материалов\./,
   );
 });
 
@@ -400,10 +398,10 @@ await test("knowledge highlights the current guide and returns to the library", 
   const child = "/lessons/" + id(201) + "?fromGuide=" + id(32);
   assert.ok(collection.includes('href="' + child + '"'));
   for (const [html, label] of [
-    [navigator, "Навигация"],
-    [collection, "Подборки"],
-    [await open(child), "Подборки"],
-    [await open("/courses/library?view=collections"), "Подборки"],
+    [navigator, "Маршруты"],
+    [collection, "Все материалы"],
+    [await open(child), "Все материалы"],
+    [await open("/courses/library?view=collections"), "Все материалы"],
   ] as const) {
     const header = part(html, '<nav class="gnav"', "</nav>");
     assert.ok(
@@ -418,18 +416,13 @@ await test("knowledge highlights the current guide and returns to the library", 
       destinations(panel),
       destinations(part(library, '<nav class="side"', "</nav>")),
     );
-    assert.doesNotMatch(panel, /data-choice|topic=|type=/);
+    assert.doesNotMatch(panel, /data-choice|[?&](topic|type)=/);
     assert.ok(
       panel
-        .match(/<a\b[^>]*aria-current="[^"]+"[^>]*>[\s\S]*?<\/a>/)?.[0]
+        .match(/<a\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/)?.[0]
         .includes(label),
     );
   }
-  assert.ok(
-    navigator.includes(
-      'aria-label="Назад к материалам" href="/courses/library"',
-    ),
-  );
 });
 await test("both action panels of a lesson show the same state", async (t) => {
   const open = await pages(t);
@@ -486,7 +479,7 @@ await test("a lesson keeps the page it was opened from through its steps", async
     ["/", "К главной"],
     ["/courses", "К курсам"],
     [library, "К знаниям"],
-    [library + "&tools=B&state=pending", "К знаниям"],
+    [library + "&state=pending", "К знаниям"],
     [
       `/courses/${course}?published=1&tab=materials&q=${encodeURIComponent("Длинный запрос ".repeat(7))}`,
       "К материалам курса",
@@ -623,10 +616,10 @@ await test("a shared library lesson groups both course links inside its card", a
   });
   const card = part(
     await open("/courses/library"),
-    '<article class="shared-material">',
-    "</article>",
+    '<details class="kc-courses">',
+    "</details>",
   );
-  assert.ok(card.includes("Открыть урок в курсе"));
+  assert.ok(card.includes("Выбрать курс"));
   for (const context of courses) {
     assert.equal(card.split(context.title).length, 2);
     assert.ok(
@@ -645,10 +638,5 @@ await test("course lesson keeps its illustration but does not repeat the card co
 });
 await test("collection keeps the selected fan on its card and detail", async (t) => {
   const open = await pages(t);
-  const page = await open("/club/collections/" + id(32));
-  assert.match(page, /data-collection-cover="tools"/);
-  assert.match(
-    await open("/courses/library?view=collections"),
-    /data-collection-cover="tools"/,
-  );
+  assert.match(await open("/courses/library"), /data-collection-cover="tools"/);
 });

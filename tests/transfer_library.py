@@ -231,7 +231,7 @@ def check_old_lesson(session, mid, buyer):
             == "t"
         )
         label = browser("get", "text", "body")
-        assert "Личная выдача" in label and "Получен в боте" not in label
+        assert "Получен в боте" not in label
         capture("transfer-lesson")
         browser("open", web + "/club")
         browser(

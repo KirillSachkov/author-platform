@@ -9,7 +9,6 @@ import {
   type ReaderView,
 } from "../../packages/contracts/reader-view.js";
 import { escapeHtml as h } from "./html.js";
-import { readerPreview } from "./reader-preview.js";
 
 const context = new AsyncLocalStorage<{ view: ReaderView; owner: Cabinet }>();
 export const inspection = () => context.getStore();
@@ -22,7 +21,7 @@ export async function inspectPage(
 ) {
   const url = new URL(req.url ?? "/", "http://localhost");
   const view = readerView.safeParse(url.searchParams.get("viewAs"));
-  if (!readerPreview || req.method !== "GET" || !readerPath(url.pathname)) {
+  if (req.method !== "GET" || !readerPath(url.pathname)) {
     res.writeHead(404).end();
     return;
   }
@@ -75,7 +74,7 @@ export async function inspectPage(
 export function viewSwitch(cabinet: Cabinet | null | undefined) {
   const active = inspection();
   const owner = active?.owner ?? cabinet;
-  if (!readerPreview || !owner?.author) return "";
+  if (!owner?.author) return "";
   const options = [
     ["guest", "Гость"],
     ["registered", "Без покупок"],

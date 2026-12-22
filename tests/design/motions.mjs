@@ -1,7 +1,7 @@
 // Each kind of movement in the prototype, its screen and the action that starts it.
 // Where a click, a scroll, a press or a server's answer starts the movement, the application
-// is moved by that action. Entering a screen, closing a sheet, the loading skeleton and the
-// endless payment parts are started again on the drawn element of both sides: the moment they
+// is moved by that action. Entering a screen, closing a sheet and the endless
+// payment parts are started again on the drawn element of both sides: the moment they
 // start is checked by the steps at the end of motion.mjs and by the journeys.
 import { appScreen, facts } from "./cases.mjs";
 
@@ -123,7 +123,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA fwd"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "enter-back",
@@ -135,7 +136,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA bwd"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "enter-section",
@@ -147,7 +149,8 @@ export function motions(f) {
         run: "comp.coursesVals=((o)=>()=>{const v=o();v.items=['sound','first','light','free'].map((c)=>comp.courseCard(c));return v})(comp.coursesVals.bind(comp))",
       },
       restart(".view", "enA enB fwd bwd", "enA"),
-      { scope: ".main", times: [0, 55, 110, 165, 219] },
+      // The cabinet keeps the server-rendered page in place instead of an entrance.
+      { scope: ".main", times: [0, 55, 110, 165, 219], still: true },
     ),
     m(
       "press",
@@ -156,13 +159,16 @@ export function motions(f) {
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
       async (page) => {
-        const box = await page.locator(".v4").first().boundingBox();
+        const box = await page
+          .locator(".course-continue:visible")
+          .first()
+          .boundingBox();
         await page.mouse.move(box.x + 40, box.y + 20);
         await page.waitForTimeout(250);
         await page.mouse.down();
       },
       {
-        scope: ".v4",
+        scope: ".course-continue",
         times: [0, 40, 80, 119],
         clip: { x: 0, y: 200, width: 390, height: 260 },
       },
@@ -195,7 +201,7 @@ export function motions(f) {
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
       async (page) => {
-        await page.locator(".v4").first().hover();
+        await page.locator(".course-continue:visible").first().hover();
         await page.waitForTimeout(200);
         await page.mouse.move(5, 795);
       },
@@ -286,49 +292,19 @@ export function motions(f) {
     ),
     m(
       "module-open",
-      "раскрытие модуля",
+      "открытие главы",
       "learner",
       `/courses/${ids.courses.first}?published=1`,
       courseStack,
-      both(
-        (page) =>
-          page.evaluate(() => {
-            const list = document.querySelector(".cm .mlist");
-            list.style.animationName = "none";
-            list.offsetWidth;
-            list.style.animationName = "";
-          }),
-        async (page) => {
-          await page.click('.cm .mhead[aria-expanded="true"]');
-          await page.mouse.move(5, 5);
-          await page.waitForTimeout(250);
-          await page.evaluate(() =>
-            document.querySelector(".cm .mod:has(.mhead .here) .mhead").click(),
-          );
-        },
-      ),
+      (page) =>
+        page
+          .locator(".cm .mhead[data-open-chapter]:not([disabled])")
+          .first()
+          .click(),
       {
-        scope: ".cm .mlist",
-        height: 1500,
+        scope: ".chapter-dialog[open]",
         times: [0, 70, 140, 199],
-        clipTo: ".cm .mlist:not([hidden])",
-      },
-    ),
-    m(
-      "chevron",
-      "поворот стрелки модуля",
-      "learner",
-      `/courses/${ids.courses.first}?published=1`,
-      courseStack,
-      both(set(".cm .mhead .chev:not(.open)", "open"), (page) =>
-        page.evaluate(() =>
-          document.querySelector('.cm .mhead[aria-expanded="false"]').click(),
-        ),
-      ),
-      {
-        scope: ".cm .chev",
-        times: [0, 50, 100, 149],
-        clipTo: ".cm .mhead .chev",
+        clip: { x: 0, y: 0, width: 390, height: 844 },
       },
     ),
     m(
@@ -437,35 +413,12 @@ export function motions(f) {
             );
           }),
       ),
+      // The lesson keeps its bar in place while the reader scrolls.
       {
         scope: ".lbar",
+        still: true,
         times: [0, 70, 140, 199],
         clip: { x: 0, y: 0, width: 340, height: 120 },
-      },
-    ),
-    m(
-      "skeleton",
-      "медленная загрузка экрана",
-      "learner",
-      "/",
-      { tab: "home" },
-      (page, side) =>
-        side === "design"
-          ? page.evaluate(() => {
-              const s = document.createElement("div");
-              s.className = "skel";
-              s.innerHTML =
-                '<i style="height: 34px; width: 46%"></i><i style="height: 190px"></i><div class="skrow"><i style="height: 14px; flex: 1"></i><i style="height: 14px; width: 30%"></i></div><i style="height: 14px; width: 80%"></i><i style="height: 130px"></i><i style="height: 130px"></i>';
-              document.querySelector(".main").append(s);
-              document.querySelector(".scroll").style.visibility = "hidden";
-            })
-          : page.evaluate(() => {
-              document.querySelector("[data-skeleton]").hidden = false;
-            }),
-      {
-        scope: ".skel",
-        times: [0, 300, 600, 900],
-        clip: { x: 0, y: 0, width: 390, height: 740 },
       },
     ),
     m(

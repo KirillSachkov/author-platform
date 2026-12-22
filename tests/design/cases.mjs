@@ -427,7 +427,7 @@ export function cases(f) {
       "member",
       "/courses/library",
       { tab: "materials", state: { fsheet: true } },
-      { act: (page) => page.click('[data-open-sheet="filters"]') },
+      { act: (page) => page.locator("button[data-more]").first().click() },
     ),
     // The first steps are those the platform confirms: Telegram and each entitled chat.
     screen("home-joined", "joined", "joined", "/", {

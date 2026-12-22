@@ -6,7 +6,6 @@ import {
 } from "./library-tools.js";
 import { fallbackCover } from "./catalogue-cover.js";
 import { collectionArt } from "../../packages/contracts/club-guides.js";
-import { readerPreview } from "./reader-preview.js";
 import type { Cabinet } from "../../packages/contracts/cabinet.js";
 import type { ReaderGuide } from "../../packages/contracts/club-guides.js";
 import type { LiveItem } from "../../packages/contracts/live.js";
@@ -33,26 +32,12 @@ import { artwork, icon } from "./graphics.js";
 import { escapeHtml as h } from "./html.js";
 import { nextSession, shortTime } from "./live-page.js";
 
-const pageSize = 18;
-const filters = ["q", "filter", "topic", "type", "course", "access", "order"];
 export interface BotFile {
   title: string;
   content: string;
   id?: string | undefined;
   source?: string | null | undefined;
 }
-const address = (params: URLSearchParams, changes: Record<string, string>) => {
-  const url = new URLSearchParams();
-  for (const key of filters) {
-    const value = changes[key] ?? params.get(key) ?? "";
-    if (value) url.set(key, value);
-  }
-  if (changes.pages) url.set("pages", changes.pages);
-  const query = url.toString();
-  return "/courses/library" + (query ? "?" + query : "");
-};
-const route = (params: URLSearchParams, changes: Record<string, string>) =>
-  h(address(params, changes));
 export function collectionCover(guide: ReaderGuide) {
   const designs = collectionArt.options;
   const key =
@@ -66,23 +51,8 @@ export function collectionCover(guide: ReaderGuide) {
     `<svg data-collection-cover="${key}" style="background:${background}" `,
   );
 }
-export function collectionSize(guide: ReaderGuide) {
-  return guide.sections.reduce((n, s) => n + s.steps.length, 0);
-}
-function collectionCard(guide: ReaderGuide, stack = false) {
-  if (stack)
-    return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
-  return `<a class="colc" href="/club/collections/${guide.id}"><span class="colcov" aria-hidden="true">${collectionCover(guide)}</span><span class="colb"><span class="colt">${h(guide.title)}</span><span class="cols">${materialsCount(collectionSize(guide))}</span></span></a>`;
-}
-export function collectionsPage(cabinet: Cabinet, guides: ReaderGuide[]) {
-  const collections = guides.filter((g) => g.kind === "collection");
-  return cabinetPage({
-    title: "Подборки",
-    cabinet,
-    section: "knowledge",
-    menu: knowledgeMenu(cabinet, "collections"),
-    body: `<div class="page${readerPreview ? " kp" : ""}">${hero("Подборки", cabinet)}${collections.length ? `${readerPreview ? `<section class="kf-sets"><div>${collections.map((g) => `<div class="kc-item">${collectionCard(g, true)}</div>`).join("")}</div></section>` : `<div class="collection-grid">${collections.map((g) => collectionCard(g)).join("")}</div>`}` : '<p class="empty">Пока нет доступных подборок</p>'}</div>`,
-  });
+function collectionCard(guide: ReaderGuide) {
+  return `<a class="colc" href="/club/collections/${guide.id}"><span class="deck" aria-hidden="true"><span class="colcov">${collectionCover(guide)}</span></span><span class="colb"><span class="colt">${h(guide.title)}</span></span></a>`;
 }
 const day = (value: string) =>
   new Date(value).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" });
@@ -101,10 +71,7 @@ export function receipt(card: KnowledgeCard) {
     .join("<br>");
 }
 function fileCard(file: BotFile) {
-  const extension = "TXT";
-  if (readerPreview)
-    return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", fallbackCover(file.title, file.id ?? file.title, "file"), "download")}</a>`;
-  return `<div class="fcard"${file.id ? ` id="file-${h(file.id)}"` : ""}><span class="catalogue-art">${fallbackCover(file.title, file.id ?? file.title, "file")}<span class="catalogue-kind">Файл · ${extension}</span></span><span class="fbody"><span class="mtitle">${h(file.title)}</span><span class="mmeta"><span>Шаблон</span></span><span class="mmeta"><span class="src">${file.source ? "Получен в боте · " + h(file.source) : "Получен в боте"}</span></span></span><a class="dl" download="${h(file.title)}.txt" aria-label="Скачать файл «${h(file.title)}»" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${icon("download")}</a></div>`;
+  return `<a class="kc" ${file.id ? `id="file-${h(file.id)}"` : ""} download="${h(file.title)}.txt" href="data:text/plain;charset=utf-8;base64,${Buffer.from(file.content).toString("base64")}">${previewTile(h(file.title), "Файл · TXT", fallbackCover(file.title, file.id ?? file.title, "file"), "download")}</a>`;
 }
 export interface KnowledgeData {
   cabinet: Cabinet;
@@ -123,7 +90,6 @@ export function knowledgePage(data: KnowledgeData) {
   const collections = guides.filter((g) => g.kind === "collection");
   const parsed = knowledgeView.safeParse(data.view);
   const get = (key: string) => params.get(key) ?? "";
-  const q = get("q");
   const filter = get("filter");
   const topic = get("topic");
   const type = get("type");
@@ -148,7 +114,6 @@ export function knowledgePage(data: KnowledgeData) {
   const courses = (parsed.success ? parsed.data.programmes : []).map(
     (c): [string, string] => [c.id, c.title],
   );
-  const scope = courses.find(([id]) => id === course);
   const cards = all
     .filter(
       (c) =>
@@ -176,25 +141,7 @@ export function knowledgePage(data: KnowledgeData) {
     (type && type !== "file")
       ? []
       : data.files;
-  const count = cards.length + files.length;
   const types = materialTypes;
-  const active: [string, string][] = [];
-  const typeName = types.find(([key]) => key && key === type);
-  if (typeName) active.push(["Тип: " + typeName[1], "type"]);
-  if (access)
-    active.push([access === "open" ? "Бесплатные" : "Доступные мне", "access"]);
-  if (filter === "mine") active.push(["Мои материалы", "filter"]);
-  if (filter === "received") active.push(["Полученные", "filter"]);
-  if (filter === "live") active.push(["Записи эфиров", "filter"]);
-  const marked = [type, access, course].filter(Boolean).length;
-  const plain =
-    (isPublic(cabinet) || readerPreview) &&
-    parsed.success &&
-    !q &&
-    !topic &&
-    !marked &&
-    !filter &&
-    collections.length;
   const pins = !isPublic(cabinet)
     ? ""
     : (member && cabinet.navigator
@@ -207,132 +154,86 @@ export function knowledgePage(data: KnowledgeData) {
           : "";
       })();
 
-  const chip = (
-    key: string,
-    value: string,
-    current: string,
-    label: string,
-    cls: string,
-  ) =>
-    `<a class="${cls}${current === value ? " on" : ""}" data-choice="${h(key + ":" + value)}" href="${route(params, { [key]: value })}"${current === value ? ' aria-current="true"' : ""}>${h(label)}</a>`;
-  const hidden = filters
-    .filter((key) => key !== "q" && get(key))
-    .map((key) => `<input type="hidden" name="${key}" value="${h(get(key))}">`)
-    .join("");
-  const shown = Math.max(1, Number(params.get("pages")) || 1) * pageSize;
-  const feed = cards
-    .slice(0, Math.max(0, shown - files.length))
-    .map((card) => {
-      const body = materialCard(card);
-      if (card.route) return body;
-      return `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
-    })
-    .join("");
-  const topicSheet = topics.length
-    ? `<button type="button" class="scrim" data-scrim="topics" data-close-sheet aria-label="Закрыть темы" hidden></button><div class="sheet" id="topics" role="dialog" aria-modal="true" aria-label="Темы" hidden><div class="shd"><span class="h2">Темы</span><button type="button" class="link" data-close-sheet>Закрыть</button></div><div class="shbody">${topics.length > 6 ? '<input type="search" class="search" aria-label="Найти тему" placeholder="Найти тему" data-topic-query>' : ""}${chip("topic", "", topic, "Все темы", "topic-option")}${topics.map((t) => chip("topic", t, topic, t, "topic-option")).join("")}</div></div>`
-    : "";
-  const choices = `<div class="catalog-options"><div class="seg">${types
-    .slice(0, readerPreview ? 4 : 3)
-    .map(([key, label]) =>
-      chip("type", key, type, key === "file" ? "Файлы" : label, "segb"),
-    )
-    .join(
-      "",
-    )}</div>${topics.length ? `<button type="button" class="pillb" data-open-sheet="topics" aria-haspopup="dialog">${h(topic || "Все темы")}${icon("down", 16)}</button>` : ""}</div>`;
-  const find = `<div class="k-find"><form class="srow" action="/courses/library" role="search"><div class="searchw">${icon("search")}<input class="search" type="search" name="q" value="${h(q)}" placeholder="${scope ? "Найти в курсе" : "Найти в знаниях"}" aria-label="Поиск по знаниям"></div>${hidden}<button type="button" class="fbtn" aria-label="Фильтры" data-open-sheet="filters">${icon("filter")}${marked ? `<span class="nbadge">${marked}</span>` : ""}</button></form>${scope ? `<div class="scoperow"><span class="scope">Курс «${h(scope[1])}»<a class="scx" aria-label="Искать во всех материалах" href="${route(params, { course: "" })}">${icon("cross", 14)}</a></span></div>` : ""}${choices}${active.length ? `<div class="active">${active.map(([label, key]) => `<a class="fchip" href="${route(params, { [key]: "" })}">${h(label)}${icon("cross", 18)}</a>`).join("")}</div>` : ""}</div>`;
   const errors =
     '<div class="errcard" role="alert"><div class="bt">Не удалось загрузить материалы</div><a class="btn btn-pri" href="">Повторить</a></div>';
-  const shelf = plain
-    ? `<div class="k-cols" id="collections"><div class="sechead"><h2 class="h2">Подборки</h2><span class="mono mutc">${collections.length}</span></div><div class="cshelf">${collections.map((g) => collectionCard(g)).join("")}</div></div>`
-    : "";
-  const list = `<div class="k-feed" id="materials"><div class="count"><span class="mono">${materialsCount(count)}</span><a class="mono sortb" href="${route(params, { order: order === "course" ? "" : "course" })}">${order === "course" ? "По курсам" : "Сначала новые"}${icon("sort", 14)}</a></div><div class="feed">${files.map(fileCard).join("")}${feed}</div>${count > shown ? `<a class="btn btn-line" style="margin-top: 18px" href="${route(params, { pages: String(Math.floor(shown / pageSize) + 1) })}">Показать ещё</a>` : ""}${count ? "" : `<p class="empty">${q || topic || marked ? "Ничего не нашлось" : "Здесь пока нет материалов"}</p>`}</div>`;
-  const sheet = `<button type="button" class="scrim" data-scrim="filters" data-close-sheet aria-label="Закрыть фильтры" hidden></button><div class="sheet" id="filters" role="dialog" aria-modal="true" aria-label="Фильтры материалов" hidden data-filters><div class="grab"></div><div class="shd"><span class="h2">Фильтры</span><a class="link" style="padding: 0 10px" href="${filter === "saved" ? "/courses/library?filter=saved" : "/courses/library"}">Сбросить</a></div><div class="shbody"><div class="fs"><div class="fl">Тип</div><div class="fchips">${types.map(([key, label]) => chip("type", key, type, label, "fcb")).join("")}</div></div>${courses.length ? `<div class="fs"><div class="fl">Курс</div><div class="fchips">${chip("course", "", course, "Все", "fcb")}${courses.map(([id, title]) => chip("course", id, course, title, "fcb")).join("")}</div></div>` : ""}<div class="fs"><div class="fl">Доступ</div><div class="seg">${chip("access", "", access, "Все", "segb")}${chip("access", "mine", access, "Доступные мне", "segb")}${chip("access", "open", access, "Бесплатные", "segb")}</div></div>${filter === "saved" ? "" : `<div class="fs"><div class="fl">Мои материалы</div><div class="seg">${chip("filter", "", filter, "Все", "segb")}${chip("filter", "received", filter, "Полученные", "segb")}</div></div>`}</div><div class="foot"><button type="button" class="btn btn-pri" data-choice="show" data-close-sheet>Показать ${materialsCount(count)}</button></div></div>`;
-  const title =
-    filter === "saved"
-      ? readerPreview
-        ? "Закладки"
-        : "Сохранённое"
-      : "Знания";
-  if (readerPreview && parsed.success) {
-    const state = get("state");
-    const items = [
-      ...cards
-        .filter((c) => {
-          if (!state) return true;
-          if (state === "new") return c.fresh;
-          const f = c.fact;
-          return (
-            f?.kind === "video" &&
-            f.position > 0 &&
-            f.position < (f.seconds ?? Infinity)
-          );
-        })
-        .map((card) => ({
-          topic: card.fact?.topic ?? "Без темы",
-          type: card.fact?.kind ?? "text",
-          title: card.title,
-          course: card.courses[0]?.title ?? "",
-          html: () => {
-            const body = materialCard(card);
-            return card.route
-              ? body
-              : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
-          },
-        })),
-      ...(state ? [] : files).map((f) => ({
-        topic: "Без темы",
-        type: "file",
-        title: f.title,
-        course: "",
-        html: () => fileCard(f),
-      })),
-    ];
-    if (
-      order === "topic" ||
-      order === "type" ||
-      order === "title" ||
-      order === "course"
-    )
-      items.sort((a, b) => a[order].localeCompare(b[order], "ru"));
-    const groups = new Map<string, string[]>();
-    for (const item of items) {
-      const group =
-        order === "topic"
-          ? item.topic
-          : order === "type"
-            ? (types.find(([key]) => key === item.type)?.[1] ?? "Другие")
-            : order === "course"
-              ? item.course || "Вне курсов"
-              : "";
-      if (!groups.has(group)) groups.set(group, []);
-      groups.get(group)!.push(item.html());
-    }
-    const grid = Array.from(
-      groups,
-      ([label, entries]) =>
-        `${label ? `<h2 class="h2">${h(label)}</h2>` : ""}<div class="kc-grid">${entries.join("")}</div>`,
-    ).join("");
-    const results = `<div id="materials" data-count="${materialsCount(items.length)}">${grid}${items.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
-    if (get("fragment") === "results") return results;
-    const sets = collections.length
-      ? `<section ${filter === "saved" ? "hidden" : ""} class="kf-sets" id="collections"><h2 class="h2">Подборки</h2><div>${collections.map((g) => `<div class="kc-item" data-set="${g.id}">${collectionCard(g, true)}<button type="button" class="kc-save" data-save-set aria-label="Сохранить подборку" aria-pressed="false">${icon("mark", 17)}</button></div>`).join("")}</div></section>`
-      : "";
+  const title = filter === "saved" ? "Закладки" : "Знания";
+  if (!parsed.success)
     return cabinetPage({
       title,
       cabinet,
       section: "knowledge",
       menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
-      body: `<div class="page kp">${hero(title, cabinet, "navigation")}${pins}${sets}<div class="kf-caption${filter === "saved" ? " saved-caption" : ""}"><h2 class="h2 kf-heading">${filter === "saved" ? "Материалы" : "Все материалы"}</h2><div class="kf-applied" hidden></div></div><div class="kf-layout">${libraryTools(params, topics, courses, types)}${results}</div></div>`,
-      scripts: ["/knowledge.js"],
+      body: `<div class="page kp">${hero(title, cabinet, "navigation")}${errors}</div>`,
     });
+  const state = get("state");
+  const items = [
+    ...cards
+      .filter((c) => {
+        if (!state) return true;
+        if (state === "new") return c.fresh;
+        const f = c.fact;
+        return (
+          f?.kind === "video" &&
+          f.position > 0 &&
+          f.position < (f.seconds ?? Infinity)
+        );
+      })
+      .map((card) => ({
+        topic: card.fact?.topic ?? "Без темы",
+        type: card.fact?.kind ?? "text",
+        title: card.title,
+        course: card.courses[0]?.title ?? "",
+        html: () => {
+          const body = materialCard(card);
+          return card.route
+            ? body
+            : `<div class="expired">${body}<p class="fine">${receipt(card)}</p>${card.repeat ? `<a class="btn sm btn-sec" href="${h(card.repeat)}">Получить снова в боте</a>` : ""}</div>`;
+        },
+      })),
+    ...(state ? [] : files).map((f) => ({
+      topic: "Без темы",
+      type: "file",
+      title: f.title,
+      course: "",
+      html: () => fileCard(f),
+    })),
+  ];
+  if (
+    order === "topic" ||
+    order === "type" ||
+    order === "title" ||
+    order === "course"
+  )
+    items.sort((a, b) => a[order].localeCompare(b[order], "ru"));
+  const groups = new Map<string, string[]>();
+  for (const item of items) {
+    const group =
+      order === "topic"
+        ? item.topic
+        : order === "type"
+          ? (types.find(([key]) => key === item.type)?.[1] ?? "Другие")
+          : order === "course"
+            ? item.course || "Вне курсов"
+            : "";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(item.html());
   }
+  const grid = Array.from(
+    groups,
+    ([label, entries]) =>
+      `${label ? `<h2 class="h2">${h(label)}</h2>` : ""}<div class="kc-grid">${entries.join("")}</div>`,
+  ).join("");
+  const results = `<div id="materials" data-count="${materialsCount(items.length)}">${grid}${items.length ? "" : '<p class="empty">Ничего не нашлось. Измени запрос или сбрось фильтры.</p>'}</div>`;
+  if (get("fragment") === "results") return results;
+  const sets = collections.length
+    ? `<section ${filter === "saved" ? "hidden" : ""} class="kf-sets" id="collections"><h2 class="h2">Подборки</h2><div>${collections.map((g) => `<div class="kc-item" data-set="${g.id}">${collectionCard(g)}<button type="button" class="kc-save" data-save-set aria-label="Сохранить подборку" aria-pressed="false">${icon("mark", 17)}</button></div>`).join("")}</div></section>`
+    : "";
   return cabinetPage({
     title,
     cabinet,
     section: "knowledge",
     menu: knowledgeMenu(cabinet, filter === "saved" ? "saved" : "all"),
-    body: `<div class="page${readerPreview ? " kp" : ""}">${hero(title, cabinet)}<div class="kgrid one"><div class="k-pin">${pins}</div>${find}${parsed.success ? "" : errors}${shelf}${parsed.success ? list : ""}</div></div>`,
-    sheets: sheet + topicSheet,
+    body: `<div class="page kp">${hero(title, cabinet, "navigation")}${pins}${sets}<div class="kf-caption${filter === "saved" ? " saved-caption" : ""}"><h2 class="h2 kf-heading">${filter === "saved" ? "Материалы" : "Все материалы"}</h2><div class="kf-applied" hidden></div></div><div class="kf-layout">${libraryTools(params, topics, courses, types)}${results}</div></div>`,
     scripts: ["/knowledge.js"],
   });
 }

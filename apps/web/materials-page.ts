@@ -1,5 +1,4 @@
 import { inspection } from "./reader-view.js";
-import { readerPreview } from "./reader-preview.js";
 import { linkedRecording } from "./linked-recording.js";
 import { lessonMarkdown, lessonMarkdownRenderer } from "./lesson-markdown.js";
 import { lessonPage } from "./learner-page.js";
@@ -129,7 +128,6 @@ export function lessonContent(
   );
   const out: string[] = [];
   let files: string[] = [];
-  let stepOpen = false;
   const single =
     material.blocks.filter((b) => b.body.kind === "file").length === 1;
   const flush = () => {
@@ -163,26 +161,18 @@ export function lessonContent(
           );
         else
           files.push(
-            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${readerPreview && size ? size : "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
+            `<a class="row" download="${text}" href="${asset}"><span class="ic ic-mut">${icon("clip")}</span><span class="rt"><span class="rtitle">${text}</span><span class="rsub">${size || "Файл этого урока"}</span></span>${icon("download", 18, { cls: "mutc" })}</a>`,
           );
         break;
       }
       case "text":
         if (body.style === "step") {
-          if (readerPreview) {
-            out.push(
-              `<div class="lesson-question"${preview ? ` id="${id}"` : ""}><span><small>Вы</small>${text}</span>${icon("profile")}</div>`,
-            );
-            break;
-          }
-          if (stepOpen) out.push("</details>");
           out.push(
-            `<details class="lesson-step"${preview ? ` id="${id}"` : ""}><summary>${text}</summary>`,
+            `<div class="lesson-question"${preview ? ` id="${id}"` : ""}><span><small>Вы</small>${text}</span>${icon("profile")}</div>`,
           );
-          stepOpen = true;
         } else if (body.style === "markdown")
           out.push(
-            (readerPreview && !preview && !inspection()
+            (!preview && !inspection()
               ? linkedRecording(
                   material.id,
                   id,
@@ -228,7 +218,6 @@ export function lessonContent(
     }
   }
   flush();
-  if (stepOpen) out.push("</details>");
   return out.join("");
 }
 

@@ -159,14 +159,6 @@ function onboardingItems(raw: unknown, options: StepOptions) {
   };
 }
 
-export function clubProgress(raw: unknown, seen: boolean) {
-  const steps = onboardingItems(raw, { scope: "club", seen })?.steps ?? [];
-  return {
-    steps: steps.length,
-    done: steps.filter((step) => step.done).length,
-  };
-}
-
 export function renderSteps(raw: unknown, options: StepOptions = {}) {
   const items = onboardingItems(raw, options);
   if (!items) return "";
