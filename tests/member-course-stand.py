@@ -36,7 +36,7 @@ def check_recording(course_id, mid, block):
     _, session = account()
     uid = expect(200, "account", session=session)[1]["accountId"]
     path = f"lessons/{mid}/recordings/{block}"
-    expect(404, path, session=session)
+    expect(403, path, session=session)
     script = """
         import assert from "node:assert/strict";
         import { readFileSync } from "node:fs";
