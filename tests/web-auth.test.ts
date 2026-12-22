@@ -650,6 +650,47 @@ await test("Home and account expose personal tabs, all received files and profil
   assert.match(profile, /Не удалось проверить/);
 });
 
+await test("the reminder switch stays only while a chosen reminder is still to come", async (t) => {
+  const event = {
+    id: "11111111-1111-4111-8111-111111111111",
+    courseId: null,
+    title: "Разбор записи",
+    link: "https://example.test/live",
+    version: 1,
+    announced: true,
+    started: false,
+    materials: [],
+  };
+  let live = { at: "2099-01-01T10:00:00Z", remind: true };
+  const web = await startWebFixture((req, res) => {
+    switch (req.url) {
+      case "/api/v1/account":
+        return json(res, 200, {
+          accountId: "reader",
+          role: "buyer",
+          email: "reader@example.test",
+        });
+      case "/api/v1/courses/live":
+        return json(res, 200, { items: [{ ...event, ...live }] });
+      case "/api/v1/courses/live/preferences/reminders":
+        return json(res, 200, { enabled: true });
+      default:
+        return json(res, 503, {});
+    }
+  });
+  t.after(web.close);
+  const account = async () => (await fetch(web.url + "/account")).text();
+  assert.match(
+    await account(),
+    /class="sw on"[^>]*id="reminders-preference" data-preference="live\/preferences\/reminders"/,
+  );
+  for (live of [
+    { at: "2099-01-01T10:00:00Z", remind: false },
+    { at: "2025-01-01T10:00:00Z", remind: true },
+  ])
+    assert.doesNotMatch(await account(), /reminders-preference/);
+});
+
 await test("a signed-in visitor of the entry page returns to the wanted place", async (t) => {
   const web = await startWebFixture((_req, res) =>
     json(res, 200, {

@@ -22,6 +22,7 @@ import {
 import { row } from "./course-cards.js";
 import { commerceDestination, learningDestination } from "./entry-route.js";
 import { icon } from "./graphics.js";
+import { readLives } from "./live-page.js";
 import { escapeHtml as h } from "./html.js";
 import {
   coursesIn,
@@ -187,6 +188,7 @@ interface Profile {
   orders: OrderView[] | null;
   telegram: string | null | undefined;
   choices: Record<string, boolean | null>;
+  reminded: boolean;
 }
 function purchases(orders: OrderView[] | null) {
   if (!orders) return '<p class="empty">Покупки пока не загрузились</p>';
@@ -228,6 +230,13 @@ const preferences = [
     title: "Анонсы и начало эфиров",
     help: "Расписание и старт доступных эфиров",
   },
+  // New reminders are not offered. The switch stays while one is still to come.
+  {
+    key: "reminders",
+    route: "live/preferences/reminders",
+    title: "Напоминания об эфирах",
+    help: "За час до выбранных эфиров",
+  },
 ];
 function clubCard(cabinet: Cabinet) {
   const { expires, previous } = cabinet.club;
@@ -255,6 +264,7 @@ function profilePage(profile: Profile, tab: string | null) {
           : '<button type="button" class="btn sm btn-sec" data-reload aria-label="Проверить привязку Telegram ещё раз">Проверить</button>'
   }</div>`;
   const switches = preferences
+    .filter((p) => p.key !== "reminders" || profile.reminded)
     .map((p) => {
       const choice = profile.choices[p.key] ?? null;
       return `<div class="row"><span class="rt"><span class="rtitle" id="${p.key}-name">${p.title}</span><span class="rsub" id="${p.key}-help">${p.help}</span><span class="ferr" id="${p.key}-feedback" role="alert"${choice === null ? "" : " hidden"}>Не удалось проверить настройку. Обнови страницу.</span></span><button type="button" class="sw${choice ? " on" : ""}" role="switch" aria-checked="${choice ?? false}" id="${p.key}-preference" data-preference="${p.route}" aria-labelledby="${p.key}-name" aria-describedby="${p.key}-help"${choice === null ? " disabled" : ""}><span></span></button></div>`;
@@ -448,10 +458,11 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(303, { Location: destination ?? "/" }).end();
     return;
   }
-  const [cabinet, orders, telegram, ...choices] = await Promise.all([
+  const [cabinet, orders, telegram, lives, ...choices] = await Promise.all([
     cabinetOrNull(cookie),
     readOrders(cookie ?? "").catch(() => null),
     readTelegram(cookie ?? "").catch(() => undefined),
+    readLives(cookie ?? "").catch(() => []),
     ...preferences.map((p) =>
       readPreference(cookie ?? "", p.route).catch(() => null),
     ),
@@ -466,6 +477,9 @@ export async function serveAccount(req: IncomingMessage, res: ServerResponse) {
         telegram,
         choices: Object.fromEntries(
           preferences.map((p, i) => [p.key, choices[i] ?? null]),
+        ),
+        reminded: lives.some(
+          (e) => e.remind && !e.started && Date.parse(e.at) > Date.now(),
         ),
       },
       url.searchParams.get("tab"),
