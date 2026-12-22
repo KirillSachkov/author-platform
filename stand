@@ -375,20 +375,40 @@ def load_data(light, lock, owner, revision):
     from tools import stand_data
     stand_data.current(DATA)
     lease = STATE / "light.json" if light else LEASE
-    operate("up", light, lock, owner, revision, copied=True)
-    state = validate_record(json.loads(lease.read_text()), "light" if light else "full")
+    state = None
+    def current_state():
+        return validate_record(json.loads(lease.read_text()), "light" if light else "full")
     def remember(data):
         state["data"] = data
         save(lease, state)
         save(STATE / (state["project"] + ".json"), state)
+    try:
+        operate("up", light, lock, owner, revision, copied=True)
+    except subprocess.CalledProcessError:
+        # An interrupted load may have left a copy that does not start, with the own data beside it.
+        state = current_state() if lease.exists() else None
+        if (not state or not state.get("data") or not owns(state, require_identity=True)
+                or not stand_data.put_back(state, compose, lock, remember)):
+            raise
+        operate("up", light, lock, owner, revision, copied=True)
+    state = current_state()
     return stand_data.load(DATA, state, compose, lock, remember, lambda: start_services(state, lease, lock))
 
 def refuse_external_providers(kinescope, others):
     # Source records on a local stand must never reach real people, money or recordings.
     if any(others):
         raise SystemExit("Стенд с копией данных работает только с локальной почтой, банком и Telegram")
-    if kinescope and re.search(r"^\s*KINESCOPE_(API|DELETE)_TOKEN\s*=\s*\S", Path(kinescope["path"]).read_text(), re.MULTILINE):
-        raise SystemExit("Для стенда с копией данных убери из профиля Kinescope токены: они меняют рабочие записи")
+    if not kinescope:
+        return
+    # Compose decides what the API receives: "export KEY", "KEY: value" and a bare KEY from the environment count too.
+    probe = {"services": {"api": {"image": "none", "env_file": [kinescope["path"].replace("$", "$$")]}}}
+    result = subprocess.run(["docker", "compose", "-p", "profile-check", "-f", "-", "config", "--format", "json"],
+                            input=json.dumps(probe), text=True, capture_output=True)
+    # The parser may quote the profile in its error, so neither it nor a key is shown.
+    allowed = {"KINESCOPE_PROJECT_ID"}
+    if result.returncode or set(json.loads(result.stdout)["services"]["api"].get("environment") or {}) - allowed:
+        raise SystemExit("Для стенда с копией данных в профиле Kinescope допустим только KINESCOPE_PROJECT_ID: "
+                         "остальные ключи могут изменить рабочие записи или подключить другой сервис")
 
 def validate_record(record, mode, project=None, importing=None):
     fields = ("project", "daemon", "owner", "password", "snapshot", "revision", "worktree", "since")

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import runpy
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = re.search(r"&postgres-image (\S+)", (ROOT / "compose.yaml").read_text())[1]
+SCRATCH = "ap-stand-data"
 SOURCE = "ap-data-test-" + secrets.token_hex(4)
 REVISION = "b" * 40
 AUTHOR = "author@studio.example"
@@ -64,6 +66,19 @@ INSERT INTO learning_bookmarks(account_id,material_id) VALUES ('anna',gen_random
 """
 
 
+# Runs a pull as its own process, so a test can end it from outside.
+PULL = """import os, pwd, runpy, sys
+from types import SimpleNamespace
+root, home, lifetime = sys.argv[1:]
+sys.path.insert(0, root)
+pwd.getpwuid = lambda _: SimpleNamespace(pw_dir=home)
+run = runpy.run_path(root + "/stand")["run"]
+from tools import stand_data
+stand_data.SCRATCH_SECONDS = int(lifetime)
+run("data-pull")
+"""
+
+
 def docker(*command, **options):
     result = subprocess.run(["docker", *command], capture_output=True, **options)
     assert result.returncode == 0, result.stderr.decode()[-1500:]
@@ -73,6 +88,24 @@ def docker(*command, **options):
 def sql(statement, database="platform"):
     return docker("exec", "-i", SOURCE, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform", "-d", database,
                   input=statement.encode()).decode().strip()
+
+
+def running(container):
+    return container.encode() in docker("ps", "--format", "{{.Names}}").split()
+
+
+def source_rows():
+    return subprocess.run(["docker", "exec", SCRATCH, "psql", "-XAtq", "-U", "platform", "-c",
+                           'SELECT count(*)>0 FROM identity."user"'], capture_output=True).stdout.strip() == b"t"
+
+
+def eventually(condition, seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if condition():
+            return True
+        time.sleep(0.3)
+    return False
 
 
 def setUpModule():
@@ -108,7 +141,7 @@ case "$remote" in
   *REVISION*) echo {REVISION} ;;
   *RECORDING_LINKS*) cat '{self.home}/links.json' ;;
   *pg_dump*) [ -z "$BROKEN_DUMP" ] || {{ docker exec {SOURCE} pg_dump -U platform -Fc platform | head -c 9000; exit 1; }}
-    docker exec {SOURCE} pg_dump -U platform -Fc platform ;;
+    docker exec {SOURCE} pg_dump -U platform -Fc platform; [ -z "$STALLED_DUMP" ] || exec sleep 60 ;;
   *tar*) tar -C '{self.home}/objects' -cf - . ;;
   *) exit 99 ;;
 esac
@@ -207,6 +240,25 @@ esac
         self.assertEqual(sorted(p.name for p in self.cache.iterdir()), sorted([before.name, "current.json"]))
         self.assertNotIn(b"ap-stand-data", docker("ps", "-a", "--format", "{{.Names}}"))
 
+    def test_interrupted_pull_leaves_no_source_data(self):
+        for ending, lifetime in ((signal.SIGTERM, 600), (signal.SIGHUP, 600), (signal.SIGKILL, 12)):
+            with self.subTest(ending.name):
+                self.addCleanup(subprocess.run, ["docker", "rm", "-fv", SCRATCH], capture_output=True)
+                pull = subprocess.Popen([sys.executable, "-c", PULL, str(ROOT), str(self.home), str(lifetime)],
+                                        env=dict(os.environ, STALLED_DUMP="1"), stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True)
+                self.assertTrue(eventually(source_rows, 40), "the source rows did not arrive")
+                pull.send_signal(ending)
+                self.assertNotEqual(pull.wait(20), 0)
+                if ending == signal.SIGKILL:
+                    # Nobody is left to remove the container. Its memory ends with its own lifetime.
+                    self.assertTrue(eventually(lambda: not running(SCRATCH), 25))
+                    os.killpg(pull.pid, signal.SIGKILL)
+                else:
+                    self.assertNotIn(SCRATCH.encode(), docker("ps", "-a", "--format", "{{.Names}}"))
+                    self.assertEqual(list(self.cache.iterdir()), [])
+        self.run_stand("data-pull")
+
     def test_unclassified_storage_stops_the_pull(self):
         for change, undo, name in (
             ("CREATE TABLE crm_lead(id uuid, email text)", "DROP TABLE crm_lead", "crm_lead"),
@@ -234,6 +286,106 @@ esac
         finally:
             sql("DELETE FROM materials_drafts WHERE id='00000000-0000-4000-8000-0000000000d1'")
         self.assertFalse((self.cache / "current.json").exists())
+
+    def test_listed_recipients_of_a_post_become_stand_ins(self):
+        # One recipient is a contact of the bot, another has never written to it.
+        for recipients in (["6123456789"], ["7312345678", "6123456789"]):
+            draft = dict(title="Новость", sendAt=None, body=dict(text="Привет"),
+                         target=dict(kind="broadcast", recipients=recipients, topic="Курс"))
+            sql(f"INSERT INTO funnels.message(id,revision,bot,draft,author) VALUES (gen_random_uuid(),1,'5550001',"
+                f"'{json.dumps(draft)}','owner'),(gen_random_uuid(),1,'5550001',"
+                """'{"title":"Всем","target":{"kind":"broadcast","recipients":"all"}}','owner'),
+                (gen_random_uuid(),1,'5550001','{"title":"Канал","target":{"kind":"channel"}}','owner')""")
+            with self.subTest(recipients):
+                try:
+                    self.run_stand("data-pull")
+                finally:
+                    sql("DELETE FROM funnels.message")
+                self.assertNotIn("6123456789", self.open_copy())
+                saved = [json.loads(line) for line in
+                         sql("SELECT draft FROM funnels.message ORDER BY draft->>'title'", "copied").splitlines()]
+                self.assertEqual([item["title"] for item in saved], ["Всем", "Канал", "Новость"])
+                self.assertEqual((saved[0]["target"]["recipients"], saved[1]["target"]), ("all", {"kind": "channel"}))
+                self.assertEqual({**saved[2], "target": {**saved[2]["target"], "recipients": recipients}}, draft)
+                masked = saved[2]["target"]["recipients"]
+                self.assertEqual(len(masked), len(recipients))
+                for value in masked:
+                    self.assertRegex(value, r"^8\d{15}$")
+                if len(masked) == 2:
+                    self.assertIn(masked[0], sql("SELECT id FROM funnels.contact", "copied").splitlines())
+
+    def test_news_forgets_the_digest_of_its_readers(self):
+        # A short list of accounts and Telegram numbers can be guessed from its plain digest.
+        sql("INSERT INTO funnels.announcement(id,command,published) VALUES (gen_random_uuid(),"
+            f"""'{{"title":"Клуб","notify":true,"confirmed":true,"approval":{{"audience":1,"audienceDigest":"{'d' * 64}"}}}}',true),"""
+            """(gen_random_uuid(),'{"title":"Без рассылки"}',true)""")
+        try:
+            self.run_stand("data-pull")
+        finally:
+            sql("DELETE FROM funnels.announcement")
+        self.assertNotIn("d" * 64, self.open_copy())
+        self.assertEqual(sql("SELECT command->>'title',command->'approval'->>'audience' FROM funnels.announcement "
+                             "ORDER BY 1", "copied"), "Без рассылки|\nКлуб|1")
+
+    def test_unknown_person_inside_a_document_stops_the_pull(self):
+        for content in ('{"steps":[{"recipients":["6123456789"]}]}', '{"steps":[{"telegramId":6123456789}]}',
+                        '{"note":{"email":"unknown@people.example"}}'):
+            sql(f"INSERT INTO funnels.draft(slug,revision,content) VALUES ('leak',1,'{content}')")
+            try:
+                with self.subTest(content):
+                    with self.assertRaisesRegex(SystemExit, "funnels.draft.content") as refusal:
+                        self.run_stand("data-pull")
+                    self.assertNotRegex(str(refusal.exception), "6123456789|unknown")
+            finally:
+                sql("DELETE FROM funnels.draft_history; DELETE FROM funnels.draft")
+
+    def test_trace_of_a_payment_is_found_in_any_case(self):
+        sql("""INSERT INTO commerce_payment_refs(connection,external_id) VALUES ('tbank','Pay-ABCdef9');
+            INSERT INTO materials_drafts(id,title,blocks,version) VALUES
+            ('00000000-0000-4000-8000-0000000000d1','Урок','[{"text":"Платёж Pay-ABCdef9"}]',1)""")
+        try:
+            with self.assertRaisesRegex(SystemExit, "materials_drafts"):
+                self.run_stand("data-pull")
+        finally:
+            sql("DELETE FROM materials_drafts WHERE id='00000000-0000-4000-8000-0000000000d1';"
+                "DELETE FROM commerce_payment_refs WHERE external_id='Pay-ABCdef9'")
+
+    def test_pull_deletes_only_its_own_directories(self):
+        own = self.cache / "20260102T030405-0a1b2c"
+        for path in (own, self.cache / "family-photos", self.cache / "20260102T030405"):
+            path.mkdir(parents=True)
+            (path / "file").write_text("content")
+        self.run_stand("data-pull")
+        self.assertEqual({path.name for path in self.cache.iterdir()},
+                         {"family-photos", "20260102T030405", "current.json", self.copy().name})
+        (self.cache / "current.json").write_text(json.dumps(dict(directory="family-photos")))
+        self.run_stand("data-pull")
+        self.assertTrue((self.cache / "family-photos/file").exists())
+
+    def test_copy_of_earlier_rules_is_refused(self):
+        self.run_stand("data-pull")
+        manifest = self.copy() / "backup.json"
+        manifest.write_text(json.dumps(json.loads(manifest.read_text()) | dict(sanitised="author-platform-copy-v1")))
+        with self.assertRaisesRegex(SystemExit, "текущими правилами"):
+            self.run_stand("data-load", light=True)
+
+    def test_copy_admits_only_the_project_of_kinescope(self):
+        refuse = self.run_stand.__globals__["refuse_external_providers"]
+        profile = self.home / "video.env"
+        project = "# Synthetic\nKINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034\n"
+        profile.write_text(project)
+        refuse(dict(path=str(profile)), (None,))
+        refuse(None, (None,))
+        for line in ("KINESCOPE_API_TOKEN=synthetic", "KINESCOPE_DELETE_TOKEN=synthetic", "KINESCOPE_API_TOKEN=",
+                     "export KINESCOPE_API_TOKEN=synthetic", "KINESCOPE_API_TOKEN: synthetic", "KINESCOPE_DELETE_TOKEN",
+                     "TBANK_TERMINAL=synthetic", "FUTURE_PROVIDER_KEY=synthetic", "'broken"):
+            profile.write_text(project + line + "\n")
+            with self.subTest(line), patch.dict(os.environ, KINESCOPE_DELETE_TOKEN="synthetic"):
+                with self.assertRaisesRegex(SystemExit, "Kinescope") as refusal:
+                    refuse(dict(path=str(profile)), (None,))
+                self.assertNotIn("synthetic", str(refusal.exception))
+        with self.assertRaisesRegex(SystemExit, "только с локальной почтой"):
+            refuse(None, (None, dict(path="bank")))
 
     def test_public_source_settings_are_refused(self):
         self.config.chmod(0o640)

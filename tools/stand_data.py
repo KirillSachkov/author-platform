@@ -13,6 +13,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -20,18 +21,21 @@ import time
 from urllib.parse import urlsplit
 
 from tools import backup
-from tools.stand_data_rules import (BOT, CONTENT, EMAIL, JOURNAL_KEYS, KEEP, KEPT, PAYMENT, REMOVED_ROWS, SUBJECT,
-                                    TELEGRAM, WIPED)
+from tools.stand_data_rules import (BOT, CONTENT, EMAIL, JOURNAL_KEYS, KEEP, KEPT, NEWS, PAYMENT, PERSONAL_FIELDS, POST,
+                                    REMOVED_ROWS, SUBJECT, TELEGRAM, WIPED)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = "ap-stand-data"
-SANITISED = "author-platform-copy-v1"
+SANITISED = "author-platform-copy-v2"
 # A reserved zone, so a stand-in never collides with a source address.
 STAND_IN = "copy.example.test"
 SAFE_TYPES = {"uuid", "timestamp with time zone", "boolean", "integer", "smallint", "date", "double precision"}
 SENSITIVE = re.compile("mail|phone|telegram|person|recipient|contact_id|token|secret|password|card|address", re.I)
 OBJECTS = "/var/lib/material-objects"
 SCRATCH_MEMORY = "1g"
+# The container ends by itself, so a killed pull cannot leave raw rows in memory for longer.
+SCRATCH_SECONDS = 900
+COPY_NAME = re.compile(r"\d{8}T\d{6}-[0-9a-f]{6}")
 RECORDINGS = "recordings.json"
 UUID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -42,6 +46,29 @@ def quoted(table):
 
 def literal(value):
     return "'" + value.replace("'", "''") + "'"
+
+
+@contextmanager
+def orderly_end():
+    """Let a closed terminal or a stop request run the cleanup, as Ctrl-C does."""
+    ended = False
+
+    def end(number, _):
+        nonlocal ended
+        # A repeated signal must not break the cleanup it has started.
+        if not ended:
+            ended = True
+            raise SystemExit(f"Команда прервана сигналом {signal.Signals(number).name}")
+
+    present = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
+    for number, handler in present.items():
+        if handler != signal.SIG_IGN:
+            signal.signal(number, end)
+    try:
+        yield
+    finally:
+        for number, handler in present.items():
+            signal.signal(number, handler)
 
 
 # The copy kept on this computer.
@@ -128,12 +155,16 @@ def scratch_database():
 
     # A killed pull may leave its container. The controller lock admits one pull.
     remove()
+    started = time.monotonic()
     try:
         subprocess.run(["docker", "run", "-d", "--name", SCRATCH, "--network", "none", "--log-driver", "none",
                         "--tmpfs", "/var/lib/postgresql", "--memory", SCRATCH_MEMORY,
                         # Swap would write raw rows to the disk.
                         "--memory-swap", SCRATCH_MEMORY, "-e", "POSTGRES_USER=platform",
-                        "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image], check=True, stdout=subprocess.DEVNULL)
+                        "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                        # A process cannot kill the first one of its container, so PostgreSQL runs under init.
+                        "--init", "--entrypoint", "timeout", image, "-s", "KILL", str(SCRATCH_SECONDS),
+                        "docker-entrypoint.sh", "postgres"], check=True, stdout=subprocess.DEVNULL)
         for _ in range(60):
             if not state("Running"):
                 raise SystemExit("Временная база для обезличивания остановилась")
@@ -149,6 +180,8 @@ def scratch_database():
         if out_of_memory():
             raise SystemExit(f"Временной базе не хватило памяти ({SCRATCH_MEMORY}), копия не создана. "
                              "Увеличь SCRATCH_MEMORY в tools/stand_data.py") from None
+        if time.monotonic() - started >= SCRATCH_SECONDS:
+            raise SystemExit(f"Обезличивание не уложилось в {SCRATCH_SECONDS} секунд, копия не создана") from None
         raise
     finally:
         remove()
@@ -199,6 +232,14 @@ def replacement(column, rule):
         return f"CASE WHEN {column} LIKE 'bot:%' THEN 'bot:'||pg_temp.mask('telegram',substr({column},5)) ELSE {column} END"
     if rule == BOT:
         return f"pg_temp.local_bot({column})"
+    if rule == POST:
+        return (f"CASE WHEN jsonb_typeof({column}#>'{{target,recipients}}')='array' THEN "
+                f"jsonb_set({column},'{{target,recipients}}',(SELECT coalesce(jsonb_agg(pg_temp.mask('telegram',id) "
+                f"ORDER BY place),'[]') FROM jsonb_array_elements_text({column}#>'{{target,recipients}}') "
+                f"WITH ORDINALITY list(id,place))) ELSE {column} END")
+    if rule == NEWS:
+        return (f"CASE WHEN {column}#>'{{approval,audienceDigest}}' IS NULL THEN {column} "
+                f"ELSE jsonb_set({column},'{{approval,audienceDigest}}',to_jsonb(repeat('0',64))) END")
     return str(rule)
 
 
@@ -228,15 +269,19 @@ CREATE FUNCTION pg_temp.local_bot(value text) RETURNS text LANGUAGE sql AS $$
              TELEGRAM: "(8000000000000000+nextval('stand_in'))::text", PAYMENT: "'copy-'||nextval('stand_in')"}
     for table, present in columns.items():
         for column, rule in (WIPED.get(table) or KEPT.get(table) or {}).items():
-            if column not in present or rule not in (*fakes, SUBJECT):
+            if column not in present or rule not in (*fakes, SUBJECT, POST):
                 continue
-            value, where = f'"{column}"', f'"{column}" IS NOT NULL'
+            value, where, source = f'"{column}"', f'"{column}" IS NOT NULL', quoted(table)
             if rule == EMAIL:
                 value = f"lower({value})"
             elif rule == SUBJECT:
                 value, where, rule = f"substr({value},5)", f"{value} LIKE 'bot:%'", TELEGRAM
+            elif rule == POST:
+                chosen = f"{value}#>'{{target,recipients}}'"
+                source += f",jsonb_array_elements_text(CASE jsonb_typeof({chosen}) WHEN 'array' THEN {chosen} ELSE '[]' END) person"
+                value, where, rule = "person", "true", TELEGRAM
             sql.append(f"INSERT INTO masks SELECT '{rule}',raw,{fakes[rule]} FROM (SELECT DISTINCT {value} AS raw "
-                       f"FROM {quoted(table)} WHERE {where}) found ON CONFLICT DO NOTHING;")
+                       f"FROM {source} WHERE {where}) found ON CONFLICT DO NOTHING;")
     sql += [f"DELETE FROM {quoted(table)};" for table in wiped]
     sql += [f"DELETE FROM {quoted(table)} WHERE {where};" for table, where in REMOVED_ROWS.items() if table in columns]
     for table, chosen in rules.items():
@@ -259,7 +304,7 @@ COMMIT;""")
 
 def verification_sql(rules):
     """Search the result for every collected identifier. Report places, never values."""
-    checks = ["""CREATE TEMP TABLE traces AS SELECT DISTINCT m.raw,m.raw ~ '^[0-9]+$' AS digits FROM masks m
+    checks = ["""CREATE TEMP TABLE traces AS SELECT DISTINCT lower(m.raw) AS raw,m.raw ~ '^[0-9]+$' AS digits FROM masks m
   WHERE length(m.raw)>=5 AND m.raw !~ '@example[.]test$'
   AND NOT EXISTS (SELECT FROM accounts a WHERE a.kept AND a.email=m.raw);"""]
     for table, chosen in rules.items():
@@ -267,12 +312,22 @@ def verification_sql(rules):
                       f"(SELECT lower(source::text) AS line FROM {quoted(table)} source) r JOIN traces t "
                       "ON strpos(r.line,t.raw)>0 AND (NOT t.digits OR r.line ~ ('(^|[^0-9])'||t.raw||'([^0-9]|$)')));")
         for column, rule in chosen.items():
-            if rule != CONTENT:
+            if rule not in (CONTENT, POST, NEWS):
                 checks.append(
                     f"INSERT INTO leaks SELECT {literal(table + '.' + column)} WHERE EXISTS (SELECT FROM {quoted(table)},"
                     f"regexp_matches(lower(\"{column}\"::text),'[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+','g') found "
                     "WHERE found[1] !~ '[@.]example[.]test$' AND found[1] NOT IN "
                     "(SELECT email FROM accounts WHERE kept AND email IS NOT NULL));")
+    fields = "|".join(PERSONAL_FIELDS)
+    for table, chosen in rules.items():
+        for column in chosen:
+            # An identifier absent from every table of contacts is known only by its field.
+            checks.append(
+                f"INSERT INTO leaks SELECT {literal(table + '.' + column)} WHERE EXISTS (SELECT FROM {quoted(table)},"
+                f"""jsonb_path_query(to_jsonb("{column}"),'lax $.** ? (@.type()=="object").keyvalue()') field """
+                f"WHERE lower(field->>'key') ~ '^({fields})$' AND "
+                f"regexp_replace(field->>'value','8[0-9]{{15}}|[a-z0-9-]+@{re.escape(STAND_IN)}','','g') "
+                "~ '(^|[^0-9a-f-])[1-9][0-9]{4,}([^0-9a-f-]|$)|@');")
     keys = ",".join(map(literal, JOURNAL_KEYS))
     checks.append("INSERT INTO leaks SELECT 'activity.event: '||key FROM activity.event,jsonb_object_keys(objects) key "
                   f"WHERE key NOT IN ({keys});")
@@ -284,6 +339,11 @@ END $$;""")
 
 
 def pull(config, directory):
+    with orderly_end():
+        return create_copy(config, directory)
+
+
+def create_copy(config, directory):
     host, project, objects = source_settings(config)
     os.umask(0o077)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -293,9 +353,14 @@ def pull(config, directory):
 
     pointer = directory / "current.json"
     kept = json.loads(pointer.read_text())["directory"] if pointer.exists() else None
-    for leftover in directory.iterdir():
-        if leftover.is_dir() and leftover.name != kept:
-            shutil.rmtree(leftover)
+
+    def remove_copies(present):
+        # STAND_DATA_DIR may hold other directories.
+        for copy in directory.iterdir():
+            if copy.name != present and COPY_NAME.fullmatch(copy.name) and copy.is_dir() and not copy.is_symlink():
+                shutil.rmtree(copy, ignore_errors=True)
+
+    remove_copies(kept)
     created = datetime.now(timezone.utc)
     stage = directory / f"{created:%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
     stage.mkdir(mode=0o700)
@@ -309,11 +374,17 @@ def pull(config, directory):
             with subprocess.Popen(
                     remote(f"cd {project} && docker compose exec -T postgres pg_dump -U platform -d platform -Fc"),
                     stdout=subprocess.PIPE) as dump:
-                # Its errors may quote a row, so they stay hidden.
-                restored = subprocess.run(["docker", "exec", "-i", SCRATCH, "pg_restore", "--exit-on-error", "--no-owner",
-                                           "--no-acl", "-U", "platform", "-d", "platform"],
-                                          stdin=dump.stdout, stderr=subprocess.DEVNULL)
-                dump.stdout.close()
+                try:
+                    # Its errors may quote a row, so they stay hidden.
+                    restored = subprocess.run(["docker", "exec", "-i", SCRATCH, "pg_restore", "--exit-on-error",
+                                               "--no-owner", "--no-acl", "-U", "platform", "-d", "platform"],
+                                              stdin=dump.stdout, stderr=subprocess.DEVNULL)
+                    dump.stdout.close()
+                    dump.wait()
+                except BaseException:
+                    # An interrupted pull does not wait for a silent source.
+                    dump.kill()
+                    raise
             if dump.returncode or restored.returncode:
                 raise SystemExit("Не удалось прочитать базу источника, копия не создана")
             scratch_sql(sanitise_sql(classified_columns()))
@@ -347,8 +418,7 @@ def pull(config, directory):
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
-    if kept:
-        shutil.rmtree(directory / kept, ignore_errors=True)
+    remove_copies(stage.name)
     return dict(created=manifest["created"], revision=revision, objects=files, recordings=len(links),
                 directory=str(stage))
 
@@ -385,81 +455,136 @@ def remove_recordings(state, kept):
             shutil.rmtree(directory)
 
 
-def load(directory, state, compose, lock, remember, start):
-    copy, point = current(directory)
+class Databases:
+    """The own data and a copy side by side. A copy carries its description in its own comment, so an
+    interruption at any moment leaves no doubt which database is which."""
 
-    def sql(statement, database="platform"):
-        return compose(state, "exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform",
-                       "-d", database, "-c", statement, capture=True)
+    def __init__(self, state, compose, lock):
+        self.state, self.compose, self.lock = state, compose, lock
 
-    def drop(*names):
-        for name in names:
-            sql(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)", "postgres")
+    def sql(self, statement, database="platform"):
+        return self.compose(self.state, "exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                            "-U", "platform", "-d", database, "-c", statement, capture=True)
 
-    def rename(*pairs):
-        sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname LIKE 'platform%'", "postgres")
+    def copy(self):
+        """Describe the copy a running stand uses, or return None for its own data."""
+        comment = self.sql("SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='platform'",
+                           "postgres").strip()
+        return json.loads(comment) if comment else None
+
+    def prepare(self, data):
+        self.drop("platform_incoming")
+        self.sql("CREATE DATABASE platform_incoming", "postgres")
+        self.sql(f"COMMENT ON DATABASE platform_incoming IS {literal(json.dumps(data))}", "postgres")
+
+    def drop(self, name):
+        self.sql(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)", "postgres")
+
+    def swap(self):
+        self.rename(("platform", "platform_previous"), ("platform_incoming", "platform"))
+
+    def set_aside(self):
+        return self.sql("SELECT count(*) FROM pg_database WHERE datname='platform_previous'", "postgres").strip() == "1"
+
+    def put_back(self):
+        """Return the data a swap has set aside, if it is still there."""
+        if not self.set_aside():
+            return False
+        self.drop("platform_incoming")
+        self.rename(("platform", "platform_incoming"), ("platform_previous", "platform"))
+        self.drop("platform_incoming")
+        return True
+
+    def rename(self, *pairs):
+        self.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname LIKE 'platform%'", "postgres")
         # One implicit transaction covers the whole -c string.
-        sql(";".join(f"ALTER DATABASE {old} RENAME TO {new}" for old, new in pairs), "postgres")
+        self.sql(";".join(f"ALTER DATABASE {old} RENAME TO {new}" for old, new in pairs), "postgres")
 
-    def stop():
-        compose(state, "stop", "web", *([] if state.get("light") else ["telegram", "worker"]), "api", lock=lock)
 
-    saved = back_up(state, compose, lock, sql)
-    drop("platform_incoming", "platform_previous")
-    sql("CREATE DATABASE platform_incoming", "postgres")
+def stop_application(state, compose, lock):
+    compose(state, "stop", "web", *([] if state.get("light") else ["telegram", "worker"]), "api", lock=lock)
+
+
+def put_back(state, compose, lock, remember):
+    """Finish an interrupted load of a stand whose application may not start."""
+    with orderly_end():
+        compose(state, "up", "-d", "--wait", "postgres", lock=lock)
+        databases = Databases(state, compose, lock)
+        if not databases.set_aside():
+            return False
+        stop_application(state, compose, lock)
+        databases.put_back()
+        remember(databases.copy())
+        return True
+
+
+def load(directory, state, compose, lock, remember, start):
+    with orderly_end():
+        return replace_data(directory, state, compose, lock, remember, start)
+
+
+def replace_data(directory, state, compose, lock, remember, start):
+    copy, point = current(directory)
+    databases = Databases(state, compose, lock)
     try:
+        # A record written after the backup would be lost by the swap.
+        stop_application(state, compose, lock)
+        # Only an interrupted load leaves this database. It holds the data to save, the present one is a copy.
+        databases.put_back()
+        saved = back_up(state, compose, lock, databases.copy())
+        recordings = prepare_recordings(copy, state)
+        data = dict(created=point["created"], revision=point["revision"],
+                    loaded=datetime.now(timezone.utc).isoformat(), **({"recordings": recordings} if recordings else {}))
+        databases.prepare(data)
         with (copy / "database.dump").open("rb") as dump:
             compose(state, "exec", "-T", "postgres", "pg_restore", "--exit-on-error", "--no-owner", "--no-acl",
                     "-U", "platform", "-d", "platform_incoming", stdin=dump, lock=lock)
         modules = Path(state["snapshot"]) / "apps/server/modules"
         known = {str(path.relative_to(modules)) for path in modules.glob("*/migrations/*.sql")}
-        applied = set(sql("SELECT name FROM platform_migrations", "platform_incoming").splitlines())
+        applied = set(databases.sql("SELECT name FROM platform_migrations", "platform_incoming").splitlines())
         if applied - known:
             raise SystemExit("Копия новее рабочей ветки. Добавь в ветку свежий main и повтори")
         compose(state, "run", "--rm", "-T", "--no-deps", "-e", "PGDATABASE=platform_incoming", "migrate", lock=lock)
-        confirm_sanitised(sql)
+        confirm_sanitised(databases.sql)
         # Objects are immutable and named by UUID. Adding them keeps the present files.
         with (copy / "objects.tar").open("rb") as archive:
-            compose(state, "exec", "-T", "api", "tar", "-C", OBJECTS, "-xf", "-", stdin=archive, lock=lock)
-    except BaseException:
-        drop("platform_incoming")
-        raise
-    prior = state.get("data")
-    recordings = prepare_recordings(copy, state)
-    # Record the copy first. An interrupted swap must still refuse external providers.
-    remember(dict(created=point["created"], revision=point["revision"],
-                  loaded=datetime.now(timezone.utc).isoformat(), **({"recordings": recordings} if recordings else {})))
-    try:
-        stop()
-        rename(("platform", "platform_previous"), ("platform_incoming", "platform"))
+            compose(state, "run", "--rm", "-T", "--no-deps", "api", "tar", "-C", OBJECTS, "-xf", "-",
+                    stdin=archive, lock=lock)
+        # Record the copy first. An interrupted swap must still refuse external providers.
+        remember(data)
+        databases.swap()
         status = start()
         if status["telegramMode"] != "controlled" or status["mailMode"] != "local":
             raise SystemExit("Стенд с копией данных подключён к внешней почте или Telegram")
     except BaseException:
-        print("Копия не запустилась, возвращаю прежние данные", file=sys.stderr)
-        stop()
-        if sql("SELECT count(*) FROM pg_database WHERE datname='platform_previous'", "postgres") == "1":
-            rename(("platform", "platform_incoming"), ("platform_previous", "platform"))
-        drop("platform_incoming")
-        remember(prior)
+        print("Копия не загружена, возвращаю прежние данные. Если возврат не удастся, "
+              "повтори ./stand data load: он начнёт с возврата", file=sys.stderr)
+        stop_application(state, compose, lock)
+        if not databases.put_back():
+            databases.drop("platform_incoming")
+        remember(databases.copy())
         start()
-        remove_recordings(state, prior)
+        remove_recordings(state, state["data"])
         raise
-    drop("platform_previous")
+    databases.drop("platform_previous")
     remove_recordings(state, state["data"])
-    return dict(status, backup=str(saved))
+    return dict(status, backup=str(saved) if saved else None)
 
 
-def back_up(state, compose, lock, sql):
-    """Save the present database and files. Return only after reading both back."""
+def back_up(state, compose, lock, copied):
+    """Save the own database and files of a stopped stand. Return only after reading both back."""
     target = Path(state["snapshot"]).parent / "data-backup"
+    if copied:
+        # The own data was saved before the first copy. A copy must not take its place.
+        return target if target.exists() else None
     fresh = target.with_name("data-backup.new")
     shutil.rmtree(fresh, ignore_errors=True)
-    backup.create(fresh, state, compose, lock)
+    backup.create(fresh, state, compose, lock, stopped=True)
     backup.inspect(fresh)
     with (fresh / "database.dump").open("rb") as dump:
         compose(state, "exec", "-T", "postgres", "pg_restore", "-f", "/dev/null", stdin=dump, lock=lock)
-    present = compose(state, "exec", "-T", "api", "sh", "-c", f"find {OBJECTS} -type f | wc -l", capture=True)
+    present = compose(state, "run", "--rm", "-T", "--no-deps", "api", "sh", "-c", f"find {OBJECTS} -type f | wc -l",
+                      capture=True)
     try:
         complete = object_files(fresh / "objects.tar") == int(present)
     except tarfile.TarError:

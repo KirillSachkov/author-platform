@@ -11,6 +11,9 @@ CONTENT = "content"
 EMAIL, TELEGRAM, PAYMENT = "email", "telegram", "payment"
 # An account identifier or "bot:<telegram>".
 SUBJECT = "subject"
+# Content with its audience. A post lists the Telegram numbers of its recipients. News keep a plain digest
+# of the readers, and a short list can be guessed back from it.
+POST, NEWS = "post", "news"
 # The source bot becomes the bot of a local stand, so its audience stays visible.
 BOT = "bot"
 
@@ -64,6 +67,10 @@ REMOVED_ROWS = {
     "funnels.delivery": "state IN ('pending','sending') OR operation_id IS NOT NULL",
     "funnels.participation": "operation_id IS NOT NULL",
 }
+
+# Fields of a JSON document that hold identifiers of people. A value other than a stand-in stops the pull.
+PERSONAL_FIELDS = ("recipient", "recipients", "eligible", "telegramid", "telegram_id", "contactid", "contact_id",
+                   "chat", "chat_id", "student", "email", "phone")
 
 # Facts of the journal. An unknown one stops the pull, because it may name a person.
 JOURNAL_KEYS = ("account", "amount", "attempt", "channel", "choice", "community", "contact", "course", "currency",
@@ -125,7 +132,7 @@ KEPT = {
     "commerce_support_messages": {"kind": KEEP, "state": KEEP, "account_id": KEEP},
     "commerce_tariff_notices": {},
     "commerce_tariffs": {"command": CONTENT, "author_id": KEEP},
-    "funnels.announcement": {"command": CONTENT},
+    "funnels.announcement": {"command": NEWS},
     "funnels.asset": {"bot": BOT, "data": KEEP},
     "funnels.contact": {"bot": BOT, "id": TELEGRAM},
     "funnels.delivery": {"bot": BOT, "contact_id": TELEGRAM, "step_id": KEEP, "entry_update_id": KEEP, "kind": KEEP,
@@ -138,7 +145,7 @@ KEPT = {
     "funnels.live_preference": {"account_id": KEEP, "category": KEEP},
     "funnels.live_reminder": {"account_id": KEEP},
     "funnels.live_session": {"title": CONTENT, "link": CONTENT, "materials": KEEP},
-    "funnels.message": {"bot": BOT, "draft": CONTENT, "author": KEEP},
+    "funnels.message": {"bot": BOT, "draft": POST, "author": KEEP},
     "funnels.news_preference": {"account_id": KEEP},
     "funnels.participation": {"bot": BOT, "contact_id": TELEGRAM, "source_tag": KEEP, "content": CONTENT},
     "funnels.source": {"tag": KEEP},

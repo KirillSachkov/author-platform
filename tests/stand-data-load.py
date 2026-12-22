@@ -36,6 +36,12 @@ def objects():
     return docker("exec", project + "-api-1", "sh", "-c", "cd /var/lib/material-objects && find . -type f | sort").split()
 
 
+def saved_text(backup):
+    with (Path(backup) / "database.dump").open("rb") as dump:
+        return subprocess.run(["docker", "exec", "-i", project + "-postgres-1", "pg_restore", "--data-only", "-f", "-"],
+                              stdin=dump, capture_output=True, check=True).stdout.decode()
+
+
 def sample(status):
     with urlopen(status["url"] + "/api/v1/stand", timeout=5) as response:
         return json.load(response)["sample"]
@@ -149,31 +155,78 @@ esac
     prepared = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local/state/author-platform" / project
 
     # Records of real people never meet an external provider.
-    mail = private / "mail.json"
-    mail.write_text("{}")
-    mail.chmod(0o600)
-    refused = stand("data", "load", check=False, STAND_SMTP_CONFIG_FILE=str(mail), **env)
-    assert refused.returncode and "только с локальной почтой" in refused.stderr, refused.stderr[-2000:]
+    def private_file(name, text):
+        path = private / name
+        path.write_text(text)
+        path.chmod(0o600)
+        return str(path)
+    providers = (
+        ("только с локальной почтой", dict(STAND_SMTP_CONFIG_FILE=private_file("mail.json", "{}"))),
+        ("только с локальной почтой", dict(STAND_BANK_CONFIG_FILE=private_file("bank.env", "TBANK_TERMINAL=synthetic\n"))),
+        ("только с локальной почтой", dict(STAND_TELEGRAM_CONFIG_FILE=private_file(
+            "telegram.json", '{"bot_id": "5550002", "bot_username": "synthetic_bot"}'))),
+        ("Kinescope", dict(STAND_KINESCOPE_CONFIG_FILE=private_file(
+            "delete.env", "KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034\nexport KINESCOPE_DELETE_TOKEN=synthetic\n"))),
+        ("Kinescope", dict(STAND_KINESCOPE_CONFIG_FILE=private_file("bank-inside.env", "TBANK_PASSWORD=synthetic\n"))))
+
+    def refuse_providers(*command, **changes):
+        for reason, setting in providers:
+            refused = stand(*command, check=False, **changes, **setting)
+            assert refused.returncode and reason in refused.stderr, (setting, refused.stderr[-2000:])
+            assert "synthetic" not in refused.stderr, setting
+    refuse_providers("data", "load", **env)
     assert sample(stand("status")) == "Локальный урок"
 
-    # The first service start after the swap fails. The stand returns with its own data.
-    real = shutil.which("docker")
+    # A controlled docker fails or ends the controller at one chosen moment after the swap.
+    real, fault = shutil.which("docker"), private / "fault"
     (tools / "docker").write_text(f"""#!/bin/sh
+swapped() {{
+  '{real}' exec {project}-postgres-1 psql -XAtq -U platform -d postgres -c "SELECT datname FROM pg_database" |
+    grep -q platform_previous
+}}
+fault=$(cat '{fault}' 2>/dev/null)
 case "$*" in
-  *" up -d "*) if '{real}' exec {project}-postgres-1 psql -XAtq -U platform -d postgres -c \\
-      "SELECT datname FROM pg_database" | grep -q platform_previous && [ ! -e '{private}/failed' ]; then
-    touch '{private}/failed'; exit 1; fi ;;
+  *"pg_dump -U platform -Fc platform")
+    [ -z "$('{real}' ps -q --filter name={project}-api-1)" ] || touch '{private}/written' ;;
+  *" up -d --wait postgres") ;;
+  *" up -d "*)
+    if swapped; then case "$fault" in
+      start) rm '{fault}'; exit 1 ;;
+      kill) rm '{fault}'; kill -9 $PPID; exit 1 ;;
+      copy) exit 1 ;;
+      rollback) echo stop > '{fault}'; exit 1 ;;
+    esac; elif [ "$fault" = copy ]; then echo rollback > '{fault}'; fi ;;
+  *" stop web "*) [ "$fault" != stop ] || {{ rm '{fault}'; exit 1; }} ;;
 esac
 exec '{real}' "$@"
 """)
     (tools / "docker").chmod(0o700)
-    failed = stand("data", "load", check=False, **env)
-    assert failed.returncode and (private / "failed").exists(), failed.stderr[-2000:]
+
+    def failed_load(moment):
+        fault.write_text(moment)
+        failed = stand("data", "load", check=False, **env)
+        assert failed.returncode and not fault.exists(), failed.stderr[-2000:]
+
+    # The first service start after the swap fails. The stand returns with its own data.
+    failed_load("start")
     restored = stand("status")
     assert restored["health"] == "ready" and restored["data"] == {"source": "synthetic"}, restored
     assert sample(restored) == "Локальный урок" and set(files) <= set(objects())
     assert not list(prepared.glob("recordings-*"))
     assert sql("SELECT email FROM identity.\"user\" WHERE id='anna'") == "anna@people.example"
+    # A record written after the backup would be lost by the swap.
+    assert not (private / "written").exists()
+
+    def waiting():
+        """The own data still kept beside the copy after an interruption."""
+        return docker("exec", project + "-postgres-1", "psql", "-XAtq", "-U", "platform", "-d", "platform_previous", "-c",
+                      "SELECT title FROM stand.samples")
+    # The controller dies right after the swap.
+    failed_load("kill")
+    assert waiting() == "Локальный урок"
+    # The copy left in place does not start. The repeated load returns the own data first. Its rollback fails too.
+    failed_load("copy")
+    assert waiting() == "Локальный урок"
 
     loaded = stand("data", "load", **env)
     assert loaded["health"] == "ready" and loaded["project"] == project
@@ -185,15 +238,19 @@ exec '{real}' "$@"
     assert "./00000000-0000-4000-8000-0000000000e1/picture" in objects()
     assert sql("SELECT count(*) FROM pg_database WHERE datname LIKE 'platform_%'") == "0"
     subprocess.run(["python3", "tools/backup.py", loaded["backup"]], cwd=root, check=True, capture_output=True)
+    kept = Path(loaded["backup"], "database.dump").read_bytes()
+    own = saved_text(loaded["backup"])
+    assert "Локальный урок" in own and "anna@people.example" in own and "copy.example.test" not in own
 
     # The stand remembers its data, so a later up keeps the same protection.
-    refused = stand("up", check=False, STAND_SMTP_CONFIG_FILE=str(mail))
-    assert refused.returncode and "только с локальной почтой" in refused.stderr, refused.stderr[-2000:]
-    video = private / "video.env"
-    video.write_text("KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034\nKINESCOPE_API_TOKEN=synthetic\n")
-    video.chmod(0o600)
-    refused = stand("up", check=False, STAND_KINESCOPE_CONFIG_FILE=str(video))
-    assert refused.returncode and "Kinescope" in refused.stderr, refused.stderr[-2000:]
+    refuse_providers("up")
+
+    # The next copy replaces the changes made on the present one. The backup of the own data stays.
+    sql("UPDATE stand.samples SET title='Правка копии'")
+    again = stand("data", "load", **env)
+    assert sample(again) == "Урок источника" and again["backup"] == loaded["backup"]
+    assert Path(again["backup"], "database.dump").read_bytes() == kept
+    loaded = again
 
     # The panel signs in the assigned author of the source and a synthetic learner.
     address = loaded["url"]
@@ -204,4 +261,4 @@ exec '{real}' "$@"
     address = stand("up")["url"]
     check_player(lesson, block)
 
-print(json.dumps(dict(revision=loaded["revision"], loaded=True, rollback=True, providersRefused=True, recordings=True)))
+print(json.dumps(dict(revision=loaded["revision"], loaded=True, rollback=True, repeated=True, providersRefused=True, recordings=True)))
