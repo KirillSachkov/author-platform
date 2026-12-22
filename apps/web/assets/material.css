@@ -45,7 +45,7 @@
   display: none;
 }
 /* The row stays one line: the least needed words give way to their icons. */
-@media (width < 390px) {
+@media (width < 430px) {
   .lpad .acts:not(.end) .ab.st .abl {
     position: absolute;
     width: 1px;
@@ -54,7 +54,20 @@
     clip-path: inset(50%);
   }
 }
-@media (960px <= width < 1040px) {
+@media (width < 370px) {
+  .app .lpad .acts:not(.end),
+  .lpad .acts:not(.end) .acl {
+    gap: 0;
+  }
+  .app .lpad .acts:not(.end) .ab.go {
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+  .lpad .acts:not(.end) .ab.go svg {
+    display: none;
+  }
+}
+@media (960px <= width < 1080px) {
   .lpad .acts:not(.end) .ab[data-share] .abl {
     position: absolute;
     width: 1px;

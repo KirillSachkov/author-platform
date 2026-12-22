@@ -68,8 +68,10 @@
   top: calc(100% + 6px);
   right: 0;
   left: 0;
+  max-height: 148px;
   margin: 0;
   padding: 6px;
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--card);

@@ -2026,15 +2026,22 @@ for (const width of [390, 1000, 1360]) test("studio time codes scroll in one col
 
 test("studio the actions of a lesson stay in one row", async t => {
   const { page, go, path } = await openCourse(t, {lessonCards: true, viewport: {width: 390, height: 800}});
-  await go(path(1));
-  for (const width of [320, 360, 390, 690, 960, 1000, 1040, 1360]) {
-    await page.setViewportSize({width, height: 800});
-    const rows = await page.locator(".acts:not(.end) .ab").evaluateAll(all => [...new Set(all.map(e => {
-      const box = e.getBoundingClientRect();
-      return Math.round((box.top + box.bottom) / 2);
-    }))]);
-    assert.equal(rows.length, 1, `${width}: ${rows}`);
+  // The first lesson leads to the next one, the last one to the programme.
+  const texts = [];
+  for (const n of [1, 6]) {
+    await go(path(n));
+    texts.push(await page.locator(".acts:not(.end) .go").innerText());
+    for (const [from, to] of [[320, 440], [690, 710], [950, 1100], [1360, 1360]])
+      for (let width = from; width <= to; width += 3) {
+        await page.setViewportSize({width, height: 800});
+        const rows = await page.locator(".acts:not(.end) .ab").evaluateAll(all => new Set(all.map(e => {
+          const box = e.getBoundingClientRect();
+          return Math.round((box.top + box.bottom) / 2);
+        })).size);
+        assert.equal(rows, 1, `lesson ${n} at ${width}`);
+      }
   }
+  assert.deepEqual(texts, ["Дальше", "Программа"]);
 });
 
 test("studio standalone text lessons keep one centered status mark", async t => {

@@ -498,7 +498,7 @@ await test("both action panels of a lesson show the same state", async (t) => {
     });
   }
   for (const panel of panels(await open(route(6))))
-    assert.match(panel, /К программе/);
+    assert.match(panel, />Программа</);
   // The border of a chapter is named before the reader crosses it.
   for (const panel of panels(await open(route(3))))
     assert.match(panel, /aria-label="Дальше · глава «Запись»: Первый дубль"/);

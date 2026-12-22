@@ -257,7 +257,7 @@ export function lessonPage(view: LessonView) {
   const hint = next ? `${kicker}: ${h(next.title)}` : "";
   const forward = next
     ? `<a class="ab go" data-next href="${h(address(next))}" aria-label="${hint}" title="${hint}"><span>Дальше</span>${icon("next", 18)}</a>`
-    : `<a class="ab go" data-back href="${programmeRoute}"><span>К программе</span>${icon("next", 18)}</a>`;
+    : `<a class="ab go" data-back href="${programmeRoute}"><span>Программа</span>${icon("next", 18)}</a>`;
   const place = programme ? lessonPlace(programme, id) : "";
   const context: Partial<CabinetPage> = programme
     ? {
