@@ -100,7 +100,7 @@ def other_profiles(page, origin, destination, width, action):
 
     start("buyer", "Покупатель курса")
     expect(page.locator(".i-study")).to_contain_text("Наблюдение за светом")
-    page.locator(".i-study a.iprimary").click()
+    page.locator(".i-courses a.itile").filter(has_text="Наблюдение за светом").click()
     expect(page.locator(".prog")).to_contain_text("Вечерний свет")
     finish("buyer", "Без оплаты · Нет членства")
 
