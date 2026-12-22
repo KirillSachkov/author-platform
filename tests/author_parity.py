@@ -513,20 +513,6 @@ async def reports(editor, cabinet, source):
         "events/contact?contact=" + contact
     )
     assert await request(editor, "checks", "diagnostics") == cabinet("diagnostics")
-    trial = await request(
-        editor, "checks", "simulate", profile="guest", step="open", operationId=uid()
-    )
-    assert trial["role"] == "guest" and trial["revision"] == revision
-    assert (
-        await request(
-            editor,
-            "checks",
-            "simulate",
-            profile="guest",
-            step="finish",
-            operationId=trial["operation"],
-        )
-    ) == {"finished": True}
     draft = dict(
         issue=29,
         revision=revision,

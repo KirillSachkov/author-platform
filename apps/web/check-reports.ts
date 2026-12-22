@@ -10,7 +10,9 @@ import { hasSameOrigin, readJsonBody } from "./auth-proxy.js";
 import { closedPage, sendAdmin } from "./admin-shell.js";
 import { escapeHtml } from "./html.js";
 import { readFeatureChecks, type Scenario } from "./feature-check-registry.js";
-import { trialsEnabled } from "./trial-gateway.js";
+// Isolated runs keep their own reports out of the stand registry.
+const reportsEnabled =
+  process.env.PLATFORM_VERIFICATION === "local" && !process.env.SCENARIO_CHILD;
 
 function remote(headers: HeadersInit, body?: string) {
   return fetch(new URL(reportsPath, process.env.API_URL), {
@@ -64,7 +66,7 @@ export async function serveReports(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("cache-control", "no-store");
   const form = req.url === recordForm;
   if (
-    !trialsEnabled ||
+    !reportsEnabled ||
     !(req.method === "POST" || (!form && req.method === "GET"))
   ) {
     res.writeHead(404).end();

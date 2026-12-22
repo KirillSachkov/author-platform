@@ -8,22 +8,10 @@ import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
 import {
-  isProfileRoute,
-  profileSelection,
-  profilesEnabled,
-  refuseProfiles,
-  serveProfile,
-} from "./profile-gateway.js";
-import {
   reportsPath,
   recordForm,
 } from "../../packages/contracts/check-reports.js";
 import { serveReports } from "./check-reports.js";
-import { serveTrial } from "./trial-gateway.js";
-import {
-  trialForm,
-  simulationApi,
-} from "../../packages/contracts/verification-profiles.js";
 import { redirectFormerLesson } from "./former-lesson.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
@@ -270,20 +258,6 @@ const serve: RequestListener = (req, res) => {
     else sendStatic(req, res, asset.bytes, asset.type);
     return;
   }
-  if (req.url?.startsWith(trialForm) || req.url?.startsWith(simulationApi)) {
-    serveTrial(req, res).catch(() => res.writeHead(503).end());
-    return;
-  }
-  if (
-    profilesEnabled &&
-    !runHost.test(req.headers.host ?? "") &&
-    (isProfileRoute(req) || profileSelection(req) !== undefined)
-  ) {
-    serveProfile(req, res).catch(() =>
-      res.headersSent ? res.destroy() : res.writeHead(503).end(),
-    );
-    return;
-  }
   if (
     runHost.test(req.headers.host ?? "") ||
     req.url === scenarioApi ||
@@ -298,10 +272,6 @@ const serve: RequestListener = (req, res) => {
       return;
     }
     serveRun(req, res).catch(() => res.writeHead(503).end());
-    return;
-  }
-  if (isProfileRoute(req)) {
-    refuseProfiles(res);
     return;
   }
   if (req.method === "GET" && req.url?.startsWith("/materials/")) {
