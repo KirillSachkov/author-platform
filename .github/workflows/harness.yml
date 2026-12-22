@@ -9,13 +9,14 @@ on:
 permissions:
   contents: read
 # A new commit replaces the running check of the same pull request. On main one run works
-# and only the newest revision waits.
+# and only the newest revision waits. A hung job is stopped by its time limit: rerun it.
 concurrency:
   group: harness-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       documents: ${{ steps.changes.outputs.documents }}
       heavy: ${{ steps.changes.outputs.heavy }}
@@ -43,6 +44,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,6 +62,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,6 +106,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -129,12 +133,9 @@ jobs:
               python3 tests/stand-smoke.py --evidence "$out" --browser google-chrome
               python3 tests/identity-stand.py > "$out/identity.json"
               python3 tests/feature-checks-stand.py --report "$out/feature-checks.json"
-              python3 -m venv "$RUNNER_TEMP/profiles-browser"
-              "$RUNNER_TEMP/profiles-browser/bin/pip" install playwright==1.56.0
-              "$RUNNER_TEMP/profiles-browser/bin/playwright" install ffmpeg
-              "$RUNNER_TEMP/profiles-browser/bin/python" tests/verification-profiles-stand.py --browser "$out/trials" > "$out/profiles.json"
               python3 tests/contact-stand.py > "$out/contact.json"
               python3 tests/student-access-stand.py > "$out/student-access.json"
+              python3 tests/local-roles-stand.py
               ;;
             bot)
               ./stand up
@@ -191,6 +192,7 @@ jobs:
       matrix:
         scenario: [purchase, club, history, club-community, club-acceptance]
     runs-on: ${{ matrix.scenario == 'club-acceptance' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -248,6 +250,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -297,6 +300,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       AUTHOR_AGENT_ENVIRONMENT: test
       AUTHOR_AGENT_INSTALLATION: 00000000-0000-4000-8000-000000000158
@@ -363,6 +367,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -412,6 +417,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -468,6 +474,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.documents != 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -506,6 +513,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -518,6 +526,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -578,6 +587,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -619,6 +629,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -647,6 +658,7 @@ jobs:
   receive-release:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -667,6 +679,7 @@ jobs:
     needs: [scope, editorial, learning-video]
     if: needs.scope.outputs.heavy == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -699,6 +712,7 @@ jobs:
     if: always()
     needs: [scope, code, interface, stand, commerce, learning-video, editorial, course-release, club-tariffs, club-agreements, stand-control, rehearsal, backup-restore, release, receive-release, author-acceptance]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}

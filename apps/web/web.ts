@@ -1,29 +1,15 @@
 import { createHash } from "node:crypto";
 import { serveRecording } from "./recording-stream.js";
-import { inspectPage } from "./reader-view.js";
-import { readCabinet } from "./cabinet-shell.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { isAuthoringRoute, serveAuthoring } from "./authoring.js";
 import {
-  isProfileRoute,
-  profileSelection,
-  profilesEnabled,
-  refuseProfiles,
-  serveProfile,
-} from "./profile-gateway.js";
-import {
   reportsPath,
   recordForm,
 } from "../../packages/contracts/check-reports.js";
 import { serveReports } from "./check-reports.js";
-import { serveTrial } from "./trial-gateway.js";
-import {
-  trialForm,
-  simulationApi,
-} from "../../packages/contracts/verification-profiles.js";
 import { redirectFormerLesson } from "./former-lesson.js";
 import { serveRun } from "./scenario-gateway.js";
 import {
@@ -125,7 +111,6 @@ const scripts = new Map(
     "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
     "/cabinet-navigation.js": "./cabinet-navigation.js",
-    "/reader-path.js": "./reader-path.js",
     "/navigation-prototype.js": "./navigation-prototype.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
@@ -228,14 +213,7 @@ function sendStatic(
 const handleRequest: RequestListener = (req, res) => {
   const render = () =>
     localRequest.run(allowLocalRoles(req), () => serve(req, res));
-  if (
-    req.url?.includes("?") &&
-    new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)).has("viewAs")
-  ) {
-    inspectPage(req, res, readCabinet, render).catch(() =>
-      res.writeHead(503).end(),
-    );
-  } else render();
+  render();
 };
 const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {
@@ -270,20 +248,6 @@ const serve: RequestListener = (req, res) => {
     else sendStatic(req, res, asset.bytes, asset.type);
     return;
   }
-  if (req.url?.startsWith(trialForm) || req.url?.startsWith(simulationApi)) {
-    serveTrial(req, res).catch(() => res.writeHead(503).end());
-    return;
-  }
-  if (
-    profilesEnabled &&
-    !runHost.test(req.headers.host ?? "") &&
-    (isProfileRoute(req) || profileSelection(req) !== undefined)
-  ) {
-    serveProfile(req, res).catch(() =>
-      res.headersSent ? res.destroy() : res.writeHead(503).end(),
-    );
-    return;
-  }
   if (
     runHost.test(req.headers.host ?? "") ||
     req.url === scenarioApi ||
@@ -298,10 +262,6 @@ const serve: RequestListener = (req, res) => {
       return;
     }
     serveRun(req, res).catch(() => res.writeHead(503).end());
-    return;
-  }
-  if (isProfileRoute(req)) {
-    refuseProfiles(res);
     return;
   }
   if (req.method === "GET" && req.url?.startsWith("/materials/")) {

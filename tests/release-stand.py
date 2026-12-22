@@ -90,8 +90,7 @@ def rehearse(bundle):
         if service != "ingress":
             assert not any((details["HostConfig"]["PortBindings"] or {}).values())
     assert json.loads(run("docker", "network", "inspect", project + "_default").stdout)[0]["Internal"]
-    check_profiles = runpy.run_path(str(ROOT / "tests/verification-profiles-stand.py"))["inspect_profiles"]
-    profiles = check_profiles(first)
+    check_drafts = runpy.run_path(str(ROOT / "tests/release_drafts.py"))["inspect_drafts"]
     again, _ = deploy()
     assert again["manifest"] == manifest and containers(project) == container_ids
     psql = ["docker", "exec", "-i", project + "-postgres-1", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "platform"]
@@ -100,7 +99,7 @@ def rehearse(bundle):
     def inspect():
         return json.loads(run("python3", "tools/preview-snapshot.py", project, "local").stdout)
     probe = {}
-    check_profiles(first, probe)
+    check_drafts(first, probe)
     baseline = inspect()
     services = [project+"-"+name+"-1" for name in ("web","worker","telegram","api")]
     run("docker", "stop", *services)
@@ -149,7 +148,7 @@ def rehearse(bundle):
     repaired = commit_migration("SELECT 1;\n", "Synthetic forward repair")
     restored, sample = deploy()
     assert restored["revision"] == repaired and restored["project"] == project and sample["sample"] == "synthetic-retained"
-    check_profiles(restored, probe)
+    check_drafts(restored, probe)
     run("docker", "stop", project+"-worker-1")
     try:
         assert run("python3", "tools/preview-snapshot.py", project, "local", check=False).returncode
@@ -159,7 +158,7 @@ def rehearse(bundle):
     final = inspect()
     for key in ("drafts", "objects", "volumes"):
         assert baseline[key] == final[key]
-    return dict(previewPreserved=True, revision=first["revision"], profiles=profiles, bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
+    return dict(previewPreserved=True, revision=first["revision"], bundleId=transfer["bundleId"], images=manifest["images"], repeat="same containers",
                 concurrent="refused", migration=dict(revision=broken, sqlstate="22012", rolledBack=True),
                 repair=dict(revision=repaired, sample=sample["sample"]), https="verified", provider="controlled")
 

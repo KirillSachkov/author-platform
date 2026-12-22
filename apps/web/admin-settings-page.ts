@@ -4,7 +4,6 @@ import {
   profilesPath,
   profilesView,
 } from "../../packages/contracts/author-connections.js";
-import { profileMenu } from "../../packages/contracts/verification-profiles.js";
 import {
   adminHead,
   adminRow,
@@ -20,7 +19,6 @@ import { readOffers } from "./admin-sales-page.js";
 import { authorLive, authorNews } from "./author-routes.js";
 import { readAuthorAccess } from "./auth-proxy.js";
 import { escapeHtml as h } from "./html.js";
-import { profilesEnabled } from "./profile-gateway.js";
 import { noticeSettings } from "./student-panel.js";
 
 export const settingsRoute = "/author/settings";
@@ -158,17 +156,6 @@ ${group("Проверка", [
     route: "/author/diagnostics",
     aside: open,
   },
-  ...(profilesEnabled
-    ? [
-        {
-          icon: "eye",
-          title: "Проверочные профили",
-          sub: "Кабинет глазами гостя, покупателя и участника",
-          route: profileMenu,
-          aside: open,
-        },
-      ]
-    : []),
 ])}`,
     }),
   );

@@ -1618,14 +1618,8 @@ for (const retry of [false, true]) await test("deferred lesson starts once per a
 test("studio author keeps the header and visible content across reader pages", async (t) => {
   const { page, go, programme } = await openCourse(t, { lessonCards: true, author: true, viewport: {width: 1360,height: 800} });
   await go("/");
-  await page.locator("[data-view-switch]").waitFor({timeout:3000});
-  for (const route of ["/orders", "/offers", "/"]) {
-    await page.evaluate(path => {
-      history.replaceState(null, "", path);
-      document.dispatchEvent(new Event("cabinet:visit"));
-    }, route);
-    assert.equal(await page.locator("[data-view-switch]").isVisible(), route === "/");
-  }
+  await page.locator(".ghead").waitFor({timeout:3000});
+  assert.equal(await page.locator("[data-view-switch]").count(), 0);
   await page.evaluate(() => {
     window.header = document.querySelector(".ghead");
     function sample() {
@@ -1638,7 +1632,6 @@ test("studio author keeps the header and visible content across reader pages", a
     await page.locator('a[href="'+to+'"]:visible').first().click({timeout:3000});
     await page.waitForURL(u => u.pathname + u.search === to, {timeout:3000});
     assert.ok(await page.evaluate(() => window.header === document.querySelector(".ghead") && !window.flash));
-    assert.equal(await page.locator("[data-view-choice]").first().evaluate(a => a.pathname), new URL(page.url()).pathname);
   }
 });
 
@@ -1956,9 +1949,8 @@ test("mobile studio shows recent courses and keeps author tools in the menu", as
   assert.deepEqual(await page.locator(".i-courses .itile strong").allTextContents(),
     ["Курс 4", "Курс 3", "Курс 2"]);
   assert.ok(await page.locator(".ghead .logo").isVisible());
-  assert.ok(!await page.locator("[data-view-switch]").isVisible());
   await page.getByRole("button", { name: "Меню", exact: true }).tap();
-  assert.ok(await page.getByText("Смотреть как", { exact: true }).isVisible());
+  assert.equal(await page.getByText("Смотреть как", { exact: true }).count(), 0);
   await page.getByRole("button", { name: "Сменить тему" }).tap();
   assert.equal(await page.locator("html").getAttribute("data-scheme"), "dark");
   await page.keyboard.press("Escape");

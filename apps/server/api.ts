@@ -37,11 +37,9 @@ import {
 import { videoWebhook, handleMaterials } from "./modules/materials/index.js";
 import { createServer } from "node:http";
 import { reportsPath } from "../../packages/contracts/check-reports.js";
-import { simulationApi } from "../../packages/contracts/verification-profiles.js";
 import {
   getStandSample,
   handleDiagnostics,
-  handleTrial,
   handleReports,
 } from "./modules/stand/index.js";
 
@@ -81,7 +79,6 @@ const identity = toNodeHandler((request: Request) =>
   ),
 );
 const reports = toNodeHandler(handleReports);
-const trial = toNodeHandler(handleTrial);
 import { formerLessonPath } from "../../packages/contracts/transfer-entry.js";
 import { formerLessonFor } from "./modules/transfer/index.js";
 export const apiServer = createServer((req, res) => {
@@ -98,25 +95,9 @@ export const apiServer = createServer((req, res) => {
       .catch(() => res.writeHead(503).end());
     return;
   }
-  if (req.url === reportsPath || req.url?.startsWith(simulationApi)) {
+  if (req.url === reportsPath) {
     res.setHeader("cache-control", "private, no-store");
-    (req.url === reportsPath ? reports : trial)(req, res).catch(() =>
-      res.writeHead(503).end(),
-    );
-    return;
-  }
-  if (
-    process.env.PLATFORM_VERIFICATION === "local" &&
-    !process.env.SCENARIO_CHILD &&
-    req.url?.startsWith("/internal/profiles/")
-  ) {
-    import("./modules/stand/index.js")
-      .then(({ serveProfileView }) => serveProfileView(req, res))
-      .catch(() =>
-        res.headersSent
-          ? res.destroy()
-          : res.writeHead(503).end("Проверочные профили временно недоступны."),
-      );
+    reports(req, res).catch(() => res.writeHead(503).end());
     return;
   }
   if (req.url?.startsWith("/internal/scenarios/")) {

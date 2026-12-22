@@ -244,7 +244,7 @@ export function courseMaterials(view: ProgrammeView) {
   if (sortValue)
     found.sort((a, b) => sortValue(a).localeCompare(sortValue(b), "ru"));
   const source = new URLSearchParams(params);
-  for (const key of ["fragment", "demoStarted", "viewAs"]) source.delete(key);
+  for (const key of ["fragment", "demoStarted"]) source.delete(key);
   const destination = (lesson: Lesson) => {
     const route = lesson.route ?? `/courses/${course.id}/lessons/${lesson.id}`;
     const url = new URL(route, "http://localhost");

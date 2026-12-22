@@ -30,39 +30,6 @@
 body {
   zoom: var(--scale);
 }
-/* The owner's profile switch floats over the page it shows. */
-.probar {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  translate: -50% 0;
-  z-index: 14;
-  box-sizing: border-box;
-  max-width: calc(100% - 24px);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 10px 18px;
-  border-radius: 18px;
-  background: var(--ink);
-  color: var(--inkfg);
-  font-size: 13px;
-  line-height: 1.4;
-}
-.probar form {
-  margin: 0;
-}
-.probar :is(a, button) {
-  color: var(--accd);
-  font-weight: 600;
-}
-@media (max-width: 699.98px) {
-  .probar {
-    bottom: 86px;
-  }
-}
 :is(.cbar, .course-path) .back-link {
   display: inline-flex;
   align-items: center;
@@ -82,11 +49,3 @@ body {
 @media (hover: hover) {
   :is(.cbar, .course-path) .back-link:hover { color: var(--fg); }
 }
-.probar.trial {
-  width: min(94%, 520px);
-  max-height: 60dvh;
-  overflow: auto;
-}
-.probar.trial summary { cursor: pointer; font-weight: 700; }
-.trial-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.probar.trial :is(a,button,summary) { min-height: 36px; align-content: center; }

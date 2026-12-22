@@ -1,4 +1,3 @@
-import { inspection } from "./reader-view.js";
 import {
   agreementForm,
   fetchPresentation,
@@ -239,7 +238,7 @@ export async function clubPage(cookie: string) {
   const get = (path: string) =>
     fetch(new URL("/api/v1/" + path, process.env.API_URL), {
       headers: {
-        cookie: inspection() && path.startsWith("commerce/") ? "" : cookie,
+        cookie,
         ...extendedClubPlans,
       },
       redirect: "error",
@@ -247,11 +246,9 @@ export async function clubPage(cookie: string) {
   const [club, catalog, recurring, cabinet, orders] = await Promise.all([
     get("courses/club"),
     get("commerce/offers?enrollment=1"),
-    inspection()
-      ? new Response(null, { status: 401 })
-      : get("commerce/subscription"),
+    get("commerce/subscription"),
     cabinetOrNull(cookie),
-    inspection() ? [] : readOrders(cookie).catch(() => []),
+    readOrders(cookie).catch(() => []),
   ]);
   if (!club.ok && club.status !== 401) throw new Error("Club unavailable");
   const data = club.ok ? clubView.parse(await club.json()) : null;

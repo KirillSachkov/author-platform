@@ -1,4 +1,3 @@
-import { inspection, viewSwitch } from "./reader-view.js";
 import { rolePanel } from "./local-roles.js";
 import {
   cabinetView,
@@ -67,7 +66,7 @@ export function cabinetOrNull(
 export const isMember = (cabinet: Cabinet | null) =>
   Boolean(cabinet?.club.lifetime || cabinet?.club.expires);
 export const canPreviewClub = (cabinet: Cabinet | null) =>
-  !!cabinet?.author && !isMember(cabinet) && !inspection();
+  !!cabinet?.author && !isMember(cabinet);
 export const homeRole = (cabinet: Cabinet | null) =>
   cabinet
     ? [
@@ -336,12 +335,10 @@ export function cabinetPage(page: CabinetPage) {
   const bottom = solo
     ? ""
     : `<nav class="nav" aria-label="Основная навигация">${globalLinks(true)}${profileTab}</nav>`;
-  // Overview filtering and replay paging are local even during inspection.
   const scripts = (page.scripts ?? [])
-    .filter((src) => !inspection() || src === "/home.js")
     .map((src) => `<script type="module" src="${src}"></script>`)
     .join("");
-  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${inspection() ? `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">` : ""}${cabinetHead}</head><body class="${cls}">${viewSwitch(cabinet)}${mobileActions}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
+  return `<!doctype html><html lang="ru" data-scheme="light" data-layout="D" data-cards="A" data-tools="B"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${h(page.title)} · Учебный кабинет</title>${cabinetHead}</head><body class="${cls}">${mobileActions}${header}${side}<div class="main">${topTabs}${page.bars ? `<div class="bars">${page.bars}</div>` : ""}<main class="view">${rolePanel(!signedIn ? "guest" : cabinet.author ? "author" : "buyer")}${body}</main>${page.dock ?? ""}</div>${bottom}${page.sheets ?? ""}<div data-toasts role="status" aria-live="polite">${page.status ?? ""}</div>${scripts}</body></html>`;
 }
 
 export function sectionHead(

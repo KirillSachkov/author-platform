@@ -205,8 +205,7 @@ export async function serveFeatureChecks(
           provider: entry.provider,
         });
     }
-    content = `<a class="btn pri auto" href="/author/profiles">Открыть проверочные профили</a>
-    ${
+    content = `${
       reports
         ? reportForm(
             scenarios.map((item) => item.row),

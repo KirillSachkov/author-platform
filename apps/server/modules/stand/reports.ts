@@ -6,11 +6,16 @@ import {
 import { readdir } from "node:fs/promises";
 import { readJson } from "../../../../packages/runtime/read-json.js";
 import { authorizeAuthor } from "../delegation/index.js";
-import { simulationEnabled } from "./trials.js";
 import { recordReport, checkReports } from "./adapters/database.js";
 
+function reportsEnabled() {
+  return (
+    process.env.PLATFORM_VERIFICATION === "local" && !process.env.SCENARIO_CHILD
+  );
+}
+
 export async function handleReports(request: Request) {
-  if (!simulationEnabled()) return new Response(null, { status: 404 });
+  if (!reportsEnabled()) return new Response(null, { status: 404 });
   const owner = await authorizeAuthor(request.headers);
   if (owner instanceof Response) return owner;
   if (request.method === "GET")

@@ -1023,87 +1023,26 @@ await test("home shares one dashboard across course, author, member and empty ac
   }
 });
 
-await test("only the author can inspect another reader view without changing their session", async (t) => {
+await test("the author sees only their own cabinet, without a reader view switch", async (t) => {
+  const seen: string[] = [];
   const web = await startWebFixture((req, res) => {
-    if (req.url === "/api/v1/courses/cabinet") {
-      const cookie = req.headers.cookie ?? "";
+    seen.push(req.headers.cookie ?? "");
+    if (req.url === "/api/v1/courses/cabinet")
       return json(res, 200, {
         ...cabinet,
-        author:
-          cookie.startsWith("session=author") &&
-          !cookie.includes("author_reader_view="),
+        author: (req.headers.cookie ?? "").startsWith("session=author"),
       });
-    }
-    if (req.url?.includes("/assets/")) {
-      const cookie = req.headers.cookie;
-      return json(
-        res,
-        cookie?.includes("author_reader_view=member") &&
-          !cookie.includes("hidden_news=")
-          ? 200
-          : 403,
-        {},
-      );
-    }
     return json(res, 503, {});
   });
   t.after(web.close);
-  const open = (path: string, role = "author") =>
-    fetch(web.url + path, { headers: { cookie: "session=" + role } });
-  assert.equal((await open("/?viewAs=member", "reader")).status, 403);
-  assert.doesNotMatch(
-    await (await open("/", "reader")).text(),
-    /data-view-switch/,
-  );
-  assert.match(await (await open("/")).text(), /Смотреть как/);
-  for (const role of ["guest", "registered", "member"]) {
-    const reply = await open("/?viewAs=" + role);
-    assert.equal(reply.headers.get("set-cookie"), null);
+  const open = (path: string) =>
+    fetch(web.url + path, { headers: { cookie: "session=author" } });
+  for (const path of ["/", "/?viewAs=member"]) {
+    const reply = await open(path);
+    assert.equal(reply.status, 200);
     const html = await reply.text();
-    assert.match(html, /Вернуться к автору/);
-    assert.ok(html.includes('data-view-switch="' + role + '"'));
-    if (role === "member") {
-      assert.match(html, /Знакомство и чат скрыты/);
-      assert.match(html, /src="\/home\.js"/);
-      assert.doesNotMatch(html, /src="\/(community|knowledge|live)\.js"/);
-      assert.match(html, /connect-src 'none'; form-action 'none'/);
-    }
-    assert.doesNotMatch(html, /aria-label="Админка"/);
+    assert.doesNotMatch(html, /Смотреть как|data-view-switch/);
+    assert.match(html, /aria-label="Админка"/);
   }
-  const guest = await fetch(
-    web.url + "/courses/library?filter=received&viewAs=guest",
-    {
-      headers: { cookie: "session=author" },
-      redirect: "manual",
-    },
-  );
-  assert.equal(guest.status, 401);
-  assert.match(await guest.text(), /data-view-switch="guest"/);
-  const key = "00000168-0000-4000-8000-000000000001";
-  for (const prefix of ["/api/v1", "/api/v1/courses/" + key]) {
-    const asset = prefix + "/lessons/" + key + "/assets/" + key;
-    assert.equal(
-      (await open(asset + "?viewAs=member", "author; hidden_news=synthetic"))
-        .status,
-      200,
-    );
-    assert.equal((await open(asset + "?viewAs=guest")).status, 403);
-    assert.equal((await open(asset + "?viewAs=member", "reader")).status, 403);
-  }
-  assert.equal((await open("/?viewAs=author")).status, 400);
-  assert.equal(
-    (await open("/?viewAs=00000168-0000-4000-8000-000000000001")).status,
-    404,
-  );
-  assert.equal((await open("/author?viewAs=member")).status, 404);
-  assert.equal(
-    (
-      await fetch(web.url + "/?viewAs=member", {
-        method: "POST",
-        headers: { cookie: "session=author" },
-      })
-    ).status,
-    404,
-  );
-  assert.match(await (await open("/")).text(), /aria-label="Админка"/);
+  assert.ok(seen.every((cookie) => !cookie.includes("author_reader_view=")));
 });

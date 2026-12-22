@@ -1565,54 +1565,6 @@ html[data-cards] .app.im .main .bars .lbar:empty {display:none}
 .app .set-group .h2 {margin:0 6px}
 .app .set-group ol {margin-bottom:0}
 
-.reader-switch {
-  position: fixed;
-  z-index: 120;
-  right: 20px;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  width: max-content;
-  max-width: min(320px, 90vw);
-  color: var(--fg);
-  background: var(--card);
-  border: 1px solid var(--sec);
-  border-radius: 20px;
-  box-shadow: var(--lift);
-  font-size: 14px;
-  font-weight: 600;
-}
-.reader-switch summary {
-  cursor: pointer;
-  padding: 12px 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--acct);
-}
-.reader-switch div {
-  padding: 0 6px 6px;
-  max-height: 55dvh;
-  overflow: auto;
-}
-.reader-switch a, .reader-switch small {
-  display: block;
-  padding: 10px 12px;
-  border-radius: 14px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.reader-switch a:hover, .reader-switch [aria-current] {
-  background: var(--sec);
-}
-.reader-switch small {
-  color: var(--mfg);
-}
-@media (width < 960px) {
-  .reader-switch {
-    bottom: calc(88px + env(safe-area-inset-bottom));
-    right: 12px;
-  }
-}
-
 /* Keep the server-rendered page visible from first paint through navigation. */
 html[data-layout] .app .view.enA,
 html[data-layout] .app .mlist { animation: none; }
@@ -1861,12 +1813,6 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
     color:inherit;
     font:600 14px Manrope,sans-serif;
   }
-  #reader-actions .reader-switch {
-    position:static;
-    width:100%;
-    box-shadow:none;
-    border:none;
-  }
   .app.nv-top:not(.solo):has(.course-crumbs,.object-heading > .mobile-menu) {--head:0px}
   .app:has(.course-crumbs,.object-heading > .mobile-menu) > .ghead.ghead {display:none}
   .app .course-crumbs {padding-top:6px}
@@ -1981,7 +1927,6 @@ html[data-cards] .app .view .page .course-summary .course-name h1.h1 {font-size:
 .app .btn:is(.tgbtn,[data-telegram-login],#telegram-bot,#telegram-complete,#telegram-link,#contact-bot) {background:#0077b5;color:#fff}
 .app.solo > :is(.ghead,.nav,.side),
 .app.solo .main > .section-tabs,
-.app.solo .reader-switch,
 .app.solo :is(#telegram-step,#telegram-approved) > :is(.hdr,.abk) {display:none!important}
 .app.solo .statw h1:focus,
 .app.solo .authw h1:focus {outline:none}

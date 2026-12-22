@@ -1,6 +1,5 @@
-"""Run on a disposable stand with no assigned author."""
+"""Run on a disposable stand. Roles switch inside the stand database."""
 import json
-from pathlib import Path
 from cabinet_fixture import account, web as url, sql
 from http.cookies import SimpleCookie
 from urllib.error import HTTPError
@@ -55,50 +54,67 @@ check(switch, 400, author, {"role": "admin"})
 check(switch, 403, author, {"role": "guest"}, Origin="https://other.example.test")
 check(switch, 404, author, {"role": "guest"}, Host="public.example.test", Origin="http://public.example.test")
 check("/api/v1/author", 200, author)
+
+
+def course(title, session):
+    def command(action, **fields):
+        return json.loads(check("/api/v1/courses", 200, session, {"action": action, **fields})[1])
+    created = command("create", title=title)
+    lesson = command("addLesson", courseId=created["id"], version=created["version"],
+                     title="Урок · " + title, text="Текст · " + title, publish=True)
+    current = command("read", courseId=created["id"])["course"]
+    command("publishProgramme", courseId=created["id"], version=current["version"])
+    return created["id"], lesson["materialId"]
+
+
+def learner_courses(session):
+    return {c["id"] for c in json.loads(check("/api/v1/courses/cabinet", 200, session)[1])["courses"]}
+
+
+published_before = set(sql("SELECT id FROM catalogue_programmes WHERE published IS NOT NULL").split())
+first, first_lesson = course("Роли: первый курс", author)
 buyer = choose("buyer", author)
 panel("/", buyer)
 check("/api/v1/author", 403, buyer)
 check("/author", 403, buyer)
-assert json.loads(check("/api/v1/account", 200, buyer)[1])["email"] == "layout-buyer@example.test"
-assert "Практикум полевой записи" in check("/", 200, buyer)[1]
-lesson = "/api/v1/courses/00000106-0000-4000-8000-000000000001/lessons/00000106-0000-4000-8000-000000000012"
-completed = json.loads(check(lesson, 200, buyer)[1])["completed"]
-check(lesson + "/progress", 200, buyer, {"completed": not completed})
+learner = json.loads(check("/api/v1/account", 200, buyer)[1])
+assert learner["email"] == "learner@example.test"
+# The learner uses the same catalogue as the author and receives every published course.
+assert published_before | {first} <= learner_courses(buyer)
+assert sql("SELECT count(*) FROM catalogue_programmes WHERE id::text LIKE '00000106-%'") == "0"
+club = "SELECT count(*) FROM access_purchase_rights WHERE account_id=:'uid' AND kind='club' AND revoked_at IS NULL AND expires_at IS NULL"
+assert sql(club, uid=learner["accountId"]) == "1"
+lesson = f"/api/v1/courses/{first}/lessons/{first_lesson}"
+assert json.loads(check(lesson, 200, buyer)[1])["completed"] is False
+check(lesson + "/progress", 200, buyer, {"completed": True})
 choose("guest", buyer)
 check("/api/v1/account", 401)
 check("/author", 401)
-again = choose("buyer")
-assert json.loads(check(lesson, 200, again)[1])["completed"] != completed
-check(lesson + "/progress", 200, again, {"completed": completed})
+
+# A course published later reaches the learner on the next switch; progress stays.
+author = choose("author")
+second, _ = course("Роли: второй курс", author)
+again = choose("buyer", author)
+assert {first, second} <= learner_courses(again)
+assert json.loads(check(lesson, 200, again)[1])["completed"] is True
+assert sql(club, uid=learner["accountId"]) == "1"
 choose("guest", choose("author", again))
 
-# A different user with the same address must not inherit demo sign-in.
+# The panel signs in whoever is the assigned author, including a real account.
 sql("""BEGIN;
-UPDATE identity."user" SET email='former@example.test' WHERE id='local-author';
 INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
-VALUES ('other-author','Другой автор','author@example.test',true,now(),now());
+VALUES ('other-author','Другой автор','owner@example.test',true,now(),now());
 UPDATE identity.author SET user_id='other-author' WHERE user_id='local-author';
 COMMIT;""")
 try:
-    assert not check(switch, 409, body={"role":"author"})[0].get("Set-Cookie")
-    # Rehearse the same account being present *before* the upgrade.
-    migration = Path("apps/server/modules/identity/migrations/146-local-author.sql").read_text()
-    sql("BEGIN; ALTER TABLE identity.legacy_demo_author RENAME TO saved_demo_author;\n" +
-        migration + "\nCOMMIT;")
-    try:
-        legacy = choose("author")
-        assert json.loads(check("/api/v1/account", 200, legacy)[1])["accountId"] == "other-author"
-        check("/author", 200, legacy)
-        choose("guest", legacy)
-    finally:
-        sql("""BEGIN;
-        DROP TABLE identity.legacy_demo_author;
-        ALTER TABLE identity.saved_demo_author RENAME TO legacy_demo_author;
-        COMMIT;""")
+    owner = choose("author")
+    assert json.loads(check("/api/v1/account", 200, owner)[1])["accountId"] == "other-author"
+    check("/author", 200, owner)
+    assert json.loads(check("/api/v1/account", 200, choose("buyer", owner))[1])["email"] == "learner@example.test"
 finally:
     sql("""BEGIN;
     UPDATE identity.author SET user_id='local-author' WHERE user_id='other-author';
+    DELETE FROM identity.session WHERE "userId"='other-author';
     DELETE FROM identity."user" WHERE id='other-author';
-    UPDATE identity."user" SET email='author@example.test' WHERE id='local-author';
     COMMIT;""")
-print("PASS: fixed roles, origin, host, permissions and session revocation")
+print("PASS: one database, assigned author, learner access, origin, host and session revocation")

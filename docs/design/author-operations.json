@@ -176,9 +176,6 @@
       "sales.setMemberSales",
       "support.list"
     ],
-    "/author/profiles": [
-      "checks.simulate"
-    ],
     "/author/settings": [
       "settings.connection",
       "author_context",
@@ -255,12 +252,6 @@
       "operation": "Лично принять результат",
       "api": "POST /api/v1/author/checks",
       "access": "Отметка owner доступна только из сессии владельца. Технический отчёт принимает и MCP."
-    },
-    {
-      "route": "/author/profiles",
-      "operation": "Переключить представление в браузере и вернуться в кабинет",
-      "api": "POST /author/profiles/exit",
-      "access": "Личная сессия владельца. Проверочные действия отдельного профиля доступны через checks.simulate."
     },
     {
       "route": "/author/settings",

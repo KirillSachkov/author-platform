@@ -261,12 +261,12 @@ async function endSession(headers: Headers) {
 }
 
 import { demoAccount, identityConnection } from "./adapters/database.js";
-export async function switchLocalRole(headers: Headers, role: LocalRole) {
-  if (role === "guest") return endSession(headers);
-  const account = await demoAccount(role);
-  if (!account) return error(409, "demo_account_unavailable");
+export function localAccount(role: Exclude<LocalRole, "guest">) {
+  return demoAccount(role);
+}
+export async function switchLocalRole(headers: Headers, account?: string) {
   const ended = await endSession(headers);
-  if (!ended.ok) return ended;
+  if (!account || !ended.ok) return ended;
   return identityConnection.transaction().execute(async (db) => {
     const response = await issueVerifiedSession(account, db);
     return response.ok ? cookieResponse(response) : error(503, "unavailable");

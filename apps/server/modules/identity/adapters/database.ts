@@ -301,7 +301,9 @@ export async function grantRecipients(
   ).rows;
 }
 
-// Never promote an existing account or replace an assigned author.
+// The local stand panel signs in whoever is the assigned author. A stand
+// without an author gets the synthetic one, never a promoted account. The learner is a synthetic
+// account in the same database and never an author.
 export async function demoAccount(role: "author" | "buyer") {
   if (role === "author") {
     await database.query(`WITH created AS (
@@ -310,13 +312,16 @@ export async function demoAccount(role: "author" | "buyer") {
       WHERE NOT EXISTS (SELECT FROM identity.author)
       ON CONFLICT DO NOTHING RETURNING id
     ) INSERT INTO identity.author(user_id) SELECT id FROM created ON CONFLICT DO NOTHING`);
+    const result = await database.query<{ id: string }>(
+      `SELECT id FROM identity."user" JOIN identity.author ON user_id=id LIMIT 1`,
+    );
+    return result.rows[0]?.id;
   }
+  await database.query(`INSERT INTO identity."user"(id,name,email,"emailVerified","createdAt","updatedAt")
+    VALUES ('local-learner','Ученик','learner@example.test',true,now(),now())
+    ON CONFLICT DO NOTHING`);
   const result = await database.query<{ id: string }>(
-    role === "author"
-      ? `SELECT id FROM identity."user" JOIN identity.author ON user_id=id
-      WHERE email='author@example.test' AND "emailVerified"
-        AND (id='local-author' OR id IN (SELECT user_id FROM identity.legacy_demo_author))`
-      : `SELECT id FROM identity."user" WHERE id='layout-buyer-106' AND email='layout-buyer@example.test'
+    `SELECT id FROM identity."user" WHERE id='local-learner' AND email='learner@example.test'
       AND "emailVerified" AND NOT EXISTS (SELECT FROM identity.author WHERE user_id=id)`,
   );
   return result.rows[0]?.id;

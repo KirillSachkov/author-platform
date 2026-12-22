@@ -6,7 +6,6 @@ import {
 } from "../../packages/contracts/event-feed.js";
 import { materialPath } from "../../packages/contracts/materials.js";
 import { reportsPath } from "../../packages/contracts/check-reports.js";
-import { simulationApi } from "../../packages/contracts/verification-profiles.js";
 import { diagnosticsPath } from "../../packages/contracts/diagnostics.js";
 import { supportPath } from "../../packages/contracts/support.js";
 import { createHash } from "node:crypto";
@@ -38,11 +37,7 @@ import {
   supportMaterials,
 } from "./modules/catalogue/index.js";
 import { handleMaterials } from "./modules/materials/index.js";
-import {
-  handleDiagnostics,
-  handleTrial,
-  handleReports,
-} from "./modules/stand/index.js";
+import { handleDiagnostics, handleReports } from "./modules/stand/index.js";
 
 // A client selects a typed operation, never an HTTP path, session or target host.
 // Invoke the same application handlers as the cabinet, without another network hop.
@@ -205,14 +200,6 @@ export const dispatchAuthorCall: Dispatch = async (call, authorize) => {
           return handleReports(request(reportsPath));
         case "record":
           return handleReports(request(reportsPath, cmd.report));
-        case "simulate":
-          return handleTrial(
-            request(
-              simulationApi + cmd.profile + "/" + cmd.step,
-              {},
-              cmd.operationId,
-            ),
-          );
       }
     }
   }

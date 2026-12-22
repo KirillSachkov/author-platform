@@ -21,7 +21,6 @@ import {
 import { clubEnrollmentPlan } from "./club-enrollment.js";
 import { authorWorkshop } from "./workshop.js";
 import { report } from "./check-reports.js";
-import { trialActions, trialProfiles } from "./verification-profiles.js";
 
 const action = <T extends string>(name: T) =>
   z.strictObject({ action: z.literal(name) });
@@ -88,11 +87,6 @@ export const checksCommand = z.discriminatedUnion("action", [
     report: report.safeExtend({
       channel: z.enum(["automatic", "browser", "external"]),
     }),
-  }),
-  action("simulate").extend({
-    profile: z.enum(Object.keys(trialProfiles)),
-    step: z.enum(Object.keys(trialActions)),
-    operationId: z.uuid(),
   }),
 ]);
 export const attachmentChunk = 96 * 1024;

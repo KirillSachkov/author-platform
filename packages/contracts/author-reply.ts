@@ -17,9 +17,8 @@ import { clubEdition } from "./club-agreement.js";
 import { enrollmentSettings, enrollmentView } from "./club-enrollment.js";
 import { announcementFeed } from "./announcements.js";
 import { manualViews, activityPage, salesReport } from "./analytics.js";
-import { simulationState } from "./verification-profiles.js";
 import { workshopView } from "./workshop.js";
-import { storedReports, revisionSchema } from "./check-reports.js";
+import { storedReports } from "./check-reports.js";
 import { diagnostics } from "./diagnostics.js";
 
 const success = z.strictObject({ ok: z.literal(true) });
@@ -36,8 +35,6 @@ const catalog = z.strictObject({
 });
 export function authorCallTimeout(call: AuthorCall) {
   if (call.tool === "author_context") return 5000;
-  if (call.tool === "checks" && call.command.action === "simulate")
-    return 55000;
   return delegatedRequestTimeout(call.command.action, call.tool);
 }
 type Result = { status: number; view: Record<string, unknown> };
@@ -206,18 +203,6 @@ export function parseAuthorReply(call: AuthorCall, raw: unknown): Result {
           return ok(diagnostics.parse(view));
         case "record":
           return ok(success.parse(view));
-        case "simulate":
-          return ok(
-            cmd.step === "finish"
-              ? z.strictObject({ finished: z.literal(true) }).parse(view)
-              : simulationState
-                  .extend({
-                    revision: revisionSchema,
-                    role: z.literal(cmd.profile),
-                    operation: z.uuid(),
-                  })
-                  .parse(view),
-          );
       }
     }
   }
