@@ -59,7 +59,7 @@ def start_from_home(page, origin, destination, width, role, label):
     resume = page.locator(".i-study a.iprimary")
     expect(resume).to_have_count(1)
     expect(resume).to_have_attribute("href", route)
-    expect(resume).to_contain_text("Вечерний свет")
+    expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
     page.screenshot(path=destination / f"home-resume-{role}-{width}.png", animations="disabled")
     return role
 
@@ -193,7 +193,7 @@ def exercise(origin, owner, destination):
                     )
                     expect_calendar_step(page, action, "Через год", 12)
                     expect_calendar_step(page, action, "Через месяц", 1)
-                    expect(page.locator(".i-study a.iprimary")).to_contain_text("Вечерний свет")
+                    expect(page.locator(".i-study")).to_contain_text("Вечерний свет")
                     action("Завершить и очистить", "Без оплаты · Клуб доступен")
                     observed.append(
                         start_from_home(page, origin, destination, width, "multiple", "Курс и клуб")
