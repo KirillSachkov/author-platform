@@ -18,7 +18,7 @@ class Links(unittest.TestCase):
                                     "[4](b.md#как-менять-1) [5](#свой) [6](https://example.test/x.md)"), [])
 
     def test_report_a_missing_file_and_a_missing_heading(self):
-        self.assertEqual(self.check("[1](c.md) [2](b.md#другое)"),
+        self.assertEqual(self.check("[1](c.md \"Подсказка\") [2](<b.md#другое>)"),
                          ["a.md: нет файла c.md", "a.md: нет раздела b.md#другое"])
 
     def test_ignore_examples_in_code(self):

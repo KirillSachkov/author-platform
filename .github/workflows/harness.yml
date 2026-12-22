@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [accounts, bot, content, grants]
+        scenario: [accounts, bot, content, grants, course-migration]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -161,6 +161,15 @@ jobs:
               python3 tests/workshop-notices-stand.py > "$out/workshop-notices.json"
               python3 tests/manual-grants-stand.py
               python3 tests/intake-journey.py > "$out/intake-journey.json"
+              ;;
+            course-migration)
+              python3 -m venv "$RUNNER_TEMP/migration-browser"
+              "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
+              "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
+              ./stand up
+              "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
+              python3 tests/video-privacy-upgrade.py --stand
+              python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
               ;;
           esac
       - uses: actions/upload-artifact@v4
@@ -239,19 +248,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [playback, progress, tickets]
+        scenario: [playback, progress, tickets, annotations]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Подготовить браузер для глав и субтитров
+        if: matrix.scenario == 'annotations'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --no-audit --no-fund playwright@1.65.1
+          (cd "$RUNNER_TEMP/browser-tools" && npx playwright install --with-deps chromium)
+          echo "BROWSER_TOOLS=$RUNNER_TEMP/browser-tools" >> "$GITHUB_ENV"
       - name: Проверить видео и обучение на выделенном стенде
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           umask 077
           export STAND_KINESCOPE_CONFIG_FILE="$RUNNER_TEMP/video.env"
-          if [ "$SCENARIO" != progress ]; then
+          if [ "$SCENARIO" = annotations ]; then
+            echo 'KINESCOPE_PROJECT_ID=00000000-0000-4000-8000-000000000034' > "$STAND_KINESCOPE_CONFIG_FILE"
+            ./stand heavy -- sh -ec './stand up && python3 tests/video-annotations-stand.py'
+          elif [ "$SCENARIO" != progress ]; then
             PLAYBACK_TEST_IDS=$(python3 tests/video-playback-stand.py --prepare-profile "$STAND_KINESCOPE_CONFIG_FILE")
             export PLAYBACK_TEST_IDS
             if [ "$SCENARIO" = tickets ]; then
@@ -500,7 +518,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [course-migration, previous-bot, transfer]
+        scenario: [previous-bot, transfer]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -531,15 +549,6 @@ jobs:
           out=.evidence/stand
           mkdir -p "$out"
           case "$SCENARIO" in
-            course-migration)
-              python3 -m venv "$RUNNER_TEMP/migration-browser"
-              "$RUNNER_TEMP/migration-browser/bin/pip" install playwright==1.56.0
-              "$RUNNER_TEMP/migration-browser/bin/playwright" install ffmpeg
-              ./stand up
-              "$RUNNER_TEMP/migration-browser/bin/python" tests/scenario-runs-stand.py --migration-only --video-dir "$out/migration" > "$out/course-migration.json"
-              python3 tests/video-privacy-upgrade.py --stand
-              python3 tests/scenario-runs-stand.py > "$out/scenario-runs.json"
-              ;;
             previous-bot)
               (cd .ci/previous-bot && npm ci --no-audit --no-fund && npm run build)
               ./stand up
@@ -681,7 +690,7 @@ jobs:
           path: .evidence/stand-${{ github.event.pull_request.head.sha || github.sha }}/author-acceptance.json
           include-hidden-files: true
           if-no-files-found: error
-  # The one result a merge waits for. A skipped job is a choice of scope.
+  # The one result a merge waits for. A job may be skipped only when scope chose so.
   result:
     name: Harness
     if: always()
@@ -692,4 +701,13 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
-          jq -e 'all(.[]; .result == "success" or .result == "skipped") and .scope.result == "success"' <<< "$RESULTS"
+          jq -e '
+            ["stand-control", "rehearsal", "backup-restore", "release", "receive-release", "author-acceptance"] as $heavy
+            | .scope.outputs as $scope
+            | def expected($run): if $run then "success" else "skipped" end;
+              all($scope.documents, $scope.heavy; . == "true" or . == "false")
+              and all(to_entries[];
+                .key as $job | .value.result == (
+                  if $job == "scope" then "success"
+                  elif $heavy | index($job) then expected($scope.heavy == "true")
+                  else expected($scope.documents != "true") end))' <<< "$RESULTS"

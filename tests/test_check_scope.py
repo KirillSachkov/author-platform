@@ -55,7 +55,10 @@ class ScopeTest(unittest.TestCase):
         for path in ("stand", "compose.yaml", "compose.release.yaml", "Dockerfile", "package-lock.json", ".node-version",
                      ".github/workflows/harness.yml", "tools/backup.py", "tools/scenarios/runtime.mjs",
                      "apps/server/modules/access/migrations/200-new.sql", "apps/server/modules/transfer/index.ts",
-                     "apps/telegram/bot.ts", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py"):
+                     "apps/telegram/bot.ts", "packages/contracts/telegram.ts", "packages/runtime/telegram-relay.ts",
+                     "packages/contracts/transfer.ts", "apps/server/transfer.ts", "apps/server/worker.ts",
+                     "apps/server/modules/access/adapters/transfer.ts",
+                     "apps/server/modules/materials/adapters/objects.ts", "tests/author_evidence.py", "tests/backup-stand.py", "tests/stand-lifecycle.py", "tests/release_drafts.py"):
             with self.subTest(path):
                 self.assertEqual(self.files("apps/web/page.ts", path), {"documents": "false", "heavy": "true"})
 

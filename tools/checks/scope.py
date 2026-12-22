@@ -12,8 +12,10 @@ import sys
 DOCUMENT = re.compile(r"(?:docs/.+|\.agents/.+|[^/]+)\.md")
 HEAVY = re.compile(
     r"stand|compose[^/]*\.yaml|Dockerfile|\.dockerignore|\.node-version|package(?:-lock)?\.json|\.github/.+"
-    r"|tools/(?!checks/).+|apps/telegram/.+|apps/server/modules/(?:transfer/.+|[^/]+/migrations/.+)"
-    r"|tests/(?:backup|import-release|library_rehearsal|preview-|previous-|release|reliability|scenario-|stand-"
+    r"|tools/(?!checks/).+|apps/telegram/.+|packages/(?:contracts|runtime)/telegram[^/]*"
+    r"|(?:apps|packages)/(?:.+/)?transfer(?:/.+|[^/]*)|apps/server/worker\.ts|apps/server/modules/[^/]+/migrations/.+"
+    r"|apps/server/modules/materials/adapters/objects\.ts"
+    r"|tests/(?:author-acceptance|author_evidence|backup|import-release|library_rehearsal|preview-|previous-|release|reliability|scenario-|stand-"
     r"|test-callback|transfer|video-privacy).*")
 
 

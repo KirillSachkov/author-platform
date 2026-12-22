@@ -47,6 +47,7 @@ async function shoot(folder, side) {
   // The fixture starts the web from the build of the current directory.
   process.chdir(folder);
   const pictures = {};
+  const missing = [];
   for (const [screen, { path, author, options }] of Object.entries(screens)) {
     const cleanups = [];
     try {
@@ -80,12 +81,12 @@ async function shoot(folder, side) {
         pictures[name] = file;
       }
     } catch (error) {
-      console.log(`- ${side}: «${screen}» не снят: ${String(error).split("\n")[0].slice(0, 140)}`);
+      missing.push(`${side}: «${screen}» не снят: ${String(error).split("\n")[0].slice(0, 140)}`);
     } finally {
       for (const done of cleanups) await Promise.resolve(done()).catch(() => {});
     }
   }
-  return pictures;
+  return { pictures, missing };
 }
 async function same(first, second) {
   const [a, b] = await Promise.all([first, second].map(async (f) => PNG.sync.read(await readFile(join(out, f)))));
@@ -95,19 +96,23 @@ async function same(first, second) {
 
 const here = process.cwd();
 await Promise.all(["до", "после"].map((side) => mkdir(join(out, side), { recursive: true })));
-const after = await shoot(here, "после");
-const before = args.before ? await shoot(resolve(here, args.before), "до") : {};
+const { pictures: after, missing } = await shoot(here, "после");
+const old = args.before ? await shoot(resolve(here, args.before), "до") : { pictures: {}, missing: [] };
+const before = old.pictures;
+missing.push(...old.missing);
 const rows = [];
 for (const [name, file] of Object.entries(after))
   rows.push({ name, file, old: before[name], changed: !before[name] || !(await same(before[name], file)) });
 rows.sort((a, b) => Number(b.changed) - Number(a.changed));
+const text = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 const image = (file) => (file ? `<img loading="lazy" src="${encodeURI(file)}">` : "<p>нет</p>");
 await writeFile(
   join(out, "index.html"),
-  `<!doctype html><meta charset="utf-8"><title>Экраны до и после</title><style>body{font:16px system-ui;margin:24px}section{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0 0 40px}h2{grid-column:1/-1;margin:0}img{max-width:100%;border:1px solid #ccc}</style><h1>До и после</h1>${rows
+  `<!doctype html><meta charset="utf-8"><title>Экраны до и после</title><style>body{font:16px system-ui;margin:24px}section{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:0 0 40px}h2{grid-column:1/-1;margin:0}img{max-width:100%;border:1px solid #ccc}</style><h1>До и после</h1>${missing.map((line) => `<p><strong>${text(line)}</strong></p>`).join("")}${rows
     .map((r) => `<section><h2>${r.name}${r.changed ? "" : " – без изменений"}</h2>${image(r.old)}${image(r.file)}</section>`)
     .join("")}`,
 );
 const changed = rows.filter((r) => r.changed);
 console.log(`\n### Экраны\n\nСнято: ${rows.length}, изменилось: ${changed.length}. Картинки лежат в артефакте interface, открой screens/index.html.\n`);
+for (const line of missing) console.log(`- ${line}`);
 for (const r of changed) console.log(`- ${r.name}`);
