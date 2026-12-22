@@ -1,4 +1,4 @@
-import { catalogueAccount } from "./reader-view.js";
+import { catalogueAccount } from "./catalogue-account.js";
 import { z } from "zod";
 import type { LiveCommand } from "../../../../packages/contracts/live.js";
 import { livePreference } from "../../../../packages/contracts/live.js";

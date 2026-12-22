@@ -8,14 +8,10 @@ document.addEventListener("click", (event) => {
   const id = button.dataset.hideNews;
   const card = button.closest(".anDc");
   if (!id || !card) return;
-  if (
-    !document.querySelector("[data-view-switch]:not([data-view-switch=''])")
-  ) {
-    const hidden =
-      /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
-    const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
-    document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  }
+  const hidden =
+    /(?:^|;\s*)hidden_news=([a-f0-9.-]*)/.exec(document.cookie)?.[1] ?? "";
+  const kept = [id, ...hidden.split(".").filter((v) => v && v !== id)];
+  document.cookie = `hidden_news=${kept.slice(0, 30).join(".")}; Path=/; Max-Age=31536000; SameSite=Lax`;
   card.classList.add("out");
   window.setTimeout(() => card.remove(), 220);
 });
@@ -69,12 +65,7 @@ document.addEventListener("click", (event) => {
 // Another tab can sign out or change the club role while this page is hidden.
 async function refreshRole() {
   const page = document.querySelector<HTMLElement>("[data-home-role]");
-  if (
-    !page ||
-    document.hidden ||
-    document.querySelector("[data-view-switch]:not([data-view-switch=''])")
-  )
-    return;
+  if (!page || document.hidden) return;
   const response = await fetch("/", {
     headers: { "X-Home-Role": "1" },
     cache: "no-store",

@@ -1,9 +1,4 @@
-import { readerPath } from "./reader-path.js";
-// Fixed layout for the closed reader preview.
-const inspecting = !!document.querySelector(
-  "[data-view-switch]:not([data-view-switch=''])",
-);
-const readerSession = inspecting ? undefined : sessionStorage;
+// Fixed cabinet layout.
 const root = document.documentElement;
 root.dataset.layout = "D";
 export {};
@@ -16,7 +11,7 @@ function openStory(index: number) {
   dialog.dataset.index = String(index);
   dialog.replaceChildren(template.content.cloneNode(true));
   card.classList.add("seen");
-  readerSession?.setItem("story:" + card.dataset.story, "1");
+  sessionStorage.setItem("story:" + card.dataset.story, "1");
   if (!dialog.open) dialog.showModal();
   dialog
     .querySelector<HTMLButtonElement>("[data-dismiss]")
@@ -26,7 +21,7 @@ function seenStories() {
   for (const card of document.querySelectorAll<HTMLElement>(".story"))
     card.classList.toggle(
       "seen",
-      !!readerSession?.getItem("story:" + card.dataset.story),
+      !!sessionStorage.getItem("story:" + card.dataset.story),
     );
 }
 seenStories();
@@ -196,10 +191,10 @@ function mountLibrary() {
     const steps = [...route.querySelectorAll<HTMLInputElement>("input")];
     const go = route.querySelector<HTMLAnchorElement>(".kf-go")!;
     const key = "path:" + route.dataset.path + ":";
-    if (readerSession && readerSession.getItem(key + "open") !== null)
-      route.open = readerSession?.getItem(key + "open") === "1";
+    if (sessionStorage.getItem(key + "open") !== null)
+      route.open = sessionStorage.getItem(key + "open") === "1";
     route.ontoggle = () =>
-      readerSession?.setItem(key + "open", route.open ? "1" : "0");
+      sessionStorage.setItem(key + "open", route.open ? "1" : "0");
     const update = () => {
       const next = steps.find((s) => !s.checked);
       const count = steps.filter((s) => s.checked).length;
@@ -213,15 +208,15 @@ function mountLibrary() {
       go.href = (next ?? steps[0]!).closest("li")!.querySelector("a")!.href;
     };
     for (const step of steps) {
-      step.checked = readerSession?.getItem(key + step.value) === "1";
+      step.checked = sessionStorage.getItem(key + step.value) === "1";
       step.onchange = () => {
-        readerSession?.setItem(key + step.value, step.checked ? "1" : "0");
+        sessionStorage.setItem(key + step.value, step.checked ? "1" : "0");
         update();
       };
     }
     go.onclick = () => {
       if (steps.every((s) => s.checked))
-        for (const step of steps) readerSession?.removeItem(key + step.value);
+        for (const step of steps) sessionStorage.removeItem(key + step.value);
     };
     update();
   }
@@ -355,7 +350,7 @@ function mountLibrary() {
 
     for (const set of sets) {
       const key = "set:" + set.dataset.set;
-      const marked = readerSession?.getItem(key) === "1";
+      const marked = sessionStorage.getItem(key) === "1";
       const button = set.querySelector("button")!;
       button.setAttribute("aria-pressed", String(marked));
       button.setAttribute(
@@ -363,7 +358,7 @@ function mountLibrary() {
         marked ? "Убрать подборку из закладок" : "Сохранить подборку",
       );
       button.onclick = () => {
-        readerSession?.setItem(key, marked ? "0" : "1");
+        sessionStorage.setItem(key, marked ? "0" : "1");
         updateShelf();
       };
       set.hidden = saved && !marked;
@@ -428,10 +423,6 @@ function mountLibrary() {
       else url.searchParams.delete(c.name);
     }
     if (saved) url.searchParams.set("filter", "saved");
-    if (inspecting) {
-      timer = window.setTimeout(() => location.assign(url), delay);
-      return;
-    }
     const fragment = new URL(url);
     fragment.searchParams.set("fragment", "results");
     results!.setAttribute("aria-busy", "true");
@@ -521,89 +512,9 @@ document.addEventListener(
   true,
 );
 
-const switcher =
-  document.querySelector<HTMLDetailsElement>("[data-view-switch]");
 const actions = document.getElementById("reader-actions");
-if (actions) {
-  const mobile = matchMedia("(width < 960px)");
-  const placeSwitcher = () => {
-    actions.hidePopover();
-    if (!switcher) return;
-    switcher.open = false;
-    if (mobile.matches) actions.append(switcher);
-    else actions.before(switcher);
-  };
-  placeSwitcher();
-  mobile.addEventListener("change", placeSwitcher);
+if (actions)
   document.addEventListener("cabinet:visit", () => actions.hidePopover());
-}
-if (switcher) {
-  const active = switcher.dataset.viewSwitch;
-  const updateChoices = () => {
-    switcher.hidden = !readerPath(location.pathname);
-    if (switcher.hidden) {
-      switcher.open = false;
-      return;
-    }
-    for (const link of switcher.querySelectorAll<HTMLAnchorElement>(
-      "[data-view-choice]",
-    )) {
-      const url = new URL(location.href);
-      const choice = link.dataset.viewChoice;
-      if (choice) url.searchParams.set("viewAs", choice);
-      else url.searchParams.delete("viewAs");
-      link.href = url.href;
-    }
-  };
-  updateChoices();
-  switcher.addEventListener("toggle", updateChoices);
-  document.addEventListener("cabinet:visit", updateChoices);
-  document.addEventListener("click", (event) => {
-    if (event.target instanceof Node && !switcher.contains(event.target))
-      switcher.open = false;
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && switcher.open) {
-      switcher.open = false;
-      switcher.querySelector("summary")?.focus();
-    }
-  });
-  if (active) {
-    const decorate = (link: HTMLAnchorElement) => {
-      if (link.closest("[data-view-switch]")) return;
-      if (
-        link.closest(".prose") &&
-        (link.getAttribute("href")?.startsWith("#") ||
-          (link.origin !== location.origin && /^https?:$/.test(link.protocol)))
-      )
-        return;
-      const url = new URL(link.href);
-      if (url.origin === location.origin && readerPath(url.pathname)) {
-        url.searchParams.set("viewAs", active);
-        link.href = url.href;
-      } else {
-        link.removeAttribute("href");
-        link.setAttribute("aria-disabled", "true");
-      }
-    };
-    document.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(decorate);
-    document
-      .querySelectorAll("template")
-      .forEach((t) =>
-        t.content
-          .querySelectorAll<HTMLAnchorElement>("a[href]")
-          .forEach(decorate),
-      );
-    document
-      .querySelectorAll<HTMLButtonElement>(
-        ".kf-route input,[data-set] button,form:not(.kf) button,form:not(.kf) input,[data-telegram-login],[data-bookmark],[data-reminder],[data-completed],[data-share],#signed-in button:not([data-theme-choice])",
-      )
-      .forEach((button) => {
-        button.disabled = true;
-        button.title = "Только просмотр";
-      });
-  }
-}
 
 document.addEventListener("click", (event) => {
   const target = event.target;

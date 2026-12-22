@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import { serveRecording } from "./recording-stream.js";
-import { inspectPage } from "./reader-view.js";
-import { readCabinet } from "./cabinet-shell.js";
 import { allowLocalRoles, localRequest } from "./local-roles.js";
 import { isWorkshop, serveWorkshop } from "./workshop-page.js";
 import { serveDiagnostics } from "./diagnostics-page.js";
@@ -113,7 +111,6 @@ const scripts = new Map(
     "/learning-sign-in.js": "./learning-sign-in.js",
     "/cabinet-theme.js": "./cabinet-theme.js",
     "/cabinet-navigation.js": "./cabinet-navigation.js",
-    "/reader-path.js": "./reader-path.js",
     "/navigation-prototype.js": "./navigation-prototype.js",
     "/cabinet.js": "./cabinet-client.js",
     "/account.js": "./account-client.js",
@@ -216,14 +213,7 @@ function sendStatic(
 const handleRequest: RequestListener = (req, res) => {
   const render = () =>
     localRequest.run(allowLocalRoles(req), () => serve(req, res));
-  if (
-    req.url?.includes("?") &&
-    new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)).has("viewAs")
-  ) {
-    inspectPage(req, res, readCabinet, render).catch(() =>
-      res.writeHead(503).end(),
-    );
-  } else render();
+  render();
 };
 const serve: RequestListener = (req, res) => {
   if (req.url === recordForm || req.url === reportsPath) {

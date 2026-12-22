@@ -1,4 +1,4 @@
-import { catalogueAccount } from "./reader-view.js";
+import { catalogueAccount } from "./catalogue-account.js";
 import {
   clubRights,
   clubSelections,

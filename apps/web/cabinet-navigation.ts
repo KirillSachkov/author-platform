@@ -51,7 +51,6 @@ function readerURL(url: URL) {
     url.origin === location.origin &&
     readerPaths.some((path) => path.test(url.pathname)) &&
     url.hash !== "#connect-telegram" &&
-    !url.searchParams.has("viewAs") &&
     !url.searchParams.has("edit") &&
     !url.searchParams.has("preview")
   );
@@ -332,12 +331,6 @@ export function startReaderNavigation(enter: (direction: string) => void) {
       const header = document.querySelector(".ghead");
       if (
         !scripts ||
-        page
-          .querySelector("[data-view-switch]")
-          ?.getAttribute("data-view-switch") !==
-          document
-            .querySelector("[data-view-switch]")
-            ?.getAttribute("data-view-switch") ||
         !incoming ||
         !newHeader ||
         !header ||

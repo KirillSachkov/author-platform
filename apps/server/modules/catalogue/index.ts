@@ -1,6 +1,4 @@
-import { catalogueAccount } from "./reader-view.js";
-import { simulatedReader } from "../access/index.js";
-import { catalogueRequest } from "./reader-view.js";
+import { catalogueAccount } from "./catalogue-account.js";
 import { playbackReply } from "../../../../packages/contracts/learning.js";
 import { handleLive, authorLive } from "./live.js";
 import {
@@ -71,7 +69,7 @@ export function courseUsages(materialId: string) {
 const error = (status: number, error: string) =>
   Response.json({ error }, { status });
 export function handleCourses(req: Request) {
-  return catalogueRequest(req, serveCatalogue);
+  return serveCatalogue(req);
 }
 async function serveCatalogue(req: Request) {
   const path = new URL(req.url).pathname;
@@ -316,7 +314,6 @@ async function serveCatalogue(req: Request) {
     });
     if (
       account &&
-      !simulatedReader() &&
       !(await recordVisit("programme.opened", {
         account: account.accountId,
         course: id,
@@ -488,17 +485,10 @@ async function readLesson(
       headers.get("cookie")?.includes("publication_delivery="))
   ) {
     const token = deliveryToken(headers);
-    if (
-      simulatedReader() ||
-      course ||
-      !token ||
-      (await publicationFromToken(token)) !== mid
-    )
+    if (course || !token || (await publicationFromToken(token)) !== mid)
       return error(account ? 403 : 401, "course_required");
   }
   if (key && resource === "playback") {
-    if (!edition.info.open && simulatedReader())
-      return error(403, "viewer_session_unverified");
     const session =
       !edition.info.open && account && edition.allowed
         ? await playbackSessionId(headers)
@@ -524,7 +514,7 @@ async function readLesson(
   if (!material) return error(409, "edition_changed");
   // Posters and range requests are not lesson visits.
   if (key && resource === "recordings") {
-    if (!account || simulatedReader()) return error(403, "sign_in_required");
+    if (!account) return error(403, "sign_in_required");
     const body = material.blocks.find((block) => block.id === key)?.body;
     if (body?.kind !== "text" || body.style !== "markdown")
       return error(404, "not_found");
@@ -569,7 +559,6 @@ async function readLesson(
   }
   if (
     account &&
-    !simulatedReader() &&
     !(await recordVisit(
       "lesson.opened",
       {

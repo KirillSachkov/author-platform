@@ -513,10 +513,6 @@ document.addEventListener("click", (event) => {
       : null;
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
-  if (document.querySelector("[data-view-switch]:not([data-view-switch=''])")) {
-    location.assign(link.href);
-    return;
-  }
   const turn = ++filterTurn;
   const { href } = link;
   fetch(href)

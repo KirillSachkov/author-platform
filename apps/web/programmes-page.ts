@@ -1,5 +1,4 @@
 import { renderSteps, welcomeSeen } from "./onboarding.js";
-import { inspection } from "./reader-view.js";
 import { knowledgeCards } from "./knowledge-reader.js";
 import {
   authorCourse,
@@ -337,7 +336,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const cookie = req.headers.cookie ?? "";
   const isAuthor = async () =>
-    !inspection() && (await readAuthorAccess(req.headers.cookie)) === 200;
+    (await readAuthorAccess(req.headers.cookie)) === 200;
   const moved = movedEditor(url);
   if (moved && (await isAuthor())) {
     res.writeHead(303, { Location: moved }).end();
@@ -345,7 +344,6 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const cabinet = await cabinetOrNull(req.headers.cookie);
   if (
-    !inspection() &&
     !cabinet &&
     url.pathname === "/courses/library" &&
     url.searchParams.get("filter") === "received"
@@ -372,17 +370,11 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     section?: Section,
   ) => res.writeHead(status).end(noticePage(cabinet, title, body, section));
   const enter = () =>
-    inspection()
-      ? notice(401, "Войди, чтобы открыть страницу")
-      : res
-          .writeHead(303, {
-            Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
-          })
-          .end();
-  if (inspection()?.view === "guest" && url.pathname === "/courses/library") {
-    enter();
-    return;
-  }
+    res
+      .writeHead(303, {
+        Location: "/account?returnTo=" + encodeURIComponent(url.pathname),
+      })
+      .end();
   async function liveCourse(courseId: string) {
     const response = await request("/api/v1/courses/" + courseId).catch(
       () => null,
@@ -597,10 +589,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     if (url.searchParams.get("view") === "collections") {
       res
         .writeHead(302, {
-          Location:
-            "/courses/library" +
-            (inspection() ? "?viewAs=" + inspection()?.view : "") +
-            "#collections",
+          Location: "/courses/library#collections",
         })
         .end();
       return;
@@ -700,7 +689,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
     const courseContext =
       standalone && originCourse ? await liveCourse(originCourse) : undefined;
     const community =
-      reply.programme && cabinet && !inspection()
+      reply.programme && cabinet
         ? await request("/api/v1/community/" + reply.programme.id)
             .then(async (r) =>
               r.ok ? communityView.parse(await r.json()) : null,
@@ -811,7 +800,7 @@ export async function serveCourses(req: IncomingMessage, res: ServerResponse) {
   }
   const [lives, steps] = await Promise.all([
     cabinet ? readLives(cookie).catch(() => []) : [],
-    cabinet && result.full && !inspection()
+    cabinet && result.full
       ? request("/api/v1/community/" + result.id)
           .then(async (response) =>
             response.ok
