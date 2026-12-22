@@ -30,7 +30,7 @@ def inspect(directory, max_hours=None):
     return manifest
 
 
-def create(directory, state, compose, lock):
+def create(directory, state, compose, lock, stopped=False):
     if directory.exists():
         raise ValueError("Выбери новый каталог резервной копии")
     created = datetime.now(timezone.utc).isoformat()
@@ -42,7 +42,8 @@ def create(directory, state, compose, lock):
             compose(state, "exec", "-T", "postgres", "pg_dump", "-U", "platform",
                     "-Fc", "platform", stdout=dump, lock=lock)
         with (stage / FILES[1]).open("xb") as archive:
-            compose(state, "exec", "-T", "api", "tar", "-C", "/var/lib/material-objects",
+            api = ("run", "--rm", "-T", "--no-deps", "api") if stopped else ("exec", "-T", "api")
+            compose(state, *api, "tar", "-C", "/var/lib/material-objects",
                     "-cf", "-", ".", stdout=archive, lock=lock)
         manifest = dict(format=1, revision=state["revision"], created=created,
                         files={name: digest(stage / name) for name in FILES})
